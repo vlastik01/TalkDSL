@@ -209,6 +209,7 @@ public class CSharpDesktopEmitter
         sb.AppendLine("    public virtual object? Init() => SmallSharpRuntime.Dict();");
         sb.AppendLine("    public virtual object? UpdateModel(object? msg, object? model) => model;");
         sb.AppendLine("    public virtual object? ViewDispatch(object? model, object? dispatch) => new SmallSharpWidget(\"VerticalStack\");");
+        sb.AppendLine("    public virtual object? Subscriptions(object? model) => SmallSharpSub.None;");
         sb.AppendLine("}");
         sb.AppendLine();
 
@@ -265,9 +266,10 @@ public static class SmalltalkClrRuntime
         sb.AppendLine("            var (model, initCmd) = SmallSharpTransition.Unwrap(app.Init());");
         sb.AppendLine("            SmallSharpCmdRunner? runner = null;");
         sb.AppendLine("            Func<object?, object?> dispatch = null!;");
-        sb.AppendLine("            dispatch = msg => { var (m, c) = SmallSharpTransition.Unwrap(app.UpdateModel(msg, model)); model = m; runner?.Execute(c); return null; };");
+        sb.AppendLine("            dispatch = msg => { var (m, c) = SmallSharpTransition.Unwrap(app.UpdateModel(msg, model)); model = m; runner?.ReconcileSubscriptions(app.Subscriptions(model)); runner?.Execute(c); return null; };");
         sb.AppendLine("            using var cmdRunner = new SmallSharpCmdRunner(msg => _ = dispatch(msg));");
         sb.AppendLine("            runner = cmdRunner;");
+        sb.AppendLine("            cmdRunner.ReconcileSubscriptions(app.Subscriptions(model));");
         sb.AppendLine("            cmdRunner.Execute(initCmd);");
         sb.AppendLine("            var tree = app.ViewDispatch(model, dispatch) as SmallSharpWidget;");
         sb.AppendLine("            Console.WriteLine($\"[Desktop:{appName}] init={SmallSharpRuntime.FormatValue(model)} root={tree}\");");
@@ -419,8 +421,10 @@ public sealed class SmallSharpMvuWindow : Window
         }
         _cmdRunner = new SmallSharpCmdRunner(msg =>
             Dispatcher.UIThread.Post(() => DispatchMessage(msg)));
+        _cmdRunner.StateChanged += RefreshStateBar;
         var (initModel, initCmd) = SmallSharpTransition.Unwrap(_app.Init());
         _model = initModel;
+        _cmdRunner.ReconcileSubscriptions(_app.Subscriptions(_model));
         RenderCurrentModel();
         _cmdRunner.Execute(initCmd);
     }
@@ -430,8 +434,29 @@ public sealed class SmallSharpMvuWindow : Window
         if (_isClosed || _app is null) return;
         var (nextModel, nextCmd) = SmallSharpTransition.Unwrap(_app.UpdateModel(msg, _model));
         _model = nextModel;
+        _cmdRunner?.ReconcileSubscriptions(_app.Subscriptions(_model));
         RenderCurrentModel();
         _cmdRunner?.Execute(nextCmd);
+    }
+
+    private string FormatStateBarText()
+    {
+        var baseText = "State: " + SmallSharpRuntime.FormatValue(_model);
+        var tasks = _cmdRunner?.InFlightCount ?? 0;
+        var subs = _cmdRunner?.ActiveSubscriptionCount ?? 0;
+        return (tasks > 0 || subs > 0)
+            ? $"{baseText}  |  Tasks: {tasks}, Subs: {subs}"
+            : baseText;
+    }
+
+    private void RefreshStateBar()
+    {
+        if (_isClosed) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            _stateBar.Text = FormatStateBarText();
+        });
     }
 
     private void RenderCurrentModel()
@@ -447,7 +472,7 @@ public sealed class SmallSharpMvuWindow : Window
         _host.Child = view is SmallSharpWidget widget
             ? BuildControl(widget)
             : new TextBlock { Text = SmallSharpRuntime.FormatValue(view) };
-        _stateBar.Text = "State: " + SmallSharpRuntime.FormatValue(_model);
+        _stateBar.Text = FormatStateBarText();
     }
 
     private Control BuildControl(SmallSharpWidget node)
@@ -669,7 +694,7 @@ public sealed class SmallSharpMvuWindow : Window
         while (!string.IsNullOrWhiteSpace(current))
         {
             if (current == "SmalltalkMVUApp" && !method.IsClassSide &&
-                method.Selector is "init" or "update:model:" or "view:dispatch:")
+                method.Selector is "init" or "update:model:" or "view:dispatch:" or "subscriptions:")
                 return true;
 
             if (current is "SmalltalkObject" or "SmalltalkMVUApp" or "ComputationBuilder" or "OptionBuilder" or "ResultBuilder" or "ListBuilder" && !method.IsClassSide &&

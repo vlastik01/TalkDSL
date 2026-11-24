@@ -585,6 +585,7 @@ public sealed class SmalltalkDebugger
         StWidgetNode w => $"Widget({w.Kind})",
         StTask => "Task",
         StCmd => "Cmd",
+        StSub => "Sub",
         StTransition => "Transition",
         StOption => "Option",
         StResult => "Result",

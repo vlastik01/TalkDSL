@@ -110,7 +110,10 @@ public static class BuiltInClassCatalog
                     "msg", "model"),
                 M("SmalltalkMVUApp", "view:dispatch:", "ui-views", false,
                     "\"Return the declarative View tree for model; call dispatch value: #msg on user actions.\"\n    ^ VerticalStack new yourself",
-                    "model", "dispatch")
+                    "model", "dispatch"),
+                M("SmalltalkMVUApp", "subscriptions:", "mvu-lifecycle", false,
+                    "\"Return declarative recurring Sub effects active for the given model (defaults to Sub none).\"\n    ^ Sub none",
+                    "model")
             }),
 
         new(
@@ -186,18 +189,52 @@ public static class BuiltInClassCatalog
                 M("Cmd", "ofMsg:", "instance-creation", isClassSide: true,
                     "\"Return a command that dispatches msg on the next MVU cycle.\"\n    <primitive: #cmdOfMsg>\n    ^ self",
                     "msg"),
+                M("Cmd", "dispatch:", "instance-creation", isClassSide: true,
+                    "\"Alias for Cmd ofMsg: — enqueue msg on the next MVU cycle.\"\n    <primitive: #cmdOfMsg>\n    ^ self",
+                    "msg"),
                 M("Cmd", "delay:msg:", "instance-creation", isClassSide: true,
                     "\"Return a command that dispatches msg after milliseconds.\"\n    <primitive: #cmdDelayMsg>\n    ^ self",
+                    "milliseconds", "msg"),
+                M("Cmd", "delay:dispatch:", "instance-creation", isClassSide: true,
+                    "\"Alias for Cmd delay:msg: — dispatch msg after milliseconds.\"\n    <primitive: #cmdDelayMsg>\n    ^ self",
                     "milliseconds", "msg"),
                 M("Cmd", "delay:key:msg:", "instance-creation", isClassSide: true,
                     "\"Return a keyed delayed command that can be cancelled or superseded by key.\"\n    <primitive: #cmdDelayKeyMsg>\n    ^ self",
                     "milliseconds", "key", "msg"),
+                M("Cmd", "key:delay:dispatch:", "instance-creation", isClassSide: true,
+                    "\"Return a keyed delayed command that dispatches msg after milliseconds.\"\n    <primitive: #cmdKeyDelayDispatch>\n    ^ self",
+                    "key", "milliseconds", "msg"),
+                M("Cmd", "run:onSuccess:onError:", "instance-creation", isClassSide: true,
+                    "\"Run workBlock on a background worker and dispatch the message returned by successBlock or errorBlock.\"\n    <primitive: #cmdRun>\n    ^ self",
+                    "workBlock", "successBlock", "errorBlock"),
+                M("Cmd", "key:run:onSuccess:onError:", "instance-creation", isClassSide: true,
+                    "\"Run workBlock on a background worker under key (cancels any prior in-flight Cmd with the same key).\"\n    <primitive: #cmdKeyRun>\n    ^ self",
+                    "key", "workBlock", "successBlock", "errorBlock"),
                 M("Cmd", "batch:", "combinators", isClassSide: true,
                     "\"Combine an array of Cmd descriptors to execute together.\"\n    <primitive: #cmdBatch>\n    ^ self",
                     "cmdArray"),
                 M("Cmd", "cancel:", "control", isClassSide: true,
                     "\"Cancel any in-flight keyed command matching key.\"\n    <primitive: #cmdCancel>\n    ^ self",
                     "key")
+            }),
+
+        new(
+            Name: "Sub",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "Declarative recurring MVU subscription descriptor returned by `subscriptions: model`.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("Sub", "none", "instance-creation", isClassSide: true,
+                    "\"Return an empty subscription (no active timers or streams).\"\n    <primitive: #subNone>\n    ^ self"),
+                M("Sub", "batch:", "combinators", isClassSide: true,
+                    "\"Combine an array of Sub descriptors.\"\n    <primitive: #subBatch>\n    ^ self",
+                    "subArray"),
+                M("Sub", "key:every:dispatch:", "instance-creation", isClassSide: true,
+                    "\"Dispatch msg periodically every milliseconds while key remains active in subscriptions:.\"\n    <primitive: #subKeyEveryDispatch>\n    ^ self",
+                    "key", "milliseconds", "msg")
             }),
 
         new(

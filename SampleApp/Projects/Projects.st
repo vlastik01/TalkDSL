@@ -48,3 +48,20 @@ AsyncDemoProject class >> spec [
         #assets -> #( )
     }
 ]
+
+SmallSharpProject subclass: #AsyncTimerProject
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+AsyncTimerProject class >> spec [
+    <protocol: 'project-spec'>
+    ^ #{
+        #name -> 'AsyncTimerApp'.
+        #entryClass -> #AsyncTimerApp.
+        #packages -> #( ).
+        #targets -> #( #swift #kotlin #csharp #csharpDesktop ).
+        #excludeProtocols -> #( 'tests' 'dev-playground' 'project-spec' ).
+        #interopLibraries -> #( ).
+        #assets -> #( )
+    }
+]

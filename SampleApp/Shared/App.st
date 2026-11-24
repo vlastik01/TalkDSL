@@ -166,3 +166,81 @@ AsyncDemoApp >> view: model dispatch: dispatch [
             yourself);
         yourself
 ]
+
+SmalltalkMVUApp subclass: #AsyncTimerApp
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+AsyncTimerApp >> init [
+    <protocol: 'mvu-lifecycle'>
+    ^ #{ #running -> false. #seconds -> 0. #banner -> 'Ready'. #result -> 'None' }
+]
+
+AsyncTimerApp >> subscriptions: model [
+    <protocol: 'mvu-lifecycle'>
+    (model at: #running) ifTrue: [
+        ^ Sub key: #clock every: 1000 dispatch: #tick
+    ].
+    ^ Sub none
+]
+
+AsyncTimerApp >> update: msg model: model [
+    <protocol: 'mvu-lifecycle'>
+    | rawType msgType |
+    rawType := msg at: #type.
+    msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
+    ^ msgType match: #{
+        #toggle -> [
+            | nextRunning |
+            nextRunning := (model at: #running) ifTrue: [ false ] ifFalse: [ true ].
+            (model at: #running putImmutable: nextRunning)
+                at: #banner putImmutable: (nextRunning ifTrue: [ 'Timer running' ] ifFalse: [ 'Timer paused' ])
+        ].
+        #tick -> [
+            model at: #seconds putImmutable: ((model at: #seconds) + 1)
+        ].
+        #runJob -> [
+            (model at: #banner putImmutable: 'Computing in background...')
+                withCmd: (Cmd
+                    key: #compute
+                    run: [ (100 + 25) * 4 ]
+                    onSuccess: [ :val | #{ #type -> #jobDone. #value -> val } ]
+                    onError: [ :err | #{ #type -> #jobFailed. #error -> err } ])
+        ].
+        #jobDone -> [
+            ((model at: #result putImmutable: (msg at: #value) asString)
+                at: #banner putImmutable: 'Background job finished')
+                withCmd: (Cmd delay: 1200 dispatch: #clearBanner)
+        ].
+        #jobFailed -> [
+            (model at: #result putImmutable: (msg at: #error) asString)
+                at: #banner putImmutable: 'Background job failed'
+        ].
+        #cancelJob -> [
+            (model at: #banner putImmutable: 'Cancelled background job')
+                withCmd: (Cmd batch: #( (Cmd cancel: #compute) (Cmd delay: 600 dispatch: #clearBanner) ))
+        ].
+        #clearBanner -> [
+            model at: #banner putImmutable: 'Ready'
+        ].
+        #_ -> [ model ]
+    }
+]
+
+AsyncTimerApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ VerticalStack new
+        spacing: 14;
+        padding: 20;
+        add: (Label new text: 'SmallSharp Multitasking (Cmd + Sub)'; fontSize: 22; bold);
+        add: (Label new text: ('Elapsed Seconds: ', (model at: #seconds) asString); fontSize: 18);
+        add: (Label new text: ('Banner: ', (model at: #banner) asString); fontSize: 15);
+        add: (Label new text: ('Last Job Result: ', (model at: #result) asString); fontSize: 15);
+        add: (HorizontalStack new
+            spacing: 10;
+            add: (Button new text: 'Start / Pause Timer'; onTap: [ dispatch value: #toggle ]);
+            add: (Button new text: 'Run Background Job'; onTap: [ dispatch value: #runJob ]);
+            add: (Button new text: 'Cancel Job'; onTap: [ dispatch value: #cancelJob ]);
+            yourself);
+        yourself
+]

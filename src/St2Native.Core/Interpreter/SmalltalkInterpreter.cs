@@ -173,6 +173,7 @@ public class SmalltalkInterpreter
             StMonadBuilder bld => bld.ToString(),
             StTask t => t.ToString(),
             StCmd c => c.ToString(),
+            StSub s => s.ToString(),
             StTransition tr => $"Transition({FormatValue(tr.Model, depth + 1)}, {tr.Command})",
             StWidgetNode w => $"a {w.Kind}(children: {w.Children.Count})",
             StBlock blk => blk.Parameters.Count > 0
@@ -265,6 +266,9 @@ public class SmalltalkInterpreter
             if (!sref.IsClassSide && selector == "init" && sref.StartClassName == "SmalltalkMVUApp")
                 return new Dictionary<object, object?>();
 
+            if (!sref.IsClassSide && selector == "subscriptions:" && sref.StartClassName == "SmalltalkMVUApp")
+                return StSub.None;
+
             if (!sref.IsClassSide && IsMonadBuilderBase(sref.StartClassName))
                 return EvalInheritedMonadBuilderMessage(sref.Receiver, sref.StartClassName, selector, args);
 
@@ -294,6 +298,9 @@ public class SmalltalkInterpreter
             var method = FindMethod(inst.ClassName, selector, isClassSide: false);
             if (method is not null)
                 return InvokeMethod(method, inst, args);
+
+            if (selector == "subscriptions:" && InheritsFrom(inst.ClassName, "SmalltalkMVUApp"))
+                return StSub.None;
 
             var monadBase = FindInheritedMonadBuilderBase(inst.ClassName);
             if (monadBase is not null)
@@ -334,6 +341,12 @@ public class SmalltalkInterpreter
         {
             if (selector == "yourself") return cmd;
             if (selector == "asString") return cmd.ToString();
+        }
+
+        if (receiver is StSub sub)
+        {
+            if (selector == "yourself") return sub;
+            if (selector == "asString") return sub.ToString();
         }
 
         if (receiver is StWidgetNode widget)
@@ -531,6 +544,19 @@ public class SmalltalkInterpreter
     private string FindSuperclassName(string className)
         => _classes.FirstOrDefault(c => c.Name == className)?.SuperclassName ?? string.Empty;
 
+    private bool InheritsFrom(string className, string ancestorName)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var current = className;
+        while (!string.IsNullOrEmpty(current) && visited.Add(current))
+        {
+            if (string.Equals(current, ancestorName, StringComparison.Ordinal))
+                return true;
+            current = _classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
+    }
+
     private MethodNode? FindMethod(string className, string selector, bool isClassSide)
     {
         var classesSnapshot = _classes;
@@ -574,7 +600,7 @@ public class SmalltalkInterpreter
             Env = env
         });
 
-        IDisposable? mvuPhaseScope = !method.IsClassSide && method.Selector is "update:model:" or "view:dispatch:"
+        IDisposable? mvuPhaseScope = !method.IsClassSide && method.Selector is "update:model:" or "view:dispatch:" or "subscriptions:"
             ? EnterMvuPhase($"{method.ClassName}>>{method.Selector}")
             : null;
 
@@ -937,16 +963,46 @@ public class SmalltalkInterpreter
             return selector switch
             {
                 "none" => StCmd.None,
-                "ofMsg:" => StCmd.OfMsg(args.ElementAtOrDefault(0)),
-                "delay:msg:" => StCmd.Delay(
+                "ofMsg:" or "dispatch:" => StCmd.OfMsg(args.ElementAtOrDefault(0)),
+                "delay:msg:" or "delay:dispatch:" => StCmd.Delay(
                     Convert.ToInt32(args.ElementAtOrDefault(0) ?? 0),
                     args.ElementAtOrDefault(1)),
                 "delay:key:msg:" => StCmd.Delay(
                     Convert.ToInt32(args.ElementAtOrDefault(0) ?? 0),
                     args.ElementAtOrDefault(2),
                     ToKeyString(args.ElementAtOrDefault(1))),
+                "key:delay:dispatch:" => StCmd.Delay(
+                    Convert.ToInt32(args.ElementAtOrDefault(1) ?? 0),
+                    args.ElementAtOrDefault(2),
+                    ToKeyString(args.ElementAtOrDefault(0))),
+                "run:onSuccess:onError:" when args.ElementAtOrDefault(0) is StBlock workBlk => StCmd.Run(
+                    workBlk,
+                    null,
+                    args.ElementAtOrDefault(1) as StBlock,
+                    args.ElementAtOrDefault(2) as StBlock,
+                    Debugger.CaptureOriginSummary()),
+                "key:run:onSuccess:onError:" when args.ElementAtOrDefault(1) is StBlock workBlk => StCmd.Run(
+                    workBlk,
+                    ToKeyString(args.ElementAtOrDefault(0)),
+                    args.ElementAtOrDefault(2) as StBlock,
+                    args.ElementAtOrDefault(3) as StBlock,
+                    Debugger.CaptureOriginSummary()),
                 "batch:" when args.ElementAtOrDefault(0) is IEnumerable<object?> seq => StCmd.Batch(seq),
                 "cancel:" => StCmd.Cancel(ToKeyString(args.ElementAtOrDefault(0)) ?? string.Empty),
+                _ => null
+            };
+        }
+
+        if (name == "Sub")
+        {
+            return selector switch
+            {
+                "none" => StSub.None,
+                "batch:" when args.ElementAtOrDefault(0) is IEnumerable<object?> seq => StSub.Batch(seq),
+                "key:every:dispatch:" => StSub.Every(
+                    ToKeyString(args.ElementAtOrDefault(0)) ?? string.Empty,
+                    Convert.ToInt32(args.ElementAtOrDefault(1) ?? 1000),
+                    args.ElementAtOrDefault(2)),
                 _ => null
             };
         }

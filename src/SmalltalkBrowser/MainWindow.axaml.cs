@@ -254,7 +254,7 @@ public class LiveDesktopAppWindow : Window
     private readonly TextBlock _stateBar = new() { FontSize = 12, Foreground = Brushes.LightGray };
 
     private readonly CancellationTokenSource _lifetimeCts = new();
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> _activeCmds = new(StringComparer.Ordinal);
+    private readonly StEffectRunner _effectRunner;
     private readonly Channel<Action> _mvuQueue = Channel.CreateUnbounded<Action>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private volatile bool _isClosed;
@@ -273,6 +273,11 @@ public class LiveDesktopAppWindow : Window
         Height = 420;
 
         _instance = _workspace.Interpreter.Instantiate(appClass.Name);
+        _effectRunner = new StEffectRunner(
+            _workspace.Interpreter,
+            msg => EnqueueMvuWork(() => DispatchMessage(msg)),
+            _lifetimeCts.Token);
+        _effectRunner.StateChanged += RefreshStateBar;
 
         var dock = new DockPanel();
         var footer = new Border { Background = Brushes.Black, Padding = new Avalonia.Thickness(10, 6), Child = _stateBar };
@@ -296,7 +301,8 @@ public class LiveDesktopAppWindow : Window
         {
             _isClosed = true;
             _workspace.Interpreter.Debugger.Paused -= OnDebuggerPaused;
-            CancelAllCommands();
+            _effectRunner.StateChanged -= RefreshStateBar;
+            _effectRunner.Dispose();
             _mvuQueue.Writer.TryComplete();
             _lifetimeCts.Cancel();
         };
@@ -307,9 +313,10 @@ public class LiveDesktopAppWindow : Window
         {
             var (initialModel, initialCmd) = StTransition.Unwrap(_workspace.Interpreter.SendMessage(_instance, "init"));
             _model = initialModel;
+            ReconcileSubscriptions();
             _workspace.Interpreter.Debugger.ResetStepState();
             RenderCurrentModel();
-            ExecuteCommand(initialCmd);
+            _effectRunner.Execute(initialCmd);
         });
     }
 
@@ -395,151 +402,38 @@ public class LiveDesktopAppWindow : Window
         var (nextModel, nextCmd) = StTransition.Unwrap(
             _workspace.Interpreter.SendMessage(_instance, "update:model:", msg, _model));
         _model = nextModel;
+        ReconcileSubscriptions();
         _workspace.Interpreter.Debugger.ResetStepState();
         RenderCurrentModel();
-        ExecuteCommand(nextCmd);
+        _effectRunner.Execute(nextCmd);
     }
 
-    private void CancelAllCommands()
+    private void ReconcileSubscriptions()
     {
-        foreach (var kv in _activeCmds.ToArray())
+        if (_isClosed) return;
+        var rawSub = _workspace.Interpreter.SendMessage(_instance, "subscriptions:", _model);
+        _effectRunner.ReconcileSubscriptions(rawSub as StSub ?? StSub.None);
+    }
+
+    private string FormatStateBarText()
+    {
+        var baseText = "State: " + SmalltalkInterpreter.FormatValue(_model);
+        var cmds = _effectRunner.ActiveCommandCount;
+        var subs = _effectRunner.ActiveSubscriptionCount;
+        if (cmds > 0 || subs > 0)
+            return $"{baseText}  |  Tasks: {cmds}, Subs: {subs}";
+        return baseText;
+    }
+
+    private void RefreshStateBar()
+    {
+        if (_isClosed || _workspace.Interpreter.Debugger.IsPaused) return;
+        var text = FormatStateBarText();
+        Dispatcher.UIThread.Post(() =>
         {
-            if (_activeCmds.TryRemove(kv.Key, out var cts))
-            {
-                try { cts.Cancel(); } catch (ObjectDisposedException) { }
-                try { cts.Dispose(); } catch (ObjectDisposedException) { }
-            }
-        }
-    }
-
-    private CancellationTokenSource RegisterCommandCts(string? key, out string trackingKey)
-    {
-        trackingKey = string.IsNullOrEmpty(key) ? $"__anon_{Guid.NewGuid():N}" : key;
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
-
-        if (!string.IsNullOrEmpty(key))
-        {
-            if (_activeCmds.TryGetValue(key, out var previous))
-            {
-                try { previous.Cancel(); } catch (ObjectDisposedException) { }
-            }
-        }
-
-        _activeCmds[trackingKey] = cts;
-        return cts;
-    }
-
-    private void ReleaseCommandCts(string trackingKey, CancellationTokenSource cts)
-    {
-        if (_activeCmds.TryGetValue(trackingKey, out var current) && ReferenceEquals(current, cts))
-            _activeCmds.TryRemove(trackingKey, out _);
-        try { cts.Dispose(); } catch (ObjectDisposedException) { }
-    }
-
-    private void ExecuteCommand(StCmd cmd)
-    {
-        if (_isClosed || cmd.Kind == StCmdKind.None) return;
-
-        switch (cmd.Kind)
-        {
-            case StCmdKind.OfMsg:
-                EnqueueMvuWork(() => DispatchMessage(cmd.Message));
-                break;
-
-            case StCmdKind.Batch:
-                foreach (var child in cmd.Commands)
-                    ExecuteCommand(child);
-                break;
-
-            case StCmdKind.Cancel:
-                if (!string.IsNullOrEmpty(cmd.Key) && _activeCmds.TryRemove(cmd.Key, out var existing))
-                {
-                    try { existing.Cancel(); } catch (ObjectDisposedException) { }
-                }
-                break;
-
-            case StCmdKind.Delay:
-            {
-                var cts = RegisterCommandCts(cmd.Key, out var trackingKey);
-                var ct = cts.Token;
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await Task.Delay(cmd.DelayMs, ct).ConfigureAwait(false);
-                        if (!ct.IsCancellationRequested && !_isClosed)
-                            EnqueueMvuWork(() => DispatchMessage(cmd.Message));
-                    }
-                    catch (OperationCanceledException)
-                    {
-                    }
-                    finally
-                    {
-                        ReleaseCommandCts(trackingKey, cts);
-                    }
-                }, ct);
-                break;
-            }
-
-            case StCmdKind.RunTask when cmd.Task is not null:
-            {
-                var task = cmd.Task;
-                var cts = RegisterCommandCts(cmd.Key, out var trackingKey);
-                var ct = cts.Token;
-                var cancelReg = ct.Register(() => task.Cancel());
-                var ctxLabel = string.IsNullOrEmpty(cmd.Key) ? "Cmd" : $"Cmd #{cmd.Key}";
-
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        var val = await task.InnerTask.WaitAsync(ct).ConfigureAwait(false);
-                        if (ct.IsCancellationRequested || _isClosed) return;
-
-                        if (cmd.OnSuccess is not null)
-                        {
-                            object? nextMsg;
-                            using (_workspace.Interpreter.Debugger.BeginAsyncContext($"{ctxLabel} onSuccess", task.OriginSummary))
-                            using (_workspace.Interpreter.Debugger.BindCancellation(ct))
-                            {
-                                nextMsg = cmd.OnSuccess.Value(val);
-                            }
-
-                            if (!ct.IsCancellationRequested && !_isClosed && nextMsg is not null)
-                                EnqueueMvuWork(() => DispatchMessage(nextMsg));
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                    }
-                    catch (DebugAbortedException)
-                    {
-                    }
-                    catch (Exception ex)
-                    {
-                        if (ct.IsCancellationRequested || _isClosed) return;
-                        if (cmd.OnError is not null)
-                        {
-                            object? errMsg;
-                            using (_workspace.Interpreter.Debugger.BeginAsyncContext($"{ctxLabel} onError", task.OriginSummary))
-                            using (_workspace.Interpreter.Debugger.BindCancellation(ct))
-                            {
-                                errMsg = cmd.OnError.Value(StTask.UnwrapError(ex));
-                            }
-
-                            if (!ct.IsCancellationRequested && !_isClosed && errMsg is not null)
-                                EnqueueMvuWork(() => DispatchMessage(errMsg));
-                        }
-                    }
-                    finally
-                    {
-                        cancelReg.Dispose();
-                        ReleaseCommandCts(trackingKey, cts);
-                    }
-                });
-                break;
-            }
-        }
+            if (_isClosed || _workspace.Interpreter.Debugger.IsPaused) return;
+            _stateBar.Text = text;
+        });
     }
 
     private void RenderCurrentModel()
@@ -547,7 +441,7 @@ public class LiveDesktopAppWindow : Window
         var dispatchBlock = new NativeDispatchBlock(_workspace.Interpreter, DispatchMessage);
 
         var rootWidget = _workspace.Interpreter.SendMessage(_instance, "view:dispatch:", _model, dispatchBlock);
-        var stateText = "State: " + SmalltalkInterpreter.FormatValue(_model);
+        var stateText = FormatStateBarText();
 
         Dispatcher.UIThread.Post(() =>
         {

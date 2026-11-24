@@ -197,10 +197,13 @@ public class CSharpEmitter
         sb.AppendLine("        dispatch = msg =>");
         sb.AppendLine("        {");
         sb.AppendLine("            SmallSharpCmd nextCmd;");
+        sb.AppendLine("            object? nextSub;");
         sb.AppendLine("            lock (mvuLock)");
         sb.AppendLine("            {");
         sb.AppendLine("                (model, nextCmd) = SmallSharpTransition.Unwrap(app.UpdateModel(msg, model));");
+        sb.AppendLine("                nextSub = app.Subscriptions(model);");
         sb.AppendLine("            }");
+        sb.AppendLine("            runner?.ReconcileSubscriptions(nextSub);");
         sb.AppendLine("            runner?.Execute(nextCmd);");
         sb.AppendLine("            return null;");
         sb.AppendLine("        };");
@@ -208,6 +211,7 @@ public class CSharpEmitter
         sb.AppendLine("        runner = cmdRunner;");
         sb.AppendLine("        var (initModel, initCmd) = SmallSharpTransition.Unwrap(app.Init());");
         sb.AppendLine("        model = initModel;");
+        sb.AppendLine("        cmdRunner.ReconcileSubscriptions(app.Subscriptions(model));");
         sb.AppendLine("        cmdRunner.Execute(initCmd);");
         sb.AppendLine();
         sb.AppendLine("        void PrintState(string label)");
@@ -286,6 +290,7 @@ public class CSharpEmitter
         sb.AppendLine("    public virtual object? Init() => SmallSharpRuntime.Dict();");
         sb.AppendLine("    public virtual object? UpdateModel(object? msg, object? model) => model;");
         sb.AppendLine("    public virtual object? ViewDispatch(object? model, object? dispatch) => new SmallSharpWidget(\"VerticalStack\");");
+        sb.AppendLine("    public virtual object? Subscriptions(object? model) => SmallSharpSub.None;");
         sb.AppendLine("}");
         sb.AppendLine();
 
@@ -325,7 +330,7 @@ public static class LocalSyncQueue
         while (!string.IsNullOrWhiteSpace(current))
         {
             if (current == "SmalltalkMVUApp" && !method.IsClassSide &&
-                method.Selector is "init" or "update:model:" or "view:dispatch:")
+                method.Selector is "init" or "update:model:" or "view:dispatch:" or "subscriptions:")
                 return true;
 
             if (current is "SmalltalkObject" or "SmalltalkMVUApp" or "ComputationBuilder" or "OptionBuilder" or "ResultBuilder" or "ListBuilder" && !method.IsClassSide &&

@@ -318,7 +318,8 @@ public enum StCmdKind
     Delay,
     Batch,
     Cancel,
-    RunTask
+    RunTask,
+    RunBlock
 }
 
 /// <summary>
@@ -334,6 +335,8 @@ public sealed class StCmd
     public string? Key { get; }
     public IReadOnlyList<StCmd> Commands { get; }
     public StTask? Task { get; }
+    public StBlock? WorkBlock { get; }
+    public string? OriginSummary { get; }
     public StBlock? OnSuccess { get; }
     public StBlock? OnError { get; }
 
@@ -344,6 +347,8 @@ public sealed class StCmd
         string? key = null,
         IReadOnlyList<StCmd>? commands = null,
         StTask? task = null,
+        StBlock? workBlock = null,
+        string? originSummary = null,
         StBlock? onSuccess = null,
         StBlock? onError = null)
     {
@@ -353,6 +358,8 @@ public sealed class StCmd
         Key = key;
         Commands = commands ?? Array.Empty<StCmd>();
         Task = task;
+        WorkBlock = workBlock;
+        OriginSummary = originSummary;
         OnSuccess = onSuccess;
         OnError = onError;
     }
@@ -373,6 +380,9 @@ public sealed class StCmd
     public static StCmd FromTask(StTask task, string? key, StBlock? onSuccess, StBlock? onError)
         => new(StCmdKind.RunTask, key: key, task: task, onSuccess: onSuccess, onError: onError);
 
+    public static StCmd Run(StBlock workBlock, string? key, StBlock? onSuccess, StBlock? onError, string? originSummary = null)
+        => new(StCmdKind.RunBlock, key: key, workBlock: workBlock, originSummary: originSummary, onSuccess: onSuccess, onError: onError);
+
     public override string ToString() => Kind switch
     {
         StCmdKind.None => "Cmd none",
@@ -383,6 +393,7 @@ public sealed class StCmd
         StCmdKind.Batch => $"Cmd batch: ({Commands.Count})",
         StCmdKind.Cancel => $"Cmd cancel: #{Key}",
         StCmdKind.RunTask => Key is null ? "Cmd task" : $"Cmd task(#{Key})",
+        StCmdKind.RunBlock => Key is null ? "Cmd run" : $"Cmd run(#{Key})",
         _ => "Cmd"
     };
 }
