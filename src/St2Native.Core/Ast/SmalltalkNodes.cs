@@ -21,7 +21,22 @@ public class ClassNode
     public List<string> ClassVariables { get; set; } = new();
     public string FilePath { get; set; } = string.Empty;
     public int StartLine { get; set; }
+    public int StartOffset { get; set; }
+    public int EndOffset { get; set; }
+    public string RawSource { get; set; } = string.Empty;
     public List<MethodNode> Methods { get; set; } = new();
+
+    public string GetDefinitionSource()
+    {
+        if (!string.IsNullOrWhiteSpace(RawSource))
+            return RawSource;
+
+        var ivars = string.Join(" ", InstanceVariables);
+        var cvars = string.Join(" ", ClassVariables);
+        return $"{SuperclassName} subclass: #{Name}\n" +
+               $"    instanceVariableNames: '{ivars}'\n" +
+               $"    classVariableNames: '{cvars}'.";
+    }
 }
 
 public class MethodNode

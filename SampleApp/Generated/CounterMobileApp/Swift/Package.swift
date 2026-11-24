@@ -4,14 +4,17 @@ import PackageDescription
 let package = Package(
     name: "CounterMobileApp",
     platforms: [.iOS(.v16), .macOS(.v13)],
-    products: [.library(name: "CounterMobileApp", targets: ["CounterMobileApp"])],
+    products: [.executable(name: "CounterMobileApp", targets: ["CounterMobileApp"])],
     dependencies: [
-        .package(path: "../interop/SwiftCryptoKitWrapper"),
+        .package(path: "../../../../interop/SwiftCryptoKitWrapper"),
     ],
     targets: [
-        .target(
+        .executableTarget(
             name: "CounterMobileApp",
-            dependencies: ["SwiftCryptoKitWrapper"]
+            dependencies: ["SwiftCryptoKitWrapper"],
+            path: ".",
+            exclude: ["Package.swift"],
+            sources: ["CounterMobileApp.swift", "main.swift"]
         )
     ]
 )

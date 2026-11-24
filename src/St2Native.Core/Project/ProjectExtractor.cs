@@ -10,9 +10,12 @@ public class ProjectExtractor
     private static readonly HashSet<string> BuiltInGlobals = new(StringComparer.Ordinal)
     {
         "SmalltalkObject", "SmalltalkMVUApp", "SmallSharpProject",
+        "Task", "Cmd", "Sub", "Transition",
+        "Option", "Result", "ComputationBuilder", "OptionBuilder", "ResultBuilder", "ListBuilder",
+        "View", "Layout",
         "VerticalStack", "HorizontalStack", "ResponsiveStack", "Card", "ScrollView",
         "ListView", "TextField", "Label", "Button", "Image", "Spacer",
-        "Theme", "Screen", "Asset", "File", "Http", "Json",
+        "Theme", "Screen", "Asset", "File", "Http", "Json", "Transcript",
         "DateTime", "Console", "Math", "OperatingSystem", "Convert", "Encoding", "SHA256"
     };
 
@@ -224,6 +227,9 @@ public class ProjectExtractor
                     ClassVariables = new List<string>(cls.ClassVariables),
                     FilePath = cls.FilePath,
                     StartLine = cls.StartLine,
+                    StartOffset = cls.StartOffset,
+                    EndOffset = cls.EndOffset,
+                    RawSource = cls.RawSource,
                     Methods = keptMethods
                 });
                 resolved.Methods.AddRange(keptMethods);
@@ -276,6 +282,25 @@ public class ProjectExtractor
                 Kind = "Asset",
                 Item = asset,
                 Reason = "Referenced by project spec or Asset lookup"
+            });
+        }
+
+        resolved.UsesAsync = resolved.Methods.Any(m =>
+        {
+            if (string.Equals(m.Selector, "subscriptions:", StringComparison.Ordinal))
+                return true;
+            var clean = StripCommentsAndStrings(m.BodySource);
+            return Regex.IsMatch(clean, @"\b(Task|Cmd|Sub|Http|Transition)\b")
+                || clean.Contains("withCmd:", StringComparison.Ordinal);
+        });
+
+        if (resolved.UsesAsync)
+        {
+            resolved.Diagnostics.Add(new ExtractionDiagnostic
+            {
+                Kind = "Async",
+                Item = "SmallSharp-Async Runtime",
+                Reason = "Referenced Task, Cmd, Sub, Http, withCmd:, or subscriptions: in extracted methods"
             });
         }
 

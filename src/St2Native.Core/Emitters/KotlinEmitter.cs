@@ -1,13 +1,38 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
+using St2Native.Core.Parsing;
 using St2Native.Core.Project;
+using St2Native.Core.Workspace;
 
 namespace St2Native.Core.Emitters;
 
 public class KotlinEmitter
 {
     private readonly SelectorMapper _mapper;
+
+    private static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
+    {
+        "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
+        "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
+        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "onChange:",
+        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
+    };
+
+    private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
+    {
+        "bold", "italic", "aspectFit"
+    };
+
+    private static readonly HashSet<string> KotlinKeywords = new(StringComparer.Ordinal)
+    {
+        "as", "break", "class", "continue", "do", "else", "false", "for", "fun",
+        "if", "in", "interface", "is", "null", "object", "package", "return",
+        "super", "this", "throw", "true", "try", "typealias", "typeof", "val",
+        "var", "when", "while"
+    };
+
     public KotlinEmitter(SelectorMapper mapper) => _mapper = mapper;
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
@@ -18,42 +43,85 @@ public class KotlinEmitter
             sb.AppendLine($"// Extracted Project: {spec.Definition.Name} (Entry: {spec.Definition.EntryClass})");
         sb.AppendLine("package com.smallsharp.generated");
         sb.AppendLine();
+        sb.AppendLine("import java.net.URI");
+        sb.AppendLine("import java.net.http.HttpClient");
+        sb.AppendLine("import java.net.http.HttpRequest");
+        sb.AppendLine("import java.net.http.HttpResponse");
+        sb.AppendLine("import java.time.Duration");
+        sb.AppendLine("import java.util.UUID");
+        sb.AppendLine("import java.util.concurrent.CancellationException");
+        sb.AppendLine("import java.util.concurrent.CompletableFuture");
+        sb.AppendLine("import java.util.concurrent.CompletionException");
+        sb.AppendLine("import java.util.concurrent.ConcurrentHashMap");
+        sb.AppendLine("import java.util.concurrent.Executors");
+        sb.AppendLine("import java.util.concurrent.ScheduledExecutorService");
+        sb.AppendLine("import java.util.concurrent.TimeUnit");
+        sb.AppendLine("import java.util.concurrent.atomic.AtomicBoolean");
+        sb.AppendLine();
 
         var libs = spec?.RequiredLibraries ?? _mapper.Config.Libraries;
+        var emittedImports = new HashSet<string>(StringComparer.Ordinal);
         foreach (var lib in libs.Where(l => l.Kind == "kmp-gradle"))
         {
             foreach (var imp in lib.Imports)
-                sb.AppendLine($"import {imp}");
+            {
+                if (emittedImports.Add(imp))
+                    sb.AppendLine($"import {imp}");
+            }
         }
         sb.AppendLine();
 
-        foreach (var cls in classes)
+        var hasOfflineSyncImport = emittedImports.Any(i =>
+            i.Equals("com.smallsharp.sync.OfflineSyncEngine", StringComparison.Ordinal) ||
+            i.EndsWith(".OfflineSyncEngine", StringComparison.Ordinal));
+
+        EmitKotlinRuntime(sb, includeFallbackOfflineSyncEngine: !hasOfflineSyncImport);
+
+        var workspaceClassNames = classes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var filteredClasses = classes
+            .Where(c => c.Platform is not (TargetPlatform.iOS or TargetPlatform.macOS or TargetPlatform.Windows))
+            .ToList();
+
+        foreach (var cls in filteredClasses)
         {
-            if (cls.Platform == TargetPlatform.iOS || cls.Platform == TargetPlatform.macOS || cls.Platform == TargetPlatform.Windows)
-                continue;
+            var baseType = cls.SuperclassName switch
+            {
+                "SmalltalkMVUApp" => "SmallSharpMVUApp",
+                "SmalltalkObject" or "" => "SmallSharpObject",
+                _ => cls.SuperclassName
+            };
 
-            sb.AppendLine($"// Source: {Path.GetFileName(cls.FilePath)}:{cls.StartLine}");
-            sb.AppendLine($"open class {cls.Name} {{");
+            sb.AppendLine($"// Source: {Path.GetFileName(cls.FilePath)}:{Math.Max(1, cls.StartLine)}");
+            sb.AppendLine($"open class {cls.Name} : {baseType}() {{");
 
+            var ivars = CollectAllInstanceVariables(classes, cls);
             foreach (var ivar in cls.InstanceVariables)
-                sb.AppendLine($"    var {ivar}: Any? = null");
+                sb.AppendLine($"    var {EscapeKotlinIdent(ivar)}: Any? = null");
 
-            var clsMethods = methods.Where(m =>
-                m.ClassName == cls.Name &&
-                m.Platform is TargetPlatform.Shared or TargetPlatform.Android);
+            var clsMethods = methods
+                .Where(m => m.ClassName == cls.Name &&
+                            m.Platform is TargetPlatform.Shared or TargetPlatform.Android)
+                .GroupBy(m => (m.Selector, m.IsClassSide))
+                .Select(g => g.FirstOrDefault(m => m.Platform == TargetPlatform.Android)
+                          ?? g.First())
+                .ToList();
 
-            foreach (var m in clsMethods)
+            var instanceMethods = clsMethods.Where(m => !m.IsClassSide).ToList();
+            var classSideMethods = clsMethods.Where(m => m.IsClassSide).ToList();
+
+            foreach (var m in instanceMethods)
+            {
+                EmitMethod(sb, classes, methods, cls, m, workspaceClassNames, ivars, indent: "    ", isCompanion: false);
+            }
+
+            if (classSideMethods.Count > 0)
             {
                 sb.AppendLine();
-                sb.AppendLine($"    // Source: {Path.GetFileName(m.FilePath)}:{m.StartLine}");
-                var methodName = ToCamelCase(m.Selector);
-                var paramList = string.Join(", ", m.Parameters.Select(p => $"{p}: Any?"));
-                sb.AppendLine($"    fun {methodName}({paramList}): Any? {{");
-                foreach (var tmp in m.Temporaries)
-                    sb.AppendLine($"        var {tmp}: Any? = null");
-                var single = Regex.Replace(m.BodySource, @"\s+", " ").Trim().Replace("'", "\"");
-                sb.AppendLine($"        // Smalltalk: {m.Selector}");
-                sb.AppendLine($"        return null // {single}");
+                sb.AppendLine("    companion object {");
+                foreach (var m in classSideMethods)
+                {
+                    EmitMethod(sb, classes, methods, cls, m, workspaceClassNames, ivars, indent: "        ", isCompanion: true);
+                }
                 sb.AppendLine("    }");
             }
 
@@ -64,27 +132,377 @@ public class KotlinEmitter
         return sb.ToString();
     }
 
-    public string EmitBuildGradleKts(ResolvedProjectSpec spec)
+    private void EmitMethod(
+        StringBuilder sb,
+        IReadOnlyList<ClassNode> classes,
+        IReadOnlyList<MethodNode> methods,
+        ClassNode cls,
+        MethodNode m,
+        HashSet<string> workspaceClassNames,
+        HashSet<string> ivars,
+        string indent,
+        bool isCompanion)
+    {
+        sb.AppendLine();
+        sb.AppendLine($"{indent}// Source: {Path.GetFileName(m.FilePath)}:{Math.Max(1, m.StartLine)}");
+        var methodName = EscapeKotlinIdent(ToCamelCase(m.Selector));
+        var paramList = string.Join(", ", m.Parameters.Select(p => $"{EscapeKotlinIdent(p)}: Any?"));
+        var funMod = isCompanion
+            ? "fun"
+            : NeedsOverride(classes, methods, cls, m)
+                ? "override fun"
+                : "open fun";
+        sb.AppendLine($"{indent}{funMod} {methodName}({paramList}): Any? {{");
+
+        var transpiler = new MethodBodyTranspiler(
+            _mapper,
+            workspaceClassNames,
+            isCompanion ? new HashSet<string>(StringComparer.Ordinal) : ivars,
+            m.Parameters.ToHashSet(StringComparer.Ordinal),
+            m.Temporaries.ToHashSet(StringComparer.Ordinal));
+
+        var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
+        sb.AppendLine($"{indent}    // Smalltalk: {m.Selector}");
+        foreach (var line in bodyLines)
+            sb.AppendLine($"{indent}    {line}");
+
+        sb.AppendLine($"{indent}}}");
+    }
+
+    public string EmitBuildGradleKts(ResolvedProjectSpec spec, string? projectRoot = null, string? outputDir = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine("plugins {");
-        sb.AppendLine("    kotlin(\"multiplatform\") version \"2.0.0\"");
+        sb.AppendLine("    kotlin(\"jvm\") version \"2.2.21\"");
+        sb.AppendLine("    application");
         sb.AppendLine("}");
         sb.AppendLine();
-        sb.AppendLine("kotlin {");
-        sb.AppendLine("    jvm()");
-        sb.AppendLine("    sourceSets {");
-        sb.AppendLine("        val commonMain by getting {");
-        sb.AppendLine("            dependencies {");
+        sb.AppendLine("repositories {");
+        sb.AppendLine("    mavenCentral()");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("java {");
+        sb.AppendLine("    sourceCompatibility = JavaVersion.VERSION_21");
+        sb.AppendLine("    targetCompatibility = JavaVersion.VERSION_21");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {");
+        sb.AppendLine("    compilerOptions {");
+        sb.AppendLine("        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("sourceSets {");
+        sb.AppendLine("    main {");
+        sb.AppendLine("        kotlin {");
+        sb.AppendLine("            srcDir(\".\")");
+        sb.AppendLine("            exclude(\"*.kts\")");
         foreach (var lib in spec.RequiredLibraries.Where(l => l.Kind == "kmp-gradle"))
         {
-            sb.AppendLine($"                implementation(project(\"{lib.PackageOrPath}\")) // {lib.Name}");
+            var kotlinSrcPath = ResolveKotlinInteropSourceDir(lib.PackageOrPath, projectRoot, outputDir);
+            sb.AppendLine($"            srcDir(\"{kotlinSrcPath}\") // {lib.Name}");
         }
-        sb.AppendLine("            }");
         sb.AppendLine("        }");
         sb.AppendLine("    }");
         sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("application {");
+        sb.AppendLine("    mainClass.set(\"com.smallsharp.generated.MainKt\")");
+        sb.AppendLine("}");
         return sb.ToString();
+    }
+
+    public string EmitSettingsGradleKts(ResolvedProjectSpec spec)
+        => $"rootProject.name = \"{spec.Definition.Name}\"\n";
+
+    public string EmitMainKt(IReadOnlyList<ClassNode> classes, ResolvedProjectSpec? spec = null)
+    {
+        var mvuApps = classes
+            .Where(c => c.Platform is not (TargetPlatform.iOS or TargetPlatform.macOS or TargetPlatform.Windows) && IsMvuSubclass(classes, c))
+            .Select(c => c.Name)
+            .ToList();
+        var projectName = spec?.Definition.Name ?? "SmallSharpApp";
+        var entryClass = spec?.Definition.EntryClass ?? mvuApps.FirstOrDefault() ?? "CounterApp";
+        var hasCheckout = classes.Any(c => c.Name == "CheckoutService");
+
+        var sb = new StringBuilder();
+        sb.AppendLine("// Auto-generated SmallSharp Kotlin Runnable Entry Point");
+        sb.AppendLine("package com.smallsharp.generated");
+        sb.AppendLine();
+        sb.AppendLine("import java.awt.BorderLayout");
+        sb.AppendLine("import java.awt.Color");
+        sb.AppendLine("import java.awt.Component");
+        sb.AppendLine("import java.awt.Dimension");
+        sb.AppendLine("import java.awt.Font");
+        sb.AppendLine("import java.awt.GraphicsEnvironment");
+        sb.AppendLine("import javax.swing.BorderFactory");
+        sb.AppendLine("import javax.swing.Box");
+        sb.AppendLine("import javax.swing.BoxLayout");
+        sb.AppendLine("import javax.swing.JButton");
+        sb.AppendLine("import javax.swing.JComboBox");
+        sb.AppendLine("import javax.swing.JComponent");
+        sb.AppendLine("import javax.swing.JFrame");
+        sb.AppendLine("import javax.swing.JLabel");
+        sb.AppendLine("import javax.swing.JPanel");
+        sb.AppendLine("import javax.swing.JScrollPane");
+        sb.AppendLine("import javax.swing.SwingUtilities");
+        sb.AppendLine();
+        sb.AppendLine($"private val ssAvailableApps = listOf({string.Join(", ", mvuApps.Select(a => $"\"{a}\""))})");
+        sb.AppendLine();
+        sb.AppendLine("private fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {");
+        foreach (var app in mvuApps)
+            sb.AppendLine($"    \"{app}\" -> {app}()");
+        sb.AppendLine("    else -> null");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("private fun ssFindLastButton(node: SmallSharpWidget?): SmallSharpWidget? {");
+        sb.AppendLine("    if (node == null) return null");
+        sb.AppendLine("    var found: SmallSharpWidget? = if (node.kind == \"Button\") node else null");
+        sb.AppendLine("    for (child in node.children) {");
+        sb.AppendLine("        ssFindLastButton(child)?.let { found = it }");
+        sb.AppendLine("    }");
+        sb.AppendLine("    return found");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("private fun ssRunSmokeTest(appName: String) {");
+        sb.AppendLine("    ssCreateMvuApp(appName)?.let { app ->");
+        sb.AppendLine("        val store = SmallSharpMVUStore(app)");
+        sb.AppendLine("        try {");
+        sb.AppendLine("            val tree = store.render()");
+        sb.AppendLine("            println(\"[Kotlin:$appName] init=${store.model} root=$tree\")");
+        sb.AppendLine("            ssFindLastButton(tree)?.let { btn ->");
+        sb.AppendLine("                ssCallBlock(btn.prop(\"onTap\"))");
+        sb.AppendLine("                println(\"[Kotlin:$appName] after tap=${store.model}\")");
+        sb.AppendLine("            }");
+        sb.AppendLine("        } finally {");
+        sb.AppendLine("            store.dispose()");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
+        if (hasCheckout)
+        {
+            sb.AppendLine("    val checkout = CheckoutService()");
+            sb.AppendLine("    val receipt = checkout.processOrderAmountTaxRateUserId(100, 0.08, \"kotlin-user\")");
+            sb.AppendLine("    val androidReceipt = checkout.syncOrderAndroid(\"kotlin-android-user\")");
+            sb.AppendLine("    println(\"[Kotlin:CheckoutService] total=${checkout.lastTotal} receipt=$receipt android=$androidReceipt\")");
+        }
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("private fun toAwtColor(color: SmallSharpColor?): Color? {");
+        sb.AppendLine("    if (color == null) return null");
+        sb.AppendLine("    val a = ((color.argb ushr 24) and 0xFF).toInt()");
+        sb.AppendLine("    val r = ((color.argb ushr 16) and 0xFF).toInt()");
+        sb.AppendLine("    val g = ((color.argb ushr 8) and 0xFF).toInt()");
+        sb.AppendLine("    val b = (color.argb and 0xFF).toInt()");
+        sb.AppendLine("    return Color(r, g, b, a)");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("private fun buildSwingWidget(node: SmallSharpWidget): JComponent {");
+        sb.AppendLine("    val comp: JComponent = when (node.kind) {");
+        sb.AppendLine("        \"VerticalStack\", \"Card\" -> JPanel().apply {");
+        sb.AppendLine("            layout = BoxLayout(this, BoxLayout.Y_AXIS)");
+        sb.AppendLine("            isOpaque = false");
+        sb.AppendLine("            val sp = node.doubleProp(\"spacing\", 8.0).toInt()");
+        sb.AppendLine("            node.children.forEachIndexed { idx, child ->");
+        sb.AppendLine("                if (idx > 0) add(Box.createVerticalStrut(sp))");
+        sb.AppendLine("                val c = buildSwingWidget(child)");
+        sb.AppendLine("                c.alignmentX = Component.LEFT_ALIGNMENT");
+        sb.AppendLine("                add(c)");
+        sb.AppendLine("            }");
+        sb.AppendLine("        }");
+        sb.AppendLine("        \"HorizontalStack\", \"ResponsiveStack\" -> JPanel().apply {");
+        sb.AppendLine("            layout = BoxLayout(this, BoxLayout.X_AXIS)");
+        sb.AppendLine("            isOpaque = false");
+        sb.AppendLine("            val sp = node.doubleProp(\"spacing\", 8.0).toInt()");
+        sb.AppendLine("            node.children.forEachIndexed { idx, child ->");
+        sb.AppendLine("                if (idx > 0) add(Box.createHorizontalStrut(sp))");
+        sb.AppendLine("                add(buildSwingWidget(child))");
+        sb.AppendLine("            }");
+        sb.AppendLine("        }");
+        sb.AppendLine("        \"ScrollView\" -> {");
+        sb.AppendLine("            val inner = JPanel().apply {");
+        sb.AppendLine("                layout = BoxLayout(this, BoxLayout.Y_AXIS)");
+        sb.AppendLine("                isOpaque = false");
+        sb.AppendLine("                node.children.forEach { add(buildSwingWidget(it)) }");
+        sb.AppendLine("            }");
+        sb.AppendLine("            JScrollPane(inner)");
+        sb.AppendLine("        }");
+        sb.AppendLine("        \"Label\" -> JLabel(node.stringProp(\"text\", \"\")).apply {");
+        sb.AppendLine("            val size = node.doubleProp(\"fontSize\", 16.0).toFloat()");
+        sb.AppendLine("            val style = (if (node.boolProp(\"bold\")) Font.BOLD else 0) or (if (node.boolProp(\"italic\")) Font.ITALIC else 0)");
+        sb.AppendLine("            font = font.deriveFont(style, size)");
+        sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color(0xE6, 0xE6, 0xF0)");
+        sb.AppendLine("        }");
+        sb.AppendLine("        \"Button\" -> JButton(node.stringProp(\"text\", \"Button\")).apply {");
+        sb.AppendLine("            val onTap = node.prop(\"onTap\")");
+        sb.AppendLine("            if (onTap != null) addActionListener { ssCallBlock(onTap) }");
+        sb.AppendLine("        }");
+        sb.AppendLine("        \"ListView\" -> JPanel().apply {");
+        sb.AppendLine("            layout = BoxLayout(this, BoxLayout.Y_AXIS)");
+        sb.AppendLine("            isOpaque = false");
+        sb.AppendLine("            val items = node.prop(\"items\") as? List<*> ?: emptyList<Any?>()");
+        sb.AppendLine("            val sp = node.doubleProp(\"spacing\", 6.0).toInt()");
+        sb.AppendLine("            items.forEachIndexed { idx, item ->");
+        sb.AppendLine("                if (idx > 0) add(Box.createVerticalStrut(sp))");
+        sb.AppendLine("                add(JLabel(\"• ${ssAsString(item)}\").apply { foreground = Color(0xE6, 0xE6, 0xF0) })");
+        sb.AppendLine("            }");
+        sb.AppendLine("        }");
+        sb.AppendLine("        else -> JLabel(\"[${node.kind}]\").apply { foreground = Color.LIGHT_GRAY }");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    val pad = node.doubleProp(\"padding\", 0.0).toInt()");
+        sb.AppendLine("    val bg = toAwtColor(node.colorProp(\"backgroundColor\"))");
+        sb.AppendLine("    if (pad > 0 || bg != null) {");
+        sb.AppendLine("        return JPanel(BorderLayout()).apply {");
+        sb.AppendLine("            isOpaque = bg != null");
+        sb.AppendLine("            if (bg != null) background = bg");
+        sb.AppendLine("            if (pad > 0) border = BorderFactory.createEmptyBorder(pad, pad, pad, pad)");
+        sb.AppendLine("            add(comp, BorderLayout.CENTER)");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
+        sb.AppendLine("    return comp");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("fun main(args: Array<String>) {");
+        sb.AppendLine($"    val selectedApp = args.firstOrNull {{ !it.startsWith(\"--\") }} ?: \"{entryClass}\"");
+        sb.AppendLine("    val smokeTest = args.contains(\"--smoke-test\") || args.contains(\"--headless\")");
+        sb.AppendLine("    if (smokeTest || GraphicsEnvironment.isHeadless() || ssCreateMvuApp(selectedApp) == null) {");
+        sb.AppendLine("        ssRunSmokeTest(selectedApp)");
+        sb.AppendLine("        return");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    SwingUtilities.invokeLater {");
+        sb.AppendLine($"        val frame = JFrame(\"{projectName} — Native Kotlin ($selectedApp)\")");
+        sb.AppendLine("        frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE");
+        sb.AppendLine("        frame.size = Dimension(720, 520)");
+        sb.AppendLine("        val root = JPanel(BorderLayout()).apply { background = Color(0x11, 0x11, 0x1B) }");
+        sb.AppendLine("        val host = JPanel(BorderLayout()).apply {");
+        sb.AppendLine("            background = Color(0x11, 0x11, 0x1B)");
+        sb.AppendLine("            border = BorderFactory.createEmptyBorder(16, 16, 16, 16)");
+        sb.AppendLine("        }");
+        sb.AppendLine("        val stateBar = JLabel(\"State: ...\").apply {");
+        sb.AppendLine("            foreground = Color(0xA6, 0xAD, 0xC8)");
+        sb.AppendLine("            border = BorderFactory.createEmptyBorder(8, 14, 8, 14)");
+        sb.AppendLine("        }");
+        sb.AppendLine();
+        sb.AppendLine("        var currentStore: SmallSharpMVUStore? = null");
+        sb.AppendLine("        fun mount(appName: String) {");
+        sb.AppendLine("            currentStore?.dispose()");
+        sb.AppendLine("            val app = ssCreateMvuApp(appName) ?: return");
+        sb.AppendLine("            val store = SmallSharpMVUStore(app)");
+        sb.AppendLine("            currentStore = store");
+        sb.AppendLine($"            frame.title = \"{projectName} — Native Kotlin ($appName)\"");
+        sb.AppendLine("            fun repaintTree(model: Any?, tree: SmallSharpWidget?) {");
+        sb.AppendLine("                host.removeAll()");
+        sb.AppendLine("                if (tree != null) host.add(buildSwingWidget(tree), BorderLayout.NORTH)");
+        sb.AppendLine("                stateBar.text = \"State: $model\"");
+        sb.AppendLine("                host.revalidate()");
+        sb.AppendLine("                host.repaint()");
+        sb.AppendLine("            }");
+        sb.AppendLine("            store.subscribe { m, t -> SwingUtilities.invokeLater { repaintTree(m, t) } }");
+        sb.AppendLine("            repaintTree(store.model, store.render())");
+        sb.AppendLine("        }");
+        sb.AppendLine("        frame.addWindowListener(object : java.awt.event.WindowAdapter() {");
+        sb.AppendLine("            override fun windowClosing(e: java.awt.event.WindowEvent?) { currentStore?.dispose() }");
+        sb.AppendLine("        })");
+        sb.AppendLine();
+        sb.AppendLine("        val picker = JComboBox(ssAvailableApps.toTypedArray()).apply {");
+        sb.AppendLine("            selectedItem = selectedApp");
+        sb.AppendLine("            addActionListener { (selectedItem as? String)?.let(::mount) }");
+        sb.AppendLine("        }");
+        sb.AppendLine("        val header = JPanel(BorderLayout()).apply {");
+        sb.AppendLine("            background = Color(0x18, 0x18, 0x25)");
+        sb.AppendLine("            border = BorderFactory.createEmptyBorder(10, 14, 10, 14)");
+        sb.AppendLine($"            add(JLabel(\"{projectName} — Native Kotlin\").apply {{ foreground = Color.WHITE }}, BorderLayout.WEST)");
+        sb.AppendLine("            add(picker, BorderLayout.EAST)");
+        sb.AppendLine("        }");
+        sb.AppendLine("        val footer = JPanel(BorderLayout()).apply {");
+        sb.AppendLine("            background = Color(0x18, 0x18, 0x25)");
+        sb.AppendLine("            add(stateBar, BorderLayout.WEST)");
+        sb.AppendLine("        }");
+        sb.AppendLine("        root.add(header, BorderLayout.NORTH)");
+        sb.AppendLine("        root.add(host, BorderLayout.CENTER)");
+        sb.AppendLine("        root.add(footer, BorderLayout.SOUTH)");
+        sb.AppendLine("        frame.contentPane = root");
+        sb.AppendLine("        mount(selectedApp)");
+        sb.AppendLine("        frame.setLocationRelativeTo(null)");
+        sb.AppendLine("        frame.isVisible = true");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    private static string ResolveKotlinInteropSourceDir(string rawPath, string? projectRoot, string? outputDir)
+    {
+        if (string.IsNullOrWhiteSpace(projectRoot) || string.IsNullOrWhiteSpace(outputDir))
+            return rawPath.TrimEnd('/') + "/src/commonMain/kotlin";
+        var fullLib = Path.GetFullPath(Path.Combine(projectRoot, rawPath, "src", "commonMain", "kotlin"));
+        return Path.GetRelativePath(outputDir, fullLib).Replace('\\', '/');
+    }
+
+    private static bool IsMvuSubclass(IReadOnlyList<ClassNode> classes, ClassNode cls)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { cls.Name };
+        var current = cls.SuperclassName;
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            if (current == "SmalltalkMVUApp") return true;
+            if (!visited.Add(current)) return false;
+            current = classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
+    }
+
+    private static HashSet<string> CollectAllInstanceVariables(IReadOnlyList<ClassNode> classes, ClassNode cls)
+    {
+        var ivars = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var current = cls;
+        while (current is not null && visited.Add(current.Name))
+        {
+            foreach (var v in current.InstanceVariables)
+                ivars.Add(v);
+            current = classes.FirstOrDefault(c => c.Name == current.SuperclassName);
+        }
+        return ivars;
+    }
+
+    private static bool NeedsOverride(
+        IReadOnlyList<ClassNode> classes,
+        IReadOnlyList<MethodNode> methods,
+        ClassNode cls,
+        MethodNode method)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { cls.Name };
+        var current = cls.SuperclassName;
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            if (current == "SmalltalkMVUApp" && !method.IsClassSide &&
+                method.Selector is "init" or "update:model:" or "view:dispatch:" or "subscriptions:")
+                return true;
+
+            if (current is "SmalltalkObject" or "SmalltalkMVUApp" && !method.IsClassSide &&
+                method.Selector == "yourself")
+                return true;
+
+            if (current is "ComputationBuilder" or "OptionBuilder" or "ResultBuilder" or "ListBuilder" &&
+                !method.IsClassSide &&
+                method.Selector is "bind:do:" or "return:" or "returnFrom:" or "zero" or "yield:" or "yieldFrom:" or "combine:with:" or "for:do:" or "merge:with:do:")
+                return true;
+
+            if (!visited.Add(current))
+                break;
+
+            if (methods.Any(m =>
+                m.ClassName == current &&
+                m.IsClassSide == method.IsClassSide &&
+                m.Selector == method.Selector &&
+                m.Parameters.Count == method.Parameters.Count &&
+                m.Platform is TargetPlatform.Shared or TargetPlatform.Android))
+                return true;
+
+            current = classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
     }
 
     private static string ToCamelCase(string selector)
@@ -92,5 +510,2126 @@ public class KotlinEmitter
         var parts = selector.Split(':', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return selector;
         return parts[0] + string.Concat(parts.Skip(1).Select(p => char.ToUpperInvariant(p[0]) + p[1..]));
+    }
+
+    private static string EscapeKotlinIdent(string name)
+        => KotlinKeywords.Contains(name) ? $"`{name}`" : name;
+
+    private static void EmitKotlinRuntime(StringBuilder sb, bool includeFallbackOfflineSyncEngine)
+    {
+        sb.AppendLine("""
+// =========================================================================
+// SmallSharp Kotlin Runtime
+// =========================================================================
+
+data class SmallSharpSymbol(val name: String) {
+    override fun toString(): String = "#$name"
+}
+
+open class SmallSharpObject {
+    open fun yourself(): Any? = this
+}
+
+open class SmallSharpMVUApp : SmallSharpObject() {
+    open fun init(): Any? = ssDict(emptyList())
+    open fun updateModel(msg: Any?, model: Any?): Any? = model
+    open fun viewDispatch(model: Any?, dispatch: Any?): Any? = SmallSharpWidget("VerticalStack")
+    open fun subscriptions(model: Any?): Any? = SmallSharpSub.None
+}
+
+class SmallSharpWidget(val kind: String) {
+    val props: MutableMap<String, Any?> = linkedMapOf()
+    val children: MutableList<SmallSharpWidget> = mutableListOf()
+
+    fun prop(key: String): Any? = props[key]
+    fun stringProp(key: String, default: String = ""): String =
+        props[key]?.let { ssAsString(it) } ?: default
+    fun doubleProp(key: String, default: Double = 0.0): Double =
+        props[key]?.let { ssDouble(it) } ?: default
+    fun boolProp(key: String): Boolean = ssBool(props[key])
+    fun colorProp(key: String): SmallSharpColor? = ssColor(props[key])
+
+    override fun toString(): String = "a $kind(children: ${children.size})"
+}
+
+data class SmallSharpColor(val argb: Long)
+
+fun ssColor(value: Any?): SmallSharpColor? {
+    if (value == null) return null
+    val raw = ((value as? SmallSharpSymbol)?.name ?: ssAsString(value)).trim()
+    return when (raw.lowercase()) {
+        "blue" -> SmallSharpColor(0xFF007AFF)
+        "red" -> SmallSharpColor(0xFFFF3B30)
+        "green" -> SmallSharpColor(0xFF34C759)
+        "yellow" -> SmallSharpColor(0xFFFFCC00)
+        "orange" -> SmallSharpColor(0xFFFF9500)
+        "purple" -> SmallSharpColor(0xFFAF52DE)
+        "pink" -> SmallSharpColor(0xFFFF2D55)
+        "gray", "grey" -> SmallSharpColor(0xFF8E8E93)
+        "white" -> SmallSharpColor(0xFFFFFFFF)
+        "black" -> SmallSharpColor(0xFF000000)
+        "clear", "transparent" -> SmallSharpColor(0x00000000)
+        "cyan" -> SmallSharpColor(0xFF32ADE6)
+        "teal" -> SmallSharpColor(0xFF30B0C7)
+        "indigo" -> SmallSharpColor(0xFF5856D6)
+        "mint" -> SmallSharpColor(0xFF00C7BE)
+        "brown" -> SmallSharpColor(0xFFA2845E)
+        else -> {
+            val hex = if (raw.startsWith("#")) raw.drop(1) else raw
+            when (hex.length) {
+                6 -> hex.toLongOrNull(16)?.let { SmallSharpColor(0xFF000000L or it) }
+                8 -> hex.toLongOrNull(16)?.let { SmallSharpColor(it) }
+                else -> null
+            }
+        }
+    }
+}
+
+class SmallSharpTaskException(val errorValue: Any?) : RuntimeException(ssAsString(errorValue))
+
+object SmallSharpAsyncPools {
+    val scheduler: ScheduledExecutorService = Executors.newScheduledThreadPool(2) { r ->
+        Thread(r, "smallsharp-scheduler").apply { isDaemon = true }
+    }
+    val workers = Executors.newCachedThreadPool { r ->
+        Thread(r, "smallsharp-worker").apply { isDaemon = true }
+    }
+    val httpClient: HttpClient = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(15))
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+}
+
+class SmallSharpTask(val future: CompletableFuture<Any?>) {
+    fun then(block: Any?): SmallSharpTask {
+        val next = future.thenComposeAsync({ value ->
+            val res = ssCallBlock(block, value)
+            if (res is SmallSharpTask) res.future
+            else CompletableFuture.completedFuture(res)
+        }, SmallSharpAsyncPools.workers)
+        return SmallSharpTask(next)
+    }
+
+    fun catchError(errorBlock: Any?): SmallSharpTask {
+        val result = CompletableFuture<Any?>()
+        future.whenCompleteAsync({ value, ex ->
+            if (ex == null) {
+                result.complete(value)
+            } else {
+                val root = unwrapThrowable(ex)
+                if (root is CancellationException) {
+                    result.cancel(true)
+                } else {
+                    try {
+                        val recovered = ssCallBlock(errorBlock, extractErrorValue(root))
+                        if (recovered is SmallSharpTask) {
+                            recovered.future.whenComplete { v2, e2 ->
+                                if (e2 == null) result.complete(v2) else result.completeExceptionally(e2)
+                            }
+                        } else {
+                            result.complete(recovered)
+                        }
+                    } catch (t: Throwable) {
+                        result.completeExceptionally(t)
+                    }
+                }
+            }
+        }, SmallSharpAsyncPools.workers)
+        return SmallSharpTask(result)
+    }
+
+    fun finallyDo(cleanupBlock: Any?): SmallSharpTask {
+        val result = CompletableFuture<Any?>()
+        future.whenCompleteAsync({ value, ex ->
+            try {
+                ssCallBlock(cleanupBlock)
+            } catch (cleanupEx: Throwable) {
+                result.completeExceptionally(cleanupEx)
+                return@whenCompleteAsync
+            }
+            if (ex == null) result.complete(value)
+            else result.completeExceptionally(ex)
+        }, SmallSharpAsyncPools.workers)
+        return SmallSharpTask(result)
+    }
+
+    fun cancel() {
+        future.cancel(true)
+    }
+
+    fun awaitValue(): Any? {
+        return try {
+            future.join()
+        } catch (ex: CompletionException) {
+            val root = unwrapThrowable(ex)
+            throw RuntimeException(ssAsString(extractErrorValue(root)), root)
+        }
+    }
+
+    override fun toString(): String = when {
+        future.isCancelled -> "a Task(cancelled)"
+        future.isCompletedExceptionally -> "a Task(rejected)"
+        future.isDone -> "a Task(resolved)"
+        else -> "a Task(pending)"
+    }
+
+    companion object {
+        fun resolved(value: Any?): SmallSharpTask = SmallSharpTask(CompletableFuture.completedFuture(value))
+
+        fun rejected(error: Any?): SmallSharpTask {
+            val f = CompletableFuture<Any?>()
+            f.completeExceptionally(SmallSharpTaskException(error))
+            return SmallSharpTask(f)
+        }
+
+        fun delay(ms: Any?): SmallSharpTask {
+            val delayMs = maxOf(0L, ssInt(ms).toLong())
+            val f = CompletableFuture<Any?>()
+            val scheduled = SmallSharpAsyncPools.scheduler.schedule({ f.complete(null) }, delayMs, TimeUnit.MILLISECONDS)
+            f.whenComplete { _, _ -> if (f.isCancelled) scheduled.cancel(false) }
+            return SmallSharpTask(f)
+        }
+
+        fun run(block: Any?): SmallSharpTask {
+            val f = CompletableFuture.supplyAsync({ ssCallBlock(block) }, SmallSharpAsyncPools.workers)
+            return SmallSharpTask(f)
+        }
+
+        fun all(items: Any?): SmallSharpTask {
+            val list = ssCoerceList(items)
+            val futures = list.map { it ->
+                if (it is SmallSharpTask) it.future else CompletableFuture.completedFuture(it)
+            }
+            val combined = CompletableFuture.allOf(*futures.toTypedArray()).thenApply {
+                futures.map { it.join() }
+            }
+            return SmallSharpTask(combined.thenApply { it as Any? })
+        }
+
+        fun unwrapThrowable(ex: Throwable): Throwable {
+            var cur = ex
+            while (cur is CompletionException && cur.cause != null) cur = cur.cause!!
+            return cur
+        }
+
+        fun extractErrorValue(ex: Throwable): Any? {
+            val root = unwrapThrowable(ex)
+            return if (root is SmallSharpTaskException) (root.errorValue ?: root.message) else (root.message ?: root.toString())
+        }
+    }
+}
+
+object SmallSharpHttp {
+    fun get(urlObj: Any?): SmallSharpTask {
+        val url = ssAsString(urlObj)
+        return try {
+            val req = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(15))
+                .GET()
+                .build()
+            val fut = SmallSharpAsyncPools.httpClient
+                .sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .thenApply<Any?> { resp ->
+                    if (resp.statusCode() >= 400) {
+                        throw SmallSharpTaskException("HTTP ${resp.statusCode()} ($url)")
+                    }
+                    resp.body()
+                }
+            SmallSharpTask(fut)
+        } catch (ex: Throwable) {
+            SmallSharpTask.rejected(ex.message ?: ex.toString())
+        }
+    }
+}
+
+sealed class SmallSharpCmd {
+    object None : SmallSharpCmd() { override fun toString() = "Cmd none" }
+    data class OfMsg(val msg: Any?) : SmallSharpCmd()
+    data class Delay(val ms: Long, val key: String?, val msg: Any?) : SmallSharpCmd()
+    data class Batch(val cmds: List<SmallSharpCmd>) : SmallSharpCmd()
+    data class Cancel(val key: String) : SmallSharpCmd()
+    data class RunTask(val task: SmallSharpTask, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
+    data class RunBlock(val work: Any?, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
+
+    companion object {
+        fun ofMsg(msg: Any?): SmallSharpCmd = OfMsg(msg)
+        fun delay(ms: Any?, msg: Any?, key: Any? = null): SmallSharpCmd =
+            Delay(maxOf(0L, ssInt(ms).toLong()), key?.let { ssKeyString(it) }, msg)
+        fun run(work: Any?, onSuccess: Any?, onError: Any?, key: Any? = null): SmallSharpCmd =
+            RunBlock(work, key?.let { ssKeyString(it) }, onSuccess, onError)
+        fun batch(items: Any?): SmallSharpCmd {
+            val cmds = ssCoerceList(items).filterIsInstance<SmallSharpCmd>().filter { it !== None }
+            return if (cmds.isEmpty()) None else Batch(cmds)
+        }
+        fun cancel(key: Any?): SmallSharpCmd = Cancel(ssKeyString(key))
+    }
+}
+
+sealed class SmallSharpSub {
+    object None : SmallSharpSub() { override fun toString() = "Sub none" }
+    data class Batch(val subs: List<SmallSharpSub>) : SmallSharpSub()
+    data class Every(val key: String, val ms: Long, val msg: Any?) : SmallSharpSub()
+
+    fun flattenByKey(): Map<String, Every> {
+        val acc = linkedMapOf<String, Every>()
+        fun collect(s: SmallSharpSub) {
+            when (s) {
+                is None -> return
+                is Every -> acc[s.key] = s
+                is Batch -> s.subs.forEach { collect(it) }
+            }
+        }
+        collect(this)
+        return acc
+    }
+
+    companion object {
+        fun every(key: Any?, ms: Any?, msg: Any?): SmallSharpSub {
+            val rawKey = ssKeyString(key)
+            val k = if (rawKey.isBlank()) "__sub_every" else rawKey
+            return Every(k, maxOf(10L, ssInt(ms).toLong()), msg)
+        }
+        fun batch(items: Any?): SmallSharpSub {
+            val subs = ssCoerceList(items).filterIsInstance<SmallSharpSub>().filter { it !== None }
+            return if (subs.isEmpty()) None else Batch(subs)
+        }
+    }
+}
+
+data class SmallSharpTransition(val model: Any?, val cmd: SmallSharpCmd) {
+    companion object {
+        fun unwrap(value: Any?): Pair<Any?, SmallSharpCmd> =
+            if (value is SmallSharpTransition) Pair(value.model, value.cmd) else Pair(value, SmallSharpCmd.None)
+    }
+}
+
+fun ssWithCmd(model: Any?, cmd: Any?): SmallSharpTransition =
+    SmallSharpTransition(model, cmd as? SmallSharpCmd ?: SmallSharpCmd.None)
+
+fun ssTaskThen(task: Any?, fn: Any?): SmallSharpTask =
+    ((task as? SmallSharpTask) ?: SmallSharpTask.resolved(task)).then(fn)
+
+fun ssTaskCatch(task: Any?, fn: Any?): SmallSharpTask =
+    ((task as? SmallSharpTask) ?: SmallSharpTask.resolved(task)).catchError(fn)
+
+fun ssTaskFinally(task: Any?, fn: Any?): SmallSharpTask =
+    ((task as? SmallSharpTask) ?: SmallSharpTask.resolved(task)).finallyDo(fn)
+
+fun ssTaskCancel(task: Any?): Any? {
+    if (task is SmallSharpTask) task.cancel()
+    return task
+}
+
+fun ssTaskAwait(task: Any?): Any? =
+    if (task is SmallSharpTask) task.awaitValue() else task
+
+fun ssTaskToCmd(task: Any?, key: Any?, onSuccess: Any?, onError: Any?): SmallSharpCmd {
+    val t = (task as? SmallSharpTask) ?: SmallSharpTask.resolved(task)
+    val keyStr = key?.let { ssKeyString(it) }
+    return SmallSharpCmd.RunTask(t, keyStr, onSuccess, onError)
+}
+
+class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
+    private data class ActiveSubEntry(val ms: Long, val msgSig: String, val cancel: () -> Unit)
+
+    private val lock = Any()
+    private val disposed = AtomicBoolean(false)
+    private val activeCmds = ConcurrentHashMap<String, () -> Unit>()
+    private val activeSubs = ConcurrentHashMap<String, ActiveSubEntry>()
+    private val listeners = mutableListOf<(Any?, SmallSharpWidget?) -> Unit>()
+
+    var model: Any? = null
+        private set
+
+    init {
+        val (initModel, initCmd) = SmallSharpTransition.unwrap(app.init())
+        model = initModel
+        reconcileSubscriptions(app.subscriptions(initModel))
+        execute(initCmd)
+    }
+
+    fun subscribe(listener: (Any?, SmallSharpWidget?) -> Unit): () -> Unit {
+        synchronized(lock) { listeners.add(listener) }
+        return { synchronized(lock) { listeners.remove(listener) } }
+    }
+
+    fun dispatch(msg: Any?) {
+        if (disposed.get()) return
+        val nextCmd: SmallSharpCmd
+        val nextSub: Any?
+        val snapshotModel: Any?
+        val snapshotListeners: List<(Any?, SmallSharpWidget?) -> Unit>
+        val tree: SmallSharpWidget?
+        synchronized(lock) {
+            if (disposed.get()) return
+            val (m, c) = SmallSharpTransition.unwrap(app.updateModel(msg, model))
+            model = m
+            nextCmd = c
+            nextSub = app.subscriptions(model)
+            snapshotModel = model
+            tree = render()
+            snapshotListeners = listeners.toList()
+        }
+        reconcileSubscriptions(nextSub)
+        for (listener in snapshotListeners) {
+            listener(snapshotModel, tree)
+        }
+        execute(nextCmd)
+    }
+
+    fun reconcileSubscriptions(rawSub: Any?) {
+        if (disposed.get()) return
+        val sub = rawSub as? SmallSharpSub ?: SmallSharpSub.None
+        val desired = sub.flattenByKey()
+
+        val existingKeys = activeSubs.keys.toList()
+        for (key in existingKeys) {
+            if (!desired.containsKey(key)) {
+                activeSubs.remove(key)?.cancel?.invoke()
+            }
+        }
+
+        for ((key, spec) in desired) {
+            val sig = ssAsString(spec.msg)
+            val current = activeSubs[key]
+            if (current != null && current.ms == spec.ms && current.msgSig == sig) {
+                continue
+            }
+            activeSubs.remove(key)?.cancel?.invoke()
+            val cancelled = AtomicBoolean(false)
+            val future = SmallSharpAsyncPools.scheduler.scheduleAtFixedRate({
+                if (!cancelled.get() && !disposed.get()) {
+                    dispatch(spec.msg)
+                }
+            }, spec.ms, spec.ms, TimeUnit.MILLISECONDS)
+            activeSubs[key] = ActiveSubEntry(spec.ms, sig) {
+                cancelled.set(true)
+                future.cancel(false)
+            }
+        }
+    }
+
+    fun execute(cmd: SmallSharpCmd) {
+        if (disposed.get() || cmd === SmallSharpCmd.None) return
+        when (cmd) {
+            is SmallSharpCmd.None -> return
+            is SmallSharpCmd.OfMsg -> SmallSharpAsyncPools.workers.submit { dispatch(cmd.msg) }
+            is SmallSharpCmd.Batch -> cmd.cmds.forEach { execute(it) }
+            is SmallSharpCmd.Cancel -> activeCmds.remove(cmd.key)?.invoke()
+            is SmallSharpCmd.Delay -> {
+                val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
+                val cancelled = AtomicBoolean(false)
+                var cancelAction: () -> Unit = {}
+                val scheduled = SmallSharpAsyncPools.scheduler.schedule({
+                    activeCmds.remove(trackKey, cancelAction)
+                    if (!cancelled.get() && !disposed.get()) {
+                        dispatch(cmd.msg)
+                    }
+                }, cmd.ms, TimeUnit.MILLISECONDS)
+                cancelAction = {
+                    cancelled.set(true)
+                    scheduled.cancel(false)
+                }
+                if (cmd.key != null) activeCmds.put(cmd.key, cancelAction)?.invoke()
+                else activeCmds[trackKey] = cancelAction
+            }
+            is SmallSharpCmd.RunBlock -> {
+                val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
+                val cancelled = AtomicBoolean(false)
+                var cancelAction: () -> Unit = {}
+                val submitted = SmallSharpAsyncPools.workers.submit {
+                    try {
+                        if (cancelled.get() || disposed.get()) return@submit
+                        val value = ssCallBlock(cmd.work)
+                        if (!cancelled.get() && !disposed.get() && cmd.onSuccess != null) {
+                            val nextMsg = ssCallBlock(cmd.onSuccess, value)
+                            if (!cancelled.get() && !disposed.get() && nextMsg != null) dispatch(nextMsg)
+                        }
+                    } catch (ex: Throwable) {
+                        val root = SmallSharpTask.unwrapThrowable(ex)
+                        if (root !is CancellationException && !cancelled.get() && !disposed.get() && cmd.onError != null) {
+                            val errMsg = ssCallBlock(cmd.onError, SmallSharpTask.extractErrorValue(root))
+                            if (!cancelled.get() && !disposed.get() && errMsg != null) dispatch(errMsg)
+                        }
+                    } finally {
+                        activeCmds.remove(trackKey, cancelAction)
+                    }
+                }
+                cancelAction = {
+                    cancelled.set(true)
+                    submitted.cancel(true)
+                }
+                if (cmd.key != null) activeCmds.put(cmd.key, cancelAction)?.invoke()
+                else activeCmds[trackKey] = cancelAction
+            }
+            is SmallSharpCmd.RunTask -> {
+                val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
+                val cancelled = AtomicBoolean(false)
+                val cancelAction: () -> Unit = {
+                    cancelled.set(true)
+                    cmd.task.cancel()
+                }
+                if (cmd.key != null) activeCmds.put(cmd.key, cancelAction)?.invoke()
+                else activeCmds[trackKey] = cancelAction
+
+                cmd.task.future.whenCompleteAsync({ value, ex ->
+                    activeCmds.remove(trackKey, cancelAction)
+                    if (cancelled.get() || disposed.get()) return@whenCompleteAsync
+                    if (ex == null) {
+                        if (cmd.onSuccess != null) {
+                            val nextMsg = ssCallBlock(cmd.onSuccess, value)
+                            if (!cancelled.get() && !disposed.get() && nextMsg != null) dispatch(nextMsg)
+                        }
+                    } else {
+                        val root = SmallSharpTask.unwrapThrowable(ex)
+                        if (root !is CancellationException && cmd.onError != null) {
+                            val errMsg = ssCallBlock(cmd.onError, SmallSharpTask.extractErrorValue(root))
+                            if (!cancelled.get() && !disposed.get() && errMsg != null) dispatch(errMsg)
+                        }
+                    }
+                }, SmallSharpAsyncPools.workers)
+            }
+        }
+    }
+
+    fun render(): SmallSharpWidget? {
+        val dispatcher: (Any?) -> Any? = { msg ->
+            dispatch(msg)
+            null
+        }
+        return app.viewDispatch(model, dispatcher) as? SmallSharpWidget
+    }
+
+    fun dispose() {
+        if (!disposed.compareAndSet(false, true)) return
+        val pending = activeCmds.keys.toList()
+        for (k in pending) {
+            activeCmds.remove(k)?.invoke()
+        }
+        val subs = activeSubs.keys.toList()
+        for (k in subs) {
+            activeSubs.remove(k)?.cancel?.invoke()
+        }
+    }
+}
+
+fun ssWidgetProp(target: Any?, key: String, value: Any?): Any? {
+    if (target is SmallSharpWidget) {
+        target.props[key] = value
+        return target
+    }
+    return target
+}
+
+fun ssWidgetFlag(target: Any?, flag: String): Any? {
+    if (target is SmallSharpWidget) {
+        target.props[flag] = true
+        return target
+    }
+    return target
+}
+
+fun ssWidgetAdd(target: Any?, child: Any?): Any? {
+    if (target is SmallSharpWidget && child is SmallSharpWidget) {
+        target.children.add(child)
+        return target
+    }
+    return target
+}
+
+fun ssDict(pairs: List<Pair<Any?, Any?>>): Map<String, Any?> {
+    val result = linkedMapOf<String, Any?>()
+    for ((k, v) in pairs) {
+        result[ssKeyString(k)] = v
+    }
+    return result
+}
+
+fun ssKeyString(key: Any?): String = when (key) {
+    is SmallSharpSymbol -> key.name
+    is String -> key
+    else -> ssAsString(key)
+}
+
+fun ssAt(collection: Any?, key: Any?): Any? {
+    if (collection is Map<*, *>) {
+        return collection[ssKeyString(key)]
+    }
+    if (collection is List<*>) {
+        val idx = ssInt(key) - 1
+        if (idx in collection.indices) return collection[idx]
+    }
+    return null
+}
+
+fun ssAtPutImmutable(collection: Any?, key: Any?, value: Any?): Map<String, Any?> {
+    val copy = linkedMapOf<String, Any?>()
+    if (collection is Map<*, *>) {
+        for ((k, v) in collection) {
+            copy[ssKeyString(k)] = v
+        }
+    }
+    copy[ssKeyString(key)] = value
+    return copy
+}
+
+fun ssAddImmutable(collection: Any?, item: Any?): List<Any?> {
+    val copy = mutableListOf<Any?>()
+    if (collection is List<*>) copy.addAll(collection)
+    copy.add(item)
+    return copy
+}
+
+fun ssRemoveAtImmutable(collection: Any?, index: Any?): List<Any?> {
+    val copy = mutableListOf<Any?>()
+    if (collection is List<*>) copy.addAll(collection)
+    val idx = ssInt(index) - 1
+    if (idx in copy.indices) copy.removeAt(idx)
+    return copy
+}
+
+fun ssSize(collection: Any?): Int = when (collection) {
+    is List<*> -> collection.size
+    is Map<*, *> -> collection.size
+    is String -> collection.length
+    else -> 0
+}
+
+fun ssInt(value: Any?): Int = when (value) {
+    is Int -> value
+    is Long -> value.toInt()
+    is Double -> value.toInt()
+    is Float -> value.toInt()
+    is Number -> value.toInt()
+    is String -> value.toIntOrNull() ?: 0
+    else -> 0
+}
+
+fun ssDouble(value: Any?): Double = when (value) {
+    is Double -> value
+    is Float -> value.toDouble()
+    is Int -> value.toDouble()
+    is Long -> value.toDouble()
+    is Number -> value.toDouble()
+    is String -> value.toDoubleOrNull() ?: 0.0
+    else -> 0.0
+}
+
+fun ssBool(value: Any?): Boolean = value as? Boolean ?: false
+
+fun ssAsString(value: Any?): String = when (value) {
+    null -> "nil"
+    is String -> value
+    is SmallSharpSymbol -> value.toString()
+    is Int -> value.toString()
+    is Double -> value.toString()
+    is Boolean -> if (value) "true" else "false"
+    else -> value.toString()
+}
+
+fun ssConcat(lhs: Any?, rhs: Any?): String = ssAsString(lhs) + ssAsString(rhs)
+
+fun ssAdd(lhs: Any?, rhs: Any?): Any {
+    if (lhs is Int && rhs is Int) return lhs + rhs
+    return ssDouble(lhs) + ssDouble(rhs)
+}
+
+fun ssSub(lhs: Any?, rhs: Any?): Any {
+    if (lhs is Int && rhs is Int) return lhs - rhs
+    return ssDouble(lhs) - ssDouble(rhs)
+}
+
+fun ssMul(lhs: Any?, rhs: Any?): Any {
+    if (lhs is Int && rhs is Int) return lhs * rhs
+    return ssDouble(lhs) * ssDouble(rhs)
+}
+
+fun ssDiv(lhs: Any?, rhs: Any?): Any {
+    val r = ssDouble(rhs)
+    if (r == 0.0) return 0.0
+    return ssDouble(lhs) / r
+}
+
+fun ssEq(lhs: Any?, rhs: Any?): Boolean {
+    if (lhs == null && rhs == null) return true
+    if (lhs == null || rhs == null) return false
+    if (lhs === rhs) return true
+    if (lhs is SmallSharpOption && rhs is SmallSharpOption) {
+        if (lhs.isSome != rhs.isSome) return false
+        return !lhs.isSome || ssEq(lhs.value, rhs.value)
+    }
+    if (lhs is SmallSharpResult && rhs is SmallSharpResult) {
+        if (lhs.isOk != rhs.isOk) return false
+        return if (lhs.isOk) ssEq(lhs.value, rhs.value) else ssEq(lhs.error, rhs.error)
+    }
+    if (lhs is SmallSharpSymbol && rhs is SmallSharpSymbol) return lhs == rhs
+    if (lhs is String && rhs is String) return lhs == rhs
+    if (lhs is Int && rhs is Int) return lhs == rhs
+    if (lhs is Double && rhs is Double) return lhs == rhs
+    if (lhs is Number && rhs is Number) return lhs.toDouble() == rhs.toDouble()
+    if (lhs is Boolean && rhs is Boolean) return lhs == rhs
+    return ssAsString(lhs) == ssAsString(rhs)
+}
+
+fun ssLt(lhs: Any?, rhs: Any?): Boolean = ssDouble(lhs) < ssDouble(rhs)
+fun ssGt(lhs: Any?, rhs: Any?): Boolean = ssDouble(lhs) > ssDouble(rhs)
+fun ssLe(lhs: Any?, rhs: Any?): Boolean = ssDouble(lhs) <= ssDouble(rhs)
+fun ssGe(lhs: Any?, rhs: Any?): Boolean = ssDouble(lhs) >= ssDouble(rhs)
+
+@Suppress("UNCHECKED_CAST")
+fun ssCallBlock(block: Any?): Any? = when (block) {
+    is SmallSharpOption -> if (block.isSome) block.value else null
+    is SmallSharpResult -> if (block.isOk) block.value else null
+    is Function0<*> -> block.invoke()
+    is Function1<*, *> -> (block as Function1<Any?, Any?>).invoke(null)
+    else -> block
+}
+
+@Suppress("UNCHECKED_CAST")
+fun ssCallBlock(block: Any?, arg: Any?): Any? = when (block) {
+    is Function1<*, *> -> (block as Function1<Any?, Any?>).invoke(arg)
+    is Function0<*> -> block.invoke()
+    else -> block
+}
+
+@Suppress("UNCHECKED_CAST")
+fun ssCallBlock(block: Any?, arg1: Any?, arg2: Any?): Any? = when (block) {
+    is Function2<*, *, *> -> (block as Function2<Any?, Any?, Any?>).invoke(arg1, arg2)
+    is Function1<*, *> -> (block as Function1<Any?, Any?>).invoke(arg1)
+    is Function0<*> -> block.invoke()
+    else -> block
+}
+
+fun ssMatch(subject: Any?, cases: List<Pair<Any?, Any?>>): Any? {
+    if (subject is SmallSharpOption) {
+        val tag = if (subject.isSome) "some" else "none"
+        for ((pattern, branch) in cases) {
+            if (pattern is SmallSharpSymbol && pattern.name == tag) {
+                return if (subject.isSome) ssCallBlock(branch, subject.value) else ssCallBlock(branch)
+            }
+        }
+    } else if (subject is SmallSharpResult) {
+        val tag = if (subject.isOk) "ok" else "error"
+        for ((pattern, branch) in cases) {
+            if (pattern is SmallSharpSymbol && pattern.name == tag) {
+                return if (subject.isOk) ssCallBlock(branch, subject.value) else ssCallBlock(branch, subject.error)
+            }
+        }
+    }
+    var wildcard: Any? = null
+    for ((pattern, branch) in cases) {
+        if (pattern is SmallSharpSymbol && pattern.name == "_") {
+            wildcard = branch
+            continue
+        }
+        if (ssEq(subject, pattern)) {
+            return ssCallBlock(branch, subject)
+        }
+    }
+    return if (wildcard != null) ssCallBlock(wildcard, subject) else null
+}
+
+// =========================================================================
+// SmallSharp F#-Style Monads & Computation Expressions
+// =========================================================================
+
+class SmallSharpOption private constructor(val isSome: Boolean, val value: Any?) {
+    companion object {
+        val none: SmallSharpOption = SmallSharpOption(false, null)
+        fun some(value: Any?): SmallSharpOption = SmallSharpOption(true, value)
+        fun ofNullable(value: Any?): SmallSharpOption = if (value == null) none else some(value)
+    }
+    override fun toString(): String = if (isSome) "Some(${ssAsString(value)})" else "None"
+}
+
+class SmallSharpResult private constructor(val isOk: Boolean, val value: Any?, val error: Any?) {
+    companion object {
+        fun ok(value: Any?): SmallSharpResult = SmallSharpResult(true, value, null)
+        fun error(err: Any?): SmallSharpResult = SmallSharpResult(false, null, err)
+    }
+    override fun toString(): String = if (isOk) "Ok(${ssAsString(value)})" else "Error(${ssAsString(error)})"
+}
+
+open class ComputationBuilder : SmallSharpObject() {
+    open fun bindDo(m: Any?, fn: Any?): Any? = ssCallBlock(fn, m)
+    open fun `return`(value: Any?): Any? = value
+    open fun returnFrom(m: Any?): Any? = m
+    open fun zero(): Any? = null
+    open fun yield(value: Any?): Any? = `return`(value)
+    open fun yieldFrom(m: Any?): Any? = returnFrom(m)
+    open fun combineWith(first: Any?, secondBlock: Any?): Any? =
+        bindDo(first, { _: Any? -> ssCallBlock(secondBlock) })
+    open fun forDo(collection: Any?, bodyBlock: Any?): Any? {
+        var acc: Any? = zero()
+        for (item in ssCoerceList(collection)) {
+            acc = combineWith(acc, { ssCallBlock(bodyBlock, item) })
+        }
+        return acc
+    }
+    open fun mergeWithDo(first: Any?, second: Any?, fn: Any?): Any? =
+        bindDo(first, { a: Any? -> bindDo(second, { b: Any? -> ssCallBlock(fn, a, b) }) })
+}
+
+open class OptionBuilder : ComputationBuilder() {
+    companion object { val shared = OptionBuilder() }
+    override fun bindDo(m: Any?, fn: Any?): Any? {
+        val opt = ssCoerceOption(m)
+        return if (opt.isSome) ssCallBlock(fn, opt.value) else SmallSharpOption.none
+    }
+    override fun `return`(value: Any?): Any? = SmallSharpOption.some(value)
+    override fun returnFrom(m: Any?): Any? = ssCoerceOption(m)
+    override fun zero(): Any? = SmallSharpOption.none
+    override fun combineWith(first: Any?, secondBlock: Any?): Any? {
+        val opt = ssCoerceOption(first)
+        return if (opt.isSome) opt else ssCallBlock(secondBlock)
+    }
+    override fun mergeWithDo(first: Any?, second: Any?, fn: Any?): Any? {
+        val o1 = ssCoerceOption(first)
+        val o2 = ssCoerceOption(second)
+        return if (o1.isSome && o2.isSome) ssCallBlock(fn, o1.value, o2.value) else SmallSharpOption.none
+    }
+    override fun forDo(collection: Any?, bodyBlock: Any?): Any? {
+        var last: Any? = SmallSharpOption.some(null)
+        for (item in ssCoerceList(collection)) {
+            val step = ssCallBlock(bodyBlock, item)
+            if (step is SmallSharpOption && !step.isSome) return SmallSharpOption.none
+            last = step
+        }
+        return last
+    }
+}
+
+open class ResultBuilder : ComputationBuilder() {
+    companion object { val shared = ResultBuilder() }
+    override fun bindDo(m: Any?, fn: Any?): Any? {
+        val res = ssCoerceResult(m)
+        return if (res.isOk) ssCallBlock(fn, res.value) else res
+    }
+    override fun `return`(value: Any?): Any? = SmallSharpResult.ok(value)
+    override fun returnFrom(m: Any?): Any? = ssCoerceResult(m)
+    override fun zero(): Any? = SmallSharpResult.ok(null)
+    override fun combineWith(first: Any?, secondBlock: Any?): Any? {
+        if (first is SmallSharpResult && !first.isOk) return first
+        return ssCallBlock(secondBlock)
+    }
+    override fun mergeWithDo(first: Any?, second: Any?, fn: Any?): Any? {
+        val r1 = ssCoerceResult(first)
+        val r2 = ssCoerceResult(second)
+        if (!r1.isOk) return r1
+        if (!r2.isOk) return r2
+        return ssCallBlock(fn, r1.value, r2.value)
+    }
+    override fun forDo(collection: Any?, bodyBlock: Any?): Any? {
+        var last: Any? = SmallSharpResult.ok(null)
+        for (item in ssCoerceList(collection)) {
+            val step = ssCallBlock(bodyBlock, item)
+            if (step is SmallSharpResult && !step.isOk) return step
+            last = step
+        }
+        return last
+    }
+}
+
+open class ListBuilder : ComputationBuilder() {
+    companion object { val shared = ListBuilder() }
+    override fun bindDo(m: Any?, fn: Any?): Any? = ssFlatMap(m, fn)
+    override fun `return`(value: Any?): Any? = listOf<Any?>(value)
+    override fun returnFrom(m: Any?): Any? = ssCoerceList(m)
+    override fun zero(): Any? = emptyList<Any?>()
+    override fun yield(value: Any?): Any? = listOf<Any?>(value)
+    override fun yieldFrom(m: Any?): Any? = ssCoerceList(m)
+    override fun combineWith(first: Any?, secondBlock: Any?): Any? = ssListConcat(first, ssCallBlock(secondBlock))
+    override fun forDo(collection: Any?, bodyBlock: Any?): Any? = ssFlatMap(collection, bodyBlock)
+    override fun mergeWithDo(first: Any?, second: Any?, fn: Any?): Any? {
+        val acc = mutableListOf<Any?>()
+        val list2 = ssCoerceList(second)
+        for (a in ssCoerceList(first)) {
+            for (b in list2) {
+                val mapped = ssCallBlock(fn, a, b)
+                if (mapped is List<*>) acc.addAll(mapped)
+                else if (mapped != null) acc.add(mapped)
+            }
+        }
+        return acc
+    }
+}
+
+fun ssCoerceOption(value: Any?): SmallSharpOption = when (value) {
+    is SmallSharpOption -> value
+    null -> SmallSharpOption.none
+    else -> SmallSharpOption.some(value)
+}
+
+fun ssCoerceResult(value: Any?): SmallSharpResult = when (value) {
+    is SmallSharpResult -> value
+    else -> SmallSharpResult.ok(value)
+}
+
+fun ssCoerceList(value: Any?): List<Any?> = when (value) {
+    is List<*> -> value.toList()
+    null -> emptyList()
+    else -> listOf(value)
+}
+
+fun ssMonadBind(builder: Any?, m: Any?, fn: Any?): Any? =
+    if (builder is ComputationBuilder) builder.bindDo(m, fn) else ssCallBlock(fn, m)
+
+fun ssMonadReturn(builder: Any?, value: Any?): Any? =
+    if (builder is ComputationBuilder) builder.`return`(value) else value
+
+fun ssMonadReturnFrom(builder: Any?, m: Any?): Any? =
+    if (builder is ComputationBuilder) builder.returnFrom(m) else m
+
+fun ssMonadZero(builder: Any?): Any? =
+    if (builder is ComputationBuilder) builder.zero() else null
+
+fun ssMonadYield(builder: Any?, value: Any?): Any? =
+    if (builder is ComputationBuilder) builder.yield(value) else value
+
+fun ssMonadYieldFrom(builder: Any?, m: Any?): Any? =
+    if (builder is ComputationBuilder) builder.yieldFrom(m) else m
+
+fun ssMonadCombine(builder: Any?, first: Any?, secondBlock: Any?): Any? =
+    if (builder is ComputationBuilder) builder.combineWith(first, secondBlock) else ssCallBlock(secondBlock)
+
+fun ssMonadFor(builder: Any?, collection: Any?, bodyBlock: Any?): Any? =
+    if (builder is ComputationBuilder) builder.forDo(collection, bodyBlock) else null
+
+fun ssMonadMerge(builder: Any?, first: Any?, second: Any?, fn: Any?): Any? =
+    if (builder is ComputationBuilder) builder.mergeWithDo(first, second, fn) else ssCallBlock(fn, first, second)
+
+fun ssIsSome(x: Any?): Boolean = (x as? SmallSharpOption)?.isSome ?: false
+fun ssIsNone(x: Any?): Boolean = (x as? SmallSharpOption)?.let { !it.isSome } ?: (x == null)
+fun ssIsOk(x: Any?): Boolean = (x as? SmallSharpResult)?.isOk ?: false
+fun ssIsError(x: Any?): Boolean = (x as? SmallSharpResult)?.let { !it.isOk } ?: false
+fun ssErrorValue(x: Any?): Any? = (x as? SmallSharpResult)?.error
+
+fun ssDefaultValue(x: Any?, fallback: Any?): Any? = when (x) {
+    is SmallSharpOption -> if (x.isSome) x.value else fallback
+    is SmallSharpResult -> if (x.isOk) x.value else fallback
+    else -> x ?: fallback
+}
+
+fun ssDefaultWith(x: Any?, fn: Any?): Any? = when (x) {
+    is SmallSharpOption -> if (x.isSome) x.value else ssCallBlock(fn)
+    is SmallSharpResult -> if (x.isOk) x.value else ssCallBlock(fn, x.error)
+    else -> x ?: ssCallBlock(fn)
+}
+
+fun ssMap(x: Any?, fn: Any?): Any? = when (x) {
+    is SmallSharpOption -> if (x.isSome) SmallSharpOption.some(ssCallBlock(fn, x.value)) else SmallSharpOption.none
+    is SmallSharpResult -> if (x.isOk) SmallSharpResult.ok(ssCallBlock(fn, x.value)) else x
+    is List<*> -> x.map { ssCallBlock(fn, it) }
+    else -> x
+}
+
+fun ssMapError(x: Any?, fn: Any?): Any? =
+    if (x is SmallSharpResult && !x.isOk) SmallSharpResult.error(ssCallBlock(fn, x.error)) else x
+
+fun ssBind(x: Any?, fn: Any?): Any? = when (x) {
+    is SmallSharpOption -> if (x.isSome) ssCoerceOption(ssCallBlock(fn, x.value)) else SmallSharpOption.none
+    is SmallSharpResult -> if (x.isOk) ssCoerceResult(ssCallBlock(fn, x.value)) else x
+    is List<*> -> ssFlatMap(x, fn)
+    else -> x
+}
+
+fun ssFilter(x: Any?, fn: Any?): Any? = when (x) {
+    is SmallSharpOption -> if (x.isSome && ssBool(ssCallBlock(fn, x.value))) x else SmallSharpOption.none
+    is List<*> -> x.filter { ssBool(ssCallBlock(fn, it)) }
+    else -> x
+}
+
+fun ssMatchSomeNone(x: Any?, someFn: Any?, noneFn: Any?): Any? {
+    val o = ssCoerceOption(x)
+    return if (o.isSome) ssCallBlock(someFn, o.value) else ssCallBlock(noneFn)
+}
+
+fun ssMatchOkError(x: Any?, okFn: Any?, errFn: Any?): Any? {
+    val r = ssCoerceResult(x)
+    return if (r.isOk) ssCallBlock(okFn, r.value) else ssCallBlock(errFn, r.error)
+}
+
+fun ssCollect(x: Any?, fn: Any?): List<Any?> = ssCoerceList(x).map { ssCallBlock(fn, it) }
+fun ssSelect(x: Any?, fn: Any?): List<Any?> = ssCoerceList(x).filter { ssBool(ssCallBlock(fn, it)) }
+
+fun ssFlatMap(x: Any?, fn: Any?): List<Any?> {
+    val acc = mutableListOf<Any?>()
+    for (item in ssCoerceList(x)) {
+        val mapped = ssCallBlock(fn, item)
+        if (mapped is List<*>) acc.addAll(mapped)
+        else if (mapped != null) acc.add(mapped)
+    }
+    return acc
+}
+
+fun ssListConcat(first: Any?, second: Any?): List<Any?> {
+    val acc = ssCoerceList(first).toMutableList()
+    if (second is List<*>) acc.addAll(second)
+    else if (second != null) acc.add(second)
+    return acc
+}
+
+object NativeAotBridge {
+    fun calculateTax(amount: Any?, taxRate: Any?): Double {
+        val raw = ssDouble(amount) * (1.0 + ssDouble(taxRate))
+        return kotlin.math.round(raw * 100.0) / 100.0
+    }
+}
+
+object AndroidKeystoreVault {
+    fun sealSecret(plainText: Any?, keySeed: Any?): String {
+        return "sealed:${ssAsString(plainText)}:${ssAsString(keySeed)}"
+    }
+}
+""");
+
+        if (includeFallbackOfflineSyncEngine)
+        {
+            sb.AppendLine("""
+open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com") {
+    open fun enqueueRecord(entityId: String, payloadJson: String): String {
+        return "QUEUED[$entityId] -> $endpointUrl ($payloadJson)"
+    }
+}
+""");
+        }
+        else
+        {
+            sb.AppendLine();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Smalltalk-to-Kotlin Method Body & Expression Transpiler
+    // -------------------------------------------------------------------------
+    private sealed class MethodBodyTranspiler
+    {
+        private readonly SelectorMapper _mapper;
+        private readonly HashSet<string> _workspaceClasses;
+        private readonly HashSet<string> _ivars;
+        private readonly HashSet<string> _params;
+        private readonly HashSet<string> _locals;
+        private readonly Dictionary<string, int> _blockParamDepth = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _varTypes = new(StringComparer.Ordinal);
+        private int _tempCounter;
+
+        public MethodBodyTranspiler(
+            SelectorMapper mapper,
+            HashSet<string> workspaceClasses,
+            HashSet<string> ivars,
+            HashSet<string> paramsSet,
+            HashSet<string> localsSet)
+        {
+            _mapper = mapper;
+            _workspaceClasses = workspaceClasses;
+            _ivars = ivars;
+            _params = paramsSet;
+            _locals = new HashSet<string>(localsSet, StringComparer.Ordinal);
+        }
+
+        public List<string> Transpile(string body, IReadOnlyList<string> headerTemps)
+        {
+            var lines = new List<string>();
+            var declared = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var tmp in headerTemps)
+            {
+                if (declared.Add(tmp))
+                    lines.Add($"var {EscapeKotlinIdent(tmp)}: Any? = null");
+            }
+
+            var cleaned = StripCommentsAndPragmas(body);
+            cleaned = ExtractInlineTemporaries(cleaned, declared, lines);
+            cleaned = ComputationExpressionDesugarer.Desugar(cleaned);
+
+            var statements = SplitStatements(cleaned);
+            if (statements.Count == 0)
+            {
+                lines.Add("return null");
+                return lines;
+            }
+
+            bool endsWithReturn = false;
+            for (int i = 0; i < statements.Count; i++)
+            {
+                var stmt = statements[i].Trim();
+                if (string.IsNullOrEmpty(stmt)) continue;
+
+                bool isLast = i == statements.Count - 1;
+                var emitted = TranspileStatement(stmt, isLast, out bool returned);
+                lines.AddRange(emitted);
+                if (isLast) endsWithReturn = returned;
+            }
+
+            if (!endsWithReturn)
+                lines.Add("return null");
+
+            return lines;
+        }
+
+        private List<string> TranspileStatement(string stmt, bool isLast, out bool guaranteedReturn)
+        {
+            guaranteedReturn = false;
+
+            if (stmt.StartsWith('^'))
+            {
+                guaranteedReturn = true;
+                var expr = TranspileExpression(stmt[1..].Trim());
+                return new List<string> { $"return {expr}" };
+            }
+
+            // Conditional statements (`cond ifTrue: [ ... ]`, `ifFalse:`, `ifTrue:ifFalse:`)
+            // Emit native Kotlin `if` so non-local `^` returns inside the block work cleanly!
+            if (TryTranspileConditionalStatement(stmt, out var condLines))
+                return condLines;
+
+            // Assignment (`x := expr`)
+            var assignIdx = FindTopLevelAssign(stmt);
+            if (assignIdx > 0)
+            {
+                var varName = stmt[..assignIdx].Trim();
+                var rhsRaw = stmt[(assignIdx + 2)..].Trim();
+                var rhsExpr = TranspileExpression(rhsRaw);
+
+                TrackInferredType(varName, rhsRaw);
+
+                var target = IsInstanceVar(varName)
+                    ? $"this.{EscapeKotlinIdent(varName)}"
+                    : EscapeKotlinIdent(varName);
+
+                var res = new List<string> { $"{target} = {rhsExpr}" };
+                if (isLast)
+                {
+                    res.Add($"return {target}");
+                    guaranteedReturn = true;
+                }
+                return res;
+            }
+
+            var kotlinExpr = TranspileExpression(stmt);
+            if (isLast)
+            {
+                guaranteedReturn = true;
+                return new List<string> { $"return {kotlinExpr}" };
+            }
+            return new List<string> { kotlinExpr };
+        }
+
+        private void TrackInferredType(string varName, string rhsRaw)
+        {
+            var m = Regex.Match(rhsRaw, @"^([A-Z][A-Za-z0-9_]*)\s+new$");
+            if (m.Success)
+                _varTypes[varName] = m.Groups[1].Value;
+        }
+
+        private bool IsBlockParam(string name)
+            => _blockParamDepth.TryGetValue(name, out var d) && d > 0;
+
+        private bool IsInstanceVar(string name)
+            => _ivars.Contains(name) && !_locals.Contains(name) && !_params.Contains(name) && !IsBlockParam(name);
+
+        private bool IsLocallyBound(string name)
+            => _locals.Contains(name) || _params.Contains(name) || _ivars.Contains(name) || IsBlockParam(name);
+
+        private bool TryTranspileConditionalStatement(string stmt, out List<string> lines)
+        {
+            lines = new List<string>();
+            if (FindTopLevelAssign(stmt) > 0) return false;
+            var kwParts = SplitKeywordMessage(stmt);
+            if (kwParts is null) return false;
+
+            var (receiverRaw, selector, argRaws) = kwParts.Value;
+            if (selector is not ("ifTrue:" or "ifFalse:" or "ifTrue:ifFalse:"))
+                return false;
+
+            var condExpr = TranspileExpression(receiverRaw);
+
+            if (selector == "ifTrue:" && IsBracketBlock(argRaws[0]))
+            {
+                lines.Add($"if (ssBool({condExpr})) {{");
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                    lines.Add("    " + inner);
+                lines.Add("}");
+                return true;
+            }
+
+            if (selector == "ifFalse:" && IsBracketBlock(argRaws[0]))
+            {
+                lines.Add($"if (!ssBool({condExpr})) {{");
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                    lines.Add("    " + inner);
+                lines.Add("}");
+                return true;
+            }
+
+            if (selector == "ifTrue:ifFalse:" && IsBracketBlock(argRaws[0]) && IsBracketBlock(argRaws[1]))
+            {
+                lines.Add($"if (ssBool({condExpr})) {{");
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                    lines.Add("    " + inner);
+                lines.Add("} else {");
+                foreach (var inner in TranspileBlockStatements(argRaws[1], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                    lines.Add("    " + inner);
+                lines.Add("}");
+                return true;
+            }
+
+            return false;
+        }
+
+        private List<string> TranspileBlockStatements(
+            string bracketedBlock,
+            bool allowNonLocalReturn,
+            bool useReturnKeyword,
+            out bool hasEarlyReturn)
+        {
+            hasEarlyReturn = false;
+            var inner = bracketedBlock[1..^1].Trim();
+            var pipeIdx = FindBlockParamSeparator(inner);
+            if (pipeIdx >= 0)
+                inner = inner[(pipeIdx + 1)..].Trim();
+
+            var result = new List<string>();
+            var tempSet = new HashSet<string>(StringComparer.Ordinal);
+            inner = ExtractInlineTemporaries(inner, tempSet, result);
+
+            var stmts = SplitStatements(inner);
+            for (int i = 0; i < stmts.Count; i++)
+            {
+                var s = stmts[i].Trim();
+                if (string.IsNullOrEmpty(s)) continue;
+                bool isLast = i == stmts.Count - 1;
+
+                if (s.StartsWith('^'))
+                {
+                    var expr = TranspileExpression(s[1..].Trim());
+                    if (useReturnKeyword)
+                    {
+                        result.Add($"return {expr}");
+                        if (!isLast) hasEarlyReturn = true;
+                    }
+                    else if (isLast)
+                    {
+                        result.Add(expr);
+                    }
+                    else
+                    {
+                        hasEarlyReturn = true;
+                        result.Add($"return {expr}");
+                    }
+                }
+                else if (TryTranspileConditionalStatement(s, out var nested))
+                {
+                    if (nested.Any(l => l.TrimStart().StartsWith("return ", StringComparison.Ordinal)))
+                        hasEarlyReturn = true;
+                    result.AddRange(nested);
+                }
+                else
+                {
+                    var assignIdx = FindTopLevelAssign(s);
+                    if (assignIdx > 0)
+                    {
+                        var v = s[..assignIdx].Trim();
+                        var rhsRaw = s[(assignIdx + 2)..].Trim();
+                        var r = TranspileExpression(rhsRaw);
+                        TrackInferredType(v, rhsRaw);
+                        var target = IsInstanceVar(v) ? $"this.{EscapeKotlinIdent(v)}" : EscapeKotlinIdent(v);
+                        result.Add($"{target} = {r}");
+                        if (!allowNonLocalReturn && isLast)
+                            result.Add(useReturnKeyword ? $"return {target}" : target);
+                    }
+                    else
+                    {
+                        var e = TranspileExpression(s);
+                        if (!allowNonLocalReturn && isLast)
+                            result.Add(useReturnKeyword ? $"return {e}" : e);
+                        else
+                            result.Add(e);
+                    }
+                }
+            }
+
+            if (!allowNonLocalReturn && result.Count == 0)
+                result.Add(useReturnKeyword ? "return null" : "null");
+
+            return result;
+        }
+
+        private string TranspileExpression(string raw)
+        {
+            var expr = raw.Trim();
+            if (string.IsNullOrEmpty(expr)) return "null";
+
+            // Strip outer matching parentheses
+            while (expr.StartsWith('(') && expr.EndsWith(')') && IsSingleBalancedGroup(expr, '(', ')'))
+                expr = expr[1..^1].Trim();
+
+            // Cascade (`receiver msg1; msg2; yourself`)
+            var cascadeParts = SplitTopLevel(expr, ';');
+            if (cascadeParts.Count > 1)
+                return TranspileCascade(cascadeParts);
+
+            // Dictionary literal `#{ ... }`
+            if (expr.StartsWith("#{") && expr.EndsWith('}') && IsSingleBalancedGroup(expr[1..], '{', '}'))
+                return $"ssDict({TranspileAssociationList(expr[2..^1])})";
+
+            // Array literal `#( ... )`
+            if (expr.StartsWith("#(") && expr.EndsWith(')') && IsSingleBalancedGroup(expr[1..], '(', ')'))
+                return TranspileArrayLiteral(expr[2..^1]);
+
+            // Block literal `[ ... ]`
+            if (IsBracketBlock(expr))
+                return TranspileBlockLiteral(expr);
+
+            // String literal `'...'`
+            if (IsSingleStringLiteral(expr))
+                return EscapeKotlinString(UnescapeSmalltalkString(expr[1..^1]));
+
+            // Symbol literal `#foo`
+            if (expr.StartsWith('#') && Regex.IsMatch(expr, @"^#[A-Za-z0-9_]+$"))
+                return $"SmallSharpSymbol({EscapeKotlinString(expr[1..])})";
+
+            // Numeric literal
+            if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))
+                return intVal.ToString(CultureInfo.InvariantCulture);
+            if (double.TryParse(expr, NumberStyles.Float, CultureInfo.InvariantCulture, out var dblVal))
+                return dblVal.ToString(CultureInfo.InvariantCulture);
+
+            // Primitive literals & identifiers
+            if (expr == "nil") return "null";
+            if (expr == "self") return "this";
+            if (expr is "true" or "false" or "super") return expr;
+
+            if (Regex.IsMatch(expr, @"^[A-Za-z_][A-Za-z0-9_]*$"))
+            {
+                if (!IsLocallyBound(expr) && !_workspaceClasses.Contains(expr))
+                {
+                    if (expr is "option" or "maybe") return "OptionBuilder.shared";
+                    if (expr == "result") return "ResultBuilder.shared";
+                    if (expr is "list" or "seq") return "ListBuilder.shared";
+                }
+                return IsInstanceVar(expr) ? $"this.{EscapeKotlinIdent(expr)}" : EscapeKotlinIdent(expr);
+            }
+
+            // Keyword message (`receiver kw1: arg1 kw2: arg2`)
+            var kw = SplitKeywordMessage(expr);
+            if (kw is not null)
+            {
+                var (recvRaw, selector, argRaws) = kw.Value;
+                return TranspileKeywordSend(recvRaw, selector, argRaws);
+            }
+
+            // Binary message (`left op right`)
+            var bin = SplitTopLevelBinaryOp(expr);
+            if (bin is not null)
+            {
+                var (leftRaw, op, rightRaw) = bin.Value;
+                var left = TranspileExpression(leftRaw);
+                var right = TranspileExpression(rightRaw);
+                return op switch
+                {
+                    "," => $"ssConcat({left}, {right})",
+                    "+" => $"ssAdd({left}, {right})",
+                    "-" => $"ssSub({left}, {right})",
+                    "*" => $"ssMul({left}, {right})",
+                    "/" => $"ssDiv({left}, {right})",
+                    "==" or "=" => $"ssEq({left}, {right})",
+                    "~=" or "!=" => $"!ssEq({left}, {right})",
+                    "<" => $"ssLt({left}, {right})",
+                    ">" => $"ssGt({left}, {right})",
+                    "<=" => $"ssLe({left}, {right})",
+                    ">=" => $"ssGe({left}, {right})",
+                    _ => $"ssEq({left}, {right})"
+                };
+            }
+
+            // Unary message chain (`receiver msg1 msg2 ...`)
+            var tokens = TokenizeTopLevel(expr);
+            if (tokens.Count >= 2)
+            {
+                var current = TranspileExpression(tokens[0]);
+                var currentRaw = tokens[0];
+                for (int i = 1; i < tokens.Count; i++)
+                {
+                    current = TranspileUnarySend(currentRaw, current, tokens[i]);
+                    currentRaw = "";
+                }
+                return current;
+            }
+
+            return EscapeKotlinIdent(expr);
+        }
+
+        private string TranspileCascade(List<string> parts)
+        {
+            var first = parts[0].Trim();
+            var (recvRaw, firstMsg) = SplitCascadeReceiverAndFirstMessage(first);
+            var recvKotlin = TranspileExpression(recvRaw);
+            var tmp = $"_r{++_tempCounter}";
+
+            var stmts = new List<string> { $"val {tmp}: Any? = {recvKotlin}" };
+
+            void EmitCascadeMsg(string msg, bool isLast)
+            {
+                var m = msg.Trim();
+                if (m == "yourself")
+                {
+                    if (isLast) stmts.Add(tmp);
+                    return;
+                }
+
+                string call;
+                var kw = SplitKeywordMessage($"{tmp} {m}");
+                if (kw is not null)
+                {
+                    call = TranspileKeywordSend(tmp, kw.Value.Selector, kw.Value.Args, receiverAlreadyTranspiled: true);
+                }
+                else
+                {
+                    call = TranspileUnarySend("", tmp, m);
+                }
+
+                stmts.Add(call);
+            }
+
+            if (!string.IsNullOrWhiteSpace(firstMsg))
+                EmitCascadeMsg(firstMsg, isLast: false);
+
+            for (int i = 1; i < parts.Count; i++)
+                EmitCascadeMsg(parts[i], isLast: i == parts.Count - 1);
+
+            return $"run {{ {string.Join("; ", stmts)} }}";
+        }
+
+        private static (string Receiver, string FirstMessage) SplitCascadeReceiverAndFirstMessage(string firstSegment)
+        {
+            var kw = SplitKeywordMessage(firstSegment);
+            if (kw is not null)
+            {
+                var recv = kw.Value.Receiver;
+                var rest = firstSegment[recv.Length..].Trim();
+                return (recv, rest);
+            }
+
+            var tokens = TokenizeTopLevel(firstSegment);
+            if (tokens.Count >= 2)
+            {
+                // Preserve `VerticalStack new` as receiver if there are trailing messages; otherwise last unary is the first message
+                if (tokens.Count == 2 && tokens[1] == "new")
+                    return (firstSegment, "");
+                var recv = string.Join(" ", tokens.Take(tokens.Count - 1));
+                return (recv, tokens[^1]);
+            }
+
+            return (firstSegment, "");
+        }
+
+        private string TranspileUnarySend(string rawReceiver, string kotlinReceiver, string selector)
+        {
+            if (selector == "yourself")
+                return kotlinReceiver;
+
+            if (selector == "new")
+            {
+                if (BuiltInClassCatalog.IsWidgetClass(rawReceiver))
+                    return $"SmallSharpWidget({EscapeKotlinString(rawReceiver)})";
+                if (rawReceiver == "OfflineSyncEngine")
+                    return "OfflineSyncEngine(\"https://api.example.com\")";
+                if (!string.IsNullOrEmpty(rawReceiver) && char.IsUpper(rawReceiver[0]))
+                    return $"{rawReceiver}()";
+            }
+
+            if (rawReceiver == "Option" && selector == "none")
+                return "SmallSharpOption.none";
+            if (rawReceiver == "Cmd" && selector == "none")
+                return "SmallSharpCmd.None";
+            if (rawReceiver == "Sub" && selector == "none")
+                return "SmallSharpSub.None";
+
+            if (selector == "size") return $"ssSize({kotlinReceiver})";
+            if (selector == "asString") return $"ssAsString({kotlinReceiver})";
+            if (selector == "value") return $"ssCallBlock({kotlinReceiver})";
+            if (selector == "cancel") return $"ssTaskCancel({kotlinReceiver})";
+            if (selector == "await") return $"ssTaskAwait({kotlinReceiver})";
+            if (selector == "isSome") return $"ssIsSome({kotlinReceiver})";
+            if (selector == "isNone") return $"ssIsNone({kotlinReceiver})";
+            if (selector == "isOk") return $"ssIsOk({kotlinReceiver})";
+            if (selector == "isError") return $"ssIsError({kotlinReceiver})";
+            if (selector == "error") return $"ssErrorValue({kotlinReceiver})";
+            if (selector == "zero" && rawReceiver != "super") return $"ssMonadZero({kotlinReceiver})";
+            if (WidgetFlagSelectors.Contains(selector))
+                return $"ssWidgetFlag({kotlinReceiver}, {EscapeKotlinString(selector)})";
+
+            if (rawReceiver == "Screen")
+            {
+                return selector switch
+                {
+                    "width" => "1024",
+                    "height" => "768",
+                    "orientation" => "SmallSharpSymbol(\"landscape\")",
+                    "sizeClass" => "SmallSharpSymbol(\"expanded\")",
+                    _ => "null"
+                };
+            }
+
+            if (rawReceiver == "Transcript" && selector == "cr")
+                return "run { println(); null }";
+
+            if (selector is "halt" or "inspect")
+                return kotlinReceiver;
+
+            var mappedName = EscapeKotlinIdent(ToCamelCase(selector));
+            var target = _varTypes.TryGetValue(rawReceiver, out var knownType)
+                ? $"({kotlinReceiver} as {knownType})"
+                : kotlinReceiver;
+
+            return $"{target}.{mappedName}()";
+        }
+
+        private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false)
+        {
+            var recvTrim = recvRaw.Trim();
+            var recvKotlin = receiverAlreadyTranspiled ? recvTrim : TranspileExpression(recvTrim);
+
+            // Pattern matching (`msg match: #{ ... }`)
+            if (selector == "match:" && argRaws.Count == 1)
+            {
+                var argTrim = argRaws[0].Trim();
+                if (argTrim.StartsWith("#{") && argTrim.EndsWith('}'))
+                    return $"ssMatch({recvKotlin}, {TranspileAssociationList(argTrim[2..^1])})";
+            }
+
+            var kotlinArgs = argRaws.Select(TranspileExpression).ToList();
+
+            // Built-in Option & Result constructors
+            if (recvTrim == "Option" && selector == "some:" && kotlinArgs.Count == 1)
+                return $"SmallSharpOption.some({kotlinArgs[0]})";
+            if (recvTrim == "Option" && selector == "ofNullable:" && kotlinArgs.Count == 1)
+                return $"SmallSharpOption.ofNullable({kotlinArgs[0]})";
+            if (recvTrim == "Result" && selector == "ok:" && kotlinArgs.Count == 1)
+                return $"SmallSharpResult.ok({kotlinArgs[0]})";
+            if (recvTrim == "Result" && selector == "error:" && kotlinArgs.Count == 1)
+                return $"SmallSharpResult.error({kotlinArgs[0]})";
+
+            // Built-in Async Task, Http, and MVU Cmd constructors & combinators
+            if (recvTrim == "Task" && selector == "run:" && kotlinArgs.Count == 1)
+                return $"SmallSharpTask.run({kotlinArgs[0]})";
+            if (recvTrim == "Task" && selector == "delay:" && kotlinArgs.Count == 1)
+                return $"SmallSharpTask.delay({kotlinArgs[0]})";
+            if (recvTrim == "Task" && selector == "resolved:" && kotlinArgs.Count == 1)
+                return $"SmallSharpTask.resolved({kotlinArgs[0]})";
+            if (recvTrim == "Task" && selector == "rejected:" && kotlinArgs.Count == 1)
+                return $"SmallSharpTask.rejected({kotlinArgs[0]})";
+            if (recvTrim == "Task" && selector == "all:" && kotlinArgs.Count == 1)
+                return $"SmallSharpTask.all({kotlinArgs[0]})";
+            if (recvTrim == "Http" && selector == "get:" && kotlinArgs.Count == 1)
+                return $"SmallSharpHttp.get({kotlinArgs[0]})";
+            if (recvTrim == "Cmd" && selector is "ofMsg:" or "dispatch:" && kotlinArgs.Count == 1)
+                return $"SmallSharpCmd.ofMsg({kotlinArgs[0]})";
+            if (recvTrim == "Cmd" && selector is "delay:msg:" or "delay:dispatch:" && kotlinArgs.Count == 2)
+                return $"SmallSharpCmd.delay({kotlinArgs[0]}, {kotlinArgs[1]})";
+            if (recvTrim == "Cmd" && selector == "delay:key:msg:" && kotlinArgs.Count == 3)
+                return $"SmallSharpCmd.delay({kotlinArgs[0]}, {kotlinArgs[2]}, {kotlinArgs[1]})";
+            if (recvTrim == "Cmd" && selector == "key:delay:dispatch:" && kotlinArgs.Count == 3)
+                return $"SmallSharpCmd.delay({kotlinArgs[1]}, {kotlinArgs[2]}, {kotlinArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "run:onSuccess:onError:" && kotlinArgs.Count == 3)
+                return $"SmallSharpCmd.run({kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
+            if (recvTrim == "Cmd" && selector == "key:run:onSuccess:onError:" && kotlinArgs.Count == 4)
+                return $"SmallSharpCmd.run({kotlinArgs[1]}, {kotlinArgs[2]}, {kotlinArgs[3]}, {kotlinArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "batch:" && kotlinArgs.Count == 1)
+                return $"SmallSharpCmd.batch({kotlinArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "cancel:" && kotlinArgs.Count == 1)
+                return $"SmallSharpCmd.cancel({kotlinArgs[0]})";
+            if (recvTrim == "Sub" && selector == "batch:" && kotlinArgs.Count == 1)
+                return $"SmallSharpSub.batch({kotlinArgs[0]})";
+            if (recvTrim == "Sub" && selector == "key:every:dispatch:" && kotlinArgs.Count == 3)
+                return $"SmallSharpSub.every({kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
+            if (selector == "withCmd:" && kotlinArgs.Count == 1)
+                return $"ssWithCmd({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "then:" && kotlinArgs.Count == 1)
+                return $"ssTaskThen({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "catch:" && kotlinArgs.Count == 1)
+                return $"ssTaskCatch({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "finally:" && kotlinArgs.Count == 1)
+                return $"ssTaskFinally({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "toCmdOnSuccess:onError:" && kotlinArgs.Count == 2)
+                return $"ssTaskToCmd({recvKotlin}, null, {kotlinArgs[0]}, {kotlinArgs[1]})";
+            if (selector == "toCmdKey:onSuccess:onError:" && kotlinArgs.Count == 3)
+                return $"ssTaskToCmd({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
+
+            // Built-in collection & block messages
+            if (selector == "at:" && kotlinArgs.Count == 1)
+                return $"ssAt({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "at:putImmutable:" && kotlinArgs.Count == 2)
+                return $"ssAtPutImmutable({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+            if (selector == "addImmutable:" && kotlinArgs.Count == 1)
+                return $"ssAddImmutable({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "removeAtImmutable:" && kotlinArgs.Count == 1)
+                return $"ssRemoveAtImmutable({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "value:" && kotlinArgs.Count == 1)
+                return $"ssCallBlock({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "value:value:" && kotlinArgs.Count == 2)
+                return $"ssCallBlock({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+            if (selector == "collect:" && kotlinArgs.Count == 1)
+                return $"ssCollect({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "select:" && kotlinArgs.Count == 1)
+                return $"ssSelect({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "flatMap:" && kotlinArgs.Count == 1)
+                return $"ssFlatMap({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "concat:" && kotlinArgs.Count == 1)
+                return $"ssListConcat({recvKotlin}, {kotlinArgs[0]})";
+
+            // F#-style computation expression builder protocol (skip for `super` to preserve direct super dispatch)
+            if (recvTrim != "super")
+            {
+                if (selector == "bind:do:" && kotlinArgs.Count == 2)
+                    return $"ssMonadBind({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+                if (selector == "return:" && kotlinArgs.Count == 1)
+                    return $"ssMonadReturn({recvKotlin}, {kotlinArgs[0]})";
+                if (selector == "returnFrom:" && kotlinArgs.Count == 1)
+                    return $"ssMonadReturnFrom({recvKotlin}, {kotlinArgs[0]})";
+                if (selector == "yield:" && kotlinArgs.Count == 1)
+                    return $"ssMonadYield({recvKotlin}, {kotlinArgs[0]})";
+                if (selector == "yieldFrom:" && kotlinArgs.Count == 1)
+                    return $"ssMonadYieldFrom({recvKotlin}, {kotlinArgs[0]})";
+                if (selector == "combine:with:" && kotlinArgs.Count == 2)
+                    return $"ssMonadCombine({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+                if (selector == "for:do:" && kotlinArgs.Count == 2)
+                    return $"ssMonadFor({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+                if (selector == "merge:with:do:" && kotlinArgs.Count == 3)
+                    return $"ssMonadMerge({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
+            }
+
+            // Option / Result instance combinators
+            if (selector == "defaultValue:" && kotlinArgs.Count == 1)
+                return $"ssDefaultValue({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "defaultWith:" && kotlinArgs.Count == 1)
+                return $"ssDefaultWith({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "map:" && kotlinArgs.Count == 1)
+                return $"ssMap({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "mapError:" && kotlinArgs.Count == 1)
+                return $"ssMapError({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "bind:" && kotlinArgs.Count == 1)
+                return $"ssBind({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "filter:" && kotlinArgs.Count == 1)
+                return $"ssFilter({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "matchSome:none:" && kotlinArgs.Count == 2)
+                return $"ssMatchSomeNone({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+            if (selector == "matchOk:error:" && kotlinArgs.Count == 2)
+                return $"ssMatchOkError({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+
+            // Widget container & property messages
+            if (selector == "add:" && kotlinArgs.Count == 1)
+                return $"ssWidgetAdd({recvKotlin}, {kotlinArgs[0]})";
+            if (WidgetPropSelectors.Contains(selector) && kotlinArgs.Count == 1)
+                return $"ssWidgetProp({recvKotlin}, {EscapeKotlinString(selector.TrimEnd(':'))}, {kotlinArgs[0]})";
+
+            // Transcript
+            if (recvTrim == "Transcript" && selector is "show:" or "showCr:" && kotlinArgs.Count == 1)
+                return $"run {{ println(ssAsString({kotlinArgs[0]})); null }}";
+
+            // Conditional expression form
+            if (selector == "ifTrue:" && kotlinArgs.Count == 1)
+                return $"(if (ssBool({recvKotlin})) ssCallBlock({kotlinArgs[0]}) else null)";
+            if (selector == "ifFalse:" && kotlinArgs.Count == 1)
+                return $"(if (!ssBool({recvKotlin})) ssCallBlock({kotlinArgs[0]}) else null)";
+            if (selector == "ifTrue:ifFalse:" && kotlinArgs.Count == 2)
+                return $"(if (ssBool({recvKotlin})) ssCallBlock({kotlinArgs[0]}) else ssCallBlock({kotlinArgs[1]}))";
+
+            // SelectorMapper interop rules (PricingEngine, BiometricVault, OfflineSyncEngine, etc.)
+            var receiverTypeHint = _varTypes.TryGetValue(recvTrim, out var inferred) ? inferred : recvTrim;
+            var rule = _mapper.FindRule(receiverTypeHint, selector);
+            if (rule is not null && !string.IsNullOrWhiteSpace(rule.KotlinTemplate))
+            {
+                var rendered = rule.KotlinTemplate;
+                var typedRecv = _varTypes.TryGetValue(recvTrim, out var typeName)
+                    ? $"({recvKotlin} as {typeName})"
+                    : recvKotlin;
+                rendered = rendered.Replace("{receiver}", typedRecv);
+                for (int i = 0; i < kotlinArgs.Count; i++)
+                {
+                    var argCode = receiverTypeHint == "OfflineSyncEngine"
+                        ? $"ssAsString({kotlinArgs[i]})"
+                        : kotlinArgs[i];
+                    rendered = rendered.Replace($"{{{i}}}", argCode);
+                }
+                return rendered;
+            }
+
+            // General Kotlin method call (this, super, workspace class instances)
+            var methodName = EscapeKotlinIdent(ToCamelCase(selector));
+            var target = _varTypes.TryGetValue(recvTrim, out var knownType)
+                ? $"({recvKotlin} as {knownType})"
+                : recvKotlin;
+
+            return $"{target}.{methodName}({string.Join(", ", kotlinArgs)})";
+        }
+
+        private string TranspileAssociationList(string inner)
+        {
+            var entries = SplitStatements(inner);
+            var pairs = new List<string>();
+            foreach (var entry in entries)
+            {
+                var arrow = FindTopLevelArrow(entry);
+                if (arrow < 0) continue;
+                var k = TranspileExpression(entry[..arrow].Trim());
+                var v = TranspileExpression(entry[(arrow + 2)..].Trim());
+                pairs.Add($"{k} to {v}");
+            }
+            return pairs.Count == 0
+                ? "emptyList()"
+                : $"listOf({string.Join(", ", pairs)})";
+        }
+
+        private string TranspileArrayLiteral(string inner)
+        {
+            var tokens = TokenizeTopLevel(inner);
+            var elems = tokens.Select(TranspileExpression).ToList();
+            return elems.Count == 0
+                ? "emptyList<Any?>()"
+                : $"listOf<Any?>({string.Join(", ", elems)})";
+        }
+
+        private string TranspileBlockLiteral(string blockExpr)
+        {
+            var inner = blockExpr[1..^1].Trim();
+            var parameters = new List<string>();
+            var pipeIdx = FindBlockParamSeparator(inner);
+            if (pipeIdx >= 0)
+            {
+                var paramPart = inner[..pipeIdx].Trim();
+                foreach (Match pm in Regex.Matches(paramPart, @":([A-Za-z_][A-Za-z0-9_]*)"))
+                    parameters.Add(pm.Groups[1].Value);
+                inner = inner[(pipeIdx + 1)..].Trim();
+            }
+
+            foreach (var p in parameters)
+                _blockParamDepth[p] = _blockParamDepth.GetValueOrDefault(p) + 1;
+
+            List<string> bodyLines;
+            bool hasEarlyReturn;
+            try
+            {
+                bodyLines = TranspileBlockStatements("[" + inner + "]", allowNonLocalReturn: false, useReturnKeyword: false, out hasEarlyReturn);
+
+                if (hasEarlyReturn)
+                {
+                    // Kotlin lambdas forbid bare `return`; use an anonymous function when early returns occur.
+                    var fnBody = TranspileBlockStatements("[" + inner + "]", allowNonLocalReturn: false, useReturnKeyword: true, out _);
+                    var paramSig = string.Join(", ", parameters.Select(p => $"{EscapeKotlinIdent(p)}: Any?"));
+                    return $"fun({paramSig}): Any? {{ {string.Join("; ", fnBody)} }}";
+                }
+            }
+            finally
+            {
+                foreach (var p in parameters)
+                    _blockParamDepth[p] = Math.Max(0, _blockParamDepth.GetValueOrDefault(p) - 1);
+            }
+
+            if (parameters.Count == 0)
+                return $"{{ {string.Join("; ", bodyLines)} }}";
+
+            var lambdaParams = string.Join(", ", parameters.Select(p => $"{EscapeKotlinIdent(p)}: Any?"));
+            return $"{{ {lambdaParams} -> {string.Join("; ", bodyLines)} }}";
+        }
+
+        // ---------------------------------------------------------------------
+        // Lexical Helpers
+        // ---------------------------------------------------------------------
+
+        private static string StripCommentsAndPragmas(string source)
+        {
+            var sb = new StringBuilder(source.Length);
+            bool inStr = false;
+            bool inComment = false;
+            for (int i = 0; i < source.Length; i++)
+            {
+                char c = source[i];
+                if (!inComment && c == '\'')
+                {
+                    inStr = !inStr;
+                    sb.Append(c);
+                    continue;
+                }
+                if (!inStr && c == '"')
+                {
+                    inComment = !inComment;
+                    continue;
+                }
+                if (!inComment) sb.Append(c);
+            }
+
+            var noComments = sb.ToString();
+            return Regex.Replace(noComments, @"<[A-Za-z_][A-Za-z0-9_]*:[^>]+>", " ").Trim();
+        }
+
+        private string ExtractInlineTemporaries(string text, HashSet<string> declared, List<string> outLines)
+        {
+            var trimmed = text.TrimStart();
+            if (!trimmed.StartsWith('|')) return text;
+            var endPipe = trimmed.IndexOf('|', 1);
+            if (endPipe <= 0) return text;
+            var namesPart = trimmed[1..endPipe];
+            if (!Regex.IsMatch(namesPart, @"^[\sA-Za-z_][A-Za-z0-9_\s]*$")) return text;
+
+            foreach (var name in namesPart.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                _locals.Add(name);
+                if (declared.Add(name))
+                    outLines.Add($"var {EscapeKotlinIdent(name)}: Any? = null");
+            }
+            return trimmed[(endPipe + 1)..].TrimStart();
+        }
+
+        private static List<string> SplitStatements(string text)
+        {
+            var result = new List<string>();
+            var sb = new StringBuilder();
+            int paren = 0, bracket = 0, brace = 0;
+            bool inStr = false;
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == '\'')
+                {
+                    if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                    {
+                        sb.Append("''");
+                        i++;
+                        continue;
+                    }
+                    inStr = !inStr;
+                    sb.Append(c);
+                    continue;
+                }
+                if (!inStr)
+                {
+                    if (c == '(') paren++;
+                    else if (c == ')') paren--;
+                    else if (c == '[') bracket++;
+                    else if (c == ']') bracket--;
+                    else if (c == '{') brace++;
+                    else if (c == '}') brace--;
+                    else if (c == '.' && paren == 0 && bracket == 0 && brace == 0)
+                    {
+                        bool isDecimal = i > 0 && char.IsDigit(text[i - 1])
+                                      && i + 1 < text.Length && char.IsDigit(text[i + 1]);
+                        if (!isDecimal)
+                        {
+                            var s = sb.ToString().Trim();
+                            if (s.Length > 0) result.Add(s);
+                            sb.Clear();
+                            continue;
+                        }
+                    }
+                }
+                sb.Append(c);
+            }
+
+            var tail = sb.ToString().Trim();
+            if (tail.Length > 0) result.Add(tail);
+            return result;
+        }
+
+        private static List<string> SplitTopLevel(string text, char sep)
+        {
+            var result = new List<string>();
+            var sb = new StringBuilder();
+            int paren = 0, bracket = 0, brace = 0;
+            bool inStr = false;
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == '\'')
+                {
+                    if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                    {
+                        sb.Append("''");
+                        i++;
+                        continue;
+                    }
+                    inStr = !inStr;
+                    sb.Append(c);
+                    continue;
+                }
+                if (!inStr)
+                {
+                    if (c == '(') paren++;
+                    else if (c == ')') paren--;
+                    else if (c == '[') bracket++;
+                    else if (c == ']') bracket--;
+                    else if (c == '{') brace++;
+                    else if (c == '}') brace--;
+                    else if (c == sep && paren == 0 && bracket == 0 && brace == 0)
+                    {
+                        result.Add(sb.ToString());
+                        sb.Clear();
+                        continue;
+                    }
+                }
+                sb.Append(c);
+            }
+            result.Add(sb.ToString());
+            return result;
+        }
+
+        private static List<string> TokenizeTopLevel(string text)
+        {
+            var tokens = new List<string>();
+            int i = 0;
+            while (i < text.Length)
+            {
+                while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+                if (i >= text.Length) break;
+
+                int start = i;
+                char c = text[i];
+
+                if (c == '\'')
+                {
+                    i++;
+                    while (i < text.Length)
+                    {
+                        if (text[i] == '\'' && i + 1 < text.Length && text[i + 1] == '\'') { i += 2; continue; }
+                        if (text[i] == '\'') { i++; break; }
+                        i++;
+                    }
+                    tokens.Add(text[start..i]);
+                    continue;
+                }
+
+                if (c == '#' && i + 1 < text.Length && (text[i + 1] == '(' || text[i + 1] == '{'))
+                {
+                    char open = text[i + 1];
+                    char close = open == '(' ? ')' : '}';
+                    i += 2;
+                    int depth = 1;
+                    bool inStr = false;
+                    while (i < text.Length && depth > 0)
+                    {
+                        if (text[i] == '\'') inStr = !inStr;
+                        else if (!inStr)
+                        {
+                            if (text[i] == open) depth++;
+                            else if (text[i] == close) depth--;
+                        }
+                        i++;
+                    }
+                    tokens.Add(text[start..i]);
+                    continue;
+                }
+
+                if (c is '(' or '[' or '{')
+                {
+                    char close = c == '(' ? ')' : c == '[' ? ']' : '}';
+                    i++;
+                    int depth = 1;
+                    bool inStr = false;
+                    while (i < text.Length && depth > 0)
+                    {
+                        if (text[i] == '\'') inStr = !inStr;
+                        else if (!inStr)
+                        {
+                            if (text[i] == c) depth++;
+                            else if (text[i] == close) depth--;
+                        }
+                        i++;
+                    }
+                    tokens.Add(text[start..i]);
+                    continue;
+                }
+
+                while (i < text.Length && !char.IsWhiteSpace(text[i]) && text[i] is not ('(' or ')' or '[' or ']' or '{' or '}'))
+                    i++;
+
+                tokens.Add(text[start..i]);
+            }
+            return tokens;
+        }
+
+        private static (string Receiver, string Selector, List<string> Args)? SplitKeywordMessage(string expr)
+        {
+            var tokens = TokenizeTopLevel(expr);
+            int firstKwIdx = -1;
+            for (int i = 1; i < tokens.Count; i++)
+            {
+                if (IsKeywordToken(tokens[i]))
+                {
+                    firstKwIdx = i;
+                    break;
+                }
+            }
+            if (firstKwIdx < 1) return null;
+
+            var receiver = string.Join(" ", tokens.Take(firstKwIdx));
+            var selector = new StringBuilder();
+            var args = new List<string>();
+
+            int i2 = firstKwIdx;
+            while (i2 < tokens.Count)
+            {
+                if (!IsKeywordToken(tokens[i2])) return null;
+                selector.Append(tokens[i2]);
+                i2++;
+                var argTokens = new List<string>();
+                while (i2 < tokens.Count && !IsKeywordToken(tokens[i2]))
+                {
+                    argTokens.Add(tokens[i2]);
+                    i2++;
+                }
+                if (argTokens.Count == 0) return null;
+                args.Add(string.Join(" ", argTokens));
+            }
+
+            return (receiver, selector.ToString(), args);
+        }
+
+        private static bool IsKeywordToken(string tok)
+            => tok.Length >= 2 && tok.EndsWith(':') && char.IsLetter(tok[0]) && tok[..^1].All(ch => char.IsLetterOrDigit(ch) || ch == '_');
+
+        private static (string Left, string Op, string Right)? SplitTopLevelBinaryOp(string expr)
+        {
+            var ops = new[] { "==", "~=", "!=", "<=", ">=", "+", "-", "*", "/", ",", "<", ">", "=" };
+            int paren = 0, bracket = 0, brace = 0;
+            bool inStr = false;
+
+            for (int i = 0; i < expr.Length; i++)
+            {
+                char c = expr[i];
+                if (c == '\'') { inStr = !inStr; continue; }
+                if (inStr) continue;
+                if (c == '(') paren++;
+                else if (c == ')') paren--;
+                else if (c == '[') bracket++;
+                else if (c == ']') bracket--;
+                else if (c == '{') brace++;
+                else if (c == '}') brace--;
+                else if (paren == 0 && bracket == 0 && brace == 0 && i > 0)
+                {
+                    foreach (var op in ops)
+                    {
+                        if (i + op.Length < expr.Length && expr.AsSpan(i, op.Length).SequenceEqual(op))
+                        {
+                            // Don't split `:=` or `->` or unary negative number after operator
+                            if (op == "=" && (expr[i - 1] == ':' || expr[i - 1] == '=' || expr[i - 1] == '~' || expr[i - 1] == '!' || expr[i - 1] == '<' || expr[i - 1] == '>'))
+                                continue;
+                            if (op == "-" && i + 1 < expr.Length && expr[i + 1] == '>')
+                                continue;
+                            var left = expr[..i].Trim();
+                            var right = expr[(i + op.Length)..].Trim();
+                            if (left.Length > 0 && right.Length > 0)
+                                return (left, op, right);
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static int FindTopLevelAssign(string text)
+        {
+            int paren = 0, bracket = 0, brace = 0;
+            bool inStr = false;
+            for (int i = 0; i < text.Length - 1; i++)
+            {
+                char c = text[i];
+                if (c == '\'') { inStr = !inStr; continue; }
+                if (inStr) continue;
+                if (c == '(') paren++;
+                else if (c == ')') paren--;
+                else if (c == '[') bracket++;
+                else if (c == ']') bracket--;
+                else if (c == '{') brace++;
+                else if (c == '}') brace--;
+                else if (paren == 0 && bracket == 0 && brace == 0 && c == ':' && text[i + 1] == '=')
+                    return i;
+            }
+            return -1;
+        }
+
+        private static int FindTopLevelArrow(string text)
+        {
+            int paren = 0, bracket = 0, brace = 0;
+            bool inStr = false;
+            for (int i = 0; i < text.Length - 1; i++)
+            {
+                char c = text[i];
+                if (c == '\'') { inStr = !inStr; continue; }
+                if (inStr) continue;
+                if (c == '(') paren++;
+                else if (c == ')') paren--;
+                else if (c == '[') bracket++;
+                else if (c == ']') bracket--;
+                else if (c == '{') brace++;
+                else if (c == '}') brace--;
+                else if (paren == 0 && bracket == 0 && brace == 0 && c == '-' && text[i + 1] == '>')
+                    return i;
+            }
+            return -1;
+        }
+
+        private static int FindBlockParamSeparator(string inner)
+        {
+            var trimmed = inner.TrimStart();
+            if (!trimmed.StartsWith(':')) return -1;
+            int pipe = inner.IndexOf('|');
+            if (pipe < 0) return -1;
+            var before = inner[..pipe].Trim();
+            return Regex.IsMatch(before, @"^(?::[A-Za-z_][A-Za-z0-9_]*\s*)+$") ? pipe : -1;
+        }
+
+        private static bool IsBracketBlock(string expr)
+            => expr.StartsWith('[') && expr.EndsWith(']') && IsSingleBalancedGroup(expr, '[', ']');
+
+        private static bool IsSingleStringLiteral(string expr)
+        {
+            if (expr.Length < 2 || expr[0] != '\'' || expr[^1] != '\'') return false;
+            for (int i = 1; i < expr.Length - 1; i++)
+            {
+                if (expr[i] == '\'')
+                {
+                    if (i + 1 < expr.Length - 1 && expr[i + 1] == '\'') { i++; continue; }
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool IsSingleBalancedGroup(string expr, char open, char close)
+        {
+            if (expr.Length < 2 || expr[0] != open || expr[^1] != close) return false;
+            int depth = 0;
+            bool inStr = false;
+            for (int i = 0; i < expr.Length; i++)
+            {
+                char c = expr[i];
+                if (c == '\'') { inStr = !inStr; continue; }
+                if (inStr) continue;
+                if (c == open) depth++;
+                else if (c == close)
+                {
+                    depth--;
+                    if (depth == 0 && i < expr.Length - 1) return false;
+                }
+            }
+            return depth == 0;
+        }
+
+        private static string UnescapeSmalltalkString(string s)
+            => s.Replace("''", "'");
+
+        private static string EscapeKotlinString(string s)
+            => "\"" + s
+                .Replace("\\", "\\\\")
+                .Replace("\"", "\\\"")
+                .Replace("$", "\\$")
+                .Replace("\n", "\\n")
+                .Replace("\r", "\\r")
+                .Replace("\t", "\\t")
+             + "\"";
     }
 }

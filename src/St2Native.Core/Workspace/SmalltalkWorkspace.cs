@@ -51,7 +51,10 @@ public class SmalltalkWorkspace
 
         var prevActiveName = ActiveProject?.ProjectClassName;
         DiscoveredProjects.Clear();
-        DiscoveredProjects.AddRange(ProjectExtractor.DiscoverProjects(Classes, AllMethods, Interpreter));
+        using (Interpreter.Debugger.Suspend())
+        {
+            DiscoveredProjects.AddRange(ProjectExtractor.DiscoverProjects(Classes, AllMethods, Interpreter));
+        }
 
         if (!string.IsNullOrEmpty(prevActiveName))
             ActiveProject = DiscoveredProjects.FirstOrDefault(p => p.ProjectClassName == prevActiveName);
@@ -92,6 +95,139 @@ public class SmalltalkWorkspace
         RebuildAllTargets();
     }
 
+    public (bool Success, string? SavedClassName, string? Error) SaveClassDefinition(ClassNode cls, string newClassSource)
+    {
+        if (string.IsNullOrEmpty(cls.FilePath) || !File.Exists(cls.FilePath))
+            return (false, null, $"Source file not found for class '{cls.Name}'.");
+
+        var trimmed = newClassSource.Trim();
+        var parser = new SmalltalkParser();
+        var (parsedClasses, _) = parser.ParseSource(trimmed, cls.FilePath, cls.Platform, cls.PackageName);
+        if (parsedClasses.Count != 1)
+        {
+            return (false, null,
+                "Invalid class definition. Expected: Superclass subclass: #Name instanceVariableNames: '...' classVariableNames: '...'.");
+        }
+
+        var fullFileText = File.ReadAllText(cls.FilePath);
+        if (cls.StartOffset < 0 || cls.EndOffset <= cls.StartOffset || cls.EndOffset > fullFileText.Length)
+            return (false, null, $"Class definition offset out of range for '{cls.Name}'.");
+
+        var updatedFileText = fullFileText[..cls.StartOffset]
+                            + trimmed
+                            + fullFileText[cls.EndOffset..];
+
+        File.WriteAllText(cls.FilePath, updatedFileText);
+        Reload();
+        RebuildAllTargets();
+        return (true, parsedClasses[0].Name, null);
+    }
+
+    public (bool Success, string? CreatedClassName, string? Error) CreateClass(string packageName, string newClassSource)
+    {
+        var trimmed = newClassSource.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+            return (false, null, "Class definition cannot be empty.");
+
+        var existingInPkg = Classes.FirstOrDefault(c =>
+            string.Equals(c.PackageName, packageName, StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrEmpty(c.FilePath) &&
+            File.Exists(c.FilePath));
+
+        var targetFile = existingInPkg?.FilePath
+            ?? Path.Combine(ProjectRoot, "Shared", $"{(string.IsNullOrWhiteSpace(packageName) ? "App" : packageName)}.st");
+
+        var platform = existingInPkg?.Platform ?? SmalltalkParser.DetectPlatform(targetFile);
+        var effectivePkg = existingInPkg?.PackageName ?? SmalltalkParser.DetectPackageName(targetFile, platform);
+
+        var parser = new SmalltalkParser();
+        var (parsedClasses, _) = parser.ParseSource(trimmed, targetFile, platform, effectivePkg);
+        if (parsedClasses.Count != 1)
+        {
+            return (false, null,
+                "Invalid class definition. Expected: Superclass subclass: #Name instanceVariableNames: '...' classVariableNames: '...'.");
+        }
+
+        var createdName = parsedClasses[0].Name;
+        if (Classes.Any(c => string.Equals(c.Name, createdName, StringComparison.Ordinal)))
+            return (false, null, $"Class '{createdName}' already exists in workspace.");
+
+        var dir = Path.GetDirectoryName(targetFile);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        var existingText = File.Exists(targetFile) ? File.ReadAllText(targetFile).TrimEnd() : string.Empty;
+        var updatedText = string.IsNullOrEmpty(existingText)
+            ? trimmed + "\n"
+            : existingText + "\n\n" + trimmed + "\n";
+
+        File.WriteAllText(targetFile, updatedText);
+        Reload();
+        RebuildAllTargets();
+        return (true, createdName, null);
+    }
+
+    public (bool Success, MethodNode? CreatedMethod, string? Error) CreateMethod(ClassNode targetClass, string newMethodSource)
+    {
+        var trimmed = newMethodSource.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+            return (false, null, "Method source cannot be empty.");
+
+        var parser = new SmalltalkParser();
+        var (_, parsedMethods) = parser.ParseSource(trimmed, targetClass.FilePath, targetClass.Platform, targetClass.PackageName);
+        if (parsedMethods.Count != 1)
+        {
+            return (false, null,
+                "Invalid method syntax. Expected: ClassName >> selector [ <protocol: '...'> ... ]");
+        }
+
+        var parsed = parsedMethods[0];
+        var ownerClass = Classes.FirstOrDefault(c => string.Equals(c.Name, parsed.ClassName, StringComparison.Ordinal))
+            ?? targetClass;
+
+        if (string.IsNullOrEmpty(ownerClass.FilePath) || !File.Exists(ownerClass.FilePath))
+            return (false, null, $"Source file not found for class '{ownerClass.Name}'.");
+
+        if (AllMethods.Any(m =>
+                string.Equals(m.ClassName, parsed.ClassName, StringComparison.Ordinal) &&
+                m.IsClassSide == parsed.IsClassSide &&
+                string.Equals(m.Selector, parsed.Selector, StringComparison.Ordinal) &&
+                m.Platform == ownerClass.Platform))
+        {
+            var key = SmalltalkDebugger.MakeBreakpointKey(parsed.ClassName, parsed.Selector, parsed.IsClassSide);
+            return (false, null, $"Method '{key}' already exists. Select it in the Methods pane to edit.");
+        }
+
+        var fullFileText = File.ReadAllText(ownerClass.FilePath);
+        var lastMethodInFile = AllMethods
+            .Where(m => string.Equals(m.ClassName, ownerClass.Name, StringComparison.Ordinal) &&
+                        string.Equals(m.FilePath, ownerClass.FilePath, StringComparison.Ordinal))
+            .OrderByDescending(m => m.EndOffset)
+            .FirstOrDefault();
+
+        int insertOffset;
+        if (lastMethodInFile is not null && lastMethodInFile.EndOffset > 0 && lastMethodInFile.EndOffset <= fullFileText.Length)
+            insertOffset = lastMethodInFile.EndOffset;
+        else if (ownerClass.EndOffset > 0 && ownerClass.EndOffset <= fullFileText.Length)
+            insertOffset = ownerClass.EndOffset;
+        else
+            insertOffset = fullFileText.Length;
+
+        var prefix = fullFileText[..insertOffset];
+        var suffix = fullFileText[insertOffset..];
+        var updatedText = prefix + "\n\n" + trimmed + (string.IsNullOrEmpty(suffix) ? "\n" : suffix);
+
+        File.WriteAllText(ownerClass.FilePath, updatedText);
+        Reload();
+        RebuildAllTargets();
+
+        var created = AllMethods.FirstOrDefault(m =>
+            string.Equals(m.ClassName, parsed.ClassName, StringComparison.Ordinal) &&
+            m.IsClassSide == parsed.IsClassSide &&
+            string.Equals(m.Selector, parsed.Selector, StringComparison.Ordinal));
+        return (true, created, null);
+    }
+
     public void RebuildAllTargets()
     {
         var resolved = RefreshResolvedProject();
@@ -116,14 +252,21 @@ public class SmalltalkWorkspace
         var desktopEmitter = new CSharpDesktopEmitter(Mapper);
 
         File.WriteAllText(Path.Combine(swiftDir, $"{outFolderName}.swift"), swiftEmitter.Emit(targetClasses, targetMethods, resolved));
+        File.WriteAllText(Path.Combine(swiftDir, "main.swift"), swiftEmitter.EmitMainSwift(targetClasses, resolved));
         if (resolved is not null)
-            File.WriteAllText(Path.Combine(swiftDir, "Package.swift"), swiftEmitter.EmitPackageSwift(resolved));
+            File.WriteAllText(Path.Combine(swiftDir, "Package.swift"), swiftEmitter.EmitPackageSwift(resolved, ProjectRoot, swiftDir));
 
         File.WriteAllText(Path.Combine(kotlinDir, $"{outFolderName}.kt"), kotlinEmitter.Emit(targetClasses, targetMethods, resolved));
+        File.WriteAllText(Path.Combine(kotlinDir, "Main.kt"), kotlinEmitter.EmitMainKt(targetClasses, resolved));
         if (resolved is not null)
-            File.WriteAllText(Path.Combine(kotlinDir, "build.gradle.kts"), kotlinEmitter.EmitBuildGradleKts(resolved));
+        {
+            File.WriteAllText(Path.Combine(kotlinDir, "build.gradle.kts"), kotlinEmitter.EmitBuildGradleKts(resolved, ProjectRoot, kotlinDir));
+            File.WriteAllText(Path.Combine(kotlinDir, "settings.gradle.kts"), kotlinEmitter.EmitSettingsGradleKts(resolved));
+        }
 
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.g.cs"), csharpEmitter.Emit(targetClasses, targetMethods, resolved));
+        File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.csproj"), csharpEmitter.EmitCsproj(resolved));
+        File.WriteAllText(Path.Combine(csharpDir, "Program.cs"), csharpEmitter.EmitProgramCs(targetClasses, resolved));
 
         File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.g.cs"), desktopEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.csproj"), desktopEmitter.EmitCsproj(resolved));

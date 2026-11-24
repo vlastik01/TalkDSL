@@ -1,13 +1,41 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
+using St2Native.Core.Parsing;
 using St2Native.Core.Project;
+using St2Native.Core.Workspace;
 
 namespace St2Native.Core.Emitters;
 
 public class SwiftEmitter
 {
     private readonly SelectorMapper _mapper;
+
+    private static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
+    {
+        "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
+        "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
+        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "onChange:",
+        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
+    };
+
+    private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
+    {
+        "bold", "italic", "aspectFit"
+    };
+
+    private static readonly HashSet<string> SwiftKeywords = new(StringComparer.Ordinal)
+    {
+        "associatedtype", "class", "deinit", "enum", "extension", "fileprivate", "func",
+        "import", "init", "inout", "internal", "let", "open", "operator", "private",
+        "protocol", "public", "static", "struct", "subscript", "typealias", "var",
+        "break", "case", "continue", "default", "defer", "do", "else", "fallthrough",
+        "for", "guard", "if", "in", "repeat", "return", "switch", "where", "while",
+        "as", "false", "is", "nil", "super", "self", "Self", "throw", "throws",
+        "true", "try"
+    };
+
     public SwiftEmitter(SelectorMapper mapper) => _mapper = mapper;
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
@@ -17,7 +45,9 @@ public class SwiftEmitter
         if (spec is not null)
             sb.AppendLine($"// Extracted Project: {spec.Definition.Name} (Entry: {spec.Definition.EntryClass})");
         sb.AppendLine("import Foundation");
+        sb.AppendLine("#if canImport(SwiftUI)");
         sb.AppendLine("import SwiftUI");
+        sb.AppendLine("#endif");
         sb.AppendLine("#if canImport(UIKit)");
         sb.AppendLine("import UIKit");
         sb.AppendLine("#endif");
@@ -26,43 +56,67 @@ public class SwiftEmitter
         foreach (var lib in libs.Where(l => l.Kind == "swift-spm"))
         {
             foreach (var imp in lib.Imports)
+            {
+                sb.AppendLine($"#if canImport({imp})");
                 sb.AppendLine($"import {imp}");
+                sb.AppendLine("#endif");
+            }
         }
         sb.AppendLine();
 
-        foreach (var cls in classes)
-        {
-            if (cls.Platform == TargetPlatform.Android || cls.Platform == TargetPlatform.Windows)
-                continue;
+        EmitSwiftRuntime(sb);
 
+        var workspaceClassNames = classes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var filteredClasses = classes
+            .Where(c => c.Platform is not (TargetPlatform.Android or TargetPlatform.Windows))
+            .ToList();
+
+        foreach (var cls in filteredClasses)
+        {
             var baseType = cls.SuperclassName switch
             {
-                "SmalltalkMVUApp" => "ObservableObject",
-                "SmalltalkObject" => "NSObject",
+                "SmalltalkMVUApp" => "SmallSharpMVUApp",
+                "SmalltalkObject" or "" => "SmallSharpObject",
                 _ => cls.SuperclassName
             };
 
             sb.AppendLine($"#sourceLocation(file: \"{Path.GetFileName(cls.FilePath)}\", line: {Math.Max(1, cls.StartLine)})");
-            sb.AppendLine($"public class {cls.Name}: {baseType} {{");
+            sb.AppendLine($"open class {cls.Name}: {baseType} {{");
 
+            var ivars = CollectAllInstanceVariables(classes, cls);
             foreach (var ivar in cls.InstanceVariables)
-                sb.AppendLine($"    public var {ivar}: Any? = nil");
+                sb.AppendLine($"    public var {EscapeSwiftIdent(ivar)}: Any? = nil");
 
-            var clsMethods = methods.Where(m =>
-                m.ClassName == cls.Name &&
-                m.Platform is TargetPlatform.Shared or TargetPlatform.iOS or TargetPlatform.macOS);
+            var clsMethods = methods
+                .Where(m => m.ClassName == cls.Name &&
+                            m.Platform is TargetPlatform.Shared or TargetPlatform.iOS or TargetPlatform.macOS)
+                .GroupBy(m => (m.Selector, m.IsClassSide))
+                .Select(g => g.FirstOrDefault(m => m.Platform == TargetPlatform.iOS)
+                          ?? g.FirstOrDefault(m => m.Platform == TargetPlatform.macOS)
+                          ?? g.First())
+                .ToList();
 
             foreach (var m in clsMethods)
             {
                 sb.AppendLine();
                 sb.AppendLine($"    #sourceLocation(file: \"{Path.GetFileName(m.FilePath)}\", line: {Math.Max(1, m.StartLine)})");
                 var staticMod = m.IsClassSide ? "class " : "";
+                var overrideMod = NeedsOverride(classes, methods, cls, m) ? "override " : "";
                 var swiftSig = BuildSwiftSignature(m);
-                sb.AppendLine($"    public {staticMod}func {swiftSig} -> Any? {{");
-                foreach (var tmp in m.Temporaries)
-                    sb.AppendLine($"        var {tmp}: Any? = nil");
+                sb.AppendLine($"    open {overrideMod}{staticMod}func {swiftSig} -> Any? {{");
+
+                var transpiler = new MethodBodyTranspiler(
+                    _mapper,
+                    workspaceClassNames,
+                    ivars,
+                    m.Parameters.ToHashSet(StringComparer.Ordinal),
+                    m.Temporaries.ToHashSet(StringComparer.Ordinal));
+
+                var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
                 sb.AppendLine($"        // Smalltalk: {m.Selector}");
-                sb.AppendLine($"        {TranspileBodyLine(m.BodySource)}");
+                foreach (var line in bodyLines)
+                    sb.AppendLine("        " + line);
+
                 sb.AppendLine("    }");
             }
 
@@ -74,7 +128,7 @@ public class SwiftEmitter
         return sb.ToString();
     }
 
-    public string EmitPackageSwift(ResolvedProjectSpec spec)
+    public string EmitPackageSwift(ResolvedProjectSpec spec, string? projectRoot = null, string? outputDir = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine("// swift-tools-version: 5.9");
@@ -83,45 +137,2446 @@ public class SwiftEmitter
         sb.AppendLine("let package = Package(");
         sb.AppendLine($"    name: \"{spec.Definition.Name}\",");
         sb.AppendLine("    platforms: [.iOS(.v16), .macOS(.v13)],");
-        sb.AppendLine($"    products: [.library(name: \"{spec.Definition.Name}\", targets: [\"{spec.Definition.Name}\"])],");
+        sb.AppendLine($"    products: [.executable(name: \"{spec.Definition.Name}\", targets: [\"{spec.Definition.Name}\"])],");
         sb.AppendLine("    dependencies: [");
         foreach (var lib in spec.RequiredLibraries.Where(l => l.Kind == "swift-spm"))
         {
-            sb.AppendLine($"        .package(path: \"{lib.PackageOrPath}\"),");
+            var pkgPath = ResolveRelativeLibPath(lib.PackageOrPath, projectRoot, outputDir);
+            sb.AppendLine($"        .package(path: \"{pkgPath}\"),");
         }
         sb.AppendLine("    ],");
         sb.AppendLine("    targets: [");
-        sb.AppendLine("        .target(");
+        sb.AppendLine("        .executableTarget(");
         sb.AppendLine($"            name: \"{spec.Definition.Name}\",");
         sb.Append("            dependencies: [");
         var depNames = spec.RequiredLibraries.Where(l => l.Kind == "swift-spm").Select(l => $"\"{l.Name}\"");
         sb.Append(string.Join(", ", depNames));
-        sb.AppendLine("]");
+        sb.AppendLine("],");
+        sb.AppendLine("            path: \".\",");
+        sb.AppendLine("            exclude: [\"Package.swift\"],");
+        sb.AppendLine($"            sources: [\"{spec.Definition.Name}.swift\", \"main.swift\"]");
         sb.AppendLine("        )");
         sb.AppendLine("    ]");
         sb.AppendLine(")");
         return sb.ToString();
     }
 
+    public string EmitMainSwift(IReadOnlyList<ClassNode> classes, ResolvedProjectSpec? spec = null)
+    {
+        var mvuApps = classes
+            .Where(c => c.Platform is not (TargetPlatform.Android or TargetPlatform.Windows) && IsMvuSubclass(classes, c))
+            .Select(c => c.Name)
+            .ToList();
+        var projectName = spec?.Definition.Name ?? "SmallSharpApp";
+        var entryClass = spec?.Definition.EntryClass ?? mvuApps.FirstOrDefault() ?? "CounterApp";
+        var hasCheckout = classes.Any(c => c.Name == "CheckoutService");
+
+        var sb = new StringBuilder();
+        sb.AppendLine("// Auto-generated SmallSharp Swift Executable Entry Point");
+        sb.AppendLine("import Foundation");
+        sb.AppendLine("#if canImport(SwiftUI)");
+        sb.AppendLine("import SwiftUI");
+        sb.AppendLine("#endif");
+        sb.AppendLine("#if canImport(AppKit)");
+        sb.AppendLine("import AppKit");
+        sb.AppendLine("#endif");
+        sb.AppendLine();
+        sb.AppendLine($"let ssAvailableApps: [String] = [{string.Join(", ", mvuApps.Select(a => $"\"{a}\""))}]");
+        sb.AppendLine();
+        sb.AppendLine("func ssCreateMvuApp(_ name: String) -> SmallSharpMVUApp? {");
+        sb.AppendLine("    switch name {");
+        foreach (var app in mvuApps)
+            sb.AppendLine($"    case \"{app}\": return {app}()");
+        sb.AppendLine("    default: return nil");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("func ssFindLastButton(_ node: SmallSharpWidget?) -> SmallSharpWidget? {");
+        sb.AppendLine("    guard let node else { return nil }");
+        sb.AppendLine("    var found: SmallSharpWidget? = node.kind == \"Button\" ? node : nil");
+        sb.AppendLine("    for child in node.children {");
+        sb.AppendLine("        if let b = ssFindLastButton(child) { found = b }");
+        sb.AppendLine("    }");
+        sb.AppendLine("    return found");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("func ssRunSmokeTest(_ appName: String) {");
+        sb.AppendLine("    if let app = ssCreateMvuApp(appName) {");
+        sb.AppendLine("        var (model, _) = SmallSharpTransition.unwrap(app.initModel())");
+        sb.AppendLine("        let dispatch: (Any?) -> Any? = { msg in");
+        sb.AppendLine("            let (nextModel, _) = SmallSharpTransition.unwrap(app.update(msg, model: model))");
+        sb.AppendLine("            model = nextModel");
+        sb.AppendLine("            return nil");
+        sb.AppendLine("        }");
+        sb.AppendLine("        let tree = app.view(model, dispatch: dispatch) as? SmallSharpWidget");
+        sb.AppendLine("        print(\"[Swift:\\(appName)] init=\\(ssAsString(model)) root=\\(ssAsString(tree))\")");
+        sb.AppendLine("        if let btn = ssFindLastButton(tree) {");
+        sb.AppendLine("            _ = ssCallBlock(btn.props[\"onTap\"] ?? nil)");
+        sb.AppendLine("            print(\"[Swift:\\(appName)] after tap=\\(ssAsString(model))\")");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
+        if (hasCheckout)
+        {
+            sb.AppendLine("    let checkout = CheckoutService()");
+            sb.AppendLine("    let receipt = checkout.processOrderAmount(100, taxRate: 0.08, userId: \"swift-user\")");
+            sb.AppendLine("    let sealed = checkout.sealSessionToken(\"tok-123\")");
+            sb.AppendLine("    print(\"[Swift:CheckoutService] total=\\(ssAsString(checkout.lastTotal)) receipt=\\(ssAsString(receipt)) sealed=\\(ssAsString(sealed))\")");
+        }
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("let cliArgs = Array(CommandLine.arguments.dropFirst())");
+        sb.AppendLine($"let selectedApp = cliArgs.first(where: {{ !$0.hasPrefix(\"--\") }}) ?? \"{entryClass}\"");
+        sb.AppendLine("let smokeTest = cliArgs.contains(\"--smoke-test\") || cliArgs.contains(\"--headless\")");
+        sb.AppendLine();
+        sb.AppendLine("if smokeTest || ssCreateMvuApp(selectedApp) == nil {");
+        sb.AppendLine("    ssRunSmokeTest(selectedApp)");
+        sb.AppendLine("} else {");
+        sb.AppendLine("#if canImport(AppKit) && canImport(SwiftUI)");
+        sb.AppendLine("    struct SmallSharpLauncherView: View {");
+        sb.AppendLine("        @State private var currentName: String");
+        sb.AppendLine("        init(initial: String) { _currentName = State(initialValue: initial) }");
+        sb.AppendLine("        var body: some View {");
+        sb.AppendLine("            VStack(spacing: 12) {");
+        sb.AppendLine("                if ssAvailableApps.count > 1 {");
+        sb.AppendLine("                    Picker(\"App\", selection: $currentName) {");
+        sb.AppendLine("                        ForEach(ssAvailableApps, id: \\.self) { name in Text(name).tag(name) }");
+        sb.AppendLine("                    }");
+        sb.AppendLine("                    .pickerStyle(.segmented)");
+        sb.AppendLine("                    .padding(.horizontal)");
+        sb.AppendLine("                }");
+        sb.AppendLine("                if let app = ssCreateMvuApp(currentName) {");
+        sb.AppendLine("                    SmallSharpMVUHostView(app: app).id(currentName)");
+        sb.AppendLine("                }");
+        sb.AppendLine("            }");
+        sb.AppendLine("            .padding(20)");
+        sb.AppendLine("            .frame(minWidth: 480, minHeight: 360)");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    final class SmallSharpAppDelegate: NSObject, NSApplicationDelegate {");
+        sb.AppendLine("        var window: NSWindow?");
+        sb.AppendLine("        func applicationDidFinishLaunching(_ notification: Notification) {");
+        sb.AppendLine("            let win = NSWindow(");
+        sb.AppendLine("                contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),");
+        sb.AppendLine("                styleMask: [.titled, .closable, .miniaturizable, .resizable],");
+        sb.AppendLine("                backing: .buffered,");
+        sb.AppendLine("                defer: false)");
+        sb.AppendLine($"            win.title = \"{projectName} — Native SwiftUI (\\(selectedApp))\"");
+        sb.AppendLine("            win.contentView = NSHostingView(rootView: SmallSharpLauncherView(initial: selectedApp))");
+        sb.AppendLine("            win.center()");
+        sb.AppendLine("            win.makeKeyAndOrderFront(nil)");
+        sb.AppendLine("            self.window = win");
+        sb.AppendLine("            NSApp.activate(ignoringOtherApps: true)");
+        sb.AppendLine("        }");
+        sb.AppendLine("        func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    let app = NSApplication.shared");
+        sb.AppendLine("    let delegate = SmallSharpAppDelegate()");
+        sb.AppendLine("    app.setActivationPolicy(.regular)");
+        sb.AppendLine("    app.delegate = delegate");
+        sb.AppendLine("    app.run()");
+        sb.AppendLine("#else");
+        sb.AppendLine("    ssRunSmokeTest(selectedApp)");
+        sb.AppendLine("#endif");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    private static string ResolveRelativeLibPath(string rawPath, string? projectRoot, string? outputDir)
+    {
+        if (string.IsNullOrWhiteSpace(projectRoot) || string.IsNullOrWhiteSpace(outputDir))
+            return rawPath;
+        var fullLib = Path.GetFullPath(Path.Combine(projectRoot, rawPath));
+        return Path.GetRelativePath(outputDir, fullLib).Replace('\\', '/');
+    }
+
+    private static bool IsMvuSubclass(IReadOnlyList<ClassNode> classes, ClassNode cls)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { cls.Name };
+        var current = cls.SuperclassName;
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            if (current == "SmalltalkMVUApp") return true;
+            if (!visited.Add(current)) return false;
+            current = classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
+    }
+
+    private static HashSet<string> CollectAllInstanceVariables(IReadOnlyList<ClassNode> classes, ClassNode cls)
+    {
+        var ivars = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var current = cls;
+        while (current is not null && visited.Add(current.Name))
+        {
+            foreach (var v in current.InstanceVariables)
+                ivars.Add(v);
+            current = classes.FirstOrDefault(c => c.Name == current.SuperclassName);
+        }
+        return ivars;
+    }
+
+    private static bool NeedsOverride(
+        IReadOnlyList<ClassNode> classes,
+        IReadOnlyList<MethodNode> methods,
+        ClassNode cls,
+        MethodNode method)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { cls.Name };
+        var current = cls.SuperclassName;
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            if (current == "SmalltalkMVUApp" && !method.IsClassSide &&
+                method.Selector is "init" or "update:model:" or "view:dispatch:" or "subscriptions:")
+                return true;
+
+            if (current is "ComputationBuilder" or "OptionBuilder" or "ResultBuilder" or "ListBuilder" &&
+                !method.IsClassSide &&
+                method.Selector is "bind:do:" or "return:" or "returnFrom:" or "zero" or "yield:" or "yieldFrom:" or "combine:with:" or "for:do:" or "merge:with:do:")
+                return true;
+
+            if (!visited.Add(current))
+                break;
+
+            if (methods.Any(m =>
+                m.ClassName == current &&
+                m.IsClassSide == method.IsClassSide &&
+                m.Selector == method.Selector &&
+                m.Parameters.Count == method.Parameters.Count &&
+                m.Platform is TargetPlatform.Shared or TargetPlatform.iOS or TargetPlatform.macOS))
+                return true;
+
+            current = classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
+    }
+
+    private static string MapUnarySelectorToSwift(string selector)
+        => selector == "init" ? "initModel" : EscapeSwiftIdent(selector);
+
     private static string BuildSwiftSignature(MethodNode m)
     {
         if (m.Parameters.Count == 0)
-            return $"{m.Selector}()";
+            return $"{MapUnarySelectorToSwift(m.Selector)}()";
+
         var parts = m.Selector.Split(':', StringSplitOptions.RemoveEmptyEntries);
         var sigParts = new List<string>();
         for (int i = 0; i < parts.Length && i < m.Parameters.Count; i++)
         {
-            sigParts.Add($"{parts[i]} {m.Parameters[i]}: Any?");
+            var paramName = EscapeSwiftIdent(m.Parameters[i]);
+            if (i == 0)
+            {
+                sigParts.Add($"_ {paramName}: Any?");
+            }
+            else
+            {
+                var label = EscapeSwiftIdent(parts[i]);
+                sigParts.Add(label == paramName
+                    ? $"{paramName}: Any?"
+                    : $"{label} {paramName}: Any?");
+            }
         }
-        return $"{parts[0]}({string.Join(", ", sigParts.Select((s, idx) => idx == 0 ? $"{m.Parameters[0]}: Any?" : s))})";
+        var baseName = EscapeSwiftIdent(parts[0]);
+        return $"{baseName}({string.Join(", ", sigParts)})";
     }
 
-    private string TranspileBodyLine(string body)
+    private static string EscapeSwiftIdent(string name)
+        => SwiftKeywords.Contains(name) ? $"`{name}`" : name;
+
+    private static void EmitSwiftRuntime(StringBuilder sb)
     {
-        var single = Regex.Replace(body, @"\s+", " ").Trim();
-        single = single.Replace("'", "\"");
-        if (single.StartsWith("^"))
-            return "return " + single[1..].Trim().TrimEnd('.');
-        return "return nil // " + single;
+        sb.AppendLine("""
+// MARK: - SmallSharp Swift Runtime
+
+public struct SmallSharpSymbol: Hashable, CustomStringConvertible {
+    public let name: String
+    public init(_ name: String) { self.name = name }
+    public var description: String { "#\(name)" }
+}
+
+open class SmallSharpObject: NSObject {
+    public override init() { super.init() }
+    open func yourself() -> Any? { return self }
+}
+
+open class SmallSharpMVUApp: SmallSharpObject, ObservableObject {
+    public override init() { super.init() }
+    open func initModel() -> Any? { return ssDict([]) }
+    open func update(_ msg: Any?, model: Any?) -> Any? { return model }
+    open func view(_ model: Any?, dispatch: Any?) -> Any? { return SmallSharpWidget("VerticalStack") }
+    open func subscriptions(_ model: Any?) -> Any? { return SmallSharpSub.none }
+}
+
+public final class SmallSharpWidget: CustomStringConvertible {
+    public let kind: String
+    public var props: [String: Any?] = [:]
+    public var children: [SmallSharpWidget] = []
+
+    public init(_ kind: String) { self.kind = kind }
+
+    public var description: String {
+        "a \(kind)(children: \(children.count))"
+    }
+}
+
+public func ssWidgetProp(_ target: Any?, _ key: String, _ value: Any?) -> Any? {
+    if let w = target as? SmallSharpWidget {
+        w.props[key] = value
+        return w
+    }
+    return target
+}
+
+public func ssWidgetFlag(_ target: Any?, _ flag: String) -> Any? {
+    if let w = target as? SmallSharpWidget {
+        w.props[flag] = true
+        return w
+    }
+    return target
+}
+
+public func ssWidgetAdd(_ target: Any?, _ child: Any?) -> Any? {
+    if let w = target as? SmallSharpWidget, let c = child as? SmallSharpWidget {
+        w.children.append(c)
+        return w
+    }
+    return target
+}
+
+public func ssDict(_ pairs: [(Any?, Any?)]) -> [String: Any?] {
+    var result: [String: Any?] = [:]
+    for (k, v) in pairs {
+        result[ssKeyString(k)] = v
+    }
+    return result
+}
+
+public func ssKeyString(_ key: Any?) -> String {
+    if let sym = key as? SmallSharpSymbol { return sym.name }
+    if let str = key as? String { return str }
+    return ssAsString(key)
+}
+
+public func ssAt(_ collection: Any?, _ key: Any?) -> Any? {
+    if let dict = collection as? [String: Any?] {
+        return dict[ssKeyString(key)] ?? nil
+    }
+    if let arr = collection as? [Any?] {
+        let idx = ssInt(key) - 1
+        if idx >= 0 && idx < arr.count { return arr[idx] }
+    }
+    return nil
+}
+
+public func ssAtPutImmutable(_ collection: Any?, _ key: Any?, _ value: Any?) -> Any? {
+    var copy = (collection as? [String: Any?]) ?? [:]
+    copy[ssKeyString(key)] = value
+    return copy
+}
+
+public func ssAddImmutable(_ collection: Any?, _ item: Any?) -> Any? {
+    var copy = (collection as? [Any?]) ?? []
+    copy.append(item)
+    return copy
+}
+
+public func ssRemoveAtImmutable(_ collection: Any?, _ index: Any?) -> Any? {
+    var copy = (collection as? [Any?]) ?? []
+    let idx = ssInt(index) - 1
+    if idx >= 0 && idx < copy.count { copy.remove(at: idx) }
+    return copy
+}
+
+public func ssSize(_ collection: Any?) -> Int {
+    if let arr = collection as? [Any?] { return arr.count }
+    if let dict = collection as? [String: Any?] { return dict.count }
+    if let str = collection as? String { return str.count }
+    return 0
+}
+
+public func ssInt(_ value: Any?) -> Int {
+    if let i = value as? Int { return i }
+    if let d = value as? Double { return Int(d) }
+    if let s = value as? String, let i = Int(s) { return i }
+    return 0
+}
+
+public func ssDouble(_ value: Any?) -> Double {
+    if let d = value as? Double { return d }
+    if let i = value as? Int { return Double(i) }
+    if let s = value as? String, let d = Double(s) { return d }
+    return 0.0
+}
+
+public func ssBool(_ value: Any?) -> Bool {
+    if let b = value as? Bool { return b }
+    return false
+}
+
+public func ssAsString(_ value: Any?) -> String {
+    guard let v = value else { return "nil" }
+    if let s = v as? String { return s }
+    if let sym = v as? SmallSharpSymbol { return sym.description }
+    if let i = v as? Int { return String(i) }
+    if let d = v as? Double { return String(d) }
+    if let b = v as? Bool { return b ? "true" : "false" }
+    return String(describing: v)
+}
+
+public func ssConcat(_ lhs: Any?, _ rhs: Any?) -> String {
+    return ssAsString(lhs) + ssAsString(rhs)
+}
+
+public func ssAdd(_ lhs: Any?, _ rhs: Any?) -> Any {
+    if let a = lhs as? Int, let b = rhs as? Int { return a + b }
+    return ssDouble(lhs) + ssDouble(rhs)
+}
+
+public func ssSub(_ lhs: Any?, _ rhs: Any?) -> Any {
+    if let a = lhs as? Int, let b = rhs as? Int { return a - b }
+    return ssDouble(lhs) - ssDouble(rhs)
+}
+
+public func ssMul(_ lhs: Any?, _ rhs: Any?) -> Any {
+    if let a = lhs as? Int, let b = rhs as? Int { return a * b }
+    return ssDouble(lhs) * ssDouble(rhs)
+}
+
+public func ssDiv(_ lhs: Any?, _ rhs: Any?) -> Any {
+    let r = ssDouble(rhs)
+    if r == 0.0 { return 0.0 }
+    return ssDouble(lhs) / r
+}
+
+public func ssEq(_ lhs: Any?, _ rhs: Any?) -> Bool {
+    if lhs == nil && rhs == nil { return true }
+    if let a = lhs as? SmallSharpOption, let b = rhs as? SmallSharpOption {
+        if a.isSome != b.isSome { return false }
+        return !a.isSome || ssEq(a.value, b.value)
+    }
+    if let a = lhs as? SmallSharpResult, let b = rhs as? SmallSharpResult {
+        if a.isOk != b.isOk { return false }
+        return a.isOk ? ssEq(a.value, b.value) : ssEq(a.error, b.error)
+    }
+    if let a = lhs as? SmallSharpSymbol, let b = rhs as? SmallSharpSymbol { return a == b }
+    if let a = lhs as? String, let b = rhs as? String { return a == b }
+    if let a = lhs as? Int, let b = rhs as? Int { return a == b }
+    if let a = lhs as? Double, let b = rhs as? Double { return a == b }
+    if let a = lhs as? Int, let b = rhs as? Double { return Double(a) == b }
+    if let a = lhs as? Double, let b = rhs as? Int { return a == Double(b) }
+    if let a = lhs as? Bool, let b = rhs as? Bool { return a == b }
+    if let a = lhs as AnyObject?, let b = rhs as AnyObject?, a === b { return true }
+    return ssAsString(lhs) == ssAsString(rhs)
+}
+
+public func ssLt(_ lhs: Any?, _ rhs: Any?) -> Bool { ssDouble(lhs) < ssDouble(rhs) }
+public func ssGt(_ lhs: Any?, _ rhs: Any?) -> Bool { ssDouble(lhs) > ssDouble(rhs) }
+public func ssLe(_ lhs: Any?, _ rhs: Any?) -> Bool { ssDouble(lhs) <= ssDouble(rhs) }
+public func ssGe(_ lhs: Any?, _ rhs: Any?) -> Bool { ssDouble(lhs) >= ssDouble(rhs) }
+
+@discardableResult
+public func ssCallBlock(_ block: Any?) -> Any? {
+    if let opt = block as? SmallSharpOption { return opt.isSome ? opt.value : nil }
+    if let res = block as? SmallSharpResult { return res.isOk ? res.value : nil }
+    if let fn = block as? () -> Any? { return fn() }
+    if let fn = block as? (Any?) -> Any? { return fn(nil) }
+    return block
+}
+
+@discardableResult
+public func ssCallBlock(_ block: Any?, _ arg: Any?) -> Any? {
+    if let fn = block as? (Any?) -> Any? { return fn(arg) }
+    if let fn = block as? () -> Any? { return fn() }
+    return block
+}
+
+@discardableResult
+public func ssCallBlock(_ block: Any?, _ arg1: Any?, _ arg2: Any?) -> Any? {
+    if let fn = block as? (Any?, Any?) -> Any? { return fn(arg1, arg2) }
+    if let fn = block as? (Any?) -> Any? { return fn(arg1) }
+    if let fn = block as? () -> Any? { return fn() }
+    return block
+}
+
+public func ssMatch(_ subject: Any?, _ cases: [(Any?, Any?)]) -> Any? {
+    if let opt = subject as? SmallSharpOption {
+        let tag = opt.isSome ? "some" : "none"
+        for (pattern, branch) in cases {
+            if let sym = pattern as? SmallSharpSymbol, sym.name == tag {
+                return opt.isSome ? ssCallBlock(branch, opt.value) : ssCallBlock(branch)
+            }
+        }
+    } else if let res = subject as? SmallSharpResult {
+        let tag = res.isOk ? "ok" : "error"
+        for (pattern, branch) in cases {
+            if let sym = pattern as? SmallSharpSymbol, sym.name == tag {
+                return res.isOk ? ssCallBlock(branch, res.value) : ssCallBlock(branch, res.error)
+            }
+        }
+    }
+    var wildcard: Any? = nil
+    for (pattern, branch) in cases {
+        if let sym = pattern as? SmallSharpSymbol, sym.name == "_" {
+            wildcard = branch
+            continue
+        }
+        if ssEq(subject, pattern) {
+            return ssCallBlock(branch, subject)
+        }
+    }
+    return wildcard != nil ? ssCallBlock(wildcard, subject) : nil
+}
+
+// MARK: - SmallSharp F#-Style Monads & Computation Expressions
+
+public final class SmallSharpOption: CustomStringConvertible {
+    public let isSome: Bool
+    public let value: Any?
+    public static let none = SmallSharpOption(isSome: false, value: nil)
+    private init(isSome: Bool, value: Any?) { self.isSome = isSome; self.value = value }
+    public static func some(_ value: Any?) -> SmallSharpOption { SmallSharpOption(isSome: true, value: value) }
+    public static func ofNullable(_ value: Any?) -> SmallSharpOption { value == nil ? .none : .some(value) }
+    public var description: String { isSome ? "Some(\(ssAsString(value)))" : "None" }
+}
+
+public final class SmallSharpResult: CustomStringConvertible {
+    public let isOk: Bool
+    public let value: Any?
+    public let error: Any?
+    private init(isOk: Bool, value: Any?, error: Any?) { self.isOk = isOk; self.value = value; self.error = error }
+    public static func ok(_ value: Any?) -> SmallSharpResult { SmallSharpResult(isOk: true, value: value, error: nil) }
+    public static func error(_ err: Any?) -> SmallSharpResult { SmallSharpResult(isOk: false, value: nil, error: err) }
+    public var description: String { isOk ? "Ok(\(ssAsString(value)))" : "Error(\(ssAsString(error)))" }
+}
+
+open class ComputationBuilder: SmallSharpObject {
+    public override init() { super.init() }
+    open func bind(_ m: Any?, `do` fn: Any?) -> Any? { return ssCallBlock(fn, m) }
+    open func `return`(_ value: Any?) -> Any? { return value }
+    open func returnFrom(_ m: Any?) -> Any? { return m }
+    open func zero() -> Any? { return nil }
+    open func yield(_ value: Any?) -> Any? { return self.`return`(value) }
+    open func yieldFrom(_ m: Any?) -> Any? { return self.returnFrom(m) }
+    open func combine(_ first: Any?, with secondBlock: Any?) -> Any? {
+        return self.bind(first, do: { (_: Any?) -> Any? in ssCallBlock(secondBlock) })
+    }
+    open func `for`(_ collection: Any?, do bodyBlock: Any?) -> Any? {
+        let items = ssCoerceList(collection)
+        var acc: Any? = self.zero()
+        for item in items {
+            acc = self.combine(acc, with: { () -> Any? in ssCallBlock(bodyBlock, item) })
+        }
+        return acc
+    }
+    open func merge(_ first: Any?, with second: Any?, do fn: Any?) -> Any? {
+        return self.bind(first, do: { (a: Any?) -> Any? in
+            self.bind(second, do: { (b: Any?) -> Any? in ssCallBlock(fn, a, b) })
+        })
+    }
+}
+
+open class OptionBuilder: ComputationBuilder {
+    public static let shared = OptionBuilder()
+    public override init() { super.init() }
+    open override func bind(_ m: Any?, `do` fn: Any?) -> Any? {
+        let opt = ssCoerceOption(m)
+        return opt.isSome ? ssCallBlock(fn, opt.value) : SmallSharpOption.none
+    }
+    open override func `return`(_ value: Any?) -> Any? { return SmallSharpOption.some(value) }
+    open override func returnFrom(_ m: Any?) -> Any? { return ssCoerceOption(m) }
+    open override func zero() -> Any? { return SmallSharpOption.none }
+    open override func combine(_ first: Any?, with secondBlock: Any?) -> Any? {
+        let opt = ssCoerceOption(first)
+        return opt.isSome ? opt : ssCallBlock(secondBlock)
+    }
+    open override func merge(_ first: Any?, with second: Any?, `do` fn: Any?) -> Any? {
+        let o1 = ssCoerceOption(first)
+        let o2 = ssCoerceOption(second)
+        return (o1.isSome && o2.isSome) ? ssCallBlock(fn, o1.value, o2.value) : SmallSharpOption.none
+    }
+    open override func `for`(_ collection: Any?, `do` bodyBlock: Any?) -> Any? {
+        var last: Any? = SmallSharpOption.some(nil)
+        for item in ssCoerceList(collection) {
+            let step = ssCallBlock(bodyBlock, item)
+            if let o = step as? SmallSharpOption, !o.isSome { return SmallSharpOption.none }
+            last = step
+        }
+        return last
+    }
+}
+
+open class ResultBuilder: ComputationBuilder {
+    public static let shared = ResultBuilder()
+    public override init() { super.init() }
+    open override func bind(_ m: Any?, `do` fn: Any?) -> Any? {
+        let res = ssCoerceResult(m)
+        return res.isOk ? ssCallBlock(fn, res.value) : res
+    }
+    open override func `return`(_ value: Any?) -> Any? { return SmallSharpResult.ok(value) }
+    open override func returnFrom(_ m: Any?) -> Any? { return ssCoerceResult(m) }
+    open override func zero() -> Any? { return SmallSharpResult.ok(nil) }
+    open override func combine(_ first: Any?, with secondBlock: Any?) -> Any? {
+        if let r = first as? SmallSharpResult, !r.isOk { return r }
+        return ssCallBlock(secondBlock)
+    }
+    open override func merge(_ first: Any?, with second: Any?, `do` fn: Any?) -> Any? {
+        let r1 = ssCoerceResult(first)
+        let r2 = ssCoerceResult(second)
+        if !r1.isOk { return r1 }
+        if !r2.isOk { return r2 }
+        return ssCallBlock(fn, r1.value, r2.value)
+    }
+    open override func `for`(_ collection: Any?, `do` bodyBlock: Any?) -> Any? {
+        var last: Any? = SmallSharpResult.ok(nil)
+        for item in ssCoerceList(collection) {
+            let step = ssCallBlock(bodyBlock, item)
+            if let r = step as? SmallSharpResult, !r.isOk { return r }
+            last = step
+        }
+        return last
+    }
+}
+
+open class ListBuilder: ComputationBuilder {
+    public static let shared = ListBuilder()
+    public override init() { super.init() }
+    open override func bind(_ m: Any?, `do` fn: Any?) -> Any? { return ssFlatMap(m, fn) }
+    open override func `return`(_ value: Any?) -> Any? { return [Any?]([value]) }
+    open override func returnFrom(_ m: Any?) -> Any? { return ssCoerceList(m) }
+    open override func zero() -> Any? { return [Any?]() }
+    open override func yield(_ value: Any?) -> Any? { return [Any?]([value]) }
+    open override func yieldFrom(_ m: Any?) -> Any? { return ssCoerceList(m) }
+    open override func combine(_ first: Any?, with secondBlock: Any?) -> Any? {
+        return ssListConcat(first, ssCallBlock(secondBlock))
+    }
+    open override func `for`(_ collection: Any?, `do` bodyBlock: Any?) -> Any? { return ssFlatMap(collection, bodyBlock) }
+    open override func merge(_ first: Any?, with second: Any?, `do` fn: Any?) -> Any? {
+        var acc: [Any?] = []
+        let list2 = ssCoerceList(second)
+        for a in ssCoerceList(first) {
+            for b in list2 {
+                let mapped = ssCallBlock(fn, a, b)
+                if let seq = mapped as? [Any?] { acc.append(contentsOf: seq) }
+                else if mapped != nil { acc.append(mapped) }
+            }
+        }
+        return acc
+    }
+}
+
+public func ssCoerceOption(_ value: Any?) -> SmallSharpOption {
+    if let o = value as? SmallSharpOption { return o }
+    return value == nil ? .none : .some(value)
+}
+
+public func ssCoerceResult(_ value: Any?) -> SmallSharpResult {
+    if let r = value as? SmallSharpResult { return r }
+    return .ok(value)
+}
+
+public func ssCoerceList(_ value: Any?) -> [Any?] {
+    if let arr = value as? [Any?] { return arr }
+    if value == nil { return [] }
+    return [value]
+}
+
+public func ssMonadBind(_ builder: Any?, _ m: Any?, _ fn: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.bind(m, do: fn) }
+    return ssCallBlock(fn, m)
+}
+
+public func ssMonadReturn(_ builder: Any?, _ value: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.`return`(value) }
+    return value
+}
+
+public func ssMonadReturnFrom(_ builder: Any?, _ m: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.returnFrom(m) }
+    return m
+}
+
+public func ssMonadZero(_ builder: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.zero() }
+    return nil
+}
+
+public func ssMonadYield(_ builder: Any?, _ value: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.yield(value) }
+    return value
+}
+
+public func ssMonadYieldFrom(_ builder: Any?, _ m: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.yieldFrom(m) }
+    return m
+}
+
+public func ssMonadCombine(_ builder: Any?, _ first: Any?, _ secondBlock: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.combine(first, with: secondBlock) }
+    return ssCallBlock(secondBlock)
+}
+
+public func ssMonadFor(_ builder: Any?, _ collection: Any?, _ bodyBlock: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.`for`(collection, do: bodyBlock) }
+    return nil
+}
+
+public func ssMonadMerge(_ builder: Any?, _ first: Any?, _ second: Any?, _ fn: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.merge(first, with: second, do: fn) }
+    return ssCallBlock(fn, first, second)
+}
+
+public func ssIsSome(_ x: Any?) -> Bool { (x as? SmallSharpOption)?.isSome ?? false }
+public func ssIsNone(_ x: Any?) -> Bool { (x as? SmallSharpOption).map { !$0.isSome } ?? (x == nil) }
+public func ssIsOk(_ x: Any?) -> Bool { (x as? SmallSharpResult)?.isOk ?? false }
+public func ssIsError(_ x: Any?) -> Bool { (x as? SmallSharpResult).map { !$0.isOk } ?? false }
+public func ssErrorValue(_ x: Any?) -> Any? { (x as? SmallSharpResult)?.error }
+
+public func ssDefaultValue(_ x: Any?, _ fallback: Any?) -> Any? {
+    if let o = x as? SmallSharpOption { return o.isSome ? o.value : fallback }
+    if let r = x as? SmallSharpResult { return r.isOk ? r.value : fallback }
+    return x ?? fallback
+}
+
+public func ssDefaultWith(_ x: Any?, _ fn: Any?) -> Any? {
+    if let o = x as? SmallSharpOption { return o.isSome ? o.value : ssCallBlock(fn) }
+    if let r = x as? SmallSharpResult { return r.isOk ? r.value : ssCallBlock(fn, r.error) }
+    return x ?? ssCallBlock(fn)
+}
+
+public func ssMap(_ x: Any?, _ fn: Any?) -> Any? {
+    if let o = x as? SmallSharpOption { return o.isSome ? SmallSharpOption.some(ssCallBlock(fn, o.value)) : SmallSharpOption.none }
+    if let r = x as? SmallSharpResult { return r.isOk ? SmallSharpResult.ok(ssCallBlock(fn, r.value)) : r }
+    if let arr = x as? [Any?] { return arr.map { ssCallBlock(fn, $0) } }
+    return x
+}
+
+public func ssMapError(_ x: Any?, _ fn: Any?) -> Any? {
+    if let r = x as? SmallSharpResult { return r.isOk ? r : SmallSharpResult.error(ssCallBlock(fn, r.error)) }
+    return x
+}
+
+public func ssBind(_ x: Any?, _ fn: Any?) -> Any? {
+    if let o = x as? SmallSharpOption { return o.isSome ? ssCoerceOption(ssCallBlock(fn, o.value)) : SmallSharpOption.none }
+    if let r = x as? SmallSharpResult { return r.isOk ? ssCoerceResult(ssCallBlock(fn, r.value)) : r }
+    if let arr = x as? [Any?] { return ssFlatMap(arr, fn) }
+    return x
+}
+
+public func ssFilter(_ x: Any?, _ fn: Any?) -> Any? {
+    if let o = x as? SmallSharpOption { return (o.isSome && ssBool(ssCallBlock(fn, o.value))) ? o : SmallSharpOption.none }
+    if let arr = x as? [Any?] { return arr.filter { ssBool(ssCallBlock(fn, $0)) } }
+    return x
+}
+
+public func ssMatchSomeNone(_ x: Any?, _ someFn: Any?, _ noneFn: Any?) -> Any? {
+    let o = ssCoerceOption(x)
+    return o.isSome ? ssCallBlock(someFn, o.value) : ssCallBlock(noneFn)
+}
+
+public func ssMatchOkError(_ x: Any?, _ okFn: Any?, _ errFn: Any?) -> Any? {
+    let r = ssCoerceResult(x)
+    return r.isOk ? ssCallBlock(okFn, r.value) : ssCallBlock(errFn, r.error)
+}
+
+public func ssCollect(_ x: Any?, _ fn: Any?) -> [Any?] {
+    return ssCoerceList(x).map { ssCallBlock(fn, $0) }
+}
+
+public func ssSelect(_ x: Any?, _ fn: Any?) -> [Any?] {
+    return ssCoerceList(x).filter { ssBool(ssCallBlock(fn, $0)) }
+}
+
+public func ssFlatMap(_ x: Any?, _ fn: Any?) -> [Any?] {
+    var acc: [Any?] = []
+    for item in ssCoerceList(x) {
+        let mapped = ssCallBlock(fn, item)
+        if let seq = mapped as? [Any?] { acc.append(contentsOf: seq) }
+        else if mapped != nil { acc.append(mapped) }
+    }
+    return acc
+}
+
+public func ssListConcat(_ first: Any?, _ second: Any?) -> [Any?] {
+    var acc = ssCoerceList(first)
+    if let seq = second as? [Any?] { acc.append(contentsOf: seq) }
+    else if second != nil { acc.append(second) }
+    return acc
+}
+
+public func ss_calculate_tax(_ amount: Any?, _ taxRate: Any?) -> Double {
+    let raw = ssDouble(amount) * (1.0 + ssDouble(taxRate))
+    return (raw * 100.0).rounded() / 100.0
+}
+
+#if !canImport(SwiftCryptoKitWrapper)
+public class BiometricVault: NSObject {
+    public override init() { super.init() }
+    public func sealSecret(_ plainText: String, keySeed: String) -> String {
+        return "sealed:\(plainText):\(keySeed)"
+    }
+}
+#endif
+
+public class OfflineSyncEngine: NSObject {
+    public let endpointUrl: String
+    public init(endpointUrl: String = "https://api.example.com") {
+        self.endpointUrl = endpointUrl
+        super.init()
+    }
+    public func enqueueRecord(entityId: Any?, payloadJson: Any?) -> String {
+        return "enqueued:\(ssAsString(entityId)):\(ssAsString(payloadJson))"
+    }
+}
+
+public struct SmallSharpTaskError: Error, CustomStringConvertible, @unchecked Sendable {
+    public let errorValue: Any?
+    public init(_ errorValue: Any?) { self.errorValue = errorValue }
+    public var description: String { ssAsString(errorValue) }
+}
+
+public final class SmallSharpTask: @unchecked Sendable, CustomStringConvertible {
+    public let handle: _Concurrency.Task<Any?, Error>
+
+    public init(_ handle: _Concurrency.Task<Any?, Error>) {
+        self.handle = handle
+    }
+
+    public static func resolved(_ value: Any?) -> SmallSharpTask {
+        return SmallSharpTask(_Concurrency.Task { return value })
+    }
+
+    public static func rejected(_ error: Any?) -> SmallSharpTask {
+        return SmallSharpTask(_Concurrency.Task { throw SmallSharpTaskError(error) })
+    }
+
+    public static func delay(_ ms: Any?) -> SmallSharpTask {
+        let millis = max(0, ssInt(ms))
+        return SmallSharpTask(_Concurrency.Task.detached {
+            try await _Concurrency.Task.sleep(nanoseconds: UInt64(millis) * 1_000_000)
+            return nil
+        })
+    }
+
+    public static func run(_ block: Any?) -> SmallSharpTask {
+        return SmallSharpTask(_Concurrency.Task.detached {
+            try _Concurrency.Task.checkCancellation()
+            return ssCallBlock(block)
+        })
+    }
+
+    public static func all(_ items: Any?) -> SmallSharpTask {
+        let list = ssCoerceList(items)
+        return SmallSharpTask(_Concurrency.Task.detached {
+            var results: [Any?] = []
+            for item in list {
+                try _Concurrency.Task.checkCancellation()
+                if let t = item as? SmallSharpTask {
+                    results.append(try await t.handle.value)
+                } else {
+                    results.append(item)
+                }
+            }
+            return results
+        })
+    }
+
+    public func then(_ block: Any?) -> SmallSharpTask {
+        let parent = self.handle
+        return SmallSharpTask(_Concurrency.Task.detached {
+            let val = try await parent.value
+            try _Concurrency.Task.checkCancellation()
+            let next = ssCallBlock(block, val)
+            if let nested = next as? SmallSharpTask {
+                return try await nested.handle.value
+            }
+            return next
+        })
+    }
+
+    public func catchError(_ errorBlock: Any?) -> SmallSharpTask {
+        let parent = self.handle
+        return SmallSharpTask(_Concurrency.Task.detached {
+            do {
+                return try await parent.value
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try _Concurrency.Task.checkCancellation()
+                let errVal = SmallSharpTask.unwrapError(error)
+                let recovered = ssCallBlock(errorBlock, errVal)
+                if let nested = recovered as? SmallSharpTask {
+                    return try await nested.handle.value
+                }
+                return recovered
+            }
+        })
+    }
+
+    public func finally(_ cleanupBlock: Any?) -> SmallSharpTask {
+        let parent = self.handle
+        return SmallSharpTask(_Concurrency.Task.detached {
+            defer { _ = ssCallBlock(cleanupBlock) }
+            return try await parent.value
+        })
+    }
+
+    public func cancel() {
+        handle.cancel()
+    }
+
+    public func awaitValue() -> Any? {
+        let sem = DispatchSemaphore(value: 0)
+        final class Box: @unchecked Sendable { var value: Any? = nil }
+        let box = Box()
+        let h = self.handle
+        _Concurrency.Task.detached {
+            box.value = try? await h.value
+            sem.signal()
+        }
+        sem.wait()
+        return box.value
+    }
+
+    public static func unwrapError(_ error: Error) -> Any? {
+        if let ste = error as? SmallSharpTaskError {
+            return ste.errorValue ?? ste.description
+        }
+        return error.localizedDescription
+    }
+
+    public var description: String { "a Task" }
+}
+
+public enum SmallSharpHttp {
+    public static func get(_ urlObj: Any?) -> SmallSharpTask {
+        let urlStr = ssAsString(urlObj)
+        return SmallSharpTask(_Concurrency.Task.detached {
+            guard let url = URL(string: urlStr) else {
+                throw SmallSharpTaskError("Invalid URL: \(urlStr)")
+            }
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+                throw SmallSharpTaskError("HTTP \(http.statusCode) (\(urlStr))")
+            }
+            return String(data: data, encoding: .utf8) ?? ""
+        })
+    }
+}
+
+public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible {
+    case none
+    case ofMsg(Any?)
+    case delay(ms: Int, key: String?, msg: Any?)
+    case batch([SmallSharpCmd])
+    case cancel(String)
+    case runTask(task: SmallSharpTask, key: String?, onSuccess: Any?, onError: Any?)
+    case runBlock(work: Any?, key: String?, onSuccess: Any?, onError: Any?)
+
+    public static func fromDelay(_ ms: Any?, key: Any? = nil, msg: Any?) -> SmallSharpCmd {
+        let k: String? = key == nil ? nil : ssKeyString(key)
+        return .delay(ms: max(0, ssInt(ms)), key: k, msg: msg)
+    }
+
+    public static func fromRun(_ work: Any?, key: Any? = nil, onSuccess: Any?, onError: Any?) -> SmallSharpCmd {
+        let k: String? = key == nil ? nil : ssKeyString(key)
+        return .runBlock(work: work, key: k, onSuccess: onSuccess, onError: onError)
+    }
+
+    public static func fromBatch(_ items: Any?) -> SmallSharpCmd {
+        let cmds = ssCoerceList(items).compactMap { $0 as? SmallSharpCmd }
+        return cmds.isEmpty ? .none : .batch(cmds)
+    }
+
+    public static func fromCancel(_ key: Any?) -> SmallSharpCmd {
+        return .cancel(ssKeyString(key))
+    }
+
+    public var description: String {
+        switch self {
+        case .none: return "Cmd none"
+        case .ofMsg(let m): return "Cmd ofMsg: \(ssAsString(m))"
+        case .delay(let ms, _, _): return "Cmd delay: \(ms)"
+        case .batch(let c): return "Cmd batch: (\(c.count))"
+        case .cancel(let k): return "Cmd cancel: #\(k)"
+        case .runTask(_, let k, _, _): return k == nil ? "Cmd task" : "Cmd task(#\(k!))"
+        case .runBlock(_, let k, _, _): return k == nil ? "Cmd run" : "Cmd run(#\(k!))"
+        }
+    }
+}
+
+public indirect enum SmallSharpSub: @unchecked Sendable, CustomStringConvertible {
+    case none
+    case batch([SmallSharpSub])
+    case every(key: String, ms: Int, msg: Any?)
+
+    public static func fromBatch(_ items: Any?) -> SmallSharpSub {
+        let subs = ssCoerceList(items).compactMap { $0 as? SmallSharpSub }
+        return subs.isEmpty ? .none : .batch(subs)
+    }
+
+    public static func fromEvery(_ key: Any?, ms: Any?, msg: Any?) -> SmallSharpSub {
+        let rawKey = ssKeyString(key)
+        let k = rawKey.isEmpty ? "__sub_every" : rawKey
+        return .every(key: k, ms: max(10, ssInt(ms)), msg: msg)
+    }
+
+    public func flattenByKey() -> [String: (ms: Int, msg: Any?)] {
+        var acc: [String: (ms: Int, msg: Any?)] = [:]
+        func collect(_ s: SmallSharpSub) {
+            switch s {
+            case .none:
+                break
+            case .batch(let list):
+                for child in list { collect(child) }
+            case .every(let key, let ms, let msg):
+                acc[key] = (ms, msg)
+            }
+        }
+        collect(self)
+        return acc
+    }
+
+    public var description: String {
+        switch self {
+        case .none: return "Sub none"
+        case .batch(let list): return "Sub batch: (\(list.count))"
+        case .every(let k, let ms, let m): return "Sub key: #\(k) every: \(ms) dispatch: \(ssAsString(m))"
+        }
+    }
+}
+
+public struct SmallSharpTransition: @unchecked Sendable {
+    public let model: Any?
+    public let cmd: SmallSharpCmd
+
+    public init(_ model: Any?, _ cmd: SmallSharpCmd) {
+        self.model = model
+        self.cmd = cmd
+    }
+
+    public static func unwrap(_ value: Any?) -> (Any?, SmallSharpCmd) {
+        if let t = value as? SmallSharpTransition {
+            return (t.model, t.cmd)
+        }
+        return (value, .none)
+    }
+}
+
+public func ssWithCmd(_ model: Any?, _ cmd: Any?) -> SmallSharpTransition {
+    return SmallSharpTransition(model, (cmd as? SmallSharpCmd) ?? .none)
+}
+
+public func ssTaskThen(_ task: Any?, _ fn: Any?) -> SmallSharpTask {
+    let t = (task as? SmallSharpTask) ?? SmallSharpTask.resolved(task)
+    return t.then(fn)
+}
+
+public func ssTaskCatch(_ task: Any?, _ fn: Any?) -> SmallSharpTask {
+    let t = (task as? SmallSharpTask) ?? SmallSharpTask.resolved(task)
+    return t.catchError(fn)
+}
+
+public func ssTaskFinally(_ task: Any?, _ fn: Any?) -> SmallSharpTask {
+    let t = (task as? SmallSharpTask) ?? SmallSharpTask.resolved(task)
+    return t.finally(fn)
+}
+
+@discardableResult
+public func ssTaskCancel(_ task: Any?) -> Any? {
+    if let t = task as? SmallSharpTask { t.cancel() }
+    return task
+}
+
+public func ssTaskAwait(_ task: Any?) -> Any? {
+    if let t = task as? SmallSharpTask { return t.awaitValue() }
+    return task
+}
+
+public func ssTaskToCmd(_ task: Any?, _ key: Any?, _ onSuccess: Any?, _ onError: Any?) -> SmallSharpCmd {
+    let t = (task as? SmallSharpTask) ?? SmallSharpTask.resolved(task)
+    let keyStr: String? = key == nil ? nil : ssKeyString(key)
+    return .runTask(task: t, key: keyStr, onSuccess: onSuccess, onError: onError)
+}
+
+#if canImport(SwiftUI)
+public func ssColor(_ value: Any?) -> Color? {
+    guard let v = value else { return nil }
+    let raw = ((v as? SmallSharpSymbol)?.name ?? ssAsString(v)).trimmingCharacters(in: .whitespacesAndNewlines)
+    switch raw.lowercased() {
+    case "blue": return .blue
+    case "red": return .red
+    case "green": return .green
+    case "yellow": return .yellow
+    case "orange": return .orange
+    case "purple": return .purple
+    case "pink": return .pink
+    case "gray", "grey": return .gray
+    case "white": return .white
+    case "black": return .black
+    case "clear", "transparent": return .clear
+    case "cyan": return .cyan
+    case "teal": return .teal
+    case "indigo": return .indigo
+    case "mint": return .mint
+    case "brown": return .brown
+    default:
+        let hex = raw.hasPrefix("#") ? String(raw.dropFirst()) : raw
+        if hex.count == 6, let n = UInt64(hex, radix: 16) {
+            let r = Double((n >> 16) & 0xFF) / 255.0
+            let g = Double((n >> 8) & 0xFF) / 255.0
+            let b = Double(n & 0xFF) / 255.0
+            return Color(red: r, green: g, blue: b)
+        }
+        return nil
+    }
+}
+
+public struct SmallSharpWidgetView: View {
+    public let node: SmallSharpWidget
+    public init(_ node: SmallSharpWidget) { self.node = node }
+    public var body: some View { renderNode(node) }
+
+    private func renderNode(_ node: SmallSharpWidget) -> AnyView {
+        let base: AnyView
+        switch node.kind {
+        case "VerticalStack", "Card":
+            let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
+            base = AnyView(VStack(spacing: spacing) {
+                ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                    renderNode(child)
+                }
+            })
+        case "HorizontalStack", "ResponsiveStack":
+            let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
+            base = AnyView(HStack(spacing: spacing) {
+                ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                    renderNode(child)
+                }
+            })
+        case "ScrollView":
+            base = AnyView(SwiftUI.ScrollView {
+                VStack(spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
+                    ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                        renderNode(child)
+                    }
+                }
+            })
+        case "Label":
+            let text = ssAsString(node.props["text"] ?? "")
+            let size = CGFloat(ssDouble(node.props["fontSize"] ?? 16))
+            let weight: Font.Weight = ssBool(node.props["bold"] ?? nil) ? .bold : .regular
+            let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
+            var txt = Text(text).font(.system(size: size, weight: weight))
+            if ssBool(node.props["italic"] ?? nil) { txt = txt.italic() }
+            if let fg { txt = txt.foregroundColor(fg) }
+            base = AnyView(txt)
+        case "Button":
+            let title = ssAsString(node.props["text"] ?? "Button")
+            let onTap = node.props["onTap"] ?? nil
+            base = AnyView(SwiftUI.Button(title) { _ = ssCallBlock(onTap) })
+        case "ListView":
+            let items = ((node.props["items"] ?? nil) as? [Any?]) ?? []
+            let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 6))
+            base = AnyView(VStack(alignment: .leading, spacing: spacing) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    Text(ssAsString(item))
+                        .padding(8)
+                }
+            })
+        case "Spacer":
+            let minLen = (node.props["minLength"] ?? nil).map { CGFloat(ssDouble($0)) }
+            base = AnyView(SwiftUI.Spacer(minLength: minLen))
+        default:
+            base = AnyView(Text("[\(node.kind)]"))
+        }
+
+        var styled = base
+        if let pad = node.props["padding"] ?? nil {
+            styled = AnyView(styled.padding(CGFloat(ssDouble(pad))))
+        }
+        if let bg = ssColor(node.props["backgroundColor"] ?? nil) {
+            styled = AnyView(styled.background(bg))
+        }
+        if let radius = node.props["cornerRadius"] ?? nil {
+            styled = AnyView(styled.cornerRadius(CGFloat(ssDouble(radius))))
+        }
+        if let opacity = node.props["opacity"] ?? nil {
+            styled = AnyView(styled.opacity(ssDouble(opacity)))
+        }
+        return styled
+    }
+}
+
+@MainActor
+public final class SmallSharpMVUStore: ObservableObject {
+    private struct ActiveSubEntry {
+        let ms: Int
+        let msgSig: String
+        let task: _Concurrency.Task<Void, Never>
+    }
+
+    public let app: SmallSharpMVUApp
+    @Published public private(set) var model: Any?
+    private var activeCmds: [String: _Concurrency.Task<Void, Never>] = [:]
+    private var activeSubs: [String: ActiveSubEntry] = [:]
+    private var isDisposed = false
+
+    public init(app: SmallSharpMVUApp) {
+        self.app = app
+        let (initModel, initCmd) = SmallSharpTransition.unwrap(app.initModel())
+        self.model = initModel
+        reconcileSubscriptions(app.subscriptions(initModel))
+        execute(initCmd)
+    }
+
+    public func dispatch(_ msg: Any?) {
+        guard !isDisposed else { return }
+        let (nextModel, nextCmd) = SmallSharpTransition.unwrap(app.update(msg, model: model))
+        self.model = nextModel
+        reconcileSubscriptions(app.subscriptions(nextModel))
+        execute(nextCmd)
+    }
+
+    public func reconcileSubscriptions(_ rawSub: Any?) {
+        guard !isDisposed else { return }
+        let sub = (rawSub as? SmallSharpSub) ?? .none
+        let desired = sub.flattenByKey()
+
+        for key in Array(activeSubs.keys) where desired[key] == nil {
+            activeSubs.removeValue(forKey: key)?.task.cancel()
+        }
+
+        for (key, spec) in desired {
+            let sig = ssAsString(spec.msg)
+            if let existing = activeSubs[key], existing.ms == spec.ms && existing.msgSig == sig {
+                continue
+            }
+            activeSubs.removeValue(forKey: key)?.task.cancel()
+            let intervalNs = UInt64(max(10, spec.ms)) * 1_000_000
+            let msgToSend = spec.msg
+            let t = _Concurrency.Task { @MainActor [weak self] in
+                while !_Concurrency.Task.isCancelled {
+                    do {
+                        try await _Concurrency.Task.sleep(nanoseconds: intervalNs)
+                    } catch {
+                        return
+                    }
+                    guard !_Concurrency.Task.isCancelled, let self, !self.isDisposed else { return }
+                    self.dispatch(msgToSend)
+                }
+            }
+            activeSubs[key] = ActiveSubEntry(ms: spec.ms, msgSig: sig, task: t)
+        }
+    }
+
+    public func execute(_ cmd: SmallSharpCmd) {
+        guard !isDisposed else { return }
+        switch cmd {
+        case .none:
+            return
+        case .ofMsg(let msg):
+            _Concurrency.Task { @MainActor [weak self] in
+                self?.dispatch(msg)
+            }
+        case .batch(let cmds):
+            for c in cmds { execute(c) }
+        case .cancel(let key):
+            activeCmds.removeValue(forKey: key)?.cancel()
+        case .delay(let ms, let key, let msg):
+            let trackKey = key ?? "__anon_\(UUID().uuidString)"
+            if let k = key { activeCmds.removeValue(forKey: k)?.cancel() }
+            let t = _Concurrency.Task { @MainActor [weak self] in
+                defer { self?.activeCmds.removeValue(forKey: trackKey) }
+                do {
+                    try await _Concurrency.Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+                } catch {
+                    return
+                }
+                guard !_Concurrency.Task.isCancelled, let self, !self.isDisposed else { return }
+                self.dispatch(msg)
+            }
+            activeCmds[trackKey] = t
+        case .runBlock(let work, let key, let onSuccess, let onError):
+            let trackKey = key ?? "__anon_\(UUID().uuidString)"
+            if let k = key { activeCmds.removeValue(forKey: k)?.cancel() }
+            let t = _Concurrency.Task { @MainActor [weak self] in
+                defer { self?.activeCmds.removeValue(forKey: trackKey) }
+                let worker = _Concurrency.Task.detached(priority: .userInitiated) { () -> Any? in
+                    return ssCallBlock(work)
+                }
+                let val = await withTaskCancellationHandler {
+                    await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+                guard !_Concurrency.Task.isCancelled, let self, !self.isDisposed else { return }
+                if onSuccess != nil, let nextMsg = ssCallBlock(onSuccess, val) {
+                    self.dispatch(nextMsg)
+                } else if onError == nil {
+                    return
+                }
+            }
+            activeCmds[trackKey] = t
+        case .runTask(let stTask, let key, let onSuccess, let onError):
+            let trackKey = key ?? "__anon_\(UUID().uuidString)"
+            if let k = key { activeCmds.removeValue(forKey: k)?.cancel() }
+            let t = _Concurrency.Task { @MainActor [weak self] in
+                defer { self?.activeCmds.removeValue(forKey: trackKey) }
+                do {
+                    let val = try await withTaskCancellationHandler {
+                        try await stTask.handle.value
+                    } onCancel: {
+                        stTask.cancel()
+                    }
+                    guard !_Concurrency.Task.isCancelled, let self, !self.isDisposed else { return }
+                    if onSuccess != nil, let nextMsg = ssCallBlock(onSuccess, val) {
+                        self.dispatch(nextMsg)
+                    }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard !_Concurrency.Task.isCancelled, let self, !self.isDisposed else { return }
+                    if onError != nil, let errMsg = ssCallBlock(onError, SmallSharpTask.unwrapError(error)) {
+                        self.dispatch(errMsg)
+                    }
+                }
+            }
+            activeCmds[trackKey] = t
+        }
+    }
+
+    public func cancelAll() {
+        isDisposed = true
+        for (_, t) in activeCmds { t.cancel() }
+        activeCmds.removeAll()
+        for (_, entry) in activeSubs { entry.task.cancel() }
+        activeSubs.removeAll()
+    }
+}
+
+public struct SmallSharpMVUHostView: View {
+    @StateObject private var store: SmallSharpMVUStore
+
+    public init(app: SmallSharpMVUApp) {
+        self._store = StateObject(wrappedValue: SmallSharpMVUStore(app: app))
+    }
+
+    public var body: some View {
+        let dispatch: (Any?) -> Any? = { msg in
+            store.dispatch(msg)
+            return nil
+        }
+        Group {
+            if let widget = store.app.view(store.model, dispatch: dispatch) as? SmallSharpWidget {
+                SmallSharpWidgetView(widget)
+            } else {
+                Text("SmallSharp App")
+            }
+        }
+        .onDisappear {
+            store.cancelAll()
+        }
+    }
+}
+#endif
+
+""");
+    }
+
+    // -------------------------------------------------------------------------
+    // Smalltalk-to-Swift Method Body & Expression Transpiler
+    // -------------------------------------------------------------------------
+    private sealed class MethodBodyTranspiler
+    {
+        private readonly SelectorMapper _mapper;
+        private readonly HashSet<string> _workspaceClasses;
+        private readonly HashSet<string> _ivars;
+        private readonly HashSet<string> _params;
+        private readonly HashSet<string> _locals;
+        private readonly Dictionary<string, int> _blockParamDepth = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _varTypes = new(StringComparer.Ordinal);
+        private int _tempCounter;
+
+        public MethodBodyTranspiler(
+            SelectorMapper mapper,
+            HashSet<string> workspaceClasses,
+            HashSet<string> ivars,
+            HashSet<string> paramsSet,
+            HashSet<string> localsSet)
+        {
+            _mapper = mapper;
+            _workspaceClasses = workspaceClasses;
+            _ivars = ivars;
+            _params = paramsSet;
+            _locals = new HashSet<string>(localsSet, StringComparer.Ordinal);
+        }
+
+        public List<string> Transpile(string body, IReadOnlyList<string> headerTemps)
+        {
+            var lines = new List<string>();
+            var declared = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var tmp in headerTemps)
+            {
+                if (declared.Add(tmp))
+                    lines.Add($"var {EscapeSwiftIdent(tmp)}: Any? = nil");
+            }
+
+            var cleaned = StripCommentsAndPragmas(body);
+            cleaned = ExtractInlineTemporaries(cleaned, declared, lines);
+            cleaned = ComputationExpressionDesugarer.Desugar(cleaned);
+
+            var statements = SplitStatements(cleaned);
+            if (statements.Count == 0)
+            {
+                lines.Add("return nil");
+                return lines;
+            }
+
+            bool endsWithReturn = false;
+            for (int i = 0; i < statements.Count; i++)
+            {
+                var stmt = statements[i].Trim();
+                if (string.IsNullOrEmpty(stmt)) continue;
+
+                bool isLast = i == statements.Count - 1;
+                var emitted = TranspileStatement(stmt, isLast, out bool returned);
+                lines.AddRange(emitted);
+                if (isLast) endsWithReturn = returned;
+            }
+
+            if (!endsWithReturn)
+                lines.Add("return nil");
+
+            return lines;
+        }
+
+        private List<string> TranspileStatement(string stmt, bool isLast, out bool guaranteedReturn)
+        {
+            guaranteedReturn = false;
+
+            if (stmt.StartsWith('^'))
+            {
+                guaranteedReturn = true;
+                var expr = TranspileExpression(stmt[1..].Trim());
+                return new List<string> { $"return {expr}" };
+            }
+
+            // Conditional statements (`cond ifTrue: [ ... ]`, `ifFalse:`, `ifTrue:ifFalse:`)
+            // Emit native Swift `if` so non-local `^` returns inside the block work cleanly!
+            if (TryTranspileConditionalStatement(stmt, out var condLines))
+                return condLines;
+
+            // Assignment (`x := expr`)
+            var assignIdx = FindTopLevelAssign(stmt);
+            if (assignIdx > 0)
+            {
+                var varName = stmt[..assignIdx].Trim();
+                var rhsRaw = stmt[(assignIdx + 2)..].Trim();
+                var rhsExpr = TranspileExpression(rhsRaw);
+
+                TrackInferredType(varName, rhsRaw);
+
+                var target = IsInstanceVar(varName)
+                    ? $"self.{EscapeSwiftIdent(varName)}"
+                    : EscapeSwiftIdent(varName);
+
+                var res = new List<string> { $"{target} = {rhsExpr}" };
+                if (isLast)
+                {
+                    res.Add($"return {target}");
+                    guaranteedReturn = true;
+                }
+                return res;
+            }
+
+            var swiftExpr = TranspileExpression(stmt);
+            if (isLast)
+            {
+                guaranteedReturn = true;
+                return new List<string> { $"return {swiftExpr}" };
+            }
+            return new List<string> { $"_ = {swiftExpr}" };
+        }
+
+        private void TrackInferredType(string varName, string rhsRaw)
+        {
+            var m = Regex.Match(rhsRaw, @"^([A-Z][A-Za-z0-9_]*)\s+new$");
+            if (m.Success)
+                _varTypes[varName] = m.Groups[1].Value;
+        }
+
+        private bool IsBlockParam(string name)
+            => _blockParamDepth.TryGetValue(name, out var d) && d > 0;
+
+        private bool IsInstanceVar(string name)
+            => _ivars.Contains(name) && !_locals.Contains(name) && !_params.Contains(name) && !IsBlockParam(name);
+
+        private bool IsLocallyBound(string name)
+            => _locals.Contains(name) || _params.Contains(name) || _ivars.Contains(name) || IsBlockParam(name);
+
+        private bool TryTranspileConditionalStatement(string stmt, out List<string> lines)
+        {
+            lines = new List<string>();
+            if (FindTopLevelAssign(stmt) > 0) return false;
+            var kwParts = SplitKeywordMessage(stmt);
+            if (kwParts is null) return false;
+
+            var (receiverRaw, selector, argRaws) = kwParts.Value;
+            if (selector is not ("ifTrue:" or "ifFalse:" or "ifTrue:ifFalse:"))
+                return false;
+
+            var condExpr = TranspileExpression(receiverRaw);
+
+            if (selector == "ifTrue:" && IsBracketBlock(argRaws[0]))
+            {
+                lines.Add($"if ssBool({condExpr}) {{");
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true))
+                    lines.Add("    " + inner);
+                lines.Add("}");
+                return true;
+            }
+
+            if (selector == "ifFalse:" && IsBracketBlock(argRaws[0]))
+            {
+                lines.Add($"if !ssBool({condExpr}) {{");
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true))
+                    lines.Add("    " + inner);
+                lines.Add("}");
+                return true;
+            }
+
+            if (selector == "ifTrue:ifFalse:" && IsBracketBlock(argRaws[0]) && IsBracketBlock(argRaws[1]))
+            {
+                lines.Add($"if ssBool({condExpr}) {{");
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true))
+                    lines.Add("    " + inner);
+                lines.Add("} else {");
+                foreach (var inner in TranspileBlockStatements(argRaws[1], allowNonLocalReturn: true))
+                    lines.Add("    " + inner);
+                lines.Add("}");
+                return true;
+            }
+
+            return false;
+        }
+
+        private List<string> TranspileBlockStatements(string bracketedBlock, bool allowNonLocalReturn)
+        {
+            var inner = bracketedBlock[1..^1].Trim();
+            var pipeIdx = FindBlockParamSeparator(inner);
+            if (pipeIdx >= 0)
+                inner = inner[(pipeIdx + 1)..].Trim();
+
+            var result = new List<string>();
+            var tempSet = new HashSet<string>(StringComparer.Ordinal);
+            inner = ExtractInlineTemporaries(inner, tempSet, result);
+
+            var stmts = SplitStatements(inner);
+            for (int i = 0; i < stmts.Count; i++)
+            {
+                var s = stmts[i].Trim();
+                if (string.IsNullOrEmpty(s)) continue;
+                bool isLast = i == stmts.Count - 1;
+
+                if (s.StartsWith('^'))
+                {
+                    result.Add($"return {TranspileExpression(s[1..].Trim())}");
+                }
+                else if (allowNonLocalReturn && TryTranspileConditionalStatement(s, out var nested))
+                {
+                    result.AddRange(nested);
+                }
+                else
+                {
+                    var assignIdx = FindTopLevelAssign(s);
+                    if (assignIdx > 0)
+                    {
+                        var v = s[..assignIdx].Trim();
+                        var r = TranspileExpression(s[(assignIdx + 2)..].Trim());
+                        var target = IsInstanceVar(v) ? $"self.{EscapeSwiftIdent(v)}" : EscapeSwiftIdent(v);
+                        result.Add($"{target} = {r}");
+                        if (!allowNonLocalReturn && isLast)
+                            result.Add($"return {target}");
+                    }
+                    else
+                    {
+                        var e = TranspileExpression(s);
+                        if (!allowNonLocalReturn && isLast)
+                            result.Add($"return {e}");
+                        else
+                            result.Add($"_ = {e}");
+                    }
+                }
+            }
+
+            if (!allowNonLocalReturn && result.Count == 0)
+                result.Add("return nil");
+
+            return result;
+        }
+
+        private string TranspileExpression(string raw)
+        {
+            var expr = raw.Trim();
+            if (string.IsNullOrEmpty(expr)) return "nil";
+
+            // Strip outer matching parentheses
+            while (expr.StartsWith('(') && expr.EndsWith(')') && IsSingleBalancedGroup(expr, '(', ')'))
+                expr = expr[1..^1].Trim();
+
+            // Cascade (`receiver msg1; msg2; yourself`)
+            var cascadeParts = SplitTopLevel(expr, ';');
+            if (cascadeParts.Count > 1)
+                return TranspileCascade(cascadeParts);
+
+            // Dictionary literal `#{ ... }`
+            if (expr.StartsWith("#{") && expr.EndsWith('}') && IsSingleBalancedGroup(expr[1..], '{', '}'))
+                return $"ssDict({TranspileAssociationList(expr[2..^1])})";
+
+            // Array literal `#( ... )`
+            if (expr.StartsWith("#(") && expr.EndsWith(')') && IsSingleBalancedGroup(expr[1..], '(', ')'))
+                return TranspileArrayLiteral(expr[2..^1]);
+
+            // Block literal `[ ... ]`
+            if (IsBracketBlock(expr))
+                return TranspileBlockLiteral(expr);
+
+            // String literal `'...'`
+            if (IsSingleStringLiteral(expr))
+                return EscapeSwiftString(UnescapeSmalltalkString(expr[1..^1]));
+
+            // Symbol literal `#foo`
+            if (expr.StartsWith('#') && Regex.IsMatch(expr, @"^#[A-Za-z0-9_]+$"))
+                return $"SmallSharpSymbol({EscapeSwiftString(expr[1..])})";
+
+            // Numeric literal
+            if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))
+                return intVal.ToString(CultureInfo.InvariantCulture);
+            if (double.TryParse(expr, NumberStyles.Float, CultureInfo.InvariantCulture, out var dblVal))
+                return dblVal.ToString(CultureInfo.InvariantCulture);
+
+            // Primitive literals & identifiers
+            if (expr is "nil" or "true" or "false" or "self" or "super")
+                return expr;
+
+            if (Regex.IsMatch(expr, @"^[A-Za-z_][A-Za-z0-9_]*$"))
+            {
+                if (!IsLocallyBound(expr) && !_workspaceClasses.Contains(expr))
+                {
+                    if (expr is "option" or "maybe") return "OptionBuilder.shared";
+                    if (expr == "result") return "ResultBuilder.shared";
+                    if (expr is "list" or "seq") return "ListBuilder.shared";
+                }
+                return IsInstanceVar(expr) ? $"self.{EscapeSwiftIdent(expr)}" : EscapeSwiftIdent(expr);
+            }
+
+            // Keyword message (`receiver kw1: arg1 kw2: arg2`)
+            var kw = SplitKeywordMessage(expr);
+            if (kw is not null)
+            {
+                var (recvRaw, selector, argRaws) = kw.Value;
+                return TranspileKeywordSend(recvRaw, selector, argRaws);
+            }
+
+            // Binary message (`left op right`)
+            var bin = SplitTopLevelBinaryOp(expr);
+            if (bin is not null)
+            {
+                var (leftRaw, op, rightRaw) = bin.Value;
+                var left = TranspileExpression(leftRaw);
+                var right = TranspileExpression(rightRaw);
+                return op switch
+                {
+                    "," => $"ssConcat({left}, {right})",
+                    "+" => $"ssAdd({left}, {right})",
+                    "-" => $"ssSub({left}, {right})",
+                    "*" => $"ssMul({left}, {right})",
+                    "/" => $"ssDiv({left}, {right})",
+                    "==" or "=" => $"ssEq({left}, {right})",
+                    "~=" or "!=" => $"!ssEq({left}, {right})",
+                    "<" => $"ssLt({left}, {right})",
+                    ">" => $"ssGt({left}, {right})",
+                    "<=" => $"ssLe({left}, {right})",
+                    ">=" => $"ssGe({left}, {right})",
+                    _ => $"ssEq({left}, {right})"
+                };
+            }
+
+            // Unary message chain (`receiver msg1 msg2 ...`)
+            var tokens = TokenizeTopLevel(expr);
+            if (tokens.Count >= 2)
+            {
+                var current = TranspileExpression(tokens[0]);
+                var currentRaw = tokens[0];
+                for (int i = 1; i < tokens.Count; i++)
+                {
+                    current = TranspileUnarySend(currentRaw, current, tokens[i]);
+                    currentRaw = "";
+                }
+                return current;
+            }
+
+            return EscapeSwiftIdent(expr);
+        }
+
+        private string TranspileCascade(List<string> parts)
+        {
+            var first = parts[0].Trim();
+            var (recvRaw, firstMsg) = SplitCascadeReceiverAndFirstMessage(first);
+            var recvSwift = TranspileExpression(recvRaw);
+            var tmp = $"_r{++_tempCounter}";
+
+            var stmts = new List<string> { $"let {tmp}: Any? = {recvSwift}" };
+
+            void EmitCascadeMsg(string msg, bool isLast)
+            {
+                var m = msg.Trim();
+                if (m == "yourself")
+                {
+                    if (isLast) stmts.Add($"return {tmp}");
+                    return;
+                }
+
+                string call;
+                var kw = SplitKeywordMessage($"{tmp} {m}");
+                if (kw is not null)
+                {
+                    call = TranspileKeywordSend(tmp, kw.Value.Selector, kw.Value.Args, receiverAlreadyTranspiled: true);
+                }
+                else
+                {
+                    call = TranspileUnarySend("", tmp, m);
+                }
+
+                stmts.Add(isLast ? $"return {call}" : $"_ = {call}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(firstMsg))
+                EmitCascadeMsg(firstMsg, isLast: false);
+
+            for (int i = 1; i < parts.Count; i++)
+                EmitCascadeMsg(parts[i], isLast: i == parts.Count - 1);
+
+            return $"{{ () -> Any? in {string.Join("; ", stmts)} }}()";
+        }
+
+        private static (string Receiver, string FirstMessage) SplitCascadeReceiverAndFirstMessage(string firstSegment)
+        {
+            var kw = SplitKeywordMessage(firstSegment);
+            if (kw is not null)
+            {
+                var recv = kw.Value.Receiver;
+                var rest = firstSegment[recv.Length..].Trim();
+                return (recv, rest);
+            }
+
+            var tokens = TokenizeTopLevel(firstSegment);
+            if (tokens.Count >= 2)
+            {
+                // Preserve `VerticalStack new` as receiver if there are trailing messages; otherwise last unary is the first message
+                if (tokens.Count == 2 && tokens[1] == "new")
+                    return (firstSegment, "");
+                var recv = string.Join(" ", tokens.Take(tokens.Count - 1));
+                return (recv, tokens[^1]);
+            }
+
+            return (firstSegment, "");
+        }
+
+        private string TranspileUnarySend(string rawReceiver, string swiftReceiver, string selector)
+        {
+            if (selector == "yourself")
+                return swiftReceiver;
+
+            if (selector == "new")
+            {
+                if (BuiltInClassCatalog.IsWidgetClass(rawReceiver))
+                    return $"SmallSharpWidget({EscapeSwiftString(rawReceiver)})";
+                if (!string.IsNullOrEmpty(rawReceiver) && char.IsUpper(rawReceiver[0]))
+                    return $"{rawReceiver}()";
+            }
+
+            if (rawReceiver == "Option" && selector == "none")
+                return "SmallSharpOption.none";
+            if (rawReceiver == "Cmd" && selector == "none")
+                return "SmallSharpCmd.none";
+            if (rawReceiver == "Sub" && selector == "none")
+                return "SmallSharpSub.none";
+
+            if (selector == "size") return $"ssSize({swiftReceiver})";
+            if (selector == "asString") return $"ssAsString({swiftReceiver})";
+            if (selector == "value") return $"ssCallBlock({swiftReceiver})";
+            if (selector == "cancel") return $"ssTaskCancel({swiftReceiver})";
+            if (selector == "await") return $"ssTaskAwait({swiftReceiver})";
+            if (selector == "isSome") return $"ssIsSome({swiftReceiver})";
+            if (selector == "isNone") return $"ssIsNone({swiftReceiver})";
+            if (selector == "isOk") return $"ssIsOk({swiftReceiver})";
+            if (selector == "isError") return $"ssIsError({swiftReceiver})";
+            if (selector == "error") return $"ssErrorValue({swiftReceiver})";
+            if (selector == "zero" && rawReceiver != "super") return $"ssMonadZero({swiftReceiver})";
+            if (WidgetFlagSelectors.Contains(selector))
+                return $"ssWidgetFlag({swiftReceiver}, {EscapeSwiftString(selector)})";
+
+            if (rawReceiver == "Screen")
+            {
+                return selector switch
+                {
+                    "width" => "1024",
+                    "height" => "768",
+                    "orientation" => "SmallSharpSymbol(\"landscape\")",
+                    "sizeClass" => "SmallSharpSymbol(\"expanded\")",
+                    _ => "nil"
+                };
+            }
+
+            if (rawReceiver == "Transcript" && selector == "cr")
+                return "{ print(\"\"); return nil }()";
+
+            if (selector is "halt" or "inspect")
+                return swiftReceiver;
+
+            var mappedName = MapUnarySelectorToSwift(selector);
+            if (rawReceiver is "self" or "super" || _workspaceClasses.Contains(rawReceiver))
+                return $"{swiftReceiver}.{mappedName}()";
+
+            return $"{swiftReceiver}.{mappedName}()";
+        }
+
+        private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false)
+        {
+            var recvTrim = recvRaw.Trim();
+            var recvSwift = receiverAlreadyTranspiled ? recvTrim : TranspileExpression(recvTrim);
+
+            // Pattern matching (`msg match: #{ ... }`)
+            if (selector == "match:" && argRaws.Count == 1)
+            {
+                var argTrim = argRaws[0].Trim();
+                if (argTrim.StartsWith("#{") && argTrim.EndsWith('}'))
+                    return $"ssMatch({recvSwift}, {TranspileAssociationList(argTrim[2..^1])})";
+            }
+
+            var swiftArgs = argRaws.Select(TranspileExpression).ToList();
+
+            // Built-in Option & Result constructors
+            if (recvTrim == "Option" && selector == "some:" && swiftArgs.Count == 1)
+                return $"SmallSharpOption.some({swiftArgs[0]})";
+            if (recvTrim == "Option" && selector == "ofNullable:" && swiftArgs.Count == 1)
+                return $"SmallSharpOption.ofNullable({swiftArgs[0]})";
+            if (recvTrim == "Result" && selector == "ok:" && swiftArgs.Count == 1)
+                return $"SmallSharpResult.ok({swiftArgs[0]})";
+            if (recvTrim == "Result" && selector == "error:" && swiftArgs.Count == 1)
+                return $"SmallSharpResult.error({swiftArgs[0]})";
+
+            // Built-in Async Task, Http, and MVU Cmd constructors & combinators
+            if (recvTrim == "Task" && selector == "run:" && swiftArgs.Count == 1)
+                return $"SmallSharpTask.run({swiftArgs[0]})";
+            if (recvTrim == "Task" && selector == "delay:" && swiftArgs.Count == 1)
+                return $"SmallSharpTask.delay({swiftArgs[0]})";
+            if (recvTrim == "Task" && selector == "resolved:" && swiftArgs.Count == 1)
+                return $"SmallSharpTask.resolved({swiftArgs[0]})";
+            if (recvTrim == "Task" && selector == "rejected:" && swiftArgs.Count == 1)
+                return $"SmallSharpTask.rejected({swiftArgs[0]})";
+            if (recvTrim == "Task" && selector == "all:" && swiftArgs.Count == 1)
+                return $"SmallSharpTask.all({swiftArgs[0]})";
+            if (recvTrim == "Http" && selector == "get:" && swiftArgs.Count == 1)
+                return $"SmallSharpHttp.get({swiftArgs[0]})";
+            if (recvTrim == "Cmd" && selector is "ofMsg:" or "dispatch:" && swiftArgs.Count == 1)
+                return $"SmallSharpCmd.ofMsg({swiftArgs[0]})";
+            if (recvTrim == "Cmd" && selector is "delay:msg:" or "delay:dispatch:" && swiftArgs.Count == 2)
+                return $"SmallSharpCmd.fromDelay({swiftArgs[0]}, msg: {swiftArgs[1]})";
+            if (recvTrim == "Cmd" && selector == "delay:key:msg:" && swiftArgs.Count == 3)
+                return $"SmallSharpCmd.fromDelay({swiftArgs[0]}, key: {swiftArgs[1]}, msg: {swiftArgs[2]})";
+            if (recvTrim == "Cmd" && selector == "key:delay:dispatch:" && swiftArgs.Count == 3)
+                return $"SmallSharpCmd.fromDelay({swiftArgs[1]}, key: {swiftArgs[0]}, msg: {swiftArgs[2]})";
+            if (recvTrim == "Cmd" && selector == "run:onSuccess:onError:" && swiftArgs.Count == 3)
+                return $"SmallSharpCmd.fromRun({swiftArgs[0]}, onSuccess: {swiftArgs[1]}, onError: {swiftArgs[2]})";
+            if (recvTrim == "Cmd" && selector == "key:run:onSuccess:onError:" && swiftArgs.Count == 4)
+                return $"SmallSharpCmd.fromRun({swiftArgs[1]}, key: {swiftArgs[0]}, onSuccess: {swiftArgs[2]}, onError: {swiftArgs[3]})";
+            if (recvTrim == "Cmd" && selector == "batch:" && swiftArgs.Count == 1)
+                return $"SmallSharpCmd.fromBatch({swiftArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "cancel:" && swiftArgs.Count == 1)
+                return $"SmallSharpCmd.fromCancel({swiftArgs[0]})";
+            if (recvTrim == "Sub" && selector == "batch:" && swiftArgs.Count == 1)
+                return $"SmallSharpSub.fromBatch({swiftArgs[0]})";
+            if (recvTrim == "Sub" && selector == "key:every:dispatch:" && swiftArgs.Count == 3)
+                return $"SmallSharpSub.fromEvery({swiftArgs[0]}, ms: {swiftArgs[1]}, msg: {swiftArgs[2]})";
+            if (selector == "withCmd:" && swiftArgs.Count == 1)
+                return $"ssWithCmd({recvSwift}, {swiftArgs[0]})";
+            if (selector == "then:" && swiftArgs.Count == 1)
+                return $"ssTaskThen({recvSwift}, {swiftArgs[0]})";
+            if (selector == "catch:" && swiftArgs.Count == 1)
+                return $"ssTaskCatch({recvSwift}, {swiftArgs[0]})";
+            if (selector == "finally:" && swiftArgs.Count == 1)
+                return $"ssTaskFinally({recvSwift}, {swiftArgs[0]})";
+            if (selector == "toCmdOnSuccess:onError:" && swiftArgs.Count == 2)
+                return $"ssTaskToCmd({recvSwift}, nil, {swiftArgs[0]}, {swiftArgs[1]})";
+            if (selector == "toCmdKey:onSuccess:onError:" && swiftArgs.Count == 3)
+                return $"ssTaskToCmd({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]}, {swiftArgs[2]})";
+
+            // Built-in collection & block messages
+            if (selector == "at:" && swiftArgs.Count == 1)
+                return $"ssAt({recvSwift}, {swiftArgs[0]})";
+            if (selector == "at:putImmutable:" && swiftArgs.Count == 2)
+                return $"ssAtPutImmutable({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+            if (selector == "addImmutable:" && swiftArgs.Count == 1)
+                return $"ssAddImmutable({recvSwift}, {swiftArgs[0]})";
+            if (selector == "removeAtImmutable:" && swiftArgs.Count == 1)
+                return $"ssRemoveAtImmutable({recvSwift}, {swiftArgs[0]})";
+            if (selector == "value:" && swiftArgs.Count == 1)
+                return $"ssCallBlock({recvSwift}, {swiftArgs[0]})";
+            if (selector == "value:value:" && swiftArgs.Count == 2)
+                return $"ssCallBlock({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+            if (selector == "collect:" && swiftArgs.Count == 1)
+                return $"ssCollect({recvSwift}, {swiftArgs[0]})";
+            if (selector == "select:" && swiftArgs.Count == 1)
+                return $"ssSelect({recvSwift}, {swiftArgs[0]})";
+            if (selector == "flatMap:" && swiftArgs.Count == 1)
+                return $"ssFlatMap({recvSwift}, {swiftArgs[0]})";
+            if (selector == "concat:" && swiftArgs.Count == 1)
+                return $"ssListConcat({recvSwift}, {swiftArgs[0]})";
+
+            // F#-style computation expression builder protocol (skip for `super` to preserve direct super dispatch)
+            if (recvTrim != "super")
+            {
+                if (selector == "bind:do:" && swiftArgs.Count == 2)
+                    return $"ssMonadBind({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+                if (selector == "return:" && swiftArgs.Count == 1)
+                    return $"ssMonadReturn({recvSwift}, {swiftArgs[0]})";
+                if (selector == "returnFrom:" && swiftArgs.Count == 1)
+                    return $"ssMonadReturnFrom({recvSwift}, {swiftArgs[0]})";
+                if (selector == "yield:" && swiftArgs.Count == 1)
+                    return $"ssMonadYield({recvSwift}, {swiftArgs[0]})";
+                if (selector == "yieldFrom:" && swiftArgs.Count == 1)
+                    return $"ssMonadYieldFrom({recvSwift}, {swiftArgs[0]})";
+                if (selector == "combine:with:" && swiftArgs.Count == 2)
+                    return $"ssMonadCombine({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+                if (selector == "for:do:" && swiftArgs.Count == 2)
+                    return $"ssMonadFor({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+                if (selector == "merge:with:do:" && swiftArgs.Count == 3)
+                    return $"ssMonadMerge({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]}, {swiftArgs[2]})";
+            }
+
+            // Option / Result instance combinators
+            if (selector == "defaultValue:" && swiftArgs.Count == 1)
+                return $"ssDefaultValue({recvSwift}, {swiftArgs[0]})";
+            if (selector == "defaultWith:" && swiftArgs.Count == 1)
+                return $"ssDefaultWith({recvSwift}, {swiftArgs[0]})";
+            if (selector == "map:" && swiftArgs.Count == 1)
+                return $"ssMap({recvSwift}, {swiftArgs[0]})";
+            if (selector == "mapError:" && swiftArgs.Count == 1)
+                return $"ssMapError({recvSwift}, {swiftArgs[0]})";
+            if (selector == "bind:" && swiftArgs.Count == 1)
+                return $"ssBind({recvSwift}, {swiftArgs[0]})";
+            if (selector == "filter:" && swiftArgs.Count == 1)
+                return $"ssFilter({recvSwift}, {swiftArgs[0]})";
+            if (selector == "matchSome:none:" && swiftArgs.Count == 2)
+                return $"ssMatchSomeNone({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+            if (selector == "matchOk:error:" && swiftArgs.Count == 2)
+                return $"ssMatchOkError({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+
+            // Widget container & property messages
+            if (selector == "add:" && swiftArgs.Count == 1)
+                return $"ssWidgetAdd({recvSwift}, {swiftArgs[0]})";
+            if (WidgetPropSelectors.Contains(selector) && swiftArgs.Count == 1)
+                return $"ssWidgetProp({recvSwift}, {EscapeSwiftString(selector.TrimEnd(':'))}, {swiftArgs[0]})";
+
+            // Transcript
+            if (recvTrim == "Transcript" && selector is "show:" or "showCr:" && swiftArgs.Count == 1)
+                return $"{{ print(ssAsString({swiftArgs[0]})); return nil }}()";
+
+            // Conditional expression form
+            if (selector == "ifTrue:" && swiftArgs.Count == 1)
+                return $"(ssBool({recvSwift}) ? ssCallBlock({swiftArgs[0]}) : nil)";
+            if (selector == "ifFalse:" && swiftArgs.Count == 1)
+                return $"(!ssBool({recvSwift}) ? ssCallBlock({swiftArgs[0]}) : nil)";
+            if (selector == "ifTrue:ifFalse:" && swiftArgs.Count == 2)
+                return $"(ssBool({recvSwift}) ? ssCallBlock({swiftArgs[0]}) : ssCallBlock({swiftArgs[1]}))";
+
+            // SelectorMapper interop rules (PricingEngine, BiometricVault, OfflineSyncEngine, etc.)
+            var receiverTypeHint = _varTypes.TryGetValue(recvTrim, out var inferred) ? inferred : recvTrim;
+            var rule = _mapper.FindRule(receiverTypeHint, selector);
+            if (rule is not null && !string.IsNullOrWhiteSpace(rule.SwiftTemplate))
+            {
+                var rendered = rule.SwiftTemplate;
+                var typedRecv = _varTypes.TryGetValue(recvTrim, out var typeName)
+                    ? $"({recvSwift} as! {typeName})"
+                    : recvSwift;
+                rendered = rendered.Replace("{receiver}", typedRecv);
+                for (int i = 0; i < swiftArgs.Count; i++)
+                {
+                    var argCode = receiverTypeHint == "BiometricVault"
+                        ? $"ssAsString({swiftArgs[i]})"
+                        : swiftArgs[i];
+                    rendered = rendered.Replace($"{{{i}}}", argCode);
+                }
+                return rendered;
+            }
+
+            // General Swift method call (self, super, workspace class instances)
+            var parts = selector.Split(':', StringSplitOptions.RemoveEmptyEntries);
+            var callArgs = new List<string>();
+            for (int i = 0; i < parts.Length && i < swiftArgs.Count; i++)
+            {
+                callArgs.Add(i == 0
+                    ? swiftArgs[i]
+                    : $"{EscapeSwiftIdent(parts[i])}: {swiftArgs[i]}");
+            }
+
+            var methodName = EscapeSwiftIdent(parts[0]);
+            var target = _varTypes.TryGetValue(recvTrim, out var knownType)
+                ? $"({recvSwift} as! {knownType})"
+                : recvSwift;
+
+            return $"{target}.{methodName}({string.Join(", ", callArgs)})";
+        }
+
+        private string TranspileAssociationList(string inner)
+        {
+            var entries = SplitStatements(inner);
+            var pairs = new List<string>();
+            foreach (var entry in entries)
+            {
+                var arrow = FindTopLevelArrow(entry);
+                if (arrow < 0) continue;
+                var k = TranspileExpression(entry[..arrow].Trim());
+                var v = TranspileExpression(entry[(arrow + 2)..].Trim());
+                pairs.Add($"({k}, {v})");
+            }
+            return $"[{string.Join(", ", pairs)}]";
+        }
+
+        private string TranspileArrayLiteral(string inner)
+        {
+            var tokens = TokenizeTopLevel(inner);
+            var elems = tokens.Select(TranspileExpression);
+            return $"[Any?]([{string.Join(", ", elems)}])";
+        }
+
+        private string TranspileBlockLiteral(string blockExpr)
+        {
+            var inner = blockExpr[1..^1].Trim();
+            var parameters = new List<string>();
+            var pipeIdx = FindBlockParamSeparator(inner);
+            if (pipeIdx >= 0)
+            {
+                var paramPart = inner[..pipeIdx].Trim();
+                foreach (Match pm in Regex.Matches(paramPart, @":([A-Za-z_][A-Za-z0-9_]*)"))
+                    parameters.Add(pm.Groups[1].Value);
+                inner = inner[(pipeIdx + 1)..].Trim();
+            }
+
+            foreach (var p in parameters)
+                _blockParamDepth[p] = _blockParamDepth.GetValueOrDefault(p) + 1;
+
+            List<string> bodyLines;
+            try
+            {
+                bodyLines = TranspileBlockStatements("[" + inner + "]", allowNonLocalReturn: false);
+            }
+            finally
+            {
+                foreach (var p in parameters)
+                    _blockParamDepth[p] = Math.Max(0, _blockParamDepth.GetValueOrDefault(p) - 1);
+            }
+
+            var sig = parameters.Count == 0
+                ? "() -> Any? in"
+                : $"({string.Join(", ", parameters.Select(p => $"{EscapeSwiftIdent(p)}: Any?"))}) -> Any? in";
+
+            return $"{{ {sig} {string.Join("; ", bodyLines)} }}";
+        }
+
+        // ---------------------------------------------------------------------
+        // Lexical Helpers
+        // ---------------------------------------------------------------------
+
+        private static string StripCommentsAndPragmas(string source)
+        {
+            var sb = new StringBuilder(source.Length);
+            bool inStr = false;
+            bool inComment = false;
+            for (int i = 0; i < source.Length; i++)
+            {
+                char c = source[i];
+                if (!inComment && c == '\'')
+                {
+                    inStr = !inStr;
+                    sb.Append(c);
+                    continue;
+                }
+                if (!inStr && c == '"')
+                {
+                    inComment = !inComment;
+                    continue;
+                }
+                if (!inComment) sb.Append(c);
+            }
+
+            var noComments = sb.ToString();
+            return Regex.Replace(noComments, @"<[A-Za-z_][A-Za-z0-9_]*:[^>]+>", " ").Trim();
+        }
+
+        private string ExtractInlineTemporaries(string text, HashSet<string> declared, List<string> outLines)
+        {
+            var trimmed = text.TrimStart();
+            if (!trimmed.StartsWith('|')) return text;
+            var endPipe = trimmed.IndexOf('|', 1);
+            if (endPipe <= 0) return text;
+            var namesPart = trimmed[1..endPipe];
+            if (!Regex.IsMatch(namesPart, @"^[\sA-Za-z_][A-Za-z0-9_\s]*$")) return text;
+
+            foreach (var name in namesPart.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                _locals.Add(name);
+                if (declared.Add(name))
+                    outLines.Add($"var {EscapeSwiftIdent(name)}: Any? = nil");
+            }
+            return trimmed[(endPipe + 1)..].TrimStart();
+        }
+
+        private static List<string> SplitStatements(string text)
+        {
+            var result = new List<string>();
+            var sb = new StringBuilder();
+            int paren = 0, bracket = 0, brace = 0;
+            bool inStr = false;
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == '\'')
+                {
+                    if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                    {
+                        sb.Append("''");
+                        i++;
+                        continue;
+                    }
+                    inStr = !inStr;
+                    sb.Append(c);
+                    continue;
+                }
+                if (!inStr)
+                {
+                    if (c == '(') paren++;
+                    else if (c == ')') paren--;
+                    else if (c == '[') bracket++;
+                    else if (c == ']') bracket--;
+                    else if (c == '{') brace++;
+                    else if (c == '}') brace--;
+                    else if (c == '.' && paren == 0 && bracket == 0 && brace == 0)
+                    {
+                        bool isDecimal = i > 0 && char.IsDigit(text[i - 1])
+                                      && i + 1 < text.Length && char.IsDigit(text[i + 1]);
+                        if (!isDecimal)
+                        {
+                            var s = sb.ToString().Trim();
+                            if (s.Length > 0) result.Add(s);
+                            sb.Clear();
+                            continue;
+                        }
+                    }
+                }
+                sb.Append(c);
+            }
+
+            var tail = sb.ToString().Trim();
+            if (tail.Length > 0) result.Add(tail);
+            return result;
+        }
+
+        private static List<string> SplitTopLevel(string text, char sep)
+        {
+            var result = new List<string>();
+            var sb = new StringBuilder();
+            int paren = 0, bracket = 0, brace = 0;
+            bool inStr = false;
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == '\'')
+                {
+                    if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                    {
+                        sb.Append("''");
+                        i++;
+                        continue;
+                    }
+                    inStr = !inStr;
+                    sb.Append(c);
+                    continue;
+                }
+                if (!inStr)
+                {
+                    if (c == '(') paren++;
+                    else if (c == ')') paren--;
+                    else if (c == '[') bracket++;
+                    else if (c == ']') bracket--;
+                    else if (c == '{') brace++;
+                    else if (c == '}') brace--;
+                    else if (c == sep && paren == 0 && bracket == 0 && brace == 0)
+                    {
+                        result.Add(sb.ToString());
+                        sb.Clear();
+                        continue;
+                    }
+                }
+                sb.Append(c);
+            }
+            result.Add(sb.ToString());
+            return result;
+        }
+
+        private static List<string> TokenizeTopLevel(string text)
+        {
+            var tokens = new List<string>();
+            int i = 0;
+            while (i < text.Length)
+            {
+                while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+                if (i >= text.Length) break;
+
+                int start = i;
+                char c = text[i];
+
+                if (c == '\'')
+                {
+                    i++;
+                    while (i < text.Length)
+                    {
+                        if (text[i] == '\'' && i + 1 < text.Length && text[i + 1] == '\'') { i += 2; continue; }
+                        if (text[i] == '\'') { i++; break; }
+                        i++;
+                    }
+                    tokens.Add(text[start..i]);
+                    continue;
+                }
+
+                if (c == '#' && i + 1 < text.Length && (text[i + 1] == '(' || text[i + 1] == '{'))
+                {
+                    char open = text[i + 1];
+                    char close = open == '(' ? ')' : '}';
+                    i += 2;
+                    int depth = 1;
+                    bool inStr = false;
+                    while (i < text.Length && depth > 0)
+                    {
+                        if (text[i] == '\'') inStr = !inStr;
+                        else if (!inStr)
+                        {
+                            if (text[i] == open) depth++;
+                            else if (text[i] == close) depth--;
+                        }
+                        i++;
+                    }
+                    tokens.Add(text[start..i]);
+                    continue;
+                }
+
+                if (c is '(' or '[' or '{')
+                {
+                    char close = c == '(' ? ')' : c == '[' ? ']' : '}';
+                    i++;
+                    int depth = 1;
+                    bool inStr = false;
+                    while (i < text.Length && depth > 0)
+                    {
+                        if (text[i] == '\'') inStr = !inStr;
+                        else if (!inStr)
+                        {
+                            if (text[i] == c) depth++;
+                            else if (text[i] == close) depth--;
+                        }
+                        i++;
+                    }
+                    tokens.Add(text[start..i]);
+                    continue;
+                }
+
+                while (i < text.Length && !char.IsWhiteSpace(text[i]) && text[i] is not ('(' or ')' or '[' or ']' or '{' or '}'))
+                    i++;
+
+                tokens.Add(text[start..i]);
+            }
+            return tokens;
+        }
+
+        private static (string Receiver, string Selector, List<string> Args)? SplitKeywordMessage(string expr)
+        {
+            var tokens = TokenizeTopLevel(expr);
+            int firstKwIdx = -1;
+            for (int i = 1; i < tokens.Count; i++)
+            {
+                if (IsKeywordToken(tokens[i]))
+                {
+                    firstKwIdx = i;
+                    break;
+                }
+            }
+            if (firstKwIdx < 1) return null;
+
+            var receiver = string.Join(" ", tokens.Take(firstKwIdx));
+            var selector = new StringBuilder();
+            var args = new List<string>();
+
+            int i2 = firstKwIdx;
+            while (i2 < tokens.Count)
+            {
+                if (!IsKeywordToken(tokens[i2])) return null;
+                selector.Append(tokens[i2]);
+                i2++;
+                var argTokens = new List<string>();
+                while (i2 < tokens.Count && !IsKeywordToken(tokens[i2]))
+                {
+                    argTokens.Add(tokens[i2]);
+                    i2++;
+                }
+                if (argTokens.Count == 0) return null;
+                args.Add(string.Join(" ", argTokens));
+            }
+
+            return (receiver, selector.ToString(), args);
+        }
+
+        private static bool IsKeywordToken(string tok)
+            => tok.Length >= 2 && tok.EndsWith(':') && char.IsLetter(tok[0]) && tok[..^1].All(ch => char.IsLetterOrDigit(ch) || ch == '_');
+
+        private static (string Left, string Op, string Right)? SplitTopLevelBinaryOp(string expr)
+        {
+            var ops = new[] { "==", "~=", "!=", "<=", ">=", "+", "-", "*", "/", ",", "<", ">", "=" };
+            int paren = 0, bracket = 0, brace = 0;
+            bool inStr = false;
+
+            for (int i = 0; i < expr.Length; i++)
+            {
+                char c = expr[i];
+                if (c == '\'') { inStr = !inStr; continue; }
+                if (inStr) continue;
+                if (c == '(') paren++;
+                else if (c == ')') paren--;
+                else if (c == '[') bracket++;
+                else if (c == ']') bracket--;
+                else if (c == '{') brace++;
+                else if (c == '}') brace--;
+                else if (paren == 0 && bracket == 0 && brace == 0 && i > 0)
+                {
+                    foreach (var op in ops)
+                    {
+                        if (i + op.Length < expr.Length && expr.AsSpan(i, op.Length).SequenceEqual(op))
+                        {
+                            // Don't split `:=` or `->` or unary negative number after operator
+                            if (op == "=" && (expr[i - 1] == ':' || expr[i - 1] == '=' || expr[i - 1] == '~' || expr[i - 1] == '!' || expr[i - 1] == '<' || expr[i - 1] == '>'))
+                                continue;
+                            if (op == "-" && i + 1 < expr.Length && expr[i + 1] == '>')
+                                continue;
+                            var left = expr[..i].Trim();
+                            var right = expr[(i + op.Length)..].Trim();
+                            if (left.Length > 0 && right.Length > 0)
+                                return (left, op, right);
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static int FindTopLevelAssign(string text)
+        {
+            int paren = 0, bracket = 0, brace = 0;
+            bool inStr = false;
+            for (int i = 0; i < text.Length - 1; i++)
+            {
+                char c = text[i];
+                if (c == '\'') { inStr = !inStr; continue; }
+                if (inStr) continue;
+                if (c == '(') paren++;
+                else if (c == ')') paren--;
+                else if (c == '[') bracket++;
+                else if (c == ']') bracket--;
+                else if (c == '{') brace++;
+                else if (c == '}') brace--;
+                else if (paren == 0 && bracket == 0 && brace == 0 && c == ':' && text[i + 1] == '=')
+                    return i;
+            }
+            return -1;
+        }
+
+        private static int FindTopLevelArrow(string text)
+        {
+            int paren = 0, bracket = 0, brace = 0;
+            bool inStr = false;
+            for (int i = 0; i < text.Length - 1; i++)
+            {
+                char c = text[i];
+                if (c == '\'') { inStr = !inStr; continue; }
+                if (inStr) continue;
+                if (c == '(') paren++;
+                else if (c == ')') paren--;
+                else if (c == '[') bracket++;
+                else if (c == ']') bracket--;
+                else if (c == '{') brace++;
+                else if (c == '}') brace--;
+                else if (paren == 0 && bracket == 0 && brace == 0 && c == '-' && text[i + 1] == '>')
+                    return i;
+            }
+            return -1;
+        }
+
+        private static int FindBlockParamSeparator(string inner)
+        {
+            var trimmed = inner.TrimStart();
+            if (!trimmed.StartsWith(':')) return -1;
+            int pipe = inner.IndexOf('|');
+            if (pipe < 0) return -1;
+            var before = inner[..pipe].Trim();
+            return Regex.IsMatch(before, @"^(?::[A-Za-z_][A-Za-z0-9_]*\s*)+$") ? pipe : -1;
+        }
+
+        private static bool IsBracketBlock(string expr)
+            => expr.StartsWith('[') && expr.EndsWith(']') && IsSingleBalancedGroup(expr, '[', ']');
+
+        private static bool IsSingleStringLiteral(string expr)
+        {
+            if (expr.Length < 2 || expr[0] != '\'' || expr[^1] != '\'') return false;
+            for (int i = 1; i < expr.Length - 1; i++)
+            {
+                if (expr[i] == '\'')
+                {
+                    if (i + 1 < expr.Length - 1 && expr[i + 1] == '\'') { i++; continue; }
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool IsSingleBalancedGroup(string expr, char open, char close)
+        {
+            if (expr.Length < 2 || expr[0] != open || expr[^1] != close) return false;
+            int depth = 0;
+            bool inStr = false;
+            for (int i = 0; i < expr.Length; i++)
+            {
+                char c = expr[i];
+                if (c == '\'') { inStr = !inStr; continue; }
+                if (inStr) continue;
+                if (c == open) depth++;
+                else if (c == close)
+                {
+                    depth--;
+                    if (depth == 0 && i < expr.Length - 1) return false;
+                }
+            }
+            return depth == 0;
+        }
+
+        private static string UnescapeSmalltalkString(string s)
+            => s.Replace("''", "'");
+
+        private static string EscapeSwiftString(string s)
+            => "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r") + "\"";
     }
 }

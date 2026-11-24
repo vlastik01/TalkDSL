@@ -5,3 +5,9 @@ obj/
 *.user
 *.suo
 .vs/
+.swiftpm/
+.build/
+.gradle/
+build/
+xcuserdata/
+*.xcuserstate

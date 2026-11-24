@@ -1,0 +1,202 @@
+// Auto-generated SmallSharp Kotlin Runnable Entry Point
+package com.smallsharp.generated
+
+import java.awt.BorderLayout
+import java.awt.Color
+import java.awt.Component
+import java.awt.Dimension
+import java.awt.Font
+import java.awt.GraphicsEnvironment
+import javax.swing.BorderFactory
+import javax.swing.Box
+import javax.swing.BoxLayout
+import javax.swing.JButton
+import javax.swing.JComboBox
+import javax.swing.JComponent
+import javax.swing.JFrame
+import javax.swing.JLabel
+import javax.swing.JPanel
+import javax.swing.JScrollPane
+import javax.swing.SwingUtilities
+
+private val ssAvailableApps = listOf("CounterApp", "TodoApp", "MyCounterApp", "AsyncDemoApp", "AsyncTimerApp")
+
+private fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {
+    "CounterApp" -> CounterApp()
+    "TodoApp" -> TodoApp()
+    "MyCounterApp" -> MyCounterApp()
+    "AsyncDemoApp" -> AsyncDemoApp()
+    "AsyncTimerApp" -> AsyncTimerApp()
+    else -> null
+}
+
+private fun ssFindLastButton(node: SmallSharpWidget?): SmallSharpWidget? {
+    if (node == null) return null
+    var found: SmallSharpWidget? = if (node.kind == "Button") node else null
+    for (child in node.children) {
+        ssFindLastButton(child)?.let { found = it }
+    }
+    return found
+}
+
+private fun ssRunSmokeTest(appName: String) {
+    ssCreateMvuApp(appName)?.let { app ->
+        val store = SmallSharpMVUStore(app)
+        try {
+            val tree = store.render()
+            println("[Kotlin:$appName] init=${store.model} root=$tree")
+            ssFindLastButton(tree)?.let { btn ->
+                ssCallBlock(btn.prop("onTap"))
+                println("[Kotlin:$appName] after tap=${store.model}")
+            }
+        } finally {
+            store.dispose()
+        }
+    }
+    val checkout = CheckoutService()
+    val receipt = checkout.processOrderAmountTaxRateUserId(100, 0.08, "kotlin-user")
+    val androidReceipt = checkout.syncOrderAndroid("kotlin-android-user")
+    println("[Kotlin:CheckoutService] total=${checkout.lastTotal} receipt=$receipt android=$androidReceipt")
+}
+
+private fun toAwtColor(color: SmallSharpColor?): Color? {
+    if (color == null) return null
+    val a = ((color.argb ushr 24) and 0xFF).toInt()
+    val r = ((color.argb ushr 16) and 0xFF).toInt()
+    val g = ((color.argb ushr 8) and 0xFF).toInt()
+    val b = (color.argb and 0xFF).toInt()
+    return Color(r, g, b, a)
+}
+
+private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
+    val comp: JComponent = when (node.kind) {
+        "VerticalStack", "Card" -> JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            isOpaque = false
+            val sp = node.doubleProp("spacing", 8.0).toInt()
+            node.children.forEachIndexed { idx, child ->
+                if (idx > 0) add(Box.createVerticalStrut(sp))
+                val c = buildSwingWidget(child)
+                c.alignmentX = Component.LEFT_ALIGNMENT
+                add(c)
+            }
+        }
+        "HorizontalStack", "ResponsiveStack" -> JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS)
+            isOpaque = false
+            val sp = node.doubleProp("spacing", 8.0).toInt()
+            node.children.forEachIndexed { idx, child ->
+                if (idx > 0) add(Box.createHorizontalStrut(sp))
+                add(buildSwingWidget(child))
+            }
+        }
+        "ScrollView" -> {
+            val inner = JPanel().apply {
+                layout = BoxLayout(this, BoxLayout.Y_AXIS)
+                isOpaque = false
+                node.children.forEach { add(buildSwingWidget(it)) }
+            }
+            JScrollPane(inner)
+        }
+        "Label" -> JLabel(node.stringProp("text", "")).apply {
+            val size = node.doubleProp("fontSize", 16.0).toFloat()
+            val style = (if (node.boolProp("bold")) Font.BOLD else 0) or (if (node.boolProp("italic")) Font.ITALIC else 0)
+            font = font.deriveFont(style, size)
+            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0xE6, 0xE6, 0xF0)
+        }
+        "Button" -> JButton(node.stringProp("text", "Button")).apply {
+            val onTap = node.prop("onTap")
+            if (onTap != null) addActionListener { ssCallBlock(onTap) }
+        }
+        "ListView" -> JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            isOpaque = false
+            val items = node.prop("items") as? List<*> ?: emptyList<Any?>()
+            val sp = node.doubleProp("spacing", 6.0).toInt()
+            items.forEachIndexed { idx, item ->
+                if (idx > 0) add(Box.createVerticalStrut(sp))
+                add(JLabel("• ${ssAsString(item)}").apply { foreground = Color(0xE6, 0xE6, 0xF0) })
+            }
+        }
+        else -> JLabel("[${node.kind}]").apply { foreground = Color.LIGHT_GRAY }
+    }
+
+    val pad = node.doubleProp("padding", 0.0).toInt()
+    val bg = toAwtColor(node.colorProp("backgroundColor"))
+    if (pad > 0 || bg != null) {
+        return JPanel(BorderLayout()).apply {
+            isOpaque = bg != null
+            if (bg != null) background = bg
+            if (pad > 0) border = BorderFactory.createEmptyBorder(pad, pad, pad, pad)
+            add(comp, BorderLayout.CENTER)
+        }
+    }
+    return comp
+}
+
+fun main(args: Array<String>) {
+    val selectedApp = args.firstOrNull { !it.startsWith("--") } ?: "CounterApp"
+    val smokeTest = args.contains("--smoke-test") || args.contains("--headless")
+    if (smokeTest || GraphicsEnvironment.isHeadless() || ssCreateMvuApp(selectedApp) == null) {
+        ssRunSmokeTest(selectedApp)
+        return
+    }
+
+    SwingUtilities.invokeLater {
+        val frame = JFrame("CounterMobileApp — Native Kotlin ($selectedApp)")
+        frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE
+        frame.size = Dimension(720, 520)
+        val root = JPanel(BorderLayout()).apply { background = Color(0x11, 0x11, 0x1B) }
+        val host = JPanel(BorderLayout()).apply {
+            background = Color(0x11, 0x11, 0x1B)
+            border = BorderFactory.createEmptyBorder(16, 16, 16, 16)
+        }
+        val stateBar = JLabel("State: ...").apply {
+            foreground = Color(0xA6, 0xAD, 0xC8)
+            border = BorderFactory.createEmptyBorder(8, 14, 8, 14)
+        }
+
+        var currentStore: SmallSharpMVUStore? = null
+        fun mount(appName: String) {
+            currentStore?.dispose()
+            val app = ssCreateMvuApp(appName) ?: return
+            val store = SmallSharpMVUStore(app)
+            currentStore = store
+            frame.title = "CounterMobileApp — Native Kotlin ($appName)"
+            fun repaintTree(model: Any?, tree: SmallSharpWidget?) {
+                host.removeAll()
+                if (tree != null) host.add(buildSwingWidget(tree), BorderLayout.NORTH)
+                stateBar.text = "State: $model"
+                host.revalidate()
+                host.repaint()
+            }
+            store.subscribe { m, t -> SwingUtilities.invokeLater { repaintTree(m, t) } }
+            repaintTree(store.model, store.render())
+        }
+        frame.addWindowListener(object : java.awt.event.WindowAdapter() {
+            override fun windowClosing(e: java.awt.event.WindowEvent?) { currentStore?.dispose() }
+        })
+
+        val picker = JComboBox(ssAvailableApps.toTypedArray()).apply {
+            selectedItem = selectedApp
+            addActionListener { (selectedItem as? String)?.let(::mount) }
+        }
+        val header = JPanel(BorderLayout()).apply {
+            background = Color(0x18, 0x18, 0x25)
+            border = BorderFactory.createEmptyBorder(10, 14, 10, 14)
+            add(JLabel("CounterMobileApp — Native Kotlin").apply { foreground = Color.WHITE }, BorderLayout.WEST)
+            add(picker, BorderLayout.EAST)
+        }
+        val footer = JPanel(BorderLayout()).apply {
+            background = Color(0x18, 0x18, 0x25)
+            add(stateBar, BorderLayout.WEST)
+        }
+        root.add(header, BorderLayout.NORTH)
+        root.add(host, BorderLayout.CENTER)
+        root.add(footer, BorderLayout.SOUTH)
+        frame.contentPane = root
+        mount(selectedApp)
+        frame.setLocationRelativeTo(null)
+        frame.isVisible = true
+    }
+}

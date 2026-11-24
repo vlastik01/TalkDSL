@@ -1,14 +1,33 @@
 plugins {
-    kotlin("multiplatform") version "2.0.0"
+    kotlin("jvm") version "2.2.21"
+    application
 }
 
-kotlin {
-    jvm()
-    sourceSets {
-        val commonMain by getting {
-            dependencies {
-                implementation(project("../interop/KotlinSyncEngine")) // KotlinSyncEngine
-            }
+repositories {
+    mavenCentral()
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+    }
+}
+
+sourceSets {
+    main {
+        kotlin {
+            srcDir(".")
+            exclude("*.kts")
+            srcDir("../../../../interop/KotlinSyncEngine/src/commonMain/kotlin") // KotlinSyncEngine
         }
     }
+}
+
+application {
+    mainClass.set("com.smallsharp.generated.MainKt")
 }
