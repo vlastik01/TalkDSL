@@ -21,10 +21,10 @@ public class CounterApp: ObservableObject {
         var count: Any? = nil
         var step: Any? = nil
         // Smalltalk: update:model:
-        return nil // count := model at: #count. step := model at: #step. self halt. (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: (count + step) ]. (msg == #decrement) ifTrue: [ ^ model at: #count putImmutable: (count - step) ]. ^ model
+        return nil // count := model at: #count. step := model at: #step. (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: (count + step) ]. (msg == #decrement) ifTrue: [ ^ model at: #count putImmutable: (count - step) ]. ^ model
     }
 
-    #sourceLocation(file: "App.st", line: 21)
+    #sourceLocation(file: "App.st", line: 20)
     public func view(model: Any?, dispatch dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return VerticalStack new spacing: 16; padding: 24; add: (Label new text: ("Count: ", (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 12; add: (Button new text: "-"; onTap: [ dispatch value: #decrement ]); add: (Button new text: "+"; onTap: [ dispatch value: #increment ]); yourself); yourself
@@ -32,23 +32,23 @@ public class CounterApp: ObservableObject {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 40)
+#sourceLocation(file: "App.st", line: 39)
 public class TodoApp: ObservableObject {
 
-    #sourceLocation(file: "App.st", line: 44)
+    #sourceLocation(file: "App.st", line: 43)
     public func init() -> Any? {
         // Smalltalk: init
         return #{ #items -> #( "Design SmallSharp AST" "Extract Native Project" "Ship Zero-Bridge App" ) }
     }
 
-    #sourceLocation(file: "App.st", line: 49)
+    #sourceLocation(file: "App.st", line: 48)
     public func update(msg: Any?, model model: Any?) -> Any? {
         var items: Any? = nil
         // Smalltalk: update:model:
         return nil // items := model at: #items. ^ msg match: #{ #addSample -> [ model at: #items putImmutable: (items addImmutable: "New Task Item") ]. #removeLast -> [ model at: #items putImmutable: (items removeAtImmutable: (items size)) ]. #_ -> [ model ] }
     }
 
-    #sourceLocation(file: "App.st", line: 60)
+    #sourceLocation(file: "App.st", line: 59)
     public func view(model: Any?, dispatch dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return VerticalStack new spacing: 14; padding: 20; add: (Label new text: "SmallSharp Todo List"; fontSize: 24; bold); add: (HorizontalStack new spacing: 10; add: (Button new text: "+ Add Task"; onTap: [ dispatch value: #addSample ]); add: (Button new text: "Remove Last"; onTap: [ dispatch value: #removeLast ]); yourself); add: (ListView new items: (model at: #items); spacing: 8); yourself
@@ -56,7 +56,7 @@ public class TodoApp: ObservableObject {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 75)
+#sourceLocation(file: "App.st", line: 74)
 public class CheckoutService: NSObject {
     public var lastTotal: Any? = nil
     public var lastSyncReceipt: Any? = nil
@@ -68,7 +68,7 @@ public class CheckoutService: NSObject {
         return nil // vault := BiometricVault new. ^ vault sealSecret: token withSeed: "device-key"
     }
 
-    #sourceLocation(file: "App.st", line: 79)
+    #sourceLocation(file: "App.st", line: 78)
     public func processOrderAmount(amount: Any?, taxRate rate: Any?, userId uid: Any?) -> Any? {
         var total: Any? = nil
         var syncEngine: Any? = nil

@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -10,9 +11,20 @@ namespace SmalltalkBrowser;
 
 public partial class MainWindow : Window
 {
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private volatile bool _isClosed;
+
     public MainWindow()
     {
         InitializeComponent();
+
+        Closed += (_, _) =>
+        {
+            _isClosed = true;
+            _lifetimeCts.Cancel();
+            if (DataContext is SystemBrowserViewModel vm)
+                vm.Workspace.Interpreter.Debugger.RequestShutdown();
+        };
 
         DataContextChanged += (_, _) =>
         {
@@ -70,17 +82,13 @@ public partial class MainWindow : Window
 
             RunDesktopAppButton.Click += (_, _) => LaunchLiveApp(vm);
             DebugItButton.Click += (_, _) => RunWorkspaceSnippet(vm, stepInto: true);
-
-            Closed += (_, _) =>
-            {
-                if (vm.Workspace.Interpreter.Debugger.IsPaused)
-                    vm.Workspace.Interpreter.Debugger.Resume(DebugStepAction.Abort);
-            };
         };
     }
 
     private void RunWorkspaceSnippet(SystemBrowserViewModel vm, bool stepInto)
     {
+        if (_isClosed) return;
+
         if (vm.Workspace.Interpreter.Debugger.IsPaused)
         {
             vm.StatusMessage = "Debugger is currently paused. Continue or Abort before starting another run.";
@@ -110,42 +118,49 @@ public partial class MainWindow : Window
         }
 
         vm.StatusMessage = stepInto ? "Debugging Workspace snippet..." : "Evaluating Workspace snippet...";
+        var token = _lifetimeCts.Token;
 
         _ = Task.Run(() =>
         {
-            try
+            using (dbg.BindCancellation(token))
             {
-                var res = vm.Workspace.Interpreter.Evaluate(code);
-                var formatted = SmalltalkInterpreter.FormatValue(res);
-                Dispatcher.UIThread.Post(() =>
+                try
                 {
-                    if (hasSelection && insertOffset <= WorkspaceEditor.Document.TextLength)
-                        WorkspaceEditor.Document.Insert(insertOffset, $" \"=> {formatted}\"");
-                    vm.DebuggerStatusText = $"Finished => {formatted}";
-                    vm.StatusMessage = $"Evaluated => {formatted}";
-                });
-            }
-            catch (DebugAbortedException)
-            {
-                Dispatcher.UIThread.Post(() =>
+                    var res = vm.Workspace.Interpreter.Evaluate(code);
+                    var formatted = SmalltalkInterpreter.FormatValue(res);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_isClosed) return;
+                        if (hasSelection && insertOffset <= WorkspaceEditor.Document.TextLength)
+                            WorkspaceEditor.Document.Insert(insertOffset, $" \"=> {formatted}\"");
+                        vm.DebuggerStatusText = $"Finished => {formatted}";
+                        vm.StatusMessage = $"Evaluated => {formatted}";
+                    });
+                }
+                catch (DebugAbortedException)
                 {
-                    vm.DebuggerStatusText = "Aborted — idle.";
-                    vm.StatusMessage = "Debug session aborted.";
-                });
-            }
-            catch (Exception ex)
-            {
-                Dispatcher.UIThread.Post(() =>
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_isClosed) return;
+                        vm.DebuggerStatusText = "Aborted — idle.";
+                        vm.StatusMessage = "Debug session aborted.";
+                    });
+                }
+                catch (Exception ex)
                 {
-                    vm.DebuggerStatusText = $"Error: {ex.Message}";
-                    vm.StatusMessage = $"Evaluation error: {ex.Message}";
-                });
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_isClosed) return;
+                        vm.DebuggerStatusText = $"Error: {ex.Message}";
+                        vm.StatusMessage = $"Evaluation error: {ex.Message}";
+                    });
+                }
+                finally
+                {
+                    dbg.ResetStepState();
+                }
             }
-            finally
-            {
-                dbg.ResetStepState();
-            }
-        });
+        }, token);
     }
 
     private void LaunchLiveApp(SystemBrowserViewModel vm)
@@ -192,10 +207,15 @@ public class LiveDesktopAppWindow : Window
     private readonly St2Native.Core.Workspace.SmalltalkWorkspace _workspace;
     private readonly St2Native.Core.Ast.ClassNode _appClass;
     private readonly StInstance _instance;
-    private object? _model;
+    private volatile object? _model;
     private readonly Border _host = new() { Padding = new Avalonia.Thickness(16) };
     private readonly TextBlock _stateBar = new() { FontSize = 12, Foreground = Brushes.LightGray };
-    private int _busy;
+
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private readonly Channel<Action> _mvuQueue = Channel.CreateUnbounded<Action>(
+        new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+    private volatile bool _isClosed;
+    private int _pendingCount;
 
     public LiveDesktopAppWindow(St2Native.Core.Workspace.SmalltalkWorkspace workspace, St2Native.Core.Ast.ClassNode appClass)
     {
@@ -216,61 +236,112 @@ public class LiveDesktopAppWindow : Window
 
         Closed += (_, _) =>
         {
-            if (_workspace.Interpreter.Debugger.IsPaused)
-                _workspace.Interpreter.Debugger.Resume(DebugStepAction.Abort);
+            _isClosed = true;
+            _mvuQueue.Writer.TryComplete();
+            _lifetimeCts.Cancel();
         };
 
-        _ = Task.Run(() => RunMvuCycleSync(() =>
+        _ = Task.Run(() => ProcessMvuQueueAsync(_lifetimeCts.Token));
+
+        EnqueueMvuWork(() =>
         {
             _model = _workspace.Interpreter.SendMessage(_instance, "init");
-        }));
+            RenderCurrentModel();
+        });
     }
 
-    private void RunMvuCycleSync(Action stateTransition)
+    private void EnqueueMvuWork(Action work)
     {
-        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
-            return;
+        if (_isClosed) return;
 
+        int pending = Interlocked.Increment(ref _pendingCount);
+        if (!_mvuQueue.Writer.TryWrite(work))
+        {
+            Interlocked.Decrement(ref _pendingCount);
+            return;
+        }
+
+        if (pending > 1)
+        {
+            var queued = pending - 1;
+            var modelSnapshot = SmalltalkInterpreter.FormatValue(_model);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed) return;
+                _stateBar.Text = $"State: {modelSnapshot} ({queued} action{(queued == 1 ? "" : "s")} queued...)";
+            });
+        }
+    }
+
+    private async Task ProcessMvuQueueAsync(CancellationToken ct)
+    {
         try
         {
-            stateTransition();
-
-            var dispatchBlock = new NativeDispatchBlock(_workspace.Interpreter, msg =>
+            await foreach (var work in _mvuQueue.Reader.ReadAllAsync(ct))
             {
-                RunMvuCycleSync(() =>
+                using (_workspace.Interpreter.Debugger.BindCancellation(ct))
                 {
-                    _model = _workspace.Interpreter.SendMessage(_instance, "update:model:", msg, _model);
-                });
-            });
+                    try
+                    {
+                        work();
+                    }
+                    catch (DebugAbortedException)
+                    {
+                        if (ct.IsCancellationRequested || _isClosed)
+                            break;
 
-            var rootWidget = _workspace.Interpreter.SendMessage(_instance, "view:dispatch:", _model, dispatchBlock);
-            var stateText = "State: " + SmalltalkInterpreter.FormatValue(_model);
+                        var stateText = "State: " + SmalltalkInterpreter.FormatValue(_model) + " (debug aborted)";
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (_isClosed) return;
+                            _stateBar.Text = stateText;
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        if (ct.IsCancellationRequested || _isClosed)
+                            break;
 
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (rootWidget is StWidgetNode w)
-                    _host.Child = BuildControl(w);
-                _stateBar.Text = stateText;
-            });
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (_isClosed) return;
+                            _stateBar.Text = $"Runtime error: {ex.Message}";
+                        });
+                    }
+                    finally
+                    {
+                        Interlocked.Decrement(ref _pendingCount);
+                    }
+                }
+            }
         }
-        catch (DebugAbortedException)
+        catch (OperationCanceledException)
         {
-            Dispatcher.UIThread.Post(() =>
-            {
-                _stateBar.Text = "State: " + SmalltalkInterpreter.FormatValue(_model) + " (debug aborted)";
-            });
-        }
-        catch (Exception ex)
-        {
-            Dispatcher.UIThread.Post(() =>
-            {
-                _stateBar.Text = $"Runtime error: {ex.Message}";
-            });
         }
         finally
         {
-            Interlocked.Exchange(ref _busy, 0);
+            _lifetimeCts.Dispose();
         }
+    }
+
+    private void RenderCurrentModel()
+    {
+        var dispatchBlock = new NativeDispatchBlock(_workspace.Interpreter, msg =>
+        {
+            _model = _workspace.Interpreter.SendMessage(_instance, "update:model:", msg, _model);
+            RenderCurrentModel();
+        });
+
+        var rootWidget = _workspace.Interpreter.SendMessage(_instance, "view:dispatch:", _model, dispatchBlock);
+        var stateText = "State: " + SmalltalkInterpreter.FormatValue(_model);
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            if (rootWidget is StWidgetNode w)
+                _host.Child = BuildControl(w);
+            _stateBar.Text = stateText;
+        });
     }
 
     private Control BuildControl(StWidgetNode node)
@@ -300,11 +371,7 @@ public class LiveDesktopAppWindow : Window
             {
                 var btn = new Button { Content = node.Props.GetValueOrDefault("text")?.ToString() ?? "Button" };
                 if (node.Props.GetValueOrDefault("onTap") is StBlock tapBlock)
-                    btn.Click += (_, _) => _ = Task.Run(() =>
-                    {
-                        try { tapBlock.Value(); }
-                        catch (DebugAbortedException) { }
-                    });
+                    btn.Click += (_, _) => EnqueueMvuWork(() => tapBlock.Value());
                 return btn;
             }
             case "ListView":

@@ -18,40 +18,40 @@ open class CounterApp {
         var count: Any? = null
         var step: Any? = null
         // Smalltalk: update:model:
-        return null // count := model at: #count. step := model at: #step. self halt. (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: (count + step) ]. (msg == #decrement) ifTrue: [ ^ model at: #count putImmutable: (count - step) ]. ^ model
+        return null // count := model at: #count. step := model at: #step. (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: (count + step) ]. (msg == #decrement) ifTrue: [ ^ model at: #count putImmutable: (count - step) ]. ^ model
     }
 
-    // Source: App.st:21
+    // Source: App.st:20
     fun viewDispatch(model: Any?, dispatch: Any?): Any? {
         // Smalltalk: view:dispatch:
         return null // ^ VerticalStack new spacing: 16; padding: 24; add: (Label new text: ("Count: ", (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 12; add: (Button new text: "-"; onTap: [ dispatch value: #decrement ]); add: (Button new text: "+"; onTap: [ dispatch value: #increment ]); yourself); yourself
     }
 }
 
-// Source: App.st:40
+// Source: App.st:39
 open class TodoApp {
 
-    // Source: App.st:44
+    // Source: App.st:43
     fun init(): Any? {
         // Smalltalk: init
         return null // ^ #{ #items -> #( "Design SmallSharp AST" "Extract Native Project" "Ship Zero-Bridge App" ) }
     }
 
-    // Source: App.st:49
+    // Source: App.st:48
     fun updateModel(msg: Any?, model: Any?): Any? {
         var items: Any? = null
         // Smalltalk: update:model:
         return null // items := model at: #items. ^ msg match: #{ #addSample -> [ model at: #items putImmutable: (items addImmutable: "New Task Item") ]. #removeLast -> [ model at: #items putImmutable: (items removeAtImmutable: (items size)) ]. #_ -> [ model ] }
     }
 
-    // Source: App.st:60
+    // Source: App.st:59
     fun viewDispatch(model: Any?, dispatch: Any?): Any? {
         // Smalltalk: view:dispatch:
         return null // ^ VerticalStack new spacing: 14; padding: 20; add: (Label new text: "SmallSharp Todo List"; fontSize: 24; bold); add: (HorizontalStack new spacing: 10; add: (Button new text: "+ Add Task"; onTap: [ dispatch value: #addSample ]); add: (Button new text: "Remove Last"; onTap: [ dispatch value: #removeLast ]); yourself); add: (ListView new items: (model at: #items); spacing: 8); yourself
     }
 }
 
-// Source: App.st:75
+// Source: App.st:74
 open class CheckoutService {
     var lastTotal: Any? = null
     var lastSyncReceipt: Any? = null
@@ -63,7 +63,7 @@ open class CheckoutService {
         return null // engine := OfflineSyncEngine new. ^ engine enqueueId: uid payload: "{"platform":"android"}"
     }
 
-    // Source: App.st:79
+    // Source: App.st:78
     fun processOrderAmountTaxRateUserId(amount: Any?, rate: Any?, uid: Any?): Any? {
         var total: Any? = null
         var syncEngine: Any? = null

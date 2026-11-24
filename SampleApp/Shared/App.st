@@ -12,7 +12,6 @@ CounterApp >> update: msg model: model [
     | count step |
     count := model at: #count.
     step := model at: #step.
-    self halt.
     (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: (count + step) ].
     (msg == #decrement) ifTrue: [ ^ model at: #count putImmutable: (count - step) ].
     ^ model

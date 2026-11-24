@@ -60,6 +60,8 @@ public sealed class SmalltalkDebugger
 
     private readonly AsyncLocal<List<DebugFrame>?> _frames = new();
     private readonly AsyncLocal<int> _suspendDepth = new();
+    private readonly AsyncLocal<CancellationToken> _sessionToken = new();
+    private volatile bool _shutdownRequested;
 
     private DebugStepAction _pendingMode = DebugStepAction.Continue;
     private int _stepTargetDepth = -1;
@@ -88,6 +90,31 @@ public sealed class SmalltalkDebugger
         return new SuspendScope(this);
     }
 
+    public IDisposable BindCancellation(CancellationToken token)
+    {
+        var previous = _sessionToken.Value;
+        _sessionToken.Value = token;
+        return new CancellationScope(this, previous);
+    }
+
+    public void RequestShutdown()
+    {
+        ManualResetEventSlim? gate;
+        lock (_lock)
+        {
+            _shutdownRequested = true;
+            _resumeAction = DebugStepAction.Abort;
+            gate = _pauseGate;
+        }
+        gate?.Set();
+    }
+
+    private void ThrowIfCancelled()
+    {
+        if (_shutdownRequested || _sessionToken.Value.IsCancellationRequested)
+            throw new DebugAbortedException();
+    }
+
     private sealed class SuspendScope(SmalltalkDebugger owner) : IDisposable
     {
         private bool _disposed;
@@ -96,6 +123,17 @@ public sealed class SmalltalkDebugger
             if (_disposed) return;
             _disposed = true;
             owner._suspendDepth.Value = Math.Max(0, owner._suspendDepth.Value - 1);
+        }
+    }
+
+    private sealed class CancellationScope(SmalltalkDebugger owner, CancellationToken previous) : IDisposable
+    {
+        private bool _disposed;
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            owner._sessionToken.Value = previous;
         }
     }
 
@@ -230,6 +268,7 @@ public sealed class SmalltalkDebugger
     internal void OnBeforeStatement(string statement, int statementIndex, int totalStatements, Dictionary<string, object?> env)
     {
         if (IsSuspended) return;
+        ThrowIfCancelled();
 
         var frames = GetFrameList();
         DebugFrame activeFrame;
@@ -293,6 +332,7 @@ public sealed class SmalltalkDebugger
     internal void TriggerHalt(string reason = "self halt")
     {
         if (IsSuspended) return;
+        ThrowIfCancelled();
 
         var frames = GetFrameList();
         var stmt = frames.Count > 0 ? frames[^1].CurrentStatement : reason;
@@ -308,12 +348,16 @@ public sealed class SmalltalkDebugger
 
     private void PauseHere(string reason, List<DebugFrame> frames, string statement)
     {
+        var token = _sessionToken.Value;
         var snapshot = BuildSnapshot(reason, frames, statement);
         ManualResetEventSlim gate;
         int depthAtPause = frames.Count;
 
         lock (_lock)
         {
+            if (_shutdownRequested || token.IsCancellationRequested)
+                throw new DebugAbortedException();
+
             gate = new ManualResetEventSlim(false);
             _pauseGate = gate;
             _resumeAction = DebugStepAction.Continue;
@@ -323,12 +367,20 @@ public sealed class SmalltalkDebugger
 
         Paused?.Invoke(snapshot);
 
-        gate.Wait();
+        bool cancelled = false;
+        try
+        {
+            gate.Wait(token);
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+        }
 
         DebugStepAction chosen;
         lock (_lock)
         {
-            chosen = _resumeAction;
+            chosen = (cancelled || _shutdownRequested) ? DebugStepAction.Abort : _resumeAction;
             IsPaused = false;
             CurrentPause = null;
             _pauseGate = null;
