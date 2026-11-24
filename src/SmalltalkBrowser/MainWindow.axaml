@@ -19,6 +19,10 @@
         <Button Name="RunDesktopAppButton"
                 Content="▶ Run Desktop App"
                 Background="#A6E3A1" Foreground="#11111B" FontWeight="Bold"/>
+        <Button Name="ImportMauiButton"
+                Content="Import MAUI..."
+                Background="#CBA6F7" Foreground="#11111B" FontWeight="SemiBold"
+                ToolTip.Tip="Migrate a .NET MAUI (XAML + MVVM) project folder into SmallSharp MVU DSL and open it"/>
         <Border Width="1" Background="#45475A" Margin="4,2"/>
         <Button Content="{Binding BreakpointButtonLabel}"
                 Command="{Binding ToggleBreakpointForSelectedMethodCommand}"

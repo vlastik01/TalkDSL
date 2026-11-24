@@ -1,5 +1,54 @@
 using St2Native.Core.Interpreter;
+using St2Native.Core.Migration.Maui;
 using St2Native.Core.Workspace;
+
+if (args.Length >= 1 && args[0] == "migrate-maui")
+{
+    var positional = new List<string>();
+    bool buildTargets = false;
+    for (int i = 1; i < args.Length; i++)
+    {
+        if (args[i] is "--build" or "-b")
+            buildTargets = true;
+        else
+            positional.Add(args[i]);
+    }
+
+    if (positional.Count < 1)
+    {
+        Console.Error.WriteLine("Usage: st2native migrate-maui <mauiProjectDir> [outputDir] [--build]");
+        return 1;
+    }
+
+    var mauiDir = Path.GetFullPath(positional[0]);
+    if (!Directory.Exists(mauiDir))
+    {
+        Console.Error.WriteLine($"MAUI project directory not found: {mauiDir}");
+        return 1;
+    }
+
+    var outDir = positional.Count >= 2
+        ? Path.GetFullPath(positional[1])
+        : Path.Combine(
+            Directory.GetParent(mauiDir)?.FullName ?? Directory.GetCurrentDirectory(),
+            new DirectoryInfo(mauiDir).Name + "-SmallSharp");
+
+    var result = MauiMigrator.Migrate(mauiDir, outDir, buildNativeTargets: buildTargets);
+
+    Console.WriteLine($"[st2native] Migrated MAUI project '{result.ProjectName}' -> {result.OutputDirectory}");
+    Console.WriteLine($"  Entry MVU class : {result.EntryClassName}");
+    Console.WriteLine($"  Project manifest: {result.ProjectManifestClassName}");
+    Console.WriteLine($"  Summary         : {result.PagesMigrated} page(s), {result.PropertiesMigrated} prop(s), {result.CommandsMigrated} command(s), {result.WidgetsMapped} widget(s)");
+    Console.WriteLine($"  Diagnostics     : {result.GapCount} gap(s), {result.WarningCount} warning(s), {result.InfoCount} info");
+    Console.WriteLine($"  Validation      : {(result.ValidationSucceeded ? "PASSED" : $"FAILED ({result.ValidationError})")}");
+    Console.WriteLine($"  Report          : {result.ReportPath}");
+    if (buildTargets && result.ValidationSucceeded)
+    {
+        Console.WriteLine($"  Native targets  : {Path.Combine(result.OutputDirectory, "Generated", result.ProjectName)}");
+    }
+
+    return result.ValidationSucceeded ? 0 : 2;
+}
 
 if (args.Length >= 3 && args[0] == "eval")
 {
