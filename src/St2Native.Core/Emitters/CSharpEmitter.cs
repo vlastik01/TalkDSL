@@ -27,8 +27,12 @@ public class CSharpEmitter
             if (cls.Platform is TargetPlatform.iOS or TargetPlatform.Android)
                 continue;
 
+            var hasCustomSuper = !string.IsNullOrWhiteSpace(cls.SuperclassName) &&
+                                 cls.SuperclassName is not ("SmalltalkObject" or "SmalltalkMVUApp" or "SmallSharpProject");
+            var inheritsClause = hasCustomSuper ? $" : {cls.SuperclassName}" : "";
+
             sb.AppendLine($"#line {Math.Max(1, cls.StartLine)} \"{Path.GetFileName(cls.FilePath)}\"");
-            sb.AppendLine($"public partial class {cls.Name}");
+            sb.AppendLine($"public partial class {cls.Name}{inheritsClause}");
             sb.AppendLine("{");
 
             foreach (var ivar in cls.InstanceVariables)
@@ -42,10 +46,14 @@ public class CSharpEmitter
             {
                 sb.AppendLine();
                 sb.AppendLine($"    #line {Math.Max(1, m.StartLine)} \"{Path.GetFileName(m.FilePath)}\"");
-                var staticMod = m.IsClassSide ? "static " : "";
+                var modifier = m.IsClassSide
+                    ? "static "
+                    : HasAncestorMethod(classes, methods, cls, m.Selector, m.Parameters.Count)
+                        ? "override "
+                        : "virtual ";
                 var methodName = ToPascalCase(m.Selector);
                 var paramList = string.Join(", ", m.Parameters.Select(p => $"object? {p}"));
-                sb.AppendLine($"    public {staticMod}object? {methodName}({paramList})");
+                sb.AppendLine($"    public {modifier}object? {methodName}({paramList})");
                 sb.AppendLine("    {");
                 var single = Regex.Replace(m.BodySource, @"\s+", " ").Trim().Replace("'", "\"");
                 sb.AppendLine($"        // {single}");
@@ -59,6 +67,30 @@ public class CSharpEmitter
         }
 
         return sb.ToString();
+    }
+
+    private static bool HasAncestorMethod(
+        IReadOnlyList<ClassNode> classes,
+        IReadOnlyList<MethodNode> methods,
+        ClassNode cls,
+        string selector,
+        int paramCount)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { cls.Name };
+        var current = cls.SuperclassName;
+        while (!string.IsNullOrWhiteSpace(current) && visited.Add(current))
+        {
+            if (methods.Any(m =>
+                m.ClassName == current &&
+                !m.IsClassSide &&
+                m.Selector == selector &&
+                m.Parameters.Count == paramCount &&
+                m.Platform is TargetPlatform.Shared or TargetPlatform.CSharp))
+                return true;
+
+            current = classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
     }
 
     private static string ToPascalCase(string selector)

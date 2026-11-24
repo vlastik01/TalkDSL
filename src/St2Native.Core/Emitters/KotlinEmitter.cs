@@ -32,8 +32,12 @@ public class KotlinEmitter
             if (cls.Platform == TargetPlatform.iOS || cls.Platform == TargetPlatform.macOS || cls.Platform == TargetPlatform.Windows)
                 continue;
 
+            var hasCustomSuper = !string.IsNullOrWhiteSpace(cls.SuperclassName) &&
+                                 cls.SuperclassName is not ("SmalltalkObject" or "SmalltalkMVUApp" or "SmallSharpProject");
+            var extendsClause = hasCustomSuper ? $" : {cls.SuperclassName}()" : "";
+
             sb.AppendLine($"// Source: {Path.GetFileName(cls.FilePath)}:{cls.StartLine}");
-            sb.AppendLine($"open class {cls.Name} {{");
+            sb.AppendLine($"open class {cls.Name}{extendsClause} {{");
 
             foreach (var ivar in cls.InstanceVariables)
                 sb.AppendLine($"    var {ivar}: Any? = null");
@@ -48,7 +52,10 @@ public class KotlinEmitter
                 sb.AppendLine($"    // Source: {Path.GetFileName(m.FilePath)}:{m.StartLine}");
                 var methodName = ToCamelCase(m.Selector);
                 var paramList = string.Join(", ", m.Parameters.Select(p => $"{p}: Any?"));
-                sb.AppendLine($"    fun {methodName}({paramList}): Any? {{");
+                var funMod = HasAncestorMethod(classes, methods, cls, m.Selector, m.Parameters.Count)
+                    ? "override fun"
+                    : "open fun";
+                sb.AppendLine($"    {funMod} {methodName}({paramList}): Any? {{");
                 foreach (var tmp in m.Temporaries)
                     sb.AppendLine($"        var {tmp}: Any? = null");
                 var single = Regex.Replace(m.BodySource, @"\s+", " ").Trim().Replace("'", "\"");
@@ -62,6 +69,29 @@ public class KotlinEmitter
         }
 
         return sb.ToString();
+    }
+
+    private static bool HasAncestorMethod(
+        IReadOnlyList<ClassNode> classes,
+        IReadOnlyList<MethodNode> methods,
+        ClassNode cls,
+        string selector,
+        int paramCount)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { cls.Name };
+        var current = cls.SuperclassName;
+        while (!string.IsNullOrWhiteSpace(current) && visited.Add(current))
+        {
+            if (methods.Any(m =>
+                m.ClassName == current &&
+                m.Selector == selector &&
+                m.Parameters.Count == paramCount &&
+                m.Platform is TargetPlatform.Shared or TargetPlatform.Android))
+                return true;
+
+            current = classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
     }
 
     public string EmitBuildGradleKts(ResolvedProjectSpec spec)

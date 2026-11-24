@@ -454,7 +454,9 @@ public sealed class SmalltalkDebugger
         {
             var f = frames[i];
             var vars = new List<DebugVariableItem>();
-            foreach (var kv in f.Env.OrderBy(k => k.Key == "self" ? 0 : 1).ThenBy(k => k.Key, StringComparer.Ordinal))
+            foreach (var kv in f.Env
+                .OrderBy(k => k.Key == "self" ? 0 : (k.Key == "super" ? 1 : 2))
+                .ThenBy(k => k.Key, StringComparer.Ordinal))
             {
                 vars.Add(new DebugVariableItem(
                     kv.Key,
@@ -497,6 +499,7 @@ public sealed class SmalltalkDebugger
     {
         null => "UndefinedObject",
         StSymbol => "Symbol",
+        SmalltalkInterpreter.SuperRef sref => string.IsNullOrEmpty(sref.StartClassName) ? "super" : $"super({sref.StartClassName})",
         StInstance inst => inst.ClassName,
         StBlock => "BlockClosure",
         StWidgetNode w => $"Widget({w.Kind})",

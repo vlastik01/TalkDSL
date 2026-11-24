@@ -57,8 +57,11 @@ public class SwiftEmitter
                 sb.AppendLine();
                 sb.AppendLine($"    #sourceLocation(file: \"{Path.GetFileName(m.FilePath)}\", line: {Math.Max(1, m.StartLine)})");
                 var staticMod = m.IsClassSide ? "class " : "";
+                var overrideMod = HasAncestorMethod(classes, methods, cls, m.Selector, m.IsClassSide, m.Parameters.Count)
+                    ? "override "
+                    : "";
                 var swiftSig = BuildSwiftSignature(m);
-                sb.AppendLine($"    public {staticMod}func {swiftSig} -> Any? {{");
+                sb.AppendLine($"    public {overrideMod}{staticMod}func {swiftSig} -> Any? {{");
                 foreach (var tmp in m.Temporaries)
                     sb.AppendLine($"        var {tmp}: Any? = nil");
                 sb.AppendLine($"        // Smalltalk: {m.Selector}");
@@ -72,6 +75,31 @@ public class SwiftEmitter
         }
 
         return sb.ToString();
+    }
+
+    private static bool HasAncestorMethod(
+        IReadOnlyList<ClassNode> classes,
+        IReadOnlyList<MethodNode> methods,
+        ClassNode cls,
+        string selector,
+        bool isClassSide,
+        int paramCount)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { cls.Name };
+        var current = cls.SuperclassName;
+        while (!string.IsNullOrWhiteSpace(current) && visited.Add(current))
+        {
+            if (methods.Any(m =>
+                m.ClassName == current &&
+                m.IsClassSide == isClassSide &&
+                m.Selector == selector &&
+                m.Parameters.Count == paramCount &&
+                m.Platform is TargetPlatform.Shared or TargetPlatform.iOS or TargetPlatform.macOS))
+                return true;
+
+            current = classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
     }
 
     public string EmitPackageSwift(ResolvedProjectSpec spec)

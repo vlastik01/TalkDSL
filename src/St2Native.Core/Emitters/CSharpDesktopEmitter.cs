@@ -51,12 +51,16 @@ public class CSharpDesktopEmitter
             {
                 var rep = group.First();
                 var methodName = ToPascalCase(rep.Selector);
-                var staticMod = rep.IsClassSide ? "static " : "";
+                var modifier = rep.IsClassSide
+                    ? "static "
+                    : HasAncestorDesktopMethod(classes, methods, cls, rep.Selector, rep.Parameters.Count)
+                        ? "override "
+                        : "virtual ";
                 var paramList = string.Join(", ", rep.Parameters.Select(p => $"dynamic? {p}"));
 
                 sb.AppendLine();
                 sb.AppendLine($"    #line {Math.Max(1, rep.StartLine)} \"{Path.GetFileName(rep.FilePath)}\"");
-                sb.AppendLine($"    public {staticMod}dynamic? {methodName}({paramList})");
+                sb.AppendLine($"    public {modifier}dynamic? {methodName}({paramList})");
                 sb.AppendLine("    {");
 
                 var winMethod = group.FirstOrDefault(m => m.Platform == TargetPlatform.Windows);
@@ -130,7 +134,7 @@ public class CSharpDesktopEmitter
 
     public string EmitDesktopRuntime(IReadOnlyList<ClassNode> classes, ResolvedProjectSpec? spec = null)
     {
-        var mvuApps = classes.Where(c => c.SuperclassName == "SmalltalkMVUApp").Select(c => c.Name).ToList();
+        var mvuApps = classes.Where(c => IsMvuSubclass(classes, c)).Select(c => c.Name).ToList();
         var defaultApp = !string.IsNullOrWhiteSpace(spec?.Definition.EntryClass) && mvuApps.Contains(spec.Definition.EntryClass)
             ? spec.Definition.EntryClass
             : mvuApps.FirstOrDefault() ?? "CounterApp";
@@ -205,6 +209,52 @@ public class CSharpDesktopEmitter
         sb.AppendLine("    }");
         sb.AppendLine("}");
         return sb.ToString();
+    }
+
+    private static bool IsMvuSubclass(IReadOnlyList<ClassNode> classes, ClassNode cls)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { cls.Name };
+        var current = cls.SuperclassName;
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            if (current == "SmalltalkMVUApp") return true;
+            if (!visited.Add(current)) return false;
+            current = classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
+    }
+
+    private static bool HasAncestorDesktopMethod(
+        IReadOnlyList<ClassNode> classes,
+        IReadOnlyList<MethodNode> methods,
+        ClassNode cls,
+        string selector,
+        int paramCount)
+    {
+        var methodName = ToPascalCase(selector);
+        var visited = new HashSet<string>(StringComparer.Ordinal) { cls.Name };
+        var current = cls.SuperclassName;
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            if (current == "SmalltalkMVUApp" &&
+                ((methodName == "Init" && paramCount == 0) ||
+                 (methodName == "UpdateModel" && paramCount == 2)))
+                return true;
+
+            if (!visited.Add(current))
+                break;
+
+            if (methods.Any(m =>
+                m.ClassName == current &&
+                !m.IsClassSide &&
+                m.Selector == selector &&
+                m.Parameters.Count == paramCount &&
+                m.Platform is TargetPlatform.Shared or TargetPlatform.Windows or TargetPlatform.macOS or TargetPlatform.CSharpDesktop))
+                return true;
+
+            current = classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
     }
 
     private static string ToPascalCase(string selector)

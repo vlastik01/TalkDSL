@@ -98,11 +98,22 @@ public class SmalltalkInterpreter
     public StInstance Instantiate(string className)
     {
         var inst = new StInstance(className);
-        var cls = _classes.FirstOrDefault(c => c.Name == className);
-        if (cls is not null)
+        var chain = new List<ClassNode>();
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var current = className;
+        while (!string.IsNullOrEmpty(current) && visited.Add(current))
         {
-            foreach (var ivar in cls.InstanceVariables)
-                inst.Fields[ivar] = null;
+            var cls = _classes.FirstOrDefault(c => c.Name == current);
+            if (cls is null) break;
+            chain.Add(cls);
+            current = cls.SuperclassName;
+        }
+
+        // Initialize from root superclass down to leaf class so inherited ivars exist on the instance.
+        for (int i = chain.Count - 1; i >= 0; i--)
+        {
+            foreach (var ivar in chain[i].InstanceVariables)
+                inst.Fields.TryAdd(ivar, null);
         }
         return inst;
     }
@@ -126,6 +137,9 @@ public class SmalltalkInterpreter
             bool b => b ? "true" : "false",
             string s => $"'{s}'",
             StSymbol sym => sym.ToString(),
+            SuperRef sref => string.IsNullOrEmpty(sref.StartClassName)
+                ? $"super -> {FormatValue(sref.Receiver, depth + 1)}"
+                : $"super ({sref.StartClassName}) -> {FormatValue(sref.Receiver, depth + 1)}",
             StInstance inst => inst.ToString(),
             StWidgetNode w => $"a {w.Kind}(children: {w.Children.Count})",
             StBlock blk => blk.Parameters.Count > 0
@@ -183,7 +197,7 @@ public class SmalltalkInterpreter
         if (selector == "halt")
         {
             Debugger.TriggerHalt("self halt");
-            return receiver;
+            return UnwrapSuper(receiver);
         }
 
         if (selector == "haltIf:" && args.Length > 0)
@@ -191,23 +205,52 @@ public class SmalltalkInterpreter
             var cond = args[0] is StBlock condBlock ? condBlock.Value() : args[0];
             if (Equals(cond, true))
                 Debugger.TriggerHalt("self haltIf:");
-            return receiver;
+            return UnwrapSuper(receiver);
         }
 
         if (selector == "inspect")
         {
-            Debugger.WriteTranscript($"[INSPECT] {FormatValue(receiver)}\n");
-            return receiver;
+            var target = UnwrapSuper(receiver);
+            Debugger.WriteTranscript($"[INSPECT] {FormatValue(target)}\n");
+            return target;
         }
 
         if (receiver is null) return null;
 
+        if (receiver is SuperRef sref)
+        {
+            if (!string.IsNullOrEmpty(sref.StartClassName))
+            {
+                var superMethod = FindMethod(sref.StartClassName, selector, sref.IsClassSide);
+                if (superMethod is not null)
+                    return InvokeMethod(superMethod, sref.Receiver, args);
+            }
+
+            if (sref.IsClassSide && selector == "new" && sref.Receiver is ClassRef superClassRef)
+                return Instantiate(superClassRef.ClassName);
+
+            if (!sref.IsClassSide && selector == "init" && sref.StartClassName == "SmalltalkMVUApp")
+                return new Dictionary<object, object?>();
+
+            if (selector == "yourself")
+                return sref.Receiver;
+
+            if (selector == "asString")
+                return sref.Receiver is StSymbol superSym ? superSym.Name : sref.Receiver.ToString();
+
+            if (selector == "match:" && args.Length > 0 && args[0] is Dictionary<object, object?> superCases)
+                return EvalMatch(sref.Receiver, superCases);
+
+            return null;
+        }
+
         if (receiver is ClassRef cref)
         {
-            if (selector == "new") return Instantiate(cref.ClassName);
             var clsMethod = FindMethod(cref.ClassName, selector, isClassSide: true);
             if (clsMethod is not null)
                 return InvokeMethod(clsMethod, cref, args);
+            if (selector == "new")
+                return Instantiate(cref.ClassName);
         }
 
         if (receiver is StInstance inst)
@@ -298,15 +341,7 @@ public class SmalltalkInterpreter
         }
 
         if (selector == "match:" && args.Length > 0 && args[0] is Dictionary<object, object?> cases)
-        {
-            var matched = TryDictGet(cases, receiver);
-            if (matched is StBlock mb) return mb.Value(receiver);
-            if (matched is not null) return matched;
-
-            var wildcard = TryDictGet(cases, new StSymbol("_"));
-            if (wildcard is StBlock wb) return wb.Value(receiver);
-            return wildcard;
-        }
+            return EvalMatch(receiver, cases);
 
         if (receiver is GlobalPrimitive prim)
             return EvalPrimitive(prim.Name, selector, args);
@@ -317,10 +352,27 @@ public class SmalltalkInterpreter
         return null;
     }
 
+    private object? EvalMatch(object receiver, Dictionary<object, object?> cases)
+    {
+        var matched = TryDictGet(cases, receiver);
+        if (matched is StBlock mb) return mb.Value(receiver);
+        if (matched is not null) return matched;
+
+        var wildcard = TryDictGet(cases, new StSymbol("_"));
+        if (wildcard is StBlock wb) return wb.Value(receiver);
+        return wildcard;
+    }
+
+    private static object? UnwrapSuper(object? value) => value is SuperRef sr ? sr.Receiver : value;
+
+    private string FindSuperclassName(string className)
+        => _classes.FirstOrDefault(c => c.Name == className)?.SuperclassName ?? string.Empty;
+
     private MethodNode? FindMethod(string className, string selector, bool isClassSide)
     {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
         var current = className;
-        while (!string.IsNullOrEmpty(current))
+        while (!string.IsNullOrEmpty(current) && visited.Add(current))
         {
             var m = _methods.FirstOrDefault(x =>
                 x.ClassName == current &&
@@ -334,12 +386,12 @@ public class SmalltalkInterpreter
 
     private object? InvokeMethod(MethodNode method, object receiver, object?[] args)
     {
-        var env = new Dictionary<string, object?> { ["self"] = receiver };
-        if (receiver is StInstance inst)
+        var superclassName = FindSuperclassName(method.ClassName);
+        var env = new Dictionary<string, object?>
         {
-            foreach (var kv in inst.Fields)
-                env[kv.Key] = kv.Value;
-        }
+            ["self"] = receiver,
+            ["super"] = new SuperRef(receiver, superclassName, method.IsClassSide)
+        };
         foreach (var tmp in method.Temporaries)
             env[tmp] = null;
         for (int i = 0; i < method.Parameters.Count && i < args.Length; i++)
@@ -360,22 +412,14 @@ public class SmalltalkInterpreter
         object? result = null;
         try
         {
-            result = EvalBlockBody(method.BodySource, env);
+            result = UnwrapSuper(EvalBlockBody(method.BodySource, env));
         }
         catch (NonLocalReturn nlr)
         {
-            result = nlr.Value;
+            result = UnwrapSuper(nlr.Value);
         }
         finally
         {
-            if (receiver is StInstance instAfter)
-            {
-                foreach (var key in instAfter.Fields.Keys.ToList())
-                {
-                    if (env.TryGetValue(key, out var updated))
-                        instAfter.Fields[key] = updated;
-                }
-            }
             Debugger.PopFrame(result);
         }
 
@@ -423,8 +467,18 @@ public class SmalltalkInterpreter
             if (assignMatch.Success)
             {
                 var varName = assignMatch.Groups[1].Value;
-                var val = EvalExpression(assignMatch.Groups[2].Value.Trim(), env);
-                env[varName] = val;
+                var val = UnwrapSuper(EvalExpression(assignMatch.Groups[2].Value.Trim(), env));
+                if (!env.ContainsKey(varName) &&
+                    env.TryGetValue("self", out var selfObj) &&
+                    selfObj is StInstance selfInst &&
+                    selfInst.Fields.ContainsKey(varName))
+                {
+                    selfInst.Fields[varName] = val;
+                }
+                else
+                {
+                    env[varName] = val;
+                }
                 lastVal = val;
             }
             else
@@ -434,13 +488,14 @@ public class SmalltalkInterpreter
 
             if (isReturn)
             {
+                lastVal = UnwrapSuper(lastVal);
                 if (_blockDepth.Value > 0)
                     throw new NonLocalReturn(lastVal);
                 return lastVal;
             }
         }
 
-        return lastVal;
+        return UnwrapSuper(lastVal);
     }
 
     private object? EvalExpression(string expr, Dictionary<string, object?> env)
@@ -509,6 +564,10 @@ public class SmalltalkInterpreter
         if (Regex.IsMatch(expr, @"^[A-Za-z_][A-Za-z0-9_]*$"))
         {
             if (env.TryGetValue(expr, out var v)) return v;
+            if (env.TryGetValue("self", out var selfVal) &&
+                selfVal is StInstance selfInst &&
+                selfInst.Fields.TryGetValue(expr, out var fieldVal))
+                return fieldVal;
             if (_classes.Any(c => c.Name == expr)) return new ClassRef(expr);
             return new GlobalPrimitive(expr);
         }
@@ -590,7 +649,7 @@ public class SmalltalkInterpreter
                 selector += kw;
                 int nextStart = (i + 1 < kwPositions.Count) ? kwPositions[i + 1].Start : msgChain.Length;
                 var argText = msgChain[endOfColon..nextStart].Trim();
-                args.Add(EvalExpression(argText, env));
+                args.Add(UnwrapSuper(EvalExpression(argText, env)));
             }
             return SendMessage(receiver, selector, args.ToArray());
         }
@@ -606,6 +665,8 @@ public class SmalltalkInterpreter
 
     private static object? ApplyBinaryOp(string op, object? left, object? right)
     {
+        left = UnwrapSuper(left);
+        right = UnwrapSuper(right);
         if (op == ",") return $"{left}{right}";
         if (op == "==") return Equals(left, right);
         double l = Convert.ToDouble(left ?? 0);
@@ -874,4 +935,5 @@ public class SmalltalkInterpreter
 
     private record ClassRef(string ClassName);
     private record GlobalPrimitive(string Name);
+    internal sealed record SuperRef(object Receiver, string StartClassName, bool IsClassSide);
 }
