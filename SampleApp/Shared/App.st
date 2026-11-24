@@ -21,6 +21,7 @@ CounterApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 16;
+        backGroundColor: #blue;
         padding: 24;
         add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold);
         add: (HorizontalStack new
@@ -92,4 +93,13 @@ SmalltalkObject subclass: #DevScratchpadHelper
 DevScratchpadHelper >> inspectLiveEnvironment [
     <protocol: 'dev-playground'>
     ^ 'Only exists in development image — pruned from extracted native builds!'
+]
+
+CounterApp subclass: #MyCounterApp
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+MyCounterApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ super view: model dispatch: dispatch
 ]

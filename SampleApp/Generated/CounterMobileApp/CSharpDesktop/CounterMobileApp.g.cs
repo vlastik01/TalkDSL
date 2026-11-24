@@ -11,48 +11,48 @@ public partial class CounterApp : SmalltalkMVUAppBase
 {
 
     #line 5 "App.st"
-    public dynamic? Init()
+    public override dynamic? Init()
     {
         // Shared: ^ #{ #count -> 0. #step -> 1 }
         return null;
     }
 
     #line 10 "App.st"
-    public dynamic? UpdateModel(dynamic? msg, dynamic? model)
+    public override dynamic? UpdateModel(dynamic? msg, dynamic? model)
     {
         // Shared: count := model at: #count. step := model at: #step. (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: (count + step) ]. (msg == #decrement) ifTrue: [ ^ model at: #count putImmutable: (count - step) ]. ^ model
         return null;
     }
 
     #line 20 "App.st"
-    public dynamic? ViewDispatch(dynamic? model, dynamic? dispatch)
+    public virtual dynamic? ViewDispatch(dynamic? model, dynamic? dispatch)
     {
-        // Shared: ^ VerticalStack new spacing: 16; padding: 24; add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 20; add: (Button new text: '-'; onTap: [ dispatch value: #decrement ]); add: (Button new text: '+'; onTap: [ dispatch value: #increment ]); yourself); yourself
+        // Shared: ^ VerticalStack new spacing: 16; backGroundColor: #blue; padding: 24; add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 20; add: (Button new text: '-'; onTap: [ dispatch value: #decrement ]); add: (Button new text: '+'; onTap: [ dispatch value: #increment ]); yourself); yourself
         return null;
     }
 }
 #line default
 
-#line 39 "App.st"
+#line 40 "App.st"
 public partial class TodoApp : SmalltalkMVUAppBase
 {
 
-    #line 43 "App.st"
-    public dynamic? Init()
+    #line 44 "App.st"
+    public override dynamic? Init()
     {
         // Shared: ^ #{ #items -> #( 'Design SmallSharp AST' 'Extract Native Project' 'Ship Zero-Bridge App' ) }
         return null;
     }
 
-    #line 48 "App.st"
-    public dynamic? UpdateModel(dynamic? msg, dynamic? model)
+    #line 49 "App.st"
+    public override dynamic? UpdateModel(dynamic? msg, dynamic? model)
     {
         // Shared: items := model at: #items. ^ msg match: #{ #addSample -> [ model at: #items putImmutable: (items addImmutable: 'New Task Item') ]. #removeLast -> [ model at: #items putImmutable: (items removeAtImmutable: (items size)) ]. #_ -> [ model ] }
         return null;
     }
 
-    #line 59 "App.st"
-    public dynamic? ViewDispatch(dynamic? model, dynamic? dispatch)
+    #line 60 "App.st"
+    public virtual dynamic? ViewDispatch(dynamic? model, dynamic? dispatch)
     {
         // Shared: ^ VerticalStack new spacing: 14; padding: 20; add: (Label new text: 'SmallSharp Todo List'; fontSize: 24; bold); add: (HorizontalStack new spacing: 10; add: (Button new text: '+ Add Task'; onTap: [ dispatch value: #addSample ]); add: (Button new text: 'Remove Last'; onTap: [ dispatch value: #removeLast ]); yourself); add: (ListView new items: (model at: #items); spacing: 8); yourself
         return null;
@@ -60,16 +60,29 @@ public partial class TodoApp : SmalltalkMVUAppBase
 }
 #line default
 
-#line 74 "App.st"
+#line 75 "App.st"
 public partial class CheckoutService : SmalltalkDynamicObject
 {
     public dynamic? lastTotal { get; set; }
     public dynamic? lastSyncReceipt { get; set; }
 
-    #line 78 "App.st"
-    public dynamic? ProcessOrderAmountTaxRateUserId(dynamic? amount, dynamic? rate, dynamic? uid)
+    #line 79 "App.st"
+    public virtual dynamic? ProcessOrderAmountTaxRateUserId(dynamic? amount, dynamic? rate, dynamic? uid)
     {
         // Shared: total := PricingEngine calculateTotalFor: amount taxRate: rate. lastTotal := total. syncEngine := OfflineSyncEngine new. lastSyncReceipt := syncEngine enqueueId: uid payload: '{"status":"paid"}'. ^ lastSyncReceipt
+        return null;
+    }
+}
+#line default
+
+#line 98 "App.st"
+public partial class MyCounterApp : CounterApp
+{
+
+    #line 102 "App.st"
+    public override dynamic? ViewDispatch(dynamic? model, dynamic? dispatch)
+    {
+        // Shared: ^ super view: model dispatch: dispatch
         return null;
     }
 }
