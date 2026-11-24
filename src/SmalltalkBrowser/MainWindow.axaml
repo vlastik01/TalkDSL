@@ -58,10 +58,17 @@
                       Padding="6,2"
                       ToolTip.Tip="Show and edit the selected class definition"/>
             </StackPanel>
-            <ListBox Name="ClassesListBox" ItemsSource="{Binding Classes}" SelectedItem="{Binding SelectedClass}">
+            <ListBox Name="ClassesListBox" ItemsSource="{Binding ClassHierarchy}" SelectedItem="{Binding SelectedClassItem}">
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <TextBlock Text="{Binding Name}"/>
+                  <StackPanel Orientation="Horizontal" Margin="{Binding IndentMargin}">
+                    <TextBlock Text="{Binding TreePrefix}"
+                               Foreground="#585B70"
+                               FontFamily="Consolas, Menlo, monospace"/>
+                    <TextBlock Text="{Binding DisplayName}"
+                               FontStyle="{Binding LabelFontStyle}"
+                               Foreground="{Binding LabelForeground}"/>
+                  </StackPanel>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>

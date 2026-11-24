@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -18,6 +19,17 @@ public sealed record DebugSourceLine(
     IBrush RowBackground,
     IBrush TextForeground);
 
+public sealed record ClassHierarchyItem(
+    string Name,
+    string DisplayName,
+    int Depth,
+    Thickness IndentMargin,
+    string TreePrefix,
+    bool IsInCurrentPackage,
+    FontStyle LabelFontStyle,
+    IBrush LabelForeground,
+    ClassNode? ClassNode);
+
 public partial class SystemBrowserViewModel : ObservableObject
 {
     public const int DebuggerTabIndex = 7;
@@ -29,12 +41,21 @@ public partial class SystemBrowserViewModel : ObservableObject
     private static readonly IBrush ActiveLineBg = new SolidColorBrush(Color.Parse("#313244"));
     private static readonly IBrush NormalLineFg = new SolidColorBrush(Color.Parse("#CDD6F4"));
     private static readonly IBrush ActiveLineFg = new SolidColorBrush(Color.Parse("#F9E2AF"));
+    private static readonly IBrush ExternalClassFg = new SolidColorBrush(Color.Parse("#7F849C"));
+
+    private static readonly Dictionary<string, string?> BuiltInSuperclasses = new(StringComparer.Ordinal)
+    {
+        ["SmalltalkObject"] = null,
+        ["SmalltalkMVUApp"] = "SmalltalkObject",
+        ["SmallSharpProject"] = "SmalltalkObject"
+    };
 
     public SmalltalkWorkspace Workspace { get; }
 
     public ObservableCollection<string> ProjectOptions { get; } = new();
     public ObservableCollection<string> Packages { get; } = new();
     public ObservableCollection<ClassNode> Classes { get; } = new();
+    public ObservableCollection<ClassHierarchyItem> ClassHierarchy { get; } = new();
     public ObservableCollection<string> Protocols { get; } = new();
     public ObservableCollection<MethodNode> Methods { get; } = new();
     public ObservableCollection<ExtractionDiagnostic> ExtractionDiagnostics { get; } = new();
@@ -47,6 +68,7 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     [ObservableProperty] private string? selectedProjectOption;
     [ObservableProperty] private string? selectedPackage;
+    [ObservableProperty] private ClassHierarchyItem? selectedClassItem;
     [ObservableProperty] private ClassNode? selectedClass;
     [ObservableProperty] private bool isClassSide;
     [ObservableProperty] private string? selectedProtocol;
@@ -269,7 +291,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     {
         var prevProject = SelectedProjectOption;
         var prevPkg = SelectedPackage;
-        var prevClassName = preferredClassName ?? SelectedClass?.Name;
+        var prevClassName = preferredClassName ?? SelectedClassItem?.Name ?? SelectedClass?.Name;
         var prevProtocol = SelectedProtocol;
         var prevSelector = keepClassDefinitionMode ? null : SelectedMethod?.Selector;
 
@@ -297,9 +319,9 @@ public partial class SystemBrowserViewModel : ObservableObject
 
         if (!string.IsNullOrEmpty(prevClassName))
         {
-            var matchedClass = Classes.FirstOrDefault(c => c.Name == prevClassName);
-            if (matchedClass is not null)
-                SelectedClass = matchedClass;
+            var matchedItem = ClassHierarchy.FirstOrDefault(i => i.Name == prevClassName);
+            if (matchedItem is not null)
+                SelectedClassItem = matchedItem;
         }
 
         if (!string.IsNullOrEmpty(prevProtocol) && Protocols.Contains(prevProtocol))
@@ -311,7 +333,7 @@ public partial class SystemBrowserViewModel : ObservableObject
             if (matchedMethod is not null)
                 SelectedMethod = matchedMethod;
         }
-        else if (SelectedClass is not null)
+        else if (SelectedClassItem is not null)
         {
             SelectedMethod = null;
             LoadClassDefinitionIntoEditor();
@@ -337,14 +359,32 @@ public partial class SystemBrowserViewModel : ObservableObject
     partial void OnSelectedPackageChanged(string? value)
     {
         Classes.Clear();
+        ClassHierarchy.Clear();
         if (string.IsNullOrEmpty(value))
         {
+            SelectedClassItem = null;
             SelectedClass = null;
             return;
         }
-        foreach (var cls in Workspace.Classes.Where(c => c.PackageName == value))
+
+        var packageClasses = Workspace.Classes.Where(c => c.PackageName == value).ToList();
+        foreach (var cls in packageClasses)
             Classes.Add(cls);
-        SelectedClass = Classes.FirstOrDefault();
+
+        foreach (var item in BuildClassHierarchy(packageClasses, Workspace.Classes))
+            ClassHierarchy.Add(item);
+
+        var firstPkgClass = packageClasses.FirstOrDefault();
+        SelectedClassItem = firstPkgClass is not null
+            ? ClassHierarchy.FirstOrDefault(i => i.ClassNode == firstPkgClass) ?? ClassHierarchy.FirstOrDefault()
+            : ClassHierarchy.FirstOrDefault();
+    }
+
+    partial void OnSelectedClassItemChanged(ClassHierarchyItem? value)
+    {
+        SelectedClass = value?.ClassNode;
+        if (value?.ClassNode is null)
+            RefreshProtocols();
     }
 
     partial void OnSelectedClassChanged(ClassNode? value) => RefreshProtocols();
@@ -358,8 +398,7 @@ public partial class SystemBrowserViewModel : ObservableObject
         {
             SelectedProtocol = null;
             SelectedMethod = null;
-            EditorText = string.Empty;
-            EditorContextLabel = string.Empty;
+            LoadClassDefinitionIntoEditor();
             return;
         }
 
@@ -383,8 +422,7 @@ public partial class SystemBrowserViewModel : ObservableObject
         if (SelectedClass is null)
         {
             SelectedMethod = null;
-            EditorText = string.Empty;
-            EditorContextLabel = string.Empty;
+            LoadClassDefinitionIntoEditor();
             return;
         }
 
@@ -418,26 +456,168 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     private void LoadClassDefinitionIntoEditor()
     {
-        if (SelectedClass is null)
+        if (SelectedClass is not null)
         {
-            EditorText = string.Empty;
-            EditorContextLabel = string.Empty;
+            EditorText = SelectedClass.GetDefinitionSource();
+            var fileName = string.IsNullOrEmpty(SelectedClass.FilePath) ? "<memory>" : Path.GetFileName(SelectedClass.FilePath);
+            EditorContextLabel = $"Class Definition — {SelectedClass.Name} ({fileName}:{SelectedClass.StartLine}) — Ctrl+S / Cmd+S to save";
             return;
         }
 
-        EditorText = SelectedClass.GetDefinitionSource();
-        var fileName = string.IsNullOrEmpty(SelectedClass.FilePath) ? "<memory>" : Path.GetFileName(SelectedClass.FilePath);
-        EditorContextLabel = $"Class Definition — {SelectedClass.Name} ({fileName}:{SelectedClass.StartLine}) — Ctrl+S / Cmd+S to save";
+        if (SelectedClassItem is not null)
+        {
+            EditorText = FormatBuiltInClassInfo(SelectedClassItem.Name);
+            EditorContextLabel = $"Built-in / External Base Class — {SelectedClassItem.Name} (read-only)";
+            return;
+        }
+
+        EditorText = string.Empty;
+        EditorContextLabel = string.Empty;
     }
+
+    public static List<ClassHierarchyItem> BuildClassHierarchy(
+        IReadOnlyList<ClassNode> packageClasses,
+        IReadOnlyList<ClassNode> allWorkspaceClasses)
+    {
+        var packageByName = packageClasses
+            .GroupBy(c => c.Name, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        var workspaceByName = allWorkspaceClasses
+            .GroupBy(c => c.Name, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        var parentOf = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var includedNames = new HashSet<string>(StringComparer.Ordinal);
+
+        string? ResolveSuperclass(string name)
+        {
+            if (workspaceByName.TryGetValue(name, out var cls))
+                return string.IsNullOrWhiteSpace(cls.SuperclassName) ? null : cls.SuperclassName;
+            if (BuiltInSuperclasses.TryGetValue(name, out var builtInParent))
+                return builtInParent;
+            return null;
+        }
+
+        foreach (var cls in packageClasses)
+        {
+            var chainVisited = new HashSet<string>(StringComparer.Ordinal);
+            string? curr = cls.Name;
+            while (!string.IsNullOrWhiteSpace(curr) && chainVisited.Add(curr))
+            {
+                includedNames.Add(curr);
+                var sup = ResolveSuperclass(curr);
+                if (!string.IsNullOrWhiteSpace(sup) && !chainVisited.Contains(sup))
+                    parentOf[curr] = sup;
+                else
+                    parentOf.TryAdd(curr, null);
+                curr = sup;
+            }
+        }
+
+        var childrenOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var roots = new List<string>();
+        foreach (var name in includedNames)
+        {
+            parentOf.TryGetValue(name, out var parent);
+            if (string.IsNullOrWhiteSpace(parent) || !includedNames.Contains(parent))
+            {
+                roots.Add(name);
+            }
+            else
+            {
+                if (!childrenOf.TryGetValue(parent, out var list))
+                {
+                    list = new List<string>();
+                    childrenOf[parent] = list;
+                }
+                list.Add(name);
+            }
+        }
+
+        roots.Sort(StringComparer.Ordinal);
+        foreach (var list in childrenOf.Values)
+            list.Sort(StringComparer.Ordinal);
+
+        var result = new List<ClassHierarchyItem>();
+        var emitted = new HashSet<string>(StringComparer.Ordinal);
+
+        void EmitSubtree(string name, int depth)
+        {
+            if (!emitted.Add(name)) return;
+
+            bool inPackage = packageByName.TryGetValue(name, out var pkgNode);
+            ClassNode? resolvedNode = inPackage
+                ? pkgNode
+                : (workspaceByName.TryGetValue(name, out var extNode) ? extNode : null);
+
+            var displayName = !inPackage && resolvedNode is not null
+                ? $"{name} ({resolvedNode.PackageName})"
+                : name;
+
+            result.Add(new ClassHierarchyItem(
+                Name: name,
+                DisplayName: displayName,
+                Depth: depth,
+                IndentMargin: new Thickness(Math.Max(0, depth - 1) * 14, 0, 0, 0),
+                TreePrefix: depth == 0 ? string.Empty : "└ ",
+                IsInCurrentPackage: inPackage,
+                LabelFontStyle: inPackage ? FontStyle.Normal : FontStyle.Italic,
+                LabelForeground: inPackage ? NormalLineFg : ExternalClassFg,
+                ClassNode: resolvedNode));
+
+            if (childrenOf.TryGetValue(name, out var kids))
+            {
+                foreach (var kid in kids)
+                    EmitSubtree(kid, depth + 1);
+            }
+        }
+
+        foreach (var root in roots)
+            EmitSubtree(root, 0);
+
+        foreach (var cls in packageClasses)
+            EmitSubtree(cls.Name, 0);
+
+        return result;
+    }
+
+    private static string FormatBuiltInClassInfo(string className) => className switch
+    {
+        "SmalltalkObject" =>
+            "\"Built-in root class in SmallSharp\"\n" +
+            "nil subclass: #SmalltalkObject\n" +
+            "    instanceVariableNames: ''\n" +
+            "    classVariableNames: ''.\n\n" +
+            "\"Supports: yourself, asString, halt, haltIf:, inspect, match:\"",
+        "SmalltalkMVUApp" =>
+            "\"Built-in MVU application base class in SmallSharp\"\n" +
+            "SmalltalkObject subclass: #SmalltalkMVUApp\n" +
+            "    instanceVariableNames: ''\n" +
+            "    classVariableNames: ''.\n\n" +
+            "\"Override protocol:\n" +
+            "  init              -> initial model dictionary\n" +
+            "  update:model:     -> deterministic state transition\n" +
+            "  view:dispatch:    -> declarative widget tree\"",
+        "SmallSharpProject" =>
+            "\"Built-in declarative project extraction base class in SmallSharp\"\n" +
+            "SmalltalkObject subclass: #SmallSharpProject\n" +
+            "    instanceVariableNames: ''\n" +
+            "    classVariableNames: ''.\n\n" +
+            "\"Override class-side spec method returning #{ #name -> ... #entryClass -> ... #targets -> ... }\"",
+        _ =>
+            $"\"External base class: {className} (not defined in this workspace)\""
+    };
 
     [RelayCommand]
     public void ShowClassDefinition()
     {
-        if (SelectedClass is null) return;
+        if (SelectedClassItem is null && SelectedClass is null) return;
         SelectedMethod = null;
         LoadClassDefinitionIntoEditor();
         SelectedTabIndex = 0;
-        StatusMessage = $"Viewing class definition for {SelectedClass.Name}.";
+        var name = SelectedClass?.Name ?? SelectedClassItem?.Name ?? "";
+        StatusMessage = $"Viewing class definition for {name}.";
     }
 
     [RelayCommand]
@@ -466,6 +646,12 @@ public partial class SystemBrowserViewModel : ObservableObject
             RefreshProjectsAndPackages(preferredClassName: savedClassName, keepClassDefinitionMode: true);
             RefreshPreviews();
             StatusMessage = $"Saved class definition for {savedClassName} & extracted native targets.";
+            return;
+        }
+
+        if (SelectedClassItem is not null)
+        {
+            StatusMessage = $"Built-in/external base class '{SelectedClassItem.Name}' is read-only.";
         }
     }
 
