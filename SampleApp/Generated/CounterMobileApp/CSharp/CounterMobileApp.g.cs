@@ -26,31 +26,31 @@ public partial class CounterApp
     #line 20 "App.st"
     public virtual object? ViewDispatch(object? model, object? dispatch)
     {
-        // ^ VerticalStack new spacing: 16; backGroundColor: #blue; padding: 24; add: (Label new text: ("Count: ", (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 20; add: (Button new text: "-"; onTap: [ dispatch value: #decrement ]); add: (Button new text: "+"; onTap: [ dispatch value: #increment ]); yourself); yourself
+        // ^ VerticalStack new spacing: 16; padding: 24; add: (Label new text: ("Count: ", (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 20; add: (Button new text: "-"; onTap: [ dispatch value: #decrement ]); add: (Button new text: "+"; onTap: [ dispatch value: #increment ]); yourself); yourself
         return null;
     }
 }
 #line default
 
-#line 40 "App.st"
+#line 39 "App.st"
 public partial class TodoApp
 {
 
-    #line 44 "App.st"
+    #line 43 "App.st"
     public virtual object? Init()
     {
         // ^ #{ #items -> #( "Design SmallSharp AST" "Extract Native Project" "Ship Zero-Bridge App" ) }
         return null;
     }
 
-    #line 49 "App.st"
+    #line 48 "App.st"
     public virtual object? UpdateModel(object? msg, object? model)
     {
         // items := model at: #items. ^ msg match: #{ #addSample -> [ model at: #items putImmutable: (items addImmutable: "New Task Item") ]. #removeLast -> [ model at: #items putImmutable: (items removeAtImmutable: (items size)) ]. #_ -> [ model ] }
         return null;
     }
 
-    #line 60 "App.st"
+    #line 59 "App.st"
     public virtual object? ViewDispatch(object? model, object? dispatch)
     {
         // ^ VerticalStack new spacing: 14; padding: 20; add: (Label new text: "SmallSharp Todo List"; fontSize: 24; bold); add: (HorizontalStack new spacing: 10; add: (Button new text: "+ Add Task"; onTap: [ dispatch value: #addSample ]); add: (Button new text: "Remove Last"; onTap: [ dispatch value: #removeLast ]); yourself); add: (ListView new items: (model at: #items); spacing: 8); yourself
@@ -59,13 +59,13 @@ public partial class TodoApp
 }
 #line default
 
-#line 75 "App.st"
+#line 74 "App.st"
 public partial class CheckoutService
 {
     public object? lastTotal;
     public object? lastSyncReceipt;
 
-    #line 79 "App.st"
+    #line 78 "App.st"
     public virtual object? ProcessOrderAmountTaxRateUserId(object? amount, object? rate, object? uid)
     {
         // total := PricingEngine calculateTotalFor: amount taxRate: rate. lastTotal := total. syncEngine := OfflineSyncEngine new. lastSyncReceipt := syncEngine enqueueId: uid payload: "{"status":"paid"}". ^ lastSyncReceipt
@@ -74,14 +74,14 @@ public partial class CheckoutService
 }
 #line default
 
-#line 98 "App.st"
+#line 97 "App.st"
 public partial class MyCounterApp : CounterApp
 {
 
-    #line 102 "App.st"
+    #line 101 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
-        // ^ super view: model dispatch: dispatch
+        // ^ (super view: model dispatch: dispatch) backgroundColor: #blue; yourself
         return null;
     }
 }

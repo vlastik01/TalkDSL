@@ -4,71 +4,385 @@ package com.smallsharp.generated
 
 import com.smallsharp.sync.OfflineSyncEngine
 
+// =========================================================================
+// SmallSharp Kotlin Runtime
+// =========================================================================
+
+data class SmallSharpSymbol(val name: String) {
+    override fun toString(): String = "#$name"
+}
+
+open class SmallSharpObject {
+    open fun yourself(): Any? = this
+}
+
+open class SmallSharpMVUApp : SmallSharpObject() {
+    open fun init(): Any? = ssDict(emptyList())
+    open fun updateModel(msg: Any?, model: Any?): Any? = model
+    open fun viewDispatch(model: Any?, dispatch: Any?): Any? = SmallSharpWidget("VerticalStack")
+}
+
+class SmallSharpWidget(val kind: String) {
+    val props: MutableMap<String, Any?> = linkedMapOf()
+    val children: MutableList<SmallSharpWidget> = mutableListOf()
+
+    fun prop(key: String): Any? = props[key]
+    fun stringProp(key: String, default: String = ""): String =
+        props[key]?.let { ssAsString(it) } ?: default
+    fun doubleProp(key: String, default: Double = 0.0): Double =
+        props[key]?.let { ssDouble(it) } ?: default
+    fun boolProp(key: String): Boolean = ssBool(props[key])
+    fun colorProp(key: String): SmallSharpColor? = ssColor(props[key])
+
+    override fun toString(): String = "a $kind(children: ${children.size})"
+}
+
+data class SmallSharpColor(val argb: Long)
+
+fun ssColor(value: Any?): SmallSharpColor? {
+    if (value == null) return null
+    val raw = ((value as? SmallSharpSymbol)?.name ?: ssAsString(value)).trim()
+    return when (raw.lowercase()) {
+        "blue" -> SmallSharpColor(0xFF007AFF)
+        "red" -> SmallSharpColor(0xFFFF3B30)
+        "green" -> SmallSharpColor(0xFF34C759)
+        "yellow" -> SmallSharpColor(0xFFFFCC00)
+        "orange" -> SmallSharpColor(0xFFFF9500)
+        "purple" -> SmallSharpColor(0xFFAF52DE)
+        "pink" -> SmallSharpColor(0xFFFF2D55)
+        "gray", "grey" -> SmallSharpColor(0xFF8E8E93)
+        "white" -> SmallSharpColor(0xFFFFFFFF)
+        "black" -> SmallSharpColor(0xFF000000)
+        "clear", "transparent" -> SmallSharpColor(0x00000000)
+        "cyan" -> SmallSharpColor(0xFF32ADE6)
+        "teal" -> SmallSharpColor(0xFF30B0C7)
+        "indigo" -> SmallSharpColor(0xFF5856D6)
+        "mint" -> SmallSharpColor(0xFF00C7BE)
+        "brown" -> SmallSharpColor(0xFFA2845E)
+        else -> {
+            val hex = if (raw.startsWith("#")) raw.drop(1) else raw
+            when (hex.length) {
+                6 -> hex.toLongOrNull(16)?.let { SmallSharpColor(0xFF000000L or it) }
+                8 -> hex.toLongOrNull(16)?.let { SmallSharpColor(it) }
+                else -> null
+            }
+        }
+    }
+}
+
+class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
+    var model: Any? = app.init()
+        private set
+
+    private val listeners = mutableListOf<(Any?, SmallSharpWidget?) -> Unit>()
+
+    fun subscribe(listener: (Any?, SmallSharpWidget?) -> Unit): () -> Unit {
+        listeners.add(listener)
+        return { listeners.remove(listener) }
+    }
+
+    fun dispatch(msg: Any?) {
+        model = app.updateModel(msg, model)
+        val tree = render()
+        for (listener in listeners.toList()) {
+            listener(model, tree)
+        }
+    }
+
+    fun render(): SmallSharpWidget? {
+        val dispatcher: (Any?) -> Any? = { msg ->
+            dispatch(msg)
+            null
+        }
+        return app.viewDispatch(model, dispatcher) as? SmallSharpWidget
+    }
+}
+
+fun ssWidgetProp(target: Any?, key: String, value: Any?): Any? {
+    if (target is SmallSharpWidget) {
+        target.props[key] = value
+        return target
+    }
+    return target
+}
+
+fun ssWidgetFlag(target: Any?, flag: String): Any? {
+    if (target is SmallSharpWidget) {
+        target.props[flag] = true
+        return target
+    }
+    return target
+}
+
+fun ssWidgetAdd(target: Any?, child: Any?): Any? {
+    if (target is SmallSharpWidget && child is SmallSharpWidget) {
+        target.children.add(child)
+        return target
+    }
+    return target
+}
+
+fun ssDict(pairs: List<Pair<Any?, Any?>>): Map<String, Any?> {
+    val result = linkedMapOf<String, Any?>()
+    for ((k, v) in pairs) {
+        result[ssKeyString(k)] = v
+    }
+    return result
+}
+
+fun ssKeyString(key: Any?): String = when (key) {
+    is SmallSharpSymbol -> key.name
+    is String -> key
+    else -> ssAsString(key)
+}
+
+fun ssAt(collection: Any?, key: Any?): Any? {
+    if (collection is Map<*, *>) {
+        return collection[ssKeyString(key)]
+    }
+    if (collection is List<*>) {
+        val idx = ssInt(key) - 1
+        if (idx in collection.indices) return collection[idx]
+    }
+    return null
+}
+
+fun ssAtPutImmutable(collection: Any?, key: Any?, value: Any?): Map<String, Any?> {
+    val copy = linkedMapOf<String, Any?>()
+    if (collection is Map<*, *>) {
+        for ((k, v) in collection) {
+            copy[ssKeyString(k)] = v
+        }
+    }
+    copy[ssKeyString(key)] = value
+    return copy
+}
+
+fun ssAddImmutable(collection: Any?, item: Any?): List<Any?> {
+    val copy = mutableListOf<Any?>()
+    if (collection is List<*>) copy.addAll(collection)
+    copy.add(item)
+    return copy
+}
+
+fun ssRemoveAtImmutable(collection: Any?, index: Any?): List<Any?> {
+    val copy = mutableListOf<Any?>()
+    if (collection is List<*>) copy.addAll(collection)
+    val idx = ssInt(index) - 1
+    if (idx in copy.indices) copy.removeAt(idx)
+    return copy
+}
+
+fun ssSize(collection: Any?): Int = when (collection) {
+    is List<*> -> collection.size
+    is Map<*, *> -> collection.size
+    is String -> collection.length
+    else -> 0
+}
+
+fun ssInt(value: Any?): Int = when (value) {
+    is Int -> value
+    is Long -> value.toInt()
+    is Double -> value.toInt()
+    is Float -> value.toInt()
+    is Number -> value.toInt()
+    is String -> value.toIntOrNull() ?: 0
+    else -> 0
+}
+
+fun ssDouble(value: Any?): Double = when (value) {
+    is Double -> value
+    is Float -> value.toDouble()
+    is Int -> value.toDouble()
+    is Long -> value.toDouble()
+    is Number -> value.toDouble()
+    is String -> value.toDoubleOrNull() ?: 0.0
+    else -> 0.0
+}
+
+fun ssBool(value: Any?): Boolean = value as? Boolean ?: false
+
+fun ssAsString(value: Any?): String = when (value) {
+    null -> "nil"
+    is String -> value
+    is SmallSharpSymbol -> value.toString()
+    is Int -> value.toString()
+    is Double -> value.toString()
+    is Boolean -> if (value) "true" else "false"
+    else -> value.toString()
+}
+
+fun ssConcat(lhs: Any?, rhs: Any?): String = ssAsString(lhs) + ssAsString(rhs)
+
+fun ssAdd(lhs: Any?, rhs: Any?): Any {
+    if (lhs is Int && rhs is Int) return lhs + rhs
+    return ssDouble(lhs) + ssDouble(rhs)
+}
+
+fun ssSub(lhs: Any?, rhs: Any?): Any {
+    if (lhs is Int && rhs is Int) return lhs - rhs
+    return ssDouble(lhs) - ssDouble(rhs)
+}
+
+fun ssMul(lhs: Any?, rhs: Any?): Any {
+    if (lhs is Int && rhs is Int) return lhs * rhs
+    return ssDouble(lhs) * ssDouble(rhs)
+}
+
+fun ssDiv(lhs: Any?, rhs: Any?): Any {
+    val r = ssDouble(rhs)
+    if (r == 0.0) return 0.0
+    return ssDouble(lhs) / r
+}
+
+fun ssEq(lhs: Any?, rhs: Any?): Boolean {
+    if (lhs == null && rhs == null) return true
+    if (lhs == null || rhs == null) return false
+    if (lhs === rhs) return true
+    if (lhs is SmallSharpSymbol && rhs is SmallSharpSymbol) return lhs == rhs
+    if (lhs is String && rhs is String) return lhs == rhs
+    if (lhs is Int && rhs is Int) return lhs == rhs
+    if (lhs is Double && rhs is Double) return lhs == rhs
+    if (lhs is Number && rhs is Number) return lhs.toDouble() == rhs.toDouble()
+    if (lhs is Boolean && rhs is Boolean) return lhs == rhs
+    return ssAsString(lhs) == ssAsString(rhs)
+}
+
+fun ssLt(lhs: Any?, rhs: Any?): Boolean = ssDouble(lhs) < ssDouble(rhs)
+fun ssGt(lhs: Any?, rhs: Any?): Boolean = ssDouble(lhs) > ssDouble(rhs)
+fun ssLe(lhs: Any?, rhs: Any?): Boolean = ssDouble(lhs) <= ssDouble(rhs)
+fun ssGe(lhs: Any?, rhs: Any?): Boolean = ssDouble(lhs) >= ssDouble(rhs)
+
+@Suppress("UNCHECKED_CAST")
+fun ssCallBlock(block: Any?): Any? = when (block) {
+    is Function0<*> -> block.invoke()
+    is Function1<*, *> -> (block as Function1<Any?, Any?>).invoke(null)
+    else -> block
+}
+
+@Suppress("UNCHECKED_CAST")
+fun ssCallBlock(block: Any?, arg: Any?): Any? = when (block) {
+    is Function1<*, *> -> (block as Function1<Any?, Any?>).invoke(arg)
+    is Function0<*> -> block.invoke()
+    else -> block
+}
+
+fun ssMatch(subject: Any?, cases: List<Pair<Any?, Any?>>): Any? {
+    var wildcard: Any? = null
+    for ((pattern, branch) in cases) {
+        if (pattern is SmallSharpSymbol && pattern.name == "_") {
+            wildcard = branch
+            continue
+        }
+        if (ssEq(subject, pattern)) {
+            return ssCallBlock(branch)
+        }
+    }
+    return if (wildcard != null) ssCallBlock(wildcard) else null
+}
+
+object NativeAotBridge {
+    fun calculateTax(amount: Any?, taxRate: Any?): Double {
+        val raw = ssDouble(amount) * (1.0 + ssDouble(taxRate))
+        return kotlin.math.round(raw * 100.0) / 100.0
+    }
+}
+
+object AndroidKeystoreVault {
+    fun sealSecret(plainText: Any?, keySeed: Any?): String {
+        return "sealed:${ssAsString(plainText)}:${ssAsString(keySeed)}"
+    }
+}
+
 // Source: App.st:1
-open class CounterApp {
+open class CounterApp : SmallSharpMVUApp() {
 
     // Source: App.st:5
-    fun init(): Any? {
+    override fun init(): Any? {
         // Smalltalk: init
-        return null // ^ #{ #count -> 0. #step -> 1 }
+        return ssDict(listOf(SmallSharpSymbol("count") to 0, SmallSharpSymbol("step") to 1))
     }
 
     // Source: App.st:10
-    fun updateModel(msg: Any?, model: Any?): Any? {
+    override fun updateModel(msg: Any?, model: Any?): Any? {
+        // Smalltalk: update:model:
         var count: Any? = null
         var step: Any? = null
-        // Smalltalk: update:model:
-        return null // count := model at: #count. step := model at: #step. (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: (count + step) ]. (msg == #decrement) ifTrue: [ ^ model at: #count putImmutable: (count - step) ]. ^ model
+        count = ssAt(model, SmallSharpSymbol("count"))
+        step = ssAt(model, SmallSharpSymbol("step"))
+        if (ssBool(ssEq(msg, SmallSharpSymbol("increment")))) {
+            return ssAtPutImmutable(model, SmallSharpSymbol("count"), ssAdd(count, step))
+        }
+        if (ssBool(ssEq(msg, SmallSharpSymbol("decrement")))) {
+            return ssAtPutImmutable(model, SmallSharpSymbol("count"), ssSub(count, step))
+        }
+        return model
     }
 
     // Source: App.st:20
-    fun viewDispatch(model: Any?, dispatch: Any?): Any? {
+    override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
         // Smalltalk: view:dispatch:
-        return null // ^ VerticalStack new spacing: 16; padding: 24; add: (Label new text: ("Count: ", (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 12; add: (Button new text: "-"; onTap: [ dispatch value: #decrement ]); add: (Button new text: "+"; onTap: [ dispatch value: #increment ]); yourself); yourself
+        return run { val _r1: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r1, "spacing", 16); ssWidgetProp(_r1, "padding", 24); ssWidgetAdd(_r1, run { val _r2: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r2, "text", ssConcat("Count: ", ssAsString(ssAt(model, SmallSharpSymbol("count"))))); ssWidgetProp(_r2, "fontSize", 28); ssWidgetFlag(_r2, "bold") }); ssWidgetAdd(_r1, run { val _r3: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r3, "spacing", 20); ssWidgetAdd(_r3, run { val _r4: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r4, "text", "-"); ssWidgetProp(_r4, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("decrement")) }) }); ssWidgetAdd(_r3, run { val _r5: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r5, "text", "+"); ssWidgetProp(_r5, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("increment")) }) }); _r3 }); _r1 }
     }
 }
 
 // Source: App.st:39
-open class TodoApp {
+open class TodoApp : SmallSharpMVUApp() {
 
     // Source: App.st:43
-    fun init(): Any? {
+    override fun init(): Any? {
         // Smalltalk: init
-        return null // ^ #{ #items -> #( "Design SmallSharp AST" "Extract Native Project" "Ship Zero-Bridge App" ) }
+        return ssDict(listOf(SmallSharpSymbol("items") to listOf<Any?>("Design SmallSharp AST", "Extract Native Project", "Ship Zero-Bridge App")))
     }
 
     // Source: App.st:48
-    fun updateModel(msg: Any?, model: Any?): Any? {
-        var items: Any? = null
+    override fun updateModel(msg: Any?, model: Any?): Any? {
         // Smalltalk: update:model:
-        return null // items := model at: #items. ^ msg match: #{ #addSample -> [ model at: #items putImmutable: (items addImmutable: "New Task Item") ]. #removeLast -> [ model at: #items putImmutable: (items removeAtImmutable: (items size)) ]. #_ -> [ model ] }
+        var items: Any? = null
+        items = ssAt(model, SmallSharpSymbol("items"))
+        return ssMatch(msg, listOf(SmallSharpSymbol("addSample") to { ssAtPutImmutable(model, SmallSharpSymbol("items"), ssAddImmutable(items, "New Task Item")) }, SmallSharpSymbol("removeLast") to { ssAtPutImmutable(model, SmallSharpSymbol("items"), ssRemoveAtImmutable(items, ssSize(items))) }, SmallSharpSymbol("_") to { model }))
     }
 
     // Source: App.st:59
-    fun viewDispatch(model: Any?, dispatch: Any?): Any? {
+    override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
         // Smalltalk: view:dispatch:
-        return null // ^ VerticalStack new spacing: 14; padding: 20; add: (Label new text: "SmallSharp Todo List"; fontSize: 24; bold); add: (HorizontalStack new spacing: 10; add: (Button new text: "+ Add Task"; onTap: [ dispatch value: #addSample ]); add: (Button new text: "Remove Last"; onTap: [ dispatch value: #removeLast ]); yourself); add: (ListView new items: (model at: #items); spacing: 8); yourself
+        return run { val _r1: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r1, "spacing", 14); ssWidgetProp(_r1, "padding", 20); ssWidgetAdd(_r1, run { val _r2: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r2, "text", "SmallSharp Todo List"); ssWidgetProp(_r2, "fontSize", 24); ssWidgetFlag(_r2, "bold") }); ssWidgetAdd(_r1, run { val _r3: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r3, "spacing", 10); ssWidgetAdd(_r3, run { val _r4: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r4, "text", "+ Add Task"); ssWidgetProp(_r4, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("addSample")) }) }); ssWidgetAdd(_r3, run { val _r5: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r5, "text", "Remove Last"); ssWidgetProp(_r5, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("removeLast")) }) }); _r3 }); ssWidgetAdd(_r1, run { val _r6: Any? = SmallSharpWidget("ListView"); ssWidgetProp(_r6, "items", ssAt(model, SmallSharpSymbol("items"))); ssWidgetProp(_r6, "spacing", 8) }); _r1 }
     }
 }
 
 // Source: App.st:74
-open class CheckoutService {
+open class CheckoutService : SmallSharpObject() {
     var lastTotal: Any? = null
     var lastSyncReceipt: Any? = null
 
     // Source: App.android.st:1
-    fun syncOrderAndroid(uid: Any?): Any? {
-        var engine: Any? = null
+    open fun syncOrderAndroid(uid: Any?): Any? {
         // Smalltalk: syncOrderAndroid:
-        return null // engine := OfflineSyncEngine new. ^ engine enqueueId: uid payload: "{"platform":"android"}"
+        var engine: Any? = null
+        engine = OfflineSyncEngine("https://api.example.com")
+        return (engine as OfflineSyncEngine).enqueueRecord(ssAsString(uid), ssAsString("{\"platform\":\"android\"}"))
     }
 
     // Source: App.st:78
-    fun processOrderAmountTaxRateUserId(amount: Any?, rate: Any?, uid: Any?): Any? {
+    open fun processOrderAmountTaxRateUserId(amount: Any?, rate: Any?, uid: Any?): Any? {
+        // Smalltalk: processOrderAmount:taxRate:userId:
         var total: Any? = null
         var syncEngine: Any? = null
-        // Smalltalk: processOrderAmount:taxRate:userId:
-        return null // total := PricingEngine calculateTotalFor: amount taxRate: rate. lastTotal := total. syncEngine := OfflineSyncEngine new. lastSyncReceipt := syncEngine enqueueId: uid payload: "{"status":"paid"}". ^ lastSyncReceipt
+        total = NativeAotBridge.calculateTax(amount, rate)
+        this.lastTotal = total
+        syncEngine = OfflineSyncEngine("https://api.example.com")
+        this.lastSyncReceipt = (syncEngine as OfflineSyncEngine).enqueueRecord(ssAsString(uid), ssAsString("{\"status\":\"paid\"}"))
+        return this.lastSyncReceipt
+    }
+}
+
+// Source: App.st:97
+open class MyCounterApp : CounterApp() {
+
+    // Source: App.st:101
+    override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
+        // Smalltalk: view:dispatch:
+        return run { val _r1: Any? = super.viewDispatch(model, dispatch); ssWidgetProp(_r1, "backgroundColor", SmallSharpSymbol("blue")); _r1 }
     }
 }
 

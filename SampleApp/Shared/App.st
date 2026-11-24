@@ -21,7 +21,6 @@ CounterApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 16;
-        backGroundColor: #blue;
         padding: 24;
         add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold);
         add: (HorizontalStack new
@@ -101,5 +100,5 @@ CounterApp subclass: #MyCounterApp
 
 MyCounterApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ super view: model dispatch: dispatch
+    ^ (super view: model dispatch: dispatch) backgroundColor: #blue; yourself
 ]
