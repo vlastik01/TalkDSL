@@ -102,3 +102,67 @@ MyCounterApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ (super view: model dispatch: dispatch) backgroundColor: #blue; yourself
 ]
+
+SmalltalkMVUApp subclass: #AsyncDemoApp
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+AsyncDemoApp >> init [
+    <protocol: 'mvu-lifecycle'>
+    ^ #{ #status -> 'Idle'. #ticks -> 0. #response -> 'Click Start Timer or Fetch HTTP' }
+]
+
+AsyncDemoApp >> update: msg model: model [
+    <protocol: 'mvu-lifecycle'>
+    | rawType msgType |
+    rawType := msg at: #type.
+    msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
+    ^ msgType match: #{
+        #startTimer -> [
+            (model at: #status putImmutable: 'Timer running (800ms)...')
+                withCmd: (Cmd delay: 800 key: #timer msg: #timerDone)
+        ].
+        #timerDone -> [
+            ((model at: #status putImmutable: 'Timer completed')
+                at: #ticks putImmutable: ((model at: #ticks) + 1))
+        ].
+        #fetchHttp -> [
+            (model at: #status putImmutable: 'Fetching https://httpbin.org/uuid ...')
+                withCmd: ((Http get: 'https://httpbin.org/uuid')
+                    toCmdKey: #fetchHttp
+                    onSuccess: [ :body | #{ #type -> #httpLoaded. #payload -> body } ]
+                    onError: [ :err | #{ #type -> #httpFailed. #error -> err } ])
+        ].
+        #httpLoaded -> [
+            ((model at: #status putImmutable: 'HTTP Loaded')
+                at: #response putImmutable: (msg at: #payload))
+        ].
+        #httpFailed -> [
+            ((model at: #status putImmutable: 'HTTP Error')
+                at: #response putImmutable: (msg at: #error))
+        ].
+        #cancelAll -> [
+            (model at: #status putImmutable: 'Cancelled in-flight commands')
+                withCmd: (Cmd batch: #( (Cmd cancel: #timer) (Cmd cancel: #fetchHttp) ))
+        ].
+        #_ -> [ model ]
+    }
+]
+
+AsyncDemoApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ VerticalStack new
+        spacing: 14;
+        padding: 20;
+        add: (Label new text: 'SmallSharp Async MVU Demo'; fontSize: 24; bold);
+        add: (Label new text: ('Status: ', (model at: #status) asString); fontSize: 16);
+        add: (Label new text: ('Completed Timers: ', (model at: #ticks) asString); fontSize: 16);
+        add: (Label new text: ('Response: ', (model at: #response) asString); fontSize: 14);
+        add: (HorizontalStack new
+            spacing: 10;
+            add: (Button new text: 'Start Timer (800ms)'; onTap: [ dispatch value: #startTimer ]);
+            add: (Button new text: 'Fetch HTTP'; onTap: [ dispatch value: #fetchHttp ]);
+            add: (Button new text: 'Cancel Active'; onTap: [ dispatch value: #cancelAll ]);
+            yourself);
+        yourself
+]

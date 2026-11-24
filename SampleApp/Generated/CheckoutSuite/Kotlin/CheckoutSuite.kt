@@ -2,6 +2,21 @@
 // Extracted Project: CheckoutSuite (Entry: CheckoutService)
 package com.smallsharp.generated
 
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+import java.util.UUID
+import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
 import com.smallsharp.sync.OfflineSyncEngine
 
 // =========================================================================
@@ -70,22 +85,309 @@ fun ssColor(value: Any?): SmallSharpColor? {
     }
 }
 
-class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
-    var model: Any? = app.init()
-        private set
+class SmallSharpTaskException(val errorValue: Any?) : RuntimeException(ssAsString(errorValue))
 
+object SmallSharpAsyncPools {
+    val scheduler: ScheduledExecutorService = Executors.newScheduledThreadPool(2) { r ->
+        Thread(r, "smallsharp-scheduler").apply { isDaemon = true }
+    }
+    val workers = Executors.newCachedThreadPool { r ->
+        Thread(r, "smallsharp-worker").apply { isDaemon = true }
+    }
+    val httpClient: HttpClient = HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(15))
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+}
+
+class SmallSharpTask(val future: CompletableFuture<Any?>) {
+    fun then(block: Any?): SmallSharpTask {
+        val next = future.thenComposeAsync({ value ->
+            val res = ssCallBlock(block, value)
+            if (res is SmallSharpTask) res.future
+            else CompletableFuture.completedFuture(res)
+        }, SmallSharpAsyncPools.workers)
+        return SmallSharpTask(next)
+    }
+
+    fun catchError(errorBlock: Any?): SmallSharpTask {
+        val result = CompletableFuture<Any?>()
+        future.whenCompleteAsync({ value, ex ->
+            if (ex == null) {
+                result.complete(value)
+            } else {
+                val root = unwrapThrowable(ex)
+                if (root is CancellationException) {
+                    result.cancel(true)
+                } else {
+                    try {
+                        val recovered = ssCallBlock(errorBlock, extractErrorValue(root))
+                        if (recovered is SmallSharpTask) {
+                            recovered.future.whenComplete { v2, e2 ->
+                                if (e2 == null) result.complete(v2) else result.completeExceptionally(e2)
+                            }
+                        } else {
+                            result.complete(recovered)
+                        }
+                    } catch (t: Throwable) {
+                        result.completeExceptionally(t)
+                    }
+                }
+            }
+        }, SmallSharpAsyncPools.workers)
+        return SmallSharpTask(result)
+    }
+
+    fun finallyDo(cleanupBlock: Any?): SmallSharpTask {
+        val result = CompletableFuture<Any?>()
+        future.whenCompleteAsync({ value, ex ->
+            try {
+                ssCallBlock(cleanupBlock)
+            } catch (cleanupEx: Throwable) {
+                result.completeExceptionally(cleanupEx)
+                return@whenCompleteAsync
+            }
+            if (ex == null) result.complete(value)
+            else result.completeExceptionally(ex)
+        }, SmallSharpAsyncPools.workers)
+        return SmallSharpTask(result)
+    }
+
+    fun cancel() {
+        future.cancel(true)
+    }
+
+    fun awaitValue(): Any? {
+        return try {
+            future.join()
+        } catch (ex: CompletionException) {
+            val root = unwrapThrowable(ex)
+            throw RuntimeException(ssAsString(extractErrorValue(root)), root)
+        }
+    }
+
+    override fun toString(): String = when {
+        future.isCancelled -> "a Task(cancelled)"
+        future.isCompletedExceptionally -> "a Task(rejected)"
+        future.isDone -> "a Task(resolved)"
+        else -> "a Task(pending)"
+    }
+
+    companion object {
+        fun resolved(value: Any?): SmallSharpTask = SmallSharpTask(CompletableFuture.completedFuture(value))
+
+        fun rejected(error: Any?): SmallSharpTask {
+            val f = CompletableFuture<Any?>()
+            f.completeExceptionally(SmallSharpTaskException(error))
+            return SmallSharpTask(f)
+        }
+
+        fun delay(ms: Any?): SmallSharpTask {
+            val delayMs = maxOf(0L, ssInt(ms).toLong())
+            val f = CompletableFuture<Any?>()
+            val scheduled = SmallSharpAsyncPools.scheduler.schedule({ f.complete(null) }, delayMs, TimeUnit.MILLISECONDS)
+            f.whenComplete { _, _ -> if (f.isCancelled) scheduled.cancel(false) }
+            return SmallSharpTask(f)
+        }
+
+        fun run(block: Any?): SmallSharpTask {
+            val f = CompletableFuture.supplyAsync({ ssCallBlock(block) }, SmallSharpAsyncPools.workers)
+            return SmallSharpTask(f)
+        }
+
+        fun all(items: Any?): SmallSharpTask {
+            val list = ssCoerceList(items)
+            val futures = list.map { it ->
+                if (it is SmallSharpTask) it.future else CompletableFuture.completedFuture(it)
+            }
+            val combined = CompletableFuture.allOf(*futures.toTypedArray()).thenApply {
+                futures.map { it.join() }
+            }
+            return SmallSharpTask(combined.thenApply { it as Any? })
+        }
+
+        fun unwrapThrowable(ex: Throwable): Throwable {
+            var cur = ex
+            while (cur is CompletionException && cur.cause != null) cur = cur.cause!!
+            return cur
+        }
+
+        fun extractErrorValue(ex: Throwable): Any? {
+            val root = unwrapThrowable(ex)
+            return if (root is SmallSharpTaskException) (root.errorValue ?: root.message) else (root.message ?: root.toString())
+        }
+    }
+}
+
+object SmallSharpHttp {
+    fun get(urlObj: Any?): SmallSharpTask {
+        val url = ssAsString(urlObj)
+        return try {
+            val req = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(15))
+                .GET()
+                .build()
+            val fut = SmallSharpAsyncPools.httpClient
+                .sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .thenApply<Any?> { resp ->
+                    if (resp.statusCode() >= 400) {
+                        throw SmallSharpTaskException("HTTP ${resp.statusCode()} ($url)")
+                    }
+                    resp.body()
+                }
+            SmallSharpTask(fut)
+        } catch (ex: Throwable) {
+            SmallSharpTask.rejected(ex.message ?: ex.toString())
+        }
+    }
+}
+
+sealed class SmallSharpCmd {
+    object None : SmallSharpCmd() { override fun toString() = "Cmd none" }
+    data class OfMsg(val msg: Any?) : SmallSharpCmd()
+    data class Delay(val ms: Long, val key: String?, val msg: Any?) : SmallSharpCmd()
+    data class Batch(val cmds: List<SmallSharpCmd>) : SmallSharpCmd()
+    data class Cancel(val key: String) : SmallSharpCmd()
+    data class RunTask(val task: SmallSharpTask, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
+
+    companion object {
+        fun ofMsg(msg: Any?): SmallSharpCmd = OfMsg(msg)
+        fun delay(ms: Any?, msg: Any?, key: Any? = null): SmallSharpCmd =
+            Delay(maxOf(0L, ssInt(ms).toLong()), key?.let { ssKeyString(it) }, msg)
+        fun batch(items: Any?): SmallSharpCmd {
+            val cmds = ssCoerceList(items).filterIsInstance<SmallSharpCmd>().filter { it !== None }
+            return if (cmds.isEmpty()) None else Batch(cmds)
+        }
+        fun cancel(key: Any?): SmallSharpCmd = Cancel(ssKeyString(key))
+    }
+}
+
+data class SmallSharpTransition(val model: Any?, val cmd: SmallSharpCmd) {
+    companion object {
+        fun unwrap(value: Any?): Pair<Any?, SmallSharpCmd> =
+            if (value is SmallSharpTransition) Pair(value.model, value.cmd) else Pair(value, SmallSharpCmd.None)
+    }
+}
+
+fun ssWithCmd(model: Any?, cmd: Any?): SmallSharpTransition =
+    SmallSharpTransition(model, cmd as? SmallSharpCmd ?: SmallSharpCmd.None)
+
+fun ssTaskThen(task: Any?, fn: Any?): SmallSharpTask =
+    ((task as? SmallSharpTask) ?: SmallSharpTask.resolved(task)).then(fn)
+
+fun ssTaskCatch(task: Any?, fn: Any?): SmallSharpTask =
+    ((task as? SmallSharpTask) ?: SmallSharpTask.resolved(task)).catchError(fn)
+
+fun ssTaskFinally(task: Any?, fn: Any?): SmallSharpTask =
+    ((task as? SmallSharpTask) ?: SmallSharpTask.resolved(task)).finallyDo(fn)
+
+fun ssTaskCancel(task: Any?): Any? {
+    if (task is SmallSharpTask) task.cancel()
+    return task
+}
+
+fun ssTaskAwait(task: Any?): Any? =
+    if (task is SmallSharpTask) task.awaitValue() else task
+
+fun ssTaskToCmd(task: Any?, key: Any?, onSuccess: Any?, onError: Any?): SmallSharpCmd {
+    val t = (task as? SmallSharpTask) ?: SmallSharpTask.resolved(task)
+    val keyStr = key?.let { ssKeyString(it) }
+    return SmallSharpCmd.RunTask(t, keyStr, onSuccess, onError)
+}
+
+class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
+    private val lock = Any()
+    private val disposed = AtomicBoolean(false)
+    private val activeCmds = ConcurrentHashMap<String, () -> Unit>()
     private val listeners = mutableListOf<(Any?, SmallSharpWidget?) -> Unit>()
 
+    var model: Any? = null
+        private set
+
+    init {
+        val (initModel, initCmd) = SmallSharpTransition.unwrap(app.init())
+        model = initModel
+        execute(initCmd)
+    }
+
     fun subscribe(listener: (Any?, SmallSharpWidget?) -> Unit): () -> Unit {
-        listeners.add(listener)
-        return { listeners.remove(listener) }
+        synchronized(lock) { listeners.add(listener) }
+        return { synchronized(lock) { listeners.remove(listener) } }
     }
 
     fun dispatch(msg: Any?) {
-        model = app.updateModel(msg, model)
-        val tree = render()
-        for (listener in listeners.toList()) {
-            listener(model, tree)
+        if (disposed.get()) return
+        val nextCmd: SmallSharpCmd
+        val snapshotModel: Any?
+        val snapshotListeners: List<(Any?, SmallSharpWidget?) -> Unit>
+        val tree: SmallSharpWidget?
+        synchronized(lock) {
+            if (disposed.get()) return
+            val (m, c) = SmallSharpTransition.unwrap(app.updateModel(msg, model))
+            model = m
+            nextCmd = c
+            snapshotModel = model
+            tree = render()
+            snapshotListeners = listeners.toList()
+        }
+        for (listener in snapshotListeners) {
+            listener(snapshotModel, tree)
+        }
+        execute(nextCmd)
+    }
+
+    fun execute(cmd: SmallSharpCmd) {
+        if (disposed.get() || cmd === SmallSharpCmd.None) return
+        when (cmd) {
+            is SmallSharpCmd.None -> return
+            is SmallSharpCmd.OfMsg -> SmallSharpAsyncPools.workers.submit { dispatch(cmd.msg) }
+            is SmallSharpCmd.Batch -> cmd.cmds.forEach { execute(it) }
+            is SmallSharpCmd.Cancel -> activeCmds.remove(cmd.key)?.invoke()
+            is SmallSharpCmd.Delay -> {
+                val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
+                val cancelled = AtomicBoolean(false)
+                var cancelAction: () -> Unit = {}
+                val scheduled = SmallSharpAsyncPools.scheduler.schedule({
+                    activeCmds.remove(trackKey, cancelAction)
+                    if (!cancelled.get() && !disposed.get()) {
+                        dispatch(cmd.msg)
+                    }
+                }, cmd.ms, TimeUnit.MILLISECONDS)
+                cancelAction = {
+                    cancelled.set(true)
+                    scheduled.cancel(false)
+                }
+                if (cmd.key != null) activeCmds.put(cmd.key, cancelAction)?.invoke()
+                else activeCmds[trackKey] = cancelAction
+            }
+            is SmallSharpCmd.RunTask -> {
+                val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
+                val cancelled = AtomicBoolean(false)
+                val cancelAction: () -> Unit = {
+                    cancelled.set(true)
+                    cmd.task.cancel()
+                }
+                if (cmd.key != null) activeCmds.put(cmd.key, cancelAction)?.invoke()
+                else activeCmds[trackKey] = cancelAction
+
+                cmd.task.future.whenCompleteAsync({ value, ex ->
+                    activeCmds.remove(trackKey, cancelAction)
+                    if (cancelled.get() || disposed.get()) return@whenCompleteAsync
+                    if (ex == null) {
+                        if (cmd.onSuccess != null) {
+                            val nextMsg = ssCallBlock(cmd.onSuccess, value)
+                            if (!cancelled.get() && !disposed.get() && nextMsg != null) dispatch(nextMsg)
+                        }
+                    } else {
+                        val root = SmallSharpTask.unwrapThrowable(ex)
+                        if (root !is CancellationException && cmd.onError != null) {
+                            val errMsg = ssCallBlock(cmd.onError, SmallSharpTask.extractErrorValue(root))
+                            if (!cancelled.get() && !disposed.get() && errMsg != null) dispatch(errMsg)
+                        }
+                    }
+                }, SmallSharpAsyncPools.workers)
+            }
         }
     }
 
@@ -95,6 +397,14 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
             null
         }
         return app.viewDispatch(model, dispatcher) as? SmallSharpWidget
+    }
+
+    fun dispose() {
+        if (!disposed.compareAndSet(false, true)) return
+        val pending = activeCmds.keys.toList()
+        for (k in pending) {
+            activeCmds.remove(k)?.invoke()
+        }
     }
 }
 
@@ -239,6 +549,14 @@ fun ssEq(lhs: Any?, rhs: Any?): Boolean {
     if (lhs == null && rhs == null) return true
     if (lhs == null || rhs == null) return false
     if (lhs === rhs) return true
+    if (lhs is SmallSharpOption && rhs is SmallSharpOption) {
+        if (lhs.isSome != rhs.isSome) return false
+        return !lhs.isSome || ssEq(lhs.value, rhs.value)
+    }
+    if (lhs is SmallSharpResult && rhs is SmallSharpResult) {
+        if (lhs.isOk != rhs.isOk) return false
+        return if (lhs.isOk) ssEq(lhs.value, rhs.value) else ssEq(lhs.error, rhs.error)
+    }
     if (lhs is SmallSharpSymbol && rhs is SmallSharpSymbol) return lhs == rhs
     if (lhs is String && rhs is String) return lhs == rhs
     if (lhs is Int && rhs is Int) return lhs == rhs
@@ -255,6 +573,8 @@ fun ssGe(lhs: Any?, rhs: Any?): Boolean = ssDouble(lhs) >= ssDouble(rhs)
 
 @Suppress("UNCHECKED_CAST")
 fun ssCallBlock(block: Any?): Any? = when (block) {
+    is SmallSharpOption -> if (block.isSome) block.value else null
+    is SmallSharpResult -> if (block.isOk) block.value else null
     is Function0<*> -> block.invoke()
     is Function1<*, *> -> (block as Function1<Any?, Any?>).invoke(null)
     else -> block
@@ -267,7 +587,30 @@ fun ssCallBlock(block: Any?, arg: Any?): Any? = when (block) {
     else -> block
 }
 
+@Suppress("UNCHECKED_CAST")
+fun ssCallBlock(block: Any?, arg1: Any?, arg2: Any?): Any? = when (block) {
+    is Function2<*, *, *> -> (block as Function2<Any?, Any?, Any?>).invoke(arg1, arg2)
+    is Function1<*, *> -> (block as Function1<Any?, Any?>).invoke(arg1)
+    is Function0<*> -> block.invoke()
+    else -> block
+}
+
 fun ssMatch(subject: Any?, cases: List<Pair<Any?, Any?>>): Any? {
+    if (subject is SmallSharpOption) {
+        val tag = if (subject.isSome) "some" else "none"
+        for ((pattern, branch) in cases) {
+            if (pattern is SmallSharpSymbol && pattern.name == tag) {
+                return if (subject.isSome) ssCallBlock(branch, subject.value) else ssCallBlock(branch)
+            }
+        }
+    } else if (subject is SmallSharpResult) {
+        val tag = if (subject.isOk) "ok" else "error"
+        for ((pattern, branch) in cases) {
+            if (pattern is SmallSharpSymbol && pattern.name == tag) {
+                return if (subject.isOk) ssCallBlock(branch, subject.value) else ssCallBlock(branch, subject.error)
+            }
+        }
+    }
     var wildcard: Any? = null
     for ((pattern, branch) in cases) {
         if (pattern is SmallSharpSymbol && pattern.name == "_") {
@@ -275,10 +618,250 @@ fun ssMatch(subject: Any?, cases: List<Pair<Any?, Any?>>): Any? {
             continue
         }
         if (ssEq(subject, pattern)) {
-            return ssCallBlock(branch)
+            return ssCallBlock(branch, subject)
         }
     }
-    return if (wildcard != null) ssCallBlock(wildcard) else null
+    return if (wildcard != null) ssCallBlock(wildcard, subject) else null
+}
+
+// =========================================================================
+// SmallSharp F#-Style Monads & Computation Expressions
+// =========================================================================
+
+class SmallSharpOption private constructor(val isSome: Boolean, val value: Any?) {
+    companion object {
+        val none: SmallSharpOption = SmallSharpOption(false, null)
+        fun some(value: Any?): SmallSharpOption = SmallSharpOption(true, value)
+        fun ofNullable(value: Any?): SmallSharpOption = if (value == null) none else some(value)
+    }
+    override fun toString(): String = if (isSome) "Some(${ssAsString(value)})" else "None"
+}
+
+class SmallSharpResult private constructor(val isOk: Boolean, val value: Any?, val error: Any?) {
+    companion object {
+        fun ok(value: Any?): SmallSharpResult = SmallSharpResult(true, value, null)
+        fun error(err: Any?): SmallSharpResult = SmallSharpResult(false, null, err)
+    }
+    override fun toString(): String = if (isOk) "Ok(${ssAsString(value)})" else "Error(${ssAsString(error)})"
+}
+
+open class ComputationBuilder : SmallSharpObject() {
+    open fun bindDo(m: Any?, fn: Any?): Any? = ssCallBlock(fn, m)
+    open fun `return`(value: Any?): Any? = value
+    open fun returnFrom(m: Any?): Any? = m
+    open fun zero(): Any? = null
+    open fun yield(value: Any?): Any? = `return`(value)
+    open fun yieldFrom(m: Any?): Any? = returnFrom(m)
+    open fun combineWith(first: Any?, secondBlock: Any?): Any? =
+        bindDo(first, { _: Any? -> ssCallBlock(secondBlock) })
+    open fun forDo(collection: Any?, bodyBlock: Any?): Any? {
+        var acc: Any? = zero()
+        for (item in ssCoerceList(collection)) {
+            acc = combineWith(acc, { ssCallBlock(bodyBlock, item) })
+        }
+        return acc
+    }
+    open fun mergeWithDo(first: Any?, second: Any?, fn: Any?): Any? =
+        bindDo(first, { a: Any? -> bindDo(second, { b: Any? -> ssCallBlock(fn, a, b) }) })
+}
+
+open class OptionBuilder : ComputationBuilder() {
+    companion object { val shared = OptionBuilder() }
+    override fun bindDo(m: Any?, fn: Any?): Any? {
+        val opt = ssCoerceOption(m)
+        return if (opt.isSome) ssCallBlock(fn, opt.value) else SmallSharpOption.none
+    }
+    override fun `return`(value: Any?): Any? = SmallSharpOption.some(value)
+    override fun returnFrom(m: Any?): Any? = ssCoerceOption(m)
+    override fun zero(): Any? = SmallSharpOption.none
+    override fun combineWith(first: Any?, secondBlock: Any?): Any? {
+        val opt = ssCoerceOption(first)
+        return if (opt.isSome) opt else ssCallBlock(secondBlock)
+    }
+    override fun mergeWithDo(first: Any?, second: Any?, fn: Any?): Any? {
+        val o1 = ssCoerceOption(first)
+        val o2 = ssCoerceOption(second)
+        return if (o1.isSome && o2.isSome) ssCallBlock(fn, o1.value, o2.value) else SmallSharpOption.none
+    }
+    override fun forDo(collection: Any?, bodyBlock: Any?): Any? {
+        var last: Any? = SmallSharpOption.some(null)
+        for (item in ssCoerceList(collection)) {
+            val step = ssCallBlock(bodyBlock, item)
+            if (step is SmallSharpOption && !step.isSome) return SmallSharpOption.none
+            last = step
+        }
+        return last
+    }
+}
+
+open class ResultBuilder : ComputationBuilder() {
+    companion object { val shared = ResultBuilder() }
+    override fun bindDo(m: Any?, fn: Any?): Any? {
+        val res = ssCoerceResult(m)
+        return if (res.isOk) ssCallBlock(fn, res.value) else res
+    }
+    override fun `return`(value: Any?): Any? = SmallSharpResult.ok(value)
+    override fun returnFrom(m: Any?): Any? = ssCoerceResult(m)
+    override fun zero(): Any? = SmallSharpResult.ok(null)
+    override fun combineWith(first: Any?, secondBlock: Any?): Any? {
+        if (first is SmallSharpResult && !first.isOk) return first
+        return ssCallBlock(secondBlock)
+    }
+    override fun mergeWithDo(first: Any?, second: Any?, fn: Any?): Any? {
+        val r1 = ssCoerceResult(first)
+        val r2 = ssCoerceResult(second)
+        if (!r1.isOk) return r1
+        if (!r2.isOk) return r2
+        return ssCallBlock(fn, r1.value, r2.value)
+    }
+    override fun forDo(collection: Any?, bodyBlock: Any?): Any? {
+        var last: Any? = SmallSharpResult.ok(null)
+        for (item in ssCoerceList(collection)) {
+            val step = ssCallBlock(bodyBlock, item)
+            if (step is SmallSharpResult && !step.isOk) return step
+            last = step
+        }
+        return last
+    }
+}
+
+open class ListBuilder : ComputationBuilder() {
+    companion object { val shared = ListBuilder() }
+    override fun bindDo(m: Any?, fn: Any?): Any? = ssFlatMap(m, fn)
+    override fun `return`(value: Any?): Any? = listOf<Any?>(value)
+    override fun returnFrom(m: Any?): Any? = ssCoerceList(m)
+    override fun zero(): Any? = emptyList<Any?>()
+    override fun yield(value: Any?): Any? = listOf<Any?>(value)
+    override fun yieldFrom(m: Any?): Any? = ssCoerceList(m)
+    override fun combineWith(first: Any?, secondBlock: Any?): Any? = ssListConcat(first, ssCallBlock(secondBlock))
+    override fun forDo(collection: Any?, bodyBlock: Any?): Any? = ssFlatMap(collection, bodyBlock)
+    override fun mergeWithDo(first: Any?, second: Any?, fn: Any?): Any? {
+        val acc = mutableListOf<Any?>()
+        val list2 = ssCoerceList(second)
+        for (a in ssCoerceList(first)) {
+            for (b in list2) {
+                val mapped = ssCallBlock(fn, a, b)
+                if (mapped is List<*>) acc.addAll(mapped)
+                else if (mapped != null) acc.add(mapped)
+            }
+        }
+        return acc
+    }
+}
+
+fun ssCoerceOption(value: Any?): SmallSharpOption = when (value) {
+    is SmallSharpOption -> value
+    null -> SmallSharpOption.none
+    else -> SmallSharpOption.some(value)
+}
+
+fun ssCoerceResult(value: Any?): SmallSharpResult = when (value) {
+    is SmallSharpResult -> value
+    else -> SmallSharpResult.ok(value)
+}
+
+fun ssCoerceList(value: Any?): List<Any?> = when (value) {
+    is List<*> -> value.toList()
+    null -> emptyList()
+    else -> listOf(value)
+}
+
+fun ssMonadBind(builder: Any?, m: Any?, fn: Any?): Any? =
+    if (builder is ComputationBuilder) builder.bindDo(m, fn) else ssCallBlock(fn, m)
+
+fun ssMonadReturn(builder: Any?, value: Any?): Any? =
+    if (builder is ComputationBuilder) builder.`return`(value) else value
+
+fun ssMonadReturnFrom(builder: Any?, m: Any?): Any? =
+    if (builder is ComputationBuilder) builder.returnFrom(m) else m
+
+fun ssMonadZero(builder: Any?): Any? =
+    if (builder is ComputationBuilder) builder.zero() else null
+
+fun ssMonadYield(builder: Any?, value: Any?): Any? =
+    if (builder is ComputationBuilder) builder.yield(value) else value
+
+fun ssMonadYieldFrom(builder: Any?, m: Any?): Any? =
+    if (builder is ComputationBuilder) builder.yieldFrom(m) else m
+
+fun ssMonadCombine(builder: Any?, first: Any?, secondBlock: Any?): Any? =
+    if (builder is ComputationBuilder) builder.combineWith(first, secondBlock) else ssCallBlock(secondBlock)
+
+fun ssMonadFor(builder: Any?, collection: Any?, bodyBlock: Any?): Any? =
+    if (builder is ComputationBuilder) builder.forDo(collection, bodyBlock) else null
+
+fun ssMonadMerge(builder: Any?, first: Any?, second: Any?, fn: Any?): Any? =
+    if (builder is ComputationBuilder) builder.mergeWithDo(first, second, fn) else ssCallBlock(fn, first, second)
+
+fun ssIsSome(x: Any?): Boolean = (x as? SmallSharpOption)?.isSome ?: false
+fun ssIsNone(x: Any?): Boolean = (x as? SmallSharpOption)?.let { !it.isSome } ?: (x == null)
+fun ssIsOk(x: Any?): Boolean = (x as? SmallSharpResult)?.isOk ?: false
+fun ssIsError(x: Any?): Boolean = (x as? SmallSharpResult)?.let { !it.isOk } ?: false
+fun ssErrorValue(x: Any?): Any? = (x as? SmallSharpResult)?.error
+
+fun ssDefaultValue(x: Any?, fallback: Any?): Any? = when (x) {
+    is SmallSharpOption -> if (x.isSome) x.value else fallback
+    is SmallSharpResult -> if (x.isOk) x.value else fallback
+    else -> x ?: fallback
+}
+
+fun ssDefaultWith(x: Any?, fn: Any?): Any? = when (x) {
+    is SmallSharpOption -> if (x.isSome) x.value else ssCallBlock(fn)
+    is SmallSharpResult -> if (x.isOk) x.value else ssCallBlock(fn, x.error)
+    else -> x ?: ssCallBlock(fn)
+}
+
+fun ssMap(x: Any?, fn: Any?): Any? = when (x) {
+    is SmallSharpOption -> if (x.isSome) SmallSharpOption.some(ssCallBlock(fn, x.value)) else SmallSharpOption.none
+    is SmallSharpResult -> if (x.isOk) SmallSharpResult.ok(ssCallBlock(fn, x.value)) else x
+    is List<*> -> x.map { ssCallBlock(fn, it) }
+    else -> x
+}
+
+fun ssMapError(x: Any?, fn: Any?): Any? =
+    if (x is SmallSharpResult && !x.isOk) SmallSharpResult.error(ssCallBlock(fn, x.error)) else x
+
+fun ssBind(x: Any?, fn: Any?): Any? = when (x) {
+    is SmallSharpOption -> if (x.isSome) ssCoerceOption(ssCallBlock(fn, x.value)) else SmallSharpOption.none
+    is SmallSharpResult -> if (x.isOk) ssCoerceResult(ssCallBlock(fn, x.value)) else x
+    is List<*> -> ssFlatMap(x, fn)
+    else -> x
+}
+
+fun ssFilter(x: Any?, fn: Any?): Any? = when (x) {
+    is SmallSharpOption -> if (x.isSome && ssBool(ssCallBlock(fn, x.value))) x else SmallSharpOption.none
+    is List<*> -> x.filter { ssBool(ssCallBlock(fn, it)) }
+    else -> x
+}
+
+fun ssMatchSomeNone(x: Any?, someFn: Any?, noneFn: Any?): Any? {
+    val o = ssCoerceOption(x)
+    return if (o.isSome) ssCallBlock(someFn, o.value) else ssCallBlock(noneFn)
+}
+
+fun ssMatchOkError(x: Any?, okFn: Any?, errFn: Any?): Any? {
+    val r = ssCoerceResult(x)
+    return if (r.isOk) ssCallBlock(okFn, r.value) else ssCallBlock(errFn, r.error)
+}
+
+fun ssCollect(x: Any?, fn: Any?): List<Any?> = ssCoerceList(x).map { ssCallBlock(fn, it) }
+fun ssSelect(x: Any?, fn: Any?): List<Any?> = ssCoerceList(x).filter { ssBool(ssCallBlock(fn, it)) }
+
+fun ssFlatMap(x: Any?, fn: Any?): List<Any?> {
+    val acc = mutableListOf<Any?>()
+    for (item in ssCoerceList(x)) {
+        val mapped = ssCallBlock(fn, item)
+        if (mapped is List<*>) acc.addAll(mapped)
+        else if (mapped != null) acc.add(mapped)
+    }
+    return acc
+}
+
+fun ssListConcat(first: Any?, second: Any?): List<Any?> {
+    val acc = ssCoerceList(first).toMutableList()
+    if (second is List<*>) acc.addAll(second)
+    else if (second != null) acc.add(second)
+    return acc
 }
 
 object NativeAotBridge {
@@ -383,6 +966,32 @@ open class MyCounterApp : CounterApp() {
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
         // Smalltalk: view:dispatch:
         return run { val _r1: Any? = super.viewDispatch(model, dispatch); ssWidgetProp(_r1, "backgroundColor", SmallSharpSymbol("blue")); _r1 }
+    }
+}
+
+// Source: App.st:106
+open class AsyncDemoApp : SmallSharpMVUApp() {
+
+    // Source: App.st:110
+    override fun init(): Any? {
+        // Smalltalk: init
+        return ssDict(listOf(SmallSharpSymbol("status") to "Idle", SmallSharpSymbol("ticks") to 0, SmallSharpSymbol("response") to "Click Start Timer or Fetch HTTP"))
+    }
+
+    // Source: App.st:115
+    override fun updateModel(msg: Any?, model: Any?): Any? {
+        // Smalltalk: update:model:
+        var rawType: Any? = null
+        var msgType: Any? = null
+        rawType = ssAt(msg, SmallSharpSymbol("type"))
+        msgType = (if (ssBool(ssEq(rawType, null))) ssCallBlock({ msg }) else ssCallBlock({ rawType }))
+        return ssMatch(msgType, listOf(SmallSharpSymbol("startTimer") to { ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Timer running (800ms)..."), SmallSharpCmd.delay(800, SmallSharpSymbol("timerDone"), SmallSharpSymbol("timer"))) }, SmallSharpSymbol("timerDone") to { ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Timer completed"), SmallSharpSymbol("ticks"), ssAdd(ssAt(model, SmallSharpSymbol("ticks")), 1)) }, SmallSharpSymbol("fetchHttp") to { ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Fetching https://httpbin.org/uuid ..."), ssTaskToCmd(SmallSharpHttp.get("https://httpbin.org/uuid"), SmallSharpSymbol("fetchHttp"), { body: Any? -> ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("httpLoaded"), SmallSharpSymbol("payload") to body)) }, { err: Any? -> ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("httpFailed"), SmallSharpSymbol("error") to err)) })) }, SmallSharpSymbol("httpLoaded") to { ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("status"), "HTTP Loaded"), SmallSharpSymbol("response"), ssAt(msg, SmallSharpSymbol("payload"))) }, SmallSharpSymbol("httpFailed") to { ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("status"), "HTTP Error"), SmallSharpSymbol("response"), ssAt(msg, SmallSharpSymbol("error"))) }, SmallSharpSymbol("cancelAll") to { ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Cancelled in-flight commands"), SmallSharpCmd.batch(listOf<Any?>(SmallSharpCmd.cancel(SmallSharpSymbol("timer")), SmallSharpCmd.cancel(SmallSharpSymbol("fetchHttp"))))) }, SmallSharpSymbol("_") to { model }))
+    }
+
+    // Source: App.st:152
+    override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
+        // Smalltalk: view:dispatch:
+        return run { val _r1: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r1, "spacing", 14); ssWidgetProp(_r1, "padding", 20); ssWidgetAdd(_r1, run { val _r2: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r2, "text", "SmallSharp Async MVU Demo"); ssWidgetProp(_r2, "fontSize", 24); ssWidgetFlag(_r2, "bold") }); ssWidgetAdd(_r1, run { val _r3: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r3, "text", ssConcat("Status: ", ssAsString(ssAt(model, SmallSharpSymbol("status"))))); ssWidgetProp(_r3, "fontSize", 16) }); ssWidgetAdd(_r1, run { val _r4: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r4, "text", ssConcat("Completed Timers: ", ssAsString(ssAt(model, SmallSharpSymbol("ticks"))))); ssWidgetProp(_r4, "fontSize", 16) }); ssWidgetAdd(_r1, run { val _r5: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r5, "text", ssConcat("Response: ", ssAsString(ssAt(model, SmallSharpSymbol("response"))))); ssWidgetProp(_r5, "fontSize", 14) }); ssWidgetAdd(_r1, run { val _r6: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r6, "spacing", 10); ssWidgetAdd(_r6, run { val _r7: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r7, "text", "Start Timer (800ms)"); ssWidgetProp(_r7, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("startTimer")) }) }); ssWidgetAdd(_r6, run { val _r8: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r8, "text", "Fetch HTTP"); ssWidgetProp(_r8, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("fetchHttp")) }) }); ssWidgetAdd(_r6, run { val _r9: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r9, "text", "Cancel Active"); ssWidgetProp(_r9, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("cancelAll")) }) }); _r6 }); _r1 }
     }
 }
 

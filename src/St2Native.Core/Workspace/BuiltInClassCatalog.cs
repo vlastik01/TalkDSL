@@ -25,6 +25,8 @@ public sealed record BuiltInClassSpec(
 public static class BuiltInClassCatalog
 {
     public const string KernelPackage = "SmallSharp-Kernel";
+    public const string MonadsPackage = "SmallSharp-Monads";
+    public const string AsyncPackage = "SmallSharp-Async";
     public const string UiPackage = "SmallSharp-UI";
 
     public static IReadOnlyList<BuiltInClassSpec> All { get; } = BuildCatalog();
@@ -38,6 +40,8 @@ public static class BuiltInClassCatalog
     public static IReadOnlyList<string> BuiltInPackages { get; } = new[]
     {
         UiPackage,
+        AsyncPackage,
+        MonadsPackage,
         KernelPackage
     };
 
@@ -47,7 +51,7 @@ public static class BuiltInClassCatalog
     public static bool IsBuiltIn(string name) => ByName.ContainsKey(name);
 
     public static bool IsBuiltInPackage(string? packageName)
-        => packageName is UiPackage or KernelPackage;
+        => packageName is UiPackage or AsyncPackage or MonadsPackage or KernelPackage;
 
     public static bool IsWidgetClass(string name) => WidgetClassNames.Contains(name);
 
@@ -84,7 +88,10 @@ public static class BuiltInClassCatalog
                     "\"Pause execution in the SmallSharp Debugger when condition is true.\"\n    <primitive: #haltIf>\n    ^ self",
                     "condition"),
                 M("SmalltalkObject", "inspect", "debugging", false,
-                    "\"Write a formatted inspection of the receiver to the Transcript.\"\n    <primitive: #inspect>\n    ^ self")
+                    "\"Write a formatted inspection of the receiver to the Transcript.\"\n    <primitive: #inspect>\n    ^ self"),
+                M("SmalltalkObject", "withCmd:", "mvu-effects", false,
+                    "\"Pair this model with a declarative Cmd effect for MVU transitions.\"\n    <primitive: #withCmd>\n    ^ self",
+                    "aCmd")
             }),
 
         new(
@@ -117,6 +124,287 @@ public static class BuiltInClassCatalog
             {
                 M("SmallSharpProject", "spec", "project-spec", isClassSide: true,
                     "\"Return a dictionary describing #name, #entryClass, #packages, and #targets.\"\n    ^ #{ }")
+            }),
+
+        // --- SmallSharp-Async: First-Class Tasks, Http, and MVU Cmd Effects ---
+        new(
+            Name: "Task",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "First-class uncolored async handle backed by .NET Task, Swift Task, or JVM CompletableFuture.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("Task", "run:", "instance-creation", isClassSide: true,
+                    "\"Schedule a zero-argument block on a background worker and return a Task.\"\n    <primitive: #taskRun>\n    ^ self",
+                    "aBlock"),
+                M("Task", "delay:", "instance-creation", isClassSide: true,
+                    "\"Return a Task that resolves to nil after milliseconds.\"\n    <primitive: #taskDelay>\n    ^ self",
+                    "milliseconds"),
+                M("Task", "resolved:", "instance-creation", isClassSide: true,
+                    "\"Return an already-resolved Task holding value.\"\n    <primitive: #taskResolved>\n    ^ self",
+                    "value"),
+                M("Task", "rejected:", "instance-creation", isClassSide: true,
+                    "\"Return an already-rejected Task holding error.\"\n    <primitive: #taskRejected>\n    ^ self",
+                    "error"),
+                M("Task", "all:", "combinators", isClassSide: true,
+                    "\"Wait for all tasks in taskArray and resolve with an array of their results.\"\n    <primitive: #taskAll>\n    ^ self",
+                    "taskArray"),
+                M("Task", "then:", "combinators", false,
+                    "\"Transform the resolved value with aBlock (auto-flattening if aBlock returns another Task).\"\n    <primitive: #taskThen>\n    ^ self",
+                    "aBlock"),
+                M("Task", "catch:", "combinators", false,
+                    "\"Recover from task rejection by evaluating errorBlock with the error string.\"\n    <primitive: #taskCatch>\n    ^ self",
+                    "errorBlock"),
+                M("Task", "finally:", "combinators", false,
+                    "\"Run cleanupBlock after the task resolves or rejects without changing its outcome.\"\n    <primitive: #taskFinally>\n    ^ self",
+                    "cleanupBlock"),
+                M("Task", "cancel", "control", false,
+                    "\"Request cooperative cancellation of this task.\"\n    <primitive: #taskCancel>\n    ^ self"),
+                M("Task", "await", "control", false,
+                    "\"Block and return the resolved value (intended for Workspace Print It / CLI eval, not update:model:).\"\n    <primitive: #taskAwait>\n    ^ nil"),
+                M("Task", "toCmdOnSuccess:onError:", "mvu-effects", false,
+                    "\"Convert this Task into an MVU Cmd that dispatches the message produced by successBlock or errorBlock.\"\n    <primitive: #taskToCmd>\n    ^ self",
+                    "successBlock", "errorBlock"),
+                M("Task", "toCmdKey:onSuccess:onError:", "mvu-effects", false,
+                    "\"Convert this Task into a keyed MVU Cmd (cancels any prior in-flight Cmd with the same key).\"\n    <primitive: #taskToCmdKey>\n    ^ self",
+                    "key", "successBlock", "errorBlock")
+            }),
+
+        new(
+            Name: "Cmd",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "Declarative MVU side-effect descriptor returned alongside a model via `model withCmd: aCmd`.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("Cmd", "none", "instance-creation", isClassSide: true,
+                    "\"Return a no-op command.\"\n    <primitive: #cmdNone>\n    ^ self"),
+                M("Cmd", "ofMsg:", "instance-creation", isClassSide: true,
+                    "\"Return a command that dispatches msg on the next MVU cycle.\"\n    <primitive: #cmdOfMsg>\n    ^ self",
+                    "msg"),
+                M("Cmd", "delay:msg:", "instance-creation", isClassSide: true,
+                    "\"Return a command that dispatches msg after milliseconds.\"\n    <primitive: #cmdDelayMsg>\n    ^ self",
+                    "milliseconds", "msg"),
+                M("Cmd", "delay:key:msg:", "instance-creation", isClassSide: true,
+                    "\"Return a keyed delayed command that can be cancelled or superseded by key.\"\n    <primitive: #cmdDelayKeyMsg>\n    ^ self",
+                    "milliseconds", "key", "msg"),
+                M("Cmd", "batch:", "combinators", isClassSide: true,
+                    "\"Combine an array of Cmd descriptors to execute together.\"\n    <primitive: #cmdBatch>\n    ^ self",
+                    "cmdArray"),
+                M("Cmd", "cancel:", "control", isClassSide: true,
+                    "\"Cancel any in-flight keyed command matching key.\"\n    <primitive: #cmdCancel>\n    ^ self",
+                    "key")
+            }),
+
+        new(
+            Name: "Transition",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "model cmd",
+            Comment: "Immutable pair of next MVU model and declarative Cmd created by `model withCmd: aCmd`.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("Transition", "model", "accessing", false,
+                    "\"Return the next immutable model state.\"\n    <primitive: #transitionModel>\n    ^ model"),
+                M("Transition", "cmd", "accessing", false,
+                    "\"Return the associated Cmd effect.\"\n    <primitive: #transitionCmd>\n    ^ cmd")
+            }),
+
+        new(
+            Name: "Http",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "Built-in cross-platform HTTP client returning Task values (HttpClient / URLSession / java.net.http.HttpClient).",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("Http", "get:", "requests", isClassSide: true,
+                    "\"Perform an asynchronous HTTP GET request and return a Task resolving to the response body string.\"\n    <primitive: #httpGet>\n    ^ self",
+                    "urlString")
+            }),
+
+        // --- SmallSharp-Monads: F#-style Computation Expressions & Monads ---
+        new(
+            Name: "Option",
+            SuperclassName: "SmalltalkObject",
+            PackageName: MonadsPackage,
+            InstanceVariableNames: "isSome value",
+            Comment: "Built-in Option monad (Some(value) | None). Use with `option { let! x = ... return x }` or `match: #{ #some -> [ :v | ... ]. #none -> [ ... ]. #_ -> [ ... ] }`.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("Option", "some:", "instance-creation", isClassSide: true,
+                    "\"Wrap a value in Some(value).\"\n    <primitive: #optionSome>\n    ^ self",
+                    "value"),
+                M("Option", "none", "instance-creation", isClassSide: true,
+                    "\"Return the None Option singleton.\"\n    <primitive: #optionNone>\n    ^ self"),
+                M("Option", "ofNullable:", "instance-creation", isClassSide: true,
+                    "\"Return None when value is nil, otherwise Some(value).\"\n    <primitive: #optionOfNullable>\n    ^ self",
+                    "value"),
+                M("Option", "isSome", "testing", false,
+                    "\"Return true if this Option holds a value.\"\n    <primitive: #optionIsSome>\n    ^ false"),
+                M("Option", "isNone", "testing", false,
+                    "\"Return true if this Option is None.\"\n    <primitive: #optionIsNone>\n    ^ true"),
+                M("Option", "value", "accessing", false,
+                    "\"Return the wrapped value if Some, or nil if None.\"\n    <primitive: #optionValue>\n    ^ nil"),
+                M("Option", "defaultValue:", "accessing", false,
+                    "\"Return the wrapped value if Some, otherwise fallback.\"\n    <primitive: #optionDefaultValue>\n    ^ fallback",
+                    "fallback"),
+                M("Option", "defaultWith:", "accessing", false,
+                    "\"Return the wrapped value if Some, otherwise evaluate fallbackBlock.\"\n    <primitive: #optionDefaultWith>\n    ^ fallbackBlock value",
+                    "fallbackBlock"),
+                M("Option", "map:", "combinators", false,
+                    "\"Transform the wrapped value with aBlock if Some; otherwise return None.\"\n    <primitive: #optionMap>\n    ^ self",
+                    "aBlock"),
+                M("Option", "bind:", "combinators", false,
+                    "\"Flat-map the wrapped value with aBlock returning an Option.\"\n    <primitive: #optionBind>\n    ^ self",
+                    "aBlock"),
+                M("Option", "filter:", "combinators", false,
+                    "\"Keep Some only if predicateBlock returns true; otherwise return None.\"\n    <primitive: #optionFilter>\n    ^ self",
+                    "predicateBlock"),
+                M("Option", "matchSome:none:", "pattern-matching", false,
+                    "\"Evaluate someBlock with value if Some, otherwise noneBlock.\"\n    <primitive: #optionMatch>\n    ^ noneBlock value",
+                    "someBlock", "noneBlock")
+            }),
+
+        new(
+            Name: "Result",
+            SuperclassName: "SmalltalkObject",
+            PackageName: MonadsPackage,
+            InstanceVariableNames: "isOk value error",
+            Comment: "Built-in Result monad (Ok(value) | Error(err)) for railway-oriented error handling. Use with `result { let! x = ... return x }`.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("Result", "ok:", "instance-creation", isClassSide: true,
+                    "\"Create a successful Ok(value) Result.\"\n    <primitive: #resultOk>\n    ^ self",
+                    "value"),
+                M("Result", "error:", "instance-creation", isClassSide: true,
+                    "\"Create a failed Error(err) Result.\"\n    <primitive: #resultError>\n    ^ self",
+                    "err"),
+                M("Result", "isOk", "testing", false,
+                    "\"Return true if this Result is Ok.\"\n    <primitive: #resultIsOk>\n    ^ false"),
+                M("Result", "isError", "testing", false,
+                    "\"Return true if this Result is Error.\"\n    <primitive: #resultIsError>\n    ^ false"),
+                M("Result", "value", "accessing", false,
+                    "\"Return the Ok value, or nil if Error.\"\n    <primitive: #resultValue>\n    ^ nil"),
+                M("Result", "error", "accessing", false,
+                    "\"Return the Error payload, or nil if Ok.\"\n    <primitive: #resultErrorValue>\n    ^ nil"),
+                M("Result", "defaultValue:", "accessing", false,
+                    "\"Return the Ok value if Ok, otherwise fallback.\"\n    <primitive: #resultDefaultValue>\n    ^ fallback",
+                    "fallback"),
+                M("Result", "map:", "combinators", false,
+                    "\"Transform the Ok value with aBlock; pass Error through unchanged.\"\n    <primitive: #resultMap>\n    ^ self",
+                    "aBlock"),
+                M("Result", "mapError:", "combinators", false,
+                    "\"Transform the Error payload with aBlock; pass Ok through unchanged.\"\n    <primitive: #resultMapError>\n    ^ self",
+                    "aBlock"),
+                M("Result", "bind:", "combinators", false,
+                    "\"Chain another Result-returning block when Ok; short-circuit on Error.\"\n    <primitive: #resultBind>\n    ^ self",
+                    "aBlock"),
+                M("Result", "matchOk:error:", "pattern-matching", false,
+                    "\"Evaluate okBlock with value if Ok, otherwise errorBlock with error.\"\n    <primitive: #resultMatch>\n    ^ errorBlock value: self error",
+                    "okBlock", "errorBlock")
+            }),
+
+        new(
+            Name: "ComputationBuilder",
+            SuperclassName: "SmalltalkObject",
+            PackageName: MonadsPackage,
+            InstanceVariableNames: "",
+            Comment: "Base class for F#-style computation expression builders (`myBuilder { let! x = ... return x }`). Subclass and override `bind:do:` and `return:` to define custom monads.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("ComputationBuilder", "bind:do:", "monad-protocol", false,
+                    "\"Desugaring target for `let! x = m` and `do! m`.\"\n    ^ continuation value: m",
+                    "m", "continuation"),
+                M("ComputationBuilder", "return:", "monad-protocol", false,
+                    "\"Desugaring target for `return value`.\"\n    ^ value",
+                    "value"),
+                M("ComputationBuilder", "returnFrom:", "monad-protocol", false,
+                    "\"Desugaring target for `return! m`.\"\n    ^ m",
+                    "m"),
+                M("ComputationBuilder", "zero", "monad-protocol", false,
+                    "\"Desugaring target for empty computation or unmatched branch.\"\n    ^ nil"),
+                M("ComputationBuilder", "yield:", "monad-protocol", false,
+                    "\"Desugaring target for `yield value`.\"\n    ^ self return: value",
+                    "value"),
+                M("ComputationBuilder", "yieldFrom:", "monad-protocol", false,
+                    "\"Desugaring target for `yield! m`.\"\n    ^ self returnFrom: m",
+                    "m"),
+                M("ComputationBuilder", "combine:with:", "monad-protocol", false,
+                    "\"Combine a preceding monadic result with a delayed continuation block.\"\n    ^ self bind: first do: [ :_ | secondBlock value ]",
+                    "first", "secondBlock"),
+                M("ComputationBuilder", "for:do:", "monad-protocol", false,
+                    "\"Desugaring target for `for! x in collection`.\"\n    <primitive: #monadFor>\n    ^ self zero",
+                    "collection", "bodyBlock"),
+                M("ComputationBuilder", "merge:with:do:", "monad-protocol", false,
+                    "\"Desugaring target for applicative `let! a = m1` + `and! b = m2`.\"\n    ^ self bind: first do: [ :a | self bind: second do: [ :b | continuation value: a value: b ] ]",
+                    "first", "second", "continuation")
+            }),
+
+        new(
+            Name: "OptionBuilder",
+            SuperclassName: "ComputationBuilder",
+            PackageName: MonadsPackage,
+            InstanceVariableNames: "",
+            Comment: "Built-in Option computation expression builder (global shortcut: `option { ... }` or `maybe { ... }`).",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("OptionBuilder", "bind:do:", "monad-protocol", false,
+                    "\"Short-circuit on None; unwrap Some and pass to continuation.\"\n    <primitive: #optionBind>\n    ^ Option none",
+                    "m", "continuation"),
+                M("OptionBuilder", "return:", "monad-protocol", false,
+                    "\"Wrap value in Option some: value.\"\n    ^ Option some: value",
+                    "value"),
+                M("OptionBuilder", "zero", "monad-protocol", false,
+                    "\"Return Option none.\"\n    ^ Option none")
+            }),
+
+        new(
+            Name: "ResultBuilder",
+            SuperclassName: "ComputationBuilder",
+            PackageName: MonadsPackage,
+            InstanceVariableNames: "",
+            Comment: "Built-in Result computation expression builder (global shortcut: `result { ... }`).",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("ResultBuilder", "bind:do:", "monad-protocol", false,
+                    "\"Short-circuit on Error; unwrap Ok and pass to continuation.\"\n    <primitive: #resultBind>\n    ^ m",
+                    "m", "continuation"),
+                M("ResultBuilder", "return:", "monad-protocol", false,
+                    "\"Wrap value in Result ok: value.\"\n    ^ Result ok: value",
+                    "value"),
+                M("ResultBuilder", "zero", "monad-protocol", false,
+                    "\"Return Result ok: nil.\"\n    ^ Result ok: nil")
+            }),
+
+        new(
+            Name: "ListBuilder",
+            SuperclassName: "ComputationBuilder",
+            PackageName: MonadsPackage,
+            InstanceVariableNames: "",
+            Comment: "Built-in List/Sequence computation expression builder (global shortcut: `list { ... }` or `seq { ... }`). Supports `let!`, `for!`, `yield`, and `yield!`.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("ListBuilder", "bind:do:", "monad-protocol", false,
+                    "\"Flat-map continuation over every element in list m.\"\n    <primitive: #listBind>\n    ^ #( )",
+                    "m", "continuation"),
+                M("ListBuilder", "yield:", "monad-protocol", false,
+                    "\"Yield a single element list.\"\n    ^ #( value )",
+                    "value"),
+                M("ListBuilder", "zero", "monad-protocol", false,
+                    "\"Return an empty list.\"\n    ^ #( )")
             }),
 
         // --- SmallSharp-UI: Abstract View & Layout Hierarchy ---

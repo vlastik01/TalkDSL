@@ -31,3 +31,20 @@ CheckoutSuiteProject class >> spec [
         #assets -> #( 'receipt-logo.png' )
     }
 ]
+
+SmallSharpProject subclass: #AsyncDemoProject
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+AsyncDemoProject class >> spec [
+    <protocol: 'project-spec'>
+    ^ #{
+        #name -> 'AsyncDemoApp'.
+        #entryClass -> #AsyncDemoApp.
+        #packages -> #( ).
+        #targets -> #( #swift #kotlin #csharp #csharpDesktop ).
+        #excludeProtocols -> #( 'tests' 'dev-playground' 'project-spec' ).
+        #interopLibraries -> #( ).
+        #assets -> #( )
+    }
+]

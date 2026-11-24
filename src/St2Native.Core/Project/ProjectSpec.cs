@@ -34,6 +34,7 @@ public class ResolvedProjectSpec
     public List<string> PrunedClasses { get; set; } = new();
     public List<string> PrunedMethods { get; set; } = new();
     public List<ExtractionDiagnostic> Diagnostics { get; set; } = new();
+    public bool UsesAsync { get; set; }
 
     public string BuildSummaryReport()
     {
@@ -41,6 +42,7 @@ public class ResolvedProjectSpec
         sb.AppendLine($"=== Extracted Project: {Definition.Name} (Entry: {Definition.EntryClass}) ===");
         sb.AppendLine($"Included Classes ({Classes.Count}): {string.Join(", ", Classes.Select(c => c.Name))}");
         sb.AppendLine($"Included Methods ({Methods.Count}): {string.Join(", ", Methods.Select(m => $"{m.ClassName}>>{m.Selector}"))}");
+        sb.AppendLine($"Async Runtime Required: {(UsesAsync ? "Yes (Task / Cmd / Http)" : "No")}");
         sb.AppendLine($"Required Libraries ({RequiredLibraries.Count}): {(RequiredLibraries.Count == 0 ? "None" : string.Join(", ", RequiredLibraries.Select(l => $"{l.Name} ({l.Kind})")))}");
         sb.AppendLine($"Bundled Assets ({ResolvedAssets.Count}): {(ResolvedAssets.Count == 0 ? "None" : string.Join(", ", ResolvedAssets))}");
         sb.AppendLine($"Pruned Dev Classes ({PrunedClasses.Count}): {(PrunedClasses.Count == 0 ? "None" : string.Join(", ", PrunedClasses))}");

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
+using St2Native.Core.Parsing;
 
 namespace St2Native.Core.Interpreter;
 
@@ -77,33 +78,34 @@ public class StWidgetNode
 public class SmalltalkInterpreter
 {
     private readonly string _projectRoot;
-    private List<ClassNode> _classes;
-    private List<MethodNode> _methods;
+    private volatile IReadOnlyList<ClassNode> _classes;
+    private volatile IReadOnlyList<MethodNode> _methods;
 
     public SmalltalkDebugger Debugger { get; } = new();
 
     public SmalltalkInterpreter(string projectRoot, List<ClassNode> classes, List<MethodNode> methods)
     {
         _projectRoot = projectRoot;
-        _classes = classes;
-        _methods = methods;
+        _classes = classes.ToArray();
+        _methods = methods.ToArray();
     }
 
     public void ReloadDefinitions(List<ClassNode> classes, List<MethodNode> methods)
     {
-        _classes = classes;
-        _methods = methods;
+        _classes = classes.ToArray();
+        _methods = methods.ToArray();
     }
 
     public StInstance Instantiate(string className)
     {
+        var classesSnapshot = _classes;
         var inst = new StInstance(className);
         var chain = new List<ClassNode>();
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var current = className;
         while (!string.IsNullOrEmpty(current) && visited.Add(current))
         {
-            var cls = _classes.FirstOrDefault(c => c.Name == current);
+            var cls = classesSnapshot.FirstOrDefault(c => c.Name == current);
             if (cls is null) break;
             chain.Add(cls);
             current = cls.SuperclassName;
@@ -119,6 +121,7 @@ public class SmalltalkInterpreter
     }
 
     private readonly AsyncLocal<int> _blockDepth = new();
+    private readonly AsyncLocal<string?> _activeMvuPhase = new();
 
     internal sealed class NonLocalReturn(object? value) : Exception
     {
@@ -127,6 +130,30 @@ public class SmalltalkInterpreter
 
     internal void EnterBlock() => _blockDepth.Value++;
     internal void ExitBlock() => _blockDepth.Value = Math.Max(0, _blockDepth.Value - 1);
+
+    internal bool IsInPureMvuPhase(out string phaseName)
+    {
+        phaseName = _activeMvuPhase.Value ?? string.Empty;
+        return !string.IsNullOrEmpty(phaseName);
+    }
+
+    public IDisposable EnterMvuPhase(string phaseName)
+    {
+        var previous = _activeMvuPhase.Value;
+        _activeMvuPhase.Value = phaseName;
+        return new MvuPhaseScope(this, previous);
+    }
+
+    private sealed class MvuPhaseScope(SmalltalkInterpreter owner, string? previous) : IDisposable
+    {
+        private bool _disposed;
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            owner._activeMvuPhase.Value = previous;
+        }
+    }
 
     public static string FormatValue(object? value, int depth = 0)
     {
@@ -141,6 +168,12 @@ public class SmalltalkInterpreter
                 ? $"super -> {FormatValue(sref.Receiver, depth + 1)}"
                 : $"super ({sref.StartClassName}) -> {FormatValue(sref.Receiver, depth + 1)}",
             StInstance inst => inst.ToString(),
+            StOption opt => opt.IsSome ? $"Some({FormatValue(opt.Value, depth + 1)})" : "None",
+            StResult res => res.IsOk ? $"Ok({FormatValue(res.Value, depth + 1)})" : $"Error({FormatValue(res.Error, depth + 1)})",
+            StMonadBuilder bld => bld.ToString(),
+            StTask t => t.ToString(),
+            StCmd c => c.ToString(),
+            StTransition tr => $"Transition({FormatValue(tr.Model, depth + 1)}, {tr.Command})",
             StWidgetNode w => $"a {w.Kind}(children: {w.Children.Count})",
             StBlock blk => blk.Parameters.Count > 0
                 ? $"[ {string.Join(" ", blk.Parameters.Select(p => ":" + p))} | {blk.Body} ]"
@@ -232,6 +265,9 @@ public class SmalltalkInterpreter
             if (!sref.IsClassSide && selector == "init" && sref.StartClassName == "SmalltalkMVUApp")
                 return new Dictionary<object, object?>();
 
+            if (!sref.IsClassSide && IsMonadBuilderBase(sref.StartClassName))
+                return EvalInheritedMonadBuilderMessage(sref.Receiver, sref.StartClassName, selector, args);
+
             if (selector == "yourself")
                 return sref.Receiver;
 
@@ -258,6 +294,46 @@ public class SmalltalkInterpreter
             var method = FindMethod(inst.ClassName, selector, isClassSide: false);
             if (method is not null)
                 return InvokeMethod(method, inst, args);
+
+            var monadBase = FindInheritedMonadBuilderBase(inst.ClassName);
+            if (monadBase is not null)
+            {
+                var handled = TryEvalInheritedMonadBuilderMessage(inst, monadBase, selector, args, out var monadVal);
+                if (handled) return monadVal;
+            }
+        }
+
+        if (receiver is StOption opt)
+        {
+            if (selector == "match:" && args.Length > 0 && args[0] is Dictionary<object, object?> optCases)
+                return EvalMatch(opt, optCases);
+            return EvalOptionMessage(opt, selector, args);
+        }
+
+        if (receiver is StResult res)
+        {
+            if (selector == "match:" && args.Length > 0 && args[0] is Dictionary<object, object?> resCases)
+                return EvalMatch(res, resCases);
+            return EvalResultMessage(res, selector, args);
+        }
+
+        if (receiver is StMonadBuilder monadBuilder)
+            return EvalBuiltInMonadBuilderMessage(monadBuilder, selector, args);
+
+        if (receiver is StTask task)
+            return EvalTaskMessage(task, selector, args);
+
+        if (receiver is StTransition transition)
+        {
+            if (selector == "model") return transition.Model;
+            if (selector == "cmd") return transition.Command;
+            if (selector == "yourself") return transition;
+        }
+
+        if (receiver is StCmd cmd)
+        {
+            if (selector == "yourself") return cmd;
+            if (selector == "asString") return cmd.ToString();
         }
 
         if (receiver is StWidgetNode widget)
@@ -302,6 +378,9 @@ public class SmalltalkInterpreter
 
         if (receiver is Dictionary<object, object?> dict)
         {
+            if (selector == "size") return dict.Count;
+            if (selector == "isEmpty") return dict.Count == 0;
+            if (selector == "notEmpty") return dict.Count > 0;
             if (selector == "at:" && args.Length > 0)
                 return TryDictGet(dict, args[0]);
             if (selector == "at:put:" && args.Length > 1)
@@ -315,6 +394,13 @@ public class SmalltalkInterpreter
                 SetDictKey(copy, args[0]!, args[1]);
                 return copy;
             }
+        }
+
+        if (receiver is string str)
+        {
+            if (selector == "size") return str.Length;
+            if (selector == "isEmpty") return str.Length == 0;
+            if (selector == "notEmpty") return str.Length > 0;
         }
 
         if (receiver is List<object?> list)
@@ -338,7 +424,32 @@ public class SmalltalkInterpreter
                 return list.Select(item => cb.Value(item)).ToList();
             if (selector == "select:" && args[0] is StBlock sb)
                 return list.Where(item => Equals(sb.Value(item), true)).ToList();
+            if (selector == "flatMap:" && args[0] is StBlock fb)
+            {
+                var flat = new List<object?>();
+                foreach (var item in list)
+                {
+                    var mapped = fb.Value(item);
+                    if (mapped is IEnumerable<object?> seq && mapped is not string)
+                        flat.AddRange(seq);
+                    else if (mapped is not null)
+                        flat.Add(mapped);
+                }
+                return flat;
+            }
+            if (selector == "concat:" && args.Length > 0)
+            {
+                var combined = new List<object?>(list);
+                if (args[0] is IEnumerable<object?> other && args[0] is not string)
+                    combined.AddRange(other);
+                else if (args[0] is not null)
+                    combined.Add(args[0]);
+                return combined;
+            }
         }
+
+        if (selector == "withCmd:" && args.Length > 0)
+            return new StTransition(receiver, args[0] as StCmd ?? StCmd.None);
 
         if (selector == "match:" && args.Length > 0 && args[0] is Dictionary<object, object?> cases)
             return EvalMatch(receiver, cases);
@@ -352,8 +463,60 @@ public class SmalltalkInterpreter
         return null;
     }
 
+    private object? EvalTaskMessage(StTask task, string selector, object?[] args)
+    {
+        return selector switch
+        {
+            "then:" when args.ElementAtOrDefault(0) is StBlock blk => task.Then(blk, this),
+            "catch:" when args.ElementAtOrDefault(0) is StBlock blk => task.Catch(blk, this),
+            "finally:" when args.ElementAtOrDefault(0) is StBlock blk => task.Finally(blk, this),
+            "cancel" => CancelAndReturn(task),
+            "await" => task.Await(this),
+            "toCmdOnSuccess:onError:" => task.ToCmd(
+                key: null,
+                onSuccess: args.ElementAtOrDefault(0) as StBlock,
+                onError: args.ElementAtOrDefault(1) as StBlock),
+            "toCmdKey:onSuccess:onError:" => task.ToCmd(
+                key: ToKeyString(args.ElementAtOrDefault(0)),
+                onSuccess: args.ElementAtOrDefault(1) as StBlock,
+                onError: args.ElementAtOrDefault(2) as StBlock),
+            "yourself" => task,
+            "asString" => task.ToString(),
+            _ => null
+        };
+    }
+
+    private static StTask CancelAndReturn(StTask task)
+    {
+        task.Cancel();
+        return task;
+    }
+
+    private static string? ToKeyString(object? value) => value switch
+    {
+        null => null,
+        StSymbol sym => sym.Name,
+        string s => s,
+        _ => value.ToString()
+    };
+
     private object? EvalMatch(object receiver, Dictionary<object, object?> cases)
     {
+        if (receiver is StOption opt)
+        {
+            var tag = new StSymbol(opt.IsSome ? "some" : "none");
+            var tagged = TryDictGet(cases, tag);
+            if (tagged is StBlock tb) return opt.IsSome ? tb.Value(opt.Value) : tb.Value();
+            if (tagged is not null) return tagged;
+        }
+        else if (receiver is StResult res)
+        {
+            var tag = new StSymbol(res.IsOk ? "ok" : "error");
+            var tagged = TryDictGet(cases, tag);
+            if (tagged is StBlock tb) return res.IsOk ? tb.Value(res.Value) : tb.Value(res.Error);
+            if (tagged is not null) return tagged;
+        }
+
         var matched = TryDictGet(cases, receiver);
         if (matched is StBlock mb) return mb.Value(receiver);
         if (matched is not null) return matched;
@@ -370,16 +533,18 @@ public class SmalltalkInterpreter
 
     private MethodNode? FindMethod(string className, string selector, bool isClassSide)
     {
+        var classesSnapshot = _classes;
+        var methodsSnapshot = _methods;
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var current = className;
         while (!string.IsNullOrEmpty(current) && visited.Add(current))
         {
-            var m = _methods.FirstOrDefault(x =>
+            var m = methodsSnapshot.FirstOrDefault(x =>
                 x.ClassName == current &&
                 x.IsClassSide == isClassSide &&
                 x.Selector == selector);
             if (m is not null) return m;
-            current = _classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+            current = classesSnapshot.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
         }
         return null;
     }
@@ -409,6 +574,10 @@ public class SmalltalkInterpreter
             Env = env
         });
 
+        IDisposable? mvuPhaseScope = !method.IsClassSide && method.Selector is "update:model:" or "view:dispatch:"
+            ? EnterMvuPhase($"{method.ClassName}>>{method.Selector}")
+            : null;
+
         object? result = null;
         try
         {
@@ -420,6 +589,7 @@ public class SmalltalkInterpreter
         }
         finally
         {
+            mvuPhaseScope?.Dispose();
             Debugger.PopFrame(result);
         }
 
@@ -428,7 +598,8 @@ public class SmalltalkInterpreter
 
     internal object? EvalBlockBody(string body, Dictionary<string, object?> env)
     {
-        var clean = Regex.Replace(body, "\"[^\"]*\"", " ").Trim();
+        var desugared = ComputationExpressionDesugarer.Desugar(body);
+        var clean = Regex.Replace(desugared, "\"[^\"]*\"", " ").Trim();
         if (string.IsNullOrWhiteSpace(clean)) return null;
 
         var tempMatch = Regex.Match(clean, @"^\|\s*([A-Za-z_][A-Za-z0-9_\s]*)\|\s*", RegexOptions.Singleline);
@@ -569,6 +740,9 @@ public class SmalltalkInterpreter
                 selfInst.Fields.TryGetValue(expr, out var fieldVal))
                 return fieldVal;
             if (_classes.Any(c => c.Name == expr)) return new ClassRef(expr);
+            if (expr is "option" or "maybe") return StMonadBuilder.Option;
+            if (expr == "result") return StMonadBuilder.Result;
+            if (expr is "list" or "seq") return StMonadBuilder.List;
             return new GlobalPrimitive(expr);
         }
 
@@ -603,7 +777,7 @@ public class SmalltalkInterpreter
             return EvalSingleMessageChain(recVal, expr[topKeywords[0].Start..].Trim(), env);
         }
 
-        foreach (var op in new[] { "==", ">=", "<=", ">", "<", "+", "-", "*", "/", "," })
+        foreach (var op in new[] { "==", "~=", "!=", ">=", "<=", ">", "<", "+", "-", "*", "/", "," })
         {
             var opIdx = FindTopLevelBinaryOp(expr, op);
             if (opIdx > 0)
@@ -669,6 +843,7 @@ public class SmalltalkInterpreter
         right = UnwrapSuper(right);
         if (op == ",") return $"{left}{right}";
         if (op == "==") return Equals(left, right);
+        if (op is "~=" or "!=") return !Equals(left, right);
         double l = Convert.ToDouble(left ?? 0);
         double r = Convert.ToDouble(right ?? 0);
         return op switch
@@ -711,6 +886,75 @@ public class SmalltalkInterpreter
 
         if (name == "PricingEngine" && selector == "calculateTotalFor:taxRate:")
             return Math.Round(Convert.ToDouble(args[0]) * (1.0 + Convert.ToDouble(args[1])), 2);
+
+        if (name == "Option")
+        {
+            return selector switch
+            {
+                "some:" => StOption.Some(args.ElementAtOrDefault(0)),
+                "none" => StOption.None,
+                "ofNullable:" => StOption.OfNullable(args.ElementAtOrDefault(0)),
+                _ => null
+            };
+        }
+
+        if (name == "Result")
+        {
+            return selector switch
+            {
+                "ok:" => StResult.Ok(args.ElementAtOrDefault(0)),
+                "error:" => StResult.Fail(args.ElementAtOrDefault(0)),
+                _ => null
+            };
+        }
+
+        if (name == "Task")
+        {
+            return selector switch
+            {
+                "run:" when args.ElementAtOrDefault(0) is StBlock blk => StTask.Run(blk, this),
+                "delay:" => StTask.Delay(Convert.ToInt32(args.ElementAtOrDefault(0) ?? 0)),
+                "resolved:" => StTask.Resolved(args.ElementAtOrDefault(0)),
+                "rejected:" => StTask.Rejected(args.ElementAtOrDefault(0)),
+                "all:" when args.ElementAtOrDefault(0) is IEnumerable<object?> seq => StTask.All(seq),
+                _ => null
+            };
+        }
+
+        if (name == "Http")
+        {
+            return selector switch
+            {
+                "get:" => StTask.HttpGet(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    Debugger.CaptureOriginSummary()),
+                _ => null
+            };
+        }
+
+        if (name == "Cmd")
+        {
+            return selector switch
+            {
+                "none" => StCmd.None,
+                "ofMsg:" => StCmd.OfMsg(args.ElementAtOrDefault(0)),
+                "delay:msg:" => StCmd.Delay(
+                    Convert.ToInt32(args.ElementAtOrDefault(0) ?? 0),
+                    args.ElementAtOrDefault(1)),
+                "delay:key:msg:" => StCmd.Delay(
+                    Convert.ToInt32(args.ElementAtOrDefault(0) ?? 0),
+                    args.ElementAtOrDefault(2),
+                    ToKeyString(args.ElementAtOrDefault(1))),
+                "batch:" when args.ElementAtOrDefault(0) is IEnumerable<object?> seq => StCmd.Batch(seq),
+                "cancel:" => StCmd.Cancel(ToKeyString(args.ElementAtOrDefault(0)) ?? string.Empty),
+                _ => null
+            };
+        }
+
+        if (name == "OptionBuilder" && selector == "new") return StMonadBuilder.Option;
+        if (name == "ResultBuilder" && selector == "new") return StMonadBuilder.Result;
+        if (name == "ListBuilder" && selector == "new") return StMonadBuilder.List;
+        if (name == "ComputationBuilder" && selector == "new") return new StInstance("ComputationBuilder");
 
         if (name == "Screen")
         {
@@ -931,6 +1175,341 @@ public class SmalltalkInterpreter
             }
         }
         return -1;
+    }
+
+    private object? EvalOptionMessage(StOption opt, string selector, object?[] args)
+    {
+        return selector switch
+        {
+            "isSome" => opt.IsSome,
+            "isNone" => !opt.IsSome,
+            "value" => opt.IsSome ? opt.Value : null,
+            "defaultValue:" => opt.IsSome ? opt.Value : args.ElementAtOrDefault(0),
+            "defaultWith:" => opt.IsSome
+                ? opt.Value
+                : (args.ElementAtOrDefault(0) is StBlock fb ? fb.Value() : args.ElementAtOrDefault(0)),
+            "map:" => opt.IsSome && args.ElementAtOrDefault(0) is StBlock mb
+                ? StOption.Some(mb.Value(opt.Value))
+                : StOption.None,
+            "bind:" => opt.IsSome && args.ElementAtOrDefault(0) is StBlock bb
+                ? CoerceOption(bb.Value(opt.Value))
+                : StOption.None,
+            "filter:" => opt.IsSome && args.ElementAtOrDefault(0) is StBlock flt && Equals(flt.Value(opt.Value), true)
+                ? opt
+                : StOption.None,
+            "matchSome:none:" => opt.IsSome
+                ? (args.ElementAtOrDefault(0) is StBlock sb ? sb.Value(opt.Value) : args.ElementAtOrDefault(0))
+                : (args.ElementAtOrDefault(1) is StBlock nb ? nb.Value() : args.ElementAtOrDefault(1)),
+            "asString" => opt.ToString(),
+            "yourself" => opt,
+            _ => null
+        };
+    }
+
+    private object? EvalResultMessage(StResult res, string selector, object?[] args)
+    {
+        return selector switch
+        {
+            "isOk" => res.IsOk,
+            "isError" => !res.IsOk,
+            "value" => res.IsOk ? res.Value : null,
+            "error" => res.IsOk ? null : res.Error,
+            "defaultValue:" => res.IsOk ? res.Value : args.ElementAtOrDefault(0),
+            "defaultWith:" => res.IsOk
+                ? res.Value
+                : (args.ElementAtOrDefault(0) is StBlock fb ? fb.Value(res.Error) : args.ElementAtOrDefault(0)),
+            "map:" => res.IsOk && args.ElementAtOrDefault(0) is StBlock mb
+                ? StResult.Ok(mb.Value(res.Value))
+                : res,
+            "mapError:" => !res.IsOk && args.ElementAtOrDefault(0) is StBlock meb
+                ? StResult.Fail(meb.Value(res.Error))
+                : res,
+            "bind:" => res.IsOk && args.ElementAtOrDefault(0) is StBlock bb
+                ? CoerceResult(bb.Value(res.Value))
+                : res,
+            "matchOk:error:" => res.IsOk
+                ? (args.ElementAtOrDefault(0) is StBlock ob ? ob.Value(res.Value) : args.ElementAtOrDefault(0))
+                : (args.ElementAtOrDefault(1) is StBlock eb ? eb.Value(res.Error) : args.ElementAtOrDefault(1)),
+            "asString" => res.ToString(),
+            "yourself" => res,
+            _ => null
+        };
+    }
+
+    private object? EvalBuiltInMonadBuilderMessage(StMonadBuilder builder, string selector, object?[] args)
+    {
+        if (selector == "yourself") return builder;
+        if (selector == "asString") return builder.ToString();
+
+        switch (builder.Kind)
+        {
+            case BuiltInMonadKind.Option:
+                return selector switch
+                {
+                    "bind:do:" => args.ElementAtOrDefault(0) is StOption opt
+                        ? (opt.IsSome ? InvokeBlock(args.ElementAtOrDefault(1), opt.Value) : StOption.None)
+                        : (args.ElementAtOrDefault(0) is null ? StOption.None : InvokeBlock(args.ElementAtOrDefault(1), args[0])),
+                    "return:" => StOption.Some(args.ElementAtOrDefault(0)),
+                    "returnFrom:" => CoerceOption(args.ElementAtOrDefault(0)),
+                    "zero" => StOption.None,
+                    "yield:" => StOption.Some(args.ElementAtOrDefault(0)),
+                    "yieldFrom:" => CoerceOption(args.ElementAtOrDefault(0)),
+                    "combine:with:" => CoerceOption(args.ElementAtOrDefault(0)) is { IsSome: true } firstOpt
+                        ? firstOpt
+                        : InvokeBlock(args.ElementAtOrDefault(1)),
+                    "merge:with:do:" => EvalOptionMerge(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1), args.ElementAtOrDefault(2)),
+                    "for:do:" => EvalOptionFor(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1)),
+                    _ => null
+                };
+
+            case BuiltInMonadKind.Result:
+                return selector switch
+                {
+                    "bind:do:" => args.ElementAtOrDefault(0) is StResult r
+                        ? (r.IsOk ? InvokeBlock(args.ElementAtOrDefault(1), r.Value) : r)
+                        : InvokeBlock(args.ElementAtOrDefault(1), args.ElementAtOrDefault(0)),
+                    "return:" => StResult.Ok(args.ElementAtOrDefault(0)),
+                    "returnFrom:" => CoerceResult(args.ElementAtOrDefault(0)),
+                    "zero" => StResult.Ok(null),
+                    "yield:" => StResult.Ok(args.ElementAtOrDefault(0)),
+                    "yieldFrom:" => CoerceResult(args.ElementAtOrDefault(0)),
+                    "combine:with:" => args.ElementAtOrDefault(0) is StResult firstRes && !firstRes.IsOk
+                        ? firstRes
+                        : InvokeBlock(args.ElementAtOrDefault(1)),
+                    "merge:with:do:" => EvalResultMerge(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1), args.ElementAtOrDefault(2)),
+                    "for:do:" => EvalResultFor(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1)),
+                    _ => null
+                };
+
+            case BuiltInMonadKind.List:
+                return selector switch
+                {
+                    "bind:do:" or "for:do:" => EvalListFlatMap(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1)),
+                    "return:" or "yield:" => new List<object?> { args.ElementAtOrDefault(0) },
+                    "returnFrom:" or "yieldFrom:" => CoerceList(args.ElementAtOrDefault(0)),
+                    "zero" => new List<object?>(),
+                    "combine:with:" => EvalListCombine(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1)),
+                    "merge:with:do:" => EvalListMerge(args.ElementAtOrDefault(0), args.ElementAtOrDefault(1), args.ElementAtOrDefault(2)),
+                    _ => null
+                };
+        }
+
+        return null;
+    }
+
+    private object? InvokeBlock(object? block, params object?[] args)
+        => block is StBlock b ? b.Value(args) : block;
+
+    private static StOption CoerceOption(object? val) => val switch
+    {
+        StOption o => o,
+        null => StOption.None,
+        _ => StOption.Some(val)
+    };
+
+    private static StResult CoerceResult(object? val) => val switch
+    {
+        StResult r => r,
+        _ => StResult.Ok(val)
+    };
+
+    private static List<object?> CoerceList(object? val) => val switch
+    {
+        List<object?> list => new List<object?>(list),
+        IEnumerable<object?> seq when val is not string => seq.ToList(),
+        null => new List<object?>(),
+        _ => new List<object?> { val }
+    };
+
+    private object? EvalOptionMerge(object? m1, object? m2, object? fn)
+    {
+        var o1 = CoerceOption(m1);
+        var o2 = CoerceOption(m2);
+        return o1.IsSome && o2.IsSome ? InvokeBlock(fn, o1.Value, o2.Value) : StOption.None;
+    }
+
+    private object? EvalOptionFor(object? col, object? fn)
+    {
+        var items = CoerceList(col);
+        object? last = StOption.Some(null);
+        foreach (var item in items)
+        {
+            var step = InvokeBlock(fn, item);
+            if (step is StOption { IsSome: false }) return StOption.None;
+            last = step;
+        }
+        return last;
+    }
+
+    private object? EvalResultMerge(object? m1, object? m2, object? fn)
+    {
+        var r1 = CoerceResult(m1);
+        var r2 = CoerceResult(m2);
+        if (!r1.IsOk) return r1;
+        if (!r2.IsOk) return r2;
+        return InvokeBlock(fn, r1.Value, r2.Value);
+    }
+
+    private object? EvalResultFor(object? col, object? fn)
+    {
+        var items = CoerceList(col);
+        object? last = StResult.Ok(null);
+        foreach (var item in items)
+        {
+            var step = InvokeBlock(fn, item);
+            if (step is StResult { IsOk: false }) return step;
+            last = step;
+        }
+        return last;
+    }
+
+    private List<object?> EvalListFlatMap(object? col, object? fn)
+    {
+        var acc = new List<object?>();
+        foreach (var item in CoerceList(col))
+        {
+            var mapped = InvokeBlock(fn, item);
+            if (mapped is IEnumerable<object?> seq && mapped is not string)
+                acc.AddRange(seq);
+            else if (mapped is not null)
+                acc.Add(mapped);
+        }
+        return acc;
+    }
+
+    private List<object?> EvalListCombine(object? first, object? secondBlock)
+    {
+        var acc = CoerceList(first);
+        var second = InvokeBlock(secondBlock);
+        if (second is IEnumerable<object?> seq && second is not string)
+            acc.AddRange(seq);
+        else if (second is not null)
+            acc.Add(second);
+        return acc;
+    }
+
+    private List<object?> EvalListMerge(object? col1, object? col2, object? fn)
+    {
+        var list1 = CoerceList(col1);
+        var list2 = CoerceList(col2);
+        var acc = new List<object?>();
+        foreach (var a in list1)
+        {
+            foreach (var b in list2)
+            {
+                var mapped = InvokeBlock(fn, a, b);
+                if (mapped is IEnumerable<object?> seq && mapped is not string)
+                    acc.AddRange(seq);
+                else if (mapped is not null)
+                    acc.Add(mapped);
+            }
+        }
+        return acc;
+    }
+
+    private static bool IsMonadBuilderBase(string? className)
+        => className is "ComputationBuilder" or "OptionBuilder" or "ResultBuilder" or "ListBuilder";
+
+    private string? FindInheritedMonadBuilderBase(string className)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var current = className;
+        while (!string.IsNullOrEmpty(current) && visited.Add(current))
+        {
+            if (IsMonadBuilderBase(current)) return current;
+            current = _classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return null;
+    }
+
+    private object? EvalInheritedMonadBuilderMessage(object receiver, string baseClassName, string selector, object?[] args)
+    {
+        TryEvalInheritedMonadBuilderMessage(receiver, baseClassName, selector, args, out var result);
+        return result;
+    }
+
+    private bool TryEvalInheritedMonadBuilderMessage(
+        object receiver,
+        string baseClassName,
+        string selector,
+        object?[] args,
+        out object? result)
+    {
+        if (baseClassName == "OptionBuilder")
+        {
+            result = EvalBuiltInMonadBuilderMessage(StMonadBuilder.Option, selector, args);
+            return selector is "bind:do:" or "return:" or "returnFrom:" or "zero" or "yield:" or "yieldFrom:" or "combine:with:" or "for:do:" or "merge:with:do:";
+        }
+        if (baseClassName == "ResultBuilder")
+        {
+            result = EvalBuiltInMonadBuilderMessage(StMonadBuilder.Result, selector, args);
+            return selector is "bind:do:" or "return:" or "returnFrom:" or "zero" or "yield:" or "yieldFrom:" or "combine:with:" or "for:do:" or "merge:with:do:";
+        }
+        if (baseClassName == "ListBuilder")
+        {
+            result = EvalBuiltInMonadBuilderMessage(StMonadBuilder.List, selector, args);
+            return selector is "bind:do:" or "return:" or "returnFrom:" or "zero" or "yield:" or "yieldFrom:" or "combine:with:" or "for:do:" or "merge:with:do:";
+        }
+
+        // Default ComputationBuilder protocol delegating to subclass overrides where applicable.
+        switch (selector)
+        {
+            case "bind:do:":
+                result = InvokeBlock(args.ElementAtOrDefault(1), args.ElementAtOrDefault(0));
+                return true;
+            case "return:":
+                result = args.ElementAtOrDefault(0);
+                return true;
+            case "returnFrom:":
+                result = args.ElementAtOrDefault(0);
+                return true;
+            case "zero":
+                result = null;
+                return true;
+            case "yield:":
+                result = SendMessage(receiver, "return:", args.ElementAtOrDefault(0));
+                return true;
+            case "yieldFrom:":
+                result = SendMessage(receiver, "returnFrom:", args.ElementAtOrDefault(0));
+                return true;
+            case "combine:with:":
+            {
+                var cont = new NativeStBlock(this, _ => InvokeBlock(args.ElementAtOrDefault(1)));
+                result = SendMessage(receiver, "bind:do:", args.ElementAtOrDefault(0), cont);
+                return true;
+            }
+            case "merge:with:do:":
+            {
+                var second = args.ElementAtOrDefault(1);
+                var fn = args.ElementAtOrDefault(2);
+                var outer = new NativeStBlock(this, aArgs =>
+                {
+                    var a = aArgs.ElementAtOrDefault(0);
+                    var inner = new NativeStBlock(this, bArgs =>
+                        InvokeBlock(fn, a, bArgs.ElementAtOrDefault(0)));
+                    return SendMessage(receiver, "bind:do:", second, inner);
+                });
+                result = SendMessage(receiver, "bind:do:", args.ElementAtOrDefault(0), outer);
+                return true;
+            }
+            case "for:do:":
+            {
+                var items = CoerceList(args.ElementAtOrDefault(0));
+                var bodyFn = args.ElementAtOrDefault(1);
+                object? acc = SendMessage(receiver, "zero");
+                foreach (var item in items)
+                {
+                    var currentItem = item;
+                    var stepBlock = new NativeStBlock(this, _ => InvokeBlock(bodyFn, currentItem));
+                    acc = SendMessage(receiver, "combine:with:", acc, stepBlock);
+                }
+                result = acc;
+                return true;
+            }
+            default:
+                result = null;
+                return false;
+        }
     }
 
     private record ClassRef(string ClassName);

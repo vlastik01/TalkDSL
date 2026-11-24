@@ -10,6 +10,8 @@ public class ProjectExtractor
     private static readonly HashSet<string> BuiltInGlobals = new(StringComparer.Ordinal)
     {
         "SmalltalkObject", "SmalltalkMVUApp", "SmallSharpProject",
+        "Task", "Cmd", "Transition",
+        "Option", "Result", "ComputationBuilder", "OptionBuilder", "ResultBuilder", "ListBuilder",
         "View", "Layout",
         "VerticalStack", "HorizontalStack", "ResponsiveStack", "Card", "ScrollView",
         "ListView", "TextField", "Label", "Button", "Image", "Spacer",
@@ -280,6 +282,23 @@ public class ProjectExtractor
                 Kind = "Asset",
                 Item = asset,
                 Reason = "Referenced by project spec or Asset lookup"
+            });
+        }
+
+        resolved.UsesAsync = resolved.Methods.Any(m =>
+        {
+            var clean = StripCommentsAndStrings(m.BodySource);
+            return Regex.IsMatch(clean, @"\b(Task|Cmd|Http|Transition)\b")
+                || clean.Contains("withCmd:", StringComparison.Ordinal);
+        });
+
+        if (resolved.UsesAsync)
+        {
+            resolved.Diagnostics.Add(new ExtractionDiagnostic
+            {
+                Kind = "Async",
+                Item = "SmallSharp-Async Runtime",
+                Reason = "Referenced Task, Cmd, Http, or withCmd: in extracted methods"
             });
         }
 

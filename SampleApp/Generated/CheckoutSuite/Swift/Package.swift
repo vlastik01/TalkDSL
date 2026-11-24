@@ -4,14 +4,17 @@ import PackageDescription
 let package = Package(
     name: "CheckoutSuite",
     platforms: [.iOS(.v16), .macOS(.v13)],
-    products: [.library(name: "CheckoutSuite", targets: ["CheckoutSuite"])],
+    products: [.executable(name: "CheckoutSuite", targets: ["CheckoutSuite"])],
     dependencies: [
-        .package(path: "../interop/SwiftCryptoKitWrapper"),
+        .package(path: "../../../../interop/SwiftCryptoKitWrapper"),
     ],
     targets: [
-        .target(
+        .executableTarget(
             name: "CheckoutSuite",
-            dependencies: ["SwiftCryptoKitWrapper"]
+            dependencies: ["SwiftCryptoKitWrapper"],
+            path: ".",
+            exclude: ["Package.swift"],
+            sources: ["CheckoutSuite.swift", "main.swift"]
         )
     ]
 )
