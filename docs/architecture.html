@@ -146,8 +146,9 @@
       <p class="subtitle">
         A Smalltalk-inspired language, live Avalonia System Browser with interactive step debugger,
         AST tree-walking interpreter, F#-style computation expressions, declarative MVU multitasking
-        (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>), tree-shaking project extractor, and
-        multi-target native source transpiler for Swift, Kotlin, C# NativeAOT, and non-AOT C# Desktop JIT.
+        (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>), automated .NET MAUI (XAML + MVVM)
+        migrator, tree-shaking project extractor, and multi-target native source transpiler for
+        Swift, Kotlin, C# NativeAOT, and non-AOT C# Desktop JIT.
       </p>
     </div>
   </header>
@@ -161,7 +162,8 @@
       <a href="#debugger">5. Debugger &amp; Tracing</a>
       <a href="#extractor">6. Project Extractor</a>
       <a href="#emitters">7. Emitters &amp; Interop</a>
-      <a href="#browser">8. SmalltalkBrowser &amp; CLI</a>
+      <a href="#maui-migrator">8. MAUI Migrator</a>
+      <a href="#browser">9. SmalltalkBrowser &amp; CLI</a>
     </div>
   </nav>
 
@@ -402,12 +404,12 @@ AsyncTimerProject class &gt;&gt; spec [
           <tr>
             <td><code>SwiftEmitter</code></td>
             <td><code>Swift/&lt;Name&gt;.swift</code>, <code>main.swift</code>, <code>Package.swift</code></td>
-            <td>Targets Swift 5.9+ (<code>iOS 16+</code> / <code>macOS 13+</code>) with <code>#sourceLocation</code> traceability, <code>SmallSharpMVUHostView</code> (SwiftUI/AppKit window with app picker on macOS), <code>--smoke-test</code> / <code>--headless</code> CLI mode, async <code>Task</code>/<code>URLSession</code>/<code>Cmd</code>/<code>Sub</code> runtime, and scoped SPM dependencies.</td>
+            <td>Targets Swift 5.9+ (<code>iOS 16+</code> / <code>macOS 13+</code>) with <code>#sourceLocation</code> traceability, <code>SmallSharpMVUHostView</code> (SwiftUI/AppKit window with app picker on macOS, including <code>TextField</code> and <code>Spacer</code> widget rendering), <code>--smoke-test</code> / <code>--headless</code> CLI mode, async <code>Task</code>/<code>URLSession</code>/<code>Cmd</code>/<code>Sub</code> runtime, and scoped SPM dependencies.</td>
           </tr>
           <tr>
             <td><code>KotlinEmitter</code></td>
             <td><code>Kotlin/&lt;Name&gt;.kt</code>, <code>Main.kt</code>, <code>build.gradle.kts</code>, <code>settings.gradle.kts</code></td>
-            <td>Targets Kotlin 2.2.21 / JVM 21 with Gradle <code>application</code> plugin, companion objects for class-side methods, Swing desktop MVU runner + <code>--smoke-test</code>/<code>--headless</code> mode, <code>CompletableFuture</code>/<code>HttpClient</code>/<code>ScheduledExecutorService</code> effect runtime, and KMP/Gradle interop source dirs.</td>
+            <td>Targets Kotlin 2.2.21 / JVM 21 with Gradle <code>application</code> plugin, companion objects for class-side methods, Swing desktop MVU runner (including <code>JTextField</code> for <code>TextField</code> and rigid-area <code>Spacer</code>) + <code>--smoke-test</code>/<code>--headless</code> mode, <code>CompletableFuture</code>/<code>HttpClient</code>/<code>ScheduledExecutorService</code> effect runtime, and KMP/Gradle interop source dirs.</td>
           </tr>
           <tr>
             <td><code>CSharpEmitter</code></td>
@@ -423,11 +425,69 @@ AsyncTimerProject class &gt;&gt; spec [
       </table>
     </section>
 
+    <section id="maui-migrator">
+      <h2>8. .NET MAUI (XAML + MVVM) Migration Pipeline</h2>
+      <p>
+        <code>St2Native.Core/Migration/Maui/</code> provides an automated vertical-slice migrator that converts
+        .NET MAUI XAML + MVVM applications into deterministic SmallSharp MVU workspaces with structured gap
+        reporting and post-migration validation. It uses <code>System.Xml.Linq</code> (<code>XDocument</code>) for
+        <code>.csproj</code> / <code>.xaml</code> parsing and Roslyn (<code>Microsoft.CodeAnalysis.CSharp</code>)
+        for syntax-accurate C# ViewModel analysis.
+      </p>
+      <pre>MAUI Project Dir (.csproj, .xaml, .cs)
+  --&gt; MauiProjectScanner (entry page detection, page &lt;-&gt; ViewModel pairing, NuGet/Platforms audit)
+  --&gt; MauiXamlParser (XDocument visual tree + {Binding ...} parser)
+  --&gt; MauiViewModelAnalyzer (Roslyn AST: [ObservableProperty], [RelayCommand], INotifyPropertyChanged, async ops)
+  --&gt; SmallSharpMvuEmitter (Shared/&lt;Name&gt;.st + Projects/Projects.st)
+  --&gt; MauiMigrator Validation (SmalltalkParser + SmalltalkWorkspace init/view smoke test + MIGRATION_REPORT.md)</pre>
+      <table>
+        <thead>
+          <tr>
+            <th>Module</th>
+            <th>Responsibility</th>
+            <th>Key Lowering &amp; Analysis Behavior</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>MauiMigrationModels.cs</code></td>
+            <td>Intermediate Representation &amp; Diagnostics</td>
+            <td>Defines <code>MauiProjectInfo</code>, <code>MauiPageInfo</code>, <code>MauiXamlNode</code>, <code>MauiBinding</code>, <code>MauiViewModelInfo</code>, action IR nodes (<code>SetPropertyOp</code>, <code>IncrementPropertyOp</code>, <code>ToggleBoolOp</code>, <code>CollectionAddOp</code>, <code>CollectionRemoveAtOp</code>, <code>CollectionClearOp</code>, <code>GuardReturnIfEmptyOp</code>, <code>DelayCmdOp</code>, <code>HttpGetCmdOp</code>, <code>UnsupportedStatementOp</code>), and <code>MauiMigrationDiagnostic</code> (<code>Info</code>, <code>Warning</code>, <code>Gap</code>).</td>
+          </tr>
+          <tr>
+            <td><code>MauiProjectScanner.cs</code></td>
+            <td>Discovery &amp; Page/ViewModel Pairing</td>
+            <td>Resolves entry page from <code>App.xaml.cs</code> / <code>AppShell.xaml</code>, flags non-core NuGet packages and <code>Platforms/</code> files, and pairs each <code>ContentPage</code> with its ViewModel via <code>x:DataType</code>, <code>&lt;ContentPage.BindingContext&gt;</code>, code-behind <code>BindingContext = new ...</code> / DI constructor parameters, or naming convention.</td>
+          </tr>
+          <tr>
+            <td><code>MauiXamlParser.cs</code></td>
+            <td>XAML Tree &amp; Binding Parsing</td>
+            <td>Parses <code>ContentPage</code> visual trees and <code>{Binding Path=..., StringFormat='...', Mode=...}</code> markup extensions while capturing line numbers and attached <code>Grid.Row</code> / <code>Grid.Column</code> coordinates.</td>
+          </tr>
+          <tr>
+            <td><code>MauiViewModelAnalyzer.cs</code></td>
+            <td>Roslyn MVVM State &amp; Command Analysis</td>
+            <td>Extracts <code>CommunityToolkit.Mvvm</code> (<code>[ObservableProperty]</code>, <code>[RelayCommand]</code>) and classic <code>INotifyPropertyChanged</code> / <code>ObservableCollection&lt;T&gt;</code> / <code>ICommand</code> patterns. Lowers scalar updates, collection edits, empty/count guards, <code>Task.Delay</code> (to <code>Cmd delay:</code>), and <code>HttpClient.GetStringAsync</code> (to <code>Http get:</code> + <code>toCmdKey:onSuccess:onError:</code>). Unrecognized C# statements are recorded as <code>Gap</code> diagnostics and emitted as safe comments.</td>
+          </tr>
+          <tr>
+            <td><code>SmallSharpMvuEmitter.cs</code></td>
+            <td>MVU DSL &amp; Manifest Codegen</td>
+            <td>Emits <code>SmalltalkMVUApp</code> subclasses with deterministic <code>init</code>, <code>update:model:</code> (<code>match:</code> with <code>#_</code> wildcard, immutable updates, parenthesized value-returning conditionals for cross-emitter parity), and <code>view:dispatch:</code> (widget cascades ending in <code>; yourself</code>), plus <code>Projects/Projects.st</code>. Maps layouts, <code>Frame</code>/<code>Border</code> (<code>Card</code>), <code>Entry</code>/<code>Editor</code> (<code>TextField</code> + <code>#set&lt;Prop&gt;</code> message), <code>CollectionView</code>/<code>ListView</code>, <code>Image</code>, <code>BoxView</code> (<code>Spacer</code>), flattens <code>Grid</code> with a <code>Warning</code>, and emits placeholder <code>Label</code> + <code>Gap</code> for unsupported controls.</td>
+          </tr>
+          <tr>
+            <td><code>MauiMigrator.cs</code></td>
+            <td>Orchestrator &amp; Post-Migration Validator</td>
+            <td>Writes generated <code>.st</code> files, validates them with <code>SmalltalkParser</code> and live <code>init</code> + <code>view:dispatch:</code> evaluation in <code>SmalltalkWorkspace</code>, optionally triggers <code>RebuildAllTargets()</code>, and writes <code>MIGRATION_REPORT.md</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
     <section id="browser">
-      <h2>8. SmalltalkBrowser &amp; CLI (<code>st2native</code>)</h2>
+      <h2>9. SmalltalkBrowser &amp; CLI (<code>st2native</code>)</h2>
       <ul>
-        <li><strong><code>SmalltalkBrowser</code> (Avalonia UI):</strong> Four-pane browser (<strong>Packages</strong>, <strong>Classes (Inheritance)</strong> with <strong>Built-ins</strong> / <strong>Class Side</strong> / <strong>Class Def</strong> controls and <strong>+ Class</strong>, <strong>Protocols</strong> with <strong>+ Protocol</strong>, and <strong>Methods</strong> with <strong>+ Method</strong>), surgical <code>Ctrl+S</code> / <code>Cmd+S</code> saving, nine lower workspace tabs (<strong>Smalltalk Source (.st)</strong>, <strong>Project Extraction Manifest</strong>, four extracted target code previews, <strong>Workspace (Print It: Ctrl+P)</strong>, <strong>Debugger</strong>, and <strong>Transcript &amp; Trace</strong>), and <strong>&#9654; Run Desktop App</strong> launching <code>LiveDesktopAppWindow</code> with live state, queued action count, and active <code>Tasks</code> / <code>Subs</code> counters.</li>
-        <li><strong><code>St2Native.Cli</code> (<code>st2native</code>):</strong> Supports one-shot expression evaluation with optional execution tracing (<code>st2native eval [--trace] &lt;projectDir&gt; "&lt;expr&gt;"</code>) and declarative project extraction + multi-target code generation into <code>Generated/&lt;ProjectName&gt;/</code>.</li>
+        <li><strong><code>SmalltalkBrowser</code> (Avalonia UI):</strong> Four-pane browser (<strong>Packages</strong>, <strong>Classes (Inheritance)</strong> with <strong>Built-ins</strong> / <strong>Class Side</strong> / <strong>Class Def</strong> controls and <strong>+ Class</strong>, <strong>Protocols</strong> with <strong>+ Protocol</strong>, and <strong>Methods</strong> with <strong>+ Method</strong>), surgical <code>Ctrl+S</code> / <code>Cmd+S</code> saving, nine lower workspace tabs (<strong>Smalltalk Source (.st)</strong>, <strong>Project Extraction Manifest</strong>, four extracted target code previews, <strong>Workspace (Print It: Ctrl+P)</strong>, <strong>Debugger</strong>, and <strong>Transcript &amp; Trace</strong>), <strong>&#9654; Run Desktop App</strong> launching <code>LiveDesktopAppWindow</code> with live state, queued action count, and active <code>Tasks</code> / <code>Subs</code> counters, and <strong>Import MAUI...</strong> to pick a .NET MAUI folder, migrate it via <code>MauiMigrator</code>, switch the workspace dynamically, and display <code>MIGRATION_REPORT.md</code> in the Transcript.</li>
+        <li><strong><code>St2Native.Cli</code> (<code>st2native</code>):</strong> Supports one-shot expression evaluation with optional execution tracing (<code>st2native eval [--trace] &lt;projectDir&gt; "&lt;expr&gt;"</code>), automated MAUI migration (<code>st2native migrate-maui &lt;mauiProjectDir&gt; [outputDir] [--build]</code>), and declarative project extraction + multi-target code generation into <code>Generated/&lt;ProjectName&gt;/</code>.</li>
       </ul>
       <div class="callout">
         <strong>Parity Guarantee:</strong> All computation expression desugaring, selector normalization, widget

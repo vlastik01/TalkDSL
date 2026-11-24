@@ -135,7 +135,8 @@
       <p class="subtitle">
         Get started with the Smalltalk System Browser, interactive step debugger, Transcript &amp; execution trace,
         async MVU multitasking (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>), F#-style computation
-        expressions, declarative project extraction, NuGet desktop interop, and runnable native targets.
+        expressions, .NET MAUI (XAML + MVVM) migration, declarative project extraction, NuGet desktop interop,
+        and runnable native targets.
       </p>
     </div>
   </header>
@@ -149,7 +150,8 @@
       <a href="#monads">5. Computation Expressions</a>
       <a href="#projects">6. Projects &amp; Platforms</a>
       <a href="#desktop-nuget">7. Desktop &amp; NuGet</a>
-      <a href="#cli">8. CLI &amp; Native Runners</a>
+      <a href="#maui-migration">8. Migrating MAUI Apps</a>
+      <a href="#cli">9. CLI &amp; Native Runners</a>
     </div>
   </nav>
 
@@ -168,7 +170,10 @@ dotnet run --project src/St2Native.Cli -- SampleApp AsyncTimerApp
 
 # Evaluate a Smalltalk expression from the command line (with optional --trace)
 dotnet run --project src/St2Native.Cli -- eval SampleApp "PricingEngine calculateTotalFor: 100 taxRate: 0.08"
-dotnet run --project src/St2Native.Cli -- eval --trace SampleApp "(CounterApp new) update: #increment model: (CounterApp new init)"</pre>
+dotnet run --project src/St2Native.Cli -- eval --trace SampleApp "(CounterApp new) update: #increment model: (CounterApp new init)"
+
+# Migrate a .NET MAUI (XAML + MVVM) app into SmallSharp MVU DSL and build native targets
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMaui ./TaskCounterMaui-SmallSharp --build</pre>
     </section>
 
     <section id="browser-workflow">
@@ -178,6 +183,7 @@ dotnet run --project src/St2Native.Cli -- eval --trace SampleApp "(CounterApp ne
         <li><strong>Create &amp; Edit Code In-Place:</strong> Use <strong>+ Class</strong>, <strong>+ Protocol</strong> (confirm with <code>Enter</code>, cancel with <code>Esc</code>), and <strong>+ Method</strong> to scaffold new items directly in the <strong>Smalltalk Source (.st)</strong> editor. Press <code>Ctrl+S</code> (or <code>Cmd+S</code>) to save surgically back to disk and automatically rebuild generated targets.</li>
         <li><strong>Evaluate &amp; Step in Workspace:</strong> Open the <strong>Workspace (Print It: Ctrl+P)</strong> tab, highlight any expression (or leave unselected to run the full buffer), and press <code>Ctrl+P</code> / <code>Cmd+P</code> to evaluate and insert <code>"=&gt; result"</code> inline, or click <strong>Debug It (Ctrl+D)</strong> / press <code>Ctrl+D</code> / <code>Cmd+D</code> to step through it line by line.</li>
         <li><strong>Run an MVU App Live:</strong> Click <strong>&#9654; Run Desktop App</strong> in the top toolbar to launch the currently selected <code>SmalltalkMVUApp</code> subclass (or the active project's <code>#entryClass</code> such as <code>CounterApp</code>, <code>TodoApp</code>, <code>AsyncDemoApp</code>, or <code>AsyncTimerApp</code>) in a live interactive window with a real-time model state, queued action, and active <code>Tasks</code> / <code>Subs</code> status bar.</li>
+        <li><strong>Import a .NET MAUI App:</strong> Click <strong>Import MAUI...</strong> in the top toolbar to pick a MAUI project folder. SmallSharp converts its XAML pages and MVVM ViewModels into a new SmallSharp workspace, loads it directly into the browser, and displays <code>MIGRATION_REPORT.md</code> in the <strong>Transcript &amp; Trace</strong> tab.</li>
         <li><strong>Inspect Extraction &amp; Native Code:</strong> Switch to <strong>Project Extraction Manifest</strong> to see included vs. pruned classes/methods, required libraries, and async runtime detection, or inspect <strong>Extracted Swift</strong>, <strong>Extracted Kotlin</strong>, <strong>Extracted C# Desktop (JIT)</strong>, and <strong>Extracted C# NativeAOT</strong>.</li>
       </ol>
       <h3>Keyboard Shortcuts</h3>
@@ -454,8 +460,84 @@ MyDesktopProject class &gt;&gt; spec [
       </table>
     </section>
 
+    <section id="maui-migration">
+      <h2>8. Migrating .NET MAUI Apps (XAML + MVVM)</h2>
+      <p>
+        SmallSharp includes an automated migrator for .NET MAUI apps built with XAML and MVVM
+        (<code>CommunityToolkit.Mvvm</code> or classic <code>INotifyPropertyChanged</code>). You can run it from the
+        CLI or directly inside <code>SmalltalkBrowser</code> via the <strong>Import MAUI...</strong> toolbar button.
+      </p>
+      <pre># Migrate the bundled MAUI MVVM sample and emit Swift, Kotlin, C#, and C# Desktop targets
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMaui ./TaskCounterMaui-SmallSharp --build
+
+# Open the migrated SmallSharp workspace in the live System Browser
+dotnet run --project src/SmalltalkBrowser -- ./TaskCounterMaui-SmallSharp</pre>
+      <h3>What Gets Migrated Automatically</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>MAUI Construct</th>
+            <th>SmallSharp MVU Equivalent</th>
+            <th>Notes / Diagnostics</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>ContentPage</code> + paired <code>ViewModel</code></td>
+            <td><code>SmalltalkMVUApp</code> subclass (<code>init</code>, <code>update:model:</code>, <code>view:dispatch:</code>)</td>
+            <td>Paired via <code>x:DataType</code>, <code>ContentPage.BindingContext</code>, code-behind assignment/DI, or <code>FooPage</code> &rarr; <code>FooViewModel</code> convention.</td>
+          </tr>
+          <tr>
+            <td><code>[ObservableProperty]</code> / <code>INotifyPropertyChanged</code> / <code>ObservableCollection&lt;T&gt;</code></td>
+            <td>Immutable model keys in <code>init</code> (camelCase symbols such as <code>#count</code>, <code>#tasks</code>)</td>
+            <td>Preserves scalar defaults and collection initializers as Smalltalk literals and arrays (<code>#( ... )</code>).</td>
+          </tr>
+          <tr>
+            <td><code>[RelayCommand]</code> / <code>ICommand</code> (sync)</td>
+            <td><code>match:</code> branches in <code>update:model:</code> using <code>at:putImmutable:</code>, <code>addImmutable:</code>, <code>removeAtImmutable:</code></td>
+            <td>Lowers <code>++</code>/<code>--</code>/<code>+=</code>/<code>-=</code>, boolean toggles, empty-string guards, and <code>ObservableCollection</code> add/remove/clear.</td>
+          </tr>
+          <tr>
+            <td><code>Task.Delay(ms)</code> / <code>HttpClient.GetStringAsync(url)</code></td>
+            <td><code>Cmd delay:key:msg:</code> / <code>(Http get: url) toCmdKey:onSuccess:onError:</code></td>
+            <td>Generates paired async completion branches (<code>#&lt;cmd&gt;Loaded</code>, <code>#&lt;cmd&gt;Failed</code>, <code>#&lt;cmd&gt;Done</code>).</td>
+          </tr>
+          <tr>
+            <td><code>VerticalStackLayout</code>, <code>HorizontalStackLayout</code>, <code>StackLayout</code>, <code>ScrollView</code>, <code>Frame</code>/<code>Border</code></td>
+            <td><code>VerticalStack</code>, <code>HorizontalStack</code>, <code>ScrollView</code>, <code>Card</code></td>
+            <td>Preserves <code>Spacing</code>, <code>Padding</code>, <code>CornerRadius</code>, <code>BackgroundColor</code>, and sizing props.</td>
+          </tr>
+          <tr>
+            <td><code>Label</code>, <code>Button</code>, <code>Entry</code>/<code>Editor</code>, <code>CollectionView</code>/<code>ListView</code>, <code>Image</code>, <code>BoxView</code></td>
+            <td><code>Label</code>, <code>Button</code>, <code>TextField</code>, <code>ListView</code>, <code>Image</code>, <code>Spacer</code></td>
+            <td>Supports <code>StringFormat</code>, <code>Command</code>/<code>CommandParameter</code>, and two-way <code>Entry</code> bindings via <code>onChange:</code> &rarr; <code>#set&lt;Prop&gt;</code>.</td>
+          </tr>
+          <tr>
+            <td><code>Grid</code> &amp; custom <code>ItemTemplate</code></td>
+            <td>Flattened nested stacks / simplified <code>ListView</code></td>
+            <td>Emits a <code>Warning</code> in <code>MIGRATION_REPORT.md</code> so you can refine layout details if needed.</td>
+          </tr>
+          <tr>
+            <td>Unsupported controls (e.g. <code>Switch</code>, <code>Picker</code>), external NuGets, complex C# APIs</td>
+            <td>Placeholder <code>Label</code> / safe comment in <code>update:model:</code></td>
+            <td>Logged as actionable <code>Gap</code> items in <code>MIGRATION_REPORT.md</code>; wire native services via <code>smallsharp.interop.json</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>Generated Output &amp; Validation</h3>
+      <ul>
+        <li><code>Shared/&lt;ProjectName&gt;.st</code> &mdash; migrated <code>SmalltalkMVUApp</code> classes ready for <code>SmalltalkInterpreter</code> and all native emitters.</li>
+        <li><code>Projects/Projects.st</code> &mdash; <code>SmallSharpProject</code> manifest targeting <code>#swift</code>, <code>#kotlin</code>, <code>#csharp</code>, and <code>#csharpDesktop</code>.</li>
+        <li><code>MIGRATION_REPORT.md</code> &mdash; full summary of migrated pages/properties/commands/widgets plus categorized <strong>Migration Gaps</strong>, <strong>Warnings</strong>, and <strong>Info</strong> diagnostics.</li>
+        <li>Every migration automatically runs <code>SmalltalkParser</code> and smoke-evaluates <code>init</code> and <code>view:dispatch:</code> before finishing.</li>
+      </ul>
+      <div class="tip">
+        <strong>Try the Sample Fixture:</strong> Explore <code>MauiSamples/TaskCounterMaui/</code> for a complete MAUI MVVM example (counters, two-way <code>Entry</code>, <code>ObservableCollection</code> tasks, async <code>HttpClient</code> fetch, and a <code>&lt;Switch&gt;</code> gap item).
+      </div>
+    </section>
+
     <section id="cli">
-      <h2>8. CLI (<code>st2native</code>) &amp; Running Generated Native Targets</h2>
+      <h2>9. CLI (<code>st2native</code>) &amp; Running Generated Native Targets</h2>
       <table>
         <thead>
           <tr>
@@ -471,6 +553,10 @@ MyDesktopProject class &gt;&gt; spec [
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- &lt;projectDir&gt; &lt;ProjectName&gt;</code></td>
             <td>Selects a named or class-named <code>SmallSharpProject</code> and emits its extracted native projects into <code>Generated/&lt;ProjectName&gt;/</code>.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- migrate-maui &lt;mauiDir&gt; [outDir] [--build]</code></td>
+            <td>Migrates a .NET MAUI (XAML + MVVM) project into SmallSharp MVU <code>.st</code> source, <code>Projects/Projects.st</code>, and <code>MIGRATION_REPORT.md</code>, validates the result, and optionally builds all native targets when <code>--build</code> is supplied.</td>
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- eval &lt;projectDir&gt; "&lt;expr&gt;"</code></td>
