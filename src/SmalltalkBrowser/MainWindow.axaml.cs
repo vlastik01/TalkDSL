@@ -150,21 +150,40 @@ public partial class MainWindow : Window
 
     private void LaunchLiveApp(SystemBrowserViewModel vm)
     {
-        var entryName = vm.Workspace.LastResolvedSpec?.Definition.EntryClass
-                        ?? vm.SelectedClass?.Name
-                        ?? "CounterApp";
+        var projectEntryName = vm.Workspace.LastResolvedSpec?.Definition.EntryClass;
 
-        var appCls = vm.Workspace.Classes.FirstOrDefault(c => c.Name == entryName && c.SuperclassName == "SmalltalkMVUApp")
-                     ?? vm.Workspace.Classes.FirstOrDefault(c => c.SuperclassName == "SmalltalkMVUApp");
+        var appCls = IsMvuAppClass(vm, vm.SelectedClass)
+            ? vm.SelectedClass
+            : (!string.IsNullOrWhiteSpace(projectEntryName)
+                ? vm.Workspace.Classes.FirstOrDefault(c => c.Name == projectEntryName && IsMvuAppClass(vm, c))
+                : null)
+              ?? vm.Workspace.Classes.FirstOrDefault(c => IsMvuAppClass(vm, c));
 
         if (appCls is null)
         {
-            vm.StatusMessage = $"No SmalltalkMVUApp subclass found for entry '{entryName}'.";
+            var requested = vm.SelectedClass?.Name ?? projectEntryName ?? "CounterApp";
+            vm.StatusMessage = $"No SmalltalkMVUApp subclass found for '{requested}'.";
             return;
         }
 
+        vm.StatusMessage = $"Launched live desktop app: {appCls.Name}";
         var win = new LiveDesktopAppWindow(vm.Workspace, appCls);
         win.Show(this);
+    }
+
+    private static bool IsMvuAppClass(SystemBrowserViewModel vm, St2Native.Core.Ast.ClassNode? cls)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var current = cls;
+        while (current is not null && visited.Add(current.Name))
+        {
+            if (current.SuperclassName == "SmalltalkMVUApp")
+                return true;
+            if (string.IsNullOrEmpty(current.SuperclassName))
+                return false;
+            current = vm.Workspace.Classes.FirstOrDefault(c => c.Name == current.SuperclassName);
+        }
+        return false;
     }
 }
 
