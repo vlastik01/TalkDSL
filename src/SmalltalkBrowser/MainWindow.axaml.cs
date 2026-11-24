@@ -1,13 +1,17 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Threading.Channels;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using SmalltalkBrowser.ViewModels;
 using St2Native.Core.Interpreter;
+using St2Native.Core.Migration.Maui;
+using St2Native.Core.Workspace;
 
 namespace SmalltalkBrowser;
 
@@ -16,6 +20,9 @@ public partial class MainWindow : Window
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly List<LiveDesktopAppWindow> _liveWindows = new();
     private volatile bool _isClosed;
+    private SystemBrowserViewModel? _boundVm;
+    private PropertyChangedEventHandler? _vmPropChangedHandler;
+    private Action? _vmDebuggerActivatedHandler;
 
     public MainWindow()
     {
@@ -34,88 +41,133 @@ public partial class MainWindow : Window
 
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
 
-        DataContextChanged += (_, _) =>
+        SmalltalkEditor.TextChanged += (_, _) =>
+        {
+            if (DataContext is SystemBrowserViewModel vm)
+                vm.EditorText = SmalltalkEditor.Text;
+        };
+
+        NewProtocolTextBox.KeyDown += (_, ke) =>
         {
             if (DataContext is not SystemBrowserViewModel vm) return;
-
-            SmalltalkEditor.Text = vm.EditorText;
-            WorkspaceEditor.Text = vm.WorkspacePlaygroundText;
-            SwiftEditor.Text = vm.SwiftPreview;
-            KotlinEditor.Text = vm.KotlinPreview;
-            CSharpDesktopEditor.Text = vm.CsharpDesktopPreview;
-            CSharpEditor.Text = vm.CsharpPreview;
-
-            SmalltalkEditor.TextChanged += (_, _) => vm.EditorText = SmalltalkEditor.Text;
-
-            vm.PropertyChanged += (_, e) =>
+            if (ke.Key == Key.Enter)
             {
-                if (e.PropertyName == nameof(vm.EditorText) && SmalltalkEditor.Text != vm.EditorText)
-                    SmalltalkEditor.Text = vm.EditorText;
-                else if (e.PropertyName == nameof(vm.SwiftPreview))
-                    SwiftEditor.Text = vm.SwiftPreview;
-                else if (e.PropertyName == nameof(vm.KotlinPreview))
-                    KotlinEditor.Text = vm.KotlinPreview;
-                else if (e.PropertyName == nameof(vm.CsharpDesktopPreview))
-                    CSharpDesktopEditor.Text = vm.CsharpDesktopPreview;
-                else if (e.PropertyName == nameof(vm.CsharpPreview))
-                    CSharpEditor.Text = vm.CsharpPreview;
-                else if (e.PropertyName == nameof(vm.IsAddingProtocol) && vm.IsAddingProtocol)
-                    Dispatcher.UIThread.Post(() => NewProtocolTextBox.Focus());
-                else if (e.PropertyName == nameof(vm.IsCreatingNewItem) && vm.IsCreatingNewItem)
-                    Dispatcher.UIThread.Post(() => SmalltalkEditor.Focus());
-            };
-
-            NewProtocolTextBox.KeyDown += (_, ke) =>
-            {
-                if (ke.Key == Key.Enter)
-                {
-                    vm.ConfirmNewProtocol();
-                    ke.Handled = true;
-                }
-                else if (ke.Key == Key.Escape)
-                {
-                    vm.CancelNewProtocol();
-                    ke.Handled = true;
-                }
-            };
-
-            vm.DebuggerActivated += () =>
-            {
-                if (!_isClosed)
-                    Activate();
-            };
-
-            void RenderDesignerCanvas()
-            {
-                if (_isClosed) return;
-                var (vpW, vpH) = vm.Designer.GetViewportBounds();
-                if (vpW.HasValue && vpH.HasValue)
-                {
-                    DesignerViewportFrame.Width = vpW.Value;
-                    DesignerViewportFrame.MinHeight = vpH.Value;
-                    DesignerViewportFrame.HorizontalAlignment = HorizontalAlignment.Center;
-                }
-                else
-                {
-                    DesignerViewportFrame.Width = double.NaN;
-                    DesignerViewportFrame.MinHeight = 260;
-                    DesignerViewportFrame.HorizontalAlignment = HorizontalAlignment.Stretch;
-                }
-
-                DesignerCanvasHost.Child = DesignerCanvasRenderer.Render(vm.Designer);
+                vm.ConfirmNewProtocol();
+                ke.Handled = true;
             }
-
-            vm.Designer.CanvasRefreshRequested += () => Dispatcher.UIThread.Post(RenderDesignerCanvas);
-            RenderDesignerCanvas();
-
-            RunDesktopAppButton.Click += (_, _) => LaunchLiveApp(vm);
-            DebugItButton.Click += (_, _) => RunWorkspaceSnippet(vm, stepInto: true);
-            ClassesListBox.Tapped += (_, _) =>
+            else if (ke.Key == Key.Escape)
             {
-                if (vm.SelectedClass is not null && vm.SelectedMethod is not null)
-                    vm.ShowClassDefinition();
-            };
+                vm.CancelNewProtocol();
+                ke.Handled = true;
+            }
         };
+
+        RunDesktopAppButton.Click += (_, _) =>
+        {
+            if (DataContext is SystemBrowserViewModel vm)
+                LaunchLiveApp(vm);
+        };
+        ImportMauiButton.Click += async (_, _) => await ImportMauiProjectAsync();
+        DebugItButton.Click += (_, _) =>
+        {
+            if (DataContext is SystemBrowserViewModel vm)
+                RunWorkspaceSnippet(vm, stepInto: true);
+        };
+        ClassesListBox.Tapped += (_, _) =>
+        {
+            if (DataContext is SystemBrowserViewModel vm && vm.SelectedClass is not null && vm.SelectedMethod is not null)
+                vm.ShowClassDefinition();
+        };
+
+        DataContextChanged += (_, _) => BindViewModel(DataContext as SystemBrowserViewModel);
+    }
+
+    private void BindViewModel(SystemBrowserViewModel? vm)
+    {
+        if (_boundVm is not null)
+        {
+            if (_vmPropChangedHandler is not null)
+                _boundVm.PropertyChanged -= _vmPropChangedHandler;
+            if (_vmDebuggerActivatedHandler is not null)
+                _boundVm.DebuggerActivated -= _vmDebuggerActivatedHandler;
+        }
+
+        _boundVm = vm;
+        if (vm is null) return;
+
+        SmalltalkEditor.Text = vm.EditorText;
+        WorkspaceEditor.Text = vm.WorkspacePlaygroundText;
+        SwiftEditor.Text = vm.SwiftPreview;
+        KotlinEditor.Text = vm.KotlinPreview;
+        CSharpDesktopEditor.Text = vm.CsharpDesktopPreview;
+        CSharpEditor.Text = vm.CsharpPreview;
+
+        _vmPropChangedHandler = (_, e) =>
+        {
+            if (e.PropertyName == nameof(vm.EditorText) && SmalltalkEditor.Text != vm.EditorText)
+                SmalltalkEditor.Text = vm.EditorText;
+            else if (e.PropertyName == nameof(vm.SwiftPreview))
+                SwiftEditor.Text = vm.SwiftPreview;
+            else if (e.PropertyName == nameof(vm.KotlinPreview))
+                KotlinEditor.Text = vm.KotlinPreview;
+            else if (e.PropertyName == nameof(vm.CsharpDesktopPreview))
+                CSharpDesktopEditor.Text = vm.CsharpDesktopPreview;
+            else if (e.PropertyName == nameof(vm.CsharpPreview))
+                CSharpEditor.Text = vm.CsharpPreview;
+            else if (e.PropertyName == nameof(vm.IsAddingProtocol) && vm.IsAddingProtocol)
+                Dispatcher.UIThread.Post(() => NewProtocolTextBox.Focus());
+            else if (e.PropertyName == nameof(vm.IsCreatingNewItem) && vm.IsCreatingNewItem)
+                Dispatcher.UIThread.Post(() => SmalltalkEditor.Focus());
+        };
+        vm.PropertyChanged += _vmPropChangedHandler;
+
+        _vmDebuggerActivatedHandler = () =>
+        {
+            if (!_isClosed)
+                Activate();
+        };
+        vm.DebuggerActivated += _vmDebuggerActivatedHandler;
+    }
+
+    private async Task ImportMauiProjectAsync()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Select .NET MAUI Project Folder to Migrate",
+            AllowMultiple = false
+        });
+
+        var selected = folders.FirstOrDefault();
+        var mauiPath = selected?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(mauiPath) || !Directory.Exists(mauiPath))
+            return;
+
+        if (DataContext is SystemBrowserViewModel currentVm)
+            currentVm.StatusMessage = $"Migrating MAUI project from {mauiPath}...";
+
+        var outDir = Path.Combine(
+            Directory.GetParent(mauiPath)?.FullName ?? Directory.GetCurrentDirectory(),
+            new DirectoryInfo(mauiPath).Name + "-SmallSharp");
+
+        try
+        {
+            var result = await Task.Run(() => MauiMigrator.Migrate(mauiPath, outDir, buildNativeTargets: true));
+            var newWorkspace = new SmalltalkWorkspace(result.OutputDirectory);
+            var newVm = new SystemBrowserViewModel(newWorkspace)
+            {
+                TranscriptText = result.ReportMarkdown,
+                StatusMessage =
+                    $"Imported MAUI '{result.ProjectName}' -> {result.EntryClassName} " +
+                    $"({result.WidgetsMapped} widgets, {result.CommandsMigrated} commands, {result.GapCount} gaps, {result.WarningCount} warnings). Report: {result.ReportPath}"
+            };
+
+            DataContext = newVm;
+        }
+        catch (Exception ex)
+        {
+            if (DataContext is SystemBrowserViewModel vm)
+                vm.StatusMessage = $"MAUI migration failed: {ex.Message}";
+        }
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs ke)

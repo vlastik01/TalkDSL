@@ -1,0 +1,892 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace St2Native.Core.Migration.Maui;
+
+public static class SmallSharpMvuEmitter
+{
+    public sealed record EmitOutput(
+        string AppStSource,
+        string ProjectsStSource,
+        string EntryClassName,
+        string ProjectManifestClassName,
+        int PropertiesEmitted,
+        int CommandsEmitted,
+        int WidgetsMapped);
+
+    public static EmitOutput Emit(MauiProjectInfo project)
+    {
+        var appSb = new StringBuilder();
+        var totalProps = 0;
+        var totalCmds = 0;
+        var totalWidgets = 0;
+
+        // If no pages were discovered, synthesize a minimal stub app so the output workspace still builds.
+        if (project.Pages.Count == 0)
+        {
+            var fallbackName = project.ProjectName.EndsWith("App", StringComparison.Ordinal)
+                ? project.ProjectName
+                : project.ProjectName + "App";
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Warning,
+                project.RootDirectory,
+                null,
+                "Pages",
+                "No MAUI ContentPage XAML files were found; emitted a starter SmalltalkMVUApp stub."));
+
+            appSb.AppendLine($"SmalltalkMVUApp subclass: #{fallbackName}");
+            appSb.AppendLine("    instanceVariableNames: ''");
+            appSb.AppendLine("    classVariableNames: ''.");
+            appSb.AppendLine();
+            appSb.AppendLine($"{fallbackName} >> init [");
+            appSb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+            appSb.AppendLine("    ^ #{ #title -> 'Migrated MAUI App' }");
+            appSb.AppendLine("]");
+            appSb.AppendLine();
+            appSb.AppendLine($"{fallbackName} >> update: msg model: model [");
+            appSb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+            appSb.AppendLine("    ^ msg match: #{");
+            appSb.AppendLine("        #_ -> [ model ]");
+            appSb.AppendLine("    }");
+            appSb.AppendLine("]");
+            appSb.AppendLine();
+            appSb.AppendLine($"{fallbackName} >> view: model dispatch: dispatch [");
+            appSb.AppendLine("    <protocol: 'ui-views'>");
+            appSb.AppendLine("    ^ VerticalStack new");
+            appSb.AppendLine("        spacing: 12;");
+            appSb.AppendLine("        padding: 20;");
+            appSb.AppendLine("        add: (Label new text: (model at: #title); fontSize: 22; bold; yourself);");
+            appSb.AppendLine("        yourself");
+            appSb.AppendLine("]");
+
+            var manifestNameFallback = project.ProjectName + "Project";
+            return new EmitOutput(
+                appSb.ToString(),
+                EmitProjectManifest(project.ProjectName, manifestNameFallback, fallbackName),
+                fallbackName,
+                manifestNameFallback,
+                1, 0, 2);
+        }
+
+        string? entryClassName = null;
+        for (int pIdx = 0; pIdx < project.Pages.Count; pIdx++)
+        {
+            var page = project.Pages[pIdx];
+            if (pIdx > 0) appSb.AppendLine();
+
+            var isEntry = !string.IsNullOrWhiteSpace(project.EntryPageName) &&
+                          page.PageName.Equals(project.EntryPageName, StringComparison.OrdinalIgnoreCase);
+            if (isEntry) entryClassName = page.AppClassName;
+
+            var ctx = EmitPage(page, project.Diagnostics, appSb);
+            totalProps += ctx.PropertiesEmitted;
+            totalCmds += ctx.CommandsEmitted;
+            totalWidgets += ctx.WidgetsMapped;
+        }
+
+        entryClassName ??= project.Pages[0].AppClassName;
+        var manifestClassName = project.ProjectName.EndsWith("Project", StringComparison.Ordinal)
+            ? project.ProjectName
+            : project.ProjectName + "Project";
+
+        var projectsSt = EmitProjectManifest(project.ProjectName, manifestClassName, entryClassName);
+
+        return new EmitOutput(
+            appSb.ToString(),
+            projectsSt,
+            entryClassName,
+            manifestClassName,
+            totalProps,
+            totalCmds,
+            totalWidgets);
+    }
+
+    private sealed class PageEmitContext
+    {
+        public Dictionary<string, MauiStateProperty> PropsByClr { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, MauiStateProperty> PropsByKey { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<MauiStateProperty> OrderedProps { get; } = new();
+        public Dictionary<string, MauiCommandInfo> CommandsByName { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> EditableKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public int WidgetsMapped { get; set; }
+        public int PropertiesEmitted => OrderedProps.Count;
+        public int CommandsEmitted => CommandsByName.Count;
+
+        public MauiStateProperty EnsureProperty(string clrName, bool isCollection = false)
+        {
+            if (PropsByClr.TryGetValue(clrName, out var existing))
+                return existing;
+
+            var key = MauiNaming.ToCamelCase(clrName);
+            if (PropsByKey.TryGetValue(key, out var existingKey))
+                return existingKey;
+
+            var synthesized = new MauiStateProperty
+            {
+                ClrName = clrName,
+                Key = key,
+                TypeName = isCollection ? "ObservableCollection<string>" : "string",
+                IsCollection = isCollection,
+                SmallSharpDefault = isCollection ? "#( )" : "''"
+            };
+            PropsByClr[clrName] = synthesized;
+            PropsByKey[key] = synthesized;
+            OrderedProps.Add(synthesized);
+            return synthesized;
+        }
+    }
+
+    private static PageEmitContext EmitPage(
+        MauiPageInfo page,
+        List<MauiMigrationDiagnostic> diagnostics,
+        StringBuilder sb)
+    {
+        var ctx = new PageEmitContext();
+
+        if (page.ViewModel is { } vm)
+        {
+            foreach (var prop in vm.Properties)
+            {
+                if (!ctx.PropsByKey.ContainsKey(prop.Key))
+                {
+                    ctx.PropsByClr[prop.ClrName] = prop;
+                    ctx.PropsByKey[prop.Key] = prop;
+                    ctx.OrderedProps.Add(prop);
+                }
+            }
+
+            foreach (var cmd in vm.Commands)
+            {
+                ctx.CommandsByName[cmd.CommandName] = cmd;
+            }
+        }
+
+        // Pre-scan XAML bindings to capture two-way Entry/Editor bindings & any unbound properties.
+        if (page.RootContent is not null)
+        {
+            CollectXamlBindings(page.RootContent, ctx);
+        }
+
+        var cls = page.AppClassName;
+        sb.AppendLine($"\"Migrated from MAUI {Path.GetFileName(page.XamlFilePath)}" +
+                      (page.ViewModel is not null ? $" + {page.ViewModel.ClassName}" : "") + "\"");
+        sb.AppendLine($"SmalltalkMVUApp subclass: #{cls}");
+        sb.AppendLine("    instanceVariableNames: ''");
+        sb.AppendLine("    classVariableNames: ''.");
+        sb.AppendLine();
+
+        // 1. init
+        EmitInit(cls, ctx, sb);
+        sb.AppendLine();
+
+        // 2. update:model:
+        EmitUpdate(cls, ctx, sb);
+        sb.AppendLine();
+
+        // 3. view:dispatch:
+        EmitView(cls, page, ctx, diagnostics, sb);
+
+        return ctx;
+    }
+
+    private static void CollectXamlBindings(MauiXamlNode node, PageEmitContext ctx)
+    {
+        var el = node.ElementName;
+        if (el is "Entry" or "Editor")
+        {
+            if (node.Bindings.TryGetValue("Text", out var tb) && tb.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(tb.Path);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
+        else if (el is "CollectionView" or "ListView")
+        {
+            if (node.Bindings.TryGetValue("ItemsSource", out var ib) && ib.Path != ".")
+            {
+                ctx.EnsureProperty(ib.Path, isCollection: true);
+            }
+        }
+        else if (node.Bindings.TryGetValue("Text", out var lb) && lb.Path != ".")
+        {
+            ctx.EnsureProperty(lb.Path);
+        }
+
+        if (node.Bindings.TryGetValue("Command", out var cb) && cb.Path != ".")
+        {
+            if (!ctx.CommandsByName.ContainsKey(cb.Path))
+            {
+                ctx.CommandsByName[cb.Path] = new MauiCommandInfo
+                {
+                    CommandName = cb.Path,
+                    MessageSymbol = MauiNaming.CommandToMessageSymbol(cb.Path),
+                    MethodName = cb.Path
+                };
+            }
+        }
+
+        foreach (var child in node.Children)
+            CollectXamlBindings(child, ctx);
+    }
+
+    private static void EmitInit(string cls, PageEmitContext ctx, StringBuilder sb)
+    {
+        sb.AppendLine($"{cls} >> init [");
+        sb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        if (ctx.OrderedProps.Count == 0)
+        {
+            sb.AppendLine("    ^ #{ }");
+        }
+        else
+        {
+            sb.AppendLine("    ^ #{");
+            for (int i = 0; i < ctx.OrderedProps.Count; i++)
+            {
+                var prop = ctx.OrderedProps[i];
+                var sep = i < ctx.OrderedProps.Count - 1 ? "." : "";
+                sb.AppendLine($"        #{prop.Key} -> {prop.SmallSharpDefault}{sep}");
+            }
+            sb.AppendLine("    }");
+        }
+        sb.AppendLine("]");
+    }
+
+    private static void EmitUpdate(string cls, PageEmitContext ctx, StringBuilder sb)
+    {
+        sb.AppendLine($"{cls} >> update: msg model: model [");
+        sb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        sb.AppendLine("    | rawType msgType |");
+        sb.AppendLine("    rawType := msg at: #type.");
+        sb.AppendLine("    msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].");
+        sb.AppendLine("    ^ msgType match: #{");
+
+        var emittedBranches = new HashSet<string>(StringComparer.Ordinal);
+
+        // Two-way Entry/Editor setters: #set<Prop> -> [ model at: #<key> putImmutable: (msg at: #value) ]
+        foreach (var key in ctx.EditableKeys.OrderBy(k => k, StringComparer.Ordinal))
+        {
+            var setterSym = "set" + char.ToUpperInvariant(key[0]) + (key.Length > 1 ? key[1..] : "");
+            if (emittedBranches.Add(setterSym))
+            {
+                sb.AppendLine($"        #{setterSym} -> [");
+                sb.AppendLine($"            model at: #{key} putImmutable: (msg at: #value)");
+                sb.AppendLine("        ].");
+            }
+        }
+
+        // Command branches + any follow-up async completion branches.
+        var asyncFollowUpBranches = new List<(string Symbol, string Body)>();
+
+        foreach (var cmd in ctx.CommandsByName.Values)
+        {
+            if (!emittedBranches.Add(cmd.MessageSymbol))
+                continue;
+
+            var body = BuildCommandBranchBody(cmd.Operations, asyncFollowUpBranches);
+            sb.AppendLine($"        #{cmd.MessageSymbol} -> [");
+            foreach (var line in body.Split('\n'))
+                sb.AppendLine($"            {line}");
+            sb.AppendLine("        ].");
+        }
+
+        foreach (var (sym, body) in asyncFollowUpBranches)
+        {
+            if (!emittedBranches.Add(sym))
+                continue;
+            sb.AppendLine($"        #{sym} -> [");
+            foreach (var line in body.Split('\n'))
+                sb.AppendLine($"            {line}");
+            sb.AppendLine("        ].");
+        }
+
+        sb.AppendLine("        #_ -> [ model ]");
+        sb.AppendLine("    }");
+        sb.AppendLine("]");
+    }
+
+    private static string BuildCommandBranchBody(
+        List<MauiActionOp> ops,
+        List<(string Symbol, string Body)> asyncFollowUps)
+    {
+        if (ops.Count == 0)
+            return "model";
+
+        // Split leading guard (e.g., if (string.IsNullOrWhiteSpace(NewTaskText)) return;)
+        if (ops[0] is GuardReturnIfEmptyOp guard)
+        {
+            var restBody = BuildCommandBranchBody(ops.Skip(1).ToList(), asyncFollowUps);
+            var indentedRest = string.Join("\n", restBody.Split('\n').Select(l => "    " + l));
+            return $"(((model at: #{guard.PropertyKey}) == '')\n" +
+                   "    ifTrue: [ model ]\n" +
+                   "    ifFalse: [\n" +
+                   $"{indentedRest}\n" +
+                   "    ])";
+        }
+
+        var lines = new List<string>();
+        var stateOps = new List<MauiActionOp>();
+        string? attachedCmdExpr = null;
+
+        foreach (var op in ops)
+        {
+            switch (op)
+            {
+                case UnsupportedStatementOp unsup:
+                    var safeComment = unsup.RawCSharp.Replace("\"", "'");
+                    lines.Add($"\"TODO (MAUI line {unsup.Line}): {safeComment}\"");
+                    break;
+
+                case DelayCmdOp delayOp:
+                    attachedCmdExpr = $"(Cmd delay: {delayOp.DelayMsExpr} key: #{delayOp.KeySymbol} msg: #{delayOp.CompletionMsgSymbol})";
+                    var followBody = BuildCommandBranchBody(delayOp.FollowUpOps, asyncFollowUps);
+                    asyncFollowUps.Add((delayOp.CompletionMsgSymbol, followBody));
+                    break;
+
+                case HttpGetCmdOp httpOp:
+                    attachedCmdExpr =
+                        $"((Http get: {httpOp.UrlExpr})\n" +
+                        $"    toCmdKey: #{httpOp.KeySymbol}\n" +
+                        $"    onSuccess: [ :body | #{{ #type -> #{httpOp.LoadedMsgSymbol}. #payload -> body }} ]\n" +
+                        $"    onError: [ :err | #{{ #type -> #{httpOp.FailedMsgSymbol}. #error -> err }} ])";
+
+                    // Emit loaded & failed follow-up branches.
+                    var loadedOps = new List<MauiActionOp>();
+                    if (!string.IsNullOrWhiteSpace(httpOp.StatusTargetKey))
+                        loadedOps.Add(new SetPropertyOp(httpOp.StatusTargetKey!, "'Loaded'"));
+                    if (!string.IsNullOrWhiteSpace(httpOp.ResultTargetKey))
+                        loadedOps.Add(new SetPropertyOp(httpOp.ResultTargetKey!, "(msg at: #payload)"));
+                    asyncFollowUps.Add((httpOp.LoadedMsgSymbol, BuildCommandBranchBody(loadedOps, asyncFollowUps)));
+
+                    var failedOps = new List<MauiActionOp>();
+                    if (!string.IsNullOrWhiteSpace(httpOp.StatusTargetKey))
+                        failedOps.Add(new SetPropertyOp(httpOp.StatusTargetKey!, "'Error'"));
+                    if (!string.IsNullOrWhiteSpace(httpOp.ErrorTargetKey))
+                        failedOps.Add(new SetPropertyOp(httpOp.ErrorTargetKey!, "(msg at: #error)"));
+                    asyncFollowUps.Add((httpOp.FailedMsgSymbol, BuildCommandBranchBody(failedOps, asyncFollowUps)));
+                    break;
+
+                default:
+                    stateOps.Add(op);
+                    break;
+            }
+        }
+
+        string finalModelExpr;
+        if (stateOps.Count == 0)
+        {
+            finalModelExpr = "model";
+        }
+        else if (stateOps.Count == 1)
+        {
+            finalModelExpr = EmitSingleStateOp("model", stateOps[0]);
+        }
+        else
+        {
+            // Use block-local temporary `| next |` for deterministic sequential updates.
+            lines.Insert(0, "| next |");
+            lines.Add("next := model.");
+            foreach (var sop in stateOps)
+            {
+                var stepExpr = EmitSingleStateOp("next", sop);
+                lines.Add($"next := {stepExpr}.");
+            }
+            finalModelExpr = "next";
+        }
+
+        if (attachedCmdExpr is not null)
+        {
+            var wrappedModel = finalModelExpr.Contains(' ') ? $"({finalModelExpr})" : finalModelExpr;
+            lines.Add($"{wrappedModel}\n    withCmd: {attachedCmdExpr}");
+        }
+        else
+        {
+            lines.Add(finalModelExpr);
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    private static string EmitSingleStateOp(string modelVar, MauiActionOp op)
+    {
+        static string RebindModel(string expr, string mv)
+            => mv == "model" ? expr : expr.Replace("(model at:", $"({mv} at:", StringComparison.Ordinal);
+
+        return op switch
+        {
+            SetPropertyOp set =>
+                $"{modelVar} at: #{set.TargetKey} putImmutable: {RebindModel(set.SmallSharpExpr, modelVar)}",
+
+            IncrementPropertyOp inc =>
+                $"{modelVar} at: #{inc.TargetKey} putImmutable: (({modelVar} at: #{inc.TargetKey}) {(inc.Subtract ? "-" : "+")} {RebindModel(inc.DeltaExpr, modelVar)})",
+
+            ToggleBoolOp tog =>
+                $"{modelVar} at: #{tog.TargetKey} putImmutable: (({modelVar} at: #{tog.TargetKey}) ifTrue: [ false ] ifFalse: [ true ])",
+
+            CollectionAddOp add =>
+                $"{modelVar} at: #{add.TargetKey} putImmutable: (({modelVar} at: #{add.TargetKey}) addImmutable: {RebindModel(add.ItemExpr, modelVar)})",
+
+            CollectionRemoveAtOp rem when rem.IsLast =>
+                $"((((({modelVar} at: #{rem.TargetKey}) size) > 0) ifTrue: [ {modelVar} at: #{rem.TargetKey} putImmutable: (({modelVar} at: #{rem.TargetKey}) removeAtImmutable: (({modelVar} at: #{rem.TargetKey}) size)) ] ifFalse: [ {modelVar} ]))",
+
+            CollectionRemoveAtOp rem =>
+                $"((((({modelVar} at: #{rem.TargetKey}) size) > 0) ifTrue: [ {modelVar} at: #{rem.TargetKey} putImmutable: (({modelVar} at: #{rem.TargetKey}) removeAtImmutable: {RebindModel(rem.IndexExpr, modelVar)}) ] ifFalse: [ {modelVar} ]))",
+
+            CollectionClearOp clr =>
+                $"{modelVar} at: #{clr.TargetKey} putImmutable: #( )",
+
+            _ => modelVar
+        };
+    }
+
+    private static void EmitView(
+        string cls,
+        MauiPageInfo page,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        StringBuilder sb)
+    {
+        sb.AppendLine($"{cls} >> view: model dispatch: dispatch [");
+        sb.AppendLine("    <protocol: 'ui-views'>");
+
+        if (page.RootContent is null)
+        {
+            sb.AppendLine("    ^ VerticalStack new");
+            sb.AppendLine("        spacing: 12;");
+            sb.AppendLine("        padding: 20;");
+            sb.AppendLine("        yourself");
+            sb.AppendLine("]");
+            return;
+        }
+
+        var expr = EmitWidgetExpression(page.RootContent, ctx, diagnostics, indentLevel: 1);
+        sb.AppendLine($"    ^ {expr}");
+        sb.AppendLine("]");
+    }
+
+    private static string EmitWidgetExpression(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        var pad = new string(' ', (indentLevel + 1) * 4);
+        var el = node.ElementName;
+
+        // Handle Grid by lowering rows/columns to nested VerticalStack / HorizontalStack.
+        if (el == "Grid")
+        {
+            ctx.WidgetsMapped++;
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Warning,
+                node.SourceFile,
+                node.Line,
+                "Grid",
+                "MAUI <Grid> was flattened into nested VerticalStack/HorizontalStack rows for MVP.",
+                "Refine spacing/alignment in view:dispatch: if exact proportional columns are required."));
+
+            return EmitGridAsStacks(node, ctx, diagnostics, indentLevel);
+        }
+
+        string? widgetClass = el switch
+        {
+            "VerticalStackLayout" => "VerticalStack",
+            "HorizontalStackLayout" => "HorizontalStack",
+            "StackLayout" => node.Attributes.TryGetValue("Orientation", out var orient) &&
+                             orient.Equals("Horizontal", StringComparison.OrdinalIgnoreCase)
+                ? "HorizontalStack"
+                : "VerticalStack",
+            "ScrollView" => "ScrollView",
+            "Frame" or "Border" => "Card",
+            "Label" => "Label",
+            "Button" => "Button",
+            "Entry" or "Editor" => "TextField",
+            "CollectionView" or "ListView" => "ListView",
+            "Image" => "Image",
+            "BoxView" => "Spacer",
+            _ => null
+        };
+
+        if (widgetClass is null)
+        {
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Gap,
+                node.SourceFile,
+                node.Line,
+                el,
+                $"MAUI control <{el}> does not have a direct built-in SmallSharp widget in MVP; emitted a placeholder Label.",
+                "Replace with a custom View subclass or compose using built-in SmallSharp widgets."));
+
+            return $"Label new text: {MauiNaming.EscapeSmalltalkString($"[Unsupported MAUI control: {el}]")}; fontSize: 13; color: #gray; yourself";
+        }
+
+        ctx.WidgetsMapped++;
+        var cascades = new List<string>();
+
+        // Common View styling props.
+        if (TryExtractFirstNumber(node, "Padding", out var padding))
+            cascades.Add($"padding: {padding}");
+        if (TryExtractFirstNumber(node, "Spacing", out var spacing))
+            cascades.Add($"spacing: {spacing}");
+        if (TryExtractFirstNumber(node, "CornerRadius", out var radius))
+            cascades.Add($"cornerRadius: {radius}");
+        if (TryExtractFirstNumber(node, "WidthRequest", out var width))
+            cascades.Add($"width: {width}");
+        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
+            cascades.Add($"height: {height}");
+        if (TryExtractFirstNumber(node, "Opacity", out var opacity))
+            cascades.Add($"opacity: {opacity}");
+        if (TryExtractColor(node, "BackgroundColor", out var bg))
+            cascades.Add($"backgroundColor: {bg}");
+
+        switch (widgetClass)
+        {
+            case "Label":
+            {
+                var textExpr = ResolveTextExpression(node, ctx, fallback: "");
+                cascades.Insert(0, $"text: {textExpr}");
+                if (TryExtractFirstNumber(node, "FontSize", out var fs))
+                    cascades.Add($"fontSize: {fs}");
+                if (node.Attributes.TryGetValue("FontAttributes", out var fa))
+                {
+                    if (fa.Contains("Bold", StringComparison.OrdinalIgnoreCase)) cascades.Add("bold");
+                    if (fa.Contains("Italic", StringComparison.OrdinalIgnoreCase)) cascades.Add("italic");
+                }
+                if (TryExtractColor(node, "TextColor", out var tc))
+                    cascades.Add($"color: {tc}");
+                break;
+            }
+
+            case "Button":
+            {
+                var textExpr = ResolveTextExpression(node, ctx, fallback: "Button");
+                cascades.Insert(0, $"text: {textExpr}");
+                if (TryExtractColor(node, "TextColor", out var tc))
+                    cascades.Add($"foregroundColor: {tc}");
+
+                if (node.Bindings.TryGetValue("Command", out var cmdBinding))
+                {
+                    var msgSym = ResolveCommandSymbol(cmdBinding.Path, ctx);
+                    if (node.Bindings.TryGetValue("CommandParameter", out var paramBinding))
+                    {
+                        var paramKey = MauiNaming.ToCamelCase(paramBinding.Path);
+                        cascades.Add($"onTap: [ dispatch value: #{{ #type -> #{msgSym}. #value -> (model at: #{paramKey}) }} ]");
+                    }
+                    else if (node.Attributes.TryGetValue("CommandParameter", out var literalParam))
+                    {
+                        cascades.Add($"onTap: [ dispatch value: #{{ #type -> #{msgSym}. #value -> {MauiNaming.EscapeSmalltalkString(literalParam)} }} ]");
+                    }
+                    else
+                    {
+                        cascades.Add($"onTap: [ dispatch value: #{msgSym} ]");
+                    }
+                }
+                else if (node.Attributes.TryGetValue("Clicked", out var clickedHandler))
+                {
+                    var sym = MauiNaming.ToCamelCase(clickedHandler.Replace("On", ""));
+                    cascades.Add($"onTap: [ dispatch value: #{sym} ]");
+                }
+                break;
+            }
+
+            case "TextField":
+            {
+                if (node.Bindings.TryGetValue("Text", out var textBinding) && textBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(textBinding.Path);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"text: (model at: #{prop.Key}) asString");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+                else if (node.Attributes.TryGetValue("Text", out var litText))
+                {
+                    cascades.Insert(0, $"text: {MauiNaming.EscapeSmalltalkString(litText)}");
+                }
+
+                if (node.Attributes.TryGetValue("Placeholder", out var ph))
+                    cascades.Add($"placeholder: {MauiNaming.EscapeSmalltalkString(ph)}");
+                break;
+            }
+
+            case "ListView":
+            {
+                if (node.Bindings.TryGetValue("ItemsSource", out var itemsBinding) && itemsBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(itemsBinding.Path, isCollection: true);
+                    cascades.Insert(0, $"items: (model at: #{prop.Key})");
+                }
+                else
+                {
+                    cascades.Insert(0, "items: #( )");
+                }
+
+                if (!node.Attributes.ContainsKey("Spacing"))
+                    cascades.Add("spacing: 8");
+
+                if (node.HasItemTemplate)
+                {
+                    diagnostics.Add(new MauiMigrationDiagnostic(
+                        MauiDiagnosticSeverity.Warning,
+                        node.SourceFile,
+                        node.Line,
+                        $"{el}.ItemTemplate",
+                        $"Custom <{el}.ItemTemplate> simplified to SmallSharp ListView string rows.",
+                        "For rich row layouts, map over the collection in view:dispatch: or extend ListView."));
+                }
+                break;
+            }
+
+            case "Image":
+            {
+                if (node.Attributes.TryGetValue("Source", out var src))
+                    cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(src)}");
+                if (node.Attributes.TryGetValue("Aspect", out var aspect) &&
+                    aspect.Contains("Fit", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("aspectFit");
+                break;
+            }
+
+            case "Spacer":
+            {
+                if (TryExtractFirstNumber(node, "HeightRequest", out var h))
+                    cascades.Add($"minLength: {h}");
+                else if (TryExtractFirstNumber(node, "WidthRequest", out var w))
+                    cascades.Add($"minLength: {w}");
+                else
+                    cascades.Add("minLength: 12");
+                break;
+            }
+
+            case "ScrollView":
+            {
+                if (node.Attributes.TryGetValue("Orientation", out var so) &&
+                    so.Equals("Horizontal", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("orientation: #horizontal");
+                goto case "__layoutChildren";
+            }
+
+            case "VerticalStack":
+            case "HorizontalStack":
+            case "Card":
+            case "__layoutChildren":
+            {
+                foreach (var child in node.Children)
+                {
+                    var childExpr = EmitWidgetExpression(child, ctx, diagnostics, indentLevel + 1);
+                    cascades.Add($"add: ({childExpr})");
+                }
+                break;
+            }
+        }
+
+        if (cascades.Count == 0)
+            return $"{widgetClass} new yourself";
+
+        // Keep simple leaf widgets concise on one line when possible.
+        bool isContainer = widgetClass is "VerticalStack" or "HorizontalStack" or "ScrollView" or "Card";
+        if (!isContainer && cascades.Count <= 4 && cascades.All(c => !c.Contains('\n')))
+        {
+            return $"{widgetClass} new {string.Join("; ", cascades)}; yourself";
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"{widgetClass} new");
+        foreach (var c in cascades)
+            sb.AppendLine($"{pad}{c};");
+        sb.Append($"{pad}yourself");
+        return sb.ToString();
+    }
+
+    private static string EmitGridAsStacks(
+        MauiXamlNode grid,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        var pad = new string(' ', (indentLevel + 1) * 4);
+        var rows = grid.Children
+            .GroupBy(c => c.GridRow)
+            .OrderBy(g => g.Key)
+            .ToList();
+
+        var sb = new StringBuilder();
+        sb.AppendLine("VerticalStack new");
+        if (TryExtractFirstNumber(grid, "RowSpacing", out var rs))
+            sb.AppendLine($"{pad}spacing: {rs};");
+        else
+            sb.AppendLine($"{pad}spacing: 8;");
+        if (TryExtractFirstNumber(grid, "Padding", out var gp))
+            sb.AppendLine($"{pad}padding: {gp};");
+
+        foreach (var rowGroup in rows)
+        {
+            var orderedCols = rowGroup.OrderBy(c => c.GridColumn).ToList();
+            if (orderedCols.Count == 1)
+            {
+                var childExpr = EmitWidgetExpression(orderedCols[0], ctx, diagnostics, indentLevel + 1);
+                sb.AppendLine($"{pad}add: ({childExpr});");
+            }
+            else
+            {
+                var colPad = new string(' ', (indentLevel + 2) * 4);
+                var rowSb = new StringBuilder();
+                rowSb.AppendLine("HorizontalStack new");
+                if (TryExtractFirstNumber(grid, "ColumnSpacing", out var cs))
+                    rowSb.AppendLine($"{colPad}spacing: {cs};");
+                else
+                    rowSb.AppendLine($"{colPad}spacing: 8;");
+                foreach (var cell in orderedCols)
+                {
+                    var cellExpr = EmitWidgetExpression(cell, ctx, diagnostics, indentLevel + 2);
+                    rowSb.AppendLine($"{colPad}add: ({cellExpr});");
+                }
+                rowSb.Append($"{colPad}yourself");
+                sb.AppendLine($"{pad}add: ({rowSb});");
+            }
+        }
+
+        sb.Append($"{pad}yourself");
+        return sb.ToString();
+    }
+
+    private static string ResolveTextExpression(MauiXamlNode node, PageEmitContext ctx, string fallback)
+    {
+        if (node.Bindings.TryGetValue("Text", out var binding))
+        {
+            var prop = ctx.EnsureProperty(binding.Path);
+            var valExpr = $"(model at: #{prop.Key}) asString";
+
+            if (!string.IsNullOrEmpty(binding.StringFormat))
+            {
+                return BuildFormattedStringExpression(binding.StringFormat, valExpr);
+            }
+
+            return valExpr;
+        }
+
+        if (node.Attributes.TryGetValue("Text", out var lit))
+            return MauiNaming.EscapeSmalltalkString(lit);
+
+        return MauiNaming.EscapeSmalltalkString(fallback);
+    }
+
+    private static string BuildFormattedStringExpression(string format, string argExpr)
+    {
+        var idx = format.IndexOf("{0", StringComparison.Ordinal);
+        if (idx < 0)
+            return MauiNaming.EscapeSmalltalkString(format);
+
+        var closeIdx = format.IndexOf('}', idx);
+        if (closeIdx < 0)
+            return MauiNaming.EscapeSmalltalkString(format);
+
+        var prefix = format[..idx];
+        var suffix = format[(closeIdx + 1)..];
+        var parts = new List<string>();
+        if (prefix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(prefix));
+        parts.Add(argExpr);
+        if (suffix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(suffix));
+
+        return "(" + string.Join(", ", parts) + ")";
+    }
+
+    private static string ResolveCommandSymbol(string bindingPath, PageEmitContext ctx)
+    {
+        if (ctx.CommandsByName.TryGetValue(bindingPath, out var cmd))
+            return cmd.MessageSymbol;
+        return MauiNaming.CommandToMessageSymbol(bindingPath);
+    }
+
+    private static bool TryExtractFirstNumber(MauiXamlNode node, string attrName, out string numText)
+    {
+        numText = string.Empty;
+        if (!node.Attributes.TryGetValue(attrName, out var raw) || string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        // Handle Thickness ("16,12" -> 16) and named FontSize ("Title", "Header", etc.).
+        if (attrName.Equals("FontSize", StringComparison.OrdinalIgnoreCase))
+        {
+            var named = raw.Trim().ToLowerInvariant() switch
+            {
+                "micro" => "10",
+                "small" => "12",
+                "body" => "14",
+                "default" => "14",
+                "medium" => "16",
+                "subtitle" => "18",
+                "large" => "20",
+                "title" => "24",
+                "header" => "28",
+                _ => null
+            };
+            if (named is not null)
+            {
+                numText = named;
+                return true;
+            }
+        }
+
+        var firstToken = raw.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (firstToken is not null &&
+            double.TryParse(firstToken, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
+        {
+            numText = d == Math.Floor(d)
+                ? ((long)d).ToString(CultureInfo.InvariantCulture)
+                : d.ToString("0.##", CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryExtractColor(MauiXamlNode node, string attrName, out string smallSharpColor)
+    {
+        smallSharpColor = string.Empty;
+        if (!node.Attributes.TryGetValue(attrName, out var raw) || string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        raw = raw.Trim();
+        if (raw.StartsWith('#'))
+        {
+            smallSharpColor = MauiNaming.EscapeSmalltalkString(raw);
+            return true;
+        }
+
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "blue", "red", "green", "yellow", "orange", "purple", "pink",
+            "gray", "grey", "white", "black", "transparent", "clear",
+            "cyan", "teal", "indigo", "mint", "brown"
+        };
+        if (known.Contains(raw))
+        {
+            smallSharpColor = "#" + raw.ToLowerInvariant();
+            return true;
+        }
+
+        smallSharpColor = MauiNaming.EscapeSmalltalkString(raw);
+        return true;
+    }
+
+    private static string EmitProjectManifest(string projectName, string manifestClassName, string entryClassName)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"SmallSharpProject subclass: #{manifestClassName}");
+        sb.AppendLine("    instanceVariableNames: ''");
+        sb.AppendLine("    classVariableNames: ''.");
+        sb.AppendLine();
+        sb.AppendLine($"{manifestClassName} class >> spec [");
+        sb.AppendLine("    <protocol: 'project-spec'>");
+        sb.AppendLine("    ^ #{");
+        sb.AppendLine($"        #name -> {MauiNaming.EscapeSmalltalkString(projectName)}.");
+        sb.AppendLine($"        #entryClass -> #{entryClassName}.");
+        sb.AppendLine("        #packages -> #( ).");
+        sb.AppendLine("        #targets -> #( #swift #kotlin #csharp #csharpDesktop ).");
+        sb.AppendLine("        #excludeProtocols -> #( 'tests' 'dev-playground' 'project-spec' ).");
+        sb.AppendLine("        #interopLibraries -> #( ).");
+        sb.AppendLine("        #assets -> #( )");
+        sb.AppendLine("    }");
+        sb.AppendLine("]");
+        return sb.ToString();
+    }
+}

@@ -1276,6 +1276,15 @@ public struct SmallSharpWidgetView: View {
             let title = ssAsString(node.props["text"] ?? "Button")
             let onTap = node.props["onTap"] ?? nil
             base = AnyView(SwiftUI.Button(title) { _ = ssCallBlock(onTap) })
+        case "TextField":
+            let currentText = ssAsString(node.props["text"] ?? "")
+            let placeholder = ssAsString(node.props["placeholder"] ?? "")
+            let onChange = node.props["onChange"] ?? nil
+            let binding = Binding<String>(
+                get: { currentText },
+                set: { newVal in _ = ssCallBlock(onChange, newVal) }
+            )
+            base = AnyView(SwiftUI.TextField(placeholder, text: binding).textFieldStyle(.roundedBorder))
         case "ListView":
             let items = ((node.props["items"] ?? nil) as? [Any?]) ?? []
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 6))
