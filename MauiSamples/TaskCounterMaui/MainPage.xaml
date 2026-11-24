@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:TaskCounterMaui.ViewModels"
+             x:Class="TaskCounterMaui.MainPage"
+             x:DataType="vm:MainViewModel"
+             Title="Task Counter">
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="14">
+            <Label Text="MAUI Task Counter"
+                   FontSize="24"
+                   FontAttributes="Bold" />
+
+            <Frame Padding="14" CornerRadius="10" BackgroundColor="#1E1E2E">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="{Binding Count, StringFormat='Count: {0}'}"
+                           FontSize="20"
+                           FontAttributes="Bold" />
+                    <HorizontalStackLayout Spacing="10">
+                        <Button Text="-" Command="{Binding DecrementCommand}" />
+                        <Button Text="+" Command="{Binding IncrementCommand}" />
+                        <Button Text="Reset" Command="{Binding ResetCommand}" />
+                    </HorizontalStackLayout>
+                </VerticalStackLayout>
+            </Frame>
+
+            <HorizontalStackLayout Spacing="10">
+                <Entry Text="{Binding NewTaskText, Mode=TwoWay}"
+                       Placeholder="Enter a new task..." />
+                <Button Text="Add Task" Command="{Binding AddTaskCommand}" />
+                <Button Text="Remove Last" Command="{Binding RemoveLastTaskCommand}" />
+            </HorizontalStackLayout>
+
+            <CollectionView ItemsSource="{Binding Tasks}" />
+
+            <HorizontalStackLayout Spacing="10">
+                <Button Text="Fetch Quote" Command="{Binding FetchQuoteCommand}" />
+                <Label Text="{Binding Status, StringFormat='Status: {0}'}" FontSize="14" />
+            </HorizontalStackLayout>
+            <Label Text="{Binding QuoteResponse}" FontSize="13" />
+
+            <!-- Unsupported control to verify gap reporting -->
+            <Switch IsToggled="{Binding DarkMode}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

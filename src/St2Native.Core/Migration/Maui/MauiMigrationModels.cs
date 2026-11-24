@@ -1,0 +1,196 @@
+namespace St2Native.Core.Migration.Maui;
+
+public enum MauiDiagnosticSeverity
+{
+    Info,
+    Warning,
+    Gap
+}
+
+public sealed record MauiMigrationDiagnostic(
+    MauiDiagnosticSeverity Severity,
+    string SourceFile,
+    int? Line,
+    string Subject,
+    string Message,
+    string? Suggestion = null);
+
+public sealed record MauiBinding(
+    string Path,
+    string? StringFormat,
+    string? Mode,
+    string RawExpression);
+
+public sealed class MauiXamlNode
+{
+    public string ElementName { get; set; } = string.Empty;
+    public string SourceFile { get; set; } = string.Empty;
+    public int Line { get; set; }
+    public Dictionary<string, string> Attributes { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, MauiBinding> Bindings { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<MauiXamlNode> Children { get; } = new();
+    public int GridRow { get; set; }
+    public int GridColumn { get; set; }
+    public bool HasItemTemplate { get; set; }
+}
+
+public sealed class MauiStateProperty
+{
+    public string ClrName { get; set; } = string.Empty;
+    public string Key { get; set; } = string.Empty;
+    public string TypeName { get; set; } = "string";
+    public bool IsCollection { get; set; }
+    public string SmallSharpDefault { get; set; } = "''";
+    public string SourceFile { get; set; } = string.Empty;
+    public int Line { get; set; }
+}
+
+public abstract record MauiActionOp;
+
+public sealed record SetPropertyOp(string TargetKey, string SmallSharpExpr) : MauiActionOp;
+
+public sealed record IncrementPropertyOp(string TargetKey, string DeltaExpr, bool Subtract) : MauiActionOp;
+
+public sealed record ToggleBoolOp(string TargetKey) : MauiActionOp;
+
+public sealed record CollectionAddOp(string TargetKey, string ItemExpr) : MauiActionOp;
+
+public sealed record CollectionRemoveAtOp(string TargetKey, string IndexExpr, bool IsLast) : MauiActionOp;
+
+public sealed record CollectionClearOp(string TargetKey) : MauiActionOp;
+
+public sealed record GuardReturnIfEmptyOp(string PropertyKey) : MauiActionOp;
+
+public sealed record DelayCmdOp(
+    string DelayMsExpr,
+    string KeySymbol,
+    string CompletionMsgSymbol,
+    List<MauiActionOp> FollowUpOps) : MauiActionOp;
+
+public sealed record HttpGetCmdOp(
+    string UrlExpr,
+    string KeySymbol,
+    string? ResultTargetKey,
+    string? ErrorTargetKey,
+    string? StatusTargetKey,
+    string LoadedMsgSymbol,
+    string FailedMsgSymbol) : MauiActionOp;
+
+public sealed record UnsupportedStatementOp(string RawCSharp, string Reason, int Line) : MauiActionOp;
+
+public sealed class MauiCommandInfo
+{
+    public string CommandName { get; set; } = string.Empty;
+    public string MessageSymbol { get; set; } = string.Empty;
+    public string MethodName { get; set; } = string.Empty;
+    public bool IsAsync { get; set; }
+    public string? ParameterName { get; set; }
+    public List<MauiActionOp> Operations { get; } = new();
+    public string SourceFile { get; set; } = string.Empty;
+    public int Line { get; set; }
+}
+
+public sealed class MauiViewModelInfo
+{
+    public string ClassName { get; set; } = string.Empty;
+    public string FilePath { get; set; } = string.Empty;
+    public List<MauiStateProperty> Properties { get; } = new();
+    public List<MauiCommandInfo> Commands { get; } = new();
+}
+
+public sealed class MauiPageInfo
+{
+    public string PageName { get; set; } = string.Empty;
+    public string AppClassName { get; set; } = string.Empty;
+    public string XamlFilePath { get; set; } = string.Empty;
+    public string? CodeBehindFilePath { get; set; }
+    public string? ExplicitDataType { get; set; }
+    public string? ExplicitBindingContextType { get; set; }
+    public MauiXamlNode? RootContent { get; set; }
+    public MauiViewModelInfo? ViewModel { get; set; }
+}
+
+public sealed class MauiProjectInfo
+{
+    public string ProjectName { get; set; } = string.Empty;
+    public string RootDirectory { get; set; } = string.Empty;
+    public string? CsprojPath { get; set; }
+    public string? EntryPageName { get; set; }
+    public List<MauiPageInfo> Pages { get; } = new();
+    public List<MauiViewModelInfo> ViewModels { get; } = new();
+    public List<string> PlatformFiles { get; } = new();
+    public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
+}
+
+public sealed class MauiMigrationResult
+{
+    public string ProjectName { get; set; } = string.Empty;
+    public string InputDirectory { get; set; } = string.Empty;
+    public string OutputDirectory { get; set; } = string.Empty;
+    public string EntryClassName { get; set; } = string.Empty;
+    public string ProjectManifestClassName { get; set; } = string.Empty;
+    public List<string> GeneratedFiles { get; } = new();
+    public string ReportPath { get; set; } = string.Empty;
+    public string ReportMarkdown { get; set; } = string.Empty;
+    public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
+    public bool ValidationSucceeded { get; set; }
+    public string? ValidationError { get; set; }
+    public int PagesMigrated { get; set; }
+    public int PropertiesMigrated { get; set; }
+    public int CommandsMigrated { get; set; }
+    public int WidgetsMapped { get; set; }
+
+    public int InfoCount => Diagnostics.Count(d => d.Severity == MauiDiagnosticSeverity.Info);
+    public int WarningCount => Diagnostics.Count(d => d.Severity == MauiDiagnosticSeverity.Warning);
+    public int GapCount => Diagnostics.Count(d => d.Severity == MauiDiagnosticSeverity.Gap);
+}
+
+internal static class MauiNaming
+{
+    public static string ToCamelCase(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "value";
+        var cleaned = name.Trim().TrimStart('_');
+        if (cleaned.Length == 0) return "value";
+        var sb = new System.Text.StringBuilder(cleaned.Length);
+        foreach (char c in cleaned)
+        {
+            if (char.IsLetterOrDigit(c) || c == '_')
+                sb.Append(c);
+        }
+        if (sb.Length == 0) return "value";
+        if (char.IsDigit(sb[0])) sb.Insert(0, 'v');
+        sb[0] = char.ToLowerInvariant(sb[0]);
+        return sb.ToString();
+    }
+
+    public static string ToPascalCase(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "MigratedApp";
+        var parts = name.Split(new[] { '-', '_', '.', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        var sb = new System.Text.StringBuilder();
+        foreach (var part in parts)
+        {
+            var cleaned = new string(part.Where(char.IsLetterOrDigit).ToArray());
+            if (cleaned.Length == 0) continue;
+            sb.Append(char.ToUpperInvariant(cleaned[0]));
+            if (cleaned.Length > 1) sb.Append(cleaned[1..]);
+        }
+        if (sb.Length == 0) return "MigratedApp";
+        if (char.IsDigit(sb[0])) sb.Insert(0, 'M');
+        return sb.ToString();
+    }
+
+    public static string CommandToMessageSymbol(string commandName)
+    {
+        var baseName = commandName.Trim();
+        if (baseName.EndsWith("Command", StringComparison.Ordinal) && baseName.Length > "Command".Length)
+            baseName = baseName[..^"Command".Length];
+        if (baseName.EndsWith("Async", StringComparison.Ordinal) && baseName.Length > "Async".Length)
+            baseName = baseName[..^"Async".Length];
+        return ToCamelCase(baseName);
+    }
+
+    public static string EscapeSmalltalkString(string value)
+        => "'" + value.Replace("'", "''") + "'";
+}

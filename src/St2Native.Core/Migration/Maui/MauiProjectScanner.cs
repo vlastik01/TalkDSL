@@ -1,0 +1,373 @@
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+
+namespace St2Native.Core.Migration.Maui;
+
+public static class MauiProjectScanner
+{
+    private static readonly Regex BindingContextNewRegex = new(
+        @"BindingContext\s*=\s*new\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?<vm>[A-Za-z_][A-Za-z0-9_]*)\s*\(",
+        RegexOptions.Compiled);
+
+    private static readonly Regex CtorVmParamRegex = new(
+        @"public\s+(?<page>[A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*\b(?<vm>[A-Za-z_][A-Za-z0-9_]*ViewModel)\s+[A-Za-z_][A-Za-z0-9_]*",
+        RegexOptions.Compiled);
+
+    private static readonly Regex AppMainPageRegex = new(
+        @"MainPage\s*=\s*new\s+(?:NavigationPage\s*\(\s*new\s+)?(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?<page>[A-Za-z_][A-Za-z0-9_]*)\s*\(",
+        RegexOptions.Compiled);
+
+    private static readonly Regex CreateWindowPageRegex = new(
+        @"new\s+Window\s*\(\s*new\s+(?:NavigationPage\s*\(\s*new\s+)?(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?<page>[A-Za-z_][A-Za-z0-9_]*)\s*\(",
+        RegexOptions.Compiled);
+
+    public static MauiProjectInfo Scan(string mauiProjectDir)
+    {
+        var fullRoot = Path.GetFullPath(mauiProjectDir);
+        if (!Directory.Exists(fullRoot))
+            throw new DirectoryNotFoundException($"MAUI project directory not found: {fullRoot}");
+
+        var project = new MauiProjectInfo
+        {
+            RootDirectory = fullRoot
+        };
+
+        var csproj = Directory.GetFiles(fullRoot, "*.csproj", SearchOption.TopDirectoryOnly).FirstOrDefault()
+            ?? Directory.GetFiles(fullRoot, "*.csproj", SearchOption.AllDirectories)
+                .FirstOrDefault(f => !IsIgnoredPath(fullRoot, f));
+
+        project.CsprojPath = csproj;
+        project.ProjectName = csproj is not null
+            ? MauiNaming.ToPascalCase(Path.GetFileNameWithoutExtension(csproj))
+            : MauiNaming.ToPascalCase(new DirectoryInfo(fullRoot).Name);
+
+        if (csproj is not null)
+        {
+            InspectCsproj(csproj, project);
+        }
+        else
+        {
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Warning,
+                fullRoot,
+                null,
+                "ProjectFile",
+                "No .csproj file found; inferring project name from directory."));
+        }
+
+        // Collect platform-specific files as migration notes.
+        var platformsDir = Path.Combine(fullRoot, "Platforms");
+        if (Directory.Exists(platformsDir))
+        {
+            foreach (var pf in Directory.GetFiles(platformsDir, "*.*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(fullRoot, pf);
+                project.PlatformFiles.Add(rel);
+            }
+
+            if (project.PlatformFiles.Count > 0)
+            {
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    "Platforms/",
+                    null,
+                    "PlatformFiles",
+                    $"Found {project.PlatformFiles.Count} platform-specific file(s) under Platforms/. SmallSharp generates native Swift/Kotlin/C# targets directly; port any custom native code into .ios.st/.android.st or smallsharp.interop.json."));
+            }
+        }
+
+        // Discover ViewModels in all non-generated C# files.
+        var csFiles = Directory.GetFiles(fullRoot, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !IsIgnoredPath(fullRoot, f) && !IsInPlatformsDir(fullRoot, f))
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var csFile in csFiles)
+        {
+            var rel = Path.GetRelativePath(fullRoot, csFile);
+            if (Path.GetFileName(csFile).Equals("App.xaml.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                DetectEntryPageFromAppCs(csFile, project);
+            }
+
+            if (csFile.EndsWith(".xaml.cs", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var vms = MauiViewModelAnalyzer.AnalyzeFile(csFile, rel, project.Diagnostics);
+            project.ViewModels.AddRange(vms);
+        }
+
+        // Discover XAML files (ContentPages and AppShell).
+        var xamlFiles = Directory.GetFiles(fullRoot, "*.xaml", SearchOption.AllDirectories)
+            .Where(f => !IsIgnoredPath(fullRoot, f) && !IsInPlatformsDir(fullRoot, f))
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var xamlFile in xamlFiles)
+        {
+            var rel = Path.GetRelativePath(fullRoot, xamlFile);
+            var fileName = Path.GetFileName(xamlFile);
+            if (fileName.Equals("App.xaml", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (fileName.Equals("AppShell.xaml", StringComparison.OrdinalIgnoreCase))
+            {
+                DetectEntryPageFromAppShell(xamlFile, rel, project);
+                continue;
+            }
+
+            var parsed = MauiXamlParser.ParsePage(xamlFile, rel, project.Diagnostics);
+            if (parsed is null)
+                continue;
+
+            var codeBehind = xamlFile + ".cs";
+            if (File.Exists(codeBehind))
+            {
+                parsed.CodeBehindFilePath = codeBehind;
+                InspectCodeBehind(codeBehind, Path.GetRelativePath(fullRoot, codeBehind), parsed, project.Diagnostics);
+            }
+
+            parsed.AppClassName = BuildAppClassName(parsed.PageName, project.ProjectName);
+            project.Pages.Add(parsed);
+        }
+
+        // Pair each page with its ViewModel.
+        var vmByName = project.ViewModels
+            .GroupBy(v => v.ClassName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var page in project.Pages)
+        {
+            MauiViewModelInfo? matched = null;
+
+            if (!string.IsNullOrWhiteSpace(page.ExplicitDataType) &&
+                vmByName.TryGetValue(StripQualifier(page.ExplicitDataType), out var dtVm))
+            {
+                matched = dtVm;
+            }
+            else if (!string.IsNullOrWhiteSpace(page.ExplicitBindingContextType) &&
+                     vmByName.TryGetValue(StripQualifier(page.ExplicitBindingContextType), out var bcVm))
+            {
+                matched = bcVm;
+            }
+            else
+            {
+                var stem = page.PageName.EndsWith("Page", StringComparison.Ordinal)
+                    ? page.PageName[..^4]
+                    : page.PageName;
+
+                if (vmByName.TryGetValue(stem + "ViewModel", out var convVm) ||
+                    vmByName.TryGetValue(page.PageName + "ViewModel", out convVm) ||
+                    (project.Pages.Count == 1 && project.ViewModels.Count == 1 && (convVm = project.ViewModels[0]) is not null))
+                {
+                    matched = convVm;
+                }
+            }
+
+            page.ViewModel = matched;
+            if (matched is not null)
+            {
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    Path.GetRelativePath(fullRoot, page.XamlFilePath),
+                    null,
+                    page.PageName,
+                    $"Paired ContentPage '{page.PageName}' with ViewModel '{matched.ClassName}' ({matched.Properties.Count} state properties, {matched.Commands.Count} commands)."));
+            }
+            else
+            {
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Warning,
+                    Path.GetRelativePath(fullRoot, page.XamlFilePath),
+                    null,
+                    page.PageName,
+                    $"No matching ViewModel found for '{page.PageName}'. Synthesizing MVU model keys from XAML bindings."));
+            }
+        }
+
+        // Resolve default entry page if App.xaml.cs / AppShell did not specify one.
+        if (string.IsNullOrWhiteSpace(project.EntryPageName) ||
+            !project.Pages.Any(p => p.PageName.Equals(project.EntryPageName, StringComparison.OrdinalIgnoreCase)))
+        {
+            project.EntryPageName = project.Pages
+                .FirstOrDefault(p => p.PageName.Equals("MainPage", StringComparison.OrdinalIgnoreCase))?.PageName
+                ?? project.Pages.FirstOrDefault()?.PageName;
+        }
+
+        return project;
+    }
+
+    private static void InspectCsproj(string csprojPath, MauiProjectInfo project)
+    {
+        try
+        {
+            var doc = XDocument.Load(csprojPath);
+            var rel = Path.GetRelativePath(project.RootDirectory, csprojPath);
+            var useMaui = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "UseMaui")?.Value;
+            if (!string.Equals(useMaui, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Warning,
+                    rel,
+                    null,
+                    "UseMaui",
+                    "Project file does not declare <UseMaui>true</UseMaui>; proceeding with best-effort XAML + MVVM migration."));
+            }
+
+            var packages = doc.Descendants()
+                .Where(e => e.Name.LocalName == "PackageReference")
+                .Select(e => e.Attribute("Include")?.Value)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Cast<string>()
+                .ToList();
+
+            foreach (var pkg in packages)
+            {
+                if (pkg.StartsWith("Microsoft.Maui", StringComparison.OrdinalIgnoreCase) ||
+                    pkg.StartsWith("CommunityToolkit.Mvvm", StringComparison.OrdinalIgnoreCase) ||
+                    pkg.StartsWith("Microsoft.Extensions.", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Gap,
+                    rel,
+                    null,
+                    $"NuGet:{pkg}",
+                    $"External NuGet package '{pkg}' is not automatically migrated.",
+                    "Expose needed APIs via smallsharp.interop.json / CSharpNativeAotLib or port to SmallSharp."));
+            }
+        }
+        catch (Exception ex)
+        {
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Warning,
+                Path.GetRelativePath(project.RootDirectory, csprojPath),
+                null,
+                "CsprojParse",
+                $"Could not parse .csproj XML: {ex.Message}"));
+        }
+    }
+
+    private static void DetectEntryPageFromAppCs(string appCsPath, MauiProjectInfo project)
+    {
+        var text = File.ReadAllText(appCsPath);
+        var m = AppMainPageRegex.Match(text);
+        if (!m.Success) m = CreateWindowPageRegex.Match(text);
+        if (m.Success)
+        {
+            var candidate = m.Groups["page"].Value;
+            if (!candidate.Equals("AppShell", StringComparison.OrdinalIgnoreCase))
+                project.EntryPageName = candidate;
+        }
+    }
+
+    private static void DetectEntryPageFromAppShell(string appShellPath, string relPath, MauiProjectInfo project)
+    {
+        try
+        {
+            var doc = XDocument.Load(appShellPath);
+            var shellContents = doc.Descendants()
+                .Where(e => e.Name.LocalName == "ShellContent")
+                .ToList();
+
+            if (shellContents.Count > 1)
+            {
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Gap,
+                    relPath,
+                    null,
+                    "AppShell",
+                    $"AppShell defines {shellContents.Count} ShellContent routes; multi-page Shell navigation is not automatically wired in MVP.",
+                    "Each ContentPage is emitted as its own SmalltalkMVUApp class; compose tabs/routes in a root MVU model."));
+            }
+
+            var first = shellContents.FirstOrDefault();
+            var contentTemplate = first?.Attribute("ContentTemplate")?.Value;
+            if (!string.IsNullOrWhiteSpace(contentTemplate))
+            {
+                var m = Regex.Match(contentTemplate, @"DataTemplate\s+(?:[A-Za-z0-9_]+:)?(?<page>[A-Za-z_][A-Za-z0-9_]*)");
+                if (m.Success)
+                    project.EntryPageName = m.Groups["page"].Value;
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void InspectCodeBehind(
+        string codeBehindPath,
+        string relPath,
+        MauiPageInfo page,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        var text = File.ReadAllText(codeBehindPath);
+        var bcMatch = BindingContextNewRegex.Match(text);
+        if (bcMatch.Success)
+        {
+            page.ExplicitBindingContextType = bcMatch.Groups["vm"].Value;
+        }
+        else
+        {
+            var ctorMatch = CtorVmParamRegex.Match(text);
+            if (ctorMatch.Success)
+                page.ExplicitBindingContextType = ctorMatch.Groups["vm"].Value;
+        }
+
+        // Note non-trivial event handlers in code-behind if present.
+        var eventHandlerMatches = Regex.Matches(text, @"private\s+(?:async\s+)?void\s+(?<name>On[A-Za-z0-9_]+)\s*\(");
+        foreach (Match m in eventHandlerMatches)
+        {
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Warning,
+                relPath,
+                null,
+                m.Groups["name"].Value,
+                $"Code-behind event handler '{m.Groups["name"].Value}' detected. MVP prioritizes MVVM Commands; migrate custom code-behind logic into update:model:."));
+        }
+    }
+
+    private static string BuildAppClassName(string pageName, string projectName)
+    {
+        var pascal = MauiNaming.ToPascalCase(pageName);
+        if (pascal.Equals("MainPage", StringComparison.OrdinalIgnoreCase))
+        {
+            return projectName.EndsWith("App", StringComparison.Ordinal)
+                ? projectName
+                : projectName + "App";
+        }
+        return pascal.EndsWith("App", StringComparison.Ordinal) ? pascal : pascal + "App";
+    }
+
+    private static string StripQualifier(string typeName)
+    {
+        var trimmed = typeName.Trim();
+        var colonIdx = trimmed.LastIndexOf(':');
+        if (colonIdx >= 0 && colonIdx + 1 < trimmed.Length)
+            trimmed = trimmed[(colonIdx + 1)..];
+        var dotIdx = trimmed.LastIndexOf('.');
+        if (dotIdx >= 0 && dotIdx + 1 < trimmed.Length)
+            trimmed = trimmed[(dotIdx + 1)..];
+        return trimmed;
+    }
+
+    private static bool IsIgnoredPath(string root, string filePath)
+    {
+        var rel = Path.GetRelativePath(root, filePath).Replace('\\', '/');
+        var segments = rel.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Any(s =>
+            s.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
+            s.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
+            s.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
+            s.Equals(".vs", StringComparison.OrdinalIgnoreCase) ||
+            s.Equals("Generated", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsInPlatformsDir(string root, string filePath)
+    {
+        var rel = Path.GetRelativePath(root, filePath).Replace('\\', '/');
+        return rel.StartsWith("Platforms/", StringComparison.OrdinalIgnoreCase);
+    }
+}
