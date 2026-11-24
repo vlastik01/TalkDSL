@@ -12,7 +12,7 @@ public class ProjectExtractor
         "SmalltalkObject", "SmalltalkMVUApp", "SmallSharpProject",
         "VerticalStack", "HorizontalStack", "ResponsiveStack", "Card", "ScrollView",
         "ListView", "TextField", "Label", "Button", "Image", "Spacer",
-        "Theme", "Screen", "Asset", "File", "Http", "Json",
+        "Theme", "Screen", "Asset", "File", "Http", "Json", "Transcript",
         "DateTime", "Console", "Math", "OperatingSystem", "Convert", "Encoding", "SHA256"
     };
 

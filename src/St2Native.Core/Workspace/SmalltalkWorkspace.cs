@@ -51,7 +51,10 @@ public class SmalltalkWorkspace
 
         var prevActiveName = ActiveProject?.ProjectClassName;
         DiscoveredProjects.Clear();
-        DiscoveredProjects.AddRange(ProjectExtractor.DiscoverProjects(Classes, AllMethods, Interpreter));
+        using (Interpreter.Debugger.Suspend())
+        {
+            DiscoveredProjects.AddRange(ProjectExtractor.DiscoverProjects(Classes, AllMethods, Interpreter));
+        }
 
         if (!string.IsNullOrEmpty(prevActiveName))
             ActiveProject = DiscoveredProjects.FirstOrDefault(p => p.ProjectClassName == prevActiveName);

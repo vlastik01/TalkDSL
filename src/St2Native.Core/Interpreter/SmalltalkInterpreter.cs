@@ -36,13 +36,31 @@ public class StBlock
         var env = new Dictionary<string, object?>(CapturedEnv);
         for (int i = 0; i < Parameters.Count && i < args.Length; i++)
             env[Parameters[i]] = args[i];
+        var paramSig = Parameters.Count > 0
+            ? $"[{string.Join(" ", Parameters.Select(p => ":" + p))} | ...]"
+            : "[ ... ]";
         _interpreter.EnterBlock();
+        _interpreter.Debugger.PushFrame(new DebugFrame
+        {
+            MethodDisplayName = paramSig,
+            IsBlock = true,
+            MethodSource = Body,
+            Env = env
+        });
+        object? result = null;
         try
         {
-            return _interpreter.EvalBlockBody(Body, env);
+            result = _interpreter.EvalBlockBody(Body, env);
+            return result;
+        }
+        catch (SmalltalkInterpreter.NonLocalReturn nlr)
+        {
+            result = nlr.Value;
+            throw;
         }
         finally
         {
+            _interpreter.Debugger.PopFrame(result);
             _interpreter.ExitBlock();
         }
     }
@@ -61,6 +79,8 @@ public class SmalltalkInterpreter
     private readonly string _projectRoot;
     private List<ClassNode> _classes;
     private List<MethodNode> _methods;
+
+    public SmalltalkDebugger Debugger { get; } = new();
 
     public SmalltalkInterpreter(string projectRoot, List<ClassNode> classes, List<MethodNode> methods)
     {
@@ -87,31 +107,99 @@ public class SmalltalkInterpreter
         return inst;
     }
 
-    private int _blockDepth;
+    private readonly AsyncLocal<int> _blockDepth = new();
 
-    private sealed class NonLocalReturn(object? value) : Exception
+    internal sealed class NonLocalReturn(object? value) : Exception
     {
         public object? Value { get; } = value;
     }
 
-    internal void EnterBlock() => _blockDepth++;
-    internal void ExitBlock() => _blockDepth--;
+    internal void EnterBlock() => _blockDepth.Value++;
+    internal void ExitBlock() => _blockDepth.Value = Math.Max(0, _blockDepth.Value - 1);
+
+    public static string FormatValue(object? value, int depth = 0)
+    {
+        if (value is null) return "nil";
+        if (depth > 3) return value.ToString() ?? "...";
+        return value switch
+        {
+            bool b => b ? "true" : "false",
+            string s => $"'{s}'",
+            StSymbol sym => sym.ToString(),
+            StInstance inst => inst.ToString(),
+            StWidgetNode w => $"a {w.Kind}(children: {w.Children.Count})",
+            StBlock blk => blk.Parameters.Count > 0
+                ? $"[ {string.Join(" ", blk.Parameters.Select(p => ":" + p))} | {blk.Body} ]"
+                : $"[ {blk.Body} ]",
+            Dictionary<object, object?> dict =>
+                $"#{{ {string.Join(". ", dict.Select(kv => $"{FormatValue(kv.Key, depth + 1)} -> {FormatValue(kv.Value, depth + 1)}"))} }}",
+            List<object?> list =>
+                $"#( {string.Join(" ", list.Select(item => FormatValue(item, depth + 1)))} )",
+            _ => value.ToString() ?? "nil"
+        };
+    }
+
+    private static string FormatForTranscript(object? value) => value switch
+    {
+        null => "nil",
+        string s => s,
+        _ => FormatValue(value)
+    };
 
     public object? Evaluate(string expression, Dictionary<string, object?>? env = null)
     {
         env ??= new Dictionary<string, object?>();
+        bool pushedRoot = Debugger.CurrentDepth == 0;
+        if (pushedRoot)
+        {
+            Debugger.PushFrame(new DebugFrame
+            {
+                MethodDisplayName = "<Workspace>",
+                MethodSource = expression,
+                Env = env
+            });
+        }
+
+        object? result = null;
         try
         {
-            return EvalBlockBody(expression, env);
+            result = EvalBlockBody(expression, env);
+            return result;
         }
         catch (NonLocalReturn nlr)
         {
-            return nlr.Value;
+            result = nlr.Value;
+            return result;
+        }
+        finally
+        {
+            if (pushedRoot)
+                Debugger.PopFrame(result);
         }
     }
 
     public object? SendMessage(object? receiver, string selector, params object?[] args)
     {
+        if (selector == "halt")
+        {
+            Debugger.TriggerHalt("self halt");
+            return receiver;
+        }
+
+        if (selector == "haltIf:" && args.Length > 0)
+        {
+            var cond = args[0] is StBlock condBlock ? condBlock.Value() : args[0];
+            if (Equals(cond, true))
+                Debugger.TriggerHalt("self haltIf:");
+            return receiver;
+        }
+
+        if (selector == "inspect")
+        {
+            Debugger.WriteTranscript($"[INSPECT] {FormatValue(receiver)}\n");
+            return receiver;
+        }
+
         if (receiver is null) return null;
 
         if (receiver is ClassRef cref)
@@ -257,7 +345,19 @@ public class SmalltalkInterpreter
         for (int i = 0; i < method.Parameters.Count && i < args.Length; i++)
             env[method.Parameters[i]] = args[i];
 
-        object? result;
+        Debugger.PushFrame(new DebugFrame
+        {
+            MethodDisplayName = SmalltalkDebugger.MakeBreakpointKey(method.ClassName, method.Selector, method.IsClassSide),
+            ClassName = method.ClassName,
+            Selector = method.Selector,
+            IsClassSide = method.IsClassSide,
+            FilePath = method.FilePath,
+            StartLine = method.StartLine,
+            MethodSource = method.RawSource,
+            Env = env
+        });
+
+        object? result = null;
         try
         {
             result = EvalBlockBody(method.BodySource, env);
@@ -266,15 +366,19 @@ public class SmalltalkInterpreter
         {
             result = nlr.Value;
         }
-
-        if (receiver is StInstance instAfter)
+        finally
         {
-            foreach (var key in instAfter.Fields.Keys.ToList())
+            if (receiver is StInstance instAfter)
             {
-                if (env.TryGetValue(key, out var updated))
-                    instAfter.Fields[key] = updated;
+                foreach (var key in instAfter.Fields.Keys.ToList())
+                {
+                    if (env.TryGetValue(key, out var updated))
+                        instAfter.Fields[key] = updated;
+                }
             }
+            Debugger.PopFrame(result);
         }
+
         return result;
     }
 
@@ -283,13 +387,25 @@ public class SmalltalkInterpreter
         var clean = Regex.Replace(body, "\"[^\"]*\"", " ").Trim();
         if (string.IsNullOrWhiteSpace(clean)) return null;
 
-        var statements = SplitTopLevel(clean, '.');
+        var tempMatch = Regex.Match(clean, @"^\|\s*([A-Za-z_][A-Za-z0-9_\s]*)\|\s*", RegexOptions.Singleline);
+        if (tempMatch.Success)
+        {
+            foreach (var tmp in tempMatch.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                env.TryAdd(tmp.Trim(), null);
+            clean = clean[tempMatch.Length..].Trim();
+            if (string.IsNullOrWhiteSpace(clean)) return null;
+        }
+
+        var statements = SplitTopLevel(clean, '.')
+            .Select(s => s.Trim())
+            .Where(s => !string.IsNullOrEmpty(s))
+            .ToList();
         object? lastVal = null;
 
-        foreach (var rawStmt in statements)
+        for (int i = 0; i < statements.Count; i++)
         {
-            var stmt = rawStmt.Trim();
-            if (string.IsNullOrEmpty(stmt)) continue;
+            var stmt = statements[i];
+            Debugger.OnBeforeStatement(stmt, i, statements.Count, env);
 
             bool isReturn = stmt.StartsWith('^');
             if (isReturn) stmt = stmt[1..].Trim();
@@ -309,7 +425,7 @@ public class SmalltalkInterpreter
 
             if (isReturn)
             {
-                if (_blockDepth > 0)
+                if (_blockDepth.Value > 0)
                     throw new NonLocalReturn(lastVal);
                 return lastVal;
             }
@@ -368,7 +484,7 @@ public class SmalltalkInterpreter
             return new StBlock(parameters, body, env, this);
         }
 
-        if (expr.StartsWith('\'') && expr.EndsWith('\'') && expr.Length >= 2)
+        if (expr.StartsWith('\'') && expr.Length >= 2 && expr.IndexOf('\'', 1) == expr.Length - 1)
             return expr[1..^1];
 
         if (expr.StartsWith('#') && !expr.Contains(' '))
@@ -410,6 +526,13 @@ public class SmalltalkInterpreter
             for (int i = 1; i < cascadeParts.Count; i++)
                 lastResult = EvalSingleMessageChain(receiver, cascadeParts[i].Trim(), env);
             return lastResult;
+        }
+
+        var topKeywords = FindTopLevelKeywords(expr);
+        if (topKeywords.Count > 0 && topKeywords[0].Start > 0)
+        {
+            var recVal = EvalExpression(expr[..topKeywords[0].Start].Trim(), env);
+            return EvalSingleMessageChain(recVal, expr[topKeywords[0].Start..].Trim(), env);
         }
 
         foreach (var op in new[] { "==", ">=", "<=", ">", "<", "+", "-", "*", "/", "," })
@@ -496,6 +619,25 @@ public class SmalltalkInterpreter
     {
         if (selector == "new" && name is "VerticalStack" or "HorizontalStack" or "ResponsiveStack" or "Card" or "ScrollView" or "ListView" or "TextField" or "Label" or "Button" or "Image" or "Spacer")
             return new StWidgetNode { Kind = name };
+
+        if (name == "Transcript")
+        {
+            switch (selector)
+            {
+                case "show:":
+                    Debugger.WriteTranscript(FormatForTranscript(args.ElementAtOrDefault(0)));
+                    return new GlobalPrimitive("Transcript");
+                case "showCr:":
+                    Debugger.WriteTranscript(FormatForTranscript(args.ElementAtOrDefault(0)) + "\n");
+                    return new GlobalPrimitive("Transcript");
+                case "cr":
+                    Debugger.WriteTranscript("\n");
+                    return new GlobalPrimitive("Transcript");
+                case "clear":
+                    Debugger.ClearTranscript();
+                    return new GlobalPrimitive("Transcript");
+            }
+        }
 
         if (name == "PricingEngine" && selector == "calculateTotalFor:taxRate:")
             return Math.Round(Convert.ToDouble(args[0]) * (1.0 + Convert.ToDouble(args[1])), 2);

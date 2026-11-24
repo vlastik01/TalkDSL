@@ -1,7 +1,9 @@
+using System.Threading.Channels;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using SmalltalkBrowser.ViewModels;
 using St2Native.Core.Interpreter;
 
@@ -9,9 +11,20 @@ namespace SmalltalkBrowser;
 
 public partial class MainWindow : Window
 {
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private volatile bool _isClosed;
+
     public MainWindow()
     {
         InitializeComponent();
+
+        Closed += (_, _) =>
+        {
+            _isClosed = true;
+            _lifetimeCts.Cancel();
+            if (DataContext is SystemBrowserViewModel vm)
+                vm.Workspace.Interpreter.Debugger.RequestShutdown();
+        };
 
         DataContextChanged += (_, _) =>
         {
@@ -50,38 +63,142 @@ public partial class MainWindow : Window
                 }
                 else if (mod && ke.Key == Key.P)
                 {
-                    var sel = WorkspaceEditor.SelectedText;
-                    if (!string.IsNullOrWhiteSpace(sel))
-                    {
-                        var res = vm.Workspace.Interpreter.Evaluate(sel);
-                        var insert = $" \"=> {res ?? "nil"}\"";
-                        WorkspaceEditor.Document.Insert(WorkspaceEditor.SelectionStart + WorkspaceEditor.SelectionLength, insert);
-                        ke.Handled = true;
-                    }
+                    RunWorkspaceSnippet(vm, stepInto: false);
+                    ke.Handled = true;
+                }
+                else if (mod && ke.Key == Key.D)
+                {
+                    RunWorkspaceSnippet(vm, stepInto: true);
+                    ke.Handled = true;
+                }
+                else if (vm.IsDebuggerPaused)
+                {
+                    if (ke.Key == Key.F5) { vm.ContinueDebug(); ke.Handled = true; }
+                    else if (ke.Key == Key.F10) { vm.StepOverDebug(); ke.Handled = true; }
+                    else if (ke.Key == Key.F11 && ke.KeyModifiers.HasFlag(KeyModifiers.Shift)) { vm.StepOutDebug(); ke.Handled = true; }
+                    else if (ke.Key == Key.F11) { vm.StepIntoDebug(); ke.Handled = true; }
                 }
             };
 
             RunDesktopAppButton.Click += (_, _) => LaunchLiveApp(vm);
+            DebugItButton.Click += (_, _) => RunWorkspaceSnippet(vm, stepInto: true);
         };
+    }
+
+    private void RunWorkspaceSnippet(SystemBrowserViewModel vm, bool stepInto)
+    {
+        if (_isClosed) return;
+
+        if (vm.Workspace.Interpreter.Debugger.IsPaused)
+        {
+            vm.StatusMessage = "Debugger is currently paused. Continue or Abort before starting another run.";
+            vm.SelectedTabIndex = SystemBrowserViewModel.DebuggerTabIndex;
+            return;
+        }
+
+        var selected = WorkspaceEditor.SelectedText;
+        bool hasSelection = !string.IsNullOrWhiteSpace(selected);
+        var code = hasSelection ? selected : WorkspaceEditor.Text;
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            vm.StatusMessage = "Workspace is empty.";
+            return;
+        }
+
+        int insertOffset = hasSelection
+            ? WorkspaceEditor.SelectionStart + WorkspaceEditor.SelectionLength
+            : WorkspaceEditor.Text.Length;
+
+        var dbg = vm.Workspace.Interpreter.Debugger;
+        dbg.ResetStepState();
+        if (stepInto)
+        {
+            dbg.ArmStepInto();
+            vm.SelectedTabIndex = SystemBrowserViewModel.DebuggerTabIndex;
+        }
+
+        vm.StatusMessage = stepInto ? "Debugging Workspace snippet..." : "Evaluating Workspace snippet...";
+        var token = _lifetimeCts.Token;
+
+        _ = Task.Run(() =>
+        {
+            using (dbg.BindCancellation(token))
+            {
+                try
+                {
+                    var res = vm.Workspace.Interpreter.Evaluate(code);
+                    var formatted = SmalltalkInterpreter.FormatValue(res);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_isClosed) return;
+                        if (hasSelection && insertOffset <= WorkspaceEditor.Document.TextLength)
+                            WorkspaceEditor.Document.Insert(insertOffset, $" \"=> {formatted}\"");
+                        vm.DebuggerStatusText = $"Finished => {formatted}";
+                        vm.StatusMessage = $"Evaluated => {formatted}";
+                    });
+                }
+                catch (DebugAbortedException)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_isClosed) return;
+                        vm.DebuggerStatusText = "Aborted — idle.";
+                        vm.StatusMessage = "Debug session aborted.";
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_isClosed) return;
+                        vm.DebuggerStatusText = $"Error: {ex.Message}";
+                        vm.StatusMessage = $"Evaluation error: {ex.Message}";
+                    });
+                }
+                finally
+                {
+                    dbg.ResetStepState();
+                }
+            }
+        }, token);
     }
 
     private void LaunchLiveApp(SystemBrowserViewModel vm)
     {
-        var entryName = vm.Workspace.LastResolvedSpec?.Definition.EntryClass
-                        ?? vm.SelectedClass?.Name
-                        ?? "CounterApp";
+        var projectEntryName = vm.Workspace.LastResolvedSpec?.Definition.EntryClass;
 
-        var appCls = vm.Workspace.Classes.FirstOrDefault(c => c.Name == entryName && c.SuperclassName == "SmalltalkMVUApp")
-                     ?? vm.Workspace.Classes.FirstOrDefault(c => c.SuperclassName == "SmalltalkMVUApp");
+        var appCls = IsMvuAppClass(vm, vm.SelectedClass)
+            ? vm.SelectedClass
+            : (!string.IsNullOrWhiteSpace(projectEntryName)
+                ? vm.Workspace.Classes.FirstOrDefault(c => c.Name == projectEntryName && IsMvuAppClass(vm, c))
+                : null)
+              ?? vm.Workspace.Classes.FirstOrDefault(c => IsMvuAppClass(vm, c));
 
         if (appCls is null)
         {
-            vm.StatusMessage = $"No SmalltalkMVUApp subclass found for entry '{entryName}'.";
+            var requested = vm.SelectedClass?.Name ?? projectEntryName ?? "CounterApp";
+            vm.StatusMessage = $"No SmalltalkMVUApp subclass found for '{requested}'.";
             return;
         }
 
+        vm.StatusMessage = $"Launched live desktop app: {appCls.Name}";
         var win = new LiveDesktopAppWindow(vm.Workspace, appCls);
         win.Show(this);
+    }
+
+    private static bool IsMvuAppClass(SystemBrowserViewModel vm, St2Native.Core.Ast.ClassNode? cls)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var current = cls;
+        while (current is not null && visited.Add(current.Name))
+        {
+            if (current.SuperclassName == "SmalltalkMVUApp")
+                return true;
+            if (string.IsNullOrEmpty(current.SuperclassName))
+                return false;
+            current = vm.Workspace.Classes.FirstOrDefault(c => c.Name == current.SuperclassName);
+        }
+        return false;
     }
 }
 
@@ -90,9 +207,15 @@ public class LiveDesktopAppWindow : Window
     private readonly St2Native.Core.Workspace.SmalltalkWorkspace _workspace;
     private readonly St2Native.Core.Ast.ClassNode _appClass;
     private readonly StInstance _instance;
-    private object? _model;
+    private volatile object? _model;
     private readonly Border _host = new() { Padding = new Avalonia.Thickness(16) };
     private readonly TextBlock _stateBar = new() { FontSize = 12, Foreground = Brushes.LightGray };
+
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private readonly Channel<Action> _mvuQueue = Channel.CreateUnbounded<Action>(
+        new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+    private volatile bool _isClosed;
+    private int _pendingCount;
 
     public LiveDesktopAppWindow(St2Native.Core.Workspace.SmalltalkWorkspace workspace, St2Native.Core.Ast.ClassNode appClass)
     {
@@ -103,7 +226,6 @@ public class LiveDesktopAppWindow : Window
         Height = 420;
 
         _instance = _workspace.Interpreter.Instantiate(appClass.Name);
-        _model = _workspace.Interpreter.SendMessage(_instance, "init");
 
         var dock = new DockPanel();
         var footer = new Border { Background = Brushes.Black, Padding = new Avalonia.Thickness(10, 6), Child = _stateBar };
@@ -112,22 +234,114 @@ public class LiveDesktopAppWindow : Window
         dock.Children.Add(_host);
         Content = dock;
 
-        Render();
+        Closed += (_, _) =>
+        {
+            _isClosed = true;
+            _mvuQueue.Writer.TryComplete();
+            _lifetimeCts.Cancel();
+        };
+
+        _ = Task.Run(() => ProcessMvuQueueAsync(_lifetimeCts.Token));
+
+        EnqueueMvuWork(() =>
+        {
+            _model = _workspace.Interpreter.SendMessage(_instance, "init");
+            RenderCurrentModel();
+        });
     }
 
-    private void Render()
+    private void EnqueueMvuWork(Action work)
     {
-        var rootWidget = _workspace.Interpreter.SendMessage(_instance, "view:dispatch:", _model, new NativeDispatchBlock(_workspace.Interpreter, msg =>
+        if (_isClosed) return;
+
+        int pending = Interlocked.Increment(ref _pendingCount);
+        if (!_mvuQueue.Writer.TryWrite(work))
+        {
+            Interlocked.Decrement(ref _pendingCount);
+            return;
+        }
+
+        if (pending > 1)
+        {
+            var queued = pending - 1;
+            var modelSnapshot = SmalltalkInterpreter.FormatValue(_model);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed) return;
+                _stateBar.Text = $"State: {modelSnapshot} ({queued} action{(queued == 1 ? "" : "s")} queued...)";
+            });
+        }
+    }
+
+    private async Task ProcessMvuQueueAsync(CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var work in _mvuQueue.Reader.ReadAllAsync(ct))
+            {
+                using (_workspace.Interpreter.Debugger.BindCancellation(ct))
+                {
+                    try
+                    {
+                        work();
+                    }
+                    catch (DebugAbortedException)
+                    {
+                        if (ct.IsCancellationRequested || _isClosed)
+                            break;
+
+                        var stateText = "State: " + SmalltalkInterpreter.FormatValue(_model) + " (debug aborted)";
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (_isClosed) return;
+                            _stateBar.Text = stateText;
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        if (ct.IsCancellationRequested || _isClosed)
+                            break;
+
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (_isClosed) return;
+                            _stateBar.Text = $"Runtime error: {ex.Message}";
+                        });
+                    }
+                    finally
+                    {
+                        Interlocked.Decrement(ref _pendingCount);
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            _lifetimeCts.Dispose();
+        }
+    }
+
+    private void RenderCurrentModel()
+    {
+        var dispatchBlock = new NativeDispatchBlock(_workspace.Interpreter, msg =>
         {
             _model = _workspace.Interpreter.SendMessage(_instance, "update:model:", msg, _model);
-            Render();
-        }));
+            RenderCurrentModel();
+        });
 
-        if (rootWidget is StWidgetNode w)
-            _host.Child = BuildControl(w);
+        var rootWidget = _workspace.Interpreter.SendMessage(_instance, "view:dispatch:", _model, dispatchBlock);
+        var stateText = "State: " + SmalltalkInterpreter.FormatValue(_model);
 
-        if (_model is Dictionary<object, object?> d)
-            _stateBar.Text = "State: " + string.Join(", ", d.Select(kv => $"{kv.Key}: {kv.Value}"));
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            if (rootWidget is StWidgetNode w)
+                _host.Child = BuildControl(w);
+            _stateBar.Text = stateText;
+        });
     }
 
     private Control BuildControl(StWidgetNode node)
@@ -157,7 +371,7 @@ public class LiveDesktopAppWindow : Window
             {
                 var btn = new Button { Content = node.Props.GetValueOrDefault("text")?.ToString() ?? "Button" };
                 if (node.Props.GetValueOrDefault("onTap") is StBlock tapBlock)
-                    btn.Click += (_, _) => tapBlock.Value();
+                    btn.Click += (_, _) => EnqueueMvuWork(() => tapBlock.Value());
                 return btn;
             }
             case "ListView":
