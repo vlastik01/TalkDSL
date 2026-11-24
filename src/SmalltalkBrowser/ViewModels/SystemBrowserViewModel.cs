@@ -33,8 +33,9 @@ public sealed record ClassHierarchyItem(
 
 public partial class SystemBrowserViewModel : ObservableObject
 {
-    public const int DebuggerTabIndex = 7;
-    public const int TranscriptTabIndex = 8;
+    public const int VisualDesignerTabIndex = 1;
+    public const int DebuggerTabIndex = 8;
+    public const int TranscriptTabIndex = 9;
     public const string AllProtocolsLabel = "-- all --";
     public const string AllPackagesLabel = "-- all --";
     private const int MaxTraceEntries = 500;
@@ -47,6 +48,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     private static readonly IBrush BuiltInUiClassFg = new SolidColorBrush(Color.Parse("#89DCEB"));
 
     public SmalltalkWorkspace Workspace { get; }
+    public VisualDesignerViewModel Designer { get; }
 
     public ObservableCollection<string> ProjectOptions { get; } = new();
     public ObservableCollection<string> Packages { get; } = new();
@@ -126,9 +128,11 @@ public partial class SystemBrowserViewModel : ObservableObject
     public SystemBrowserViewModel(SmalltalkWorkspace workspace)
     {
         Workspace = workspace;
+        Designer = new VisualDesignerViewModel(this);
         AttachDebugger();
         RefreshProjectsAndPackages();
         RefreshPreviews();
+        Designer.SyncFromWorkspace();
     }
 
     public void NotifyExecutionIdle(string? status = null) => PostUi(() =>
@@ -445,7 +449,11 @@ public partial class SystemBrowserViewModel : ObservableObject
             RefreshProtocols();
     }
 
-    partial void OnSelectedClassChanged(ClassNode? value) => RefreshProtocols();
+    partial void OnSelectedClassChanged(ClassNode? value)
+    {
+        RefreshProtocols();
+        Designer.OnBrowserClassSelected(value);
+    }
     partial void OnIsClassSideChanged(bool value) => RefreshProtocols();
 
     private void RefreshProtocols(string? selectProtocol = null)
@@ -867,6 +875,12 @@ public partial class SystemBrowserViewModel : ObservableObject
     [RelayCommand]
     public void SaveMethod()
     {
+        if (SelectedTabIndex == VisualDesignerTabIndex && Designer.CanEditTree && Designer.IsDirty)
+        {
+            Designer.ApplyToSource();
+            return;
+        }
+
         if (_editorMode == SourceEditorMode.NewClass)
         {
             var pkg = _newClassTargetPackage ?? SelectedPackage ?? "App";
@@ -880,6 +894,7 @@ public partial class SystemBrowserViewModel : ObservableObject
             ExitCreationMode();
             RefreshProjectsAndPackages(preferredClassName: createdClassName, keepClassDefinitionMode: true);
             RefreshPreviews();
+            Designer.SyncFromWorkspace(createdClassName);
             StatusMessage = $"Created class #{createdClassName} in package '{pkg}' & extracted native targets.";
             return;
         }
@@ -907,6 +922,7 @@ public partial class SystemBrowserViewModel : ObservableObject
                 preferredProtocol: created.Protocol,
                 preferredSelector: created.Selector);
             RefreshPreviews();
+            Designer.SyncFromWorkspace(created.ClassName);
             var side = created.IsClassSide ? " class" : string.Empty;
             StatusMessage = $"Created {created.ClassName}{side}>>{created.Selector} [{created.Protocol}] & extracted native targets.";
             return;
@@ -925,6 +941,7 @@ public partial class SystemBrowserViewModel : ObservableObject
             Workspace.SaveMethodSource(SelectedMethod, EditorText);
             RefreshProjectsAndPackages();
             RefreshPreviews();
+            Designer.SyncFromWorkspace(savedClass);
             StatusMessage = $"Saved {savedClass}>>{savedSelector} & extracted native targets.";
             return;
         }

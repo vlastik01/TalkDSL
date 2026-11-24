@@ -483,6 +483,46 @@ AsyncTimerProject class &gt;&gt; spec [
       </table>
     </section>
 
+    <section id="visual-designer">
+      <h2>5. Two-Way Visual Designer (<code>St2Native.Core/Designer</code> &amp; <code>SmalltalkBrowser</code>)</h2>
+      <p>
+        The integrated <strong>Visual Designer</strong> tab inside <code>SmalltalkBrowser</code> provides two-way
+        synchronization between SmallSharp <code>view:dispatch:</code> widget cascades and an interactive Avalonia
+        design surface without introducing any separate layout file format:
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Component</th>
+            <th>Primary Responsibility</th>
+            <th>Key Capabilities</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>DesignerWidgetNode.cs</code></td>
+            <td>Editable Widget Tree IR &amp; Palette</td>
+            <td>Stores widget kind, raw Smalltalk property expressions, unary flags (<code>bold</code>, <code>italic</code>, <code>aspectFit</code>), nested children, deep cloning for Undo/Redo, and defaults for all 11 built-in <code>SmallSharp-UI</code> widgets.</td>
+          </tr>
+          <tr>
+            <td><code>ViewTreeParser.cs</code></td>
+            <td><code>view:dispatch:</code> Parser &amp; MVU Metadata</td>
+            <td>Token-aware balanced parser for SmallSharp widget cascades (<code>;</code>, <code>add: (...)</code>, strings, blocks, dicts) plus MVU discovery of model keys (from <code>init</code>) and message symbols (from <code>update:model:</code>). Gracefully detects dynamic <code>super view:</code> overrides.</td>
+          </tr>
+          <tr>
+            <td><code>ViewTreeEmitter.cs</code></td>
+            <td>Clean SmallSharp <code>.st</code> Serializer</td>
+            <td>Emits deterministic, indented <code>view: model dispatch: dispatch</code> methods with every cascade terminated by <code>; yourself</code> for full interpreter and native emitter parity.</td>
+          </tr>
+          <tr>
+            <td><code>VisualDesignerViewModel.cs</code> &amp; <code>DesignerCanvasRenderer.cs</code></td>
+            <td>Studio State, Canvas &amp; Live Eval</td>
+            <td>Manages Toolbox Palette, Widget Tree Outline (add, move up/down, wrap in VStack/HStack/Card, duplicate, delete, undo/redo), Property Inspector with MVU binding/action helpers, Device Viewport presets, and Design vs. Interactive Preview modes evaluated directly against the app's live <code>init</code> model via <code>SmalltalkInterpreter</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
     <section id="browser">
       <h2>9. SmalltalkBrowser &amp; CLI (<code>st2native</code>)</h2>
       <ul>
