@@ -34,6 +34,7 @@ open class SmallSharpMVUApp : SmallSharpObject() {
     open fun init(): Any? = ssDict(emptyList())
     open fun updateModel(msg: Any?, model: Any?): Any? = model
     open fun viewDispatch(model: Any?, dispatch: Any?): Any? = SmallSharpWidget("VerticalStack")
+    open fun subscriptions(model: Any?): Any? = SmallSharpSub.None
 }
 
 class SmallSharpWidget(val kind: String) {
@@ -249,16 +250,50 @@ sealed class SmallSharpCmd {
     data class Batch(val cmds: List<SmallSharpCmd>) : SmallSharpCmd()
     data class Cancel(val key: String) : SmallSharpCmd()
     data class RunTask(val task: SmallSharpTask, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
+    data class RunBlock(val work: Any?, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
 
     companion object {
         fun ofMsg(msg: Any?): SmallSharpCmd = OfMsg(msg)
         fun delay(ms: Any?, msg: Any?, key: Any? = null): SmallSharpCmd =
             Delay(maxOf(0L, ssInt(ms).toLong()), key?.let { ssKeyString(it) }, msg)
+        fun run(work: Any?, onSuccess: Any?, onError: Any?, key: Any? = null): SmallSharpCmd =
+            RunBlock(work, key?.let { ssKeyString(it) }, onSuccess, onError)
         fun batch(items: Any?): SmallSharpCmd {
             val cmds = ssCoerceList(items).filterIsInstance<SmallSharpCmd>().filter { it !== None }
             return if (cmds.isEmpty()) None else Batch(cmds)
         }
         fun cancel(key: Any?): SmallSharpCmd = Cancel(ssKeyString(key))
+    }
+}
+
+sealed class SmallSharpSub {
+    object None : SmallSharpSub() { override fun toString() = "Sub none" }
+    data class Batch(val subs: List<SmallSharpSub>) : SmallSharpSub()
+    data class Every(val key: String, val ms: Long, val msg: Any?) : SmallSharpSub()
+
+    fun flattenByKey(): Map<String, Every> {
+        val acc = linkedMapOf<String, Every>()
+        fun collect(s: SmallSharpSub) {
+            when (s) {
+                is None -> return
+                is Every -> acc[s.key] = s
+                is Batch -> s.subs.forEach { collect(it) }
+            }
+        }
+        collect(this)
+        return acc
+    }
+
+    companion object {
+        fun every(key: Any?, ms: Any?, msg: Any?): SmallSharpSub {
+            val rawKey = ssKeyString(key)
+            val k = if (rawKey.isBlank()) "__sub_every" else rawKey
+            return Every(k, maxOf(10L, ssInt(ms).toLong()), msg)
+        }
+        fun batch(items: Any?): SmallSharpSub {
+            val subs = ssCoerceList(items).filterIsInstance<SmallSharpSub>().filter { it !== None }
+            return if (subs.isEmpty()) None else Batch(subs)
+        }
     }
 }
 
@@ -296,9 +331,12 @@ fun ssTaskToCmd(task: Any?, key: Any?, onSuccess: Any?, onError: Any?): SmallSha
 }
 
 class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
+    private data class ActiveSubEntry(val ms: Long, val msgSig: String, val cancel: () -> Unit)
+
     private val lock = Any()
     private val disposed = AtomicBoolean(false)
     private val activeCmds = ConcurrentHashMap<String, () -> Unit>()
+    private val activeSubs = ConcurrentHashMap<String, ActiveSubEntry>()
     private val listeners = mutableListOf<(Any?, SmallSharpWidget?) -> Unit>()
 
     var model: Any? = null
@@ -307,6 +345,7 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
     init {
         val (initModel, initCmd) = SmallSharpTransition.unwrap(app.init())
         model = initModel
+        reconcileSubscriptions(app.subscriptions(initModel))
         execute(initCmd)
     }
 
@@ -318,6 +357,7 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
     fun dispatch(msg: Any?) {
         if (disposed.get()) return
         val nextCmd: SmallSharpCmd
+        val nextSub: Any?
         val snapshotModel: Any?
         val snapshotListeners: List<(Any?, SmallSharpWidget?) -> Unit>
         val tree: SmallSharpWidget?
@@ -326,14 +366,48 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
             val (m, c) = SmallSharpTransition.unwrap(app.updateModel(msg, model))
             model = m
             nextCmd = c
+            nextSub = app.subscriptions(model)
             snapshotModel = model
             tree = render()
             snapshotListeners = listeners.toList()
         }
+        reconcileSubscriptions(nextSub)
         for (listener in snapshotListeners) {
             listener(snapshotModel, tree)
         }
         execute(nextCmd)
+    }
+
+    fun reconcileSubscriptions(rawSub: Any?) {
+        if (disposed.get()) return
+        val sub = rawSub as? SmallSharpSub ?: SmallSharpSub.None
+        val desired = sub.flattenByKey()
+
+        val existingKeys = activeSubs.keys.toList()
+        for (key in existingKeys) {
+            if (!desired.containsKey(key)) {
+                activeSubs.remove(key)?.cancel?.invoke()
+            }
+        }
+
+        for ((key, spec) in desired) {
+            val sig = ssAsString(spec.msg)
+            val current = activeSubs[key]
+            if (current != null && current.ms == spec.ms && current.msgSig == sig) {
+                continue
+            }
+            activeSubs.remove(key)?.cancel?.invoke()
+            val cancelled = AtomicBoolean(false)
+            val future = SmallSharpAsyncPools.scheduler.scheduleAtFixedRate({
+                if (!cancelled.get() && !disposed.get()) {
+                    dispatch(spec.msg)
+                }
+            }, spec.ms, spec.ms, TimeUnit.MILLISECONDS)
+            activeSubs[key] = ActiveSubEntry(spec.ms, sig) {
+                cancelled.set(true)
+                future.cancel(false)
+            }
+        }
     }
 
     fun execute(cmd: SmallSharpCmd) {
@@ -356,6 +430,35 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
                 cancelAction = {
                     cancelled.set(true)
                     scheduled.cancel(false)
+                }
+                if (cmd.key != null) activeCmds.put(cmd.key, cancelAction)?.invoke()
+                else activeCmds[trackKey] = cancelAction
+            }
+            is SmallSharpCmd.RunBlock -> {
+                val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
+                val cancelled = AtomicBoolean(false)
+                var cancelAction: () -> Unit = {}
+                val submitted = SmallSharpAsyncPools.workers.submit {
+                    try {
+                        if (cancelled.get() || disposed.get()) return@submit
+                        val value = ssCallBlock(cmd.work)
+                        if (!cancelled.get() && !disposed.get() && cmd.onSuccess != null) {
+                            val nextMsg = ssCallBlock(cmd.onSuccess, value)
+                            if (!cancelled.get() && !disposed.get() && nextMsg != null) dispatch(nextMsg)
+                        }
+                    } catch (ex: Throwable) {
+                        val root = SmallSharpTask.unwrapThrowable(ex)
+                        if (root !is CancellationException && !cancelled.get() && !disposed.get() && cmd.onError != null) {
+                            val errMsg = ssCallBlock(cmd.onError, SmallSharpTask.extractErrorValue(root))
+                            if (!cancelled.get() && !disposed.get() && errMsg != null) dispatch(errMsg)
+                        }
+                    } finally {
+                        activeCmds.remove(trackKey, cancelAction)
+                    }
+                }
+                cancelAction = {
+                    cancelled.set(true)
+                    submitted.cancel(true)
                 }
                 if (cmd.key != null) activeCmds.put(cmd.key, cancelAction)?.invoke()
                 else activeCmds[trackKey] = cancelAction
@@ -403,6 +506,10 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
         val pending = activeCmds.keys.toList()
         for (k in pending) {
             activeCmds.remove(k)?.invoke()
+        }
+        val subs = activeSubs.keys.toList()
+        for (k in subs) {
+            activeSubs.remove(k)?.cancel?.invoke()
         }
     }
 }

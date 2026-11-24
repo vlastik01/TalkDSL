@@ -7,7 +7,7 @@ import SwiftUI
 import AppKit
 #endif
 
-let ssAvailableApps: [String] = ["CounterApp", "TodoApp", "MyCounterApp", "AsyncDemoApp"]
+let ssAvailableApps: [String] = ["CounterApp", "TodoApp", "MyCounterApp", "AsyncDemoApp", "AsyncTimerApp"]
 
 func ssCreateMvuApp(_ name: String) -> SmallSharpMVUApp? {
     switch name {
@@ -15,6 +15,7 @@ func ssCreateMvuApp(_ name: String) -> SmallSharpMVUApp? {
     case "TodoApp": return TodoApp()
     case "MyCounterApp": return MyCounterApp()
     case "AsyncDemoApp": return AsyncDemoApp()
+    case "AsyncTimerApp": return AsyncTimerApp()
     default: return nil
     }
 }

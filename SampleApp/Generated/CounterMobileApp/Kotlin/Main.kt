@@ -19,13 +19,14 @@ import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.SwingUtilities
 
-private val ssAvailableApps = listOf("CounterApp", "TodoApp", "MyCounterApp", "AsyncDemoApp")
+private val ssAvailableApps = listOf("CounterApp", "TodoApp", "MyCounterApp", "AsyncDemoApp", "AsyncTimerApp")
 
 private fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {
     "CounterApp" -> CounterApp()
     "TodoApp" -> TodoApp()
     "MyCounterApp" -> MyCounterApp()
     "AsyncDemoApp" -> AsyncDemoApp()
+    "AsyncTimerApp" -> AsyncTimerApp()
     else -> null
 }
 

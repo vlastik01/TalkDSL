@@ -26,6 +26,7 @@ open class SmallSharpMVUApp: SmallSharpObject, ObservableObject {
     open func initModel() -> Any? { return ssDict([]) }
     open func update(_ msg: Any?, model: Any?) -> Any? { return model }
     open func view(_ model: Any?, dispatch: Any?) -> Any? { return SmallSharpWidget("VerticalStack") }
+    open func subscriptions(_ model: Any?) -> Any? { return SmallSharpSub.none }
 }
 
 public final class SmallSharpWidget: CustomStringConvertible {
@@ -691,10 +692,16 @@ public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible
     case batch([SmallSharpCmd])
     case cancel(String)
     case runTask(task: SmallSharpTask, key: String?, onSuccess: Any?, onError: Any?)
+    case runBlock(work: Any?, key: String?, onSuccess: Any?, onError: Any?)
 
     public static func fromDelay(_ ms: Any?, key: Any? = nil, msg: Any?) -> SmallSharpCmd {
         let k: String? = key == nil ? nil : ssKeyString(key)
         return .delay(ms: max(0, ssInt(ms)), key: k, msg: msg)
+    }
+
+    public static func fromRun(_ work: Any?, key: Any? = nil, onSuccess: Any?, onError: Any?) -> SmallSharpCmd {
+        let k: String? = key == nil ? nil : ssKeyString(key)
+        return .runBlock(work: work, key: k, onSuccess: onSuccess, onError: onError)
     }
 
     public static func fromBatch(_ items: Any?) -> SmallSharpCmd {
@@ -714,6 +721,48 @@ public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible
         case .batch(let c): return "Cmd batch: (\(c.count))"
         case .cancel(let k): return "Cmd cancel: #\(k)"
         case .runTask(_, let k, _, _): return k == nil ? "Cmd task" : "Cmd task(#\(k!))"
+        case .runBlock(_, let k, _, _): return k == nil ? "Cmd run" : "Cmd run(#\(k!))"
+        }
+    }
+}
+
+public indirect enum SmallSharpSub: @unchecked Sendable, CustomStringConvertible {
+    case none
+    case batch([SmallSharpSub])
+    case every(key: String, ms: Int, msg: Any?)
+
+    public static func fromBatch(_ items: Any?) -> SmallSharpSub {
+        let subs = ssCoerceList(items).compactMap { $0 as? SmallSharpSub }
+        return subs.isEmpty ? .none : .batch(subs)
+    }
+
+    public static func fromEvery(_ key: Any?, ms: Any?, msg: Any?) -> SmallSharpSub {
+        let rawKey = ssKeyString(key)
+        let k = rawKey.isEmpty ? "__sub_every" : rawKey
+        return .every(key: k, ms: max(10, ssInt(ms)), msg: msg)
+    }
+
+    public func flattenByKey() -> [String: (ms: Int, msg: Any?)] {
+        var acc: [String: (ms: Int, msg: Any?)] = [:]
+        func collect(_ s: SmallSharpSub) {
+            switch s {
+            case .none:
+                break
+            case .batch(let list):
+                for child in list { collect(child) }
+            case .every(let key, let ms, let msg):
+                acc[key] = (ms, msg)
+            }
+        }
+        collect(self)
+        return acc
+    }
+
+    public var description: String {
+        switch self {
+        case .none: return "Sub none"
+        case .batch(let list): return "Sub batch: (\(list.count))"
+        case .every(let k, let ms, let m): return "Sub key: #\(k) every: \(ms) dispatch: \(ssAsString(m))"
         }
     }
 }
@@ -882,15 +931,23 @@ public struct SmallSharpWidgetView: View {
 
 @MainActor
 public final class SmallSharpMVUStore: ObservableObject {
+    private struct ActiveSubEntry {
+        let ms: Int
+        let msgSig: String
+        let task: _Concurrency.Task<Void, Never>
+    }
+
     public let app: SmallSharpMVUApp
     @Published public private(set) var model: Any?
     private var activeCmds: [String: _Concurrency.Task<Void, Never>] = [:]
+    private var activeSubs: [String: ActiveSubEntry] = [:]
     private var isDisposed = false
 
     public init(app: SmallSharpMVUApp) {
         self.app = app
         let (initModel, initCmd) = SmallSharpTransition.unwrap(app.initModel())
         self.model = initModel
+        reconcileSubscriptions(app.subscriptions(initModel))
         execute(initCmd)
     }
 
@@ -898,7 +955,40 @@ public final class SmallSharpMVUStore: ObservableObject {
         guard !isDisposed else { return }
         let (nextModel, nextCmd) = SmallSharpTransition.unwrap(app.update(msg, model: model))
         self.model = nextModel
+        reconcileSubscriptions(app.subscriptions(nextModel))
         execute(nextCmd)
+    }
+
+    public func reconcileSubscriptions(_ rawSub: Any?) {
+        guard !isDisposed else { return }
+        let sub = (rawSub as? SmallSharpSub) ?? .none
+        let desired = sub.flattenByKey()
+
+        for key in Array(activeSubs.keys) where desired[key] == nil {
+            activeSubs.removeValue(forKey: key)?.task.cancel()
+        }
+
+        for (key, spec) in desired {
+            let sig = ssAsString(spec.msg)
+            if let existing = activeSubs[key], existing.ms == spec.ms && existing.msgSig == sig {
+                continue
+            }
+            activeSubs.removeValue(forKey: key)?.task.cancel()
+            let intervalNs = UInt64(max(10, spec.ms)) * 1_000_000
+            let msgToSend = spec.msg
+            let t = _Concurrency.Task { @MainActor [weak self] in
+                while !_Concurrency.Task.isCancelled {
+                    do {
+                        try await _Concurrency.Task.sleep(nanoseconds: intervalNs)
+                    } catch {
+                        return
+                    }
+                    guard !_Concurrency.Task.isCancelled, let self, !self.isDisposed else { return }
+                    self.dispatch(msgToSend)
+                }
+            }
+            activeSubs[key] = ActiveSubEntry(ms: spec.ms, msgSig: sig, task: t)
+        }
     }
 
     public func execute(_ cmd: SmallSharpCmd) {
@@ -926,6 +1016,27 @@ public final class SmallSharpMVUStore: ObservableObject {
                 }
                 guard !_Concurrency.Task.isCancelled, let self, !self.isDisposed else { return }
                 self.dispatch(msg)
+            }
+            activeCmds[trackKey] = t
+        case .runBlock(let work, let key, let onSuccess, let onError):
+            let trackKey = key ?? "__anon_\(UUID().uuidString)"
+            if let k = key { activeCmds.removeValue(forKey: k)?.cancel() }
+            let t = _Concurrency.Task { @MainActor [weak self] in
+                defer { self?.activeCmds.removeValue(forKey: trackKey) }
+                let worker = _Concurrency.Task.detached(priority: .userInitiated) { () -> Any? in
+                    return ssCallBlock(work)
+                }
+                let val = await withTaskCancellationHandler {
+                    await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+                guard !_Concurrency.Task.isCancelled, let self, !self.isDisposed else { return }
+                if onSuccess != nil, let nextMsg = ssCallBlock(onSuccess, val) {
+                    self.dispatch(nextMsg)
+                } else if onError == nil {
+                    return
+                }
             }
             activeCmds[trackKey] = t
         case .runTask(let stTask, let key, let onSuccess, let onError):
@@ -960,6 +1071,8 @@ public final class SmallSharpMVUStore: ObservableObject {
         isDisposed = true
         for (_, t) in activeCmds { t.cancel() }
         activeCmds.removeAll()
+        for (_, entry) in activeSubs { entry.task.cancel() }
+        activeSubs.removeAll()
     }
 }
 

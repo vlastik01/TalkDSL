@@ -32,6 +32,7 @@ public abstract class SmalltalkMVUAppBase : SmalltalkDynamicObject
     public virtual object? Init() => SmallSharpRuntime.Dict();
     public virtual object? UpdateModel(object? msg, object? model) => model;
     public virtual object? ViewDispatch(object? model, object? dispatch) => new SmallSharpWidget("VerticalStack");
+    public virtual object? Subscriptions(object? model) => SmallSharpSub.None;
 }
 
 public readonly record struct SmallSharpSymbol(string Name)
@@ -676,7 +677,7 @@ public static class SmallSharpHttp
     }
 }
 
-public enum SmallSharpCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask }
+public enum SmallSharpCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask, RunBlock }
 
 public sealed class SmallSharpCmd
 {
@@ -688,6 +689,7 @@ public sealed class SmallSharpCmd
     public string? Key { get; }
     public IReadOnlyList<SmallSharpCmd> Commands { get; }
     public SmallSharpTask? Task { get; }
+    public object? WorkBlock { get; }
     public object? OnSuccess { get; }
     public object? OnError { get; }
 
@@ -698,6 +700,7 @@ public sealed class SmallSharpCmd
         string? key = null,
         IReadOnlyList<SmallSharpCmd>? commands = null,
         SmallSharpTask? task = null,
+        object? workBlock = null,
         object? onSuccess = null,
         object? onError = null)
     {
@@ -707,6 +710,7 @@ public sealed class SmallSharpCmd
         Key = key;
         Commands = commands ?? Array.Empty<SmallSharpCmd>();
         Task = task;
+        WorkBlock = workBlock;
         OnSuccess = onSuccess;
         OnError = onError;
     }
@@ -728,6 +732,9 @@ public sealed class SmallSharpCmd
     public static SmallSharpCmd FromTask(SmallSharpTask task, string? key, object? onSuccess, object? onError)
         => new(SmallSharpCmdKind.RunTask, key: key, task: task, onSuccess: onSuccess, onError: onError);
 
+    public static SmallSharpCmd Run(object? workBlock, object? onSuccess, object? onError, object? key = null)
+        => new(SmallSharpCmdKind.RunBlock, key: key is null ? null : SmallSharpRuntime.KeyString(key), workBlock: workBlock, onSuccess: onSuccess, onError: onError);
+
     public override string ToString() => Kind switch
     {
         SmallSharpCmdKind.None => "Cmd none",
@@ -736,7 +743,77 @@ public sealed class SmallSharpCmd
         SmallSharpCmdKind.Batch => $"Cmd batch: ({Commands.Count})",
         SmallSharpCmdKind.Cancel => $"Cmd cancel: #{Key}",
         SmallSharpCmdKind.RunTask => Key is null ? "Cmd task" : $"Cmd task(#{Key})",
+        SmallSharpCmdKind.RunBlock => Key is null ? "Cmd run" : $"Cmd run(#{Key})",
         _ => "Cmd"
+    };
+}
+
+public enum SmallSharpSubKind { None, Batch, Every }
+
+public sealed class SmallSharpSub
+{
+    public static readonly SmallSharpSub None = new(SmallSharpSubKind.None);
+
+    public SmallSharpSubKind Kind { get; }
+    public string Key { get; }
+    public int IntervalMs { get; }
+    public object? Message { get; }
+    public IReadOnlyList<SmallSharpSub> Subscriptions { get; }
+
+    private SmallSharpSub(
+        SmallSharpSubKind kind,
+        string key = "",
+        int intervalMs = 0,
+        object? message = null,
+        IReadOnlyList<SmallSharpSub>? subscriptions = null)
+    {
+        Kind = kind;
+        Key = key;
+        IntervalMs = intervalMs;
+        Message = message;
+        Subscriptions = subscriptions ?? Array.Empty<SmallSharpSub>();
+    }
+
+    public static SmallSharpSub Every(object? key, object? ms, object? msg)
+    {
+        var k = SmallSharpRuntime.KeyString(key);
+        if (string.IsNullOrWhiteSpace(k)) k = "__sub_every";
+        return new SmallSharpSub(SmallSharpSubKind.Every, key: k, intervalMs: Math.Max(10, SmallSharpRuntime.Int(ms)), message: msg);
+    }
+
+    public static SmallSharpSub Batch(object? items)
+    {
+        var list = SmallSharpRuntime.CoerceList(items).OfType<SmallSharpSub>().Where(s => s.Kind != SmallSharpSubKind.None).ToList();
+        return list.Count == 0 ? None : new SmallSharpSub(SmallSharpSubKind.Batch, subscriptions: list);
+    }
+
+    public Dictionary<string, SmallSharpSub> FlattenByKey()
+    {
+        var acc = new Dictionary<string, SmallSharpSub>(StringComparer.Ordinal);
+        Collect(this, acc);
+        return acc;
+    }
+
+    private static void Collect(SmallSharpSub sub, Dictionary<string, SmallSharpSub> acc)
+    {
+        switch (sub.Kind)
+        {
+            case SmallSharpSubKind.Every:
+                acc[sub.Key] = sub;
+                break;
+            case SmallSharpSubKind.Batch:
+                foreach (var child in sub.Subscriptions)
+                    Collect(child, acc);
+                break;
+        }
+    }
+
+    public override string ToString() => Kind switch
+    {
+        SmallSharpSubKind.None => "Sub none",
+        SmallSharpSubKind.Batch => $"Sub batch: ({Subscriptions.Count})",
+        SmallSharpSubKind.Every => $"Sub key: #{Key} every: {IntervalMs} dispatch: {SmallSharpRuntime.FormatValue(Message)}",
+        _ => "Sub"
     };
 }
 
@@ -748,15 +825,30 @@ public sealed record SmallSharpTransition(object? Model, SmallSharpCmd Cmd)
 
 public sealed class SmallSharpCmdRunner : IDisposable
 {
+    private sealed record ActiveSubEntry(int IntervalMs, string MessageSignature, CancellationTokenSource Cts);
+
     private readonly Action<object?> _dispatch;
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _active = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ActiveSubEntry> _activeSubs = new(StringComparer.Ordinal);
+    private readonly object _subLock = new();
     private int _inFlight;
     private volatile bool _disposed;
 
     public SmallSharpCmdRunner(Action<object?> dispatch) => _dispatch = dispatch;
 
     public int InFlightCount => Volatile.Read(ref _inFlight);
+
+    public int ActiveSubscriptionCount
+    {
+        get
+        {
+            lock (_subLock)
+                return _activeSubs.Count;
+        }
+    }
+
+    public event Action? StateChanged;
 
     public void Execute(SmallSharpCmd cmd)
     {
@@ -777,6 +869,8 @@ public sealed class SmallSharpCmdRunner : IDisposable
                 if (!string.IsNullOrEmpty(cmd.Key) && _active.TryRemove(cmd.Key, out var existing))
                 {
                     try { existing.Cancel(); } catch (ObjectDisposedException) { }
+                    try { existing.Dispose(); } catch (ObjectDisposedException) { }
+                    StateChanged?.Invoke();
                 }
                 break;
 
@@ -785,6 +879,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
                 var cts = Register(cmd.Key, out var trackKey);
                 var ct = cts.Token;
                 Interlocked.Increment(ref _inFlight);
+                StateChanged?.Invoke();
                 _ = Task.Run(async () =>
                 {
                     try
@@ -803,6 +898,44 @@ public sealed class SmallSharpCmdRunner : IDisposable
                 break;
             }
 
+            case SmallSharpCmdKind.RunBlock when cmd.WorkBlock is not null:
+            {
+                var cts = Register(cmd.Key, out var trackKey);
+                var ct = cts.Token;
+                Interlocked.Increment(ref _inFlight);
+                StateChanged?.Invoke();
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var val = SmallSharpRuntime.CallBlock(cmd.WorkBlock);
+                        if (!ct.IsCancellationRequested && !_disposed && cmd.OnSuccess is not null)
+                        {
+                            var msg = SmallSharpRuntime.CallBlock(cmd.OnSuccess, val);
+                            if (!ct.IsCancellationRequested && !_disposed && msg is not null)
+                                _dispatch(msg);
+                        }
+                    }
+                    catch (OperationCanceledException) { }
+                    catch (Exception ex)
+                    {
+                        if (!ct.IsCancellationRequested && !_disposed && cmd.OnError is not null)
+                        {
+                            var msg = SmallSharpRuntime.CallBlock(cmd.OnError, SmallSharpTask.UnwrapError(ex));
+                            if (!ct.IsCancellationRequested && !_disposed && msg is not null)
+                                _dispatch(msg);
+                        }
+                    }
+                    finally
+                    {
+                        Interlocked.Decrement(ref _inFlight);
+                        Release(trackKey, cts);
+                    }
+                });
+                break;
+            }
+
             case SmallSharpCmdKind.RunTask when cmd.Task is not null:
             {
                 var task = cmd.Task;
@@ -810,6 +943,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
                 var ct = cts.Token;
                 var reg = ct.Register(() => task.Cancel());
                 Interlocked.Increment(ref _inFlight);
+                StateChanged?.Invoke();
                 _ = Task.Run(async () =>
                 {
                     try
@@ -844,6 +978,70 @@ public sealed class SmallSharpCmdRunner : IDisposable
         }
     }
 
+    public void ReconcileSubscriptions(object? rawSub)
+    {
+        if (_disposed) return;
+
+        var sub = rawSub as SmallSharpSub ?? SmallSharpSub.None;
+        var desired = sub.FlattenByKey();
+        bool changed = false;
+
+        lock (_subLock)
+        {
+            if (_disposed) return;
+
+            var toRemove = _activeSubs.Keys.Where(k => !desired.ContainsKey(k)).ToList();
+            foreach (var key in toRemove)
+            {
+                if (_activeSubs.Remove(key, out var removed))
+                {
+                    try { removed.Cts.Cancel(); } catch (ObjectDisposedException) { }
+                    try { removed.Cts.Dispose(); } catch (ObjectDisposedException) { }
+                    changed = true;
+                }
+            }
+
+            foreach (var (key, spec) in desired)
+            {
+                var sig = SmallSharpRuntime.FormatValue(spec.Message);
+                if (_activeSubs.TryGetValue(key, out var existing))
+                {
+                    if (existing.IntervalMs == spec.IntervalMs && string.Equals(existing.MessageSignature, sig, StringComparison.Ordinal))
+                        continue;
+
+                    try { existing.Cts.Cancel(); } catch (ObjectDisposedException) { }
+                    try { existing.Cts.Dispose(); } catch (ObjectDisposedException) { }
+                    _activeSubs.Remove(key);
+                }
+
+                var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+                _activeSubs[key] = new ActiveSubEntry(spec.IntervalMs, sig, cts);
+                StartEverySubscription(spec, cts.Token);
+                changed = true;
+            }
+        }
+
+        if (changed)
+            StateChanged?.Invoke();
+    }
+
+    private void StartEverySubscription(SmallSharpSub spec, CancellationToken ct)
+    {
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(spec.IntervalMs));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+                {
+                    if (ct.IsCancellationRequested || _disposed) break;
+                    _dispatch(spec.Message);
+                }
+            }
+            catch (OperationCanceledException) { }
+        }, ct);
+    }
+
     private CancellationTokenSource Register(string? key, out string trackKey)
     {
         trackKey = string.IsNullOrEmpty(key) ? $"__anon_{Guid.NewGuid():N}" : key;
@@ -861,6 +1059,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
         if (_active.TryGetValue(trackKey, out var cur) && ReferenceEquals(cur, cts))
             _active.TryRemove(trackKey, out _);
         try { cts.Dispose(); } catch (ObjectDisposedException) { }
+        StateChanged?.Invoke();
     }
 
     public void CancelAll()
@@ -872,6 +1071,15 @@ public sealed class SmallSharpCmdRunner : IDisposable
                 try { cts.Cancel(); } catch (ObjectDisposedException) { }
                 try { cts.Dispose(); } catch (ObjectDisposedException) { }
             }
+        }
+        lock (_subLock)
+        {
+            foreach (var entry in _activeSubs.Values)
+            {
+                try { entry.Cts.Cancel(); } catch (ObjectDisposedException) { }
+                try { entry.Cts.Dispose(); } catch (ObjectDisposedException) { }
+            }
+            _activeSubs.Clear();
         }
     }
 
@@ -1062,9 +1270,10 @@ public static class Program
             var (model, initCmd) = SmallSharpTransition.Unwrap(app.Init());
             SmallSharpCmdRunner? runner = null;
             Func<object?, object?> dispatch = null!;
-            dispatch = msg => { var (m, c) = SmallSharpTransition.Unwrap(app.UpdateModel(msg, model)); model = m; runner?.Execute(c); return null; };
+            dispatch = msg => { var (m, c) = SmallSharpTransition.Unwrap(app.UpdateModel(msg, model)); model = m; runner?.ReconcileSubscriptions(app.Subscriptions(model)); runner?.Execute(c); return null; };
             using var cmdRunner = new SmallSharpCmdRunner(msg => _ = dispatch(msg));
             runner = cmdRunner;
+            cmdRunner.ReconcileSubscriptions(app.Subscriptions(model));
             cmdRunner.Execute(initCmd);
             var tree = app.ViewDispatch(model, dispatch) as SmallSharpWidget;
             Console.WriteLine($"[Desktop:{appName}] init={SmallSharpRuntime.FormatValue(model)} root={tree}");
@@ -1208,8 +1417,10 @@ public sealed class SmallSharpMvuWindow : Window
         }
         _cmdRunner = new SmallSharpCmdRunner(msg =>
             Dispatcher.UIThread.Post(() => DispatchMessage(msg)));
+        _cmdRunner.StateChanged += RefreshStateBar;
         var (initModel, initCmd) = SmallSharpTransition.Unwrap(_app.Init());
         _model = initModel;
+        _cmdRunner.ReconcileSubscriptions(_app.Subscriptions(_model));
         RenderCurrentModel();
         _cmdRunner.Execute(initCmd);
     }
@@ -1219,8 +1430,29 @@ public sealed class SmallSharpMvuWindow : Window
         if (_isClosed || _app is null) return;
         var (nextModel, nextCmd) = SmallSharpTransition.Unwrap(_app.UpdateModel(msg, _model));
         _model = nextModel;
+        _cmdRunner?.ReconcileSubscriptions(_app.Subscriptions(_model));
         RenderCurrentModel();
         _cmdRunner?.Execute(nextCmd);
+    }
+
+    private string FormatStateBarText()
+    {
+        var baseText = "State: " + SmallSharpRuntime.FormatValue(_model);
+        var tasks = _cmdRunner?.InFlightCount ?? 0;
+        var subs = _cmdRunner?.ActiveSubscriptionCount ?? 0;
+        return (tasks > 0 || subs > 0)
+            ? $"{baseText}  |  Tasks: {tasks}, Subs: {subs}"
+            : baseText;
+    }
+
+    private void RefreshStateBar()
+    {
+        if (_isClosed) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            _stateBar.Text = FormatStateBarText();
+        });
     }
 
     private void RenderCurrentModel()
@@ -1236,7 +1468,7 @@ public sealed class SmallSharpMvuWindow : Window
         _host.Child = view is SmallSharpWidget widget
             ? BuildControl(widget)
             : new TextBlock { Text = SmallSharpRuntime.FormatValue(view) };
-        _stateBar.Text = "State: " + SmallSharpRuntime.FormatValue(_model);
+        _stateBar.Text = FormatStateBarText();
     }
 
     private Control BuildControl(SmallSharpWidget node)

@@ -24,6 +24,7 @@ public static class Program
             "TodoApp" => new TodoApp(),
             "MyCounterApp" => new MyCounterApp(),
             "AsyncDemoApp" => new AsyncDemoApp(),
+            "AsyncTimerApp" => new AsyncTimerApp(),
             _ => null
         };
 
@@ -54,10 +55,13 @@ public static class Program
         dispatch = msg =>
         {
             SmallSharpCmd nextCmd;
+            object? nextSub;
             lock (mvuLock)
             {
                 (model, nextCmd) = SmallSharpTransition.Unwrap(app.UpdateModel(msg, model));
+                nextSub = app.Subscriptions(model);
             }
+            runner?.ReconcileSubscriptions(nextSub);
             runner?.Execute(nextCmd);
             return null;
         };
@@ -65,6 +69,7 @@ public static class Program
         runner = cmdRunner;
         var (initModel, initCmd) = SmallSharpTransition.Unwrap(app.Init());
         model = initModel;
+        cmdRunner.ReconcileSubscriptions(app.Subscriptions(model));
         cmdRunner.Execute(initCmd);
 
         void PrintState(string label)

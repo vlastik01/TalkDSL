@@ -35,6 +35,7 @@ open class SmallSharpMVUApp : SmallSharpObject() {
     open fun init(): Any? = ssDict(emptyList())
     open fun updateModel(msg: Any?, model: Any?): Any? = model
     open fun viewDispatch(model: Any?, dispatch: Any?): Any? = SmallSharpWidget("VerticalStack")
+    open fun subscriptions(model: Any?): Any? = SmallSharpSub.None
 }
 
 class SmallSharpWidget(val kind: String) {
@@ -250,16 +251,50 @@ sealed class SmallSharpCmd {
     data class Batch(val cmds: List<SmallSharpCmd>) : SmallSharpCmd()
     data class Cancel(val key: String) : SmallSharpCmd()
     data class RunTask(val task: SmallSharpTask, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
+    data class RunBlock(val work: Any?, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
 
     companion object {
         fun ofMsg(msg: Any?): SmallSharpCmd = OfMsg(msg)
         fun delay(ms: Any?, msg: Any?, key: Any? = null): SmallSharpCmd =
             Delay(maxOf(0L, ssInt(ms).toLong()), key?.let { ssKeyString(it) }, msg)
+        fun run(work: Any?, onSuccess: Any?, onError: Any?, key: Any? = null): SmallSharpCmd =
+            RunBlock(work, key?.let { ssKeyString(it) }, onSuccess, onError)
         fun batch(items: Any?): SmallSharpCmd {
             val cmds = ssCoerceList(items).filterIsInstance<SmallSharpCmd>().filter { it !== None }
             return if (cmds.isEmpty()) None else Batch(cmds)
         }
         fun cancel(key: Any?): SmallSharpCmd = Cancel(ssKeyString(key))
+    }
+}
+
+sealed class SmallSharpSub {
+    object None : SmallSharpSub() { override fun toString() = "Sub none" }
+    data class Batch(val subs: List<SmallSharpSub>) : SmallSharpSub()
+    data class Every(val key: String, val ms: Long, val msg: Any?) : SmallSharpSub()
+
+    fun flattenByKey(): Map<String, Every> {
+        val acc = linkedMapOf<String, Every>()
+        fun collect(s: SmallSharpSub) {
+            when (s) {
+                is None -> return
+                is Every -> acc[s.key] = s
+                is Batch -> s.subs.forEach { collect(it) }
+            }
+        }
+        collect(this)
+        return acc
+    }
+
+    companion object {
+        fun every(key: Any?, ms: Any?, msg: Any?): SmallSharpSub {
+            val rawKey = ssKeyString(key)
+            val k = if (rawKey.isBlank()) "__sub_every" else rawKey
+            return Every(k, maxOf(10L, ssInt(ms).toLong()), msg)
+        }
+        fun batch(items: Any?): SmallSharpSub {
+            val subs = ssCoerceList(items).filterIsInstance<SmallSharpSub>().filter { it !== None }
+            return if (subs.isEmpty()) None else Batch(subs)
+        }
     }
 }
 
@@ -297,9 +332,12 @@ fun ssTaskToCmd(task: Any?, key: Any?, onSuccess: Any?, onError: Any?): SmallSha
 }
 
 class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
+    private data class ActiveSubEntry(val ms: Long, val msgSig: String, val cancel: () -> Unit)
+
     private val lock = Any()
     private val disposed = AtomicBoolean(false)
     private val activeCmds = ConcurrentHashMap<String, () -> Unit>()
+    private val activeSubs = ConcurrentHashMap<String, ActiveSubEntry>()
     private val listeners = mutableListOf<(Any?, SmallSharpWidget?) -> Unit>()
 
     var model: Any? = null
@@ -308,6 +346,7 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
     init {
         val (initModel, initCmd) = SmallSharpTransition.unwrap(app.init())
         model = initModel
+        reconcileSubscriptions(app.subscriptions(initModel))
         execute(initCmd)
     }
 
@@ -319,6 +358,7 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
     fun dispatch(msg: Any?) {
         if (disposed.get()) return
         val nextCmd: SmallSharpCmd
+        val nextSub: Any?
         val snapshotModel: Any?
         val snapshotListeners: List<(Any?, SmallSharpWidget?) -> Unit>
         val tree: SmallSharpWidget?
@@ -327,14 +367,48 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
             val (m, c) = SmallSharpTransition.unwrap(app.updateModel(msg, model))
             model = m
             nextCmd = c
+            nextSub = app.subscriptions(model)
             snapshotModel = model
             tree = render()
             snapshotListeners = listeners.toList()
         }
+        reconcileSubscriptions(nextSub)
         for (listener in snapshotListeners) {
             listener(snapshotModel, tree)
         }
         execute(nextCmd)
+    }
+
+    fun reconcileSubscriptions(rawSub: Any?) {
+        if (disposed.get()) return
+        val sub = rawSub as? SmallSharpSub ?: SmallSharpSub.None
+        val desired = sub.flattenByKey()
+
+        val existingKeys = activeSubs.keys.toList()
+        for (key in existingKeys) {
+            if (!desired.containsKey(key)) {
+                activeSubs.remove(key)?.cancel?.invoke()
+            }
+        }
+
+        for ((key, spec) in desired) {
+            val sig = ssAsString(spec.msg)
+            val current = activeSubs[key]
+            if (current != null && current.ms == spec.ms && current.msgSig == sig) {
+                continue
+            }
+            activeSubs.remove(key)?.cancel?.invoke()
+            val cancelled = AtomicBoolean(false)
+            val future = SmallSharpAsyncPools.scheduler.scheduleAtFixedRate({
+                if (!cancelled.get() && !disposed.get()) {
+                    dispatch(spec.msg)
+                }
+            }, spec.ms, spec.ms, TimeUnit.MILLISECONDS)
+            activeSubs[key] = ActiveSubEntry(spec.ms, sig) {
+                cancelled.set(true)
+                future.cancel(false)
+            }
+        }
     }
 
     fun execute(cmd: SmallSharpCmd) {
@@ -357,6 +431,35 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
                 cancelAction = {
                     cancelled.set(true)
                     scheduled.cancel(false)
+                }
+                if (cmd.key != null) activeCmds.put(cmd.key, cancelAction)?.invoke()
+                else activeCmds[trackKey] = cancelAction
+            }
+            is SmallSharpCmd.RunBlock -> {
+                val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
+                val cancelled = AtomicBoolean(false)
+                var cancelAction: () -> Unit = {}
+                val submitted = SmallSharpAsyncPools.workers.submit {
+                    try {
+                        if (cancelled.get() || disposed.get()) return@submit
+                        val value = ssCallBlock(cmd.work)
+                        if (!cancelled.get() && !disposed.get() && cmd.onSuccess != null) {
+                            val nextMsg = ssCallBlock(cmd.onSuccess, value)
+                            if (!cancelled.get() && !disposed.get() && nextMsg != null) dispatch(nextMsg)
+                        }
+                    } catch (ex: Throwable) {
+                        val root = SmallSharpTask.unwrapThrowable(ex)
+                        if (root !is CancellationException && !cancelled.get() && !disposed.get() && cmd.onError != null) {
+                            val errMsg = ssCallBlock(cmd.onError, SmallSharpTask.extractErrorValue(root))
+                            if (!cancelled.get() && !disposed.get() && errMsg != null) dispatch(errMsg)
+                        }
+                    } finally {
+                        activeCmds.remove(trackKey, cancelAction)
+                    }
+                }
+                cancelAction = {
+                    cancelled.set(true)
+                    submitted.cancel(true)
                 }
                 if (cmd.key != null) activeCmds.put(cmd.key, cancelAction)?.invoke()
                 else activeCmds[trackKey] = cancelAction
@@ -404,6 +507,10 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
         val pending = activeCmds.keys.toList()
         for (k in pending) {
             activeCmds.remove(k)?.invoke()
+        }
+        val subs = activeSubs.keys.toList()
+        for (k in subs) {
+            activeSubs.remove(k)?.cancel?.invoke()
         }
     }
 }
@@ -992,6 +1099,41 @@ open class AsyncDemoApp : SmallSharpMVUApp() {
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
         // Smalltalk: view:dispatch:
         return run { val _r1: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r1, "spacing", 14); ssWidgetProp(_r1, "padding", 20); ssWidgetAdd(_r1, run { val _r2: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r2, "text", "SmallSharp Async MVU Demo"); ssWidgetProp(_r2, "fontSize", 24); ssWidgetFlag(_r2, "bold") }); ssWidgetAdd(_r1, run { val _r3: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r3, "text", ssConcat("Status: ", ssAsString(ssAt(model, SmallSharpSymbol("status"))))); ssWidgetProp(_r3, "fontSize", 16) }); ssWidgetAdd(_r1, run { val _r4: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r4, "text", ssConcat("Completed Timers: ", ssAsString(ssAt(model, SmallSharpSymbol("ticks"))))); ssWidgetProp(_r4, "fontSize", 16) }); ssWidgetAdd(_r1, run { val _r5: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r5, "text", ssConcat("Response: ", ssAsString(ssAt(model, SmallSharpSymbol("response"))))); ssWidgetProp(_r5, "fontSize", 14) }); ssWidgetAdd(_r1, run { val _r6: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r6, "spacing", 10); ssWidgetAdd(_r6, run { val _r7: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r7, "text", "Start Timer (800ms)"); ssWidgetProp(_r7, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("startTimer")) }) }); ssWidgetAdd(_r6, run { val _r8: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r8, "text", "Fetch HTTP"); ssWidgetProp(_r8, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("fetchHttp")) }) }); ssWidgetAdd(_r6, run { val _r9: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r9, "text", "Cancel Active"); ssWidgetProp(_r9, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("cancelAll")) }) }); _r6 }); _r1 }
+    }
+}
+
+// Source: App.st:170
+open class AsyncTimerApp : SmallSharpMVUApp() {
+
+    // Source: App.st:174
+    override fun init(): Any? {
+        // Smalltalk: init
+        return ssDict(listOf(SmallSharpSymbol("running") to false, SmallSharpSymbol("seconds") to 0, SmallSharpSymbol("banner") to "Ready", SmallSharpSymbol("result") to "None"))
+    }
+
+    // Source: App.st:179
+    override fun subscriptions(model: Any?): Any? {
+        // Smalltalk: subscriptions:
+        if (ssBool(ssAt(model, SmallSharpSymbol("running")))) {
+            return SmallSharpSub.every(SmallSharpSymbol("clock"), 1000, SmallSharpSymbol("tick"))
+        }
+        return SmallSharpSub.None
+    }
+
+    // Source: App.st:187
+    override fun updateModel(msg: Any?, model: Any?): Any? {
+        // Smalltalk: update:model:
+        var rawType: Any? = null
+        var msgType: Any? = null
+        rawType = ssAt(msg, SmallSharpSymbol("type"))
+        msgType = (if (ssBool(ssEq(rawType, null))) ssCallBlock({ msg }) else ssCallBlock({ rawType }))
+        return ssMatch(msgType, listOf(SmallSharpSymbol("toggle") to { var nextRunning: Any? = null; nextRunning = (if (ssBool(ssAt(model, SmallSharpSymbol("running")))) ssCallBlock({ false }) else ssCallBlock({ true })); ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("running"), nextRunning), SmallSharpSymbol("banner"), (if (ssBool(nextRunning)) ssCallBlock({ "Timer running" }) else ssCallBlock({ "Timer paused" }))) }, SmallSharpSymbol("tick") to { ssAtPutImmutable(model, SmallSharpSymbol("seconds"), ssAdd(ssAt(model, SmallSharpSymbol("seconds")), 1)) }, SmallSharpSymbol("runJob") to { ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("banner"), "Computing in background..."), SmallSharpCmd.run({ ssMul(ssAdd(100, 25), 4) }, { `val`: Any? -> ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("jobDone"), SmallSharpSymbol("value") to `val`)) }, { err: Any? -> ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("jobFailed"), SmallSharpSymbol("error") to err)) }, SmallSharpSymbol("compute"))) }, SmallSharpSymbol("jobDone") to { ssWithCmd(ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("result"), ssAsString(ssAt(msg, SmallSharpSymbol("value")))), SmallSharpSymbol("banner"), "Background job finished"), SmallSharpCmd.delay(1200, SmallSharpSymbol("clearBanner"))) }, SmallSharpSymbol("jobFailed") to { ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("result"), ssAsString(ssAt(msg, SmallSharpSymbol("error")))), SmallSharpSymbol("banner"), "Background job failed") }, SmallSharpSymbol("cancelJob") to { ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("banner"), "Cancelled background job"), SmallSharpCmd.batch(listOf<Any?>(SmallSharpCmd.cancel(SmallSharpSymbol("compute")), SmallSharpCmd.delay(600, SmallSharpSymbol("clearBanner"))))) }, SmallSharpSymbol("clearBanner") to { ssAtPutImmutable(model, SmallSharpSymbol("banner"), "Ready") }, SmallSharpSymbol("_") to { model }))
+    }
+
+    // Source: App.st:230
+    override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
+        // Smalltalk: view:dispatch:
+        return run { val _r1: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r1, "spacing", 14); ssWidgetProp(_r1, "padding", 20); ssWidgetAdd(_r1, run { val _r2: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r2, "text", "SmallSharp Multitasking (Cmd + Sub)"); ssWidgetProp(_r2, "fontSize", 22); ssWidgetFlag(_r2, "bold") }); ssWidgetAdd(_r1, run { val _r3: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r3, "text", ssConcat("Elapsed Seconds: ", ssAsString(ssAt(model, SmallSharpSymbol("seconds"))))); ssWidgetProp(_r3, "fontSize", 18) }); ssWidgetAdd(_r1, run { val _r4: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r4, "text", ssConcat("Banner: ", ssAsString(ssAt(model, SmallSharpSymbol("banner"))))); ssWidgetProp(_r4, "fontSize", 15) }); ssWidgetAdd(_r1, run { val _r5: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r5, "text", ssConcat("Last Job Result: ", ssAsString(ssAt(model, SmallSharpSymbol("result"))))); ssWidgetProp(_r5, "fontSize", 15) }); ssWidgetAdd(_r1, run { val _r6: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r6, "spacing", 10); ssWidgetAdd(_r6, run { val _r7: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r7, "text", "Start / Pause Timer"); ssWidgetProp(_r7, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("toggle")) }) }); ssWidgetAdd(_r6, run { val _r8: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r8, "text", "Run Background Job"); ssWidgetProp(_r8, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("runJob")) }) }); ssWidgetAdd(_r6, run { val _r9: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r9, "text", "Cancel Job"); ssWidgetProp(_r9, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("cancelJob")) }) }); _r6 }); _r1 }
     }
 }
 
