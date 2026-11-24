@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -9,11 +10,24 @@ using St2Native.Core.Workspace;
 
 namespace SmalltalkBrowser.ViewModels;
 
+public sealed record DebugSourceLine(
+    int LineNumber,
+    string Marker,
+    string Text,
+    bool IsCurrentLine,
+    IBrush RowBackground,
+    IBrush TextForeground);
+
 public partial class SystemBrowserViewModel : ObservableObject
 {
     public const int DebuggerTabIndex = 7;
     public const int TranscriptTabIndex = 8;
     private const int MaxTraceEntries = 500;
+
+    private static readonly IBrush NormalLineBg = Brushes.Transparent;
+    private static readonly IBrush ActiveLineBg = new SolidColorBrush(Color.Parse("#313244"));
+    private static readonly IBrush NormalLineFg = new SolidColorBrush(Color.Parse("#CDD6F4"));
+    private static readonly IBrush ActiveLineFg = new SolidColorBrush(Color.Parse("#F9E2AF"));
 
     public SmalltalkWorkspace Workspace { get; }
 
@@ -26,6 +40,7 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     public ObservableCollection<DebugFrameSnapshot> CallStack { get; } = new();
     public ObservableCollection<DebugVariableItem> FrameVariables { get; } = new();
+    public ObservableCollection<DebugSourceLine> FrameSourceLines { get; } = new();
     public ObservableCollection<string> ActiveBreakpoints { get; } = new();
     public ObservableCollection<string> TraceEntries { get; } = new();
 
@@ -38,10 +53,10 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     [ObservableProperty] private string editorText = string.Empty;
     [ObservableProperty] private string workspacePlaygroundText =
-        "\"Select an expression and press Print It (Ctrl+P / Cmd+P) or Debug It (Ctrl+D / Cmd+D)\"\n" +
-        "PricingEngine calculateTotalFor: 100 taxRate: 0.08\n\n" +
-        "\"Step through CounterApp with Transcript output (or add 'self halt.' inside a method):\"\n" +
-        "| app model |\n" +
+        "\"Click 'Debug It (Ctrl+D / Cmd+D)' to step line-by-line, or highlight one line and press 'Print It (Ctrl+P / Cmd+P)'\"\n" +
+        "| total app model |\n" +
+        "total := PricingEngine calculateTotalFor: 100 taxRate: 0.08.\n" +
+        "Transcript showCr: 'Pricing total: ', total asString.\n" +
         "app := CounterApp new.\n" +
         "model := app init.\n" +
         "Transcript showCr: 'Before: ', (model at: #count) asString.\n" +
@@ -70,6 +85,8 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private bool isTraceEnabled;
     [ObservableProperty] private string transcriptText = string.Empty;
 
+    public event Action? DebuggerActivated;
+
     public SystemBrowserViewModel(SmalltalkWorkspace workspace)
     {
         Workspace = workspace;
@@ -77,6 +94,12 @@ public partial class SystemBrowserViewModel : ObservableObject
         RefreshProjectsAndPackages();
         RefreshPreviews();
     }
+
+    public void NotifyExecutionIdle(string? status = null) => PostUi(() =>
+    {
+        if (IsDebuggerPaused) return;
+        DebuggerStatusText = status ?? "Idle — toggle a Breakpoint, add 'self halt.', or click 'Debug It' (Ctrl+D / Cmd+D).";
+    });
 
     private void AttachDebugger()
     {
@@ -86,9 +109,13 @@ public partial class SystemBrowserViewModel : ObservableObject
         dbg.Paused += snapshot => PostUi(() =>
         {
             IsDebuggerPaused = true;
-            DebuggerStatusText = $"PAUSED [{snapshot.Reason}] at {snapshot.LocationDisplay}";
+            var top = snapshot.CallStack.FirstOrDefault();
+            var stepInfo = top is not null && top.TotalStatements > 0
+                ? $" [step {top.StatementIndex + 1}/{top.TotalStatements}]"
+                : string.Empty;
+            DebuggerStatusText = $"PAUSED [{snapshot.Reason}] at {snapshot.LocationDisplay}{stepInfo}";
             CurrentDebugStatement = snapshot.CurrentStatement;
-            StatusMessage = $"Debugger paused ({snapshot.Reason}) at {snapshot.LocationDisplay}";
+            StatusMessage = $"Debugger paused ({snapshot.Reason}) at {snapshot.LocationDisplay}{stepInfo}";
 
             CallStack.Clear();
             foreach (var frame in snapshot.CallStack)
@@ -96,6 +123,7 @@ public partial class SystemBrowserViewModel : ObservableObject
 
             SelectedCallFrame = CallStack.FirstOrDefault();
             SelectedTabIndex = DebuggerTabIndex;
+            DebuggerActivated?.Invoke();
         });
 
         dbg.Resumed += () => PostUi(() =>
@@ -105,6 +133,7 @@ public partial class SystemBrowserViewModel : ObservableObject
             CurrentDebugStatement = string.Empty;
             CallStack.Clear();
             FrameVariables.Clear();
+            FrameSourceLines.Clear();
             SelectedFrameSource = string.Empty;
             DebugEvalResult = string.Empty;
         });
@@ -146,6 +175,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     partial void OnSelectedCallFrameChanged(DebugFrameSnapshot? value)
     {
         FrameVariables.Clear();
+        FrameSourceLines.Clear();
         if (value is null)
         {
             SelectedFrameSource = string.Empty;
@@ -155,10 +185,56 @@ public partial class SystemBrowserViewModel : ObservableObject
         foreach (var v in value.Variables)
             FrameVariables.Add(v);
 
-        SelectedFrameSource = string.IsNullOrWhiteSpace(value.MethodSource)
+        var source = string.IsNullOrWhiteSpace(value.MethodSource)
             ? value.CurrentStatement
             : value.MethodSource;
+        SelectedFrameSource = source;
         CurrentDebugStatement = value.CurrentStatement;
+
+        foreach (var line in BuildSourceLines(source, value.CurrentStatement, value.StartLine))
+            FrameSourceLines.Add(line);
+    }
+
+    private static List<DebugSourceLine> BuildSourceLines(string source, string currentStatement, int startLine)
+    {
+        var rawLines = source.Replace("\r\n", "\n").Split('\n');
+        var firstStmtLine = currentStatement
+            .Replace("\r\n", "\n")
+            .Split('\n')
+            .Select(l => l.Trim().TrimEnd('.'))
+            .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? string.Empty;
+
+        int matchedIndex = -1;
+        if (!string.IsNullOrEmpty(firstStmtLine))
+        {
+            for (int i = 0; i < rawLines.Length; i++)
+            {
+                var trimmed = rawLines[i].Trim();
+                if (trimmed.StartsWith('"') && trimmed.EndsWith('"')) continue;
+                if (trimmed.StartsWith("<protocol:", StringComparison.Ordinal)) continue;
+                if (trimmed.TrimEnd('.').Equals(firstStmtLine, StringComparison.Ordinal) ||
+                    trimmed.Contains(firstStmtLine, StringComparison.Ordinal))
+                {
+                    matchedIndex = i;
+                    break;
+                }
+            }
+        }
+
+        int lineOffset = startLine > 0 ? startLine : 1;
+        var result = new List<DebugSourceLine>(rawLines.Length);
+        for (int i = 0; i < rawLines.Length; i++)
+        {
+            bool isActive = i == matchedIndex;
+            result.Add(new DebugSourceLine(
+                LineNumber: lineOffset + i,
+                Marker: isActive ? "▶" : " ",
+                Text: rawLines[i],
+                IsCurrentLine: isActive,
+                RowBackground: isActive ? ActiveLineBg : NormalLineBg,
+                TextForeground: isActive ? ActiveLineFg : NormalLineFg));
+        }
+        return result;
     }
 
     public void RefreshBreakpoints()
@@ -190,6 +266,11 @@ public partial class SystemBrowserViewModel : ObservableObject
     public void RefreshProjectsAndPackages()
     {
         var prevProject = SelectedProjectOption;
+        var prevPkg = SelectedPackage;
+        var prevClassName = SelectedClass?.Name;
+        var prevProtocol = SelectedProtocol;
+        var prevSelector = SelectedMethod?.Selector;
+
         ProjectOptions.Clear();
         ProjectOptions.Add("All Workspace Classes (No Extraction)");
         foreach (var proj in Workspace.DiscoveredProjects)
@@ -204,12 +285,30 @@ public partial class SystemBrowserViewModel : ObservableObject
         else
             SelectedProjectOption = ProjectOptions.FirstOrDefault();
 
-        var prevPkg = SelectedPackage;
         Packages.Clear();
         foreach (var pkg in Workspace.Classes.Select(c => c.PackageName).Distinct().OrderBy(p => p))
             Packages.Add(pkg);
 
-        SelectedPackage = Packages.Contains(prevPkg ?? "") ? prevPkg : Packages.FirstOrDefault();
+        var targetPkg = Packages.Contains(prevPkg ?? "") ? prevPkg : Packages.FirstOrDefault();
+        SelectedPackage = null;
+        SelectedPackage = targetPkg;
+
+        if (!string.IsNullOrEmpty(prevClassName))
+        {
+            var matchedClass = Classes.FirstOrDefault(c => c.Name == prevClassName);
+            if (matchedClass is not null)
+                SelectedClass = matchedClass;
+        }
+
+        if (!string.IsNullOrEmpty(prevProtocol) && Protocols.Contains(prevProtocol))
+            SelectedProtocol = prevProtocol;
+
+        if (!string.IsNullOrEmpty(prevSelector))
+        {
+            var matchedMethod = Methods.FirstOrDefault(m => m.Selector == prevSelector);
+            if (matchedMethod is not null)
+                SelectedMethod = matchedMethod;
+        }
     }
 
     partial void OnSelectedProjectOptionChanged(string? value)

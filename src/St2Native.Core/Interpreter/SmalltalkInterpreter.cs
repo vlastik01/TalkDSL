@@ -405,6 +405,15 @@ public class SmalltalkInterpreter
         for (int i = 0; i < statements.Count; i++)
         {
             var stmt = statements[i];
+            var inlineTemp = Regex.Match(stmt, @"^\|\s*([A-Za-z_][A-Za-z0-9_\s]*)\|\s*", RegexOptions.Singleline);
+            if (inlineTemp.Success)
+            {
+                foreach (var tmp in inlineTemp.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    env.TryAdd(tmp.Trim(), null);
+                stmt = stmt[inlineTemp.Length..].Trim();
+                if (string.IsNullOrEmpty(stmt)) continue;
+            }
+
             Debugger.OnBeforeStatement(stmt, i, statements.Count, env);
 
             bool isReturn = stmt.StartsWith('^');

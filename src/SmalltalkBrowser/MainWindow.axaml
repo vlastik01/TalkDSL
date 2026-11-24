@@ -225,13 +225,38 @@
 
               <Grid Grid.Column="2" RowDefinitions="*, 140" Margin="8,0,0,0">
                 <DockPanel Grid.Row="0" Margin="0,0,0,8">
-                  <TextBlock DockPanel.Dock="Top" Text="Frame Source" FontWeight="Bold" Margin="0,0,0,6"/>
-                  <TextBox Text="{Binding SelectedFrameSource}"
-                           IsReadOnly="True"
-                           AcceptsReturn="True"
-                           TextWrapping="Wrap"
-                           FontFamily="Consolas, Menlo, monospace"
-                           FontSize="13"/>
+                  <TextBlock DockPanel.Dock="Top" Text="Frame Source (▶ = next statement)" FontWeight="Bold" Margin="0,0,0,6"/>
+                  <Border Background="#181825" BorderBrush="#313244" BorderThickness="1" CornerRadius="4">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                      <ItemsControl ItemsSource="{Binding FrameSourceLines}" Margin="4">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Border Background="{Binding RowBackground}" CornerRadius="3" Padding="4,2">
+                              <Grid ColumnDefinitions="18, 36, *">
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Marker}"
+                                           FontFamily="Consolas, Menlo, monospace"
+                                           FontSize="12"
+                                           FontWeight="Bold"
+                                           Foreground="#F9E2AF"/>
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding LineNumber}"
+                                           FontFamily="Consolas, Menlo, monospace"
+                                           FontSize="12"
+                                           Foreground="#6C7086"
+                                           Margin="0,0,6,0"/>
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding Text}"
+                                           FontFamily="Consolas, Menlo, monospace"
+                                           FontSize="13"
+                                           Foreground="{Binding TextForeground}"/>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </Border>
                 </DockPanel>
                 <DockPanel Grid.Row="1">
                   <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">

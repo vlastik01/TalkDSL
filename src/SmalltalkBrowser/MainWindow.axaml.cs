@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -12,6 +13,7 @@ namespace SmalltalkBrowser;
 public partial class MainWindow : Window
 {
     private readonly CancellationTokenSource _lifetimeCts = new();
+    private readonly List<LiveDesktopAppWindow> _liveWindows = new();
     private volatile bool _isClosed;
 
     public MainWindow()
@@ -24,7 +26,12 @@ public partial class MainWindow : Window
             _lifetimeCts.Cancel();
             if (DataContext is SystemBrowserViewModel vm)
                 vm.Workspace.Interpreter.Debugger.RequestShutdown();
+            foreach (var win in _liveWindows.ToList())
+                win.Close();
+            _liveWindows.Clear();
         };
+
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
 
         DataContextChanged += (_, _) =>
         {
@@ -53,36 +60,44 @@ public partial class MainWindow : Window
                     CSharpEditor.Text = vm.CsharpPreview;
             };
 
-            KeyDown += (_, ke) =>
+            vm.DebuggerActivated += () =>
             {
-                bool mod = ke.KeyModifiers.HasFlag(KeyModifiers.Control) || ke.KeyModifiers.HasFlag(KeyModifiers.Meta);
-                if (mod && ke.Key == Key.S)
-                {
-                    vm.SaveMethod();
-                    ke.Handled = true;
-                }
-                else if (mod && ke.Key == Key.P)
-                {
-                    RunWorkspaceSnippet(vm, stepInto: false);
-                    ke.Handled = true;
-                }
-                else if (mod && ke.Key == Key.D)
-                {
-                    RunWorkspaceSnippet(vm, stepInto: true);
-                    ke.Handled = true;
-                }
-                else if (vm.IsDebuggerPaused)
-                {
-                    if (ke.Key == Key.F5) { vm.ContinueDebug(); ke.Handled = true; }
-                    else if (ke.Key == Key.F10) { vm.StepOverDebug(); ke.Handled = true; }
-                    else if (ke.Key == Key.F11 && ke.KeyModifiers.HasFlag(KeyModifiers.Shift)) { vm.StepOutDebug(); ke.Handled = true; }
-                    else if (ke.Key == Key.F11) { vm.StepIntoDebug(); ke.Handled = true; }
-                }
+                if (!_isClosed)
+                    Activate();
             };
 
             RunDesktopAppButton.Click += (_, _) => LaunchLiveApp(vm);
             DebugItButton.Click += (_, _) => RunWorkspaceSnippet(vm, stepInto: true);
         };
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs ke)
+    {
+        if (DataContext is not SystemBrowserViewModel vm) return;
+
+        bool mod = ke.KeyModifiers.HasFlag(KeyModifiers.Control) || ke.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        if (mod && ke.Key == Key.S)
+        {
+            vm.SaveMethod();
+            ke.Handled = true;
+        }
+        else if (mod && ke.Key == Key.P)
+        {
+            RunWorkspaceSnippet(vm, stepInto: false);
+            ke.Handled = true;
+        }
+        else if (mod && ke.Key == Key.D)
+        {
+            RunWorkspaceSnippet(vm, stepInto: true);
+            ke.Handled = true;
+        }
+        else if (vm.IsDebuggerPaused)
+        {
+            if (ke.Key == Key.F5) { vm.ContinueDebug(); ke.Handled = true; }
+            else if (ke.Key == Key.F10) { vm.StepOverDebug(); ke.Handled = true; }
+            else if (ke.Key == Key.F11 && ke.KeyModifiers.HasFlag(KeyModifiers.Shift)) { vm.StepOutDebug(); ke.Handled = true; }
+            else if (ke.Key == Key.F11) { vm.StepIntoDebug(); ke.Handled = true; }
+        }
     }
 
     private void RunWorkspaceSnippet(SystemBrowserViewModel vm, bool stepInto)
@@ -182,8 +197,10 @@ public partial class MainWindow : Window
         }
 
         vm.StatusMessage = $"Launched live desktop app: {appCls.Name}";
-        var win = new LiveDesktopAppWindow(vm.Workspace, appCls);
-        win.Show(this);
+        var win = new LiveDesktopAppWindow(vm.Workspace, appCls, () => vm.NotifyExecutionIdle());
+        _liveWindows.Add(win);
+        win.Closed += (_, _) => _liveWindows.Remove(win);
+        win.Show();
     }
 
     private static bool IsMvuAppClass(SystemBrowserViewModel vm, St2Native.Core.Ast.ClassNode? cls)
@@ -206,6 +223,7 @@ public class LiveDesktopAppWindow : Window
 {
     private readonly St2Native.Core.Workspace.SmalltalkWorkspace _workspace;
     private readonly St2Native.Core.Ast.ClassNode _appClass;
+    private readonly Action? _onCycleFinished;
     private readonly StInstance _instance;
     private volatile object? _model;
     private readonly Border _host = new() { Padding = new Avalonia.Thickness(16) };
@@ -217,10 +235,14 @@ public class LiveDesktopAppWindow : Window
     private volatile bool _isClosed;
     private int _pendingCount;
 
-    public LiveDesktopAppWindow(St2Native.Core.Workspace.SmalltalkWorkspace workspace, St2Native.Core.Ast.ClassNode appClass)
+    public LiveDesktopAppWindow(
+        St2Native.Core.Workspace.SmalltalkWorkspace workspace,
+        St2Native.Core.Ast.ClassNode appClass,
+        Action? onCycleFinished = null)
     {
         _workspace = workspace;
         _appClass = appClass;
+        _onCycleFinished = onCycleFinished;
         Title = $"Live SmallSharp App — {appClass.Name}";
         Width = 520;
         Height = 420;
@@ -234,9 +256,21 @@ public class LiveDesktopAppWindow : Window
         dock.Children.Add(_host);
         Content = dock;
 
+        void OnDebuggerPaused(DebugPauseSnapshot snapshot)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed) return;
+                _stateBar.Text = $"⏸ PAUSED at {snapshot.LocationDisplay} — use Debugger tab in System Browser";
+            });
+        }
+
+        _workspace.Interpreter.Debugger.Paused += OnDebuggerPaused;
+
         Closed += (_, _) =>
         {
             _isClosed = true;
+            _workspace.Interpreter.Debugger.Paused -= OnDebuggerPaused;
             _mvuQueue.Writer.TryComplete();
             _lifetimeCts.Cancel();
         };
@@ -246,6 +280,7 @@ public class LiveDesktopAppWindow : Window
         EnqueueMvuWork(() =>
         {
             _model = _workspace.Interpreter.SendMessage(_instance, "init");
+            _workspace.Interpreter.Debugger.ResetStepState();
             RenderCurrentModel();
         });
     }
@@ -310,7 +345,9 @@ public class LiveDesktopAppWindow : Window
                     }
                     finally
                     {
+                        _workspace.Interpreter.Debugger.ResetStepState();
                         Interlocked.Decrement(ref _pendingCount);
+                        _onCycleFinished?.Invoke();
                     }
                 }
             }
@@ -329,6 +366,7 @@ public class LiveDesktopAppWindow : Window
         var dispatchBlock = new NativeDispatchBlock(_workspace.Interpreter, msg =>
         {
             _model = _workspace.Interpreter.SendMessage(_instance, "update:model:", msg, _model);
+            _workspace.Interpreter.Debugger.ResetStepState();
             RenderCurrentModel();
         });
 
