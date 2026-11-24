@@ -20,13 +20,15 @@ CounterApp >> update: msg model: model [
 CounterApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
+        text: (model at: #count) asString;
         spacing: 16;
         padding: 24;
-        add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold);
+        onTap: [ dispatch value: #decrement ];
+        add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold; yourself);
         add: (HorizontalStack new
             spacing: 20;
-            add: (Button new text: '-'; onTap: [ dispatch value: #decrement ]);
-            add: (Button new text: '+'; onTap: [ dispatch value: #increment ]);
+            add: (Button new text: '-'; onTap: [ dispatch value: #decrement ]; yourself);
+            add: (Button new text: '+'; onTap: [ dispatch value: #increment ]; yourself);
             yourself);
         yourself
 ]

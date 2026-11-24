@@ -899,6 +899,15 @@ public struct SmallSharpWidgetView: View {
             let title = ssAsString(node.props["text"] ?? "Button")
             let onTap = node.props["onTap"] ?? nil
             base = AnyView(SwiftUI.Button(title) { _ = ssCallBlock(onTap) })
+        case "TextField":
+            let currentText = ssAsString(node.props["text"] ?? "")
+            let placeholder = ssAsString(node.props["placeholder"] ?? "")
+            let onChange = node.props["onChange"] ?? nil
+            let binding = Binding<String>(
+                get: { currentText },
+                set: { newVal in _ = ssCallBlock(onChange, newVal) }
+            )
+            base = AnyView(SwiftUI.TextField(placeholder, text: binding).textFieldStyle(.roundedBorder))
         case "ListView":
             let items = ((node.props["items"] ?? nil) as? [Any?]) ?? []
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 6))
@@ -1133,21 +1142,21 @@ open class CounterApp: SmallSharpMVUApp {
     #sourceLocation(file: "App.st", line: 20)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
-        return { () -> Any? in let _r1: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 16); _ = ssWidgetProp(_r1, "padding", 24); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r2, "text", ssConcat("Count: ", ssAsString(ssAt(model, SmallSharpSymbol("count"))))); _ = ssWidgetProp(_r2, "fontSize", 28); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r3, "spacing", 20); _ = ssWidgetAdd(_r3, { () -> Any? in let _r4: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r4, "text", "-"); return ssWidgetProp(_r4, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("decrement")) }) }()); _ = ssWidgetAdd(_r3, { () -> Any? in let _r5: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r5, "text", "+"); return ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("increment")) }) }()); return _r3 }()); return _r1 }()
+        return { () -> Any? in let _r1: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r1, "text", ssAsString(ssAt(model, SmallSharpSymbol("count")))); _ = ssWidgetProp(_r1, "spacing", 16); _ = ssWidgetProp(_r1, "padding", 24); _ = ssWidgetProp(_r1, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("decrement")) }); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r2, "text", ssConcat("Count: ", ssAsString(ssAt(model, SmallSharpSymbol("count"))))); _ = ssWidgetProp(_r2, "fontSize", 28); _ = ssWidgetFlag(_r2, "bold"); return _r2 }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r3, "spacing", 20); _ = ssWidgetAdd(_r3, { () -> Any? in let _r4: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r4, "text", "-"); _ = ssWidgetProp(_r4, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("decrement")) }); return _r4 }()); _ = ssWidgetAdd(_r3, { () -> Any? in let _r5: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r5, "text", "+"); _ = ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("increment")) }); return _r5 }()); return _r3 }()); return _r1 }()
     }
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 39)
+#sourceLocation(file: "App.st", line: 41)
 open class TodoApp: SmallSharpMVUApp {
 
-    #sourceLocation(file: "App.st", line: 43)
+    #sourceLocation(file: "App.st", line: 45)
     open override func initModel() -> Any? {
         // Smalltalk: init
         return ssDict([(SmallSharpSymbol("items"), [Any?](["Design SmallSharp AST", "Extract Native Project", "Ship Zero-Bridge App"]))])
     }
 
-    #sourceLocation(file: "App.st", line: 48)
+    #sourceLocation(file: "App.st", line: 50)
     open override func update(_ msg: Any?, model: Any?) -> Any? {
         // Smalltalk: update:model:
         var items: Any? = nil
@@ -1155,7 +1164,7 @@ open class TodoApp: SmallSharpMVUApp {
         return ssMatch(msg, [(SmallSharpSymbol("addSample"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("items"), ssAddImmutable(items, "New Task Item")) }), (SmallSharpSymbol("removeLast"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("items"), ssRemoveAtImmutable(items, ssSize(items))) }), (SmallSharpSymbol("_"), { () -> Any? in return model })])
     }
 
-    #sourceLocation(file: "App.st", line: 59)
+    #sourceLocation(file: "App.st", line: 61)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 14); _ = ssWidgetProp(_r1, "padding", 20); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r2, "text", "SmallSharp Todo List"); _ = ssWidgetProp(_r2, "fontSize", 24); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r3, "spacing", 10); _ = ssWidgetAdd(_r3, { () -> Any? in let _r4: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r4, "text", "+ Add Task"); return ssWidgetProp(_r4, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("addSample")) }) }()); _ = ssWidgetAdd(_r3, { () -> Any? in let _r5: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r5, "text", "Remove Last"); return ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("removeLast")) }) }()); return _r3 }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r6: Any? = SmallSharpWidget("ListView"); _ = ssWidgetProp(_r6, "items", ssAt(model, SmallSharpSymbol("items"))); return ssWidgetProp(_r6, "spacing", 8) }()); return _r1 }()
@@ -1163,7 +1172,7 @@ open class TodoApp: SmallSharpMVUApp {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 74)
+#sourceLocation(file: "App.st", line: 76)
 open class CheckoutService: SmallSharpObject {
     public var lastTotal: Any? = nil
     public var lastSyncReceipt: Any? = nil
@@ -1176,7 +1185,7 @@ open class CheckoutService: SmallSharpObject {
         return (vault as! BiometricVault).sealSecret(ssAsString(token), keySeed: ssAsString("device-key"))
     }
 
-    #sourceLocation(file: "App.st", line: 78)
+    #sourceLocation(file: "App.st", line: 80)
     open func processOrderAmount(_ amount: Any?, taxRate rate: Any?, userId uid: Any?) -> Any? {
         // Smalltalk: processOrderAmount:taxRate:userId:
         var total: Any? = nil
@@ -1190,10 +1199,10 @@ open class CheckoutService: SmallSharpObject {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 97)
+#sourceLocation(file: "App.st", line: 99)
 open class MyCounterApp: CounterApp {
 
-    #sourceLocation(file: "App.st", line: 101)
+    #sourceLocation(file: "App.st", line: 103)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = super.view(model, dispatch: dispatch); _ = ssWidgetProp(_r1, "backgroundColor", SmallSharpSymbol("blue")); return _r1 }()
@@ -1201,16 +1210,16 @@ open class MyCounterApp: CounterApp {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 106)
+#sourceLocation(file: "App.st", line: 108)
 open class AsyncDemoApp: SmallSharpMVUApp {
 
-    #sourceLocation(file: "App.st", line: 110)
+    #sourceLocation(file: "App.st", line: 112)
     open override func initModel() -> Any? {
         // Smalltalk: init
         return ssDict([(SmallSharpSymbol("status"), "Idle"), (SmallSharpSymbol("ticks"), 0), (SmallSharpSymbol("response"), "Click Start Timer or Fetch HTTP")])
     }
 
-    #sourceLocation(file: "App.st", line: 115)
+    #sourceLocation(file: "App.st", line: 117)
     open override func update(_ msg: Any?, model: Any?) -> Any? {
         // Smalltalk: update:model:
         var rawType: Any? = nil
@@ -1220,7 +1229,7 @@ open class AsyncDemoApp: SmallSharpMVUApp {
         return ssMatch(msgType, [(SmallSharpSymbol("startTimer"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Timer running (800ms)..."), SmallSharpCmd.fromDelay(800, key: SmallSharpSymbol("timer"), msg: SmallSharpSymbol("timerDone"))) }), (SmallSharpSymbol("timerDone"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Timer completed"), SmallSharpSymbol("ticks"), ssAdd(ssAt(model, SmallSharpSymbol("ticks")), 1)) }), (SmallSharpSymbol("fetchHttp"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Fetching https://httpbin.org/uuid ..."), ssTaskToCmd(SmallSharpHttp.get("https://httpbin.org/uuid"), SmallSharpSymbol("fetchHttp"), { (body: Any?) -> Any? in return ssDict([(SmallSharpSymbol("type"), SmallSharpSymbol("httpLoaded")), (SmallSharpSymbol("payload"), body)]) }, { (err: Any?) -> Any? in return ssDict([(SmallSharpSymbol("type"), SmallSharpSymbol("httpFailed")), (SmallSharpSymbol("error"), err)]) })) }), (SmallSharpSymbol("httpLoaded"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("status"), "HTTP Loaded"), SmallSharpSymbol("response"), ssAt(msg, SmallSharpSymbol("payload"))) }), (SmallSharpSymbol("httpFailed"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("status"), "HTTP Error"), SmallSharpSymbol("response"), ssAt(msg, SmallSharpSymbol("error"))) }), (SmallSharpSymbol("cancelAll"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Cancelled in-flight commands"), SmallSharpCmd.fromBatch([Any?]([SmallSharpCmd.fromCancel(SmallSharpSymbol("timer")), SmallSharpCmd.fromCancel(SmallSharpSymbol("fetchHttp"))]))) }), (SmallSharpSymbol("_"), { () -> Any? in return model })])
     }
 
-    #sourceLocation(file: "App.st", line: 152)
+    #sourceLocation(file: "App.st", line: 154)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 14); _ = ssWidgetProp(_r1, "padding", 20); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r2, "text", "SmallSharp Async MVU Demo"); _ = ssWidgetProp(_r2, "fontSize", 24); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r3, "text", ssConcat("Status: ", ssAsString(ssAt(model, SmallSharpSymbol("status"))))); return ssWidgetProp(_r3, "fontSize", 16) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r4: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r4, "text", ssConcat("Completed Timers: ", ssAsString(ssAt(model, SmallSharpSymbol("ticks"))))); return ssWidgetProp(_r4, "fontSize", 16) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r5: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r5, "text", ssConcat("Response: ", ssAsString(ssAt(model, SmallSharpSymbol("response"))))); return ssWidgetProp(_r5, "fontSize", 14) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r6: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r6, "spacing", 10); _ = ssWidgetAdd(_r6, { () -> Any? in let _r7: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r7, "text", "Start Timer (800ms)"); return ssWidgetProp(_r7, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("startTimer")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r8: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r8, "text", "Fetch HTTP"); return ssWidgetProp(_r8, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("fetchHttp")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r9: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r9, "text", "Cancel Active"); return ssWidgetProp(_r9, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("cancelAll")) }) }()); return _r6 }()); return _r1 }()
@@ -1228,16 +1237,16 @@ open class AsyncDemoApp: SmallSharpMVUApp {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 170)
+#sourceLocation(file: "App.st", line: 172)
 open class AsyncTimerApp: SmallSharpMVUApp {
 
-    #sourceLocation(file: "App.st", line: 174)
+    #sourceLocation(file: "App.st", line: 176)
     open override func initModel() -> Any? {
         // Smalltalk: init
         return ssDict([(SmallSharpSymbol("running"), false), (SmallSharpSymbol("seconds"), 0), (SmallSharpSymbol("banner"), "Ready"), (SmallSharpSymbol("result"), "None")])
     }
 
-    #sourceLocation(file: "App.st", line: 179)
+    #sourceLocation(file: "App.st", line: 181)
     open override func subscriptions(_ model: Any?) -> Any? {
         // Smalltalk: subscriptions:
         if ssBool(ssAt(model, SmallSharpSymbol("running"))) {
@@ -1246,7 +1255,7 @@ open class AsyncTimerApp: SmallSharpMVUApp {
         return SmallSharpSub.none
     }
 
-    #sourceLocation(file: "App.st", line: 187)
+    #sourceLocation(file: "App.st", line: 189)
     open override func update(_ msg: Any?, model: Any?) -> Any? {
         // Smalltalk: update:model:
         var rawType: Any? = nil
@@ -1256,7 +1265,7 @@ open class AsyncTimerApp: SmallSharpMVUApp {
         return ssMatch(msgType, [(SmallSharpSymbol("toggle"), { () -> Any? in var nextRunning: Any? = nil; nextRunning = (ssBool(ssAt(model, SmallSharpSymbol("running"))) ? ssCallBlock({ () -> Any? in return false }) : ssCallBlock({ () -> Any? in return true })); return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("running"), nextRunning), SmallSharpSymbol("banner"), (ssBool(nextRunning) ? ssCallBlock({ () -> Any? in return "Timer running" }) : ssCallBlock({ () -> Any? in return "Timer paused" }))) }), (SmallSharpSymbol("tick"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("seconds"), ssAdd(ssAt(model, SmallSharpSymbol("seconds")), 1)) }), (SmallSharpSymbol("runJob"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("banner"), "Computing in background..."), SmallSharpCmd.fromRun({ () -> Any? in return ssMul(ssAdd(100, 25), 4) }, key: SmallSharpSymbol("compute"), onSuccess: { (val: Any?) -> Any? in return ssDict([(SmallSharpSymbol("type"), SmallSharpSymbol("jobDone")), (SmallSharpSymbol("value"), val)]) }, onError: { (err: Any?) -> Any? in return ssDict([(SmallSharpSymbol("type"), SmallSharpSymbol("jobFailed")), (SmallSharpSymbol("error"), err)]) })) }), (SmallSharpSymbol("jobDone"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("result"), ssAsString(ssAt(msg, SmallSharpSymbol("value")))), SmallSharpSymbol("banner"), "Background job finished"), SmallSharpCmd.fromDelay(1200, msg: SmallSharpSymbol("clearBanner"))) }), (SmallSharpSymbol("jobFailed"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("result"), ssAsString(ssAt(msg, SmallSharpSymbol("error")))), SmallSharpSymbol("banner"), "Background job failed") }), (SmallSharpSymbol("cancelJob"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("banner"), "Cancelled background job"), SmallSharpCmd.fromBatch([Any?]([SmallSharpCmd.fromCancel(SmallSharpSymbol("compute")), SmallSharpCmd.fromDelay(600, msg: SmallSharpSymbol("clearBanner"))]))) }), (SmallSharpSymbol("clearBanner"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("banner"), "Ready") }), (SmallSharpSymbol("_"), { () -> Any? in return model })])
     }
 
-    #sourceLocation(file: "App.st", line: 230)
+    #sourceLocation(file: "App.st", line: 232)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 14); _ = ssWidgetProp(_r1, "padding", 20); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r2, "text", "SmallSharp Multitasking (Cmd + Sub)"); _ = ssWidgetProp(_r2, "fontSize", 22); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r3, "text", ssConcat("Elapsed Seconds: ", ssAsString(ssAt(model, SmallSharpSymbol("seconds"))))); return ssWidgetProp(_r3, "fontSize", 18) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r4: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r4, "text", ssConcat("Banner: ", ssAsString(ssAt(model, SmallSharpSymbol("banner"))))); return ssWidgetProp(_r4, "fontSize", 15) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r5: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r5, "text", ssConcat("Last Job Result: ", ssAsString(ssAt(model, SmallSharpSymbol("result"))))); return ssWidgetProp(_r5, "fontSize", 15) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r6: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r6, "spacing", 10); _ = ssWidgetAdd(_r6, { () -> Any? in let _r7: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r7, "text", "Start / Pause Timer"); return ssWidgetProp(_r7, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("toggle")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r8: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r8, "text", "Run Background Job"); return ssWidgetProp(_r8, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("runJob")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r9: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r9, "text", "Cancel Job"); return ssWidgetProp(_r9, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("cancelJob")) }) }()); return _r6 }()); return _r1 }()

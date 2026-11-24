@@ -17,7 +17,10 @@ import javax.swing.JFrame
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
+import javax.swing.JTextField
 import javax.swing.SwingUtilities
+import javax.swing.event.DocumentEvent
+import javax.swing.event.DocumentListener
 
 private val ssAvailableApps = listOf("CounterApp", "TodoApp", "MyCounterApp", "AsyncDemoApp", "AsyncTimerApp")
 
@@ -108,6 +111,24 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
             val onTap = node.prop("onTap")
             if (onTap != null) addActionListener { ssCallBlock(onTap) }
         }
+        "TextField" -> JTextField(node.stringProp("text", ""), 20).apply {
+            val initialText = node.stringProp("text", "")
+            val placeholder = node.stringProp("placeholder", "")
+            if (placeholder.isNotEmpty()) toolTipText = placeholder
+            val onChange = node.prop("onChange")
+            if (onChange != null) {
+                document.addDocumentListener(object : DocumentListener {
+                    private fun notifyChange() {
+                        val latest = text
+                        if (latest != initialText) SwingUtilities.invokeLater { ssCallBlock(onChange, latest) }
+                    }
+                    override fun insertUpdate(e: DocumentEvent?) = notifyChange()
+                    override fun removeUpdate(e: DocumentEvent?) = notifyChange()
+                    override fun changedUpdate(e: DocumentEvent?) = notifyChange()
+                })
+            }
+        }
+        "Spacer" -> (Box.createRigidArea(Dimension(node.doubleProp("minLength", 12.0).toInt(), node.doubleProp("minLength", 12.0).toInt())) as JComponent)
         "ListView" -> JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             isOpaque = false
