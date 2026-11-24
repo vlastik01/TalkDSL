@@ -407,46 +407,264 @@ public class LiveDesktopAppWindow : Window
 
     private Control BuildControl(StWidgetNode node)
     {
+        Control control;
+        bool handlesOwnBoxStyles = false;
+
         switch (node.Kind)
         {
             case "VerticalStack":
             {
-                var sp = new StackPanel { Orientation = Orientation.Vertical, Spacing = Convert.ToDouble(node.Props.GetValueOrDefault("spacing", 8)) };
+                var sp = new StackPanel
+                {
+                    Orientation = Orientation.Vertical,
+                    Spacing = GetDoubleProp(node, "spacing", 8)
+                };
+                ApplyStackAlignment(sp, node, isVertical: true);
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
-                return sp;
+                control = sp;
+                break;
             }
             case "HorizontalStack":
             {
-                var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = Convert.ToDouble(node.Props.GetValueOrDefault("spacing", 8)) };
+                var sp = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = GetDoubleProp(node, "spacing", 8)
+                };
+                ApplyStackAlignment(sp, node, isVertical: false);
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
-                return sp;
+                control = sp;
+                break;
+            }
+            case "ResponsiveStack":
+            {
+                var sp = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = GetDoubleProp(node, "spacing", 8)
+                };
+                foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
+                control = sp;
+                break;
+            }
+            case "Card":
+            {
+                var sp = new StackPanel
+                {
+                    Orientation = Orientation.Vertical,
+                    Spacing = GetDoubleProp(node, "spacing", 8)
+                };
+                foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
+                var card = new Border
+                {
+                    Background = ParseBrush(GetProp(node, "backgroundColor")) ?? new SolidColorBrush(Color.Parse("#1E1E2E")),
+                    Padding = new Avalonia.Thickness(GetDoubleProp(node, "padding", 16)),
+                    CornerRadius = new Avalonia.CornerRadius(GetDoubleProp(node, "cornerRadius", 10)),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#45475A")),
+                    BorderThickness = new Avalonia.Thickness(1),
+                    Child = sp
+                };
+                control = card;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ScrollView":
+            {
+                var orient = GetProp(node, "orientation")?.ToString()?.TrimStart('#');
+                var isHoriz = string.Equals(orient, "horizontal", StringComparison.OrdinalIgnoreCase);
+                var sp = new StackPanel
+                {
+                    Orientation = isHoriz ? Orientation.Horizontal : Orientation.Vertical,
+                    Spacing = GetDoubleProp(node, "spacing", 8)
+                };
+                foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
+                control = new ScrollViewer
+                {
+                    HorizontalScrollBarVisibility = isHoriz ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = isHoriz ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    Content = sp
+                };
+                break;
             }
             case "Label":
-                return new TextBlock
+            {
+                var tb = new TextBlock
                 {
-                    Text = node.Props.GetValueOrDefault("text")?.ToString() ?? "",
-                    FontSize = Convert.ToDouble(node.Props.GetValueOrDefault("fontSize", 16)),
-                    FontWeight = node.Props.ContainsKey("bold") ? FontWeight.Bold : FontWeight.Normal
+                    Text = GetProp(node, "text")?.ToString() ?? "",
+                    FontSize = GetDoubleProp(node, "fontSize", 16),
+                    FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
+                    FontStyle = HasFlag(node, "italic") ? FontStyle.Italic : FontStyle.Normal
                 };
+                var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (fg is not null) tb.Foreground = fg;
+                control = tb;
+                break;
+            }
             case "Button":
             {
-                var btn = new Button { Content = node.Props.GetValueOrDefault("text")?.ToString() ?? "Button" };
-                if (node.Props.GetValueOrDefault("onTap") is StBlock tapBlock)
+                var btn = new Button { Content = GetProp(node, "text")?.ToString() ?? "Button" };
+                var bg = ParseBrush(GetProp(node, "backgroundColor"));
+                if (bg is not null) btn.Background = bg;
+                var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (fg is not null) btn.Foreground = fg;
+                if (TryGetDoubleProp(node, "padding", out var pad))
+                    btn.Padding = new Avalonia.Thickness(pad);
+                if (TryGetDoubleProp(node, "cornerRadius", out var cr))
+                    btn.CornerRadius = new Avalonia.CornerRadius(cr);
+                if ((GetProp(node, "onTap") ?? node.OnTap) is StBlock tapBlock)
                     btn.Click += (_, _) => EnqueueMvuWork(() => tapBlock.Value());
-                return btn;
+                control = btn;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "TextField":
+            {
+                var tb = new TextBox
+                {
+                    Text = GetProp(node, "text")?.ToString() ?? "",
+                    Watermark = GetProp(node, "placeholder")?.ToString() ?? ""
+                };
+                var bg = ParseBrush(GetProp(node, "backgroundColor"));
+                if (bg is not null) tb.Background = bg;
+                var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (fg is not null) tb.Foreground = fg;
+                if (GetProp(node, "onChange") is StBlock changeBlock)
+                    tb.TextChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(tb.Text ?? ""));
+                control = tb;
+                handlesOwnBoxStyles = true;
+                break;
             }
             case "ListView":
             {
-                var sp = new StackPanel { Spacing = 6 };
-                if (node.Props.GetValueOrDefault("items") is IEnumerable<object?> items)
+                var sp = new StackPanel { Spacing = GetDoubleProp(node, "spacing", 6) };
+                if (GetProp(node, "items") is IEnumerable<object?> items)
                 {
                     foreach (var it in items)
-                        sp.Children.Add(new Border { Padding = new Avalonia.Thickness(8), CornerRadius = new Avalonia.CornerRadius(6), Child = new TextBlock { Text = it?.ToString() ?? "" } });
+                        sp.Children.Add(new Border
+                        {
+                            Padding = new Avalonia.Thickness(8),
+                            CornerRadius = new Avalonia.CornerRadius(6),
+                            Child = new TextBlock { Text = it?.ToString() ?? "" }
+                        });
                 }
-                return sp;
+                control = sp;
+                break;
+            }
+            case "Spacer":
+            {
+                var minLen = GetDoubleProp(node, "minLength", 12);
+                control = new Border { MinWidth = minLen, MinHeight = minLen };
+                break;
             }
             default:
-                return new TextBlock { Text = $"[{node.Kind}]" };
+                control = new TextBlock { Text = $"[{node.Kind}]" };
+                break;
+        }
+
+        Control result = control;
+        if (!handlesOwnBoxStyles)
+        {
+            var bg = ParseBrush(GetProp(node, "backgroundColor"));
+            var hasPadding = TryGetDoubleProp(node, "padding", out var padding);
+            var hasCornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cornerRadius);
+
+            if (bg is not null || hasPadding || hasCornerRadius)
+            {
+                var wrapper = new Border { Child = control };
+                if (bg is not null) wrapper.Background = bg;
+                if (hasPadding) wrapper.Padding = new Avalonia.Thickness(padding);
+                if (hasCornerRadius) wrapper.CornerRadius = new Avalonia.CornerRadius(cornerRadius);
+                result = wrapper;
+            }
+        }
+
+        if (TryGetDoubleProp(node, "width", out var width)) result.Width = width;
+        if (TryGetDoubleProp(node, "height", out var height)) result.Height = height;
+        if (TryGetDoubleProp(node, "opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
+
+        return result;
+    }
+
+    private static object? GetProp(StWidgetNode node, string key)
+    {
+        if (node.Props.TryGetValue(key, out var exact))
+            return exact;
+        foreach (var kv in node.Props)
+        {
+            if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
+                return kv.Value;
+        }
+        return null;
+    }
+
+    private static bool HasFlag(StWidgetNode node, string key)
+    {
+        var val = GetProp(node, key);
+        return val is true || (val is not null && !Equals(val, false));
+    }
+
+    private static double GetDoubleProp(StWidgetNode node, string key, double fallback)
+        => TryGetDoubleProp(node, key, out var value) ? value : fallback;
+
+    private static bool TryGetDoubleProp(StWidgetNode node, string key, out double value)
+    {
+        var raw = GetProp(node, key);
+        if (raw is not null)
+        {
+            try
+            {
+                value = Convert.ToDouble(raw);
+                return true;
+            }
+            catch
+            {
+            }
+        }
+        value = 0;
+        return false;
+    }
+
+    private static IBrush? ParseBrush(object? value)
+    {
+        if (value is null) return null;
+        var raw = value is StSymbol sym ? sym.Name : value.ToString();
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        raw = raw.Trim();
+        if (Color.TryParse(raw, out var color))
+            return new SolidColorBrush(color);
+        if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color))
+            return new SolidColorBrush(color);
+        return null;
+    }
+
+    private static void ApplyStackAlignment(StackPanel sp, StWidgetNode node, bool isVertical)
+    {
+        var raw = GetProp(node, "alignment") is StSymbol sym
+            ? sym.Name
+            : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(raw)) return;
+
+        if (isVertical)
+        {
+            sp.HorizontalAlignment = raw.ToLowerInvariant() switch
+            {
+                "leading" or "start" or "left" => HorizontalAlignment.Left,
+                "center" => HorizontalAlignment.Center,
+                "trailing" or "end" or "right" => HorizontalAlignment.Right,
+                "stretch" => HorizontalAlignment.Stretch,
+                _ => sp.HorizontalAlignment
+            };
+        }
+        else
+        {
+            sp.VerticalAlignment = raw.ToLowerInvariant() switch
+            {
+                "top" or "start" => VerticalAlignment.Top,
+                "center" => VerticalAlignment.Center,
+                "bottom" or "end" => VerticalAlignment.Bottom,
+                "stretch" => VerticalAlignment.Stretch,
+                _ => sp.VerticalAlignment
+            };
         }
     }
 
