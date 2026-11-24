@@ -24,7 +24,7 @@ CounterApp >> view: model dispatch: dispatch [
         padding: 24;
         add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold);
         add: (HorizontalStack new
-            spacing: 12;
+            spacing: 20;
             add: (Button new text: '-'; onTap: [ dispatch value: #decrement ]);
             add: (Button new text: '+'; onTap: [ dispatch value: #increment ]);
             yourself);

@@ -24,7 +24,7 @@ open class CounterApp {
     // Source: App.st:20
     fun viewDispatch(model: Any?, dispatch: Any?): Any? {
         // Smalltalk: view:dispatch:
-        return null // ^ VerticalStack new spacing: 16; padding: 24; add: (Label new text: ("Count: ", (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 12; add: (Button new text: "-"; onTap: [ dispatch value: #decrement ]); add: (Button new text: "+"; onTap: [ dispatch value: #increment ]); yourself); yourself
+        return null // ^ VerticalStack new spacing: 16; padding: 24; add: (Label new text: ("Count: ", (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 20; add: (Button new text: "-"; onTap: [ dispatch value: #decrement ]); add: (Button new text: "+"; onTap: [ dispatch value: #increment ]); yourself); yourself
     }
 }
 

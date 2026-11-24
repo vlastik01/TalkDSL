@@ -27,7 +27,7 @@ public class CounterApp: ObservableObject {
     #sourceLocation(file: "App.st", line: 20)
     public func view(model: Any?, dispatch dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
-        return VerticalStack new spacing: 16; padding: 24; add: (Label new text: ("Count: ", (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 12; add: (Button new text: "-"; onTap: [ dispatch value: #decrement ]); add: (Button new text: "+"; onTap: [ dispatch value: #increment ]); yourself); yourself
+        return VerticalStack new spacing: 16; padding: 24; add: (Label new text: ("Count: ", (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 20; add: (Button new text: "-"; onTap: [ dispatch value: #decrement ]); add: (Button new text: "+"; onTap: [ dispatch value: #increment ]); yourself); yourself
     }
 }
 #sourceLocation()

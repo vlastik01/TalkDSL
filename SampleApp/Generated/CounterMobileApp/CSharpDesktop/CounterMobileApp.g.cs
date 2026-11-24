@@ -27,7 +27,7 @@ public partial class CounterApp : SmalltalkMVUAppBase
     #line 20 "App.st"
     public dynamic? ViewDispatch(dynamic? model, dynamic? dispatch)
     {
-        // Shared: ^ VerticalStack new spacing: 16; padding: 24; add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 12; add: (Button new text: '-'; onTap: [ dispatch value: #decrement ]); add: (Button new text: '+'; onTap: [ dispatch value: #increment ]); yourself); yourself
+        // Shared: ^ VerticalStack new spacing: 16; padding: 24; add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold); add: (HorizontalStack new spacing: 20; add: (Button new text: '-'; onTap: [ dispatch value: #decrement ]); add: (Button new text: '+'; onTap: [ dispatch value: #increment ]); yourself); yourself
         return null;
     }
 }
