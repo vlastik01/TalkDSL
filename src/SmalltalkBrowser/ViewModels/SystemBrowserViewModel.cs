@@ -74,8 +74,23 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private string? selectedProtocol;
     [ObservableProperty] private MethodNode? selectedMethod;
 
+    private enum SourceEditorMode
+    {
+        ViewOrEdit,
+        NewClass,
+        NewMethod
+    }
+
+    private SourceEditorMode _editorMode = SourceEditorMode.ViewOrEdit;
+    private string? _newClassTargetPackage;
+    private bool _suppressEditorRefresh;
+    private readonly Dictionary<(string ClassName, bool IsClassSide), HashSet<string>> _customProtocols = new();
+
     [ObservableProperty] private string editorText = string.Empty;
     [ObservableProperty] private string editorContextLabel = string.Empty;
+    [ObservableProperty] private bool isCreatingNewItem;
+    [ObservableProperty] private bool isAddingProtocol;
+    [ObservableProperty] private string newProtocolName = string.Empty;
     [ObservableProperty] private string workspacePlaygroundText =
         "\"Click 'Debug It (Ctrl+D / Cmd+D)' to step line-by-line, or highlight one line and press 'Print It (Ctrl+P / Cmd+P)'\"\n" +
         "| total app model |\n" +
@@ -287,13 +302,17 @@ public partial class SystemBrowserViewModel : ObservableObject
             : "○ Breakpoint";
     }
 
-    public void RefreshProjectsAndPackages(string? preferredClassName = null, bool keepClassDefinitionMode = false)
+    public void RefreshProjectsAndPackages(
+        string? preferredClassName = null,
+        bool keepClassDefinitionMode = false,
+        string? preferredProtocol = null,
+        string? preferredSelector = null)
     {
         var prevProject = SelectedProjectOption;
         var prevPkg = SelectedPackage;
         var prevClassName = preferredClassName ?? SelectedClassItem?.Name ?? SelectedClass?.Name;
-        var prevProtocol = SelectedProtocol;
-        var prevSelector = keepClassDefinitionMode ? null : SelectedMethod?.Selector;
+        var prevProtocol = preferredProtocol ?? SelectedProtocol;
+        var prevSelector = keepClassDefinitionMode ? null : (preferredSelector ?? SelectedMethod?.Selector);
 
         ProjectOptions.Clear();
         ProjectOptions.Add("All Workspace Classes (No Extraction)");
@@ -358,6 +377,8 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     partial void OnSelectedPackageChanged(string? value)
     {
+        ExitCreationMode();
+        IsAddingProtocol = false;
         Classes.Clear();
         ClassHierarchy.Clear();
         if (string.IsNullOrEmpty(value))
@@ -382,6 +403,8 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     partial void OnSelectedClassItemChanged(ClassHierarchyItem? value)
     {
+        ExitCreationMode();
+        IsAddingProtocol = false;
         SelectedClass = value?.ClassNode;
         if (value?.ClassNode is null)
             RefreshProtocols();
@@ -390,7 +413,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     partial void OnSelectedClassChanged(ClassNode? value) => RefreshProtocols();
     partial void OnIsClassSideChanged(bool value) => RefreshProtocols();
 
-    private void RefreshProtocols()
+    private void RefreshProtocols(string? selectProtocol = null)
     {
         Protocols.Clear();
         Methods.Clear();
@@ -403,21 +426,30 @@ public partial class SystemBrowserViewModel : ObservableObject
         }
 
         Protocols.Add(AllProtocolsLabel);
-        var protos = Workspace.AllMethods
-            .Where(m => m.ClassName == SelectedClass.Name && m.IsClassSide == IsClassSide)
-            .Select(m => m.Protocol)
-            .Distinct()
-            .OrderBy(p => p);
+        var protoSet = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var m in Workspace.AllMethods.Where(m => m.ClassName == SelectedClass.Name && m.IsClassSide == IsClassSide))
+            protoSet.Add(m.Protocol);
 
-        foreach (var p in protos)
+        if (_customProtocols.TryGetValue((SelectedClass.Name, IsClassSide), out var custom))
+        {
+            foreach (var p in custom)
+                protoSet.Add(p);
+        }
+
+        foreach (var p in protoSet)
             Protocols.Add(p);
 
+        var targetProtocol = !string.IsNullOrEmpty(selectProtocol) && Protocols.Contains(selectProtocol)
+            ? selectProtocol
+            : AllProtocolsLabel;
+
         SelectedProtocol = null;
-        SelectedProtocol = AllProtocolsLabel;
+        SelectedProtocol = targetProtocol;
     }
 
     partial void OnSelectedProtocolChanged(string? value)
     {
+        ExitCreationMode();
         Methods.Clear();
         if (SelectedClass is null)
         {
@@ -440,6 +472,9 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     partial void OnSelectedMethodChanged(MethodNode? value)
     {
+        if (_suppressEditorRefresh) return;
+
+        ExitCreationMode();
         if (value is not null)
         {
             EditorText = value.RawSource;
@@ -452,6 +487,13 @@ public partial class SystemBrowserViewModel : ObservableObject
             LoadClassDefinitionIntoEditor();
         }
         UpdateBreakpointButtonLabel();
+    }
+
+    private void ExitCreationMode()
+    {
+        _editorMode = SourceEditorMode.ViewOrEdit;
+        _newClassTargetPackage = null;
+        IsCreatingNewItem = false;
     }
 
     private void LoadClassDefinitionIntoEditor()
@@ -613,6 +655,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     public void ShowClassDefinition()
     {
         if (SelectedClassItem is null && SelectedClass is null) return;
+        ExitCreationMode();
         SelectedMethod = null;
         LoadClassDefinitionIntoEditor();
         SelectedTabIndex = 0;
@@ -621,8 +664,168 @@ public partial class SystemBrowserViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public void BeginNewClass()
+    {
+        var pkg = SelectedPackage ?? Packages.FirstOrDefault() ?? "App";
+        var superclass = SelectedClassItem?.Name ?? SelectedClass?.Name ?? "SmalltalkObject";
+
+        _suppressEditorRefresh = true;
+        SelectedMethod = null;
+        _suppressEditorRefresh = false;
+
+        _editorMode = SourceEditorMode.NewClass;
+        _newClassTargetPackage = pkg;
+        IsCreatingNewItem = true;
+        SelectedTabIndex = 0;
+
+        EditorText =
+            $"{superclass} subclass: #NewClass\n" +
+            "    instanceVariableNames: ''\n" +
+            "    classVariableNames: ''.";
+        EditorContextLabel = $"New Class in package '{pkg}' — edit name/ivars and press Save (Ctrl+S / Cmd+S)";
+        StatusMessage = $"Editing new subclass of {superclass} in package '{pkg}'. Press Save (Ctrl+S / Cmd+S) to create.";
+    }
+
+    [RelayCommand]
+    public void BeginNewProtocol()
+    {
+        if (SelectedClass is null)
+        {
+            StatusMessage = "Select a concrete class first to create a protocol.";
+            return;
+        }
+
+        NewProtocolName = string.Empty;
+        IsAddingProtocol = true;
+    }
+
+    [RelayCommand]
+    public void ConfirmNewProtocol()
+    {
+        if (SelectedClass is null)
+        {
+            IsAddingProtocol = false;
+            return;
+        }
+
+        var name = NewProtocolName.Trim().Trim('\'');
+        if (string.IsNullOrWhiteSpace(name) || name == AllProtocolsLabel)
+        {
+            StatusMessage = "Enter a valid protocol name (e.g. 'actions' or 'ui-views').";
+            return;
+        }
+
+        var key = (SelectedClass.Name, IsClassSide);
+        if (!_customProtocols.TryGetValue(key, out var set))
+        {
+            set = new HashSet<string>(StringComparer.Ordinal);
+            _customProtocols[key] = set;
+        }
+        set.Add(name);
+
+        IsAddingProtocol = false;
+        NewProtocolName = string.Empty;
+        RefreshProtocols(selectProtocol: name);
+        StatusMessage = $"Created protocol '{name}' on {SelectedClass.Name}. Click '+ Method' to add a method to it.";
+    }
+
+    [RelayCommand]
+    public void CancelNewProtocol()
+    {
+        IsAddingProtocol = false;
+        NewProtocolName = string.Empty;
+    }
+
+    [RelayCommand]
+    public void BeginNewMethod()
+    {
+        if (SelectedClass is null)
+        {
+            StatusMessage = "Select a concrete class first to create a method.";
+            return;
+        }
+
+        var protocol = !string.IsNullOrWhiteSpace(SelectedProtocol) && SelectedProtocol != AllProtocolsLabel
+            ? SelectedProtocol
+            : "as yet unclassified";
+        var side = IsClassSide ? " class" : string.Empty;
+
+        _suppressEditorRefresh = true;
+        SelectedMethod = null;
+        _suppressEditorRefresh = false;
+
+        _editorMode = SourceEditorMode.NewMethod;
+        IsCreatingNewItem = true;
+        SelectedTabIndex = 0;
+
+        EditorText =
+            $"{SelectedClass.Name}{side} >> newMethod [\n" +
+            $"    <protocol: '{protocol}'>\n" +
+            "    ^ self\n" +
+            "]";
+        EditorContextLabel = $"New Method on {SelectedClass.Name}{side} [{protocol}] — edit selector/body and press Save (Ctrl+S / Cmd+S)";
+        StatusMessage = $"Editing new method on {SelectedClass.Name}{side} in protocol '{protocol}'. Press Save (Ctrl+S / Cmd+S) to create.";
+    }
+
+    [RelayCommand]
+    public void CancelNewItem()
+    {
+        ExitCreationMode();
+        if (SelectedMethod is not null)
+            OnSelectedMethodChanged(SelectedMethod);
+        else
+            LoadClassDefinitionIntoEditor();
+        StatusMessage = "Cancelled creation.";
+    }
+
+    [RelayCommand]
     public void SaveMethod()
     {
+        if (_editorMode == SourceEditorMode.NewClass)
+        {
+            var pkg = _newClassTargetPackage ?? SelectedPackage ?? "App";
+            var (ok, createdClassName, error) = Workspace.CreateClass(pkg, EditorText);
+            if (!ok)
+            {
+                StatusMessage = error ?? "Failed to create class.";
+                return;
+            }
+
+            ExitCreationMode();
+            RefreshProjectsAndPackages(preferredClassName: createdClassName, keepClassDefinitionMode: true);
+            RefreshPreviews();
+            StatusMessage = $"Created class #{createdClassName} in package '{pkg}' & extracted native targets.";
+            return;
+        }
+
+        if (_editorMode == SourceEditorMode.NewMethod)
+        {
+            if (SelectedClass is null)
+            {
+                StatusMessage = "Select a concrete class before saving a new method.";
+                return;
+            }
+
+            var (ok, created, error) = Workspace.CreateMethod(SelectedClass, EditorText);
+            if (!ok || created is null)
+            {
+                StatusMessage = error ?? "Failed to create method.";
+                return;
+            }
+
+            ExitCreationMode();
+            IsClassSide = created.IsClassSide;
+            RefreshProjectsAndPackages(
+                preferredClassName: created.ClassName,
+                keepClassDefinitionMode: false,
+                preferredProtocol: created.Protocol,
+                preferredSelector: created.Selector);
+            RefreshPreviews();
+            var side = created.IsClassSide ? " class" : string.Empty;
+            StatusMessage = $"Created {created.ClassName}{side}>>{created.Selector} [{created.Protocol}] & extracted native targets.";
+            return;
+        }
+
         if (SelectedMethod is not null)
         {
             var savedClass = SelectedMethod.ClassName;

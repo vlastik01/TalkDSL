@@ -49,15 +49,23 @@
 
         <Border Grid.Column="1" BorderBrush="#313244" BorderThickness="0,0,1,0" Padding="6">
           <DockPanel>
-            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="4,0,0,4">
+            <DockPanel DockPanel.Dock="Top" Margin="4,0,0,4">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
+                <ToggleButton Content="Class Side" IsChecked="{Binding IsClassSide}" FontSize="11" Padding="6,2"/>
+                <Button Content="Class Def"
+                        Command="{Binding ShowClassDefinitionCommand}"
+                        FontSize="11"
+                        Padding="6,2"
+                        ToolTip.Tip="Show and edit the selected class definition"/>
+                <Button Content="+ Class"
+                        Command="{Binding BeginNewClassCommand}"
+                        FontSize="11"
+                        Padding="6,2"
+                        Background="#89B4FA" Foreground="#11111B" FontWeight="SemiBold"
+                        ToolTip.Tip="Create a new subclass under the selected class/package"/>
+              </StackPanel>
               <TextBlock Text="Classes" FontWeight="Bold" VerticalAlignment="Center"/>
-              <ToggleButton Content="Class Side" IsChecked="{Binding IsClassSide}" FontSize="11" Padding="6,2"/>
-              <Button Content="Class Def"
-                      Command="{Binding ShowClassDefinitionCommand}"
-                      FontSize="11"
-                      Padding="6,2"
-                      ToolTip.Tip="Show and edit the selected class definition"/>
-            </StackPanel>
+            </DockPanel>
             <ListBox Name="ClassesListBox" ItemsSource="{Binding ClassHierarchy}" SelectedItem="{Binding SelectedClassItem}">
               <ListBox.ItemTemplate>
                 <DataTemplate>
@@ -77,14 +85,45 @@
 
         <Border Grid.Column="2" BorderBrush="#313244" BorderThickness="0,0,1,0" Padding="6">
           <DockPanel>
-            <TextBlock DockPanel.Dock="Top" Text="Protocols" FontWeight="Bold" Margin="4,0,0,4"/>
+            <DockPanel DockPanel.Dock="Top" Margin="4,0,0,4">
+              <Button DockPanel.Dock="Right"
+                      Content="+ Protocol"
+                      Command="{Binding BeginNewProtocolCommand}"
+                      FontSize="11"
+                      Padding="6,2"
+                      Background="#89B4FA" Foreground="#11111B" FontWeight="SemiBold"
+                      ToolTip.Tip="Create a new method protocol on the selected class"/>
+              <TextBlock Text="Protocols" FontWeight="Bold" VerticalAlignment="Center"/>
+            </DockPanel>
+            <DockPanel DockPanel.Dock="Top"
+                       IsVisible="{Binding IsAddingProtocol}"
+                       Margin="0,0,0,6">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" Margin="4,0,0,0">
+                <Button Content="Add" FontSize="11" Padding="6,2" Command="{Binding ConfirmNewProtocolCommand}"
+                        Background="#A6E3A1" Foreground="#11111B" FontWeight="SemiBold"/>
+                <Button Content="✕" FontSize="11" Padding="5,2" Command="{Binding CancelNewProtocolCommand}"/>
+              </StackPanel>
+              <TextBox Name="NewProtocolTextBox"
+                       Text="{Binding NewProtocolName, Mode=TwoWay}"
+                       Watermark="protocol-name"
+                       FontSize="12"/>
+            </DockPanel>
             <ListBox ItemsSource="{Binding Protocols}" SelectedItem="{Binding SelectedProtocol}"/>
           </DockPanel>
         </Border>
 
         <Border Grid.Column="3" Padding="6">
           <DockPanel>
-            <TextBlock DockPanel.Dock="Top" Text="Methods" FontWeight="Bold" Margin="4,0,0,4"/>
+            <DockPanel DockPanel.Dock="Top" Margin="4,0,0,4">
+              <Button DockPanel.Dock="Right"
+                      Content="+ Method"
+                      Command="{Binding BeginNewMethodCommand}"
+                      FontSize="11"
+                      Padding="6,2"
+                      Background="#89B4FA" Foreground="#11111B" FontWeight="SemiBold"
+                      ToolTip.Tip="Create a new method on the selected class and protocol"/>
+              <TextBlock Text="Methods" FontWeight="Bold" VerticalAlignment="Center"/>
+            </DockPanel>
             <ListBox ItemsSource="{Binding Methods}" SelectedItem="{Binding SelectedMethod}">
               <ListBox.ItemTemplate>
                 <DataTemplate>
@@ -102,10 +141,19 @@
         <TabItem Header="Smalltalk Source (.st)">
           <DockPanel>
             <Border DockPanel.Dock="Top" Background="#181825" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="10,4">
-              <TextBlock Text="{Binding EditorContextLabel}"
-                         FontSize="12"
-                         Foreground="#A6ADC8"
-                         FontFamily="Consolas, Menlo, monospace"/>
+              <DockPanel>
+                <Button DockPanel.Dock="Right"
+                        Content="Cancel"
+                        Command="{Binding CancelNewItemCommand}"
+                        IsVisible="{Binding IsCreatingNewItem}"
+                        FontSize="11"
+                        Padding="8,2"/>
+                <TextBlock Text="{Binding EditorContextLabel}"
+                           VerticalAlignment="Center"
+                           FontSize="12"
+                           Foreground="#A6ADC8"
+                           FontFamily="Consolas, Menlo, monospace"/>
+              </DockPanel>
             </Border>
             <avaloniaEdit:TextEditor Name="SmalltalkEditor"
                                      FontFamily="Consolas, Menlo, monospace"

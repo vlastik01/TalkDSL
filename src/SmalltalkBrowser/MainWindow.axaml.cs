@@ -58,6 +58,24 @@ public partial class MainWindow : Window
                     CSharpDesktopEditor.Text = vm.CsharpDesktopPreview;
                 else if (e.PropertyName == nameof(vm.CsharpPreview))
                     CSharpEditor.Text = vm.CsharpPreview;
+                else if (e.PropertyName == nameof(vm.IsAddingProtocol) && vm.IsAddingProtocol)
+                    Dispatcher.UIThread.Post(() => NewProtocolTextBox.Focus());
+                else if (e.PropertyName == nameof(vm.IsCreatingNewItem) && vm.IsCreatingNewItem)
+                    Dispatcher.UIThread.Post(() => SmalltalkEditor.Focus());
+            };
+
+            NewProtocolTextBox.KeyDown += (_, ke) =>
+            {
+                if (ke.Key == Key.Enter)
+                {
+                    vm.ConfirmNewProtocol();
+                    ke.Handled = true;
+                }
+                else if (ke.Key == Key.Escape)
+                {
+                    vm.CancelNewProtocol();
+                    ke.Handled = true;
+                }
             };
 
             vm.DebuggerActivated += () =>
