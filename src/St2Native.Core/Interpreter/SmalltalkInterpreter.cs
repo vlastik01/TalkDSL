@@ -268,7 +268,7 @@ public class SmalltalkInterpreter
                 widget.Children.Add(child);
                 return widget;
             }
-            if (selector == "bold" || selector == "italic")
+            if (selector is "bold" or "italic" or "aspectFit")
             {
                 widget.Props[selector] = true;
                 return widget;
@@ -687,7 +687,7 @@ public class SmalltalkInterpreter
 
     private object? EvalPrimitive(string name, string selector, object?[] args)
     {
-        if (selector == "new" && name is "VerticalStack" or "HorizontalStack" or "ResponsiveStack" or "Card" or "ScrollView" or "ListView" or "TextField" or "Label" or "Button" or "Image" or "Spacer")
+        if (selector == "new" && St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetClass(name))
             return new StWidgetNode { Kind = name };
 
         if (name == "Transcript")

@@ -10,6 +10,7 @@ public class ProjectExtractor
     private static readonly HashSet<string> BuiltInGlobals = new(StringComparer.Ordinal)
     {
         "SmalltalkObject", "SmalltalkMVUApp", "SmallSharpProject",
+        "View", "Layout",
         "VerticalStack", "HorizontalStack", "ResponsiveStack", "Card", "ScrollView",
         "ListView", "TextField", "Label", "Button", "Image", "Spacer",
         "Theme", "Screen", "Asset", "File", "Http", "Json", "Transcript",

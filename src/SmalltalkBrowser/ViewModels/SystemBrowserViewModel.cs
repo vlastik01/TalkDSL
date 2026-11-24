@@ -28,13 +28,15 @@ public sealed record ClassHierarchyItem(
     bool IsInCurrentPackage,
     FontStyle LabelFontStyle,
     IBrush LabelForeground,
-    ClassNode? ClassNode);
+    ClassNode? ClassNode,
+    BuiltInClassSpec? BuiltInSpec = null);
 
 public partial class SystemBrowserViewModel : ObservableObject
 {
     public const int DebuggerTabIndex = 7;
     public const int TranscriptTabIndex = 8;
     public const string AllProtocolsLabel = "-- all --";
+    public const string AllPackagesLabel = "-- all --";
     private const int MaxTraceEntries = 500;
 
     private static readonly IBrush NormalLineBg = Brushes.Transparent;
@@ -42,13 +44,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     private static readonly IBrush NormalLineFg = new SolidColorBrush(Color.Parse("#CDD6F4"));
     private static readonly IBrush ActiveLineFg = new SolidColorBrush(Color.Parse("#F9E2AF"));
     private static readonly IBrush ExternalClassFg = new SolidColorBrush(Color.Parse("#7F849C"));
-
-    private static readonly Dictionary<string, string?> BuiltInSuperclasses = new(StringComparer.Ordinal)
-    {
-        ["SmalltalkObject"] = null,
-        ["SmalltalkMVUApp"] = "SmalltalkObject",
-        ["SmallSharpProject"] = "SmalltalkObject"
-    };
+    private static readonly IBrush BuiltInUiClassFg = new SolidColorBrush(Color.Parse("#89DCEB"));
 
     public SmalltalkWorkspace Workspace { get; }
 
@@ -71,6 +67,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private ClassHierarchyItem? selectedClassItem;
     [ObservableProperty] private ClassNode? selectedClass;
     [ObservableProperty] private bool isClassSide;
+    [ObservableProperty] private bool showBuiltInClasses = true;
     [ObservableProperty] private string? selectedProtocol;
     [ObservableProperty] private MethodNode? selectedMethod;
 
@@ -329,10 +326,26 @@ public partial class SystemBrowserViewModel : ObservableObject
             SelectedProjectOption = ProjectOptions.FirstOrDefault();
 
         Packages.Clear();
-        foreach (var pkg in Workspace.Classes.Select(c => c.PackageName).Distinct().OrderBy(p => p))
+        var workspacePackages = Workspace.Classes
+            .Select(c => c.PackageName)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var pkg in workspacePackages)
             Packages.Add(pkg);
 
-        var targetPkg = Packages.Contains(prevPkg ?? "") ? prevPkg : Packages.FirstOrDefault();
+        foreach (var builtInPkg in BuiltInClassCatalog.BuiltInPackages)
+        {
+            if (!Packages.Contains(builtInPkg))
+                Packages.Add(builtInPkg);
+        }
+
+        Packages.Add(AllPackagesLabel);
+
+        var targetPkg = !string.IsNullOrEmpty(prevPkg) && Packages.Contains(prevPkg)
+            ? prevPkg
+            : (workspacePackages.FirstOrDefault() ?? Packages.FirstOrDefault());
         SelectedPackage = null;
         SelectedPackage = targetPkg;
 
@@ -376,11 +389,18 @@ public partial class SystemBrowserViewModel : ObservableObject
     }
 
     partial void OnSelectedPackageChanged(string? value)
+        => RebuildClassHierarchy(preferredClassName: null);
+
+    partial void OnShowBuiltInClassesChanged(bool value)
+        => RebuildClassHierarchy(preferredClassName: SelectedClassItem?.Name ?? SelectedClass?.Name);
+
+    private void RebuildClassHierarchy(string? preferredClassName)
     {
         ExitCreationMode();
         IsAddingProtocol = false;
         Classes.Clear();
         ClassHierarchy.Clear();
+        var value = SelectedPackage;
         if (string.IsNullOrEmpty(value))
         {
             SelectedClassItem = null;
@@ -388,17 +408,32 @@ public partial class SystemBrowserViewModel : ObservableObject
             return;
         }
 
-        var packageClasses = Workspace.Classes.Where(c => c.PackageName == value).ToList();
+        List<ClassNode> packageClasses;
+        if (value == AllPackagesLabel)
+            packageClasses = Workspace.Classes.ToList();
+        else if (BuiltInClassCatalog.IsBuiltInPackage(value))
+            packageClasses = new List<ClassNode>();
+        else
+            packageClasses = Workspace.Classes.Where(c => c.PackageName == value).ToList();
+
         foreach (var cls in packageClasses)
             Classes.Add(cls);
 
-        foreach (var item in BuildClassHierarchy(packageClasses, Workspace.Classes))
+        foreach (var item in BuildClassHierarchy(packageClasses, Workspace.Classes, value, ShowBuiltInClasses))
             ClassHierarchy.Add(item);
 
-        var firstPkgClass = packageClasses.FirstOrDefault();
-        SelectedClassItem = firstPkgClass is not null
-            ? ClassHierarchy.FirstOrDefault(i => i.ClassNode == firstPkgClass) ?? ClassHierarchy.FirstOrDefault()
-            : ClassHierarchy.FirstOrDefault();
+        if (!string.IsNullOrEmpty(preferredClassName))
+        {
+            var matched = ClassHierarchy.FirstOrDefault(i => i.Name == preferredClassName);
+            if (matched is not null)
+            {
+                SelectedClassItem = matched;
+                return;
+            }
+        }
+
+        var firstInPackage = ClassHierarchy.FirstOrDefault(i => i.IsInCurrentPackage);
+        SelectedClassItem = firstInPackage ?? ClassHierarchy.FirstOrDefault();
     }
 
     partial void OnSelectedClassItemChanged(ClassHierarchyItem? value)
@@ -417,7 +452,9 @@ public partial class SystemBrowserViewModel : ObservableObject
     {
         Protocols.Clear();
         Methods.Clear();
-        if (SelectedClass is null)
+
+        var activeBuiltIn = SelectedClass is null ? SelectedClassItem?.BuiltInSpec : null;
+        if (SelectedClass is null && activeBuiltIn is null)
         {
             SelectedProtocol = null;
             SelectedMethod = null;
@@ -427,13 +464,21 @@ public partial class SystemBrowserViewModel : ObservableObject
 
         Protocols.Add(AllProtocolsLabel);
         var protoSet = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var m in Workspace.AllMethods.Where(m => m.ClassName == SelectedClass.Name && m.IsClassSide == IsClassSide))
-            protoSet.Add(m.Protocol);
-
-        if (_customProtocols.TryGetValue((SelectedClass.Name, IsClassSide), out var custom))
+        if (SelectedClass is not null)
         {
-            foreach (var p in custom)
-                protoSet.Add(p);
+            foreach (var m in Workspace.AllMethods.Where(m => m.ClassName == SelectedClass.Name && m.IsClassSide == IsClassSide))
+                protoSet.Add(m.Protocol);
+
+            if (_customProtocols.TryGetValue((SelectedClass.Name, IsClassSide), out var custom))
+            {
+                foreach (var p in custom)
+                    protoSet.Add(p);
+            }
+        }
+        else if (activeBuiltIn is not null)
+        {
+            foreach (var m in activeBuiltIn.Methods.Where(m => m.IsClassSide == IsClassSide))
+                protoSet.Add(m.Protocol);
         }
 
         foreach (var p in protoSet)
@@ -451,16 +496,21 @@ public partial class SystemBrowserViewModel : ObservableObject
     {
         ExitCreationMode();
         Methods.Clear();
-        if (SelectedClass is null)
+
+        var activeBuiltIn = SelectedClass is null ? SelectedClassItem?.BuiltInSpec : null;
+        if (SelectedClass is null && activeBuiltIn is null)
         {
             SelectedMethod = null;
             LoadClassDefinitionIntoEditor();
             return;
         }
 
-        var list = Workspace.AllMethods
-            .Where(m => m.ClassName == SelectedClass.Name &&
-                        m.IsClassSide == IsClassSide &&
+        IEnumerable<MethodNode> sourceMethods = SelectedClass is not null
+            ? Workspace.AllMethods.Where(m => m.ClassName == SelectedClass.Name)
+            : activeBuiltIn!.Methods;
+
+        var list = sourceMethods
+            .Where(m => m.IsClassSide == IsClassSide &&
                         (string.IsNullOrEmpty(value) || value == AllProtocolsLabel || m.Protocol == value));
 
         foreach (var m in list)
@@ -479,8 +529,15 @@ public partial class SystemBrowserViewModel : ObservableObject
         {
             EditorText = value.RawSource;
             var side = value.IsClassSide ? " class" : string.Empty;
-            var fileName = string.IsNullOrEmpty(value.FilePath) ? "<memory>" : Path.GetFileName(value.FilePath);
-            EditorContextLabel = $"Method — {value.ClassName}{side}>>{value.Selector} [{value.Protocol}] ({fileName}:{value.StartLine}) — Ctrl+S / Cmd+S to save";
+            if (value.FilePath == "<built-in>")
+            {
+                EditorContextLabel = $"Built-in Method — {value.ClassName}{side}>>{value.Selector} [{value.Protocol}] (read-only)";
+            }
+            else
+            {
+                var fileName = string.IsNullOrEmpty(value.FilePath) ? "<memory>" : Path.GetFileName(value.FilePath);
+                EditorContextLabel = $"Method — {value.ClassName}{side}>>{value.Selector} [{value.Protocol}] ({fileName}:{value.StartLine}) — Ctrl+S / Cmd+S to save";
+            }
         }
         else
         {
@@ -508,6 +565,13 @@ public partial class SystemBrowserViewModel : ObservableObject
 
         if (SelectedClassItem is not null)
         {
+            if (SelectedClassItem.BuiltInSpec is { } builtIn)
+            {
+                EditorText = builtIn.GetDefinitionSource();
+                EditorContextLabel = $"Built-in Class Definition — {builtIn.Name} [{builtIn.PackageName}] (read-only — click '+ Class' to subclass)";
+                return;
+            }
+
             EditorText = FormatBuiltInClassInfo(SelectedClassItem.Name);
             EditorContextLabel = $"Built-in / External Base Class — {SelectedClassItem.Name} (read-only)";
             return;
@@ -519,7 +583,9 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     public static List<ClassHierarchyItem> BuildClassHierarchy(
         IReadOnlyList<ClassNode> packageClasses,
-        IReadOnlyList<ClassNode> allWorkspaceClasses)
+        IReadOnlyList<ClassNode> allWorkspaceClasses,
+        string? selectedPackage = null,
+        bool includeBuiltIns = true)
     {
         var packageByName = packageClasses
             .GroupBy(c => c.Name, StringComparer.Ordinal)
@@ -531,20 +597,19 @@ public partial class SystemBrowserViewModel : ObservableObject
 
         var parentOf = new Dictionary<string, string?>(StringComparer.Ordinal);
         var includedNames = new HashSet<string>(StringComparer.Ordinal);
+        var highlightedBuiltIns = new HashSet<string>(StringComparer.Ordinal);
 
         string? ResolveSuperclass(string name)
         {
             if (workspaceByName.TryGetValue(name, out var cls))
                 return string.IsNullOrWhiteSpace(cls.SuperclassName) ? null : cls.SuperclassName;
-            if (BuiltInSuperclasses.TryGetValue(name, out var builtInParent))
-                return builtInParent;
-            return null;
+            return BuiltInClassCatalog.GetSuperclassName(name);
         }
 
-        foreach (var cls in packageClasses)
+        void AddWithAncestors(string startName)
         {
             var chainVisited = new HashSet<string>(StringComparer.Ordinal);
-            string? curr = cls.Name;
+            string? curr = startName;
             while (!string.IsNullOrWhiteSpace(curr) && chainVisited.Add(curr))
             {
                 includedNames.Add(curr);
@@ -555,6 +620,31 @@ public partial class SystemBrowserViewModel : ObservableObject
                     parentOf.TryAdd(curr, null);
                 curr = sup;
             }
+        }
+
+        foreach (var cls in packageClasses)
+            AddWithAncestors(cls.Name);
+
+        if (BuiltInClassCatalog.IsBuiltInPackage(selectedPackage))
+        {
+            foreach (var builtIn in BuiltInClassCatalog.GetPackageClasses(selectedPackage!))
+            {
+                highlightedBuiltIns.Add(builtIn.Name);
+                AddWithAncestors(builtIn.Name);
+            }
+        }
+        else if (selectedPackage == AllPackagesLabel)
+        {
+            foreach (var builtIn in BuiltInClassCatalog.All)
+            {
+                highlightedBuiltIns.Add(builtIn.Name);
+                AddWithAncestors(builtIn.Name);
+            }
+        }
+        else if (includeBuiltIns)
+        {
+            foreach (var builtIn in BuiltInClassCatalog.All)
+                AddWithAncestors(builtIn.Name);
         }
 
         var childrenOf = new Dictionary<string, List<string>>(StringComparer.Ordinal);
@@ -588,14 +678,19 @@ public partial class SystemBrowserViewModel : ObservableObject
         {
             if (!emitted.Add(name)) return;
 
-            bool inPackage = packageByName.TryGetValue(name, out var pkgNode);
-            ClassNode? resolvedNode = inPackage
-                ? pkgNode
-                : (workspaceByName.TryGetValue(name, out var extNode) ? extNode : null);
+            bool inPackage = packageByName.TryGetValue(name, out var pkgNode) || highlightedBuiltIns.Contains(name);
+            ClassNode? resolvedNode = pkgNode ?? (workspaceByName.TryGetValue(name, out var extNode) ? extNode : null);
+            BuiltInClassCatalog.TryGet(name, out var builtInSpec);
 
-            var displayName = !inPackage && resolvedNode is not null
+            var displayName = resolvedNode is not null && !packageByName.ContainsKey(name) && selectedPackage != AllPackagesLabel
                 ? $"{name} ({resolvedNode.PackageName})"
                 : name;
+
+            var fg = inPackage
+                ? (builtInSpec is not null && builtInSpec.PackageName == BuiltInClassCatalog.UiPackage ? BuiltInUiClassFg : NormalLineFg)
+                : (builtInSpec is not null && builtInSpec.PackageName == BuiltInClassCatalog.UiPackage ? BuiltInUiClassFg : ExternalClassFg);
+
+            var style = inPackage ? FontStyle.Normal : FontStyle.Italic;
 
             result.Add(new ClassHierarchyItem(
                 Name: name,
@@ -604,9 +699,10 @@ public partial class SystemBrowserViewModel : ObservableObject
                 IndentMargin: new Thickness(Math.Max(0, depth - 1) * 14, 0, 0, 0),
                 TreePrefix: depth == 0 ? string.Empty : "└ ",
                 IsInCurrentPackage: inPackage,
-                LabelFontStyle: inPackage ? FontStyle.Normal : FontStyle.Italic,
-                LabelForeground: inPackage ? NormalLineFg : ExternalClassFg,
-                ClassNode: resolvedNode));
+                LabelFontStyle: style,
+                LabelForeground: fg,
+                ClassNode: resolvedNode,
+                BuiltInSpec: resolvedNode is null ? builtInSpec : null));
 
             if (childrenOf.TryGetValue(name, out var kids))
             {
@@ -624,32 +720,10 @@ public partial class SystemBrowserViewModel : ObservableObject
         return result;
     }
 
-    private static string FormatBuiltInClassInfo(string className) => className switch
-    {
-        "SmalltalkObject" =>
-            "\"Built-in root class in SmallSharp\"\n" +
-            "nil subclass: #SmalltalkObject\n" +
-            "    instanceVariableNames: ''\n" +
-            "    classVariableNames: ''.\n\n" +
-            "\"Supports: yourself, asString, halt, haltIf:, inspect, match:\"",
-        "SmalltalkMVUApp" =>
-            "\"Built-in MVU application base class in SmallSharp\"\n" +
-            "SmalltalkObject subclass: #SmalltalkMVUApp\n" +
-            "    instanceVariableNames: ''\n" +
-            "    classVariableNames: ''.\n\n" +
-            "\"Override protocol:\n" +
-            "  init              -> initial model dictionary\n" +
-            "  update:model:     -> deterministic state transition\n" +
-            "  view:dispatch:    -> declarative widget tree\"",
-        "SmallSharpProject" =>
-            "\"Built-in declarative project extraction base class in SmallSharp\"\n" +
-            "SmalltalkObject subclass: #SmallSharpProject\n" +
-            "    instanceVariableNames: ''\n" +
-            "    classVariableNames: ''.\n\n" +
-            "\"Override class-side spec method returning #{ #name -> ... #entryClass -> ... #targets -> ... }\"",
-        _ =>
-            $"\"External base class: {className} (not defined in this workspace)\""
-    };
+    private static string FormatBuiltInClassInfo(string className)
+        => BuiltInClassCatalog.TryGet(className, out var spec)
+            ? spec.GetDefinitionSource()
+            : $"\"External base class: {className} (not defined in this workspace)\"";
 
     [RelayCommand]
     public void ShowClassDefinition()
@@ -666,7 +740,15 @@ public partial class SystemBrowserViewModel : ObservableObject
     [RelayCommand]
     public void BeginNewClass()
     {
-        var pkg = SelectedPackage ?? Packages.FirstOrDefault() ?? "App";
+        var pkg = SelectedPackage;
+        if (string.IsNullOrWhiteSpace(pkg) || pkg == AllPackagesLabel || BuiltInClassCatalog.IsBuiltInPackage(pkg))
+        {
+            pkg = Workspace.Classes
+                .Select(c => c.PackageName)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(p => p, StringComparer.Ordinal)
+                .FirstOrDefault() ?? "App";
+        }
         var superclass = SelectedClassItem?.Name ?? SelectedClass?.Name ?? "SmalltalkObject";
 
         _suppressEditorRefresh = true;
@@ -691,7 +773,9 @@ public partial class SystemBrowserViewModel : ObservableObject
     {
         if (SelectedClass is null)
         {
-            StatusMessage = "Select a concrete class first to create a protocol.";
+            StatusMessage = SelectedClassItem?.BuiltInSpec is not null
+                ? $"Built-in class '{SelectedClassItem.Name}' is read-only. Click '+ Class' to subclass it."
+                : "Select a concrete class first to create a protocol.";
             return;
         }
 
@@ -741,7 +825,9 @@ public partial class SystemBrowserViewModel : ObservableObject
     {
         if (SelectedClass is null)
         {
-            StatusMessage = "Select a concrete class first to create a method.";
+            StatusMessage = SelectedClassItem?.BuiltInSpec is not null
+                ? $"Built-in class '{SelectedClassItem.Name}' is read-only. Click '+ Class' to subclass it."
+                : "Select a concrete class first to create a method.";
             return;
         }
 
@@ -828,6 +914,12 @@ public partial class SystemBrowserViewModel : ObservableObject
 
         if (SelectedMethod is not null)
         {
+            if (SelectedMethod.FilePath == "<built-in>")
+            {
+                StatusMessage = $"Built-in method '{SelectedMethod.ClassName}>>{SelectedMethod.Selector}' is read-only.";
+                return;
+            }
+
             var savedClass = SelectedMethod.ClassName;
             var savedSelector = SelectedMethod.Selector;
             Workspace.SaveMethodSource(SelectedMethod, EditorText);
@@ -873,6 +965,12 @@ public partial class SystemBrowserViewModel : ObservableObject
         if (SelectedMethod is null)
         {
             StatusMessage = "Select a method first to toggle a breakpoint.";
+            return;
+        }
+
+        if (SelectedMethod.FilePath == "<built-in>")
+        {
+            StatusMessage = $"Built-in primitive method '{SelectedMethod.ClassName}>>{SelectedMethod.Selector}' cannot have breakpoints.";
             return;
         }
 

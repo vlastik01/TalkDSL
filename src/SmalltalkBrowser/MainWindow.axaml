@@ -49,23 +49,31 @@
 
         <Border Grid.Column="1" BorderBrush="#313244" BorderThickness="0,0,1,0" Padding="6">
           <DockPanel>
-            <DockPanel DockPanel.Dock="Top" Margin="4,0,0,4">
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
+            <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,4">
+              <DockPanel>
+                <Button DockPanel.Dock="Right"
+                        Content="+ Class"
+                        Command="{Binding BeginNewClassCommand}"
+                        FontSize="11"
+                        Padding="6,2"
+                        Background="#89B4FA" Foreground="#11111B" FontWeight="SemiBold"
+                        ToolTip.Tip="Create a new subclass under the selected class/package"/>
+                <TextBlock Text="Classes (Inheritance)" FontWeight="Bold" VerticalAlignment="Center" Margin="4,0,0,0"/>
+              </DockPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4" Margin="4,0,0,0">
+                <ToggleButton Content="Built-ins"
+                              IsChecked="{Binding ShowBuiltInClasses}"
+                              FontSize="11"
+                              Padding="6,2"
+                              ToolTip.Tip="Show built-in View, Layout (VerticalStack, HorizontalStack, etc.), and Kernel classes in the inheritance tree"/>
                 <ToggleButton Content="Class Side" IsChecked="{Binding IsClassSide}" FontSize="11" Padding="6,2"/>
                 <Button Content="Class Def"
                         Command="{Binding ShowClassDefinitionCommand}"
                         FontSize="11"
                         Padding="6,2"
                         ToolTip.Tip="Show and edit the selected class definition"/>
-                <Button Content="+ Class"
-                        Command="{Binding BeginNewClassCommand}"
-                        FontSize="11"
-                        Padding="6,2"
-                        Background="#89B4FA" Foreground="#11111B" FontWeight="SemiBold"
-                        ToolTip.Tip="Create a new subclass under the selected class/package"/>
               </StackPanel>
-              <TextBlock Text="Classes" FontWeight="Bold" VerticalAlignment="Center"/>
-            </DockPanel>
+            </StackPanel>
             <ListBox Name="ClassesListBox" ItemsSource="{Binding ClassHierarchy}" SelectedItem="{Binding SelectedClassItem}">
               <ListBox.ItemTemplate>
                 <DataTemplate>
