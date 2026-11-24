@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
+using St2Native.Core.Parsing;
 using St2Native.Core.Project;
 using St2Native.Core.Workspace;
 
@@ -127,7 +128,7 @@ public class SwiftEmitter
         return sb.ToString();
     }
 
-    public string EmitPackageSwift(ResolvedProjectSpec spec)
+    public string EmitPackageSwift(ResolvedProjectSpec spec, string? projectRoot = null, string? outputDir = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine("// swift-tools-version: 5.9");
@@ -136,24 +137,171 @@ public class SwiftEmitter
         sb.AppendLine("let package = Package(");
         sb.AppendLine($"    name: \"{spec.Definition.Name}\",");
         sb.AppendLine("    platforms: [.iOS(.v16), .macOS(.v13)],");
-        sb.AppendLine($"    products: [.library(name: \"{spec.Definition.Name}\", targets: [\"{spec.Definition.Name}\"])],");
+        sb.AppendLine($"    products: [.executable(name: \"{spec.Definition.Name}\", targets: [\"{spec.Definition.Name}\"])],");
         sb.AppendLine("    dependencies: [");
         foreach (var lib in spec.RequiredLibraries.Where(l => l.Kind == "swift-spm"))
         {
-            sb.AppendLine($"        .package(path: \"{lib.PackageOrPath}\"),");
+            var pkgPath = ResolveRelativeLibPath(lib.PackageOrPath, projectRoot, outputDir);
+            sb.AppendLine($"        .package(path: \"{pkgPath}\"),");
         }
         sb.AppendLine("    ],");
         sb.AppendLine("    targets: [");
-        sb.AppendLine("        .target(");
+        sb.AppendLine("        .executableTarget(");
         sb.AppendLine($"            name: \"{spec.Definition.Name}\",");
         sb.Append("            dependencies: [");
         var depNames = spec.RequiredLibraries.Where(l => l.Kind == "swift-spm").Select(l => $"\"{l.Name}\"");
         sb.Append(string.Join(", ", depNames));
-        sb.AppendLine("]");
+        sb.AppendLine("],");
+        sb.AppendLine("            path: \".\",");
+        sb.AppendLine("            exclude: [\"Package.swift\"],");
+        sb.AppendLine($"            sources: [\"{spec.Definition.Name}.swift\", \"main.swift\"]");
         sb.AppendLine("        )");
         sb.AppendLine("    ]");
         sb.AppendLine(")");
         return sb.ToString();
+    }
+
+    public string EmitMainSwift(IReadOnlyList<ClassNode> classes, ResolvedProjectSpec? spec = null)
+    {
+        var mvuApps = classes
+            .Where(c => c.Platform is not (TargetPlatform.Android or TargetPlatform.Windows) && IsMvuSubclass(classes, c))
+            .Select(c => c.Name)
+            .ToList();
+        var projectName = spec?.Definition.Name ?? "SmallSharpApp";
+        var entryClass = spec?.Definition.EntryClass ?? mvuApps.FirstOrDefault() ?? "CounterApp";
+        var hasCheckout = classes.Any(c => c.Name == "CheckoutService");
+
+        var sb = new StringBuilder();
+        sb.AppendLine("// Auto-generated SmallSharp Swift Executable Entry Point");
+        sb.AppendLine("import Foundation");
+        sb.AppendLine("#if canImport(SwiftUI)");
+        sb.AppendLine("import SwiftUI");
+        sb.AppendLine("#endif");
+        sb.AppendLine("#if canImport(AppKit)");
+        sb.AppendLine("import AppKit");
+        sb.AppendLine("#endif");
+        sb.AppendLine();
+        sb.AppendLine($"let ssAvailableApps: [String] = [{string.Join(", ", mvuApps.Select(a => $"\"{a}\""))}]");
+        sb.AppendLine();
+        sb.AppendLine("func ssCreateMvuApp(_ name: String) -> SmallSharpMVUApp? {");
+        sb.AppendLine("    switch name {");
+        foreach (var app in mvuApps)
+            sb.AppendLine($"    case \"{app}\": return {app}()");
+        sb.AppendLine("    default: return nil");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("func ssFindLastButton(_ node: SmallSharpWidget?) -> SmallSharpWidget? {");
+        sb.AppendLine("    guard let node else { return nil }");
+        sb.AppendLine("    var found: SmallSharpWidget? = node.kind == \"Button\" ? node : nil");
+        sb.AppendLine("    for child in node.children {");
+        sb.AppendLine("        if let b = ssFindLastButton(child) { found = b }");
+        sb.AppendLine("    }");
+        sb.AppendLine("    return found");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("func ssRunSmokeTest(_ appName: String) {");
+        sb.AppendLine("    if let app = ssCreateMvuApp(appName) {");
+        sb.AppendLine("        var (model, _) = SmallSharpTransition.unwrap(app.initModel())");
+        sb.AppendLine("        let dispatch: (Any?) -> Any? = { msg in");
+        sb.AppendLine("            let (nextModel, _) = SmallSharpTransition.unwrap(app.update(msg, model: model))");
+        sb.AppendLine("            model = nextModel");
+        sb.AppendLine("            return nil");
+        sb.AppendLine("        }");
+        sb.AppendLine("        let tree = app.view(model, dispatch: dispatch) as? SmallSharpWidget");
+        sb.AppendLine("        print(\"[Swift:\\(appName)] init=\\(ssAsString(model)) root=\\(ssAsString(tree))\")");
+        sb.AppendLine("        if let btn = ssFindLastButton(tree) {");
+        sb.AppendLine("            _ = ssCallBlock(btn.props[\"onTap\"] ?? nil)");
+        sb.AppendLine("            print(\"[Swift:\\(appName)] after tap=\\(ssAsString(model))\")");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
+        if (hasCheckout)
+        {
+            sb.AppendLine("    let checkout = CheckoutService()");
+            sb.AppendLine("    let receipt = checkout.processOrderAmount(100, taxRate: 0.08, userId: \"swift-user\")");
+            sb.AppendLine("    let sealed = checkout.sealSessionToken(\"tok-123\")");
+            sb.AppendLine("    print(\"[Swift:CheckoutService] total=\\(ssAsString(checkout.lastTotal)) receipt=\\(ssAsString(receipt)) sealed=\\(ssAsString(sealed))\")");
+        }
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("let cliArgs = Array(CommandLine.arguments.dropFirst())");
+        sb.AppendLine($"let selectedApp = cliArgs.first(where: {{ !$0.hasPrefix(\"--\") }}) ?? \"{entryClass}\"");
+        sb.AppendLine("let smokeTest = cliArgs.contains(\"--smoke-test\") || cliArgs.contains(\"--headless\")");
+        sb.AppendLine();
+        sb.AppendLine("if smokeTest || ssCreateMvuApp(selectedApp) == nil {");
+        sb.AppendLine("    ssRunSmokeTest(selectedApp)");
+        sb.AppendLine("} else {");
+        sb.AppendLine("#if canImport(AppKit) && canImport(SwiftUI)");
+        sb.AppendLine("    struct SmallSharpLauncherView: View {");
+        sb.AppendLine("        @State private var currentName: String");
+        sb.AppendLine("        init(initial: String) { _currentName = State(initialValue: initial) }");
+        sb.AppendLine("        var body: some View {");
+        sb.AppendLine("            VStack(spacing: 12) {");
+        sb.AppendLine("                if ssAvailableApps.count > 1 {");
+        sb.AppendLine("                    Picker(\"App\", selection: $currentName) {");
+        sb.AppendLine("                        ForEach(ssAvailableApps, id: \\.self) { name in Text(name).tag(name) }");
+        sb.AppendLine("                    }");
+        sb.AppendLine("                    .pickerStyle(.segmented)");
+        sb.AppendLine("                    .padding(.horizontal)");
+        sb.AppendLine("                }");
+        sb.AppendLine("                if let app = ssCreateMvuApp(currentName) {");
+        sb.AppendLine("                    SmallSharpMVUHostView(app: app).id(currentName)");
+        sb.AppendLine("                }");
+        sb.AppendLine("            }");
+        sb.AppendLine("            .padding(20)");
+        sb.AppendLine("            .frame(minWidth: 480, minHeight: 360)");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    final class SmallSharpAppDelegate: NSObject, NSApplicationDelegate {");
+        sb.AppendLine("        var window: NSWindow?");
+        sb.AppendLine("        func applicationDidFinishLaunching(_ notification: Notification) {");
+        sb.AppendLine("            let win = NSWindow(");
+        sb.AppendLine("                contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),");
+        sb.AppendLine("                styleMask: [.titled, .closable, .miniaturizable, .resizable],");
+        sb.AppendLine("                backing: .buffered,");
+        sb.AppendLine("                defer: false)");
+        sb.AppendLine($"            win.title = \"{projectName} — Native SwiftUI (\\(selectedApp))\"");
+        sb.AppendLine("            win.contentView = NSHostingView(rootView: SmallSharpLauncherView(initial: selectedApp))");
+        sb.AppendLine("            win.center()");
+        sb.AppendLine("            win.makeKeyAndOrderFront(nil)");
+        sb.AppendLine("            self.window = win");
+        sb.AppendLine("            NSApp.activate(ignoringOtherApps: true)");
+        sb.AppendLine("        }");
+        sb.AppendLine("        func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    let app = NSApplication.shared");
+        sb.AppendLine("    let delegate = SmallSharpAppDelegate()");
+        sb.AppendLine("    app.setActivationPolicy(.regular)");
+        sb.AppendLine("    app.delegate = delegate");
+        sb.AppendLine("    app.run()");
+        sb.AppendLine("#else");
+        sb.AppendLine("    ssRunSmokeTest(selectedApp)");
+        sb.AppendLine("#endif");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    private static string ResolveRelativeLibPath(string rawPath, string? projectRoot, string? outputDir)
+    {
+        if (string.IsNullOrWhiteSpace(projectRoot) || string.IsNullOrWhiteSpace(outputDir))
+            return rawPath;
+        var fullLib = Path.GetFullPath(Path.Combine(projectRoot, rawPath));
+        return Path.GetRelativePath(outputDir, fullLib).Replace('\\', '/');
+    }
+
+    private static bool IsMvuSubclass(IReadOnlyList<ClassNode> classes, ClassNode cls)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { cls.Name };
+        var current = cls.SuperclassName;
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            if (current == "SmalltalkMVUApp") return true;
+            if (!visited.Add(current)) return false;
+            current = classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
     }
 
     private static HashSet<string> CollectAllInstanceVariables(IReadOnlyList<ClassNode> classes, ClassNode cls)
@@ -182,6 +330,11 @@ public class SwiftEmitter
         {
             if (current == "SmalltalkMVUApp" && !method.IsClassSide &&
                 method.Selector is "init" or "update:model:" or "view:dispatch:")
+                return true;
+
+            if (current is "ComputationBuilder" or "OptionBuilder" or "ResultBuilder" or "ListBuilder" &&
+                !method.IsClassSide &&
+                method.Selector is "bind:do:" or "return:" or "returnFrom:" or "zero" or "yield:" or "yieldFrom:" or "combine:with:" or "for:do:" or "merge:with:do:")
                 return true;
 
             if (!visited.Add(current))
@@ -398,6 +551,14 @@ public func ssDiv(_ lhs: Any?, _ rhs: Any?) -> Any {
 
 public func ssEq(_ lhs: Any?, _ rhs: Any?) -> Bool {
     if lhs == nil && rhs == nil { return true }
+    if let a = lhs as? SmallSharpOption, let b = rhs as? SmallSharpOption {
+        if a.isSome != b.isSome { return false }
+        return !a.isSome || ssEq(a.value, b.value)
+    }
+    if let a = lhs as? SmallSharpResult, let b = rhs as? SmallSharpResult {
+        if a.isOk != b.isOk { return false }
+        return a.isOk ? ssEq(a.value, b.value) : ssEq(a.error, b.error)
+    }
     if let a = lhs as? SmallSharpSymbol, let b = rhs as? SmallSharpSymbol { return a == b }
     if let a = lhs as? String, let b = rhs as? String { return a == b }
     if let a = lhs as? Int, let b = rhs as? Int { return a == b }
@@ -416,6 +577,8 @@ public func ssGe(_ lhs: Any?, _ rhs: Any?) -> Bool { ssDouble(lhs) >= ssDouble(r
 
 @discardableResult
 public func ssCallBlock(_ block: Any?) -> Any? {
+    if let opt = block as? SmallSharpOption { return opt.isSome ? opt.value : nil }
+    if let res = block as? SmallSharpResult { return res.isOk ? res.value : nil }
     if let fn = block as? () -> Any? { return fn() }
     if let fn = block as? (Any?) -> Any? { return fn(nil) }
     return block
@@ -428,7 +591,30 @@ public func ssCallBlock(_ block: Any?, _ arg: Any?) -> Any? {
     return block
 }
 
+@discardableResult
+public func ssCallBlock(_ block: Any?, _ arg1: Any?, _ arg2: Any?) -> Any? {
+    if let fn = block as? (Any?, Any?) -> Any? { return fn(arg1, arg2) }
+    if let fn = block as? (Any?) -> Any? { return fn(arg1) }
+    if let fn = block as? () -> Any? { return fn() }
+    return block
+}
+
 public func ssMatch(_ subject: Any?, _ cases: [(Any?, Any?)]) -> Any? {
+    if let opt = subject as? SmallSharpOption {
+        let tag = opt.isSome ? "some" : "none"
+        for (pattern, branch) in cases {
+            if let sym = pattern as? SmallSharpSymbol, sym.name == tag {
+                return opt.isSome ? ssCallBlock(branch, opt.value) : ssCallBlock(branch)
+            }
+        }
+    } else if let res = subject as? SmallSharpResult {
+        let tag = res.isOk ? "ok" : "error"
+        for (pattern, branch) in cases {
+            if let sym = pattern as? SmallSharpSymbol, sym.name == tag {
+                return res.isOk ? ssCallBlock(branch, res.value) : ssCallBlock(branch, res.error)
+            }
+        }
+    }
     var wildcard: Any? = nil
     for (pattern, branch) in cases {
         if let sym = pattern as? SmallSharpSymbol, sym.name == "_" {
@@ -436,10 +622,286 @@ public func ssMatch(_ subject: Any?, _ cases: [(Any?, Any?)]) -> Any? {
             continue
         }
         if ssEq(subject, pattern) {
-            return ssCallBlock(branch)
+            return ssCallBlock(branch, subject)
         }
     }
-    return wildcard != nil ? ssCallBlock(wildcard) : nil
+    return wildcard != nil ? ssCallBlock(wildcard, subject) : nil
+}
+
+// MARK: - SmallSharp F#-Style Monads & Computation Expressions
+
+public final class SmallSharpOption: CustomStringConvertible {
+    public let isSome: Bool
+    public let value: Any?
+    public static let none = SmallSharpOption(isSome: false, value: nil)
+    private init(isSome: Bool, value: Any?) { self.isSome = isSome; self.value = value }
+    public static func some(_ value: Any?) -> SmallSharpOption { SmallSharpOption(isSome: true, value: value) }
+    public static func ofNullable(_ value: Any?) -> SmallSharpOption { value == nil ? .none : .some(value) }
+    public var description: String { isSome ? "Some(\(ssAsString(value)))" : "None" }
+}
+
+public final class SmallSharpResult: CustomStringConvertible {
+    public let isOk: Bool
+    public let value: Any?
+    public let error: Any?
+    private init(isOk: Bool, value: Any?, error: Any?) { self.isOk = isOk; self.value = value; self.error = error }
+    public static func ok(_ value: Any?) -> SmallSharpResult { SmallSharpResult(isOk: true, value: value, error: nil) }
+    public static func error(_ err: Any?) -> SmallSharpResult { SmallSharpResult(isOk: false, value: nil, error: err) }
+    public var description: String { isOk ? "Ok(\(ssAsString(value)))" : "Error(\(ssAsString(error)))" }
+}
+
+open class ComputationBuilder: SmallSharpObject {
+    public override init() { super.init() }
+    open func bind(_ m: Any?, `do` fn: Any?) -> Any? { return ssCallBlock(fn, m) }
+    open func `return`(_ value: Any?) -> Any? { return value }
+    open func returnFrom(_ m: Any?) -> Any? { return m }
+    open func zero() -> Any? { return nil }
+    open func yield(_ value: Any?) -> Any? { return self.`return`(value) }
+    open func yieldFrom(_ m: Any?) -> Any? { return self.returnFrom(m) }
+    open func combine(_ first: Any?, with secondBlock: Any?) -> Any? {
+        return self.bind(first, do: { (_: Any?) -> Any? in ssCallBlock(secondBlock) })
+    }
+    open func `for`(_ collection: Any?, do bodyBlock: Any?) -> Any? {
+        let items = ssCoerceList(collection)
+        var acc: Any? = self.zero()
+        for item in items {
+            acc = self.combine(acc, with: { () -> Any? in ssCallBlock(bodyBlock, item) })
+        }
+        return acc
+    }
+    open func merge(_ first: Any?, with second: Any?, do fn: Any?) -> Any? {
+        return self.bind(first, do: { (a: Any?) -> Any? in
+            self.bind(second, do: { (b: Any?) -> Any? in ssCallBlock(fn, a, b) })
+        })
+    }
+}
+
+open class OptionBuilder: ComputationBuilder {
+    public static let shared = OptionBuilder()
+    public override init() { super.init() }
+    open override func bind(_ m: Any?, `do` fn: Any?) -> Any? {
+        let opt = ssCoerceOption(m)
+        return opt.isSome ? ssCallBlock(fn, opt.value) : SmallSharpOption.none
+    }
+    open override func `return`(_ value: Any?) -> Any? { return SmallSharpOption.some(value) }
+    open override func returnFrom(_ m: Any?) -> Any? { return ssCoerceOption(m) }
+    open override func zero() -> Any? { return SmallSharpOption.none }
+    open override func combine(_ first: Any?, with secondBlock: Any?) -> Any? {
+        let opt = ssCoerceOption(first)
+        return opt.isSome ? opt : ssCallBlock(secondBlock)
+    }
+    open override func merge(_ first: Any?, with second: Any?, `do` fn: Any?) -> Any? {
+        let o1 = ssCoerceOption(first)
+        let o2 = ssCoerceOption(second)
+        return (o1.isSome && o2.isSome) ? ssCallBlock(fn, o1.value, o2.value) : SmallSharpOption.none
+    }
+    open override func `for`(_ collection: Any?, `do` bodyBlock: Any?) -> Any? {
+        var last: Any? = SmallSharpOption.some(nil)
+        for item in ssCoerceList(collection) {
+            let step = ssCallBlock(bodyBlock, item)
+            if let o = step as? SmallSharpOption, !o.isSome { return SmallSharpOption.none }
+            last = step
+        }
+        return last
+    }
+}
+
+open class ResultBuilder: ComputationBuilder {
+    public static let shared = ResultBuilder()
+    public override init() { super.init() }
+    open override func bind(_ m: Any?, `do` fn: Any?) -> Any? {
+        let res = ssCoerceResult(m)
+        return res.isOk ? ssCallBlock(fn, res.value) : res
+    }
+    open override func `return`(_ value: Any?) -> Any? { return SmallSharpResult.ok(value) }
+    open override func returnFrom(_ m: Any?) -> Any? { return ssCoerceResult(m) }
+    open override func zero() -> Any? { return SmallSharpResult.ok(nil) }
+    open override func combine(_ first: Any?, with secondBlock: Any?) -> Any? {
+        if let r = first as? SmallSharpResult, !r.isOk { return r }
+        return ssCallBlock(secondBlock)
+    }
+    open override func merge(_ first: Any?, with second: Any?, `do` fn: Any?) -> Any? {
+        let r1 = ssCoerceResult(first)
+        let r2 = ssCoerceResult(second)
+        if !r1.isOk { return r1 }
+        if !r2.isOk { return r2 }
+        return ssCallBlock(fn, r1.value, r2.value)
+    }
+    open override func `for`(_ collection: Any?, `do` bodyBlock: Any?) -> Any? {
+        var last: Any? = SmallSharpResult.ok(nil)
+        for item in ssCoerceList(collection) {
+            let step = ssCallBlock(bodyBlock, item)
+            if let r = step as? SmallSharpResult, !r.isOk { return r }
+            last = step
+        }
+        return last
+    }
+}
+
+open class ListBuilder: ComputationBuilder {
+    public static let shared = ListBuilder()
+    public override init() { super.init() }
+    open override func bind(_ m: Any?, `do` fn: Any?) -> Any? { return ssFlatMap(m, fn) }
+    open override func `return`(_ value: Any?) -> Any? { return [Any?]([value]) }
+    open override func returnFrom(_ m: Any?) -> Any? { return ssCoerceList(m) }
+    open override func zero() -> Any? { return [Any?]() }
+    open override func yield(_ value: Any?) -> Any? { return [Any?]([value]) }
+    open override func yieldFrom(_ m: Any?) -> Any? { return ssCoerceList(m) }
+    open override func combine(_ first: Any?, with secondBlock: Any?) -> Any? {
+        return ssListConcat(first, ssCallBlock(secondBlock))
+    }
+    open override func `for`(_ collection: Any?, `do` bodyBlock: Any?) -> Any? { return ssFlatMap(collection, bodyBlock) }
+    open override func merge(_ first: Any?, with second: Any?, `do` fn: Any?) -> Any? {
+        var acc: [Any?] = []
+        let list2 = ssCoerceList(second)
+        for a in ssCoerceList(first) {
+            for b in list2 {
+                let mapped = ssCallBlock(fn, a, b)
+                if let seq = mapped as? [Any?] { acc.append(contentsOf: seq) }
+                else if mapped != nil { acc.append(mapped) }
+            }
+        }
+        return acc
+    }
+}
+
+public func ssCoerceOption(_ value: Any?) -> SmallSharpOption {
+    if let o = value as? SmallSharpOption { return o }
+    return value == nil ? .none : .some(value)
+}
+
+public func ssCoerceResult(_ value: Any?) -> SmallSharpResult {
+    if let r = value as? SmallSharpResult { return r }
+    return .ok(value)
+}
+
+public func ssCoerceList(_ value: Any?) -> [Any?] {
+    if let arr = value as? [Any?] { return arr }
+    if value == nil { return [] }
+    return [value]
+}
+
+public func ssMonadBind(_ builder: Any?, _ m: Any?, _ fn: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.bind(m, do: fn) }
+    return ssCallBlock(fn, m)
+}
+
+public func ssMonadReturn(_ builder: Any?, _ value: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.`return`(value) }
+    return value
+}
+
+public func ssMonadReturnFrom(_ builder: Any?, _ m: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.returnFrom(m) }
+    return m
+}
+
+public func ssMonadZero(_ builder: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.zero() }
+    return nil
+}
+
+public func ssMonadYield(_ builder: Any?, _ value: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.yield(value) }
+    return value
+}
+
+public func ssMonadYieldFrom(_ builder: Any?, _ m: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.yieldFrom(m) }
+    return m
+}
+
+public func ssMonadCombine(_ builder: Any?, _ first: Any?, _ secondBlock: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.combine(first, with: secondBlock) }
+    return ssCallBlock(secondBlock)
+}
+
+public func ssMonadFor(_ builder: Any?, _ collection: Any?, _ bodyBlock: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.`for`(collection, do: bodyBlock) }
+    return nil
+}
+
+public func ssMonadMerge(_ builder: Any?, _ first: Any?, _ second: Any?, _ fn: Any?) -> Any? {
+    if let b = builder as? ComputationBuilder { return b.merge(first, with: second, do: fn) }
+    return ssCallBlock(fn, first, second)
+}
+
+public func ssIsSome(_ x: Any?) -> Bool { (x as? SmallSharpOption)?.isSome ?? false }
+public func ssIsNone(_ x: Any?) -> Bool { (x as? SmallSharpOption).map { !$0.isSome } ?? (x == nil) }
+public func ssIsOk(_ x: Any?) -> Bool { (x as? SmallSharpResult)?.isOk ?? false }
+public func ssIsError(_ x: Any?) -> Bool { (x as? SmallSharpResult).map { !$0.isOk } ?? false }
+public func ssErrorValue(_ x: Any?) -> Any? { (x as? SmallSharpResult)?.error }
+
+public func ssDefaultValue(_ x: Any?, _ fallback: Any?) -> Any? {
+    if let o = x as? SmallSharpOption { return o.isSome ? o.value : fallback }
+    if let r = x as? SmallSharpResult { return r.isOk ? r.value : fallback }
+    return x ?? fallback
+}
+
+public func ssDefaultWith(_ x: Any?, _ fn: Any?) -> Any? {
+    if let o = x as? SmallSharpOption { return o.isSome ? o.value : ssCallBlock(fn) }
+    if let r = x as? SmallSharpResult { return r.isOk ? r.value : ssCallBlock(fn, r.error) }
+    return x ?? ssCallBlock(fn)
+}
+
+public func ssMap(_ x: Any?, _ fn: Any?) -> Any? {
+    if let o = x as? SmallSharpOption { return o.isSome ? SmallSharpOption.some(ssCallBlock(fn, o.value)) : SmallSharpOption.none }
+    if let r = x as? SmallSharpResult { return r.isOk ? SmallSharpResult.ok(ssCallBlock(fn, r.value)) : r }
+    if let arr = x as? [Any?] { return arr.map { ssCallBlock(fn, $0) } }
+    return x
+}
+
+public func ssMapError(_ x: Any?, _ fn: Any?) -> Any? {
+    if let r = x as? SmallSharpResult { return r.isOk ? r : SmallSharpResult.error(ssCallBlock(fn, r.error)) }
+    return x
+}
+
+public func ssBind(_ x: Any?, _ fn: Any?) -> Any? {
+    if let o = x as? SmallSharpOption { return o.isSome ? ssCoerceOption(ssCallBlock(fn, o.value)) : SmallSharpOption.none }
+    if let r = x as? SmallSharpResult { return r.isOk ? ssCoerceResult(ssCallBlock(fn, r.value)) : r }
+    if let arr = x as? [Any?] { return ssFlatMap(arr, fn) }
+    return x
+}
+
+public func ssFilter(_ x: Any?, _ fn: Any?) -> Any? {
+    if let o = x as? SmallSharpOption { return (o.isSome && ssBool(ssCallBlock(fn, o.value))) ? o : SmallSharpOption.none }
+    if let arr = x as? [Any?] { return arr.filter { ssBool(ssCallBlock(fn, $0)) } }
+    return x
+}
+
+public func ssMatchSomeNone(_ x: Any?, _ someFn: Any?, _ noneFn: Any?) -> Any? {
+    let o = ssCoerceOption(x)
+    return o.isSome ? ssCallBlock(someFn, o.value) : ssCallBlock(noneFn)
+}
+
+public func ssMatchOkError(_ x: Any?, _ okFn: Any?, _ errFn: Any?) -> Any? {
+    let r = ssCoerceResult(x)
+    return r.isOk ? ssCallBlock(okFn, r.value) : ssCallBlock(errFn, r.error)
+}
+
+public func ssCollect(_ x: Any?, _ fn: Any?) -> [Any?] {
+    return ssCoerceList(x).map { ssCallBlock(fn, $0) }
+}
+
+public func ssSelect(_ x: Any?, _ fn: Any?) -> [Any?] {
+    return ssCoerceList(x).filter { ssBool(ssCallBlock(fn, $0)) }
+}
+
+public func ssFlatMap(_ x: Any?, _ fn: Any?) -> [Any?] {
+    var acc: [Any?] = []
+    for item in ssCoerceList(x) {
+        let mapped = ssCallBlock(fn, item)
+        if let seq = mapped as? [Any?] { acc.append(contentsOf: seq) }
+        else if mapped != nil { acc.append(mapped) }
+    }
+    return acc
+}
+
+public func ssListConcat(_ first: Any?, _ second: Any?) -> [Any?] {
+    var acc = ssCoerceList(first)
+    if let seq = second as? [Any?] { acc.append(contentsOf: seq) }
+    else if second != nil { acc.append(second) }
+    return acc
 }
 
 public func ss_calculate_tax(_ amount: Any?, _ taxRate: Any?) -> Double {
@@ -465,6 +927,228 @@ public class OfflineSyncEngine: NSObject {
     public func enqueueRecord(entityId: Any?, payloadJson: Any?) -> String {
         return "enqueued:\(ssAsString(entityId)):\(ssAsString(payloadJson))"
     }
+}
+
+public struct SmallSharpTaskError: Error, CustomStringConvertible, @unchecked Sendable {
+    public let errorValue: Any?
+    public init(_ errorValue: Any?) { self.errorValue = errorValue }
+    public var description: String { ssAsString(errorValue) }
+}
+
+public final class SmallSharpTask: @unchecked Sendable, CustomStringConvertible {
+    public let handle: _Concurrency.Task<Any?, Error>
+
+    public init(_ handle: _Concurrency.Task<Any?, Error>) {
+        self.handle = handle
+    }
+
+    public static func resolved(_ value: Any?) -> SmallSharpTask {
+        return SmallSharpTask(_Concurrency.Task { return value })
+    }
+
+    public static func rejected(_ error: Any?) -> SmallSharpTask {
+        return SmallSharpTask(_Concurrency.Task { throw SmallSharpTaskError(error) })
+    }
+
+    public static func delay(_ ms: Any?) -> SmallSharpTask {
+        let millis = max(0, ssInt(ms))
+        return SmallSharpTask(_Concurrency.Task.detached {
+            try await _Concurrency.Task.sleep(nanoseconds: UInt64(millis) * 1_000_000)
+            return nil
+        })
+    }
+
+    public static func run(_ block: Any?) -> SmallSharpTask {
+        return SmallSharpTask(_Concurrency.Task.detached {
+            try _Concurrency.Task.checkCancellation()
+            return ssCallBlock(block)
+        })
+    }
+
+    public static func all(_ items: Any?) -> SmallSharpTask {
+        let list = ssCoerceList(items)
+        return SmallSharpTask(_Concurrency.Task.detached {
+            var results: [Any?] = []
+            for item in list {
+                try _Concurrency.Task.checkCancellation()
+                if let t = item as? SmallSharpTask {
+                    results.append(try await t.handle.value)
+                } else {
+                    results.append(item)
+                }
+            }
+            return results
+        })
+    }
+
+    public func then(_ block: Any?) -> SmallSharpTask {
+        let parent = self.handle
+        return SmallSharpTask(_Concurrency.Task.detached {
+            let val = try await parent.value
+            try _Concurrency.Task.checkCancellation()
+            let next = ssCallBlock(block, val)
+            if let nested = next as? SmallSharpTask {
+                return try await nested.handle.value
+            }
+            return next
+        })
+    }
+
+    public func catchError(_ errorBlock: Any?) -> SmallSharpTask {
+        let parent = self.handle
+        return SmallSharpTask(_Concurrency.Task.detached {
+            do {
+                return try await parent.value
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try _Concurrency.Task.checkCancellation()
+                let errVal = SmallSharpTask.unwrapError(error)
+                let recovered = ssCallBlock(errorBlock, errVal)
+                if let nested = recovered as? SmallSharpTask {
+                    return try await nested.handle.value
+                }
+                return recovered
+            }
+        })
+    }
+
+    public func finally(_ cleanupBlock: Any?) -> SmallSharpTask {
+        let parent = self.handle
+        return SmallSharpTask(_Concurrency.Task.detached {
+            defer { _ = ssCallBlock(cleanupBlock) }
+            return try await parent.value
+        })
+    }
+
+    public func cancel() {
+        handle.cancel()
+    }
+
+    public func awaitValue() -> Any? {
+        let sem = DispatchSemaphore(value: 0)
+        final class Box: @unchecked Sendable { var value: Any? = nil }
+        let box = Box()
+        let h = self.handle
+        _Concurrency.Task.detached {
+            box.value = try? await h.value
+            sem.signal()
+        }
+        sem.wait()
+        return box.value
+    }
+
+    public static func unwrapError(_ error: Error) -> Any? {
+        if let ste = error as? SmallSharpTaskError {
+            return ste.errorValue ?? ste.description
+        }
+        return error.localizedDescription
+    }
+
+    public var description: String { "a Task" }
+}
+
+public enum SmallSharpHttp {
+    public static func get(_ urlObj: Any?) -> SmallSharpTask {
+        let urlStr = ssAsString(urlObj)
+        return SmallSharpTask(_Concurrency.Task.detached {
+            guard let url = URL(string: urlStr) else {
+                throw SmallSharpTaskError("Invalid URL: \(urlStr)")
+            }
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+                throw SmallSharpTaskError("HTTP \(http.statusCode) (\(urlStr))")
+            }
+            return String(data: data, encoding: .utf8) ?? ""
+        })
+    }
+}
+
+public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible {
+    case none
+    case ofMsg(Any?)
+    case delay(ms: Int, key: String?, msg: Any?)
+    case batch([SmallSharpCmd])
+    case cancel(String)
+    case runTask(task: SmallSharpTask, key: String?, onSuccess: Any?, onError: Any?)
+
+    public static func fromDelay(_ ms: Any?, key: Any? = nil, msg: Any?) -> SmallSharpCmd {
+        let k: String? = key == nil ? nil : ssKeyString(key)
+        return .delay(ms: max(0, ssInt(ms)), key: k, msg: msg)
+    }
+
+    public static func fromBatch(_ items: Any?) -> SmallSharpCmd {
+        let cmds = ssCoerceList(items).compactMap { $0 as? SmallSharpCmd }
+        return cmds.isEmpty ? .none : .batch(cmds)
+    }
+
+    public static func fromCancel(_ key: Any?) -> SmallSharpCmd {
+        return .cancel(ssKeyString(key))
+    }
+
+    public var description: String {
+        switch self {
+        case .none: return "Cmd none"
+        case .ofMsg(let m): return "Cmd ofMsg: \(ssAsString(m))"
+        case .delay(let ms, _, _): return "Cmd delay: \(ms)"
+        case .batch(let c): return "Cmd batch: (\(c.count))"
+        case .cancel(let k): return "Cmd cancel: #\(k)"
+        case .runTask(_, let k, _, _): return k == nil ? "Cmd task" : "Cmd task(#\(k!))"
+        }
+    }
+}
+
+public struct SmallSharpTransition: @unchecked Sendable {
+    public let model: Any?
+    public let cmd: SmallSharpCmd
+
+    public init(_ model: Any?, _ cmd: SmallSharpCmd) {
+        self.model = model
+        self.cmd = cmd
+    }
+
+    public static func unwrap(_ value: Any?) -> (Any?, SmallSharpCmd) {
+        if let t = value as? SmallSharpTransition {
+            return (t.model, t.cmd)
+        }
+        return (value, .none)
+    }
+}
+
+public func ssWithCmd(_ model: Any?, _ cmd: Any?) -> SmallSharpTransition {
+    return SmallSharpTransition(model, (cmd as? SmallSharpCmd) ?? .none)
+}
+
+public func ssTaskThen(_ task: Any?, _ fn: Any?) -> SmallSharpTask {
+    let t = (task as? SmallSharpTask) ?? SmallSharpTask.resolved(task)
+    return t.then(fn)
+}
+
+public func ssTaskCatch(_ task: Any?, _ fn: Any?) -> SmallSharpTask {
+    let t = (task as? SmallSharpTask) ?? SmallSharpTask.resolved(task)
+    return t.catchError(fn)
+}
+
+public func ssTaskFinally(_ task: Any?, _ fn: Any?) -> SmallSharpTask {
+    let t = (task as? SmallSharpTask) ?? SmallSharpTask.resolved(task)
+    return t.finally(fn)
+}
+
+@discardableResult
+public func ssTaskCancel(_ task: Any?) -> Any? {
+    if let t = task as? SmallSharpTask { t.cancel() }
+    return task
+}
+
+public func ssTaskAwait(_ task: Any?) -> Any? {
+    if let t = task as? SmallSharpTask { return t.awaitValue() }
+    return task
+}
+
+public func ssTaskToCmd(_ task: Any?, _ key: Any?, _ onSuccess: Any?, _ onError: Any?) -> SmallSharpCmd {
+    let t = (task as? SmallSharpTask) ?? SmallSharpTask.resolved(task)
+    let keyStr: String? = key == nil ? nil : ssKeyString(key)
+    return .runTask(task: t, key: keyStr, onSuccess: onSuccess, onError: onError)
 }
 
 #if canImport(SwiftUI)
@@ -576,24 +1260,110 @@ public struct SmallSharpWidgetView: View {
     }
 }
 
-public struct SmallSharpMVUHostView: View {
-    private let app: SmallSharpMVUApp
-    @State private var model: Any?
+@MainActor
+public final class SmallSharpMVUStore: ObservableObject {
+    public let app: SmallSharpMVUApp
+    @Published public private(set) var model: Any?
+    private var activeCmds: [String: _Concurrency.Task<Void, Never>] = [:]
+    private var isDisposed = false
 
     public init(app: SmallSharpMVUApp) {
         self.app = app
-        self._model = State(initialValue: app.initModel())
+        let (initModel, initCmd) = SmallSharpTransition.unwrap(app.initModel())
+        self.model = initModel
+        execute(initCmd)
+    }
+
+    public func dispatch(_ msg: Any?) {
+        guard !isDisposed else { return }
+        let (nextModel, nextCmd) = SmallSharpTransition.unwrap(app.update(msg, model: model))
+        self.model = nextModel
+        execute(nextCmd)
+    }
+
+    public func execute(_ cmd: SmallSharpCmd) {
+        guard !isDisposed else { return }
+        switch cmd {
+        case .none:
+            return
+        case .ofMsg(let msg):
+            _Concurrency.Task { @MainActor [weak self] in
+                self?.dispatch(msg)
+            }
+        case .batch(let cmds):
+            for c in cmds { execute(c) }
+        case .cancel(let key):
+            activeCmds.removeValue(forKey: key)?.cancel()
+        case .delay(let ms, let key, let msg):
+            let trackKey = key ?? "__anon_\(UUID().uuidString)"
+            if let k = key { activeCmds.removeValue(forKey: k)?.cancel() }
+            let t = _Concurrency.Task { @MainActor [weak self] in
+                defer { self?.activeCmds.removeValue(forKey: trackKey) }
+                do {
+                    try await _Concurrency.Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+                } catch {
+                    return
+                }
+                guard !_Concurrency.Task.isCancelled, let self, !self.isDisposed else { return }
+                self.dispatch(msg)
+            }
+            activeCmds[trackKey] = t
+        case .runTask(let stTask, let key, let onSuccess, let onError):
+            let trackKey = key ?? "__anon_\(UUID().uuidString)"
+            if let k = key { activeCmds.removeValue(forKey: k)?.cancel() }
+            let t = _Concurrency.Task { @MainActor [weak self] in
+                defer { self?.activeCmds.removeValue(forKey: trackKey) }
+                do {
+                    let val = try await withTaskCancellationHandler {
+                        try await stTask.handle.value
+                    } onCancel: {
+                        stTask.cancel()
+                    }
+                    guard !_Concurrency.Task.isCancelled, let self, !self.isDisposed else { return }
+                    if onSuccess != nil, let nextMsg = ssCallBlock(onSuccess, val) {
+                        self.dispatch(nextMsg)
+                    }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard !_Concurrency.Task.isCancelled, let self, !self.isDisposed else { return }
+                    if onError != nil, let errMsg = ssCallBlock(onError, SmallSharpTask.unwrapError(error)) {
+                        self.dispatch(errMsg)
+                    }
+                }
+            }
+            activeCmds[trackKey] = t
+        }
+    }
+
+    public func cancelAll() {
+        isDisposed = true
+        for (_, t) in activeCmds { t.cancel() }
+        activeCmds.removeAll()
+    }
+}
+
+public struct SmallSharpMVUHostView: View {
+    @StateObject private var store: SmallSharpMVUStore
+
+    public init(app: SmallSharpMVUApp) {
+        self._store = StateObject(wrappedValue: SmallSharpMVUStore(app: app))
     }
 
     public var body: some View {
         let dispatch: (Any?) -> Any? = { msg in
-            model = app.update(msg, model: model)
+            store.dispatch(msg)
             return nil
         }
-        if let widget = app.view(model, dispatch: dispatch) as? SmallSharpWidget {
-            SmallSharpWidgetView(widget)
-        } else {
-            Text("SmallSharp App")
+        Group {
+            if let widget = store.app.view(store.model, dispatch: dispatch) as? SmallSharpWidget {
+                SmallSharpWidgetView(widget)
+            } else {
+                Text("SmallSharp App")
+            }
+        }
+        .onDisappear {
+            store.cancelAll()
         }
     }
 }
@@ -612,6 +1382,7 @@ public struct SmallSharpMVUHostView: View {
         private readonly HashSet<string> _ivars;
         private readonly HashSet<string> _params;
         private readonly HashSet<string> _locals;
+        private readonly Dictionary<string, int> _blockParamDepth = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _varTypes = new(StringComparer.Ordinal);
         private int _tempCounter;
 
@@ -642,6 +1413,7 @@ public struct SmallSharpMVUHostView: View {
 
             var cleaned = StripCommentsAndPragmas(body);
             cleaned = ExtractInlineTemporaries(cleaned, declared, lines);
+            cleaned = ComputationExpressionDesugarer.Desugar(cleaned);
 
             var statements = SplitStatements(cleaned);
             if (statements.Count == 0)
@@ -723,12 +1495,19 @@ public struct SmallSharpMVUHostView: View {
                 _varTypes[varName] = m.Groups[1].Value;
         }
 
+        private bool IsBlockParam(string name)
+            => _blockParamDepth.TryGetValue(name, out var d) && d > 0;
+
         private bool IsInstanceVar(string name)
-            => _ivars.Contains(name) && !_locals.Contains(name) && !_params.Contains(name);
+            => _ivars.Contains(name) && !_locals.Contains(name) && !_params.Contains(name) && !IsBlockParam(name);
+
+        private bool IsLocallyBound(string name)
+            => _locals.Contains(name) || _params.Contains(name) || _ivars.Contains(name) || IsBlockParam(name);
 
         private bool TryTranspileConditionalStatement(string stmt, out List<string> lines)
         {
             lines = new List<string>();
+            if (FindTopLevelAssign(stmt) > 0) return false;
             var kwParts = SplitKeywordMessage(stmt);
             if (kwParts is null) return false;
 
@@ -871,7 +1650,15 @@ public struct SmallSharpMVUHostView: View {
                 return expr;
 
             if (Regex.IsMatch(expr, @"^[A-Za-z_][A-Za-z0-9_]*$"))
+            {
+                if (!IsLocallyBound(expr) && !_workspaceClasses.Contains(expr))
+                {
+                    if (expr is "option" or "maybe") return "OptionBuilder.shared";
+                    if (expr == "result") return "ResultBuilder.shared";
+                    if (expr is "list" or "seq") return "ListBuilder.shared";
+                }
                 return IsInstanceVar(expr) ? $"self.{EscapeSwiftIdent(expr)}" : EscapeSwiftIdent(expr);
+            }
 
             // Keyword message (`receiver kw1: arg1 kw2: arg2`)
             var kw = SplitKeywordMessage(expr);
@@ -999,9 +1786,22 @@ public struct SmallSharpMVUHostView: View {
                     return $"{rawReceiver}()";
             }
 
+            if (rawReceiver == "Option" && selector == "none")
+                return "SmallSharpOption.none";
+            if (rawReceiver == "Cmd" && selector == "none")
+                return "SmallSharpCmd.none";
+
             if (selector == "size") return $"ssSize({swiftReceiver})";
             if (selector == "asString") return $"ssAsString({swiftReceiver})";
             if (selector == "value") return $"ssCallBlock({swiftReceiver})";
+            if (selector == "cancel") return $"ssTaskCancel({swiftReceiver})";
+            if (selector == "await") return $"ssTaskAwait({swiftReceiver})";
+            if (selector == "isSome") return $"ssIsSome({swiftReceiver})";
+            if (selector == "isNone") return $"ssIsNone({swiftReceiver})";
+            if (selector == "isOk") return $"ssIsOk({swiftReceiver})";
+            if (selector == "isError") return $"ssIsError({swiftReceiver})";
+            if (selector == "error") return $"ssErrorValue({swiftReceiver})";
+            if (selector == "zero" && rawReceiver != "super") return $"ssMonadZero({swiftReceiver})";
             if (WidgetFlagSelectors.Contains(selector))
                 return $"ssWidgetFlag({swiftReceiver}, {EscapeSwiftString(selector)})";
 
@@ -1045,6 +1845,52 @@ public struct SmallSharpMVUHostView: View {
 
             var swiftArgs = argRaws.Select(TranspileExpression).ToList();
 
+            // Built-in Option & Result constructors
+            if (recvTrim == "Option" && selector == "some:" && swiftArgs.Count == 1)
+                return $"SmallSharpOption.some({swiftArgs[0]})";
+            if (recvTrim == "Option" && selector == "ofNullable:" && swiftArgs.Count == 1)
+                return $"SmallSharpOption.ofNullable({swiftArgs[0]})";
+            if (recvTrim == "Result" && selector == "ok:" && swiftArgs.Count == 1)
+                return $"SmallSharpResult.ok({swiftArgs[0]})";
+            if (recvTrim == "Result" && selector == "error:" && swiftArgs.Count == 1)
+                return $"SmallSharpResult.error({swiftArgs[0]})";
+
+            // Built-in Async Task, Http, and MVU Cmd constructors & combinators
+            if (recvTrim == "Task" && selector == "run:" && swiftArgs.Count == 1)
+                return $"SmallSharpTask.run({swiftArgs[0]})";
+            if (recvTrim == "Task" && selector == "delay:" && swiftArgs.Count == 1)
+                return $"SmallSharpTask.delay({swiftArgs[0]})";
+            if (recvTrim == "Task" && selector == "resolved:" && swiftArgs.Count == 1)
+                return $"SmallSharpTask.resolved({swiftArgs[0]})";
+            if (recvTrim == "Task" && selector == "rejected:" && swiftArgs.Count == 1)
+                return $"SmallSharpTask.rejected({swiftArgs[0]})";
+            if (recvTrim == "Task" && selector == "all:" && swiftArgs.Count == 1)
+                return $"SmallSharpTask.all({swiftArgs[0]})";
+            if (recvTrim == "Http" && selector == "get:" && swiftArgs.Count == 1)
+                return $"SmallSharpHttp.get({swiftArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "ofMsg:" && swiftArgs.Count == 1)
+                return $"SmallSharpCmd.ofMsg({swiftArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "delay:msg:" && swiftArgs.Count == 2)
+                return $"SmallSharpCmd.fromDelay({swiftArgs[0]}, msg: {swiftArgs[1]})";
+            if (recvTrim == "Cmd" && selector == "delay:key:msg:" && swiftArgs.Count == 3)
+                return $"SmallSharpCmd.fromDelay({swiftArgs[0]}, key: {swiftArgs[1]}, msg: {swiftArgs[2]})";
+            if (recvTrim == "Cmd" && selector == "batch:" && swiftArgs.Count == 1)
+                return $"SmallSharpCmd.fromBatch({swiftArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "cancel:" && swiftArgs.Count == 1)
+                return $"SmallSharpCmd.fromCancel({swiftArgs[0]})";
+            if (selector == "withCmd:" && swiftArgs.Count == 1)
+                return $"ssWithCmd({recvSwift}, {swiftArgs[0]})";
+            if (selector == "then:" && swiftArgs.Count == 1)
+                return $"ssTaskThen({recvSwift}, {swiftArgs[0]})";
+            if (selector == "catch:" && swiftArgs.Count == 1)
+                return $"ssTaskCatch({recvSwift}, {swiftArgs[0]})";
+            if (selector == "finally:" && swiftArgs.Count == 1)
+                return $"ssTaskFinally({recvSwift}, {swiftArgs[0]})";
+            if (selector == "toCmdOnSuccess:onError:" && swiftArgs.Count == 2)
+                return $"ssTaskToCmd({recvSwift}, nil, {swiftArgs[0]}, {swiftArgs[1]})";
+            if (selector == "toCmdKey:onSuccess:onError:" && swiftArgs.Count == 3)
+                return $"ssTaskToCmd({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]}, {swiftArgs[2]})";
+
             // Built-in collection & block messages
             if (selector == "at:" && swiftArgs.Count == 1)
                 return $"ssAt({recvSwift}, {swiftArgs[0]})";
@@ -1056,6 +1902,55 @@ public struct SmallSharpMVUHostView: View {
                 return $"ssRemoveAtImmutable({recvSwift}, {swiftArgs[0]})";
             if (selector == "value:" && swiftArgs.Count == 1)
                 return $"ssCallBlock({recvSwift}, {swiftArgs[0]})";
+            if (selector == "value:value:" && swiftArgs.Count == 2)
+                return $"ssCallBlock({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+            if (selector == "collect:" && swiftArgs.Count == 1)
+                return $"ssCollect({recvSwift}, {swiftArgs[0]})";
+            if (selector == "select:" && swiftArgs.Count == 1)
+                return $"ssSelect({recvSwift}, {swiftArgs[0]})";
+            if (selector == "flatMap:" && swiftArgs.Count == 1)
+                return $"ssFlatMap({recvSwift}, {swiftArgs[0]})";
+            if (selector == "concat:" && swiftArgs.Count == 1)
+                return $"ssListConcat({recvSwift}, {swiftArgs[0]})";
+
+            // F#-style computation expression builder protocol (skip for `super` to preserve direct super dispatch)
+            if (recvTrim != "super")
+            {
+                if (selector == "bind:do:" && swiftArgs.Count == 2)
+                    return $"ssMonadBind({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+                if (selector == "return:" && swiftArgs.Count == 1)
+                    return $"ssMonadReturn({recvSwift}, {swiftArgs[0]})";
+                if (selector == "returnFrom:" && swiftArgs.Count == 1)
+                    return $"ssMonadReturnFrom({recvSwift}, {swiftArgs[0]})";
+                if (selector == "yield:" && swiftArgs.Count == 1)
+                    return $"ssMonadYield({recvSwift}, {swiftArgs[0]})";
+                if (selector == "yieldFrom:" && swiftArgs.Count == 1)
+                    return $"ssMonadYieldFrom({recvSwift}, {swiftArgs[0]})";
+                if (selector == "combine:with:" && swiftArgs.Count == 2)
+                    return $"ssMonadCombine({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+                if (selector == "for:do:" && swiftArgs.Count == 2)
+                    return $"ssMonadFor({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+                if (selector == "merge:with:do:" && swiftArgs.Count == 3)
+                    return $"ssMonadMerge({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]}, {swiftArgs[2]})";
+            }
+
+            // Option / Result instance combinators
+            if (selector == "defaultValue:" && swiftArgs.Count == 1)
+                return $"ssDefaultValue({recvSwift}, {swiftArgs[0]})";
+            if (selector == "defaultWith:" && swiftArgs.Count == 1)
+                return $"ssDefaultWith({recvSwift}, {swiftArgs[0]})";
+            if (selector == "map:" && swiftArgs.Count == 1)
+                return $"ssMap({recvSwift}, {swiftArgs[0]})";
+            if (selector == "mapError:" && swiftArgs.Count == 1)
+                return $"ssMapError({recvSwift}, {swiftArgs[0]})";
+            if (selector == "bind:" && swiftArgs.Count == 1)
+                return $"ssBind({recvSwift}, {swiftArgs[0]})";
+            if (selector == "filter:" && swiftArgs.Count == 1)
+                return $"ssFilter({recvSwift}, {swiftArgs[0]})";
+            if (selector == "matchSome:none:" && swiftArgs.Count == 2)
+                return $"ssMatchSomeNone({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+            if (selector == "matchOk:error:" && swiftArgs.Count == 2)
+                return $"ssMatchOkError({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
 
             // Widget container & property messages
             if (selector == "add:" && swiftArgs.Count == 1)
@@ -1148,7 +2043,20 @@ public struct SmallSharpMVUHostView: View {
                 inner = inner[(pipeIdx + 1)..].Trim();
             }
 
-            var bodyLines = TranspileBlockStatements("[" + inner + "]", allowNonLocalReturn: false);
+            foreach (var p in parameters)
+                _blockParamDepth[p] = _blockParamDepth.GetValueOrDefault(p) + 1;
+
+            List<string> bodyLines;
+            try
+            {
+                bodyLines = TranspileBlockStatements("[" + inner + "]", allowNonLocalReturn: false);
+            }
+            finally
+            {
+                foreach (var p in parameters)
+                    _blockParamDepth[p] = Math.Max(0, _blockParamDepth.GetValueOrDefault(p) - 1);
+            }
+
             var sig = parameters.Count == 0
                 ? "() -> Any? in"
                 : $"({string.Join(", ", parameters.Select(p => $"{EscapeSwiftIdent(p)}: Any?"))}) -> Any? in";

@@ -1,0 +1,2161 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using St2Native.Core.Ast;
+using St2Native.Core.Parsing;
+using St2Native.Core.Workspace;
+
+namespace St2Native.Core.Emitters;
+
+internal static class CSharpCodegenHelpers
+{
+    internal static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
+    {
+        "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
+        "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
+        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "onChange:",
+        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
+    };
+
+    internal static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
+    {
+        "bold", "italic", "aspectFit"
+    };
+
+    internal static readonly HashSet<string> CSharpKeywords = new(StringComparer.Ordinal)
+    {
+        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
+        "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
+        "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for",
+        "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
+        "long", "namespace", "new", "null", "object", "operator", "out", "override", "params",
+        "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short",
+        "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true",
+        "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual",
+        "void", "volatile", "while"
+    };
+
+    internal static string EscapeIdent(string name)
+        => CSharpKeywords.Contains(name) ? $"@{name}" : name;
+
+    internal static string ToPascalCase(string selector)
+    {
+        var parts = selector.Split(':', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return selector;
+        return string.Concat(parts.Select(p => char.ToUpperInvariant(p[0]) + p[1..]));
+    }
+
+    internal static string EscapeString(string s)
+        => "\"" + s
+            .Replace("\\", "\\\\")
+            .Replace("\"", "\\\"")
+            .Replace("\n", "\\n")
+            .Replace("\r", "\\r")
+            .Replace("\t", "\\t")
+         + "\"";
+
+    internal static HashSet<string> CollectAllInstanceVariables(IReadOnlyList<ClassNode> classes, ClassNode cls)
+    {
+        var ivars = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var current = cls;
+        while (current is not null && visited.Add(current.Name))
+        {
+            foreach (var v in current.InstanceVariables)
+                ivars.Add(v);
+            current = classes.FirstOrDefault(c => c.Name == current.SuperclassName);
+        }
+        return ivars;
+    }
+
+    internal static bool IsMvuSubclass(IReadOnlyList<ClassNode> classes, ClassNode cls)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { cls.Name };
+        var current = cls.SuperclassName;
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            if (current == "SmalltalkMVUApp") return true;
+            if (!visited.Add(current)) return false;
+            current = classes.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
+        }
+        return false;
+    }
+
+    internal static void EmitSharedRuntimeClasses(StringBuilder sb)
+    {
+        sb.AppendLine("""
+public readonly record struct SmallSharpSymbol(string Name)
+{
+    public override string ToString() => $"#{Name}";
+}
+
+public sealed class SmallSharpWidget
+{
+    public string Kind { get; }
+    public Dictionary<string, object?> Props { get; } = new(StringComparer.Ordinal);
+    public List<SmallSharpWidget> Children { get; } = new();
+
+    public SmallSharpWidget(string kind) => Kind = kind;
+
+    public object? GetProp(string key)
+    {
+        if (Props.TryGetValue(key, out var exact)) return exact;
+        foreach (var kv in Props)
+        {
+            if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
+                return kv.Value;
+        }
+        return null;
+    }
+
+    public string StringProp(string key, string fallback = "")
+        => GetProp(key) is { } v ? SmallSharpRuntime.AsString(v) : fallback;
+
+    public double DoubleProp(string key, double fallback = 0.0)
+        => GetProp(key) is { } v ? SmallSharpRuntime.Double(v) : fallback;
+
+    public bool TryGetDoubleProp(string key, out double value)
+    {
+        var raw = GetProp(key);
+        if (raw is not null)
+        {
+            value = SmallSharpRuntime.Double(raw);
+            return true;
+        }
+        value = 0.0;
+        return false;
+    }
+
+    public bool BoolProp(string key) => SmallSharpRuntime.Bool(GetProp(key));
+
+    public override string ToString() => $"a {Kind}(children: {Children.Count})";
+}
+
+public static class SmallSharpRuntime
+{
+    public static object? WidgetProp(object? target, string key, object? value)
+    {
+        if (target is SmallSharpWidget w)
+        {
+            w.Props[key] = value;
+            return w;
+        }
+        return target;
+    }
+
+    public static object? WidgetFlag(object? target, string flag)
+    {
+        if (target is SmallSharpWidget w)
+        {
+            w.Props[flag] = true;
+            return w;
+        }
+        return target;
+    }
+
+    public static object? WidgetAdd(object? target, object? child)
+    {
+        if (target is SmallSharpWidget w && child is SmallSharpWidget c)
+        {
+            w.Children.Add(c);
+            return w;
+        }
+        return target;
+    }
+
+    public static Dictionary<string, object?> Dict(params (object? Key, object? Value)[] pairs)
+    {
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (k, v) in pairs)
+            result[KeyString(k)] = v;
+        return result;
+    }
+
+    public static string KeyString(object? key) => key switch
+    {
+        SmallSharpSymbol sym => sym.Name,
+        string s => s,
+        _ => AsString(key)
+    };
+
+    public static object? At(object? collection, object? key)
+    {
+        if (collection is IDictionary<string, object?> sdict)
+            return sdict.TryGetValue(KeyString(key), out var val) ? val : null;
+        if (collection is System.Collections.IDictionary dict)
+        {
+            var k = KeyString(key);
+            return dict.Contains(k) ? dict[k] : null;
+        }
+        if (collection is IList<object?> list)
+        {
+            var idx = Int(key) - 1;
+            if (idx >= 0 && idx < list.Count) return list[idx];
+        }
+        return null;
+    }
+
+    public static Dictionary<string, object?> AtPutImmutable(object? collection, object? key, object? value)
+    {
+        var copy = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (collection is IDictionary<string, object?> sdict)
+        {
+            foreach (var kv in sdict)
+                copy[kv.Key] = kv.Value;
+        }
+        else if (collection is System.Collections.IDictionary dict)
+        {
+            foreach (System.Collections.DictionaryEntry entry in dict)
+                copy[KeyString(entry.Key)] = entry.Value;
+        }
+        copy[KeyString(key)] = value;
+        return copy;
+    }
+
+    public static List<object?> AddImmutable(object? collection, object? item)
+    {
+        var copy = collection is IEnumerable<object?> seq ? new List<object?>(seq) : new List<object?>();
+        copy.Add(item);
+        return copy;
+    }
+
+    public static List<object?> RemoveAtImmutable(object? collection, object? index)
+    {
+        var copy = collection is IEnumerable<object?> seq ? new List<object?>(seq) : new List<object?>();
+        var idx = Int(index) - 1;
+        if (idx >= 0 && idx < copy.Count) copy.RemoveAt(idx);
+        return copy;
+    }
+
+    public static int Size(object? collection) => collection switch
+    {
+        ICollection<object?> list => list.Count,
+        IDictionary<string, object?> dict => dict.Count,
+        System.Collections.ICollection col => col.Count,
+        string s => s.Length,
+        _ => 0
+    };
+
+    public static int Int(object? value) => value switch
+    {
+        int i => i,
+        long l => (int)l,
+        double d => (int)d,
+        float f => (int)f,
+        decimal m => (int)m,
+        string s when int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed) => parsed,
+        _ => 0
+    };
+
+    public static double Double(object? value) => value switch
+    {
+        double d => d,
+        float f => f,
+        int i => i,
+        long l => l,
+        decimal m => (double)m,
+        string s when double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed) => parsed,
+        _ => 0.0
+    };
+
+    public static bool Bool(object? value) => value is true;
+
+    public static string AsString(object? value) => value switch
+    {
+        null => "nil",
+        string s => s,
+        SmallSharpSymbol sym => sym.ToString(),
+        int i => i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        long l => l.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        double d => d.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        bool b => b ? "true" : "false",
+        _ => value.ToString() ?? ""
+    };
+
+    public static string FormatValue(object? value) => value switch
+    {
+        null => "nil",
+        string s => $"'{s}'",
+        SmallSharpSymbol sym => sym.ToString(),
+        bool b => b ? "true" : "false",
+        IDictionary<string, object?> dict => "#{ " + string.Join(". ", dict.Select(kv => $"#{kv.Key} -> {FormatValue(kv.Value)}")) + " }",
+        IList<object?> list => "#( " + string.Join(" ", list.Select(FormatValue)) + " )",
+        _ => AsString(value)
+    };
+
+    public static string Concat(object? lhs, object? rhs) => AsString(lhs) + AsString(rhs);
+
+    public static object Add(object? lhs, object? rhs)
+    {
+        if (lhs is int a && rhs is int b) return a + b;
+        return Double(lhs) + Double(rhs);
+    }
+
+    public static object Sub(object? lhs, object? rhs)
+    {
+        if (lhs is int a && rhs is int b) return a - b;
+        return Double(lhs) - Double(rhs);
+    }
+
+    public static object Mul(object? lhs, object? rhs)
+    {
+        if (lhs is int a && rhs is int b) return a * b;
+        return Double(lhs) * Double(rhs);
+    }
+
+    public static object Div(object? lhs, object? rhs)
+    {
+        var r = Double(rhs);
+        if (r == 0.0) return 0.0;
+        return Double(lhs) / r;
+    }
+
+    public static bool Eq(object? lhs, object? rhs)
+    {
+        if (lhs is null && rhs is null) return true;
+        if (lhs is null || rhs is null) return false;
+        if (ReferenceEquals(lhs, rhs)) return true;
+        if (lhs is SmallSharpOption oa && rhs is SmallSharpOption ob)
+            return oa.IsSome == ob.IsSome && (!oa.IsSome || Eq(oa.Value, ob.Value));
+        if (lhs is SmallSharpResult ra && rhs is SmallSharpResult rb)
+            return ra.IsOk == rb.IsOk && (ra.IsOk ? Eq(ra.Value, rb.Value) : Eq(ra.Error, rb.Error));
+        if (lhs is SmallSharpSymbol sa && rhs is SmallSharpSymbol sb) return sa == sb;
+        if (lhs is string a && rhs is string b) return string.Equals(a, b, StringComparison.Ordinal);
+        if (lhs is int ia && rhs is int ib) return ia == ib;
+        if (lhs is double da && rhs is double db) return da == db;
+        if (lhs is (int or long or double or float or decimal) && rhs is (int or long or double or float or decimal))
+            return Double(lhs) == Double(rhs);
+        if (lhs is bool ba && rhs is bool bb) return ba == bb;
+        return string.Equals(AsString(lhs), AsString(rhs), StringComparison.Ordinal);
+    }
+
+    public static bool Lt(object? lhs, object? rhs) => Double(lhs) < Double(rhs);
+    public static bool Gt(object? lhs, object? rhs) => Double(lhs) > Double(rhs);
+    public static bool Le(object? lhs, object? rhs) => Double(lhs) <= Double(rhs);
+    public static bool Ge(object? lhs, object? rhs) => Double(lhs) >= Double(rhs);
+
+    public static object? CallBlock(object? block) => block switch
+    {
+        SmallSharpOption opt => opt.IsSome ? opt.Value : null,
+        SmallSharpResult res => res.IsOk ? res.Value : null,
+        Func<object?> fn0 => fn0(),
+        Func<object?, object?> fn1 => fn1(null),
+        Action act0 => InvokeAction(act0),
+        _ => block
+    };
+
+    public static object? CallBlock(object? block, object? arg) => block switch
+    {
+        Func<object?, object?> fn1 => fn1(arg),
+        Func<object?> fn0 => fn0(),
+        Action<object?> act1 => InvokeAction(() => act1(arg)),
+        _ => block
+    };
+
+    public static object? CallBlock(object? block, object? arg1, object? arg2) => block switch
+    {
+        Func<object?, object?, object?> fn2 => fn2(arg1, arg2),
+        Func<object?, object?> fn1 => fn1(arg1),
+        Func<object?> fn0 => fn0(),
+        _ => block
+    };
+
+    private static object? InvokeAction(Action action)
+    {
+        action();
+        return null;
+    }
+
+    public static object? Match(object? subject, params (object? Pattern, object? Branch)[] cases)
+    {
+        if (subject is SmallSharpOption opt)
+        {
+            var tag = opt.IsSome ? "some" : "none";
+            foreach (var (pattern, branch) in cases)
+            {
+                if (pattern is SmallSharpSymbol sym && sym.Name == tag)
+                    return opt.IsSome ? CallBlock(branch, opt.Value) : CallBlock(branch);
+            }
+        }
+        else if (subject is SmallSharpResult res)
+        {
+            var tag = res.IsOk ? "ok" : "error";
+            foreach (var (pattern, branch) in cases)
+            {
+                if (pattern is SmallSharpSymbol sym && sym.Name == tag)
+                    return res.IsOk ? CallBlock(branch, res.Value) : CallBlock(branch, res.Error);
+            }
+        }
+        object? wildcard = null;
+        foreach (var (pattern, branch) in cases)
+        {
+            if (pattern is SmallSharpSymbol sym && sym.Name == "_")
+            {
+                wildcard = branch;
+                continue;
+            }
+            if (Eq(subject, pattern))
+                return CallBlock(branch, subject);
+        }
+        return wildcard is not null ? CallBlock(wildcard, subject) : null;
+    }
+
+    public static SmallSharpOption CoerceOption(object? val) => val switch
+    {
+        SmallSharpOption o => o,
+        null => SmallSharpOption.None,
+        _ => SmallSharpOption.Some(val)
+    };
+
+    public static SmallSharpResult CoerceResult(object? val) => val switch
+    {
+        SmallSharpResult r => r,
+        _ => SmallSharpResult.Ok(val)
+    };
+
+    public static List<object?> CoerceList(object? val) => val switch
+    {
+        List<object?> list => new List<object?>(list),
+        IEnumerable<object?> seq when val is not string => seq.ToList(),
+        null => new List<object?>(),
+        _ => new List<object?> { val }
+    };
+
+    public static object? MonadBind(object? builder, object? m, object? fn)
+        => builder is ComputationBuilder b ? b.BindDo(m, fn) : CallBlock(fn, m);
+    public static object? MonadReturn(object? builder, object? value)
+        => builder is ComputationBuilder b ? b.Return(value) : value;
+    public static object? MonadReturnFrom(object? builder, object? m)
+        => builder is ComputationBuilder b ? b.ReturnFrom(m) : m;
+    public static object? MonadZero(object? builder)
+        => builder is ComputationBuilder b ? b.Zero() : null;
+    public static object? MonadYield(object? builder, object? value)
+        => builder is ComputationBuilder b ? b.Yield(value) : value;
+    public static object? MonadYieldFrom(object? builder, object? m)
+        => builder is ComputationBuilder b ? b.YieldFrom(m) : m;
+    public static object? MonadCombine(object? builder, object? first, object? secondBlock)
+        => builder is ComputationBuilder b ? b.CombineWith(first, secondBlock) : CallBlock(secondBlock);
+    public static object? MonadFor(object? builder, object? collection, object? bodyBlock)
+        => builder is ComputationBuilder b ? b.ForDo(collection, bodyBlock) : null;
+    public static object? MonadMerge(object? builder, object? first, object? second, object? fn)
+        => builder is ComputationBuilder b ? b.MergeWithDo(first, second, fn) : CallBlock(fn, first, second);
+
+    public static bool IsSome(object? x) => x is SmallSharpOption o && o.IsSome;
+    public static bool IsNone(object? x) => x is SmallSharpOption o ? !o.IsSome : x is null;
+    public static bool IsOk(object? x) => x is SmallSharpResult r && r.IsOk;
+    public static bool IsError(object? x) => x is SmallSharpResult r && !r.IsOk;
+    public static object? ErrorValue(object? x) => x is SmallSharpResult r ? r.Error : null;
+
+    public static object? DefaultValue(object? x, object? fallback) => x switch
+    {
+        SmallSharpOption o => o.IsSome ? o.Value : fallback,
+        SmallSharpResult r => r.IsOk ? r.Value : fallback,
+        _ => x ?? fallback
+    };
+
+    public static object? DefaultWith(object? x, object? fn) => x switch
+    {
+        SmallSharpOption o => o.IsSome ? o.Value : CallBlock(fn),
+        SmallSharpResult r => r.IsOk ? r.Value : CallBlock(fn, r.Error),
+        _ => x ?? CallBlock(fn)
+    };
+
+    public static object? Map(object? x, object? fn) => x switch
+    {
+        SmallSharpOption o => o.IsSome ? SmallSharpOption.Some(CallBlock(fn, o.Value)) : SmallSharpOption.None,
+        SmallSharpResult r => r.IsOk ? SmallSharpResult.Ok(CallBlock(fn, r.Value)) : r,
+        IEnumerable<object?> seq when x is not string => seq.Select(item => CallBlock(fn, item)).ToList(),
+        _ => x
+    };
+
+    public static object? MapError(object? x, object? fn)
+        => x is SmallSharpResult r && !r.IsOk ? SmallSharpResult.Fail(CallBlock(fn, r.Error)) : x;
+
+    public static object? Bind(object? x, object? fn) => x switch
+    {
+        SmallSharpOption o => o.IsSome ? CoerceOption(CallBlock(fn, o.Value)) : SmallSharpOption.None,
+        SmallSharpResult r => r.IsOk ? CoerceResult(CallBlock(fn, r.Value)) : r,
+        IEnumerable<object?> seq when x is not string => FlatMap(seq, fn),
+        _ => x
+    };
+
+    public static object? Filter(object? x, object? fn) => x switch
+    {
+        SmallSharpOption o => o.IsSome && Bool(CallBlock(fn, o.Value)) ? o : SmallSharpOption.None,
+        IEnumerable<object?> seq when x is not string => seq.Where(item => Bool(CallBlock(fn, item))).ToList(),
+        _ => x
+    };
+
+    public static object? MatchSomeNone(object? x, object? someFn, object? noneFn)
+    {
+        var o = CoerceOption(x);
+        return o.IsSome ? CallBlock(someFn, o.Value) : CallBlock(noneFn);
+    }
+
+    public static object? MatchOkError(object? x, object? okFn, object? errFn)
+    {
+        var r = CoerceResult(x);
+        return r.IsOk ? CallBlock(okFn, r.Value) : CallBlock(errFn, r.Error);
+    }
+
+    public static List<object?> Collect(object? x, object? fn)
+        => CoerceList(x).Select(item => CallBlock(fn, item)).ToList();
+
+    public static List<object?> Select(object? x, object? fn)
+        => CoerceList(x).Where(item => Bool(CallBlock(fn, item))).ToList();
+
+    public static List<object?> FlatMap(object? x, object? fn)
+    {
+        var acc = new List<object?>();
+        foreach (var item in CoerceList(x))
+        {
+            var mapped = CallBlock(fn, item);
+            if (mapped is IEnumerable<object?> seq && mapped is not string) acc.AddRange(seq);
+            else if (mapped is not null) acc.Add(mapped);
+        }
+        return acc;
+    }
+
+    public static List<object?> ListConcat(object? first, object? second)
+    {
+        var acc = CoerceList(first);
+        if (second is IEnumerable<object?> seq && second is not string) acc.AddRange(seq);
+        else if (second is not null) acc.Add(second);
+        return acc;
+    }
+
+    public static SmallSharpTransition WithCmd(object? model, object? cmd)
+        => new(model, cmd as SmallSharpCmd ?? SmallSharpCmd.None);
+
+    public static object? TaskThen(object? task, object? fn)
+        => task is SmallSharpTask t ? t.Then(fn) : SmallSharpTask.Resolved(task).Then(fn);
+
+    public static object? TaskCatch(object? task, object? fn)
+        => task is SmallSharpTask t ? t.Catch(fn) : SmallSharpTask.Resolved(task);
+
+    public static object? TaskFinally(object? task, object? fn)
+        => task is SmallSharpTask t ? t.Finally(fn) : SmallSharpTask.Resolved(task).Finally(fn);
+
+    public static object? TaskCancel(object? task)
+    {
+        if (task is SmallSharpTask t) t.Cancel();
+        return task;
+    }
+
+    public static object? TaskAwait(object? task)
+        => task is SmallSharpTask t ? t.Await() : task;
+
+    public static SmallSharpCmd TaskToCmd(object? task, object? key, object? onSuccess, object? onError)
+    {
+        var t = task as SmallSharpTask ?? SmallSharpTask.Resolved(task);
+        var keyStr = key is null ? null : KeyString(key);
+        return SmallSharpCmd.FromTask(t, keyStr, onSuccess, onError);
+    }
+}
+
+public sealed class SmallSharpTaskException : Exception
+{
+    public object? ErrorValue { get; }
+    public SmallSharpTaskException(object? errorValue)
+        : base(errorValue is null ? "Task failed" : SmallSharpRuntime.AsString(errorValue))
+        => ErrorValue = errorValue;
+}
+
+public sealed class SmallSharpTask
+{
+    public Task<object?> InnerTask { get; }
+    public CancellationTokenSource Cts { get; }
+
+    internal SmallSharpTask(Task<object?> innerTask, CancellationTokenSource cts)
+    {
+        InnerTask = innerTask;
+        Cts = cts;
+    }
+
+    public static SmallSharpTask Resolved(object? value)
+        => new(Task.FromResult(value), new CancellationTokenSource());
+
+    public static SmallSharpTask Rejected(object? error)
+        => new(Task.FromException<object?>(new SmallSharpTaskException(error)), new CancellationTokenSource());
+
+    public static SmallSharpTask Delay(object? ms)
+    {
+        var cts = new CancellationTokenSource();
+        var delayMs = Math.Max(0, SmallSharpRuntime.Int(ms));
+        return new SmallSharpTask(RunDelayAsync(delayMs, cts.Token), cts);
+    }
+
+    private static async Task<object?> RunDelayAsync(int delayMs, CancellationToken ct)
+    {
+        await Task.Delay(delayMs, ct).ConfigureAwait(false);
+        return null;
+    }
+
+    public static SmallSharpTask Run(object? block)
+    {
+        var cts = new CancellationTokenSource();
+        var ct = cts.Token;
+        var task = Task.Run<object?>(() =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return SmallSharpRuntime.CallBlock(block);
+        }, ct);
+        return new SmallSharpTask(task, cts);
+    }
+
+    public static SmallSharpTask All(object? items)
+    {
+        var cts = new CancellationTokenSource();
+        var list = SmallSharpRuntime.CoerceList(items);
+        var tasks = list.Select(it => it is SmallSharpTask t ? t.InnerTask : Task.FromResult(it)).ToArray();
+        return new SmallSharpTask(RunAllAsync(tasks, cts.Token), cts);
+    }
+
+    private static async Task<object?> RunAllAsync(Task<object?>[] tasks, CancellationToken ct)
+    {
+        var results = await Task.WhenAll(tasks).WaitAsync(ct).ConfigureAwait(false);
+        return results.ToList<object?>();
+    }
+
+    public SmallSharpTask Then(object? block)
+    {
+        var childCts = CancellationTokenSource.CreateLinkedTokenSource(Cts.Token);
+        return new SmallSharpTask(RunThenAsync(InnerTask, block, childCts.Token), childCts);
+    }
+
+    private static async Task<object?> RunThenAsync(Task<object?> antecedent, object? block, CancellationToken ct)
+    {
+        var val = await antecedent.WaitAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var next = SmallSharpRuntime.CallBlock(block, val);
+        if (next is SmallSharpTask nested)
+            return await nested.InnerTask.WaitAsync(ct).ConfigureAwait(false);
+        return next;
+    }
+
+    public SmallSharpTask Catch(object? errorBlock)
+    {
+        var childCts = CancellationTokenSource.CreateLinkedTokenSource(Cts.Token);
+        return new SmallSharpTask(RunCatchAsync(InnerTask, errorBlock, childCts.Token), childCts);
+    }
+
+    private static async Task<object?> RunCatchAsync(Task<object?> antecedent, object? errorBlock, CancellationToken ct)
+    {
+        try
+        {
+            return await antecedent.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            ct.ThrowIfCancellationRequested();
+            var next = SmallSharpRuntime.CallBlock(errorBlock, UnwrapError(ex));
+            if (next is SmallSharpTask nested)
+                return await nested.InnerTask.WaitAsync(ct).ConfigureAwait(false);
+            return next;
+        }
+    }
+
+    public SmallSharpTask Finally(object? cleanupBlock)
+    {
+        var childCts = CancellationTokenSource.CreateLinkedTokenSource(Cts.Token);
+        return new SmallSharpTask(RunFinallyAsync(InnerTask, cleanupBlock, childCts.Token), childCts);
+    }
+
+    private static async Task<object?> RunFinallyAsync(Task<object?> antecedent, object? cleanupBlock, CancellationToken ct)
+    {
+        try
+        {
+            return await antecedent.WaitAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ = SmallSharpRuntime.CallBlock(cleanupBlock);
+        }
+    }
+
+    public void Cancel()
+    {
+        try { Cts.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    public object? Await()
+    {
+        try { return InnerTask.GetAwaiter().GetResult(); }
+        catch (SmallSharpTaskException ex) { throw new InvalidOperationException(ex.Message, ex); }
+    }
+
+    public static object? UnwrapError(Exception ex)
+    {
+        var cur = ex is AggregateException agg && agg.InnerExceptions.Count == 1 ? agg.InnerExceptions[0] : ex;
+        return cur is SmallSharpTaskException ste ? (ste.ErrorValue ?? ste.Message) : cur.Message;
+    }
+
+    public override string ToString() => InnerTask.Status switch
+    {
+        TaskStatus.RanToCompletion => "a Task(resolved)",
+        TaskStatus.Faulted => "a Task(rejected)",
+        TaskStatus.Canceled => "a Task(cancelled)",
+        _ => "a Task(pending)"
+    };
+}
+
+public static class SmallSharpHttp
+{
+    private static readonly HttpClient SharedClient = new()
+    {
+        Timeout = TimeSpan.FromSeconds(15)
+    };
+
+    public static SmallSharpTask Get(object? urlObj)
+    {
+        var url = SmallSharpRuntime.AsString(urlObj);
+        var cts = new CancellationTokenSource();
+        return new SmallSharpTask(RunGetAsync(url, cts.Token), cts);
+    }
+
+    private static async Task<object?> RunGetAsync(string url, CancellationToken ct)
+    {
+        using var resp = await SharedClient.GetAsync(url, ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw new SmallSharpTaskException($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase} ({url})");
+        return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+}
+
+public enum SmallSharpCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask }
+
+public sealed class SmallSharpCmd
+{
+    public static readonly SmallSharpCmd None = new(SmallSharpCmdKind.None);
+
+    public SmallSharpCmdKind Kind { get; }
+    public object? Message { get; }
+    public int DelayMs { get; }
+    public string? Key { get; }
+    public IReadOnlyList<SmallSharpCmd> Commands { get; }
+    public SmallSharpTask? Task { get; }
+    public object? OnSuccess { get; }
+    public object? OnError { get; }
+
+    private SmallSharpCmd(
+        SmallSharpCmdKind kind,
+        object? message = null,
+        int delayMs = 0,
+        string? key = null,
+        IReadOnlyList<SmallSharpCmd>? commands = null,
+        SmallSharpTask? task = null,
+        object? onSuccess = null,
+        object? onError = null)
+    {
+        Kind = kind;
+        Message = message;
+        DelayMs = delayMs;
+        Key = key;
+        Commands = commands ?? Array.Empty<SmallSharpCmd>();
+        Task = task;
+        OnSuccess = onSuccess;
+        OnError = onError;
+    }
+
+    public static SmallSharpCmd OfMsg(object? msg) => new(SmallSharpCmdKind.OfMsg, message: msg);
+
+    public static SmallSharpCmd Delay(object? ms, object? msg, object? key = null)
+        => new(SmallSharpCmdKind.Delay, message: msg, delayMs: Math.Max(0, SmallSharpRuntime.Int(ms)), key: key is null ? null : SmallSharpRuntime.KeyString(key));
+
+    public static SmallSharpCmd Batch(object? items)
+    {
+        var list = SmallSharpRuntime.CoerceList(items).OfType<SmallSharpCmd>().Where(c => c.Kind != SmallSharpCmdKind.None).ToList();
+        return list.Count == 0 ? None : new SmallSharpCmd(SmallSharpCmdKind.Batch, commands: list);
+    }
+
+    public static SmallSharpCmd Cancel(object? key)
+        => new(SmallSharpCmdKind.Cancel, key: SmallSharpRuntime.KeyString(key));
+
+    public static SmallSharpCmd FromTask(SmallSharpTask task, string? key, object? onSuccess, object? onError)
+        => new(SmallSharpCmdKind.RunTask, key: key, task: task, onSuccess: onSuccess, onError: onError);
+
+    public override string ToString() => Kind switch
+    {
+        SmallSharpCmdKind.None => "Cmd none",
+        SmallSharpCmdKind.OfMsg => $"Cmd ofMsg: {SmallSharpRuntime.FormatValue(Message)}",
+        SmallSharpCmdKind.Delay => $"Cmd delay: {DelayMs}",
+        SmallSharpCmdKind.Batch => $"Cmd batch: ({Commands.Count})",
+        SmallSharpCmdKind.Cancel => $"Cmd cancel: #{Key}",
+        SmallSharpCmdKind.RunTask => Key is null ? "Cmd task" : $"Cmd task(#{Key})",
+        _ => "Cmd"
+    };
+}
+
+public sealed record SmallSharpTransition(object? Model, SmallSharpCmd Cmd)
+{
+    public static (object? Model, SmallSharpCmd Cmd) Unwrap(object? value)
+        => value is SmallSharpTransition t ? (t.Model, t.Cmd) : (value, SmallSharpCmd.None);
+}
+
+public sealed class SmallSharpCmdRunner : IDisposable
+{
+    private readonly Action<object?> _dispatch;
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _active = new(StringComparer.Ordinal);
+    private int _inFlight;
+    private volatile bool _disposed;
+
+    public SmallSharpCmdRunner(Action<object?> dispatch) => _dispatch = dispatch;
+
+    public int InFlightCount => Volatile.Read(ref _inFlight);
+
+    public void Execute(SmallSharpCmd cmd)
+    {
+        if (_disposed || cmd.Kind == SmallSharpCmdKind.None) return;
+
+        switch (cmd.Kind)
+        {
+            case SmallSharpCmdKind.OfMsg:
+                _dispatch(cmd.Message);
+                break;
+
+            case SmallSharpCmdKind.Batch:
+                foreach (var child in cmd.Commands)
+                    Execute(child);
+                break;
+
+            case SmallSharpCmdKind.Cancel:
+                if (!string.IsNullOrEmpty(cmd.Key) && _active.TryRemove(cmd.Key, out var existing))
+                {
+                    try { existing.Cancel(); } catch (ObjectDisposedException) { }
+                }
+                break;
+
+            case SmallSharpCmdKind.Delay:
+            {
+                var cts = Register(cmd.Key, out var trackKey);
+                var ct = cts.Token;
+                Interlocked.Increment(ref _inFlight);
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Task.Delay(cmd.DelayMs, ct).ConfigureAwait(false);
+                        if (!ct.IsCancellationRequested && !_disposed)
+                            _dispatch(cmd.Message);
+                    }
+                    catch (OperationCanceledException) { }
+                    finally
+                    {
+                        Interlocked.Decrement(ref _inFlight);
+                        Release(trackKey, cts);
+                    }
+                }, ct);
+                break;
+            }
+
+            case SmallSharpCmdKind.RunTask when cmd.Task is not null:
+            {
+                var task = cmd.Task;
+                var cts = Register(cmd.Key, out var trackKey);
+                var ct = cts.Token;
+                var reg = ct.Register(() => task.Cancel());
+                Interlocked.Increment(ref _inFlight);
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var val = await task.InnerTask.WaitAsync(ct).ConfigureAwait(false);
+                        if (!ct.IsCancellationRequested && !_disposed && cmd.OnSuccess is not null)
+                        {
+                            var msg = SmallSharpRuntime.CallBlock(cmd.OnSuccess, val);
+                            if (!ct.IsCancellationRequested && !_disposed && msg is not null)
+                                _dispatch(msg);
+                        }
+                    }
+                    catch (OperationCanceledException) { }
+                    catch (Exception ex)
+                    {
+                        if (!ct.IsCancellationRequested && !_disposed && cmd.OnError is not null)
+                        {
+                            var msg = SmallSharpRuntime.CallBlock(cmd.OnError, SmallSharpTask.UnwrapError(ex));
+                            if (!ct.IsCancellationRequested && !_disposed && msg is not null)
+                                _dispatch(msg);
+                        }
+                    }
+                    finally
+                    {
+                        reg.Dispose();
+                        Interlocked.Decrement(ref _inFlight);
+                        Release(trackKey, cts);
+                    }
+                });
+                break;
+            }
+        }
+    }
+
+    private CancellationTokenSource Register(string? key, out string trackKey)
+    {
+        trackKey = string.IsNullOrEmpty(key) ? $"__anon_{Guid.NewGuid():N}" : key;
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+        if (!string.IsNullOrEmpty(key) && _active.TryGetValue(key, out var prev))
+        {
+            try { prev.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        _active[trackKey] = cts;
+        return cts;
+    }
+
+    private void Release(string trackKey, CancellationTokenSource cts)
+    {
+        if (_active.TryGetValue(trackKey, out var cur) && ReferenceEquals(cur, cts))
+            _active.TryRemove(trackKey, out _);
+        try { cts.Dispose(); } catch (ObjectDisposedException) { }
+    }
+
+    public void CancelAll()
+    {
+        foreach (var kv in _active.ToArray())
+        {
+            if (_active.TryRemove(kv.Key, out var cts))
+            {
+                try { cts.Cancel(); } catch (ObjectDisposedException) { }
+                try { cts.Dispose(); } catch (ObjectDisposedException) { }
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        CancelAll();
+        try { _lifetimeCts.Cancel(); } catch (ObjectDisposedException) { }
+        try { _lifetimeCts.Dispose(); } catch (ObjectDisposedException) { }
+    }
+}
+
+public sealed class SmallSharpOption
+{
+    public bool IsSome { get; }
+    public object? Value { get; }
+    public static readonly SmallSharpOption None = new(false, null);
+    private SmallSharpOption(bool isSome, object? value) { IsSome = isSome; Value = value; }
+    public static SmallSharpOption Some(object? value) => new(true, value);
+    public static SmallSharpOption OfNullable(object? value) => value is null ? None : Some(value);
+    public override string ToString() => IsSome ? $"Some({SmallSharpRuntime.AsString(Value)})" : "None";
+}
+
+public sealed class SmallSharpResult
+{
+    public bool IsOk { get; }
+    public object? Value { get; }
+    public object? Error { get; }
+    private SmallSharpResult(bool isOk, object? value, object? error) { IsOk = isOk; Value = value; Error = error; }
+    public static SmallSharpResult Ok(object? value) => new(true, value, null);
+    public static SmallSharpResult Fail(object? error) => new(false, null, error);
+    public override string ToString() => IsOk ? $"Ok({SmallSharpRuntime.AsString(Value)})" : $"Error({SmallSharpRuntime.AsString(Error)})";
+}
+
+public class ComputationBuilder
+{
+    public virtual object? Yourself() => this;
+    public virtual object? BindDo(object? m, object? fn) => SmallSharpRuntime.CallBlock(fn, m);
+    public virtual object? Return(object? value) => value;
+    public virtual object? ReturnFrom(object? m) => m;
+    public virtual object? Zero() => null;
+    public virtual object? Yield(object? value) => Return(value);
+    public virtual object? YieldFrom(object? m) => ReturnFrom(m);
+    public virtual object? CombineWith(object? first, object? secondBlock)
+        => BindDo(first, (Func<object?, object?>)(_ => SmallSharpRuntime.CallBlock(secondBlock)));
+    public virtual object? ForDo(object? collection, object? bodyBlock)
+    {
+        object? acc = Zero();
+        foreach (var item in SmallSharpRuntime.CoerceList(collection))
+        {
+            var cur = item;
+            acc = CombineWith(acc, (Func<object?>)(() => SmallSharpRuntime.CallBlock(bodyBlock, cur)));
+        }
+        return acc;
+    }
+    public virtual object? MergeWithDo(object? first, object? second, object? fn)
+        => BindDo(first, (Func<object?, object?>)(a => BindDo(second, (Func<object?, object?>)(b => SmallSharpRuntime.CallBlock(fn, a, b)))));
+}
+
+public class OptionBuilder : ComputationBuilder
+{
+    public static readonly OptionBuilder Shared = new();
+    public override object? BindDo(object? m, object? fn)
+    {
+        var opt = SmallSharpRuntime.CoerceOption(m);
+        return opt.IsSome ? SmallSharpRuntime.CallBlock(fn, opt.Value) : SmallSharpOption.None;
+    }
+    public override object? Return(object? value) => SmallSharpOption.Some(value);
+    public override object? ReturnFrom(object? m) => SmallSharpRuntime.CoerceOption(m);
+    public override object? Zero() => SmallSharpOption.None;
+    public override object? CombineWith(object? first, object? secondBlock)
+    {
+        var opt = SmallSharpRuntime.CoerceOption(first);
+        return opt.IsSome ? opt : SmallSharpRuntime.CallBlock(secondBlock);
+    }
+    public override object? MergeWithDo(object? first, object? second, object? fn)
+    {
+        var o1 = SmallSharpRuntime.CoerceOption(first);
+        var o2 = SmallSharpRuntime.CoerceOption(second);
+        return o1.IsSome && o2.IsSome ? SmallSharpRuntime.CallBlock(fn, o1.Value, o2.Value) : SmallSharpOption.None;
+    }
+}
+
+public class ResultBuilder : ComputationBuilder
+{
+    public static readonly ResultBuilder Shared = new();
+    public override object? BindDo(object? m, object? fn)
+    {
+        var res = SmallSharpRuntime.CoerceResult(m);
+        return res.IsOk ? SmallSharpRuntime.CallBlock(fn, res.Value) : res;
+    }
+    public override object? Return(object? value) => SmallSharpResult.Ok(value);
+    public override object? ReturnFrom(object? m) => SmallSharpRuntime.CoerceResult(m);
+    public override object? Zero() => SmallSharpResult.Ok(null);
+    public override object? CombineWith(object? first, object? secondBlock)
+        => first is SmallSharpResult r && !r.IsOk ? r : SmallSharpRuntime.CallBlock(secondBlock);
+    public override object? MergeWithDo(object? first, object? second, object? fn)
+    {
+        var r1 = SmallSharpRuntime.CoerceResult(first);
+        var r2 = SmallSharpRuntime.CoerceResult(second);
+        if (!r1.IsOk) return r1;
+        if (!r2.IsOk) return r2;
+        return SmallSharpRuntime.CallBlock(fn, r1.Value, r2.Value);
+    }
+}
+
+public class ListBuilder : ComputationBuilder
+{
+    public static readonly ListBuilder Shared = new();
+    public override object? BindDo(object? m, object? fn) => SmallSharpRuntime.FlatMap(m, fn);
+    public override object? Return(object? value) => new List<object?> { value };
+    public override object? ReturnFrom(object? m) => SmallSharpRuntime.CoerceList(m);
+    public override object? Zero() => new List<object?>();
+    public override object? Yield(object? value) => new List<object?> { value };
+    public override object? YieldFrom(object? m) => SmallSharpRuntime.CoerceList(m);
+    public override object? CombineWith(object? first, object? secondBlock)
+        => SmallSharpRuntime.ListConcat(first, SmallSharpRuntime.CallBlock(secondBlock));
+    public override object? ForDo(object? collection, object? bodyBlock) => SmallSharpRuntime.FlatMap(collection, bodyBlock);
+    public override object? MergeWithDo(object? first, object? second, object? fn)
+    {
+        var acc = new List<object?>();
+        var list2 = SmallSharpRuntime.CoerceList(second);
+        foreach (var a in SmallSharpRuntime.CoerceList(first))
+        {
+            foreach (var b in list2)
+            {
+                var mapped = SmallSharpRuntime.CallBlock(fn, a, b);
+                if (mapped is IEnumerable<object?> seq && mapped is not string) acc.AddRange(seq);
+                else if (mapped is not null) acc.Add(mapped);
+            }
+        }
+        return acc;
+    }
+}
+
+public class OfflineSyncEngine
+{
+    public string EndpointUrl { get; }
+    public OfflineSyncEngine(string endpointUrl = "https://api.example.com") => EndpointUrl = endpointUrl;
+
+    public string EnqueueRecord(object? entityId, object? payloadJson)
+        => $"QUEUED[{SmallSharpRuntime.AsString(entityId)}] -> {EndpointUrl} ({SmallSharpRuntime.AsString(payloadJson)})";
+}
+""");
+    }
+}
+
+internal sealed class CSharpMethodBodyTranspiler
+{
+    private readonly SelectorMapper _mapper;
+    private readonly bool _isDesktop;
+    private readonly HashSet<string> _workspaceClasses;
+    private readonly HashSet<string> _ivars;
+    private readonly HashSet<string> _params;
+    private readonly HashSet<string> _locals;
+    private readonly Dictionary<string, int> _blockParamDepth = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _varTypes = new(StringComparer.Ordinal);
+    private int _tempCounter;
+
+    public CSharpMethodBodyTranspiler(
+        SelectorMapper mapper,
+        bool isDesktop,
+        HashSet<string> workspaceClasses,
+        HashSet<string> ivars,
+        HashSet<string> paramsSet,
+        HashSet<string> localsSet)
+    {
+        _mapper = mapper;
+        _isDesktop = isDesktop;
+        _workspaceClasses = workspaceClasses;
+        _ivars = ivars;
+        _params = paramsSet;
+        _locals = new HashSet<string>(localsSet, StringComparer.Ordinal);
+    }
+
+    public List<string> Transpile(string body, IReadOnlyList<string> headerTemps)
+    {
+        var lines = new List<string>();
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var tmp in headerTemps)
+        {
+            if (declared.Add(tmp))
+                lines.Add($"object? {CSharpCodegenHelpers.EscapeIdent(tmp)} = null;");
+        }
+
+        var cleaned = StripCommentsAndPragmas(body);
+        cleaned = ExtractInlineTemporaries(cleaned, declared, lines);
+        cleaned = ComputationExpressionDesugarer.Desugar(cleaned);
+
+        var statements = SplitStatements(cleaned);
+        if (statements.Count == 0)
+        {
+            lines.Add("return null;");
+            return lines;
+        }
+
+        bool endsWithReturn = false;
+        for (int i = 0; i < statements.Count; i++)
+        {
+            var stmt = statements[i].Trim();
+            if (string.IsNullOrEmpty(stmt)) continue;
+
+            bool isLast = i == statements.Count - 1;
+            var emitted = TranspileStatement(stmt, isLast, out bool returned);
+            lines.AddRange(emitted);
+            if (isLast) endsWithReturn = returned;
+        }
+
+        if (!endsWithReturn)
+            lines.Add("return null;");
+
+        return lines;
+    }
+
+    private List<string> TranspileStatement(string stmt, bool isLast, out bool guaranteedReturn)
+    {
+        guaranteedReturn = false;
+
+        if (stmt.StartsWith('^'))
+        {
+            guaranteedReturn = true;
+            var expr = TranspileExpression(stmt[1..].Trim());
+            return new List<string> { $"return {expr};" };
+        }
+
+        if (TryTranspileConditionalStatement(stmt, out var condLines))
+            return condLines;
+
+        var assignIdx = FindTopLevelAssign(stmt);
+        if (assignIdx > 0)
+        {
+            var varName = stmt[..assignIdx].Trim();
+            var rhsRaw = stmt[(assignIdx + 2)..].Trim();
+            var rhsExpr = TranspileExpression(rhsRaw);
+
+            TrackInferredType(varName, rhsRaw);
+
+            var target = IsInstanceVar(varName)
+                ? $"this.{CSharpCodegenHelpers.EscapeIdent(varName)}"
+                : CSharpCodegenHelpers.EscapeIdent(varName);
+
+            var res = new List<string> { $"{target} = {rhsExpr};" };
+            if (isLast)
+            {
+                res.Add($"return {target};");
+                guaranteedReturn = true;
+            }
+            return res;
+        }
+
+        var csExpr = TranspileExpression(stmt);
+        if (isLast)
+        {
+            guaranteedReturn = true;
+            return new List<string> { $"return {csExpr};" };
+        }
+        return new List<string> { $"_ = {csExpr};" };
+    }
+
+    private void TrackInferredType(string varName, string rhsRaw)
+    {
+        var m = Regex.Match(rhsRaw, @"^([A-Z][A-Za-z0-9_]*)\s+new$");
+        if (m.Success)
+            _varTypes[varName] = m.Groups[1].Value;
+    }
+
+    private bool IsBlockParam(string name)
+        => _blockParamDepth.TryGetValue(name, out var d) && d > 0;
+
+    private bool IsInstanceVar(string name)
+        => _ivars.Contains(name) && !_locals.Contains(name) && !_params.Contains(name) && !IsBlockParam(name);
+
+    private bool IsLocallyBound(string name)
+        => _locals.Contains(name) || _params.Contains(name) || _ivars.Contains(name) || IsBlockParam(name);
+
+    private bool TryTranspileConditionalStatement(string stmt, out List<string> lines)
+    {
+        lines = new List<string>();
+        if (FindTopLevelAssign(stmt) > 0) return false;
+        var kwParts = SplitKeywordMessage(stmt);
+        if (kwParts is null) return false;
+
+        var (receiverRaw, selector, argRaws) = kwParts.Value;
+        if (selector is not ("ifTrue:" or "ifFalse:" or "ifTrue:ifFalse:"))
+            return false;
+
+        var condExpr = TranspileExpression(receiverRaw);
+
+        if (selector == "ifTrue:" && IsBracketBlock(argRaws[0]))
+        {
+            lines.Add($"if (SmallSharpRuntime.Bool({condExpr}))");
+            lines.Add("{");
+            foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true))
+                lines.Add("    " + inner);
+            lines.Add("}");
+            return true;
+        }
+
+        if (selector == "ifFalse:" && IsBracketBlock(argRaws[0]))
+        {
+            lines.Add($"if (!SmallSharpRuntime.Bool({condExpr}))");
+            lines.Add("{");
+            foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true))
+                lines.Add("    " + inner);
+            lines.Add("}");
+            return true;
+        }
+
+        if (selector == "ifTrue:ifFalse:" && IsBracketBlock(argRaws[0]) && IsBracketBlock(argRaws[1]))
+        {
+            lines.Add($"if (SmallSharpRuntime.Bool({condExpr}))");
+            lines.Add("{");
+            foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true))
+                lines.Add("    " + inner);
+            lines.Add("}");
+            lines.Add("else");
+            lines.Add("{");
+            foreach (var inner in TranspileBlockStatements(argRaws[1], allowNonLocalReturn: true))
+                lines.Add("    " + inner);
+            lines.Add("}");
+            return true;
+        }
+
+        return false;
+    }
+
+    private List<string> TranspileBlockStatements(string bracketedBlock, bool allowNonLocalReturn)
+    {
+        var inner = bracketedBlock[1..^1].Trim();
+        var pipeIdx = FindBlockParamSeparator(inner);
+        if (pipeIdx >= 0)
+            inner = inner[(pipeIdx + 1)..].Trim();
+
+        var result = new List<string>();
+        var tempSet = new HashSet<string>(StringComparer.Ordinal);
+        inner = ExtractInlineTemporaries(inner, tempSet, result);
+
+        var stmts = SplitStatements(inner);
+        for (int i = 0; i < stmts.Count; i++)
+        {
+            var s = stmts[i].Trim();
+            if (string.IsNullOrEmpty(s)) continue;
+            bool isLast = i == stmts.Count - 1;
+
+            if (s.StartsWith('^'))
+            {
+                result.Add($"return {TranspileExpression(s[1..].Trim())};");
+            }
+            else if (TryTranspileConditionalStatement(s, out var nested))
+            {
+                result.AddRange(nested);
+            }
+            else
+            {
+                var assignIdx = FindTopLevelAssign(s);
+                if (assignIdx > 0)
+                {
+                    var v = s[..assignIdx].Trim();
+                    var rhsRaw = s[(assignIdx + 2)..].Trim();
+                    var r = TranspileExpression(rhsRaw);
+                    TrackInferredType(v, rhsRaw);
+                    var target = IsInstanceVar(v) ? $"this.{CSharpCodegenHelpers.EscapeIdent(v)}" : CSharpCodegenHelpers.EscapeIdent(v);
+                    result.Add($"{target} = {r};");
+                    if (!allowNonLocalReturn && isLast)
+                        result.Add($"return {target};");
+                }
+                else
+                {
+                    var e = TranspileExpression(s);
+                    if (!allowNonLocalReturn && isLast)
+                        result.Add($"return {e};");
+                    else
+                        result.Add($"_ = {e};");
+                }
+            }
+        }
+
+        if (!allowNonLocalReturn && result.Count == 0)
+            result.Add("return null;");
+
+        return result;
+    }
+
+    private string TranspileExpression(string raw)
+    {
+        var expr = raw.Trim();
+        if (string.IsNullOrEmpty(expr)) return "null";
+
+        while (expr.StartsWith('(') && expr.EndsWith(')') && IsSingleBalancedGroup(expr, '(', ')'))
+            expr = expr[1..^1].Trim();
+
+        // Cascade (`receiver msg1; msg2; yourself`)
+        var cascadeParts = SplitTopLevel(expr, ';');
+        if (cascadeParts.Count > 1)
+            return TranspileCascade(cascadeParts);
+
+        // Dictionary literal `#{ ... }`
+        if (expr.StartsWith("#{") && expr.EndsWith('}') && IsSingleBalancedGroup(expr[1..], '{', '}'))
+            return $"SmallSharpRuntime.Dict({TranspileAssociationArgs(expr[2..^1])})";
+
+        // Array literal `#( ... )`
+        if (expr.StartsWith("#(") && expr.EndsWith(')') && IsSingleBalancedGroup(expr[1..], '(', ')'))
+            return TranspileArrayLiteral(expr[2..^1]);
+
+        // Block literal `[ ... ]`
+        if (IsBracketBlock(expr))
+            return TranspileBlockLiteral(expr);
+
+        // String literal `'...'`
+        if (IsSingleStringLiteral(expr))
+            return CSharpCodegenHelpers.EscapeString(UnescapeSmalltalkString(expr[1..^1]));
+
+        // Symbol literal `#foo`
+        if (expr.StartsWith('#') && Regex.IsMatch(expr, @"^#[A-Za-z0-9_]+$"))
+            return $"new SmallSharpSymbol({CSharpCodegenHelpers.EscapeString(expr[1..])})";
+
+        // Numeric literal
+        if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))
+            return intVal.ToString(CultureInfo.InvariantCulture);
+        if (double.TryParse(expr, NumberStyles.Float, CultureInfo.InvariantCulture, out var dblVal))
+            return dblVal.ToString(CultureInfo.InvariantCulture);
+
+        // Primitive literals & identifiers
+        if (expr == "nil") return "null";
+        if (expr == "self") return "this";
+        if (expr == "super") return "base";
+        if (expr is "true" or "false") return expr;
+
+        if (Regex.IsMatch(expr, @"^[A-Za-z_][A-Za-z0-9_]*$"))
+        {
+            if (!IsLocallyBound(expr) && !_workspaceClasses.Contains(expr))
+            {
+                if (expr is "option" or "maybe") return "OptionBuilder.Shared";
+                if (expr == "result") return "ResultBuilder.Shared";
+                if (expr is "list" or "seq") return "ListBuilder.Shared";
+            }
+            return IsInstanceVar(expr) ? $"this.{CSharpCodegenHelpers.EscapeIdent(expr)}" : CSharpCodegenHelpers.EscapeIdent(expr);
+        }
+
+        // Keyword message (`receiver kw1: arg1 kw2: arg2`)
+        var kw = SplitKeywordMessage(expr);
+        if (kw is not null)
+        {
+            var (recvRaw, selector, argRaws) = kw.Value;
+            return TranspileKeywordSend(recvRaw, selector, argRaws);
+        }
+
+        // Binary message (`left op right`)
+        var bin = SplitTopLevelBinaryOp(expr);
+        if (bin is not null)
+        {
+            var (leftRaw, op, rightRaw) = bin.Value;
+            var left = TranspileExpression(leftRaw);
+            var right = TranspileExpression(rightRaw);
+            return op switch
+            {
+                "," => $"SmallSharpRuntime.Concat({left}, {right})",
+                "+" => $"SmallSharpRuntime.Add({left}, {right})",
+                "-" => $"SmallSharpRuntime.Sub({left}, {right})",
+                "*" => $"SmallSharpRuntime.Mul({left}, {right})",
+                "/" => $"SmallSharpRuntime.Div({left}, {right})",
+                "==" or "=" => $"SmallSharpRuntime.Eq({left}, {right})",
+                "~=" or "!=" => $"!SmallSharpRuntime.Eq({left}, {right})",
+                "<" => $"SmallSharpRuntime.Lt({left}, {right})",
+                ">" => $"SmallSharpRuntime.Gt({left}, {right})",
+                "<=" => $"SmallSharpRuntime.Le({left}, {right})",
+                ">=" => $"SmallSharpRuntime.Ge({left}, {right})",
+                _ => $"SmallSharpRuntime.Eq({left}, {right})"
+            };
+        }
+
+        // Unary message chain (`receiver msg1 msg2 ...`)
+        var tokens = TokenizeTopLevel(expr);
+        if (tokens.Count >= 2)
+        {
+            var current = TranspileExpression(tokens[0]);
+            var currentRaw = tokens[0];
+            for (int i = 1; i < tokens.Count; i++)
+            {
+                current = TranspileUnarySend(currentRaw, current, tokens[i]);
+                currentRaw = "";
+            }
+            return current;
+        }
+
+        return CSharpCodegenHelpers.EscapeIdent(expr);
+    }
+
+    private string TranspileCascade(List<string> parts)
+    {
+        var first = parts[0].Trim();
+        var (recvRaw, firstMsg) = SplitCascadeReceiverAndFirstMessage(first);
+        var recvCs = TranspileExpression(recvRaw);
+        var tmp = $"_r{++_tempCounter}";
+
+        var stmts = new List<string> { $"object? {tmp} = {recvCs};" };
+
+        void EmitCascadeMsg(string msg, bool isLast)
+        {
+            var m = msg.Trim();
+            if (m == "yourself")
+            {
+                if (isLast) stmts.Add($"return {tmp};");
+                return;
+            }
+
+            string call;
+            var kw = SplitKeywordMessage($"{tmp} {m}");
+            if (kw is not null)
+            {
+                call = TranspileKeywordSend(tmp, kw.Value.Selector, kw.Value.Args, receiverAlreadyTranspiled: true);
+            }
+            else
+            {
+                call = TranspileUnarySend("", tmp, m);
+            }
+
+            stmts.Add(isLast ? $"return {call};" : $"_ = {call};");
+        }
+
+        if (!string.IsNullOrWhiteSpace(firstMsg))
+            EmitCascadeMsg(firstMsg, isLast: false);
+
+        for (int i = 1; i < parts.Count; i++)
+            EmitCascadeMsg(parts[i], isLast: i == parts.Count - 1);
+
+        return $"((Func<object?>)(() => {{ {string.Join(" ", stmts)} }}))()";
+    }
+
+    private static (string Receiver, string FirstMessage) SplitCascadeReceiverAndFirstMessage(string firstSegment)
+    {
+        var kw = SplitKeywordMessage(firstSegment);
+        if (kw is not null)
+        {
+            var recv = kw.Value.Receiver;
+            var rest = firstSegment[recv.Length..].Trim();
+            return (recv, rest);
+        }
+
+        var tokens = TokenizeTopLevel(firstSegment);
+        if (tokens.Count >= 2)
+        {
+            if (tokens.Count == 2 && tokens[1] == "new")
+                return (firstSegment, "");
+            var recv = string.Join(" ", tokens.Take(tokens.Count - 1));
+            return (recv, tokens[^1]);
+        }
+
+        return (firstSegment, "");
+    }
+
+    private string TranspileUnarySend(string rawReceiver, string csReceiver, string selector)
+    {
+        if (selector == "yourself")
+            return csReceiver;
+
+        if (selector == "new")
+        {
+            if (BuiltInClassCatalog.IsWidgetClass(rawReceiver))
+                return $"new SmallSharpWidget({CSharpCodegenHelpers.EscapeString(rawReceiver)})";
+            if (!string.IsNullOrEmpty(rawReceiver) && char.IsUpper(rawReceiver[0]))
+                return $"new {rawReceiver}()";
+        }
+
+        if (rawReceiver == "Option" && selector == "none")
+            return "SmallSharpOption.None";
+        if (rawReceiver == "Cmd" && selector == "none")
+            return "SmallSharpCmd.None";
+
+        if (selector == "size") return $"SmallSharpRuntime.Size({csReceiver})";
+        if (selector == "asString") return $"SmallSharpRuntime.AsString({csReceiver})";
+        if (selector == "value") return $"SmallSharpRuntime.CallBlock({csReceiver})";
+        if (selector == "cancel") return $"SmallSharpRuntime.TaskCancel({csReceiver})";
+        if (selector == "await") return $"SmallSharpRuntime.TaskAwait({csReceiver})";
+        if (selector == "isSome") return $"SmallSharpRuntime.IsSome({csReceiver})";
+        if (selector == "isNone") return $"SmallSharpRuntime.IsNone({csReceiver})";
+        if (selector == "isOk") return $"SmallSharpRuntime.IsOk({csReceiver})";
+        if (selector == "isError") return $"SmallSharpRuntime.IsError({csReceiver})";
+        if (selector == "error") return $"SmallSharpRuntime.ErrorValue({csReceiver})";
+        if (selector == "zero" && rawReceiver != "super") return $"SmallSharpRuntime.MonadZero({csReceiver})";
+        if (CSharpCodegenHelpers.WidgetFlagSelectors.Contains(selector))
+            return $"SmallSharpRuntime.WidgetFlag({csReceiver}, {CSharpCodegenHelpers.EscapeString(selector)})";
+
+        if (rawReceiver == "Screen")
+        {
+            return selector switch
+            {
+                "width" => "1024",
+                "height" => "768",
+                "orientation" => "new SmallSharpSymbol(\"landscape\")",
+                "sizeClass" => "new SmallSharpSymbol(\"expanded\")",
+                _ => "null"
+            };
+        }
+
+        if (rawReceiver == "Transcript" && selector == "cr")
+            return "((Func<object?>)(() => { Console.WriteLine(); return null; }))()";
+
+        if (selector is "halt" or "inspect")
+            return csReceiver;
+
+        var mappedName = CSharpCodegenHelpers.EscapeIdent(CSharpCodegenHelpers.ToPascalCase(selector));
+        var target = _varTypes.TryGetValue(rawReceiver, out var knownType)
+            ? $"(({knownType}){csReceiver}!)"
+            : csReceiver;
+
+        return $"{target}.{mappedName}()";
+    }
+
+    private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false)
+    {
+        var recvTrim = recvRaw.Trim();
+        var recvCs = receiverAlreadyTranspiled ? recvTrim : TranspileExpression(recvTrim);
+
+        // Pattern matching (`msg match: #{ ... }`)
+        if (selector == "match:" && argRaws.Count == 1)
+        {
+            var argTrim = argRaws[0].Trim();
+            if (argTrim.StartsWith("#{") && argTrim.EndsWith('}'))
+            {
+                var assoc = TranspileAssociationArgs(argTrim[2..^1]);
+                return string.IsNullOrEmpty(assoc)
+                    ? $"SmallSharpRuntime.Match({recvCs})"
+                    : $"SmallSharpRuntime.Match({recvCs}, {assoc})";
+            }
+        }
+
+        var csArgs = argRaws.Select(TranspileExpression).ToList();
+
+        // Built-in Option & Result constructors
+        if (recvTrim == "Option" && selector == "some:" && csArgs.Count == 1)
+            return $"SmallSharpOption.Some({csArgs[0]})";
+        if (recvTrim == "Option" && selector == "ofNullable:" && csArgs.Count == 1)
+            return $"SmallSharpOption.OfNullable({csArgs[0]})";
+        if (recvTrim == "Result" && selector == "ok:" && csArgs.Count == 1)
+            return $"SmallSharpResult.Ok({csArgs[0]})";
+        if (recvTrim == "Result" && selector == "error:" && csArgs.Count == 1)
+            return $"SmallSharpResult.Fail({csArgs[0]})";
+
+        // Built-in Async Task, Http, and MVU Cmd constructors & combinators
+        if (recvTrim == "Task" && selector == "run:" && csArgs.Count == 1)
+            return $"SmallSharpTask.Run({csArgs[0]})";
+        if (recvTrim == "Task" && selector == "delay:" && csArgs.Count == 1)
+            return $"SmallSharpTask.Delay({csArgs[0]})";
+        if (recvTrim == "Task" && selector == "resolved:" && csArgs.Count == 1)
+            return $"SmallSharpTask.Resolved({csArgs[0]})";
+        if (recvTrim == "Task" && selector == "rejected:" && csArgs.Count == 1)
+            return $"SmallSharpTask.Rejected({csArgs[0]})";
+        if (recvTrim == "Task" && selector == "all:" && csArgs.Count == 1)
+            return $"SmallSharpTask.All({csArgs[0]})";
+        if (recvTrim == "Http" && selector == "get:" && csArgs.Count == 1)
+            return $"SmallSharpHttp.Get({csArgs[0]})";
+        if (recvTrim == "Cmd" && selector == "ofMsg:" && csArgs.Count == 1)
+            return $"SmallSharpCmd.OfMsg({csArgs[0]})";
+        if (recvTrim == "Cmd" && selector == "delay:msg:" && csArgs.Count == 2)
+            return $"SmallSharpCmd.Delay({csArgs[0]}, {csArgs[1]})";
+        if (recvTrim == "Cmd" && selector == "delay:key:msg:" && csArgs.Count == 3)
+            return $"SmallSharpCmd.Delay({csArgs[0]}, {csArgs[2]}, {csArgs[1]})";
+        if (recvTrim == "Cmd" && selector == "batch:" && csArgs.Count == 1)
+            return $"SmallSharpCmd.Batch({csArgs[0]})";
+        if (recvTrim == "Cmd" && selector == "cancel:" && csArgs.Count == 1)
+            return $"SmallSharpCmd.Cancel({csArgs[0]})";
+        if (selector == "withCmd:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.WithCmd({recvCs}, {csArgs[0]})";
+        if (selector == "then:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.TaskThen({recvCs}, {csArgs[0]})";
+        if (selector == "catch:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.TaskCatch({recvCs}, {csArgs[0]})";
+        if (selector == "finally:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.TaskFinally({recvCs}, {csArgs[0]})";
+        if (selector == "toCmdOnSuccess:onError:" && csArgs.Count == 2)
+            return $"SmallSharpRuntime.TaskToCmd({recvCs}, null, {csArgs[0]}, {csArgs[1]})";
+        if (selector == "toCmdKey:onSuccess:onError:" && csArgs.Count == 3)
+            return $"SmallSharpRuntime.TaskToCmd({recvCs}, {csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
+
+        // Built-in collection & block messages
+        if (selector == "at:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.At({recvCs}, {csArgs[0]})";
+        if (selector == "at:putImmutable:" && csArgs.Count == 2)
+            return $"SmallSharpRuntime.AtPutImmutable({recvCs}, {csArgs[0]}, {csArgs[1]})";
+        if (selector == "addImmutable:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.AddImmutable({recvCs}, {csArgs[0]})";
+        if (selector == "removeAtImmutable:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.RemoveAtImmutable({recvCs}, {csArgs[0]})";
+        if (selector == "value:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.CallBlock({recvCs}, {csArgs[0]})";
+        if (selector == "value:value:" && csArgs.Count == 2)
+            return $"SmallSharpRuntime.CallBlock({recvCs}, {csArgs[0]}, {csArgs[1]})";
+        if (selector == "collect:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.Collect({recvCs}, {csArgs[0]})";
+        if (selector == "select:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.Select({recvCs}, {csArgs[0]})";
+        if (selector == "flatMap:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.FlatMap({recvCs}, {csArgs[0]})";
+        if (selector == "concat:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.ListConcat({recvCs}, {csArgs[0]})";
+
+        // F#-style computation expression builder protocol
+        if (recvTrim != "super")
+        {
+            if (selector == "bind:do:" && csArgs.Count == 2)
+                return $"SmallSharpRuntime.MonadBind({recvCs}, {csArgs[0]}, {csArgs[1]})";
+            if (selector == "return:" && csArgs.Count == 1)
+                return $"SmallSharpRuntime.MonadReturn({recvCs}, {csArgs[0]})";
+            if (selector == "returnFrom:" && csArgs.Count == 1)
+                return $"SmallSharpRuntime.MonadReturnFrom({recvCs}, {csArgs[0]})";
+            if (selector == "yield:" && csArgs.Count == 1)
+                return $"SmallSharpRuntime.MonadYield({recvCs}, {csArgs[0]})";
+            if (selector == "yieldFrom:" && csArgs.Count == 1)
+                return $"SmallSharpRuntime.MonadYieldFrom({recvCs}, {csArgs[0]})";
+            if (selector == "combine:with:" && csArgs.Count == 2)
+                return $"SmallSharpRuntime.MonadCombine({recvCs}, {csArgs[0]}, {csArgs[1]})";
+            if (selector == "for:do:" && csArgs.Count == 2)
+                return $"SmallSharpRuntime.MonadFor({recvCs}, {csArgs[0]}, {csArgs[1]})";
+            if (selector == "merge:with:do:" && csArgs.Count == 3)
+                return $"SmallSharpRuntime.MonadMerge({recvCs}, {csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
+        }
+
+        // Option / Result instance combinators
+        if (selector == "defaultValue:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.DefaultValue({recvCs}, {csArgs[0]})";
+        if (selector == "defaultWith:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.DefaultWith({recvCs}, {csArgs[0]})";
+        if (selector == "map:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.Map({recvCs}, {csArgs[0]})";
+        if (selector == "mapError:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.MapError({recvCs}, {csArgs[0]})";
+        if (selector == "bind:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.Bind({recvCs}, {csArgs[0]})";
+        if (selector == "filter:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.Filter({recvCs}, {csArgs[0]})";
+        if (selector == "matchSome:none:" && csArgs.Count == 2)
+            return $"SmallSharpRuntime.MatchSomeNone({recvCs}, {csArgs[0]}, {csArgs[1]})";
+        if (selector == "matchOk:error:" && csArgs.Count == 2)
+            return $"SmallSharpRuntime.MatchOkError({recvCs}, {csArgs[0]}, {csArgs[1]})";
+
+        // Widget container & property messages
+        if (selector == "add:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.WidgetAdd({recvCs}, {csArgs[0]})";
+        if (CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) && csArgs.Count == 1)
+            return $"SmallSharpRuntime.WidgetProp({recvCs}, {CSharpCodegenHelpers.EscapeString(selector.TrimEnd(':'))}, {csArgs[0]})";
+
+        // Transcript
+        if (recvTrim == "Transcript" && selector is "show:" or "showCr:" && csArgs.Count == 1)
+            return $"((Func<object?>)(() => {{ Console.WriteLine(SmallSharpRuntime.AsString({csArgs[0]})); return null; }}))()";
+
+        // Conditional expression form
+        if (selector == "ifTrue:" && csArgs.Count == 1)
+            return $"(SmallSharpRuntime.Bool({recvCs}) ? SmallSharpRuntime.CallBlock({csArgs[0]}) : null)";
+        if (selector == "ifFalse:" && csArgs.Count == 1)
+            return $"(!SmallSharpRuntime.Bool({recvCs}) ? SmallSharpRuntime.CallBlock({csArgs[0]}) : null)";
+        if (selector == "ifTrue:ifFalse:" && csArgs.Count == 2)
+            return $"(SmallSharpRuntime.Bool({recvCs}) ? SmallSharpRuntime.CallBlock({csArgs[0]}) : SmallSharpRuntime.CallBlock({csArgs[1]}))";
+
+        // SelectorMapper interop rules
+        var receiverTypeHint = _varTypes.TryGetValue(recvTrim, out var inferred) ? inferred : recvTrim;
+        var rule = _mapper.FindRule(receiverTypeHint, selector);
+        var template = _isDesktop ? (rule?.CSharpDesktopTemplate ?? rule?.CSharpTemplate) : rule?.CSharpTemplate;
+        if (rule is not null && !string.IsNullOrWhiteSpace(template))
+        {
+            var rendered = template;
+            var typedRecv = _varTypes.TryGetValue(recvTrim, out var typeName) && !_isDesktop
+                ? $"(({typeName}){recvCs}!)"
+                : recvCs;
+            rendered = rendered.Replace("{receiver}", typedRecv);
+            for (int i = 0; i < csArgs.Count; i++)
+            {
+                var argCode = receiverTypeHint switch
+                {
+                    "PricingEngine" => $"SmallSharpRuntime.Double({csArgs[i]})",
+                    "BiometricVault" => $"SmallSharpRuntime.AsString({csArgs[i]})",
+                    _ => csArgs[i]
+                };
+                rendered = rendered.Replace($"{{{i}}}", argCode);
+            }
+            return rendered;
+        }
+
+        // General C# method call (this, base, workspace class instances)
+        var methodName = CSharpCodegenHelpers.EscapeIdent(CSharpCodegenHelpers.ToPascalCase(selector));
+        var target = _varTypes.TryGetValue(recvTrim, out var knownType)
+            ? $"(({knownType}){recvCs}!)"
+            : recvCs;
+
+        return $"{target}.{methodName}({string.Join(", ", csArgs)})";
+    }
+
+    private string TranspileAssociationArgs(string inner)
+    {
+        var entries = SplitStatements(inner);
+        var pairs = new List<string>();
+        foreach (var entry in entries)
+        {
+            var arrow = FindTopLevelArrow(entry);
+            if (arrow < 0) continue;
+            var k = TranspileExpression(entry[..arrow].Trim());
+            var v = TranspileExpression(entry[(arrow + 2)..].Trim());
+            pairs.Add($"({k}, {v})");
+        }
+        return string.Join(", ", pairs);
+    }
+
+    private string TranspileArrayLiteral(string inner)
+    {
+        var tokens = TokenizeTopLevel(inner);
+        var elems = tokens.Select(TranspileExpression).ToList();
+        return elems.Count == 0
+            ? "new List<object?>()"
+            : $"new List<object?> {{ {string.Join(", ", elems)} }}";
+    }
+
+    private string TranspileBlockLiteral(string blockExpr)
+    {
+        var inner = blockExpr[1..^1].Trim();
+        var parameters = new List<string>();
+        var pipeIdx = FindBlockParamSeparator(inner);
+        if (pipeIdx >= 0)
+        {
+            var paramPart = inner[..pipeIdx].Trim();
+            foreach (Match pm in Regex.Matches(paramPart, @":([A-Za-z_][A-Za-z0-9_]*)"))
+                parameters.Add(pm.Groups[1].Value);
+            inner = inner[(pipeIdx + 1)..].Trim();
+        }
+
+        foreach (var p in parameters)
+            _blockParamDepth[p] = _blockParamDepth.GetValueOrDefault(p) + 1;
+
+        List<string> bodyLines;
+        try
+        {
+            bodyLines = TranspileBlockStatements("[" + inner + "]", allowNonLocalReturn: false);
+        }
+        finally
+        {
+            foreach (var p in parameters)
+                _blockParamDepth[p] = Math.Max(0, _blockParamDepth.GetValueOrDefault(p) - 1);
+        }
+
+        var funcType = parameters.Count switch
+        {
+            0 => "Func<object?>",
+            1 => "Func<object?, object?>",
+            2 => "Func<object?, object?, object?>",
+            _ => $"Func<{string.Join(", ", Enumerable.Repeat("object?", parameters.Count + 1))}>"
+        };
+        var paramList = string.Join(", ", parameters.Select(p => $"object? {CSharpCodegenHelpers.EscapeIdent(p)}"));
+        return $"({funcType})(({paramList}) => {{ {string.Join(" ", bodyLines)} }})";
+    }
+
+    // -------------------------------------------------------------------------
+    // Lexical Helpers
+    // -------------------------------------------------------------------------
+
+    private static string StripCommentsAndPragmas(string source)
+    {
+        var sb = new StringBuilder(source.Length);
+        bool inStr = false;
+        bool inComment = false;
+        for (int i = 0; i < source.Length; i++)
+        {
+            char c = source[i];
+            if (!inComment && c == '\'')
+            {
+                inStr = !inStr;
+                sb.Append(c);
+                continue;
+            }
+            if (!inStr && c == '"')
+            {
+                inComment = !inComment;
+                continue;
+            }
+            if (!inComment) sb.Append(c);
+        }
+
+        var noComments = sb.ToString();
+        return Regex.Replace(noComments, @"<[A-Za-z_][A-Za-z0-9_]*:[^>]+>", " ").Trim();
+    }
+
+    private string ExtractInlineTemporaries(string text, HashSet<string> declared, List<string> outLines)
+    {
+        var trimmed = text.TrimStart();
+        if (!trimmed.StartsWith('|')) return text;
+        var endPipe = trimmed.IndexOf('|', 1);
+        if (endPipe <= 0) return text;
+        var namesPart = trimmed[1..endPipe];
+        if (!Regex.IsMatch(namesPart, @"^[\sA-Za-z_][A-Za-z0-9_\s]*$")) return text;
+
+        foreach (var name in namesPart.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            _locals.Add(name);
+            if (declared.Add(name))
+                outLines.Add($"object? {CSharpCodegenHelpers.EscapeIdent(name)} = null;");
+        }
+        return trimmed[(endPipe + 1)..].TrimStart();
+    }
+
+    private static List<string> SplitStatements(string text)
+    {
+        var result = new List<string>();
+        var sb = new StringBuilder();
+        int paren = 0, bracket = 0, brace = 0;
+        bool inStr = false;
+
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\'')
+            {
+                if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    sb.Append("''");
+                    i++;
+                    continue;
+                }
+                inStr = !inStr;
+                sb.Append(c);
+                continue;
+            }
+            if (!inStr)
+            {
+                if (c == '(') paren++;
+                else if (c == ')') paren--;
+                else if (c == '[') bracket++;
+                else if (c == ']') bracket--;
+                else if (c == '{') brace++;
+                else if (c == '}') brace--;
+                else if (c == '.' && paren == 0 && bracket == 0 && brace == 0)
+                {
+                    bool isDecimal = i > 0 && char.IsDigit(text[i - 1])
+                                  && i + 1 < text.Length && char.IsDigit(text[i + 1]);
+                    if (!isDecimal)
+                    {
+                        var s = sb.ToString().Trim();
+                        if (s.Length > 0) result.Add(s);
+                        sb.Clear();
+                        continue;
+                    }
+                }
+            }
+            sb.Append(c);
+        }
+
+        var tail = sb.ToString().Trim();
+        if (tail.Length > 0) result.Add(tail);
+        return result;
+    }
+
+    private static List<string> SplitTopLevel(string text, char sep)
+    {
+        var result = new List<string>();
+        var sb = new StringBuilder();
+        int paren = 0, bracket = 0, brace = 0;
+        bool inStr = false;
+
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\'')
+            {
+                if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    sb.Append("''");
+                    i++;
+                    continue;
+                }
+                inStr = !inStr;
+                sb.Append(c);
+                continue;
+            }
+            if (!inStr)
+            {
+                if (c == '(') paren++;
+                else if (c == ')') paren--;
+                else if (c == '[') bracket++;
+                else if (c == ']') bracket--;
+                else if (c == '{') brace++;
+                else if (c == '}') brace--;
+                else if (c == sep && paren == 0 && bracket == 0 && brace == 0)
+                {
+                    result.Add(sb.ToString());
+                    sb.Clear();
+                    continue;
+                }
+            }
+            sb.Append(c);
+        }
+        result.Add(sb.ToString());
+        return result;
+    }
+
+    private static List<string> TokenizeTopLevel(string text)
+    {
+        var tokens = new List<string>();
+        int i = 0;
+        while (i < text.Length)
+        {
+            while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+            if (i >= text.Length) break;
+
+            int start = i;
+            char c = text[i];
+
+            if (c == '\'')
+            {
+                i++;
+                while (i < text.Length)
+                {
+                    if (text[i] == '\'' && i + 1 < text.Length && text[i + 1] == '\'') { i += 2; continue; }
+                    if (text[i] == '\'') { i++; break; }
+                    i++;
+                }
+                tokens.Add(text[start..i]);
+                continue;
+            }
+
+            if (c == '#' && i + 1 < text.Length && (text[i + 1] == '(' || text[i + 1] == '{'))
+            {
+                char open = text[i + 1];
+                char close = open == '(' ? ')' : '}';
+                i += 2;
+                int depth = 1;
+                bool inStr = false;
+                while (i < text.Length && depth > 0)
+                {
+                    if (text[i] == '\'') inStr = !inStr;
+                    else if (!inStr)
+                    {
+                        if (text[i] == open) depth++;
+                        else if (text[i] == close) depth--;
+                    }
+                    i++;
+                }
+                tokens.Add(text[start..i]);
+                continue;
+            }
+
+            if (c is '(' or '[' or '{')
+            {
+                char close = c == '(' ? ')' : c == '[' ? ']' : '}';
+                i++;
+                int depth = 1;
+                bool inStr = false;
+                while (i < text.Length && depth > 0)
+                {
+                    if (text[i] == '\'') inStr = !inStr;
+                    else if (!inStr)
+                    {
+                        if (text[i] == c) depth++;
+                        else if (text[i] == close) depth--;
+                    }
+                    i++;
+                }
+                tokens.Add(text[start..i]);
+                continue;
+            }
+
+            while (i < text.Length && !char.IsWhiteSpace(text[i]) && text[i] is not ('(' or ')' or '[' or ']' or '{' or '}'))
+                i++;
+
+            tokens.Add(text[start..i]);
+        }
+        return tokens;
+    }
+
+    private static (string Receiver, string Selector, List<string> Args)? SplitKeywordMessage(string expr)
+    {
+        var tokens = TokenizeTopLevel(expr);
+        int firstKwIdx = -1;
+        for (int i = 1; i < tokens.Count; i++)
+        {
+            if (IsKeywordToken(tokens[i]))
+            {
+                firstKwIdx = i;
+                break;
+            }
+        }
+        if (firstKwIdx < 1) return null;
+
+        var receiver = string.Join(" ", tokens.Take(firstKwIdx));
+        var selector = new StringBuilder();
+        var args = new List<string>();
+
+        int i2 = firstKwIdx;
+        while (i2 < tokens.Count)
+        {
+            if (!IsKeywordToken(tokens[i2])) return null;
+            selector.Append(tokens[i2]);
+            i2++;
+            var argTokens = new List<string>();
+            while (i2 < tokens.Count && !IsKeywordToken(tokens[i2]))
+            {
+                argTokens.Add(tokens[i2]);
+                i2++;
+            }
+            if (argTokens.Count == 0) return null;
+            args.Add(string.Join(" ", argTokens));
+        }
+
+        return (receiver, selector.ToString(), args);
+    }
+
+    private static bool IsKeywordToken(string tok)
+        => tok.Length >= 2 && tok.EndsWith(':') && char.IsLetter(tok[0]) && tok[..^1].All(ch => char.IsLetterOrDigit(ch) || ch == '_');
+
+    private static (string Left, string Op, string Right)? SplitTopLevelBinaryOp(string expr)
+    {
+        var ops = new[] { "==", "~=", "!=", "<=", ">=", "+", "-", "*", "/", ",", "<", ">", "=" };
+        int paren = 0, bracket = 0, brace = 0;
+        bool inStr = false;
+
+        for (int i = 0; i < expr.Length; i++)
+        {
+            char c = expr[i];
+            if (c == '\'') { inStr = !inStr; continue; }
+            if (inStr) continue;
+            if (c == '(') paren++;
+            else if (c == ')') paren--;
+            else if (c == '[') bracket++;
+            else if (c == ']') bracket--;
+            else if (c == '{') brace++;
+            else if (c == '}') brace--;
+            else if (paren == 0 && bracket == 0 && brace == 0 && i > 0)
+            {
+                foreach (var op in ops)
+                {
+                    if (i + op.Length < expr.Length && expr.AsSpan(i, op.Length).SequenceEqual(op))
+                    {
+                        if (op == "=" && (expr[i - 1] == ':' || expr[i - 1] == '=' || expr[i - 1] == '~' || expr[i - 1] == '!' || expr[i - 1] == '<' || expr[i - 1] == '>'))
+                            continue;
+                        if (op == "-" && i + 1 < expr.Length && expr[i + 1] == '>')
+                            continue;
+                        var left = expr[..i].Trim();
+                        var right = expr[(i + op.Length)..].Trim();
+                        if (left.Length > 0 && right.Length > 0)
+                            return (left, op, right);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static int FindTopLevelAssign(string text)
+    {
+        int paren = 0, bracket = 0, brace = 0;
+        bool inStr = false;
+        for (int i = 0; i < text.Length - 1; i++)
+        {
+            char c = text[i];
+            if (c == '\'') { inStr = !inStr; continue; }
+            if (inStr) continue;
+            if (c == '(') paren++;
+            else if (c == ')') paren--;
+            else if (c == '[') bracket++;
+            else if (c == ']') bracket--;
+            else if (c == '{') brace++;
+            else if (c == '}') brace--;
+            else if (paren == 0 && bracket == 0 && brace == 0 && c == ':' && text[i + 1] == '=')
+                return i;
+        }
+        return -1;
+    }
+
+    private static int FindTopLevelArrow(string text)
+    {
+        int paren = 0, bracket = 0, brace = 0;
+        bool inStr = false;
+        for (int i = 0; i < text.Length - 1; i++)
+        {
+            char c = text[i];
+            if (c == '\'') { inStr = !inStr; continue; }
+            if (inStr) continue;
+            if (c == '(') paren++;
+            else if (c == ')') paren--;
+            else if (c == '[') bracket++;
+            else if (c == ']') bracket--;
+            else if (c == '{') brace++;
+            else if (c == '}') brace--;
+            else if (paren == 0 && bracket == 0 && brace == 0 && c == '-' && text[i + 1] == '>')
+                return i;
+        }
+        return -1;
+    }
+
+    private static int FindBlockParamSeparator(string inner)
+    {
+        var trimmed = inner.TrimStart();
+        if (!trimmed.StartsWith(':')) return -1;
+        int pipe = inner.IndexOf('|');
+        if (pipe < 0) return -1;
+        var before = inner[..pipe].Trim();
+        return Regex.IsMatch(before, @"^(?::[A-Za-z_][A-Za-z0-9_]*\s*)+$") ? pipe : -1;
+    }
+
+    private static bool IsBracketBlock(string expr)
+        => expr.StartsWith('[') && expr.EndsWith(']') && IsSingleBalancedGroup(expr, '[', ']');
+
+    private static bool IsSingleStringLiteral(string expr)
+    {
+        if (expr.Length < 2 || expr[0] != '\'' || expr[^1] != '\'') return false;
+        for (int i = 1; i < expr.Length - 1; i++)
+        {
+            if (expr[i] == '\'')
+            {
+                if (i + 1 < expr.Length - 1 && expr[i + 1] == '\'') { i++; continue; }
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool IsSingleBalancedGroup(string expr, char open, char close)
+    {
+        if (expr.Length < 2 || expr[0] != open || expr[^1] != close) return false;
+        int depth = 0;
+        bool inStr = false;
+        for (int i = 0; i < expr.Length; i++)
+        {
+            char c = expr[i];
+            if (c == '\'') { inStr = !inStr; continue; }
+            if (inStr) continue;
+            if (c == open) depth++;
+            else if (c == close)
+            {
+                depth--;
+                if (depth == 0 && i < expr.Length - 1) return false;
+            }
+        }
+        return depth == 0;
+    }
+
+    private static string UnescapeSmalltalkString(string s)
+        => s.Replace("''", "'");
+}

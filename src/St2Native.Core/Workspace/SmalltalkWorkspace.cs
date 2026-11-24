@@ -252,14 +252,21 @@ public class SmalltalkWorkspace
         var desktopEmitter = new CSharpDesktopEmitter(Mapper);
 
         File.WriteAllText(Path.Combine(swiftDir, $"{outFolderName}.swift"), swiftEmitter.Emit(targetClasses, targetMethods, resolved));
+        File.WriteAllText(Path.Combine(swiftDir, "main.swift"), swiftEmitter.EmitMainSwift(targetClasses, resolved));
         if (resolved is not null)
-            File.WriteAllText(Path.Combine(swiftDir, "Package.swift"), swiftEmitter.EmitPackageSwift(resolved));
+            File.WriteAllText(Path.Combine(swiftDir, "Package.swift"), swiftEmitter.EmitPackageSwift(resolved, ProjectRoot, swiftDir));
 
         File.WriteAllText(Path.Combine(kotlinDir, $"{outFolderName}.kt"), kotlinEmitter.Emit(targetClasses, targetMethods, resolved));
+        File.WriteAllText(Path.Combine(kotlinDir, "Main.kt"), kotlinEmitter.EmitMainKt(targetClasses, resolved));
         if (resolved is not null)
-            File.WriteAllText(Path.Combine(kotlinDir, "build.gradle.kts"), kotlinEmitter.EmitBuildGradleKts(resolved));
+        {
+            File.WriteAllText(Path.Combine(kotlinDir, "build.gradle.kts"), kotlinEmitter.EmitBuildGradleKts(resolved, ProjectRoot, kotlinDir));
+            File.WriteAllText(Path.Combine(kotlinDir, "settings.gradle.kts"), kotlinEmitter.EmitSettingsGradleKts(resolved));
+        }
 
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.g.cs"), csharpEmitter.Emit(targetClasses, targetMethods, resolved));
+        File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.csproj"), csharpEmitter.EmitCsproj(resolved));
+        File.WriteAllText(Path.Combine(csharpDir, "Program.cs"), csharpEmitter.EmitProgramCs(targetClasses, resolved));
 
         File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.g.cs"), desktopEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.csproj"), desktopEmitter.EmitCsproj(resolved));
