@@ -1,0 +1,33 @@
+SmallSharpProject subclass: #CounterMobileProject
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+CounterMobileProject class >> spec [
+    <protocol: 'project-spec'>
+    ^ #{
+        #name -> 'CounterMobileApp'.
+        #entryClass -> #CounterApp.
+        #packages -> #( 'App' ).
+        #targets -> #( #swift #kotlin #csharpDesktop ).
+        #excludeProtocols -> #( 'tests' 'dev-playground' 'project-spec' ).
+        #interopLibraries -> #( ).
+        #assets -> #( )
+    }
+]
+
+SmallSharpProject subclass: #CheckoutSuiteProject
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+CheckoutSuiteProject class >> spec [
+    <protocol: 'project-spec'>
+    ^ #{
+        #name -> 'CheckoutSuite'.
+        #entryClass -> #CheckoutService.
+        #packages -> #( 'App' ).
+        #targets -> #( #swift #kotlin #csharp #csharpDesktop ).
+        #excludeProtocols -> #( 'tests' 'dev-playground' 'project-spec' ).
+        #interopLibraries -> #( 'SwiftCryptoKitWrapper' 'KotlinSyncEngine' ).
+        #assets -> #( 'receipt-logo.png' )
+    }
+]

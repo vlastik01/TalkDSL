@@ -1,0 +1,47 @@
+---
+description: SmallSharp MVU DSL conventions and the feat/* to develop to main pull-request workflow
+alwaysApply: true
+---
+
+# SmallSharp DSL and Git workflow
+
+## MVU boundaries
+- Put every state change in `update:model:`. It must be deterministic for the same message and model.
+- Keep `view:dispatch:` to the declarative widget tree. Dispatch messages; do not mutate the model there.
+
+```smalltalk
+CounterApp >> update: msg model: model [
+    (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: (count + step) ].
+    ^ model
+]
+```
+
+## Pattern matching and immutable updates
+- Every `match:` dictionary includes a `#_` wildcard branch.
+- Update dictionaries and lists with `at:putImmutable:`, `addImmutable:`, and `removeAtImmutable:`.
+
+```smalltalk
+^ msg match: #{
+    #addSample -> [ model at: #items putImmutable: (items addImmutable: 'New Task Item') ].
+    #_ -> [ model ]
+}
+```
+
+## Cascades
+- End a widget cascade with `; yourself` when the expression must return the receiver.
+
+```smalltalk
+^ HorizontalStack new
+    spacing: 12;
+    add: (Button new text: '+'; yourself);
+    yourself
+```
+
+## Interpreter and emitter parity
+- Selectors, blocks (`[ ... ]`), and platform files (`.ios.st`, `.android.st`, `.macos.st`, `.win.st`, `.desktop.st`, `.cs.st`) must stay valid for `SmalltalkInterpreter` and for `SwiftEmitter`, `KotlinEmitter`, `CSharpEmitter`, and `CSharpDesktopEmitter`.
+- Statement periods separate statements. Decimal points stay inside numeric literals (`0.08`).
+
+## Git pipeline
+- Branch features from `develop`: `git checkout -b feat/<feature-name> develop`.
+- Open pull requests into `develop`. Address review feedback there, then merge.
+- Promote a stable `develop` batch with a pull request into `main`.

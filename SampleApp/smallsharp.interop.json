@@ -1,0 +1,55 @@
+{
+  "libraries": [
+    {
+      "name": "SmallSharp.NativeAotLib",
+      "kind": "csharp-aot",
+      "packageOrPath": "../interop/CSharpNativeAotLib",
+      "imports": ["SmallSharpAot", "SmallSharp.NativeAotLib"]
+    },
+    {
+      "name": "SwiftCryptoKitWrapper",
+      "kind": "swift-spm",
+      "packageOrPath": "../interop/SwiftCryptoKitWrapper",
+      "imports": ["SwiftCryptoKitWrapper"]
+    },
+    {
+      "name": "KotlinSyncEngine",
+      "kind": "kmp-gradle",
+      "packageOrPath": "../interop/KotlinSyncEngine",
+      "imports": ["com.smallsharp.sync.OfflineSyncEngine"]
+    },
+    {
+      "name": "Newtonsoft.Json",
+      "kind": "nuget",
+      "nugetPackage": "Newtonsoft.Json",
+      "nugetVersion": "13.0.3",
+      "imports": ["Newtonsoft.Json"]
+    }
+  ],
+  "mappings": [
+    {
+      "receiverType": "PricingEngine",
+      "selector": "calculateTotalFor:taxRate:",
+      "swiftTemplate": "ss_calculate_tax({0}, {1})",
+      "kotlinTemplate": "NativeAotBridge.calculateTax({0}, {1})",
+      "csharpTemplate": "PricingEngineExports.CalculateTax({0}, {1})",
+      "csharpDesktopTemplate": "Math.Round((double){0} * (1.0 + (double){1}), 2)"
+    },
+    {
+      "receiverType": "BiometricVault",
+      "selector": "sealSecret:withSeed:",
+      "swiftTemplate": "{receiver}.sealSecret({0}, keySeed: {1})",
+      "kotlinTemplate": "AndroidKeystoreVault.sealSecret({0}, {1})",
+      "csharpTemplate": "DotNetVault.SealSecret({0}, {1})",
+      "csharpDesktopTemplate": "Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes((string){0} + (string){1})))"
+    },
+    {
+      "receiverType": "OfflineSyncEngine",
+      "selector": "enqueueId:payload:",
+      "swiftTemplate": "OfflineSyncEngine(endpointUrl: \"https://api.example.com\").enqueueRecord(entityId: {0}, payloadJson: {1})",
+      "kotlinTemplate": "{receiver}.enqueueRecord({0}, {1})",
+      "csharpTemplate": "LocalSyncQueue.Enqueue({0}, {1})",
+      "csharpDesktopTemplate": "SmalltalkClrRuntime.SendDynamic({receiver}, \"EnqueueRecord\", {0}, {1})"
+    }
+  ]
+}

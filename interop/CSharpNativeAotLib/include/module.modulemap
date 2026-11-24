@@ -1,0 +1,4 @@
+module SmallSharpAot {
+    header "smallsharp_aot.h"
+    export *
+}

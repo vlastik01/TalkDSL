@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmallSharp (st2native) — Architecture Documentation</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #162032;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #34d399;
+      --border: #334155;
+      --code-bg: #0b1120;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 2.5rem 2rem;
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 1.25rem; }
+    h1 { margin: 0 0 0.5rem; font-size: 2.1rem; color: #f8fafc; }
+    .subtitle { color: var(--muted); font-size: 1.05rem; max-width: 780px; margin: 0; }
+    nav {
+      background: var(--panel-alt);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    nav .container {
+      display: flex;
+      gap: 1.25rem;
+      overflow-x: auto;
+      padding-top: 0.75rem;
+      padding-bottom: 0.75rem;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    nav a:hover { color: var(--accent); }
+    main { padding: 2rem 0 4rem; }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.75rem;
+      margin-bottom: 1.75rem;
+    }
+    h2 {
+      margin-top: 0;
+      font-size: 1.45rem;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.5rem;
+    }
+    h3 { color: #f1f5f9; margin-top: 1.35rem; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: var(--code-bg);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      color: #7dd3fc;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      color: #e2e8f0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+      font-size: 0.92rem;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.65rem 0.8rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: var(--panel-alt); color: #f8fafc; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1rem;
+    }
+    .card {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.15rem;
+    }
+    .badge {
+      display: inline-block;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 999px;
+      padding: 0.15rem 0.6rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-bottom: 0.4rem;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      padding: 2rem 0;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <span class="badge">Architecture Specification</span>
+      <h1>SmallSharp (st2native) System Architecture</h1>
+      <p class="subtitle">
+        A Smalltalk-inspired language, live Avalonia System Browser, AST tree-walking interpreter,
+        tree-shaking project extractor, and multi-target native source transpiler for Swift, Kotlin,
+        C# NativeAOT, and non-AOT C# Desktop JIT.
+      </p>
+    </div>
+  </header>
+
+  <nav>
+    <div class="container">
+      <a href="#overview">1. Execution Model</a>
+      <a href="#workspace-ast">2. Workspace, AST &amp; Namespaces</a>
+      <a href="#extractor">3. Project Extractor</a>
+      <a href="#emitters">4. Emitters &amp; Interop</a>
+      <a href="#browser">5. SmalltalkBrowser &amp; CLI</a>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section id="overview">
+      <h2>1. Dual Execution Model (No Bytecode VM)</h2>
+      <p>
+        SmallSharp avoids maintaining a custom Smalltalk bytecode format or virtual machine. Instead, it separates
+        interactive development from production compilation:
+      </p>
+      <div class="grid-2">
+        <div class="card">
+          <span class="badge">Development Mode</span>
+          <h3>Live AST Tree-Walking Interpreter</h3>
+          <p>
+            <code>SmalltalkInterpreter</code> evaluates parsed AST nodes directly in memory for
+            <code>SmalltalkBrowser</code> (live MVU desktop app runner and <strong>Print It</strong> workspace)
+            as well as <code>st2native eval</code>. Unary, binary, and keyword message precedence, lexical blocks
+            (<code>[ :x | ... ]</code>), cascades (<code>;</code>), <code>yourself</code>, immutable collections,
+            and <code>match:</code> pattern matching are executed directly against runtime objects.
+          </p>
+        </div>
+        <div class="card">
+          <span class="badge">Production Mode</span>
+          <h3>Source-to-Source Native Transpilation</h3>
+          <p>
+            For deployment, emitters translate classes, methods, and interop bindings into idiomatic target source
+            code with line traceability directives (<code>#sourceLocation</code> in Swift and <code>#line</code> in C#):
+            Swift/SwiftUI, Kotlin/Jetpack Compose, C# NativeAOT, and non-AOT C# Desktop (CLR/JIT with Avalonia).
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="workspace-ast">
+      <h2>2. Workspace, AST, Namespaces &amp; Surgical Saving</h2>
+      <p>
+        <code>SmalltalkWorkspace</code> loads <code>*.st</code> files across the project directory (excluding
+        <code>Generated/</code>) via <code>SmalltalkParser</code>, producing <code>ClassNode</code> and
+        <code>MethodNode</code> structures tracked with character offsets (<code>StartOffset</code>, <code>EndOffset</code>)
+        and line numbers.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Component</th>
+            <th>Primary Responsibility</th>
+            <th>Key Capabilities</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>SmalltalkNodes.cs</code></td>
+            <td>AST &amp; Platform Metadata</td>
+            <td>Defines <code>ClassNode</code>, <code>MethodNode</code>, and <code>TargetPlatform</code> (<code>Shared</code>, <code>iOS</code>, <code>Android</code>, <code>macOS</code>, <code>Windows</code>, <code>CSharp</code>, <code>CSharpDesktop</code>).</td>
+          </tr>
+          <tr>
+            <td><code>SmalltalkParser.cs</code></td>
+            <td>Source Parsing &amp; Offset Indexing</td>
+            <td>Parses class definitions (<code>subclass:</code>), instance/class methods (<code>&gt;&gt;</code> / <code>class &gt;&gt;</code>), protocol pragmas (<code>&lt;protocol: '...'&gt;</code>), temporaries, and platform conventions (<code>.ios.st</code>, <code>.android.st</code>, <code>.macos.st</code>, <code>.win.st</code> / <code>.windows.st</code>, <code>.desktop.st</code>, <code>.cs.st</code>).</td>
+          </tr>
+          <tr>
+            <td><code>SmalltalkWorkspace.cs</code></td>
+            <td>Image &amp; Build Coordinator</td>
+            <td>Maintains classes, methods, discovered <code>SmallSharpProject</code> specs, active project selection, surgical method replacement (<code>SaveMethodSource</code>), and target generation.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="extractor">
+      <h2>3. Declarative Projects &amp; Tree-Shaking Extractor</h2>
+      <p>
+        Projects are declared as subclasses of <code>SmallSharpProject</code> with a class-side <code>spec</code>
+        method returning a dictionary of settings (<code>#name</code>, <code>#entryClass</code>, <code>#packages</code>,
+        <code>#targets</code>, <code>#excludeProtocols</code>, <code>#interopLibraries</code>, <code>#assets</code>).
+      </p>
+      <pre>SmallSharpProject subclass: #CounterMobileProject
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+CounterMobileProject class &gt;&gt; spec [
+    &lt;protocol: 'project-spec'&gt;
+    ^ #{
+        #name -&gt; 'CounterMobileApp'.
+        #entryClass -&gt; #CounterApp.
+        #packages -&gt; #( 'App' ).
+        #targets -&gt; #( #swift #kotlin #csharpDesktop ).
+        #excludeProtocols -&gt; #( 'tests' 'dev-playground' 'project-spec' ).
+        #interopLibraries -&gt; #( ).
+        #assets -&gt; #( )
+    }
+]</pre>
+      <h3>Extraction Pipeline (<code>ProjectExtractor.Extract</code>)</h3>
+      <ol>
+        <li><strong>Root Seeding:</strong> Seeds reachability from <code>#entryClass</code> and any classes belonging to declared <code>#packages</code> (excluding project spec classes themselves).</li>
+        <li><strong>Transitive Reference Walk:</strong> Traverses superclass chains and method bodies (stripping comments and strings) to discover referenced classes, symbol class names, platform extensions, external receivers, and <code>Asset</code> lookups.</li>
+        <li><strong>Protocol Pruning:</strong> Removes methods whose <code>&lt;protocol&gt;</code> matches <code>#excludeProtocols</code> (such as <code>dev-playground</code> or <code>tests</code>) and records unreferenced classes as pruned.</li>
+        <li><strong>Library &amp; Asset Scoping:</strong> Resolves required libraries from <code>smallsharp.interop.json</code> and collects referenced assets into a <code>ResolvedProjectSpec</code>.</li>
+      </ol>
+    </section>
+
+    <section id="emitters">
+      <h2>4. Target Emitters &amp; Interop Mapping</h2>
+      <p>
+        <code>SelectorMapper</code> loads <code>smallsharp.interop.json</code> to bind Smalltalk receiver/selector
+        pairs to target-specific templates and declare external libraries (Swift SPM, Kotlin Multiplatform/Gradle,
+        C# NativeAOT, or NuGet packages).
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Emitter</th>
+            <th>Output Artifacts</th>
+            <th>Runtime &amp; Platform Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>SwiftEmitter</code></td>
+            <td><code>&lt;Name&gt;.swift</code>, <code>Package.swift</code></td>
+            <td>Emits Swift classes, SwiftUI/Foundation/UIKit imports, and scoped SPM dependencies.</td>
+          </tr>
+          <tr>
+            <td><code>KotlinEmitter</code></td>
+            <td><code>&lt;Name&gt;.kt</code>, <code>build.gradle.kts</code></td>
+            <td>Emits Kotlin classes, KMP/Android imports, and scoped Gradle dependencies.</td>
+          </tr>
+          <tr>
+            <td><code>CSharpEmitter</code></td>
+            <td><code>&lt;Name&gt;.g.cs</code></td>
+            <td>Emits C# partial classes with <code>#line</code> directives suited for NativeAOT compilation.</td>
+          </tr>
+          <tr>
+            <td><code>CSharpDesktopEmitter</code></td>
+            <td><code>&lt;Name&gt;.g.cs</code>, <code>&lt;Name&gt;.csproj</code>, <code>SmallSharpDesktopRuntime.cs</code></td>
+            <td>Targets non-AOT .NET CLR/JIT (<code>&lt;PublishAot&gt;false&lt;/PublishAot&gt;</code> with tiered compilation &amp; PGO), Avalonia UI, dynamic dispatch, and NuGet <code>&lt;PackageReference&gt;</code> entries.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="browser">
+      <h2>5. SmalltalkBrowser &amp; CLI (<code>st2native</code>)</h2>
+      <ul>
+        <li><strong><code>SmalltalkBrowser</code> (Avalonia UI):</strong> Provides a 4-pane browser (Packages, Classes with Class Side toggle, Protocols, Methods), inline method editor with <code>Ctrl+S</code> / <code>Cmd+S</code> saving, <strong>Project Extraction Manifest</strong> diagnostics, target code preview tabs, <strong>Print It</strong> (<code>Ctrl+P</code> / <code>Cmd+P</code>) expression evaluation, and <strong>▶ Run Desktop App</strong> live MVU execution.</li>
+        <li><strong><code>St2Native.Cli</code> (<code>st2native</code>):</strong> Supports one-shot expression evaluation (<code>st2native eval &lt;projectDir&gt; "&lt;expr&gt;"</code>) and project extraction + code generation into <code>Generated/&lt;ProjectName&gt;/</code>.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    SmallSharp (st2native) Architecture Documentation
+  </footer>
+</body>
+</html>

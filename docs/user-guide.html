@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmallSharp (st2native) — User Guide</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #162032;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #34d399;
+      --accent-2: #38bdf8;
+      --border: #334155;
+      --code-bg: #0b1120;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 2.5rem 2rem;
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 1.25rem; }
+    h1 { margin: 0 0 0.5rem; font-size: 2.1rem; color: #f8fafc; }
+    .subtitle { color: var(--muted); font-size: 1.05rem; max-width: 780px; margin: 0; }
+    nav {
+      background: var(--panel-alt);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    nav .container {
+      display: flex;
+      gap: 1.25rem;
+      overflow-x: auto;
+      padding-top: 0.75rem;
+      padding-bottom: 0.75rem;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    nav a:hover { color: var(--accent); }
+    main { padding: 2rem 0 4rem; }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.75rem;
+      margin-bottom: 1.75rem;
+    }
+    h2 {
+      margin-top: 0;
+      font-size: 1.45rem;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.5rem;
+    }
+    h3 { color: #f1f5f9; margin-top: 1.35rem; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: var(--code-bg);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      color: #6ee7b7;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      color: #e2e8f0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+      font-size: 0.92rem;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.65rem 0.8rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: var(--panel-alt); color: #f8fafc; }
+    .badge {
+      display: inline-block;
+      background: rgba(52, 211, 153, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      border-radius: 999px;
+      padding: 0.15rem 0.6rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-bottom: 0.4rem;
+    }
+    .tip {
+      background: var(--panel-alt);
+      border-left: 4px solid var(--accent-2);
+      padding: 0.85rem 1rem;
+      border-radius: 0 6px 6px 0;
+      margin-top: 1rem;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      padding: 2rem 0;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <span class="badge">Developer &amp; User Guide</span>
+      <h1>SmallSharp (st2native) User Guide</h1>
+      <p class="subtitle">
+        Get started with the Smalltalk System Browser, live workspace evaluation, MVU desktop apps,
+        project extraction, NuGet desktop interop, and native code generation.
+      </p>
+    </div>
+  </header>
+
+  <nav>
+    <div class="container">
+      <a href="#quickstart">1. Quick Start</a>
+      <a href="#browser-workflow">2. Using SmalltalkBrowser</a>
+      <a href="#projects">3. Defining &amp; Extracting Projects</a>
+      <a href="#desktop-nuget">4. Desktop &amp; NuGet Packages</a>
+      <a href="#cli">5. CLI Reference</a>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section id="quickstart">
+      <h2>1. Quick Start</h2>
+      <p>Run the Avalonia System Browser against <code>SampleApp</code> or invoke the CLI directly from the repository root:</p>
+      <pre># Launch the 4-pane Smalltalk System Browser &amp; Live Runtime
+dotnet run --project src/SmalltalkBrowser -- SampleApp
+
+# Extract and generate native targets for a specific project
+dotnet run --project src/St2Native.Cli -- SampleApp CounterMobileApp
+dotnet run --project src/St2Native.Cli -- SampleApp CheckoutSuite
+
+# Evaluate a Smalltalk expression from the command line
+dotnet run --project src/St2Native.Cli -- eval SampleApp "PricingEngine calculateTotalFor: 100 taxRate: 0.08"</pre>
+    </section>
+
+    <section id="browser-workflow">
+      <h2>2. Using <code>SmalltalkBrowser</code></h2>
+      <ol>
+        <li><strong>Browse &amp; Edit Methods:</strong> Select a <strong>Package</strong>, pick a <strong>Class</strong> (toggle <strong>Class Side</strong> for class methods), choose a <strong>Protocol</strong>, and click a <strong>Method</strong>. Edit in the <strong>Smalltalk Source (.st)</strong> tab and press <code>Ctrl+S</code> (or <code>Cmd+S</code>) to save surgically back to disk and rebuild targets.</li>
+        <li><strong>Evaluate With Print It:</strong> Open the <strong>Workspace (Print It: Ctrl+P)</strong> tab, select any Smalltalk expression, and press <code>Ctrl+P</code> (or <code>Cmd+P</code>) to evaluate it with <code>SmalltalkInterpreter</code> and insert the result inline.</li>
+        <li><strong>Run an MVU App Live:</strong> Click <strong>▶ Run Desktop App</strong> in the top toolbar to launch the active project's entry MVU class (such as <code>CounterApp</code> or <code>TodoApp</code>) in a live interactive window with real-time state inspection.</li>
+        <li><strong>Inspect Extraction &amp; Code:</strong> Switch to <strong>Project Extraction Manifest</strong> to see included vs. pruned classes/methods, or inspect <strong>Extracted Swift</strong>, <strong>Extracted Kotlin</strong>, <strong>Extracted C# Desktop (JIT)</strong>, and <strong>Extracted C# NativeAOT</strong>.</li>
+      </ol>
+      <div class="tip">
+        <strong>Tip:</strong> Tag exploratory or scratch methods with <code>&lt;protocol: 'dev-playground'&gt;</code> so you can iterate freely in the browser while keeping them out of extracted native builds.
+      </div>
+    </section>
+
+    <section id="projects">
+      <h2>3. Defining &amp; Extracting Projects</h2>
+      <p>
+        To emit a standalone native build without bundling unrelated classes or scratchpads, define a subclass of
+        <code>SmallSharpProject</code> with a class-side <code>spec</code> method:
+      </p>
+      <pre>SmallSharpProject subclass: #MyDesktopProject
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+MyDesktopProject class &gt;&gt; spec [
+    &lt;protocol: 'project-spec'&gt;
+    ^ #{
+        #name -&gt; 'MyDesktopApp'.
+        #entryClass -&gt; #TodoApp.
+        #packages -&gt; #( 'App' ).
+        #targets -&gt; #( #csharpDesktop #swift #kotlin ).
+        #excludeProtocols -&gt; #( 'tests' 'dev-playground' 'project-spec' ).
+        #interopLibraries -&gt; #( 'Newtonsoft.Json' ).
+        #assets -&gt; #( )
+    }
+]</pre>
+      <p>
+        Select the project from the <strong>Active Project</strong> dropdown in <code>SmalltalkBrowser</code> and click
+        <strong>Extract &amp; Build Native Project</strong> to write scoped outputs to <code>Generated/&lt;Name&gt;/</code>.
+      </p>
+    </section>
+
+    <section id="desktop-nuget">
+      <h2>4. Desktop Target &amp; Using NuGet Packages</h2>
+      <p>
+        The C# Desktop target (<code>Generated/&lt;Name&gt;/CSharpDesktop/</code>) compiles with
+        <code>&lt;PublishAot&gt;false&lt;/PublishAot&gt;</code> on standard .NET CLR/JIT alongside Avalonia UI:
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Context</th>
+            <th>How to Use NuGet Packages</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Generated C# Desktop Project</strong></td>
+            <td>Declare libraries with <code>nugetPackage</code> and <code>nugetVersion</code> in <code>smallsharp.interop.json</code> (and list them in <code>#interopLibraries</code> or trigger them via <code>csharpDesktopTemplate</code> mappings) so they appear as <code>&lt;PackageReference&gt;</code> entries in the emitted <code>.csproj</code>, or add packages directly to the generated project.</td>
+          </tr>
+          <tr>
+            <td><strong>Live <code>SmalltalkBrowser</code> Preview</strong></td>
+            <td>Because <code>SmalltalkBrowser</code> executes via the in-memory <code>SmalltalkInterpreter</code> AST evaluator rather than compiling C# on every edit, reference the NuGet package in <code>St2Native.Core</code> / <code>SmalltalkBrowser</code> and expose a wrapper global or primitive in <code>SmalltalkInterpreter</code> when you want live browser evaluation.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="cli">
+      <h2>5. CLI (<code>st2native</code>) Commands</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Command</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- &lt;projectDir&gt;</code></td>
+            <td>Loads the workspace, extracts the active project (or all classes if none is defined), and emits native targets.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- &lt;projectDir&gt; &lt;ProjectName&gt;</code></td>
+            <td>Selects a named or class-named <code>SmallSharpProject</code> and emits its extracted native project.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- eval &lt;projectDir&gt; "&lt;expr&gt;"</code></td>
+            <td>Evaluates a Smalltalk expression using the tree-walking interpreter and prints the result.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer>
+    SmallSharp (st2native) User Guide
+  </footer>
+</body>
+</html>

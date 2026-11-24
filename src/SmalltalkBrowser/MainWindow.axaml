@@ -1,0 +1,130 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:avaloniaEdit="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
+        x:Class="SmalltalkBrowser.MainWindow"
+        Title="SmallSharp — System Browser &amp; Native Project Extractor"
+        Width="1280" Height="820">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="#1E1E2E" Padding="10,8" BorderBrush="#313244" BorderThickness="0,0,0,1">
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Text="Active Project:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#CDD6F4"/>
+        <ComboBox Width="280"
+                  ItemsSource="{Binding ProjectOptions}"
+                  SelectedItem="{Binding SelectedProjectOption}"/>
+        <Button Content="Extract &amp; Build Native Project"
+                Command="{Binding ExtractAndBuildProjectCommand}"
+                Background="#89B4FA" Foreground="#11111B" FontWeight="Bold"/>
+        <Button Content="Save Method (Ctrl+S)"
+                Command="{Binding SaveMethodCommand}"/>
+        <Button Name="RunDesktopAppButton"
+                Content="▶ Run Desktop App"
+                Background="#A6E3A1" Foreground="#11111B" FontWeight="Bold"/>
+      </StackPanel>
+    </Border>
+
+    <Border DockPanel.Dock="Bottom" Background="#181825" Padding="10,5">
+      <TextBlock Text="{Binding StatusMessage}" Foreground="#A6ADC8" FontSize="12"/>
+    </Border>
+
+    <Grid RowDefinitions="240, 4, *">
+      <Grid Grid.Row="0" ColumnDefinitions="*,*,*,*">
+        <Border Grid.Column="0" BorderBrush="#313244" BorderThickness="0,0,1,0" Padding="6">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Text="Packages" FontWeight="Bold" Margin="4,0,0,4"/>
+            <ListBox ItemsSource="{Binding Packages}" SelectedItem="{Binding SelectedPackage}"/>
+          </DockPanel>
+        </Border>
+
+        <Border Grid.Column="1" BorderBrush="#313244" BorderThickness="0,0,1,0" Padding="6">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="4,0,0,4">
+              <TextBlock Text="Classes" FontWeight="Bold" VerticalAlignment="Center"/>
+              <ToggleButton Content="Class Side" IsChecked="{Binding IsClassSide}" FontSize="11" Padding="6,2"/>
+            </StackPanel>
+            <ListBox ItemsSource="{Binding Classes}" SelectedItem="{Binding SelectedClass}">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding Name}"/>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </Border>
+
+        <Border Grid.Column="2" BorderBrush="#313244" BorderThickness="0,0,1,0" Padding="6">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Text="Protocols" FontWeight="Bold" Margin="4,0,0,4"/>
+            <ListBox ItemsSource="{Binding Protocols}" SelectedItem="{Binding SelectedProtocol}"/>
+          </DockPanel>
+        </Border>
+
+        <Border Grid.Column="3" Padding="6">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Text="Methods" FontWeight="Bold" Margin="4,0,0,4"/>
+            <ListBox ItemsSource="{Binding Methods}" SelectedItem="{Binding SelectedMethod}">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding Selector}"/>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </Border>
+      </Grid>
+
+      <GridSplitter Grid.Row="1" Background="#313244" ResizeDirection="Rows"/>
+
+      <TabControl Grid.Row="2">
+        <TabItem Header="Smalltalk Source (.st)">
+          <avaloniaEdit:TextEditor Name="SmalltalkEditor"
+                                   FontFamily="Consolas, Menlo, monospace"
+                                   FontSize="14"
+                                   ShowLineNumbers="True"/>
+        </TabItem>
+
+        <TabItem Header="Project Extraction Manifest">
+          <DockPanel Margin="10">
+            <TextBox DockPanel.Dock="Top"
+                     Text="{Binding ExtractionSummary}"
+                     IsReadOnly="True"
+                     AcceptsReturn="True"
+                     FontFamily="Consolas, Menlo, monospace"
+                     Height="150"
+                     Margin="0,0,0,8"/>
+            <ListBox ItemsSource="{Binding ExtractionDiagnostics}">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="{Binding Kind}" FontWeight="Bold" Width="80" Foreground="#89B4FA"/>
+                    <TextBlock Text="{Binding Item}" FontWeight="SemiBold" Width="280"/>
+                    <TextBlock Text="{Binding Reason}" Foreground="#A6ADC8"/>
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </TabItem>
+
+        <TabItem Header="Extracted Swift">
+          <avaloniaEdit:TextEditor Name="SwiftEditor" IsReadOnly="True" FontFamily="Consolas, Menlo, monospace" FontSize="13" ShowLineNumbers="True"/>
+        </TabItem>
+
+        <TabItem Header="Extracted Kotlin">
+          <avaloniaEdit:TextEditor Name="KotlinEditor" IsReadOnly="True" FontFamily="Consolas, Menlo, monospace" FontSize="13" ShowLineNumbers="True"/>
+        </TabItem>
+
+        <TabItem Header="Extracted C# Desktop (JIT)">
+          <avaloniaEdit:TextEditor Name="CSharpDesktopEditor" IsReadOnly="True" FontFamily="Consolas, Menlo, monospace" FontSize="13" ShowLineNumbers="True"/>
+        </TabItem>
+
+        <TabItem Header="Extracted C# NativeAOT">
+          <avaloniaEdit:TextEditor Name="CSharpEditor" IsReadOnly="True" FontFamily="Consolas, Menlo, monospace" FontSize="13" ShowLineNumbers="True"/>
+        </TabItem>
+
+        <TabItem Header="Workspace (Print It: Ctrl+P)">
+          <avaloniaEdit:TextEditor Name="WorkspaceEditor" FontFamily="Consolas, Menlo, monospace" FontSize="14" ShowLineNumbers="True"/>
+        </TabItem>
+      </TabControl>
+    </Grid>
+  </DockPanel>
+</Window>
