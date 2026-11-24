@@ -1,0 +1,519 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using SmalltalkBrowser.ViewModels;
+using St2Native.Core.Designer;
+using St2Native.Core.Interpreter;
+
+namespace SmalltalkBrowser;
+
+public static class DesignerCanvasRenderer
+{
+    private static readonly IBrush SelectedBorderBrush = new SolidColorBrush(Color.Parse("#89B4FA"));
+    private static readonly IBrush SelectedBgTint = new SolidColorBrush(Color.FromArgb(28, 137, 180, 250));
+    private static readonly IBrush ContainerGuideBrush = new SolidColorBrush(Color.FromArgb(90, 127, 132, 156));
+    private static readonly IBrush TagBgBrush = new SolidColorBrush(Color.Parse("#89B4FA"));
+    private static readonly IBrush TagFgBrush = new SolidColorBrush(Color.Parse("#11111B"));
+
+    public static Control Render(VisualDesignerViewModel vm)
+    {
+        if (vm.RootNode is null)
+        {
+            // When viewing a dynamic override (e.g. `super view:`), still show a read-only live preview if possible.
+            if (vm.IsDynamicOverride && !string.IsNullOrWhiteSpace(vm.SelectedAppName))
+            {
+                var fallback = TryRenderLiveRuntimeView(vm);
+                if (fallback is not null)
+                    return fallback;
+            }
+
+            return new TextBlock
+            {
+                Text = vm.DesignerBanner,
+                Foreground = new SolidColorBrush(Color.Parse("#A6ADC8")),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(16)
+            };
+        }
+
+        var dispatchBlock = new DesignerDispatchBlock(
+            vm.Workspace.Interpreter,
+            msg =>
+            {
+                if (vm.IsInteractiveMode)
+                    vm.DispatchInteractiveMessage(msg);
+            });
+
+        var evalEnv = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["model"] = vm.PreviewModel,
+            ["dispatch"] = dispatchBlock
+        };
+
+        using (vm.Workspace.Interpreter.Debugger.Suspend())
+        {
+            return BuildNodeControl(vm.RootNode, vm, evalEnv);
+        }
+    }
+
+    private static Control? TryRenderLiveRuntimeView(VisualDesignerViewModel vm)
+    {
+        try
+        {
+            using (vm.Workspace.Interpreter.Debugger.Suspend())
+            {
+                var inst = vm.Workspace.Interpreter.Instantiate(vm.SelectedAppName!);
+                var noop = new DesignerDispatchBlock(vm.Workspace.Interpreter, _ => { });
+                var raw = vm.Workspace.Interpreter.SendMessage(inst, "view:dispatch:", vm.PreviewModel, noop);
+                if (raw is StWidgetNode stNode)
+                {
+                    return new StackPanel
+                    {
+                        Spacing = 8,
+                        Children =
+                        {
+                            new Border
+                            {
+                                Background = new SolidColorBrush(Color.Parse("#313244")),
+                                CornerRadius = new CornerRadius(4),
+                                Padding = new Thickness(8, 4),
+                                Child = new TextBlock
+                                {
+                                    Text = "Read-only live preview (dynamic super view: override)",
+                                    FontSize = 11,
+                                    Foreground = new SolidColorBrush(Color.Parse("#F9E2AF"))
+                                }
+                            },
+                            BuildRuntimeWidgetPreview(stNode)
+                        }
+                    };
+                }
+            }
+        }
+        catch
+        {
+        }
+        return null;
+    }
+
+    private static Control BuildNodeControl(
+        DesignerWidgetNode node,
+        VisualDesignerViewModel vm,
+        Dictionary<string, object?> evalEnv)
+    {
+        object? Eval(string propKey)
+        {
+            var rawExpr = node.GetProp(propKey);
+            if (string.IsNullOrWhiteSpace(rawExpr)) return null;
+            try
+            {
+                return vm.Workspace.Interpreter.Evaluate(rawExpr, evalEnv);
+            }
+            catch
+            {
+                return rawExpr;
+            }
+        }
+
+        string EvalString(string propKey, string fallback)
+        {
+            var val = Eval(propKey);
+            if (val is null) return fallback;
+            if (val is StSymbol sym) return sym.Name;
+            return val.ToString() ?? fallback;
+        }
+
+        double EvalDouble(string propKey, double fallback)
+            => TryEvalDouble(propKey, out var d) ? d : fallback;
+
+        bool TryEvalDouble(string propKey, out double value)
+        {
+            var raw = Eval(propKey);
+            if (raw is not null)
+            {
+                try
+                {
+                    value = Convert.ToDouble(raw);
+                    return true;
+                }
+                catch
+                {
+                }
+            }
+            value = 0;
+            return false;
+        }
+
+        Control control;
+        bool handlesOwnBoxStyles = false;
+        bool interactive = vm.IsInteractiveMode;
+
+        switch (node.Kind)
+        {
+            case "VerticalStack":
+            {
+                var sp = new StackPanel
+                {
+                    Orientation = Orientation.Vertical,
+                    Spacing = EvalDouble("spacing", 8)
+                };
+                ApplyStackAlignment(sp, Eval("alignment"), isVertical: true);
+                foreach (var child in node.Children)
+                    sp.Children.Add(BuildNodeControl(child, vm, evalEnv));
+                if (node.Children.Count == 0 && !interactive)
+                    sp.Children.Add(MakeEmptyContainerHint("Empty VerticalStack"));
+                control = sp;
+                break;
+            }
+            case "HorizontalStack":
+            {
+                var sp = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = EvalDouble("spacing", 8)
+                };
+                ApplyStackAlignment(sp, Eval("alignment"), isVertical: false);
+                foreach (var child in node.Children)
+                    sp.Children.Add(BuildNodeControl(child, vm, evalEnv));
+                if (node.Children.Count == 0 && !interactive)
+                    sp.Children.Add(MakeEmptyContainerHint("Empty HorizontalStack"));
+                control = sp;
+                break;
+            }
+            case "ResponsiveStack":
+            {
+                var (vpW, _) = vm.GetViewportBounds();
+                var bp = EvalDouble("breakpoint", 600);
+                var isVert = vpW.HasValue && vpW.Value < bp;
+                var sp = new StackPanel
+                {
+                    Orientation = isVert ? Orientation.Vertical : Orientation.Horizontal,
+                    Spacing = EvalDouble("spacing", 8)
+                };
+                foreach (var child in node.Children)
+                    sp.Children.Add(BuildNodeControl(child, vm, evalEnv));
+                if (node.Children.Count == 0 && !interactive)
+                    sp.Children.Add(MakeEmptyContainerHint("Empty ResponsiveStack"));
+                control = sp;
+                break;
+            }
+            case "Card":
+            {
+                var sp = new StackPanel
+                {
+                    Orientation = Orientation.Vertical,
+                    Spacing = EvalDouble("spacing", 8)
+                };
+                foreach (var child in node.Children)
+                    sp.Children.Add(BuildNodeControl(child, vm, evalEnv));
+                if (node.Children.Count == 0 && !interactive)
+                    sp.Children.Add(MakeEmptyContainerHint("Empty Card"));
+                control = new Border
+                {
+                    Background = ParseBrush(Eval("backgroundColor")) ?? new SolidColorBrush(Color.Parse("#1E1E2E")),
+                    Padding = new Thickness(EvalDouble("padding", 16)),
+                    CornerRadius = new CornerRadius(EvalDouble("cornerRadius", 10)),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#45475A")),
+                    BorderThickness = new Thickness(1),
+                    Child = sp
+                };
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ScrollView":
+            {
+                var orient = Eval("orientation")?.ToString()?.TrimStart('#');
+                var isHoriz = string.Equals(orient, "horizontal", StringComparison.OrdinalIgnoreCase);
+                var sp = new StackPanel
+                {
+                    Orientation = isHoriz ? Orientation.Horizontal : Orientation.Vertical,
+                    Spacing = EvalDouble("spacing", 8)
+                };
+                foreach (var child in node.Children)
+                    sp.Children.Add(BuildNodeControl(child, vm, evalEnv));
+                if (node.Children.Count == 0 && !interactive)
+                    sp.Children.Add(MakeEmptyContainerHint("Empty ScrollView"));
+                control = new ScrollViewer
+                {
+                    HorizontalScrollBarVisibility = isHoriz
+                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = isHoriz
+                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    Content = sp
+                };
+                break;
+            }
+            case "Label":
+            {
+                var tb = new TextBlock
+                {
+                    Text = EvalString("text", "Label"),
+                    FontSize = EvalDouble("fontSize", 16),
+                    FontWeight = node.HasFlag("bold") ? FontWeight.Bold : FontWeight.Normal,
+                    FontStyle = node.HasFlag("italic") ? FontStyle.Italic : FontStyle.Normal,
+                    TextWrapping = TextWrapping.Wrap
+                };
+                var fg = ParseBrush(Eval("foregroundColor") ?? Eval("color"));
+                if (fg is not null) tb.Foreground = fg;
+                control = tb;
+                break;
+            }
+            case "Button":
+            {
+                var btn = new Button
+                {
+                    Content = EvalString("text", "Button"),
+                    IsHitTestVisible = interactive
+                };
+                var bg = ParseBrush(Eval("backgroundColor"));
+                if (bg is not null) btn.Background = bg;
+                var fg = ParseBrush(Eval("foregroundColor") ?? Eval("color"));
+                if (fg is not null) btn.Foreground = fg;
+                if (TryEvalDouble("padding", out var pad)) btn.Padding = new Thickness(pad);
+                if (TryEvalDouble("cornerRadius", out var cr)) btn.CornerRadius = new CornerRadius(cr);
+
+                if (interactive && Eval("onTap") is StBlock tapBlock)
+                    btn.Click += (_, _) => tapBlock.Value();
+
+                control = btn;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "TextField":
+            {
+                var tb = new TextBox
+                {
+                    Text = EvalString("text", ""),
+                    Watermark = EvalString("placeholder", ""),
+                    MinWidth = 140,
+                    IsHitTestVisible = interactive
+                };
+                var bg = ParseBrush(Eval("backgroundColor"));
+                if (bg is not null) tb.Background = bg;
+                var fg = ParseBrush(Eval("foregroundColor") ?? Eval("color"));
+                if (fg is not null) tb.Foreground = fg;
+
+                if (interactive && Eval("onChange") is StBlock changeBlock)
+                    tb.TextChanged += (_, _) => changeBlock.Value(tb.Text ?? "");
+
+                control = tb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ListView":
+            {
+                var sp = new StackPanel { Spacing = EvalDouble("spacing", 6) };
+                if (Eval("items") is IEnumerable<object?> items)
+                {
+                    foreach (var it in items)
+                    {
+                        sp.Children.Add(new Border
+                        {
+                            Background = new SolidColorBrush(Color.Parse("#1E1E2E")),
+                            Padding = new Thickness(8),
+                            CornerRadius = new CornerRadius(6),
+                            Child = new TextBlock { Text = it?.ToString() ?? "" }
+                        });
+                    }
+                }
+                if (sp.Children.Count == 0 && !interactive)
+                    sp.Children.Add(MakeEmptyContainerHint("ListView (0 items)"));
+                control = sp;
+                break;
+            }
+            case "Image":
+            {
+                var src = EvalString("source", "image");
+                control = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#313244")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#585B70")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(12, 8),
+                    Child = new TextBlock
+                    {
+                        Text = $"[Image: {src}]",
+                        Foreground = new SolidColorBrush(Color.Parse("#A6ADC8")),
+                        FontSize = 12
+                    }
+                };
+                break;
+            }
+            case "Spacer":
+            {
+                var minLen = EvalDouble("minLength", 12);
+                control = new Border
+                {
+                    MinWidth = minLen,
+                    MinHeight = minLen,
+                    Background = interactive ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(30, 166, 227, 161))
+                };
+                break;
+            }
+            default:
+                control = new TextBlock { Text = $"[{node.Kind}]" };
+                break;
+        }
+
+        Control styled = control;
+        if (!handlesOwnBoxStyles)
+        {
+            var bg = ParseBrush(Eval("backgroundColor"));
+            var hasPad = TryEvalDouble("padding", out var pad);
+            var hasCr = TryEvalDouble("cornerRadius", out var cr);
+            if (bg is not null || hasPad || hasCr)
+            {
+                var wrapper = new Border { Child = control };
+                if (bg is not null) wrapper.Background = bg;
+                if (hasPad) wrapper.Padding = new Thickness(pad);
+                if (hasCr) wrapper.CornerRadius = new CornerRadius(cr);
+                styled = wrapper;
+            }
+        }
+
+        if (TryEvalDouble("width", out var width)) styled.Width = width;
+        if (TryEvalDouble("height", out var height)) styled.Height = height;
+        if (TryEvalDouble("opacity", out var opacity)) styled.Opacity = Math.Clamp(opacity, 0.0, 1.0);
+
+        if (interactive)
+            return styled;
+
+        // Design Mode: wrap with clickable selection frame + widget tag badge when selected.
+        bool isSelected = vm.SelectedNode?.Id == node.Id;
+        var container = new Panel();
+        var frame = new Border
+        {
+            Child = styled,
+            Padding = node.IsContainer ? new Thickness(3) : new Thickness(2),
+            CornerRadius = new CornerRadius(4),
+            BorderThickness = isSelected ? new Thickness(2) : (node.IsContainer ? new Thickness(1) : new Thickness(0)),
+            BorderBrush = isSelected ? SelectedBorderBrush : (node.IsContainer ? ContainerGuideBrush : Brushes.Transparent),
+            Background = isSelected ? SelectedBgTint : Brushes.Transparent,
+            Cursor = new Cursor(StandardCursorType.Hand)
+        };
+
+        var capturedId = node.Id;
+        frame.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            vm.SelectNodeById(capturedId);
+            e.Handled = true;
+        }, RoutingStrategies.Bubble);
+
+        container.Children.Add(frame);
+
+        if (isSelected)
+        {
+            var badge = new Border
+            {
+                Background = TagBgBrush,
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(5, 1),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                IsHitTestVisible = false,
+                Child = new TextBlock
+                {
+                    Text = node.Kind,
+                    FontSize = 10,
+                    FontWeight = FontWeight.Bold,
+                    Foreground = TagFgBrush
+                }
+            };
+            container.Children.Add(badge);
+        }
+
+        return container;
+    }
+
+    private static Control MakeEmptyContainerHint(string text) => new TextBlock
+    {
+        Text = text,
+        FontSize = 11,
+        FontStyle = FontStyle.Italic,
+        Foreground = new SolidColorBrush(Color.Parse("#6C7086")),
+        Margin = new Thickness(6)
+    };
+
+    private static Control BuildRuntimeWidgetPreview(StWidgetNode node)
+    {
+        if (node.Kind is "VerticalStack" or "Card" or "ScrollView")
+        {
+            var sp = new StackPanel { Orientation = Orientation.Vertical, Spacing = 8 };
+            foreach (var c in node.Children) sp.Children.Add(BuildRuntimeWidgetPreview(c));
+            return sp;
+        }
+        if (node.Kind is "HorizontalStack" or "ResponsiveStack")
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            foreach (var c in node.Children) sp.Children.Add(BuildRuntimeWidgetPreview(c));
+            return sp;
+        }
+        if (node.Kind == "Label")
+            return new TextBlock { Text = node.Props.TryGetValue("text", out var t) ? t?.ToString() ?? "" : "" };
+        if (node.Kind == "Button")
+            return new Button { Content = node.Props.TryGetValue("text", out var t) ? t?.ToString() ?? "Button" : "Button", IsHitTestVisible = false };
+        return new TextBlock { Text = $"[{node.Kind}]" };
+    }
+
+    private static IBrush? ParseBrush(object? value)
+    {
+        if (value is null) return null;
+        var raw = value is StSymbol sym ? sym.Name : value.ToString();
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        raw = raw.Trim().Trim('\'');
+        if (Color.TryParse(raw, out var color))
+            return new SolidColorBrush(color);
+        if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color))
+            return new SolidColorBrush(color);
+        return null;
+    }
+
+    private static void ApplyStackAlignment(StackPanel sp, object? rawVal, bool isVertical)
+    {
+        var raw = rawVal is StSymbol sym ? sym.Name : rawVal?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(raw)) return;
+
+        if (isVertical)
+        {
+            sp.HorizontalAlignment = raw.ToLowerInvariant() switch
+            {
+                "leading" or "start" or "left" => HorizontalAlignment.Left,
+                "center" => HorizontalAlignment.Center,
+                "trailing" or "end" or "right" => HorizontalAlignment.Right,
+                "stretch" => HorizontalAlignment.Stretch,
+                _ => sp.HorizontalAlignment
+            };
+        }
+        else
+        {
+            sp.VerticalAlignment = raw.ToLowerInvariant() switch
+            {
+                "top" or "start" => VerticalAlignment.Top,
+                "center" => VerticalAlignment.Center,
+                "bottom" or "end" => VerticalAlignment.Bottom,
+                "stretch" => VerticalAlignment.Stretch,
+                _ => sp.VerticalAlignment
+            };
+        }
+    }
+
+    private sealed class DesignerDispatchBlock : StBlock
+    {
+        private readonly Action<object?> _onDispatch;
+        public DesignerDispatchBlock(SmalltalkInterpreter interp, Action<object?> onDispatch)
+            : base(new List<string> { "msg" }, "", new Dictionary<string, object?>(), interp)
+            => _onDispatch = onDispatch;
+
+        public override object? Value(params object?[] args)
+        {
+            _onDispatch(args.ElementAtOrDefault(0));
+            return null;
+        }
+    }
+}

@@ -85,6 +85,29 @@ public partial class MainWindow : Window
                     Activate();
             };
 
+            void RenderDesignerCanvas()
+            {
+                if (_isClosed) return;
+                var (vpW, vpH) = vm.Designer.GetViewportBounds();
+                if (vpW.HasValue && vpH.HasValue)
+                {
+                    DesignerViewportFrame.Width = vpW.Value;
+                    DesignerViewportFrame.MinHeight = vpH.Value;
+                    DesignerViewportFrame.HorizontalAlignment = HorizontalAlignment.Center;
+                }
+                else
+                {
+                    DesignerViewportFrame.Width = double.NaN;
+                    DesignerViewportFrame.MinHeight = 260;
+                    DesignerViewportFrame.HorizontalAlignment = HorizontalAlignment.Stretch;
+                }
+
+                DesignerCanvasHost.Child = DesignerCanvasRenderer.Render(vm.Designer);
+            }
+
+            vm.Designer.CanvasRefreshRequested += () => Dispatcher.UIThread.Post(RenderDesignerCanvas);
+            RenderDesignerCanvas();
+
             RunDesktopAppButton.Click += (_, _) => LaunchLiveApp(vm);
             DebugItButton.Click += (_, _) => RunWorkspaceSnippet(vm, stepInto: true);
             ClassesListBox.Tapped += (_, _) =>

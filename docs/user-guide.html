@@ -143,9 +143,10 @@
     <div class="container">
       <a href="#quickstart">1. Quick Start</a>
       <a href="#browser-workflow">2. Using SmalltalkBrowser</a>
-      <a href="#projects">3. Defining &amp; Extracting Projects</a>
-      <a href="#desktop-nuget">4. Desktop &amp; NuGet Packages</a>
-      <a href="#cli">5. CLI Reference</a>
+      <a href="#visual-designer">3. Visual Designer</a>
+      <a href="#projects">4. Defining &amp; Extracting Projects</a>
+      <a href="#desktop-nuget">5. Desktop &amp; NuGet Packages</a>
+      <a href="#cli">6. CLI Reference</a>
     </div>
   </nav>
 
@@ -177,8 +178,24 @@ dotnet run --project src/St2Native.Cli -- eval SampleApp "PricingEngine calculat
       </div>
     </section>
 
+    <section id="visual-designer">
+      <h2>3. Visual Designer (Two-Way <code>view:dispatch:</code> Editor)</h2>
+      <p>
+        Open the <strong>Visual Designer</strong> tab inside <code>SmalltalkBrowser</code> to visually design and edit
+        any <code>SmalltalkMVUApp</code> subclass's <code>view:dispatch:</code> method while staying two-way synced
+        with its <code>.st</code> source:
+      </p>
+      <ol>
+        <li><strong>Choose an MVU App &amp; Viewport:</strong> Pick any <code>SmalltalkMVUApp</code> class from the <strong>MVU App</strong> dropdown (or select it in the upper Classes pane) and choose <strong>Responsive (Auto)</strong>, <strong>Phone (390x700)</strong>, <strong>Tablet (768x640)</strong>, or <strong>Desktop (960x640)</strong>.</li>
+        <li><strong>Add &amp; Organize Widgets:</strong> Click any layout (<code>VerticalStack</code>, <code>HorizontalStack</code>, <code>ResponsiveStack</code>, <code>Card</code>, <code>ScrollView</code>) or control (<code>Label</code>, <code>Button</code>, <code>TextField</code>, <code>ListView</code>, <code>Image</code>, <code>Spacer</code>) in the <strong>Toolbox Palette</strong>. Use the <strong>Widget Tree Outline</strong> controls to reorder (<code>&#9650;</code>/<code>&#9660;</code>), wrap in <code>+VStack</code>/<code>+HStack</code>/<code>+Card</code>, duplicate, delete, or <strong>Undo</strong> / <strong>Redo</strong>.</li>
+        <li><strong>Click-to-Select &amp; Edit Properties:</strong> Click any widget directly on the canvas (or in the outline) to inspect and edit its Smalltalk properties, flags (<code>bold</code>, <code>italic</code>, <code>aspectFit</code>), colors, sizing, and spacing. Use the <strong>MVU Bindings &amp; Actions</strong> panel to bind text/items to keys discovered from <code>init</code> or wire <code>onTap:</code> / <code>onChange:</code> to messages discovered from <code>update:model:</code>.</li>
+        <li><strong>Test Live Transitions:</strong> Toggle <strong>Interactive Preview</strong> to click buttons and type into text fields against the live MVU model directly on the canvas (use <strong>Reset Model</strong> to re-run <code>init</code>).</li>
+        <li><strong>Save Back to <code>.st</code>:</strong> Click <strong>Apply &amp; Save to .st</strong> (or press <code>Ctrl+S</code> / <code>Cmd+S</code>) to write clean SmallSharp <code>view:dispatch:</code> code back to disk and automatically regenerate Swift, Kotlin, C#, and C# Desktop targets.</li>
+      </ol>
+    </section>
+
     <section id="projects">
-      <h2>3. Defining &amp; Extracting Projects</h2>
+      <h2>4. Defining &amp; Extracting Projects</h2>
       <p>
         To emit a standalone native build without bundling unrelated classes or scratchpads, define a subclass of
         <code>SmallSharpProject</code> with a class-side <code>spec</code> method:
@@ -206,7 +223,7 @@ MyDesktopProject class &gt;&gt; spec [
     </section>
 
     <section id="desktop-nuget">
-      <h2>4. Desktop Target &amp; Using NuGet Packages</h2>
+      <h2>5. Desktop Target &amp; Using NuGet Packages</h2>
       <p>
         The C# Desktop target (<code>Generated/&lt;Name&gt;/CSharpDesktop/</code>) compiles with
         <code>&lt;PublishAot&gt;false&lt;/PublishAot&gt;</code> on standard .NET CLR/JIT alongside Avalonia UI:
@@ -232,7 +249,7 @@ MyDesktopProject class &gt;&gt; spec [
     </section>
 
     <section id="cli">
-      <h2>5. CLI (<code>st2native</code>) Commands</h2>
+      <h2>6. CLI (<code>st2native</code>) Commands</h2>
       <table>
         <thead>
           <tr>
