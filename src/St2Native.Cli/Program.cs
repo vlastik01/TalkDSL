@@ -1,10 +1,32 @@
+using St2Native.Core.Interpreter;
 using St2Native.Core.Workspace;
 
 if (args.Length >= 3 && args[0] == "eval")
 {
-    var evalWs = new SmalltalkWorkspace(args[1]);
-    var result = evalWs.Interpreter.Evaluate(args[2]);
-    Console.WriteLine(result ?? "nil");
+    bool trace = false;
+    int offset = 1;
+    if (args[offset] == "--trace")
+    {
+        trace = true;
+        offset++;
+    }
+
+    if (args.Length < offset + 2)
+    {
+        Console.Error.WriteLine("Usage: st2native eval [--trace] <projectDir> \"<expression>\"");
+        return 1;
+    }
+
+    var evalWs = new SmalltalkWorkspace(args[offset]);
+    evalWs.Interpreter.Debugger.TranscriptWritten += text => Console.Write(text);
+    if (trace)
+    {
+        evalWs.Interpreter.Debugger.TraceEnabled = true;
+        evalWs.Interpreter.Debugger.TraceLogged += line => Console.Error.WriteLine($"[trace] {line}");
+    }
+
+    var result = evalWs.Interpreter.Evaluate(args[offset + 1]);
+    Console.WriteLine(SmalltalkInterpreter.FormatValue(result));
     return 0;
 }
 

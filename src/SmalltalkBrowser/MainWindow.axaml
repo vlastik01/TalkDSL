@@ -3,22 +3,34 @@
         xmlns:avaloniaEdit="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
         x:Class="SmalltalkBrowser.MainWindow"
         Title="SmallSharp — System Browser &amp; Native Project Extractor"
-        Width="1280" Height="820">
+        Width="1360" Height="860">
   <DockPanel>
     <Border DockPanel.Dock="Top" Background="#1E1E2E" Padding="10,8" BorderBrush="#313244" BorderThickness="0,0,0,1">
-      <StackPanel Orientation="Horizontal" Spacing="10">
+      <StackPanel Orientation="Horizontal" Spacing="8">
         <TextBlock Text="Active Project:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#CDD6F4"/>
-        <ComboBox Width="280"
+        <ComboBox Width="250"
                   ItemsSource="{Binding ProjectOptions}"
                   SelectedItem="{Binding SelectedProjectOption}"/>
-        <Button Content="Extract &amp; Build Native Project"
+        <Button Content="Extract &amp; Build"
                 Command="{Binding ExtractAndBuildProjectCommand}"
                 Background="#89B4FA" Foreground="#11111B" FontWeight="Bold"/>
-        <Button Content="Save Method (Ctrl+S)"
+        <Button Content="Save (Ctrl+S)"
                 Command="{Binding SaveMethodCommand}"/>
         <Button Name="RunDesktopAppButton"
                 Content="▶ Run Desktop App"
                 Background="#A6E3A1" Foreground="#11111B" FontWeight="Bold"/>
+        <Border Width="1" Background="#45475A" Margin="4,2"/>
+        <Button Content="{Binding BreakpointButtonLabel}"
+                Command="{Binding ToggleBreakpointForSelectedMethodCommand}"
+                Background="#F38BA8" Foreground="#11111B" FontWeight="SemiBold"
+                ToolTip.Tip="Toggle method breakpoint on the currently selected method"/>
+        <Button Name="DebugItButton"
+                Content="Debug It (Ctrl+D)"
+                Background="#FAB387" Foreground="#11111B" FontWeight="Bold"
+                ToolTip.Tip="Step into the selected (or full) Workspace expression"/>
+        <ToggleButton Content="Trace"
+                      IsChecked="{Binding IsTraceEnabled}"
+                      ToolTip.Tip="Log method calls and statements to Transcript &amp; Trace"/>
       </StackPanel>
     </Border>
 
@@ -74,7 +86,7 @@
 
       <GridSplitter Grid.Row="1" Background="#313244" ResizeDirection="Rows"/>
 
-      <TabControl Grid.Row="2">
+      <TabControl Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
         <TabItem Header="Smalltalk Source (.st)">
           <avaloniaEdit:TextEditor Name="SmalltalkEditor"
                                    FontFamily="Consolas, Menlo, monospace"
@@ -123,6 +135,147 @@
 
         <TabItem Header="Workspace (Print It: Ctrl+P)">
           <avaloniaEdit:TextEditor Name="WorkspaceEditor" FontFamily="Consolas, Menlo, monospace" FontSize="14" ShowLineNumbers="True"/>
+        </TabItem>
+
+        <TabItem Header="Debugger">
+          <DockPanel Margin="8">
+            <Border DockPanel.Dock="Top" Background="#1E1E2E" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                  <Button Content="▶ Continue (F5)"
+                          Command="{Binding ContinueDebugCommand}"
+                          IsEnabled="{Binding IsDebuggerPaused}"
+                          Background="#A6E3A1" Foreground="#11111B" FontWeight="Bold"/>
+                  <Button Content="⤵ Step Over (F10)"
+                          Command="{Binding StepOverDebugCommand}"
+                          IsEnabled="{Binding IsDebuggerPaused}"/>
+                  <Button Content="⬇ Step Into (F11)"
+                          Command="{Binding StepIntoDebugCommand}"
+                          IsEnabled="{Binding IsDebuggerPaused}"/>
+                  <Button Content="⬆ Step Out (Shift+F11)"
+                          Command="{Binding StepOutDebugCommand}"
+                          IsEnabled="{Binding IsDebuggerPaused}"/>
+                  <Button Content="■ Abort"
+                          Command="{Binding AbortDebugCommand}"
+                          IsEnabled="{Binding IsDebuggerPaused}"
+                          Background="#F38BA8" Foreground="#11111B" FontWeight="SemiBold"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="{Binding DebuggerStatusText}" FontWeight="Bold" Foreground="#F9E2AF"/>
+                  <TextBlock Text="{Binding CurrentDebugStatement}"
+                             FontFamily="Consolas, Menlo, monospace"
+                             FontSize="12"
+                             Foreground="#89DCEB"
+                             TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+
+            <Grid ColumnDefinitions="1.1*, 1.3*, 1.4*">
+              <Border Grid.Column="0" BorderBrush="#313244" BorderThickness="0,0,1,0" Padding="0,0,8,0">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Top" Text="Call Stack" FontWeight="Bold" Margin="0,0,0,6"/>
+                  <ListBox ItemsSource="{Binding CallStack}" SelectedItem="{Binding SelectedCallFrame}">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate>
+                        <StackPanel Spacing="2">
+                          <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontFamily="Consolas, Menlo, monospace"/>
+                          <TextBlock Text="{Binding CurrentStatement}" FontSize="11" Foreground="#A6ADC8" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </DockPanel>
+              </Border>
+
+              <Border Grid.Column="1" BorderBrush="#313244" BorderThickness="0,0,1,0" Padding="8,0,8,0">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Top" Text="Variables (Selected Frame)" FontWeight="Bold" Margin="0,0,0,6"/>
+                  <Border DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="6" Background="#1E1E2E" CornerRadius="4">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="Evaluate in Paused Frame:" FontSize="11" FontWeight="SemiBold" Foreground="#CDD6F4"/>
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Eval" Margin="6,0,0,0"
+                                Command="{Binding EvaluateInPausedFrameCommand}"
+                                IsEnabled="{Binding IsDebuggerPaused}"/>
+                        <TextBox Text="{Binding DebugEvalInput, Mode=TwoWay}"
+                                 FontFamily="Consolas, Menlo, monospace"
+                                 IsEnabled="{Binding IsDebuggerPaused}"/>
+                      </DockPanel>
+                      <TextBlock Text="{Binding DebugEvalResult}"
+                                 FontFamily="Consolas, Menlo, monospace"
+                                 FontSize="12"
+                                 Foreground="#A6E3A1"
+                                 TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Border>
+                  <ListBox ItemsSource="{Binding FrameVariables}">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate>
+                        <Grid ColumnDefinitions="110, 110, *">
+                          <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="Bold" FontFamily="Consolas, Menlo, monospace" Foreground="#89B4FA"/>
+                          <TextBlock Grid.Column="1" Text="{Binding TypeName}" FontSize="11" Foreground="#A6ADC8" VerticalAlignment="Center"/>
+                          <TextBlock Grid.Column="2" Text="{Binding ValueDisplay}" FontFamily="Consolas, Menlo, monospace" TextWrapping="Wrap"/>
+                        </Grid>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </DockPanel>
+              </Border>
+
+              <Grid Grid.Column="2" RowDefinitions="*, 140" Margin="8,0,0,0">
+                <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                  <TextBlock DockPanel.Dock="Top" Text="Frame Source" FontWeight="Bold" Margin="0,0,0,6"/>
+                  <TextBox Text="{Binding SelectedFrameSource}"
+                           IsReadOnly="True"
+                           AcceptsReturn="True"
+                           TextWrapping="Wrap"
+                           FontFamily="Consolas, Menlo, monospace"
+                           FontSize="13"/>
+                </DockPanel>
+                <DockPanel Grid.Row="1">
+                  <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                      <Button Content="Remove" FontSize="11" Padding="6,2" Command="{Binding RemoveSelectedBreakpointCommand}"/>
+                      <Button Content="Clear All" FontSize="11" Padding="6,2" Command="{Binding ClearAllBreakpointsCommand}"/>
+                    </StackPanel>
+                    <TextBlock Text="Active Breakpoints" FontWeight="Bold" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <ListBox ItemsSource="{Binding ActiveBreakpoints}" SelectedItem="{Binding SelectedBreakpoint}"/>
+                </DockPanel>
+              </Grid>
+            </Grid>
+          </DockPanel>
+        </TabItem>
+
+        <TabItem Header="Transcript &amp; Trace">
+          <DockPanel Margin="8">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,8">
+              <Button Content="Clear Transcript &amp; Trace" Command="{Binding ClearTranscriptAndTraceCommand}"/>
+              <CheckBox Content="Enable Execution Trace (method calls &amp; statements)" IsChecked="{Binding IsTraceEnabled}"/>
+            </StackPanel>
+            <Grid ColumnDefinitions="*, 8, *">
+              <DockPanel Grid.Column="0">
+                <TextBlock DockPanel.Dock="Top" Text="Transcript (Transcript show: / showCr: / cr / inspect)" FontWeight="Bold" Margin="0,0,0,6"/>
+                <TextBox Text="{Binding TranscriptText}"
+                         IsReadOnly="True"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         FontFamily="Consolas, Menlo, monospace"
+                         FontSize="13"/>
+              </DockPanel>
+              <DockPanel Grid.Column="2">
+                <TextBlock DockPanel.Dock="Top" Text="Execution Trace" FontWeight="Bold" Margin="0,0,0,6"/>
+                <ListBox ItemsSource="{Binding TraceEntries}">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </DockPanel>
+            </Grid>
+          </DockPanel>
         </TabItem>
       </TabControl>
     </Grid>

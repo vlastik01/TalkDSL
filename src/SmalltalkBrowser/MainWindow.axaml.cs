@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using SmalltalkBrowser.ViewModels;
 using St2Native.Core.Interpreter;
 
@@ -50,19 +51,101 @@ public partial class MainWindow : Window
                 }
                 else if (mod && ke.Key == Key.P)
                 {
-                    var sel = WorkspaceEditor.SelectedText;
-                    if (!string.IsNullOrWhiteSpace(sel))
-                    {
-                        var res = vm.Workspace.Interpreter.Evaluate(sel);
-                        var insert = $" \"=> {res ?? "nil"}\"";
-                        WorkspaceEditor.Document.Insert(WorkspaceEditor.SelectionStart + WorkspaceEditor.SelectionLength, insert);
-                        ke.Handled = true;
-                    }
+                    RunWorkspaceSnippet(vm, stepInto: false);
+                    ke.Handled = true;
+                }
+                else if (mod && ke.Key == Key.D)
+                {
+                    RunWorkspaceSnippet(vm, stepInto: true);
+                    ke.Handled = true;
+                }
+                else if (vm.IsDebuggerPaused)
+                {
+                    if (ke.Key == Key.F5) { vm.ContinueDebug(); ke.Handled = true; }
+                    else if (ke.Key == Key.F10) { vm.StepOverDebug(); ke.Handled = true; }
+                    else if (ke.Key == Key.F11 && ke.KeyModifiers.HasFlag(KeyModifiers.Shift)) { vm.StepOutDebug(); ke.Handled = true; }
+                    else if (ke.Key == Key.F11) { vm.StepIntoDebug(); ke.Handled = true; }
                 }
             };
 
             RunDesktopAppButton.Click += (_, _) => LaunchLiveApp(vm);
+            DebugItButton.Click += (_, _) => RunWorkspaceSnippet(vm, stepInto: true);
+
+            Closed += (_, _) =>
+            {
+                if (vm.Workspace.Interpreter.Debugger.IsPaused)
+                    vm.Workspace.Interpreter.Debugger.Resume(DebugStepAction.Abort);
+            };
         };
+    }
+
+    private void RunWorkspaceSnippet(SystemBrowserViewModel vm, bool stepInto)
+    {
+        if (vm.Workspace.Interpreter.Debugger.IsPaused)
+        {
+            vm.StatusMessage = "Debugger is currently paused. Continue or Abort before starting another run.";
+            vm.SelectedTabIndex = SystemBrowserViewModel.DebuggerTabIndex;
+            return;
+        }
+
+        var selected = WorkspaceEditor.SelectedText;
+        bool hasSelection = !string.IsNullOrWhiteSpace(selected);
+        var code = hasSelection ? selected : WorkspaceEditor.Text;
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            vm.StatusMessage = "Workspace is empty.";
+            return;
+        }
+
+        int insertOffset = hasSelection
+            ? WorkspaceEditor.SelectionStart + WorkspaceEditor.SelectionLength
+            : WorkspaceEditor.Text.Length;
+
+        var dbg = vm.Workspace.Interpreter.Debugger;
+        dbg.ResetStepState();
+        if (stepInto)
+        {
+            dbg.ArmStepInto();
+            vm.SelectedTabIndex = SystemBrowserViewModel.DebuggerTabIndex;
+        }
+
+        vm.StatusMessage = stepInto ? "Debugging Workspace snippet..." : "Evaluating Workspace snippet...";
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var res = vm.Workspace.Interpreter.Evaluate(code);
+                var formatted = SmalltalkInterpreter.FormatValue(res);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (hasSelection && insertOffset <= WorkspaceEditor.Document.TextLength)
+                        WorkspaceEditor.Document.Insert(insertOffset, $" \"=> {formatted}\"");
+                    vm.DebuggerStatusText = $"Finished => {formatted}";
+                    vm.StatusMessage = $"Evaluated => {formatted}";
+                });
+            }
+            catch (DebugAbortedException)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    vm.DebuggerStatusText = "Aborted — idle.";
+                    vm.StatusMessage = "Debug session aborted.";
+                });
+            }
+            catch (Exception ex)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    vm.DebuggerStatusText = $"Error: {ex.Message}";
+                    vm.StatusMessage = $"Evaluation error: {ex.Message}";
+                });
+            }
+            finally
+            {
+                dbg.ResetStepState();
+            }
+        });
     }
 
     private void LaunchLiveApp(SystemBrowserViewModel vm)
@@ -93,6 +176,7 @@ public class LiveDesktopAppWindow : Window
     private object? _model;
     private readonly Border _host = new() { Padding = new Avalonia.Thickness(16) };
     private readonly TextBlock _stateBar = new() { FontSize = 12, Foreground = Brushes.LightGray };
+    private int _busy;
 
     public LiveDesktopAppWindow(St2Native.Core.Workspace.SmalltalkWorkspace workspace, St2Native.Core.Ast.ClassNode appClass)
     {
@@ -103,7 +187,6 @@ public class LiveDesktopAppWindow : Window
         Height = 420;
 
         _instance = _workspace.Interpreter.Instantiate(appClass.Name);
-        _model = _workspace.Interpreter.SendMessage(_instance, "init");
 
         var dock = new DockPanel();
         var footer = new Border { Background = Brushes.Black, Padding = new Avalonia.Thickness(10, 6), Child = _stateBar };
@@ -112,22 +195,63 @@ public class LiveDesktopAppWindow : Window
         dock.Children.Add(_host);
         Content = dock;
 
-        Render();
+        Closed += (_, _) =>
+        {
+            if (_workspace.Interpreter.Debugger.IsPaused)
+                _workspace.Interpreter.Debugger.Resume(DebugStepAction.Abort);
+        };
+
+        _ = Task.Run(() => RunMvuCycleSync(() =>
+        {
+            _model = _workspace.Interpreter.SendMessage(_instance, "init");
+        }));
     }
 
-    private void Render()
+    private void RunMvuCycleSync(Action stateTransition)
     {
-        var rootWidget = _workspace.Interpreter.SendMessage(_instance, "view:dispatch:", _model, new NativeDispatchBlock(_workspace.Interpreter, msg =>
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            return;
+
+        try
         {
-            _model = _workspace.Interpreter.SendMessage(_instance, "update:model:", msg, _model);
-            Render();
-        }));
+            stateTransition();
 
-        if (rootWidget is StWidgetNode w)
-            _host.Child = BuildControl(w);
+            var dispatchBlock = new NativeDispatchBlock(_workspace.Interpreter, msg =>
+            {
+                RunMvuCycleSync(() =>
+                {
+                    _model = _workspace.Interpreter.SendMessage(_instance, "update:model:", msg, _model);
+                });
+            });
 
-        if (_model is Dictionary<object, object?> d)
-            _stateBar.Text = "State: " + string.Join(", ", d.Select(kv => $"{kv.Key}: {kv.Value}"));
+            var rootWidget = _workspace.Interpreter.SendMessage(_instance, "view:dispatch:", _model, dispatchBlock);
+            var stateText = "State: " + SmalltalkInterpreter.FormatValue(_model);
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (rootWidget is StWidgetNode w)
+                    _host.Child = BuildControl(w);
+                _stateBar.Text = stateText;
+            });
+        }
+        catch (DebugAbortedException)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                _stateBar.Text = "State: " + SmalltalkInterpreter.FormatValue(_model) + " (debug aborted)";
+            });
+        }
+        catch (Exception ex)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                _stateBar.Text = $"Runtime error: {ex.Message}";
+            });
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _busy, 0);
+        }
     }
 
     private Control BuildControl(StWidgetNode node)
@@ -157,7 +281,11 @@ public class LiveDesktopAppWindow : Window
             {
                 var btn = new Button { Content = node.Props.GetValueOrDefault("text")?.ToString() ?? "Button" };
                 if (node.Props.GetValueOrDefault("onTap") is StBlock tapBlock)
-                    btn.Click += (_, _) => tapBlock.Value();
+                    btn.Click += (_, _) => _ = Task.Run(() =>
+                    {
+                        try { tapBlock.Value(); }
+                        catch (DebugAbortedException) { }
+                    });
                 return btn;
             }
             case "ListView":
