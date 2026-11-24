@@ -37,7 +37,10 @@ public class SmalltalkParser
                 Platform = platform,
                 PackageName = packageName,
                 FilePath = filePath,
-                StartLine = CountLines(text, m.Index)
+                StartLine = CountLines(text, m.Index),
+                StartOffset = m.Index,
+                EndOffset = m.Index + m.Length,
+                RawSource = m.Value
             });
         }
 

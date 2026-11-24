@@ -224,6 +224,9 @@ public class ProjectExtractor
                     ClassVariables = new List<string>(cls.ClassVariables),
                     FilePath = cls.FilePath,
                     StartLine = cls.StartLine,
+                    StartOffset = cls.StartOffset,
+                    EndOffset = cls.EndOffset,
+                    RawSource = cls.RawSource,
                     Methods = keptMethods
                 });
                 resolved.Methods.AddRange(keptMethods);

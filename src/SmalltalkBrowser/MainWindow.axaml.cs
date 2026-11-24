@@ -68,6 +68,11 @@ public partial class MainWindow : Window
 
             RunDesktopAppButton.Click += (_, _) => LaunchLiveApp(vm);
             DebugItButton.Click += (_, _) => RunWorkspaceSnippet(vm, stepInto: true);
+            ClassesListBox.Tapped += (_, _) =>
+            {
+                if (vm.SelectedClass is not null && vm.SelectedMethod is not null)
+                    vm.ShowClassDefinition();
+            };
         };
     }
 

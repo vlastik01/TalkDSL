@@ -22,6 +22,7 @@ public partial class SystemBrowserViewModel : ObservableObject
 {
     public const int DebuggerTabIndex = 7;
     public const int TranscriptTabIndex = 8;
+    public const string AllProtocolsLabel = "-- all --";
     private const int MaxTraceEntries = 500;
 
     private static readonly IBrush NormalLineBg = Brushes.Transparent;
@@ -52,6 +53,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private MethodNode? selectedMethod;
 
     [ObservableProperty] private string editorText = string.Empty;
+    [ObservableProperty] private string editorContextLabel = string.Empty;
     [ObservableProperty] private string workspacePlaygroundText =
         "\"Click 'Debug It (Ctrl+D / Cmd+D)' to step line-by-line, or highlight one line and press 'Print It (Ctrl+P / Cmd+P)'\"\n" +
         "| total app model |\n" +
@@ -263,13 +265,13 @@ public partial class SystemBrowserViewModel : ObservableObject
             : "○ Breakpoint";
     }
 
-    public void RefreshProjectsAndPackages()
+    public void RefreshProjectsAndPackages(string? preferredClassName = null, bool keepClassDefinitionMode = false)
     {
         var prevProject = SelectedProjectOption;
         var prevPkg = SelectedPackage;
-        var prevClassName = SelectedClass?.Name;
+        var prevClassName = preferredClassName ?? SelectedClass?.Name;
         var prevProtocol = SelectedProtocol;
-        var prevSelector = SelectedMethod?.Selector;
+        var prevSelector = keepClassDefinitionMode ? null : SelectedMethod?.Selector;
 
         ProjectOptions.Clear();
         ProjectOptions.Add("All Workspace Classes (No Extraction)");
@@ -309,6 +311,11 @@ public partial class SystemBrowserViewModel : ObservableObject
             if (matchedMethod is not null)
                 SelectedMethod = matchedMethod;
         }
+        else if (SelectedClass is not null)
+        {
+            SelectedMethod = null;
+            LoadClassDefinitionIntoEditor();
+        }
     }
 
     partial void OnSelectedProjectOptionChanged(string? value)
@@ -330,7 +337,11 @@ public partial class SystemBrowserViewModel : ObservableObject
     partial void OnSelectedPackageChanged(string? value)
     {
         Classes.Clear();
-        if (string.IsNullOrEmpty(value)) return;
+        if (string.IsNullOrEmpty(value))
+        {
+            SelectedClass = null;
+            return;
+        }
         foreach (var cls in Workspace.Classes.Where(c => c.PackageName == value))
             Classes.Add(cls);
         SelectedClass = Classes.FirstOrDefault();
@@ -342,8 +353,17 @@ public partial class SystemBrowserViewModel : ObservableObject
     private void RefreshProtocols()
     {
         Protocols.Clear();
-        if (SelectedClass is null) return;
+        Methods.Clear();
+        if (SelectedClass is null)
+        {
+            SelectedProtocol = null;
+            SelectedMethod = null;
+            EditorText = string.Empty;
+            EditorContextLabel = string.Empty;
+            return;
+        }
 
+        Protocols.Add(AllProtocolsLabel);
         var protos = Workspace.AllMethods
             .Where(m => m.ClassName == SelectedClass.Name && m.IsClassSide == IsClassSide)
             .Select(m => m.Protocol)
@@ -353,39 +373,100 @@ public partial class SystemBrowserViewModel : ObservableObject
         foreach (var p in protos)
             Protocols.Add(p);
 
-        SelectedProtocol = Protocols.FirstOrDefault();
+        SelectedProtocol = null;
+        SelectedProtocol = AllProtocolsLabel;
     }
 
     partial void OnSelectedProtocolChanged(string? value)
     {
         Methods.Clear();
-        if (SelectedClass is null || string.IsNullOrEmpty(value)) return;
+        if (SelectedClass is null)
+        {
+            SelectedMethod = null;
+            EditorText = string.Empty;
+            EditorContextLabel = string.Empty;
+            return;
+        }
 
         var list = Workspace.AllMethods
             .Where(m => m.ClassName == SelectedClass.Name &&
                         m.IsClassSide == IsClassSide &&
-                        m.Protocol == value);
+                        (string.IsNullOrEmpty(value) || value == AllProtocolsLabel || m.Protocol == value));
 
         foreach (var m in list)
             Methods.Add(m);
 
-        SelectedMethod = Methods.FirstOrDefault();
+        SelectedMethod = null;
+        LoadClassDefinitionIntoEditor();
     }
 
     partial void OnSelectedMethodChanged(MethodNode? value)
     {
-        EditorText = value?.RawSource ?? string.Empty;
+        if (value is not null)
+        {
+            EditorText = value.RawSource;
+            var side = value.IsClassSide ? " class" : string.Empty;
+            var fileName = string.IsNullOrEmpty(value.FilePath) ? "<memory>" : Path.GetFileName(value.FilePath);
+            EditorContextLabel = $"Method — {value.ClassName}{side}>>{value.Selector} [{value.Protocol}] ({fileName}:{value.StartLine}) — Ctrl+S / Cmd+S to save";
+        }
+        else
+        {
+            LoadClassDefinitionIntoEditor();
+        }
         UpdateBreakpointButtonLabel();
+    }
+
+    private void LoadClassDefinitionIntoEditor()
+    {
+        if (SelectedClass is null)
+        {
+            EditorText = string.Empty;
+            EditorContextLabel = string.Empty;
+            return;
+        }
+
+        EditorText = SelectedClass.GetDefinitionSource();
+        var fileName = string.IsNullOrEmpty(SelectedClass.FilePath) ? "<memory>" : Path.GetFileName(SelectedClass.FilePath);
+        EditorContextLabel = $"Class Definition — {SelectedClass.Name} ({fileName}:{SelectedClass.StartLine}) — Ctrl+S / Cmd+S to save";
+    }
+
+    [RelayCommand]
+    public void ShowClassDefinition()
+    {
+        if (SelectedClass is null) return;
+        SelectedMethod = null;
+        LoadClassDefinitionIntoEditor();
+        SelectedTabIndex = 0;
+        StatusMessage = $"Viewing class definition for {SelectedClass.Name}.";
     }
 
     [RelayCommand]
     public void SaveMethod()
     {
-        if (SelectedMethod is null) return;
-        Workspace.SaveMethodSource(SelectedMethod, EditorText);
-        RefreshProjectsAndPackages();
-        RefreshPreviews();
-        StatusMessage = $"Saved {SelectedMethod.ClassName}>>{SelectedMethod.Selector} & extracted native targets.";
+        if (SelectedMethod is not null)
+        {
+            var savedClass = SelectedMethod.ClassName;
+            var savedSelector = SelectedMethod.Selector;
+            Workspace.SaveMethodSource(SelectedMethod, EditorText);
+            RefreshProjectsAndPackages();
+            RefreshPreviews();
+            StatusMessage = $"Saved {savedClass}>>{savedSelector} & extracted native targets.";
+            return;
+        }
+
+        if (SelectedClass is not null)
+        {
+            var (ok, savedClassName, error) = Workspace.SaveClassDefinition(SelectedClass, EditorText);
+            if (!ok)
+            {
+                StatusMessage = error ?? "Failed to save class definition.";
+                return;
+            }
+
+            RefreshProjectsAndPackages(preferredClassName: savedClassName, keepClassDefinitionMode: true);
+            RefreshPreviews();
+            StatusMessage = $"Saved class definition for {savedClassName} & extracted native targets.";
+        }
     }
 
     [RelayCommand]

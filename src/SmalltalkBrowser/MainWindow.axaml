@@ -49,11 +49,16 @@
 
         <Border Grid.Column="1" BorderBrush="#313244" BorderThickness="0,0,1,0" Padding="6">
           <DockPanel>
-            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="4,0,0,4">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="4,0,0,4">
               <TextBlock Text="Classes" FontWeight="Bold" VerticalAlignment="Center"/>
               <ToggleButton Content="Class Side" IsChecked="{Binding IsClassSide}" FontSize="11" Padding="6,2"/>
+              <Button Content="Class Def"
+                      Command="{Binding ShowClassDefinitionCommand}"
+                      FontSize="11"
+                      Padding="6,2"
+                      ToolTip.Tip="Show and edit the selected class definition"/>
             </StackPanel>
-            <ListBox ItemsSource="{Binding Classes}" SelectedItem="{Binding SelectedClass}">
+            <ListBox Name="ClassesListBox" ItemsSource="{Binding Classes}" SelectedItem="{Binding SelectedClass}">
               <ListBox.ItemTemplate>
                 <DataTemplate>
                   <TextBlock Text="{Binding Name}"/>
@@ -88,10 +93,18 @@
 
       <TabControl Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
         <TabItem Header="Smalltalk Source (.st)">
-          <avaloniaEdit:TextEditor Name="SmalltalkEditor"
-                                   FontFamily="Consolas, Menlo, monospace"
-                                   FontSize="14"
-                                   ShowLineNumbers="True"/>
+          <DockPanel>
+            <Border DockPanel.Dock="Top" Background="#181825" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="10,4">
+              <TextBlock Text="{Binding EditorContextLabel}"
+                         FontSize="12"
+                         Foreground="#A6ADC8"
+                         FontFamily="Consolas, Menlo, monospace"/>
+            </Border>
+            <avaloniaEdit:TextEditor Name="SmalltalkEditor"
+                                     FontFamily="Consolas, Menlo, monospace"
+                                     FontSize="14"
+                                     ShowLineNumbers="True"/>
+          </DockPanel>
         </TabItem>
 
         <TabItem Header="Project Extraction Manifest">

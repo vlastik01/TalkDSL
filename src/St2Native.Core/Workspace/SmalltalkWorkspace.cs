@@ -95,6 +95,34 @@ public class SmalltalkWorkspace
         RebuildAllTargets();
     }
 
+    public (bool Success, string? SavedClassName, string? Error) SaveClassDefinition(ClassNode cls, string newClassSource)
+    {
+        if (string.IsNullOrEmpty(cls.FilePath) || !File.Exists(cls.FilePath))
+            return (false, null, $"Source file not found for class '{cls.Name}'.");
+
+        var trimmed = newClassSource.Trim();
+        var parser = new SmalltalkParser();
+        var (parsedClasses, _) = parser.ParseSource(trimmed, cls.FilePath, cls.Platform, cls.PackageName);
+        if (parsedClasses.Count != 1)
+        {
+            return (false, null,
+                "Invalid class definition. Expected: Superclass subclass: #Name instanceVariableNames: '...' classVariableNames: '...'.");
+        }
+
+        var fullFileText = File.ReadAllText(cls.FilePath);
+        if (cls.StartOffset < 0 || cls.EndOffset <= cls.StartOffset || cls.EndOffset > fullFileText.Length)
+            return (false, null, $"Class definition offset out of range for '{cls.Name}'.");
+
+        var updatedFileText = fullFileText[..cls.StartOffset]
+                            + trimmed
+                            + fullFileText[cls.EndOffset..];
+
+        File.WriteAllText(cls.FilePath, updatedFileText);
+        Reload();
+        RebuildAllTargets();
+        return (true, parsedClasses[0].Name, null);
+    }
+
     public void RebuildAllTargets()
     {
         var resolved = RefreshResolvedProject();
