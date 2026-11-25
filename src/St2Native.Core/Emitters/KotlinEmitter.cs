@@ -16,13 +16,13 @@ public class KotlinEmitter
     {
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "onChange:",
+        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "isOn:", "onChange:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
     };
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
     {
-        "bold", "italic", "aspectFit"
+        "bold", "italic", "aspectFit", "flyout"
     };
 
     private static readonly HashSet<string> KotlinKeywords = new(StringComparer.Ordinal)
@@ -239,6 +239,7 @@ public class KotlinEmitter
         sb.AppendLine("import javax.swing.Box");
         sb.AppendLine("import javax.swing.BoxLayout");
         sb.AppendLine("import javax.swing.JButton");
+        sb.AppendLine("import javax.swing.JCheckBox");
         sb.AppendLine("import javax.swing.JComboBox");
         sb.AppendLine("import javax.swing.JComponent");
         sb.AppendLine("import javax.swing.JFrame");
@@ -355,6 +356,12 @@ public class KotlinEmitter
         sb.AppendLine("                    override fun changedUpdate(e: DocumentEvent?) = notifyChange()");
         sb.AppendLine("                })");
         sb.AppendLine("            }");
+        sb.AppendLine("        }");
+        sb.AppendLine("        \"Switch\" -> JCheckBox(node.stringProp(\"text\", \"\"), node.boolProp(\"isOn\")).apply {");
+        sb.AppendLine("            isOpaque = false");
+        sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color(0xE6, 0xE6, 0xF0)");
+        sb.AppendLine("            val onChange = node.prop(\"onChange\")");
+        sb.AppendLine("            if (onChange != null) addActionListener { ssCallBlock(onChange, isSelected) }");
         sb.AppendLine("        }");
         sb.AppendLine("        \"Spacer\" -> (Box.createRigidArea(Dimension(node.doubleProp(\"minLength\", 12.0).toInt(), node.doubleProp(\"minLength\", 12.0).toInt())) as JComponent)");
         sb.AppendLine("        \"ListView\" -> JPanel().apply {");

@@ -13,13 +13,13 @@ internal static class CSharpCodegenHelpers
     {
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "onChange:",
+        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "isOn:", "onChange:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
     };
 
     internal static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
     {
-        "bold", "italic", "aspectFit"
+        "bold", "italic", "aspectFit", "flyout"
     };
 
     internal static readonly HashSet<string> CSharpKeywords = new(StringComparer.Ordinal)

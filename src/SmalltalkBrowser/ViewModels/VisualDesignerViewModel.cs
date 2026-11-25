@@ -87,6 +87,7 @@ public partial class VisualDesignerViewModel : ObservableObject
     [ObservableProperty] private bool hasSelectedNode;
     [ObservableProperty] private string selectedNodeHeader = "No widget selected";
     [ObservableProperty] private bool showTextProp;
+    [ObservableProperty] private bool showIsOnProp;
     [ObservableProperty] private bool showFontProps;
     [ObservableProperty] private bool showPlaceholderProp;
     [ObservableProperty] private bool showItemsProp;
@@ -101,6 +102,7 @@ public partial class VisualDesignerViewModel : ObservableObject
 
     // Editable Smalltalk property expressions
     [ObservableProperty] private string propText = string.Empty;
+    [ObservableProperty] private string propIsOn = string.Empty;
     [ObservableProperty] private string propFontSize = string.Empty;
     [ObservableProperty] private bool propBold;
     [ObservableProperty] private bool propItalic;
@@ -520,6 +522,13 @@ public partial class VisualDesignerViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public void BindIsOnToSelectedModelKey()
+    {
+        if (SelectedNode is null || string.IsNullOrWhiteSpace(SelectedModelKey)) return;
+        PropIsOn = $"(model at: #{SelectedModelKey})";
+    }
+
+    [RelayCommand]
     public void WireOnTapToSelectedMessage()
     {
         if (SelectedNode is null) return;
@@ -586,6 +595,7 @@ public partial class VisualDesignerViewModel : ObservableObject
 
     // Inspector property change handlers -> push updates immediately to SelectedNode
     partial void OnPropTextChanged(string value) => ApplyPropEdit("text", value);
+    partial void OnPropIsOnChanged(string value) => ApplyPropEdit("isOn", value);
     partial void OnPropFontSizeChanged(string value) => ApplyPropEdit("fontSize", value);
     partial void OnPropBoldChanged(bool value) => ApplyFlagEdit("bold", value);
     partial void OnPropItalicChanged(bool value) => ApplyFlagEdit("italic", value);
@@ -644,20 +654,21 @@ public partial class VisualDesignerViewModel : ObservableObject
             if (node is null)
             {
                 SelectedNodeHeader = "No widget selected";
-                ShowTextProp = ShowFontProps = ShowPlaceholderProp = ShowItemsProp = ShowSourceProp =
+                ShowTextProp = ShowIsOnProp = ShowFontProps = ShowPlaceholderProp = ShowItemsProp = ShowSourceProp =
                     ShowOnTapProp = ShowOnChangeProp = ShowLayoutProps = ShowOrientationProp =
                     ShowBreakpointProp = ShowElevationProp = ShowMinLengthProp = false;
                 return;
             }
 
             SelectedNodeHeader = $"{node.Kind}  (#{node.Id})";
-            ShowTextProp = node.Kind is "Label" or "Button" or "TextField";
+            ShowTextProp = node.Kind is "Label" or "Button" or "TextField" or "Switch";
+            ShowIsOnProp = node.Kind is "Switch";
             ShowFontProps = node.Kind is "Label";
             ShowPlaceholderProp = node.Kind is "TextField";
             ShowItemsProp = node.Kind is "ListView";
             ShowSourceProp = node.Kind is "Image";
             ShowOnTapProp = node.Kind is "Button";
-            ShowOnChangeProp = node.Kind is "TextField";
+            ShowOnChangeProp = node.Kind is "TextField" or "Switch";
             ShowLayoutProps = node.IsContainer || node.Kind is "ListView";
             ShowOrientationProp = node.Kind is "ScrollView";
             ShowBreakpointProp = node.Kind is "ResponsiveStack";
@@ -665,6 +676,7 @@ public partial class VisualDesignerViewModel : ObservableObject
             ShowMinLengthProp = node.Kind is "Spacer";
 
             PropText = node.GetProp("text") ?? string.Empty;
+            PropIsOn = node.GetProp("isOn") ?? string.Empty;
             PropFontSize = node.GetProp("fontSize") ?? string.Empty;
             PropBold = node.HasFlag("bold");
             PropItalic = node.HasFlag("italic");

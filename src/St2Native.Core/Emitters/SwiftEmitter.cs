@@ -16,13 +16,13 @@ public class SwiftEmitter
     {
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "onChange:",
+        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "isOn:", "onChange:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
     };
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
     {
-        "bold", "italic", "aspectFit"
+        "bold", "italic", "aspectFit", "flyout"
     };
 
     private static readonly HashSet<string> SwiftKeywords = new(StringComparer.Ordinal)
@@ -236,20 +236,12 @@ public class SwiftEmitter
         sb.AppendLine("        @State private var currentName: String");
         sb.AppendLine("        init(initial: String) { _currentName = State(initialValue: initial) }");
         sb.AppendLine("        var body: some View {");
-        sb.AppendLine("            VStack(spacing: 12) {");
-        sb.AppendLine("                if ssAvailableApps.count > 1 {");
-        sb.AppendLine("                    Picker(\"App\", selection: $currentName) {");
-        sb.AppendLine("                        ForEach(ssAvailableApps, id: \\.self) { name in Text(name).tag(name) }");
-        sb.AppendLine("                    }");
-        sb.AppendLine("                    .pickerStyle(.segmented)");
-        sb.AppendLine("                    .padding(.horizontal)");
-        sb.AppendLine("                }");
+        sb.AppendLine("            Group {");
         sb.AppendLine("                if let app = ssCreateMvuApp(currentName) {");
         sb.AppendLine("                    SmallSharpMVUHostView(app: app).id(currentName)");
         sb.AppendLine("                }");
         sb.AppendLine("            }");
-        sb.AppendLine("            .padding(20)");
-        sb.AppendLine("            .frame(minWidth: 480, minHeight: 360)");
+        sb.AppendLine("            .frame(minWidth: 960, minHeight: 640)");
         sb.AppendLine("        }");
         sb.AppendLine("    }");
         sb.AppendLine();
@@ -257,7 +249,7 @@ public class SwiftEmitter
         sb.AppendLine("        var window: NSWindow?");
         sb.AppendLine("        func applicationDidFinishLaunching(_ notification: Notification) {");
         sb.AppendLine("            let win = NSWindow(");
-        sb.AppendLine("                contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),");
+        sb.AppendLine("                contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),");
         sb.AppendLine("                styleMask: [.titled, .closable, .miniaturizable, .resizable],");
         sb.AppendLine("                backing: .buffered,");
         sb.AppendLine("                defer: false)");
@@ -1250,11 +1242,27 @@ public struct SmallSharpWidgetView: View {
             })
         case "HorizontalStack", "ResponsiveStack":
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
-            base = AnyView(HStack(spacing: spacing) {
-                ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                    renderNode(child)
-                }
-            })
+            if ssBool(node.props["flyout"] ?? nil), node.children.count >= 2 {
+                base = AnyView(NavigationSplitView {
+                    ScrollView {
+                        renderNode(node.children[0])
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
+                } detail: {
+                    ScrollView {
+                        renderNode(node.children[1])
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .padding(16)
+                    }
+                })
+            } else {
+                base = AnyView(HStack(spacing: spacing) {
+                    ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                        renderNode(child)
+                    }
+                })
+            }
         case "ScrollView":
             base = AnyView(SwiftUI.ScrollView {
                 VStack(spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
@@ -1285,6 +1293,15 @@ public struct SmallSharpWidgetView: View {
                 set: { newVal in _ = ssCallBlock(onChange, newVal) }
             )
             base = AnyView(SwiftUI.TextField(placeholder, text: binding).textFieldStyle(.roundedBorder))
+        case "Switch":
+            let currentOn = ssBool(node.props["isOn"] ?? nil)
+            let label = ssAsString(node.props["text"] ?? "")
+            let onChange = node.props["onChange"] ?? nil
+            let binding = Binding<Bool>(
+                get: { currentOn },
+                set: { newVal in _ = ssCallBlock(onChange, newVal) }
+            )
+            base = AnyView(SwiftUI.Toggle(label, isOn: binding))
         case "ListView":
             let items = ((node.props["items"] ?? nil) as? [Any?]) ?? []
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 6))

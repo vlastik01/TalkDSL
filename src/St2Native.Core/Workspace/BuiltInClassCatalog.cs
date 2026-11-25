@@ -674,6 +674,26 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "Switch",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isOn text onChange",
+            Comment: "Interactive boolean toggle switch (SwiftUI Toggle / Swing JCheckBox / Avalonia ToggleSwitch).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Switch", "isOn:", "content", false,
+                    "\"Set whether the switch is toggled on (true or false).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Switch", "text:", "content", false,
+                    "\"Set an optional label caption displayed alongside the switch.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aString"),
+                M("Switch", "onChange:", "events", false,
+                    "\"Attach a one-argument block called with the new boolean value when toggled.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock")
+            }),
+
+        new(
             Name: "Image",
             SuperclassName: "View",
             PackageName: UiPackage,

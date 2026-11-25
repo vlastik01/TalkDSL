@@ -113,7 +113,7 @@ public static class SmallSharpMvuEmitter
         public int PropertiesEmitted => OrderedProps.Count;
         public int CommandsEmitted => CommandsByName.Count;
 
-        public MauiStateProperty EnsureProperty(string clrName, bool isCollection = false)
+        public MauiStateProperty EnsureProperty(string clrName, bool isCollection = false, bool isBoolean = false)
         {
             if (PropsByClr.TryGetValue(clrName, out var existing))
                 return existing;
@@ -126,9 +126,9 @@ public static class SmallSharpMvuEmitter
             {
                 ClrName = clrName,
                 Key = key,
-                TypeName = isCollection ? "ObservableCollection<string>" : "string",
+                TypeName = isCollection ? "ObservableCollection<string>" : (isBoolean ? "bool" : "string"),
                 IsCollection = isCollection,
-                SmallSharpDefault = isCollection ? "#( )" : "''"
+                SmallSharpDefault = isCollection ? "#( )" : (isBoolean ? "false" : "''")
             };
             PropsByClr[clrName] = synthesized;
             PropsByKey[key] = synthesized;
@@ -198,6 +198,14 @@ public static class SmallSharpMvuEmitter
             if (node.Bindings.TryGetValue("Text", out var tb) && tb.Path != ".")
             {
                 var prop = ctx.EnsureProperty(tb.Path);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
+        else if (el is "Switch")
+        {
+            if (node.Bindings.TryGetValue("IsToggled", out var tb) && tb.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(tb.Path, isBoolean: true);
                 ctx.EditableKeys.Add(prop.Key);
             }
         }
@@ -501,6 +509,7 @@ public static class SmallSharpMvuEmitter
             "Label" => "Label",
             "Button" => "Button",
             "Entry" or "Editor" => "TextField",
+            "Switch" => "Switch",
             "CollectionView" or "ListView" => "ListView",
             "Image" => "Image",
             "BoxView" => "Spacer",
@@ -605,6 +614,35 @@ public static class SmallSharpMvuEmitter
 
                 if (node.Attributes.TryGetValue("Placeholder", out var ph))
                     cascades.Add($"placeholder: {MauiNaming.EscapeSmalltalkString(ph)}");
+                break;
+            }
+
+            case "Switch":
+            {
+                if (node.Bindings.TryGetValue("IsToggled", out var toggleBinding) && toggleBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(toggleBinding.Path, isBoolean: true);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+                else
+                {
+                    var boolLit = node.Attributes.TryGetValue("IsToggled", out var litToggle) &&
+                                  litToggle.Equals("true", StringComparison.OrdinalIgnoreCase)
+                        ? "true"
+                        : "false";
+                    cascades.Insert(0, $"isOn: {boolLit}");
+
+                    if (node.Attributes.TryGetValue("Toggled", out var toggledHandler))
+                    {
+                        var sym = MauiNaming.ToCamelCase(toggledHandler.Replace("On", ""));
+                        cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{sym}. #value -> val }} ]");
+                    }
+                }
+
+                if (TryExtractColor(node, "OnColor", out var onColor))
+                    cascades.Add($"foregroundColor: {onColor}");
                 break;
             }
 

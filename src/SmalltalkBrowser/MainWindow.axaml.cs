@@ -656,6 +656,26 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "Switch":
+            {
+                var ts = new ToggleSwitch
+                {
+                    IsChecked = HasFlag(node, "isOn")
+                };
+                var label = GetProp(node, "text")?.ToString();
+                if (!string.IsNullOrEmpty(label))
+                {
+                    ts.OnContent = label;
+                    ts.OffContent = label;
+                }
+                var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (fg is not null) ts.Foreground = fg;
+                if (GetProp(node, "onChange") is StBlock changeBlock)
+                    ts.IsCheckedChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(ts.IsChecked == true));
+                control = ts;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ListView":
             {
                 var sp = new StackPanel { Spacing = GetDoubleProp(node, "spacing", 6) };

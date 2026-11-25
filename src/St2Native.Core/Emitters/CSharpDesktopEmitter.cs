@@ -143,12 +143,18 @@ public class CSharpDesktopEmitter
         sb.AppendLine("    <PublishAot>false</PublishAot>");
         sb.AppendLine("    <TieredCompilation>true</TieredCompilation>");
         sb.AppendLine("    <TieredPGO>true</TieredPGO>");
+        sb.AppendLine("    <!-- Generated output may live under a repo whose Directory.Build.props treats style and NuGet audit as errors. -->");
+        sb.AppendLine("    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>");
+        sb.AppendLine("    <WarningsAsErrors></WarningsAsErrors>");
+        sb.AppendLine("    <NuGetAudit>false</NuGetAudit>");
         sb.AppendLine("  </PropertyGroup>");
         sb.AppendLine("  <ItemGroup>");
         sb.AppendLine("    <PackageReference Include=\"Avalonia\" Version=\"11.2.3\" />");
         sb.AppendLine("    <PackageReference Include=\"Avalonia.Desktop\" Version=\"11.2.3\" />");
         sb.AppendLine("    <PackageReference Include=\"Avalonia.Themes.Fluent\" Version=\"11.2.3\" />");
         sb.AppendLine("    <PackageReference Include=\"Avalonia.Fonts.Inter\" Version=\"11.2.3\" />");
+        sb.AppendLine("    <!-- Avalonia 11.2.3 pulls Tmds.DBus.Protocol 0.20.0 (GHSA-xrw6-gwf8-vvr9). -->");
+        sb.AppendLine("    <PackageReference Include=\"Tmds.DBus.Protocol\" Version=\"0.21.3\" />");
         if (spec is not null)
         {
             foreach (var lib in spec.RequiredLibraries.Where(l => !string.IsNullOrWhiteSpace(l.NugetPackage)))
@@ -581,6 +587,27 @@ public sealed class SmallSharpMvuWindow : Window
                 if (onChange is not null)
                     tb.TextChanged += (_, _) => SmallSharpRuntime.CallBlock(onChange, tb.Text ?? "");
                 control = tb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Switch":
+            {
+                var ts = new ToggleSwitch
+                {
+                    IsChecked = node.BoolProp("isOn")
+                };
+                var label = node.StringProp("text", "");
+                if (!string.IsNullOrEmpty(label))
+                {
+                    ts.OnContent = label;
+                    ts.OffContent = label;
+                }
+                var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
+                if (fg is not null) ts.Foreground = fg;
+                var onChange = node.GetProp("onChange");
+                if (onChange is not null)
+                    ts.IsCheckedChanged += (_, _) => SmallSharpRuntime.CallBlock(onChange, ts.IsChecked == true);
+                control = ts;
                 handlesOwnBoxStyles = true;
                 break;
             }

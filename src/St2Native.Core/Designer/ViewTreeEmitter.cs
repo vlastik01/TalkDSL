@@ -6,6 +6,7 @@ public static class ViewTreeEmitter
 {
     private static readonly string[] PreferredPropOrder =
     {
+        "isOn",
         "text",
         "placeholder",
         "items",

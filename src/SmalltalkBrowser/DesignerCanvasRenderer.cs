@@ -305,6 +305,31 @@ public static class DesignerCanvasRenderer
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "Switch":
+            {
+                var rawOn = Eval("isOn");
+                var isOn = rawOn is true || (rawOn is string s && bool.TryParse(s, out var parsed) && parsed);
+                var ts = new ToggleSwitch
+                {
+                    IsChecked = isOn,
+                    IsHitTestVisible = interactive
+                };
+                var label = EvalString("text", "");
+                if (!string.IsNullOrEmpty(label))
+                {
+                    ts.OnContent = label;
+                    ts.OffContent = label;
+                }
+                var fg = ParseBrush(Eval("foregroundColor") ?? Eval("color"));
+                if (fg is not null) ts.Foreground = fg;
+
+                if (interactive && Eval("onChange") is StBlock changeBlock)
+                    ts.IsCheckedChanged += (_, _) => changeBlock.Value(ts.IsChecked == true);
+
+                control = ts;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ListView":
             {
                 var sp = new StackPanel { Spacing = EvalDouble("spacing", 6) };
@@ -458,6 +483,8 @@ public static class DesignerCanvasRenderer
             return new TextBlock { Text = node.Props.TryGetValue("text", out var t) ? t?.ToString() ?? "" : "" };
         if (node.Kind == "Button")
             return new Button { Content = node.Props.TryGetValue("text", out var t) ? t?.ToString() ?? "Button" : "Button", IsHitTestVisible = false };
+        if (node.Kind == "Switch")
+            return new ToggleSwitch { IsChecked = node.Props.TryGetValue("isOn", out var v) && v is true, IsHitTestVisible = false };
         return new TextBlock { Text = $"[{node.Kind}]" };
     }
 

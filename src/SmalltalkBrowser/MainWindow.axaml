@@ -410,6 +410,14 @@
                         <TextBox Text="{Binding Designer.PropText, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
                       </StackPanel>
 
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowIsOnProp}">
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Content="Bind Key" Command="{Binding Designer.BindIsOnToSelectedModelKeyCommand}" FontSize="10" Padding="5,1"/>
+                          <TextBlock Text="isOn: (boolean expr)" FontSize="11" Foreground="#A6ADC8" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBox Text="{Binding Designer.PropIsOn, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                      </StackPanel>
+
                       <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowPlaceholderProp}">
                         <TextBlock Text="placeholder:" FontSize="11" Foreground="#A6ADC8"/>
                         <TextBox Text="{Binding Designer.PropPlaceholder, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>

@@ -82,7 +82,7 @@ public sealed class DesignerWidgetNode
 
     public string GetOutlineSummary()
     {
-        var label = GetProp("text") ?? GetProp("placeholder") ?? GetProp("items") ?? GetProp("source");
+        var label = GetProp("text") ?? GetProp("isOn") ?? GetProp("placeholder") ?? GetProp("items") ?? GetProp("source");
         if (string.IsNullOrWhiteSpace(label))
             return IsContainer ? $"{Kind} ({Children.Count})" : Kind;
 
@@ -113,6 +113,7 @@ public static class DesignerWidgetCatalog
         new DesignerPaletteItem("Label", "Controls", "Static or model-bound text", false),
         new DesignerPaletteItem("Button", "Controls", "Interactive MVU dispatch button", false),
         new DesignerPaletteItem("TextField", "Controls", "Editable single-line text input", false),
+        new DesignerPaletteItem("Switch", "Controls", "Interactive boolean toggle switch", false),
         new DesignerPaletteItem("ListView", "Controls", "Collection-bound vertical list", false),
         new DesignerPaletteItem("Image", "Controls", "Asset or remote image", false),
         new DesignerPaletteItem("Spacer", "Controls", "Flexible layout gap", false)
@@ -159,6 +160,10 @@ public static class DesignerWidgetCatalog
                 node.Properties["text"] = "''";
                 node.Properties["placeholder"] = "'Enter text...'";
                 node.Properties["onChange"] = "[ :val | dispatch value: #{ #type -> #setText. #value -> val } ]";
+                break;
+            case "Switch":
+                node.Properties["isOn"] = "false";
+                node.Properties["onChange"] = "[ :val | dispatch value: #{ #type -> #setEnabled. #value -> val } ]";
                 break;
             case "ListView":
                 node.Properties["items"] = "#( 'Item 1' 'Item 2' )";
