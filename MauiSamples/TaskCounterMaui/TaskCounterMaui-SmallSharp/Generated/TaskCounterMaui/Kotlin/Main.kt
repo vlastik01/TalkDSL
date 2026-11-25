@@ -11,6 +11,7 @@ import javax.swing.BorderFactory
 import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.JButton
+import javax.swing.JCheckBox
 import javax.swing.JComboBox
 import javax.swing.JComponent
 import javax.swing.JFrame
@@ -119,6 +120,12 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
                     override fun changedUpdate(e: DocumentEvent?) = notifyChange()
                 })
             }
+        }
+        "Switch" -> JCheckBox(node.stringProp("text", ""), node.boolProp("isOn")).apply {
+            isOpaque = false
+            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0xE6, 0xE6, 0xF0)
+            val onChange = node.prop("onChange")
+            if (onChange != null) addActionListener { ssCallBlock(onChange, isSelected) }
         }
         "Spacer" -> (Box.createRigidArea(Dimension(node.doubleProp("minLength", 12.0).toInt(), node.doubleProp("minLength", 12.0).toInt())) as JComponent)
         "ListView" -> JPanel().apply {

@@ -22,6 +22,9 @@ TaskCounterMauiApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #setDarkMode -> [
+            model at: #darkMode putImmutable: (msg at: #value)
+        ].
         #setNewTaskText -> [
             model at: #newTaskText putImmutable: (msg at: #value)
         ].
@@ -113,7 +116,7 @@ TaskCounterMauiApp >> view: model dispatch: dispatch [
                 add: (Label new text: ('Status: ', (model at: #status) asString); fontSize: 14; yourself);
                 yourself);
             add: (Label new text: (model at: #quoteResponse) asString; fontSize: 13; yourself);
-            add: (Label new text: '[Unsupported MAUI control: Switch]'; fontSize: 13; color: #gray; yourself);
+            add: (Switch new isOn: (model at: #darkMode); onChange: [ :val | dispatch value: #{ #type -> #setDarkMode. #value -> val } ]; yourself);
             yourself);
         yourself
 ]

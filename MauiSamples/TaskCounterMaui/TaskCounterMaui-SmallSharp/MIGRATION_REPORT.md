@@ -11,12 +11,12 @@
 - Pages migrated: **1**
 - State properties migrated: **7**
 - Commands migrated: **6**
-- Widgets mapped: **19**
-- Diagnostics: **1** gap(s), **0** warning(s), **2** info
+- Widgets mapped: **20**
+- Diagnostics: **0** gap(s), **0** warning(s), **2** info
 
 ## Migration Gaps (Manual Follow-up Required)
 
-- **[Switch]** (`MainPage.xaml:43`): MAUI control <Switch> does not have a direct built-in SmallSharp widget in MVP; emitted a placeholder Label. _Suggestion: Replace with a custom View subclass or compose using built-in SmallSharp widgets._
+_None._
 
 ## Warnings (Simplified / Best-Effort Mappings)
 

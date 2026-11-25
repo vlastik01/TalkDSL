@@ -1580,6 +1580,27 @@ public sealed class SmallSharpMvuWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "Switch":
+            {
+                var ts = new ToggleSwitch
+                {
+                    IsChecked = node.BoolProp("isOn")
+                };
+                var label = node.StringProp("text", "");
+                if (!string.IsNullOrEmpty(label))
+                {
+                    ts.OnContent = label;
+                    ts.OffContent = label;
+                }
+                var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
+                if (fg is not null) ts.Foreground = fg;
+                var onChange = node.GetProp("onChange");
+                if (onChange is not null)
+                    ts.IsCheckedChanged += (_, _) => SmallSharpRuntime.CallBlock(onChange, ts.IsChecked == true);
+                control = ts;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ListView":
             {
                 var sp = new StackPanel { Spacing = node.DoubleProp("spacing", 6) };

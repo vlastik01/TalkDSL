@@ -908,6 +908,15 @@ public struct SmallSharpWidgetView: View {
                 set: { newVal in _ = ssCallBlock(onChange, newVal) }
             )
             base = AnyView(SwiftUI.TextField(placeholder, text: binding).textFieldStyle(.roundedBorder))
+        case "Switch":
+            let currentOn = ssBool(node.props["isOn"] ?? nil)
+            let label = ssAsString(node.props["text"] ?? "")
+            let onChange = node.props["onChange"] ?? nil
+            let binding = Binding<Bool>(
+                get: { currentOn },
+                set: { newVal in _ = ssCallBlock(onChange, newVal) }
+            )
+            base = AnyView(SwiftUI.Toggle(label, isOn: binding))
         case "ListView":
             let items = ((node.props["items"] ?? nil) as? [Any?]) ?? []
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 6))
