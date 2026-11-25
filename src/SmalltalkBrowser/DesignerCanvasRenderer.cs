@@ -170,6 +170,14 @@ public static class DesignerCanvasRenderer
             }
             case "HorizontalStack":
             {
+                if (node.Flags.Contains("flyout") && node.Children.Count >= 2)
+                {
+                    control = BuildFlyoutSplit(
+                        BuildNodeControl(node.Children[0], vm, evalEnv),
+                        BuildNodeControl(node.Children[1], vm, evalEnv));
+                    break;
+                }
+
                 var sp = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
@@ -456,6 +464,34 @@ public static class DesignerCanvasRenderer
         return container;
     }
 
+    private static Control BuildFlyoutSplit(Control menu, Control detail)
+    {
+        var grid = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(new GridLength(220)),
+                new ColumnDefinition(GridLength.Star)
+            }
+        };
+        var menuHost = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#181825")),
+            Padding = new Thickness(8),
+            Child = menu
+        };
+        var detailHost = new Border
+        {
+            Padding = new Thickness(12),
+            Child = detail
+        };
+        Grid.SetColumn(menuHost, 0);
+        Grid.SetColumn(detailHost, 1);
+        grid.Children.Add(menuHost);
+        grid.Children.Add(detailHost);
+        return grid;
+    }
+
     private static Control MakeEmptyContainerHint(string text) => new TextBlock
     {
         Text = text,
@@ -475,6 +511,13 @@ public static class DesignerCanvasRenderer
         }
         if (node.Kind is "HorizontalStack" or "ResponsiveStack")
         {
+            if (node.Props.TryGetValue("flyout", out var flyout) && flyout is true && node.Children.Count >= 2)
+            {
+                return BuildFlyoutSplit(
+                    BuildRuntimeWidgetPreview(node.Children[0]),
+                    BuildRuntimeWidgetPreview(node.Children[1]));
+            }
+
             var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             foreach (var c in node.Children) sp.Children.Add(BuildRuntimeWidgetPreview(c));
             return sp;

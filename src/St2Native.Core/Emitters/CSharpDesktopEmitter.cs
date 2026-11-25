@@ -503,6 +503,35 @@ public sealed class SmallSharpMvuWindow : Window
             case "HorizontalStack":
             case "ResponsiveStack":
             {
+                if (node.BoolProp("flyout") && node.Children.Count >= 2)
+                {
+                    var grid = new Grid
+                    {
+                        ColumnDefinitions =
+                        {
+                            new ColumnDefinition(new GridLength(260)),
+                            new ColumnDefinition(GridLength.Star)
+                        }
+                    };
+                    var menu = new ScrollViewer
+                    {
+                        Content = BuildControl(node.Children[0]),
+                        HorizontalAlignment = HorizontalAlignment.Stretch
+                    };
+                    var detail = new ScrollViewer
+                    {
+                        Content = BuildControl(node.Children[1]),
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        Padding = new Thickness(16)
+                    };
+                    Grid.SetColumn(menu, 0);
+                    Grid.SetColumn(detail, 1);
+                    grid.Children.Add(menu);
+                    grid.Children.Add(detail);
+                    control = grid;
+                    break;
+                }
+
                 var sp = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,

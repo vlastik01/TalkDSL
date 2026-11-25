@@ -481,6 +481,21 @@ public static class SmallSharpMvuEmitter
         var pad = new string(' ', (indentLevel + 1) * 4);
         var el = node.ElementName;
 
+        if (el == "FlyoutPage")
+        {
+            ctx.WidgetsMapped++;
+            var flyoutSb = new StringBuilder();
+            flyoutSb.AppendLine("HorizontalStack new");
+            flyoutSb.AppendLine($"{pad}flyout;");
+            foreach (var child in node.Children)
+            {
+                var childExpr = EmitWidgetExpression(child, ctx, diagnostics, indentLevel + 1);
+                flyoutSb.AppendLine($"{pad}add: ({childExpr});");
+            }
+            flyoutSb.Append($"{pad}yourself");
+            return flyoutSb.ToString();
+        }
+
         // Handle Grid by lowering rows/columns to nested VerticalStack / HorizontalStack.
         if (el == "Grid")
         {

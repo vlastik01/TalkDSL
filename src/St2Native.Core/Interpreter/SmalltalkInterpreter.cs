@@ -357,7 +357,7 @@ public class SmalltalkInterpreter
                 widget.Children.Add(child);
                 return widget;
             }
-            if (selector is "bold" or "italic" or "aspectFit")
+            if (selector is "bold" or "italic" or "aspectFit" or "flyout")
             {
                 widget.Props[selector] = true;
                 return widget;
@@ -788,6 +788,18 @@ public class SmalltalkInterpreter
                 foreach (var tok in SplitTopLevelWhitespace(leadingUnary))
                     receiver = SendMessage(receiver, tok.Trim());
                 firstMsg = firstMsg[firstKeywords[0].Start..].Trim();
+            }
+            else if (firstKeywords.Count == 0)
+            {
+                // `HorizontalStack new flyout; add: child` — the cascade receiver is
+                // the result of every unary except the last (`new`), not the class.
+                var unaryTokens = SplitTopLevelWhitespace(firstMsg);
+                if (unaryTokens.Count > 1)
+                {
+                    for (int u = 0; u < unaryTokens.Count - 1; u++)
+                        receiver = SendMessage(receiver, unaryTokens[u].Trim());
+                    firstMsg = unaryTokens[^1];
+                }
             }
 
             var lastResult = EvalSingleMessageChain(receiver, firstMsg, env);
