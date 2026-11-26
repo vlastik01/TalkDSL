@@ -4,6 +4,9 @@ public partial class App : Application
 {
     public App()
     {
-        MainPage = new AppFlyoutPage();
+        InitializeComponent();
     }
+
+    protected override Window CreateWindow(IActivationState? activationState)
+        => new Window(new AppFlyoutPage());
 }
