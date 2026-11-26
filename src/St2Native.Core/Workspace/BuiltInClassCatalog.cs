@@ -537,9 +537,7 @@ public static class BuiltInClassCatalog
                     "childView"),
                 M("HorizontalStack", "alignment:", "layout", false,
                     "\"Set vertical alignment of children (#top, #center, #bottom, #stretch).\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "alignSymbol"),
-                M("HorizontalStack", "flyout", "layout", false,
-                    "\"Present the first child as the flyout menu and the second child as the detail pane.\"\n    <primitive: #widgetFlag>\n    ^ self")
+                    "alignSymbol")
             }),
 
         new(

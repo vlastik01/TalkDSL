@@ -34,8 +34,7 @@ public static class ViewTreeEmitter
     {
         "bold",
         "italic",
-        "aspectFit",
-        "flyout"
+        "aspectFit"
     };
 
     public static string EmitViewMethod(
