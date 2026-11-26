@@ -1,0 +1,293 @@
+// Auto-generated SmallSharp Kotlin Runnable Entry Point
+package com.smallsharp.generated
+
+import java.awt.BorderLayout
+import java.awt.Color
+import java.awt.Component
+import java.awt.Dimension
+import java.awt.Font
+import java.awt.GraphicsEnvironment
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import javax.swing.BorderFactory
+import javax.swing.Box
+import javax.swing.BoxLayout
+import javax.swing.JButton
+import javax.swing.JCheckBox
+import javax.swing.JComboBox
+import javax.swing.JComponent
+import javax.swing.JFrame
+import javax.swing.JLabel
+import javax.swing.JPanel
+import javax.swing.JScrollPane
+import javax.swing.JTextField
+import javax.swing.SwingUtilities
+import javax.swing.event.DocumentEvent
+import javax.swing.event.DocumentListener
+
+private val ssAvailableApps = listOf("MigratedFlyoutApp")
+
+private fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {
+    "MigratedFlyoutApp" -> MigratedFlyoutApp()
+    else -> null
+}
+
+private fun ssFindLastButton(node: SmallSharpWidget?): SmallSharpWidget? {
+    if (node == null) return null
+    var found: SmallSharpWidget? = if (node.kind == "Button") node else null
+    for (child in node.children) {
+        ssFindLastButton(child)?.let { found = it }
+    }
+    return found
+}
+
+private fun ssRunSmokeTest(appName: String) {
+    ssCreateMvuApp(appName)?.let { app ->
+        val store = SmallSharpMVUStore(app)
+        try {
+            val tree = store.render()
+            println("[Kotlin:$appName] init=${store.model} root=$tree")
+            ssFindLastButton(tree)?.let { btn ->
+                ssCallBlock(btn.prop("onTap"))
+                println("[Kotlin:$appName] after tap=${store.model}")
+            }
+        } finally {
+            store.dispose()
+        }
+    }
+}
+
+private fun toAwtColor(color: SmallSharpColor?): Color? {
+    if (color == null) return null
+    val a = ((color.argb ushr 24) and 0xFF).toInt()
+    val r = ((color.argb ushr 16) and 0xFF).toInt()
+    val g = ((color.argb ushr 8) and 0xFF).toInt()
+    val b = (color.argb and 0xFF).toInt()
+    return Color(r, g, b, a)
+}
+
+private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
+    val comp: JComponent = when (node.kind) {
+        "VerticalStack", "Card" -> JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            isOpaque = false
+            val sp = node.doubleProp("spacing", 8.0).toInt()
+            node.children.forEachIndexed { idx, child ->
+                if (idx > 0) add(Box.createVerticalStrut(sp))
+                val c = buildSwingWidget(child)
+                c.alignmentX = Component.LEFT_ALIGNMENT
+                add(c)
+            }
+        }
+        "HorizontalStack", "ResponsiveStack" -> JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS)
+            isOpaque = false
+            val sp = node.doubleProp("spacing", 8.0).toInt()
+            node.children.forEachIndexed { idx, child ->
+                if (idx > 0) add(Box.createHorizontalStrut(sp))
+                add(buildSwingWidget(child))
+            }
+        }
+        "ScrollView" -> {
+            val inner = JPanel().apply {
+                layout = BoxLayout(this, BoxLayout.Y_AXIS)
+                isOpaque = false
+                node.children.forEach { add(buildSwingWidget(it)) }
+            }
+            JScrollPane(inner)
+        }
+        "Flyout" -> ssBuildFlyout(node)
+        "Label" -> JLabel(node.stringProp("text", "")).apply {
+            val size = node.doubleProp("fontSize", 16.0).toFloat()
+            val style = (if (node.boolProp("bold")) Font.BOLD else 0) or (if (node.boolProp("italic")) Font.ITALIC else 0)
+            font = font.deriveFont(style, size)
+            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0xE6, 0xE6, 0xF0)
+        }
+        "Button" -> JButton(node.stringProp("text", "Button")).apply {
+            val onTap = node.prop("onTap")
+            if (onTap != null) addActionListener { ssCallBlock(onTap) }
+        }
+        "TextField" -> JTextField(node.stringProp("text", ""), 20).apply {
+            val initialText = node.stringProp("text", "")
+            val placeholder = node.stringProp("placeholder", "")
+            if (placeholder.isNotEmpty()) toolTipText = placeholder
+            val onChange = node.prop("onChange")
+            if (onChange != null) {
+                document.addDocumentListener(object : DocumentListener {
+                    private fun notifyChange() {
+                        val latest = text
+                        if (latest != initialText) SwingUtilities.invokeLater { ssCallBlock(onChange, latest) }
+                    }
+                    override fun insertUpdate(e: DocumentEvent?) = notifyChange()
+                    override fun removeUpdate(e: DocumentEvent?) = notifyChange()
+                    override fun changedUpdate(e: DocumentEvent?) = notifyChange()
+                })
+            }
+        }
+        "Switch" -> JCheckBox(node.stringProp("text", ""), node.boolProp("isOn")).apply {
+            isOpaque = false
+            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0xE6, 0xE6, 0xF0)
+            val onChange = node.prop("onChange")
+            if (onChange != null) addActionListener { ssCallBlock(onChange, isSelected) }
+        }
+        "Spacer" -> (Box.createRigidArea(Dimension(node.doubleProp("minLength", 12.0).toInt(), node.doubleProp("minLength", 12.0).toInt())) as JComponent)
+        "ListView" -> JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            isOpaque = false
+            val items = node.prop("items") as? List<*> ?: emptyList<Any?>()
+            val sp = node.doubleProp("spacing", 6.0).toInt()
+            items.forEachIndexed { idx, item ->
+                if (idx > 0) add(Box.createVerticalStrut(sp))
+                add(JLabel("• ${ssAsString(item)}").apply { foreground = Color(0xE6, 0xE6, 0xF0) })
+            }
+        }
+        else -> JLabel("[${node.kind}]").apply { foreground = Color.LIGHT_GRAY }
+    }
+
+    val pad = node.doubleProp("padding", 0.0).toInt()
+    val bg = toAwtColor(node.colorProp("backgroundColor"))
+    if (pad > 0 || bg != null) {
+        return JPanel(BorderLayout()).apply {
+            isOpaque = bg != null
+            if (bg != null) background = bg
+            if (pad > 0) border = BorderFactory.createEmptyBorder(pad, pad, pad, pad)
+            add(comp, BorderLayout.CENTER)
+        }
+    }
+    return comp
+}
+
+private fun ssFlyoutChild(node: SmallSharpWidget, index: Int): SmallSharpWidget? =
+    node.children.getOrNull(index)?.takeIf { it.kind.isNotEmpty() }
+
+private fun ssBuildFlyout(node: SmallSharpWidget): JComponent {
+    val isOpen = node.boolProp("isOpen")
+    val paneWidth = node.doubleProp("paneWidth", 250.0).toInt().coerceAtLeast(0)
+    val pane = ssFlyoutChild(node, 0)
+    val detail = ssFlyoutChild(node, 1)
+    val onDismiss = node.prop("onDismiss")
+    val root = JPanel(BorderLayout())
+    root.isOpaque = false
+    val content = JPanel(BorderLayout())
+    content.isOpaque = false
+    if (detail != null) content.add(buildSwingWidget(detail), BorderLayout.CENTER)
+    if (isOpen && onDismiss != null) {
+        content.addMouseListener(object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent?) { ssCallBlock(onDismiss) }
+        })
+    }
+    root.add(content, BorderLayout.CENTER)
+    if (isOpen && pane != null) {
+        val drawer = JPanel(BorderLayout())
+        drawer.preferredSize = Dimension(paneWidth, 0)
+        drawer.background = Color(0x1E, 0x1E, 0x2E)
+        drawer.add(buildSwingWidget(pane), BorderLayout.CENTER)
+        root.add(drawer, BorderLayout.WEST)
+    }
+    return root
+}
+
+/**
+ * Jetpack Compose mapping for Flyout. Children[0] is the drawer sheet and
+ * Children[1] is the detail content. isOpen drives the drawer state and
+ * paneWidth sizes ModalDrawerSheet. Dismissing the drawer runs onDismiss.
+ */
+@Suppress("unused")
+private const val SmallSharpFlyoutCompose = """
+@Composable
+fun SmallSharpFlyout(
+    node: SmallSharpWidget,
+    renderChild: @Composable (SmallSharpWidget) -> Unit
+) {
+    val isOpen = node.boolProp("isOpen")
+    val paneWidth = node.doubleProp("paneWidth", 250.0).dp
+    val pane = node.children.getOrNull(0)
+    val detail = node.children.getOrNull(1)
+    val onDismiss = node.prop("onDismiss")
+    val drawerState = rememberDrawerState(
+        initialValue = if (isOpen) DrawerValue.Open else DrawerValue.Closed
+    )
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.width(paneWidth)) {
+                if (pane != null && pane.kind.isNotEmpty()) renderChild(pane)
+            }
+        }
+    ) {
+        if (detail != null && detail.kind.isNotEmpty()) renderChild(detail)
+    }
+    LaunchedEffect(drawerState.currentValue, isOpen) {
+        if (isOpen && drawerState.currentValue == DrawerValue.Closed) {
+            ssCallBlock(onDismiss)
+        }
+    }
+}
+"""
+
+fun main(args: Array<String>) {
+    val selectedApp = args.firstOrNull { !it.startsWith("--") } ?: "MigratedFlyoutApp"
+    val smokeTest = args.contains("--smoke-test") || args.contains("--headless")
+    if (smokeTest || GraphicsEnvironment.isHeadless() || ssCreateMvuApp(selectedApp) == null) {
+        ssRunSmokeTest(selectedApp)
+        return
+    }
+
+    SwingUtilities.invokeLater {
+        val frame = JFrame("FlyoutShellMaui — Native Kotlin ($selectedApp)")
+        frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE
+        frame.size = Dimension(720, 520)
+        val root = JPanel(BorderLayout()).apply { background = Color(0x11, 0x11, 0x1B) }
+        val host = JPanel(BorderLayout()).apply {
+            background = Color(0x11, 0x11, 0x1B)
+            border = BorderFactory.createEmptyBorder(16, 16, 16, 16)
+        }
+        val stateBar = JLabel("State: ...").apply {
+            foreground = Color(0xA6, 0xAD, 0xC8)
+            border = BorderFactory.createEmptyBorder(8, 14, 8, 14)
+        }
+
+        var currentStore: SmallSharpMVUStore? = null
+        fun mount(appName: String) {
+            currentStore?.dispose()
+            val app = ssCreateMvuApp(appName) ?: return
+            val store = SmallSharpMVUStore(app)
+            currentStore = store
+            frame.title = "FlyoutShellMaui — Native Kotlin ($appName)"
+            fun repaintTree(model: Any?, tree: SmallSharpWidget?) {
+                host.removeAll()
+                if (tree != null) host.add(buildSwingWidget(tree), BorderLayout.NORTH)
+                stateBar.text = "State: $model"
+                host.revalidate()
+                host.repaint()
+            }
+            store.subscribe { m, t -> SwingUtilities.invokeLater { repaintTree(m, t) } }
+            repaintTree(store.model, store.render())
+        }
+        frame.addWindowListener(object : java.awt.event.WindowAdapter() {
+            override fun windowClosing(e: java.awt.event.WindowEvent?) { currentStore?.dispose() }
+        })
+
+        val picker = JComboBox(ssAvailableApps.toTypedArray()).apply {
+            selectedItem = selectedApp
+            addActionListener { (selectedItem as? String)?.let(::mount) }
+        }
+        val header = JPanel(BorderLayout()).apply {
+            background = Color(0x18, 0x18, 0x25)
+            border = BorderFactory.createEmptyBorder(10, 14, 10, 14)
+            add(JLabel("FlyoutShellMaui — Native Kotlin").apply { foreground = Color.WHITE }, BorderLayout.WEST)
+            add(picker, BorderLayout.EAST)
+        }
+        val footer = JPanel(BorderLayout()).apply {
+            background = Color(0x18, 0x18, 0x25)
+            add(stateBar, BorderLayout.WEST)
+        }
+        root.add(header, BorderLayout.NORTH)
+        root.add(host, BorderLayout.CENTER)
+        root.add(footer, BorderLayout.SOUTH)
+        frame.contentPane = root
+        mount(selectedApp)
+        frame.setLocationRelativeTo(null)
+        frame.isVisible = true
+    }
+}
