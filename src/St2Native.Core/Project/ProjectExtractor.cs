@@ -13,7 +13,7 @@ public class ProjectExtractor
         "Task", "Cmd", "Sub", "Transition",
         "Option", "Result", "ComputationBuilder", "OptionBuilder", "ResultBuilder", "ListBuilder",
         "View", "Layout",
-        "VerticalStack", "HorizontalStack", "ResponsiveStack", "Card", "ScrollView",
+        "VerticalStack", "HorizontalStack", "ResponsiveStack", "Card", "ScrollView", "Flyout",
         "ListView", "TextField", "Switch", "Label", "Button", "Image", "Spacer",
         "Theme", "Screen", "Asset", "File", "Http", "Json", "Transcript",
         "DateTime", "Console", "Math", "OperatingSystem", "Convert", "Encoding", "SHA256"

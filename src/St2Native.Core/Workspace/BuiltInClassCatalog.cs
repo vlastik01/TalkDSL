@@ -594,6 +594,32 @@ public static class BuiltInClassCatalog
                     "axisSymbol")
             }),
 
+        new(
+            Name: "Flyout",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isOpen paneWidth onDismiss",
+            Comment: "Split pane / navigation drawer. flyout: is Children[0] and detail: is Children[1]. Wide viewports show the pane inline; narrow viewports overlay it.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Flyout", "flyout:", "children", false,
+                    "\"Install the menu/drawer view as Children[0] and return the receiver.\"\n    <primitive: #widgetSetChild>\n    ^ self",
+                    "menuView"),
+                M("Flyout", "detail:", "children", false,
+                    "\"Install the main content view as Children[1] and return the receiver.\"\n    <primitive: #widgetSetChild>\n    ^ self",
+                    "contentView"),
+                M("Flyout", "isOpen:", "state", false,
+                    "\"Bind whether the pane is open (true or false). Wide viewports also keep an inline pane expanded.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Flyout", "paneWidth:", "layout", false,
+                    "\"Set the open pane width in logical pixels (default 250).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("Flyout", "onDismiss:", "events", false,
+                    "\"Attach a zero-argument block dispatched when an overlay pane is dismissed.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock")
+            }),
+
         // --- SmallSharp-UI: Leaf & Data Views ---
         new(
             Name: "ListView",

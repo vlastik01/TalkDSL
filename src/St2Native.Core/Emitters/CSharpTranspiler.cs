@@ -14,7 +14,8 @@ internal static class CSharpCodegenHelpers
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
         "text:", "fontSize:", "onTap:", "items:", "placeholder:", "isOn:", "onChange:",
-        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
+        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
+        "isOpen:", "paneWidth:", "onDismiss:"
     };
 
     internal static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
@@ -158,6 +159,18 @@ public static class SmallSharpRuntime
         if (target is SmallSharpWidget w && child is SmallSharpWidget c)
         {
             w.Children.Add(c);
+            return w;
+        }
+        return target;
+    }
+
+    public static object? WidgetSetChild(object? target, int index, object? child)
+    {
+        if (target is SmallSharpWidget w && child is SmallSharpWidget c)
+        {
+            while (w.Children.Count <= index)
+                w.Children.Add(new SmallSharpWidget(""));
+            w.Children[index] = c;
             return w;
         }
         return target;
@@ -1882,6 +1895,10 @@ internal sealed class CSharpMethodBodyTranspiler
         // Widget container & property messages
         if (selector == "add:" && csArgs.Count == 1)
             return $"SmallSharpRuntime.WidgetAdd({recvCs}, {csArgs[0]})";
+        if (selector == "flyout:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.WidgetSetChild({recvCs}, 0, {csArgs[0]})";
+        if (selector == "detail:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.WidgetSetChild({recvCs}, 1, {csArgs[0]})";
         if (CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) && csArgs.Count == 1)
             return $"SmallSharpRuntime.WidgetProp({recvCs}, {CSharpCodegenHelpers.EscapeString(selector.TrimEnd(':'))}, {csArgs[0]})";
 

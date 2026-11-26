@@ -17,7 +17,8 @@ public class KotlinEmitter
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
         "text:", "fontSize:", "onTap:", "items:", "placeholder:", "isOn:", "onChange:",
-        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
+        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
+        "isOpen:", "paneWidth:", "onDismiss:"
     };
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
@@ -235,6 +236,8 @@ public class KotlinEmitter
         sb.AppendLine("import java.awt.Dimension");
         sb.AppendLine("import java.awt.Font");
         sb.AppendLine("import java.awt.GraphicsEnvironment");
+        sb.AppendLine("import java.awt.event.MouseAdapter");
+        sb.AppendLine("import java.awt.event.MouseEvent");
         sb.AppendLine("import javax.swing.BorderFactory");
         sb.AppendLine("import javax.swing.Box");
         sb.AppendLine("import javax.swing.BoxLayout");
@@ -330,6 +333,7 @@ public class KotlinEmitter
         sb.AppendLine("            }");
         sb.AppendLine("            JScrollPane(inner)");
         sb.AppendLine("        }");
+        sb.AppendLine("        \"Flyout\" -> ssBuildFlyout(node)");
         sb.AppendLine("        \"Label\" -> JLabel(node.stringProp(\"text\", \"\")).apply {");
         sb.AppendLine("            val size = node.doubleProp(\"fontSize\", 16.0).toFloat()");
         sb.AppendLine("            val style = (if (node.boolProp(\"bold\")) Font.BOLD else 0) or (if (node.boolProp(\"italic\")) Font.ITALIC else 0)");
@@ -389,6 +393,74 @@ public class KotlinEmitter
         sb.AppendLine("    }");
         sb.AppendLine("    return comp");
         sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("private fun ssFlyoutChild(node: SmallSharpWidget, index: Int): SmallSharpWidget? =");
+        sb.AppendLine("    node.children.getOrNull(index)?.takeIf { it.kind.isNotEmpty() }");
+        sb.AppendLine();
+        sb.AppendLine("private fun ssBuildFlyout(node: SmallSharpWidget): JComponent {");
+        sb.AppendLine("    val isOpen = node.boolProp(\"isOpen\")");
+        sb.AppendLine("    val paneWidth = node.doubleProp(\"paneWidth\", 250.0).toInt().coerceAtLeast(0)");
+        sb.AppendLine("    val pane = ssFlyoutChild(node, 0)");
+        sb.AppendLine("    val detail = ssFlyoutChild(node, 1)");
+        sb.AppendLine("    val onDismiss = node.prop(\"onDismiss\")");
+        sb.AppendLine("    val root = JPanel(BorderLayout())");
+        sb.AppendLine("    root.isOpaque = false");
+        sb.AppendLine("    val content = JPanel(BorderLayout())");
+        sb.AppendLine("    content.isOpaque = false");
+        sb.AppendLine("    if (detail != null) content.add(buildSwingWidget(detail), BorderLayout.CENTER)");
+        sb.AppendLine("    if (isOpen && onDismiss != null) {");
+        sb.AppendLine("        content.addMouseListener(object : MouseAdapter() {");
+        sb.AppendLine("            override fun mousePressed(e: MouseEvent?) { ssCallBlock(onDismiss) }");
+        sb.AppendLine("        })");
+        sb.AppendLine("    }");
+        sb.AppendLine("    root.add(content, BorderLayout.CENTER)");
+        sb.AppendLine("    if (isOpen && pane != null) {");
+        sb.AppendLine("        val drawer = JPanel(BorderLayout())");
+        sb.AppendLine("        drawer.preferredSize = Dimension(paneWidth, 0)");
+        sb.AppendLine("        drawer.background = Color(0x1E, 0x1E, 0x2E)");
+        sb.AppendLine("        drawer.add(buildSwingWidget(pane), BorderLayout.CENTER)");
+        sb.AppendLine("        root.add(drawer, BorderLayout.WEST)");
+        sb.AppendLine("    }");
+        sb.AppendLine("    return root");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("/**");
+        sb.AppendLine(" * Jetpack Compose mapping for Flyout. Children[0] is the drawer sheet and");
+        sb.AppendLine(" * Children[1] is the detail content. isOpen drives the drawer state and");
+        sb.AppendLine(" * paneWidth sizes ModalDrawerSheet. Dismissing the drawer runs onDismiss.");
+        sb.AppendLine(" */");
+        sb.AppendLine("@Suppress(\"unused\")");
+        sb.AppendLine("private const val SmallSharpFlyoutCompose = \"\"\"");
+        sb.AppendLine("@Composable");
+        sb.AppendLine("fun SmallSharpFlyout(");
+        sb.AppendLine("    node: SmallSharpWidget,");
+        sb.AppendLine("    renderChild: @Composable (SmallSharpWidget) -> Unit");
+        sb.AppendLine(") {");
+        sb.AppendLine("    val isOpen = node.boolProp(\"isOpen\")");
+        sb.AppendLine("    val paneWidth = node.doubleProp(\"paneWidth\", 250.0).dp");
+        sb.AppendLine("    val pane = node.children.getOrNull(0)");
+        sb.AppendLine("    val detail = node.children.getOrNull(1)");
+        sb.AppendLine("    val onDismiss = node.prop(\"onDismiss\")");
+        sb.AppendLine("    val drawerState = rememberDrawerState(");
+        sb.AppendLine("        initialValue = if (isOpen) DrawerValue.Open else DrawerValue.Closed");
+        sb.AppendLine("    )");
+        sb.AppendLine("    ModalNavigationDrawer(");
+        sb.AppendLine("        drawerState = drawerState,");
+        sb.AppendLine("        drawerContent = {");
+        sb.AppendLine("            ModalDrawerSheet(modifier = Modifier.width(paneWidth)) {");
+        sb.AppendLine("                if (pane != null && pane.kind.isNotEmpty()) renderChild(pane)");
+        sb.AppendLine("            }");
+        sb.AppendLine("        }");
+        sb.AppendLine("    ) {");
+        sb.AppendLine("        if (detail != null && detail.kind.isNotEmpty()) renderChild(detail)");
+        sb.AppendLine("    }");
+        sb.AppendLine("    LaunchedEffect(drawerState.currentValue, isOpen) {");
+        sb.AppendLine("        if (isOpen && drawerState.currentValue == DrawerValue.Closed) {");
+        sb.AppendLine("            ssCallBlock(onDismiss)");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        sb.AppendLine("\"\"\"");
         sb.AppendLine();
         sb.AppendLine("fun main(args: Array<String>) {");
         sb.AppendLine($"    val selectedApp = args.firstOrNull {{ !it.startsWith(\"--\") }} ?: \"{entryClass}\"");
@@ -1061,6 +1133,17 @@ fun ssWidgetFlag(target: Any?, flag: String): Any? {
 fun ssWidgetAdd(target: Any?, child: Any?): Any? {
     if (target is SmallSharpWidget && child is SmallSharpWidget) {
         target.children.add(child)
+        return target
+    }
+    return target
+}
+
+fun ssWidgetSetChild(target: Any?, index: Int, child: Any?): Any? {
+    if (target is SmallSharpWidget && child is SmallSharpWidget) {
+        while (target.children.size <= index) {
+            target.children.add(SmallSharpWidget(""))
+        }
+        target.children[index] = child
         return target
     }
     return target
@@ -2150,6 +2233,10 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             // Widget container & property messages
             if (selector == "add:" && kotlinArgs.Count == 1)
                 return $"ssWidgetAdd({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "flyout:" && kotlinArgs.Count == 1)
+                return $"ssWidgetSetChild({recvKotlin}, 0, {kotlinArgs[0]})";
+            if (selector == "detail:" && kotlinArgs.Count == 1)
+                return $"ssWidgetSetChild({recvKotlin}, 1, {kotlinArgs[0]})";
             if (WidgetPropSelectors.Contains(selector) && kotlinArgs.Count == 1)
                 return $"ssWidgetProp({recvKotlin}, {EscapeKotlinString(selector.TrimEnd(':'))}, {kotlinArgs[0]})";
 

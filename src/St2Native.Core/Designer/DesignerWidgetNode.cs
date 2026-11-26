@@ -100,7 +100,8 @@ public static class DesignerWidgetCatalog
         "HorizontalStack",
         "ResponsiveStack",
         "Card",
-        "ScrollView"
+        "ScrollView",
+        "Flyout"
     };
 
     public static IReadOnlyList<DesignerPaletteItem> Palette { get; } = new[]
@@ -110,6 +111,7 @@ public static class DesignerWidgetCatalog
         new DesignerPaletteItem("ResponsiveStack", "Layouts", "Adaptive stack by breakpoint", true),
         new DesignerPaletteItem("Card", "Layouts", "Rounded framed surface", true),
         new DesignerPaletteItem("ScrollView", "Layouts", "Scrollable viewport container", true),
+        new DesignerPaletteItem("Flyout", "Layouts", "Navigation drawer with detail content", true),
         new DesignerPaletteItem("Label", "Controls", "Static or model-bound text", false),
         new DesignerPaletteItem("Button", "Controls", "Interactive MVU dispatch button", false),
         new DesignerPaletteItem("TextField", "Controls", "Editable single-line text input", false),
@@ -147,6 +149,11 @@ public static class DesignerWidgetCatalog
                 break;
             case "ScrollView":
                 node.Properties["orientation"] = "#vertical";
+                break;
+            case "Flyout":
+                node.Properties["isOpen"] = "false";
+                node.Properties["paneWidth"] = "250";
+                node.Properties["onDismiss"] = "[ dispatch value: #closeMenu ]";
                 break;
             case "Label":
                 node.Properties["text"] = "'New Label'";

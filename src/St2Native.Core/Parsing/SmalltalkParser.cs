@@ -3,7 +3,7 @@ using St2Native.Core.Ast;
 
 namespace St2Native.Core.Parsing;
 
-public class SmalltalkParser
+public partial class SmalltalkParser
 {
     public (List<ClassNode> Classes, List<MethodNode> Methods) ParseFile(string filePath)
     {

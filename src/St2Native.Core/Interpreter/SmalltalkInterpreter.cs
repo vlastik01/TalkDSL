@@ -357,6 +357,16 @@ public class SmalltalkInterpreter
                 widget.Children.Add(child);
                 return widget;
             }
+            if (selector == "flyout:" && args.Length > 0 && args[0] is StWidgetNode flyoutChild)
+            {
+                SetWidgetChild(widget, 0, flyoutChild);
+                return widget;
+            }
+            if (selector == "detail:" && args.Length > 0 && args[0] is StWidgetNode detailChild)
+            {
+                SetWidgetChild(widget, 1, detailChild);
+                return widget;
+            }
             if (selector is "bold" or "italic" or "aspectFit")
             {
                 widget.Props[selector] = true;
@@ -861,6 +871,13 @@ public class SmalltalkInterpreter
             current = SendMessage(current, tok.Trim());
         }
         return current;
+    }
+
+    private static void SetWidgetChild(StWidgetNode widget, int index, StWidgetNode child)
+    {
+        while (widget.Children.Count <= index)
+            widget.Children.Add(new StWidgetNode());
+        widget.Children[index] = child;
     }
 
     private static object? ApplyBinaryOp(string op, object? left, object? right)

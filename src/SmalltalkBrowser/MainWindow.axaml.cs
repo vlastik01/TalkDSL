@@ -608,6 +608,51 @@ public class LiveDesktopAppWindow : Window
                 };
                 break;
             }
+            case "Flyout":
+            {
+                const double wideBreakpoint = 720;
+                var paneWidth = GetDoubleProp(node, "paneWidth", 250);
+                var isOpen = GetProp(node, "isOpen") is true;
+                var paneNode = node.Children.ElementAtOrDefault(0);
+                var detailNode = node.Children.ElementAtOrDefault(1);
+                var split = new SplitView
+                {
+                    OpenPaneLength = paneWidth,
+                    CompactPaneLength = 0,
+                    DisplayMode = SplitViewDisplayMode.Overlay,
+                    IsPaneOpen = isOpen,
+                    UseLightDismissOverlayMode = true,
+                    PaneBackground = new SolidColorBrush(Color.Parse("#1E1E2E")),
+                    Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null,
+                    Content = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                var dismissed = false;
+                void SyncChrome()
+                {
+                    var wide = split.Bounds.Width >= wideBreakpoint;
+                    split.DisplayMode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
+                    if (dismissed && !wide) return;
+                    var open = wide || isOpen;
+                    if (split.IsPaneOpen != open)
+                        split.IsPaneOpen = open;
+                }
+                split.AttachedToVisualTree += (_, _) => SyncChrome();
+                split.SizeChanged += (_, _) => SyncChrome();
+                if (GetProp(node, "onDismiss") is StBlock dismissBlock)
+                {
+                    split.PaneClosing += (_, _) =>
+                    {
+                        if (dismissed || split.DisplayMode != SplitViewDisplayMode.Overlay || !isOpen) return;
+                        dismissed = true;
+                        EnqueueMvuWork(() => dismissBlock.Value());
+                    };
+                }
+                control = split;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Label":
             {
                 var tb = new TextBlock

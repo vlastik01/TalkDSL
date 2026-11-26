@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
+using St2Native.Core.Parsing;
 using St2Native.Core.Workspace;
 
 namespace St2Native.Core.Designer;
@@ -12,18 +13,6 @@ public sealed record ViewTreeParseResult(
 
 public static class ViewTreeParser
 {
-    private static readonly Regex WidgetNewPrefixRegex = new(
-        @"^(?<kind>[A-Z][A-Za-z0-9_]*)\s+new(?:\s+(?<rest>.*))?$",
-        RegexOptions.Compiled | RegexOptions.Singleline);
-
-    private static readonly Regex SingleKeywordRegex = new(
-        @"^(?<key>[a-zA-Z_][A-Za-z0-9_]*):\s*(?<val>.+)$",
-        RegexOptions.Compiled | RegexOptions.Singleline);
-
-    private static readonly Regex UnaryFlagRegex = new(
-        @"^(?<flag>[a-zA-Z_][A-Za-z0-9_]*)$",
-        RegexOptions.Compiled);
-
     public static ViewTreeParseResult ParseMethod(MethodNode method)
         => ParseBody(method.BodySource);
 
@@ -61,75 +50,22 @@ public static class ViewTreeParser
 
     public static ViewTreeParseResult ParseWidgetExpression(string expr)
     {
-        var trimmed = StripOuterParens(StripLeadingCommentsAndPragmas(expr).Trim());
-        if (string.IsNullOrWhiteSpace(trimmed))
-            return new ViewTreeParseResult(false, null, "Empty widget expression.");
+        var parsed = SmalltalkParser.ParseWidgetExpression(expr, DesignerWidgetCatalog.IsKnownWidgetKind);
+        if (!parsed.Success || parsed.Root is null)
+            return new ViewTreeParseResult(false, null, parsed.Error);
+        return new ViewTreeParseResult(true, ToDesigner(parsed.Root), null);
+    }
 
-        var m = WidgetNewPrefixRegex.Match(trimmed);
-        if (!m.Success)
-        {
-            return new ViewTreeParseResult(
-                false,
-                null,
-                $"Expected '<WidgetClass> new ...' expression, got: {Truncate(trimmed, 80)}");
-        }
-
-        var kind = m.Groups["kind"].Value;
-        if (!DesignerWidgetCatalog.IsKnownWidgetKind(kind))
-        {
-            return new ViewTreeParseResult(
-                false,
-                null,
-                $"Class '{kind}' is not a built-in SmallSharp-UI widget.");
-        }
-
-        var node = new DesignerWidgetNode { Kind = kind };
-        var rest = m.Groups["rest"].Success ? m.Groups["rest"].Value.Trim() : string.Empty;
-        if (string.IsNullOrEmpty(rest))
-            return new ViewTreeParseResult(true, node, null);
-
-        var segments = SplitTopLevel(rest, ';');
-        foreach (var rawSeg in segments)
-        {
-            var seg = StripLeadingCommentsAndPragmas(rawSeg).Trim();
-            if (string.IsNullOrEmpty(seg)) continue;
-
-            if (seg.Equals("yourself", StringComparison.Ordinal))
-                continue;
-
-            var flagMatch = UnaryFlagRegex.Match(seg);
-            if (flagMatch.Success)
-            {
-                node.Flags.Add(flagMatch.Groups["flag"].Value);
-                continue;
-            }
-
-            var kwMatch = SingleKeywordRegex.Match(seg);
-            if (!kwMatch.Success)
-            {
-                return new ViewTreeParseResult(
-                    false,
-                    null,
-                    $"Could not parse widget cascade message: {Truncate(seg, 80)}");
-            }
-
-            var key = kwMatch.Groups["key"].Value;
-            var val = kwMatch.Groups["val"].Value.Trim();
-
-            if (key.Equals("add", StringComparison.Ordinal))
-            {
-                var childRes = ParseWidgetExpression(val);
-                if (!childRes.Success || childRes.Root is null)
-                    return new ViewTreeParseResult(false, null, $"Invalid child widget in 'add:': {childRes.Error}");
-                node.Children.Add(childRes.Root);
-            }
-            else
-            {
-                node.Properties[key] = val;
-            }
-        }
-
-        return new ViewTreeParseResult(true, node, null);
+    private static DesignerWidgetNode ToDesigner(UiWidgetNode src)
+    {
+        var node = new DesignerWidgetNode { Kind = src.Kind };
+        foreach (var kv in src.Properties)
+            node.Properties[kv.Key] = kv.Value;
+        foreach (var flag in src.Flags)
+            node.Flags.Add(flag);
+        foreach (var child in src.Children)
+            node.Children.Add(ToDesigner(child));
+        return node;
     }
 
     public static MvuAppMetadata ExtractMvuMetadata(SmalltalkWorkspace workspace, string className)
@@ -248,48 +184,6 @@ public static class ViewTreeParser
         return body.Trim();
     }
 
-    private static List<string> SplitTopLevel(string text, char separator)
-    {
-        var result = new List<string>();
-        int start = 0;
-        bool inString = false;
-        bool inComment = false;
-        int paren = 0, bracket = 0, brace = 0;
-
-        for (int i = 0; i < text.Length; i++)
-        {
-            char c = text[i];
-            if (!inComment && c == '\'')
-            {
-                if (inString && i + 1 < text.Length && text[i + 1] == '\'') { i++; continue; }
-                inString = !inString;
-                continue;
-            }
-            if (!inString && c == '"')
-            {
-                inComment = !inComment;
-                continue;
-            }
-            if (inString || inComment) continue;
-
-            if (c == '(') paren++;
-            else if (c == ')') paren--;
-            else if (c == '[') bracket++;
-            else if (c == ']') bracket--;
-            else if (c == '{') brace++;
-            else if (c == '}') brace--;
-            else if (c == separator && paren == 0 && bracket == 0 && brace == 0)
-            {
-                result.Add(text[start..i]);
-                start = i + 1;
-            }
-        }
-
-        if (start <= text.Length)
-            result.Add(text[start..]);
-        return result;
-    }
-
     private static string StripOuterParens(string text)
     {
         var s = text.Trim();
@@ -355,7 +249,4 @@ public static class ViewTreeParser
         }
         return s;
     }
-
-    private static string Truncate(string s, int max)
-        => s.Length <= max ? s : s[..(max - 3)] + "...";
 }

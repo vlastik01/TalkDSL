@@ -27,7 +27,10 @@ public static class ViewTreeEmitter
         "color",
         "opacity",
         "onTap",
-        "onChange"
+        "onChange",
+        "isOpen",
+        "paneWidth",
+        "onDismiss"
     };
 
     private static readonly string[] PreferredFlagOrder =
@@ -88,10 +91,25 @@ public static class ViewTreeEmitter
                 segments.Add(flag);
         }
 
-        foreach (var child in node.Children)
+        if (node.Kind == "Flyout")
         {
-            var childExpr = EmitWidgetExpression(child, indentLevel + 1);
-            segments.Add($"add: ({childExpr})");
+            if (node.Children.Count > 0 && !string.IsNullOrEmpty(node.Children[0].Kind))
+                segments.Add($"flyout: ({EmitWidgetExpression(node.Children[0], indentLevel + 1)})");
+            if (node.Children.Count > 1 && !string.IsNullOrEmpty(node.Children[1].Kind))
+                segments.Add($"detail: ({EmitWidgetExpression(node.Children[1], indentLevel + 1)})");
+            for (int i = 2; i < node.Children.Count; i++)
+            {
+                if (string.IsNullOrEmpty(node.Children[i].Kind)) continue;
+                segments.Add($"add: ({EmitWidgetExpression(node.Children[i], indentLevel + 1)})");
+            }
+        }
+        else
+        {
+            foreach (var child in node.Children)
+            {
+                if (string.IsNullOrEmpty(child.Kind)) continue;
+                segments.Add($"add: ({EmitWidgetExpression(child, indentLevel + 1)})");
+            }
         }
 
         if (segments.Count == 0)

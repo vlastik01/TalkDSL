@@ -248,6 +248,45 @@ public static class DesignerCanvasRenderer
                 };
                 break;
             }
+            case "Flyout":
+            {
+                var paneWidth = EvalDouble("paneWidth", 250);
+                var isOpen = Eval("isOpen") is true;
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition(isOpen ? new GridLength(paneWidth) : new GridLength(0)));
+                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                if (node.Children.Count > 0 && !string.IsNullOrEmpty(node.Children[0].Kind))
+                {
+                    var pane = new Border
+                    {
+                        Background = new SolidColorBrush(Color.Parse("#1E1E2E")),
+                        Child = BuildNodeControl(node.Children[0], vm, evalEnv),
+                        IsVisible = isOpen
+                    };
+                    Grid.SetColumn(pane, 0);
+                    grid.Children.Add(pane);
+                }
+                else if (!interactive)
+                {
+                    var hint = MakeEmptyContainerHint("Empty flyout");
+                    Grid.SetColumn(hint, 0);
+                    grid.Children.Add(hint);
+                }
+                if (node.Children.Count > 1 && !string.IsNullOrEmpty(node.Children[1].Kind))
+                {
+                    var detail = BuildNodeControl(node.Children[1], vm, evalEnv);
+                    Grid.SetColumn(detail, 1);
+                    grid.Children.Add(detail);
+                }
+                else if (!interactive)
+                {
+                    var hint = MakeEmptyContainerHint("Empty detail");
+                    Grid.SetColumn(hint, 1);
+                    grid.Children.Add(hint);
+                }
+                control = grid;
+                break;
+            }
             case "Label":
             {
                 var tb = new TextBlock
@@ -473,7 +512,7 @@ public static class DesignerCanvasRenderer
             foreach (var c in node.Children) sp.Children.Add(BuildRuntimeWidgetPreview(c));
             return sp;
         }
-        if (node.Kind is "HorizontalStack" or "ResponsiveStack")
+        if (node.Kind is "HorizontalStack" or "ResponsiveStack" or "Flyout")
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             foreach (var c in node.Children) sp.Children.Add(BuildRuntimeWidgetPreview(c));

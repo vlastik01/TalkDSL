@@ -17,7 +17,8 @@ public class SwiftEmitter
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
         "text:", "fontSize:", "onTap:", "items:", "placeholder:", "isOn:", "onChange:",
-        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
+        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
+        "isOpen:", "paneWidth:", "onDismiss:"
     };
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
@@ -432,6 +433,17 @@ public func ssWidgetFlag(_ target: Any?, _ flag: String) -> Any? {
 public func ssWidgetAdd(_ target: Any?, _ child: Any?) -> Any? {
     if let w = target as? SmallSharpWidget, let c = child as? SmallSharpWidget {
         w.children.append(c)
+        return w
+    }
+    return target
+}
+
+public func ssWidgetSetChild(_ target: Any?, _ index: Int, _ child: Any?) -> Any? {
+    if let w = target as? SmallSharpWidget, let c = child as? SmallSharpWidget {
+        while w.children.count <= index {
+            w.children.append(SmallSharpWidget(""))
+        }
+        w.children[index] = c
         return w
     }
     return target
@@ -1255,6 +1267,38 @@ public struct SmallSharpWidgetView: View {
                     }
                 }
             })
+        case "Flyout":
+            let paneWidth = CGFloat(ssDouble(node.props["paneWidth"] ?? 250))
+            let isOpen = ssBool(node.props["isOpen"] ?? nil)
+            let onDismiss = node.props["onDismiss"] ?? nil
+            let pane = node.children.count > 0 ? node.children[0] : nil
+            let detail = node.children.count > 1 ? node.children[1] : nil
+            let columnVisibility = Binding<NavigationSplitViewVisibility>(
+                get: {
+                    isOpen ? NavigationSplitViewVisibility.doubleColumn : NavigationSplitViewVisibility.detailOnly
+                },
+                set: { value in
+                    if value == NavigationSplitViewVisibility.detailOnly && isOpen {
+                        _ = ssCallBlock(onDismiss)
+                    }
+                }
+            )
+            base = AnyView(
+                NavigationSplitView(columnVisibility: columnVisibility) {
+                    if let pane, !pane.kind.isEmpty {
+                        renderNode(pane)
+                            .navigationSplitViewColumnWidth(min: paneWidth, ideal: paneWidth, max: paneWidth)
+                    } else {
+                        EmptyView()
+                    }
+                } detail: {
+                    if let detail, !detail.kind.isEmpty {
+                        renderNode(detail)
+                    } else {
+                        EmptyView()
+                    }
+                }
+            )
         case "Label":
             let text = ssAsString(node.props["text"] ?? "")
             let size = CGFloat(ssDouble(node.props["fontSize"] ?? 16))
@@ -2090,6 +2134,10 @@ public struct SmallSharpMVUHostView: View {
             // Widget container & property messages
             if (selector == "add:" && swiftArgs.Count == 1)
                 return $"ssWidgetAdd({recvSwift}, {swiftArgs[0]})";
+            if (selector == "flyout:" && swiftArgs.Count == 1)
+                return $"ssWidgetSetChild({recvSwift}, 0, {swiftArgs[0]})";
+            if (selector == "detail:" && swiftArgs.Count == 1)
+                return $"ssWidgetSetChild({recvSwift}, 1, {swiftArgs[0]})";
             if (WidgetPropSelectors.Contains(selector) && swiftArgs.Count == 1)
                 return $"ssWidgetProp({recvSwift}, {EscapeSwiftString(selector.TrimEnd(':'))}, {swiftArgs[0]})";
 

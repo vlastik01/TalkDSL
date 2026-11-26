@@ -630,6 +630,52 @@ public sealed class SmallSharpMvuWindow : Window
                 control = sp;
                 break;
             }
+            case "Flyout":
+            {
+                const double wideBreakpoint = 720;
+                var paneWidth = node.DoubleProp("paneWidth", 250);
+                var isOpen = node.BoolProp("isOpen");
+                var paneNode = node.Children.ElementAtOrDefault(0);
+                var detailNode = node.Children.ElementAtOrDefault(1);
+                var split = new SplitView
+                {
+                    OpenPaneLength = paneWidth,
+                    CompactPaneLength = 0,
+                    DisplayMode = SplitViewDisplayMode.Overlay,
+                    IsPaneOpen = isOpen,
+                    UseLightDismissOverlayMode = true,
+                    PaneBackground = new SolidColorBrush(Color.Parse("#1E1E2E")),
+                    Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null,
+                    Content = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                var dismissed = false;
+                void SyncChrome()
+                {
+                    var wide = split.Bounds.Width >= wideBreakpoint;
+                    split.DisplayMode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
+                    if (dismissed && !wide) return;
+                    var open = wide || isOpen;
+                    if (split.IsPaneOpen != open)
+                        split.IsPaneOpen = open;
+                }
+                split.AttachedToVisualTree += (_, _) => SyncChrome();
+                split.SizeChanged += (_, _) => SyncChrome();
+                var onDismiss = node.GetProp("onDismiss");
+                if (onDismiss is not null)
+                {
+                    split.PaneClosing += (_, _) =>
+                    {
+                        if (dismissed || split.DisplayMode != SplitViewDisplayMode.Overlay || !isOpen) return;
+                        dismissed = true;
+                        SmallSharpRuntime.CallBlock(onDismiss);
+                    };
+                }
+                control = split;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Spacer":
             {
                 var minLen = node.DoubleProp("minLength", 12);
