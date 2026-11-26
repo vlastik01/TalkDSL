@@ -19,7 +19,7 @@ internal static class CSharpCodegenHelpers
 
     internal static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
     {
-        "bold", "italic", "aspectFit", "flyout"
+        "bold", "italic", "aspectFit"
     };
 
     internal static readonly HashSet<string> CSharpKeywords = new(StringComparer.Ordinal)

@@ -22,7 +22,7 @@ public class KotlinEmitter
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
     {
-        "bold", "italic", "aspectFit", "flyout"
+        "bold", "italic", "aspectFit"
     };
 
     private static readonly HashSet<string> KotlinKeywords = new(StringComparer.Ordinal)

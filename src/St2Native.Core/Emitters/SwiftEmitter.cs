@@ -22,7 +22,7 @@ public class SwiftEmitter
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
     {
-        "bold", "italic", "aspectFit", "flyout"
+        "bold", "italic", "aspectFit"
     };
 
     private static readonly HashSet<string> SwiftKeywords = new(StringComparer.Ordinal)
@@ -1242,27 +1242,11 @@ public struct SmallSharpWidgetView: View {
             })
         case "HorizontalStack", "ResponsiveStack":
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
-            if ssBool(node.props["flyout"] ?? nil), node.children.count >= 2 {
-                base = AnyView(NavigationSplitView {
-                    ScrollView {
-                        renderNode(node.children[0])
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 320)
-                } detail: {
-                    ScrollView {
-                        renderNode(node.children[1])
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                            .padding(16)
-                    }
-                })
-            } else {
-                base = AnyView(HStack(spacing: spacing) {
-                    ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                        renderNode(child)
-                    }
-                })
-            }
+            base = AnyView(HStack(spacing: spacing) {
+                ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                    renderNode(child)
+                }
+            })
         case "ScrollView":
             base = AnyView(SwiftUI.ScrollView {
                 VStack(spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
