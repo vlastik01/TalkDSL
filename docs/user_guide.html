@@ -2,131 +2,652 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>SmallSharp User Guide</title>
-  
-<style>
-  :root {
-    --bg: #0f172a;
-    --card: #1e293b;
-    --text: #e2e8f0;
-    --muted: #94a3b8;
-    --accent: #38bdf8;
-    --accent2: #a78bfa;
-    --border: #334155;
-    --code-bg: #0b1120;
-  }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    line-height: 1.65;
-    margin: 0;
-    padding: 0;
-  }
-  .container {
-    max-width: 980px;
-    margin: 0 auto;
-    padding: 2rem 1.5rem 4rem;
-  }
-  nav {
-    background: #0b1120;
-    border-bottom: 1px solid var(--border);
-    padding: 0.9rem 1.5rem;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1rem;
-  }
-  nav a {
-    color: var(--accent);
-    text-decoration: none;
-    font-weight: 600;
-    font-size: 0.95rem;
-  }
-  nav a:hover { text-decoration: underline; }
-  h1, h2, h3 { color: #f8fafc; line-height: 1.3; }
-  h1 { font-size: 2rem; border-bottom: 2px solid var(--accent); padding-bottom: 0.5rem; }
-  h2 { font-size: 1.4rem; margin-top: 2rem; color: var(--accent); }
-  h3 { font-size: 1.1rem; margin-top: 1.3rem; color: var(--accent2); }
-  .card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 1.25rem 1.5rem;
-    margin: 1rem 0;
-  }
-  pre {
-    background: var(--code-bg);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 1rem;
-    overflow-x: auto;
-    font-size: 0.9rem;
-    color: #f1f5f9;
-  }
-  code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    background: rgba(148, 163, 184, 0.15);
-    padding: 0.15rem 0.35rem;
-    border-radius: 4px;
-    font-size: 0.9em;
-  }
-  pre code { background: transparent; padding: 0; }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 1rem 0;
-    background: var(--card);
-  }
-  th, td {
-    border: 1px solid var(--border);
-    padding: 0.65rem 0.85rem;
-    text-align: left;
-  }
-  th { background: #0b1120; color: var(--accent); }
-  .muted { color: var(--muted); }
-</style>
-
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmallSharp (st2native) — User Guide</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #162032;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #34d399;
+      --accent-2: #38bdf8;
+      --border: #334155;
+      --code-bg: #0b1120;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 2.5rem 2rem;
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 1.25rem; }
+    h1 { margin: 0 0 0.5rem; font-size: 2.1rem; color: #f8fafc; }
+    .subtitle { color: var(--muted); font-size: 1.05rem; max-width: 820px; margin: 0; }
+    nav {
+      background: var(--panel-alt);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    nav .container {
+      display: flex;
+      gap: 1.25rem;
+      overflow-x: auto;
+      padding-top: 0.75rem;
+      padding-bottom: 0.75rem;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    nav a:hover { color: var(--accent); }
+    main { padding: 2rem 0 4rem; }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.75rem;
+      margin-bottom: 1.75rem;
+    }
+    h2 {
+      margin-top: 0;
+      font-size: 1.45rem;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.5rem;
+    }
+    h3 { color: #f1f5f9; margin-top: 1.35rem; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: var(--code-bg);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      color: #6ee7b7;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      color: #e2e8f0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+      font-size: 0.92rem;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.65rem 0.8rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: var(--panel-alt); color: #f8fafc; }
+    .badge {
+      display: inline-block;
+      background: rgba(52, 211, 153, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      border-radius: 999px;
+      padding: 0.15rem 0.6rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-bottom: 0.4rem;
+    }
+    .tip {
+      background: var(--panel-alt);
+      border-left: 4px solid var(--accent-2);
+      padding: 0.85rem 1rem;
+      border-radius: 0 6px 6px 0;
+      margin-top: 1rem;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      padding: 2rem 0;
+    }
+  </style>
 </head>
 <body>
-  
-<nav>
-  <a href="architecture.html">Architecture</a>
-  <a href="user_guide.html">User Guide</a>
-  <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
-  <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
-</nav>
+  <header>
+    <div class="container">
+      <span class="badge">Developer &amp; User Guide</span>
+      <h1>SmallSharp (st2native) User Guide</h1>
+      <p class="subtitle">
+        Get started with the Smalltalk System Browser, interactive step debugger, Transcript &amp; execution trace,
+        async MVU multitasking (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>), SplitView-backed
+        <code>Flyout</code>, F#-style computation expressions, .NET MAUI (XAML + MVVM / <code>FlyoutPage</code>)
+        migration with deterministic vs. agent routing, declarative project extraction, NuGet desktop interop,
+        and runnable native targets.
+      </p>
+    </div>
+  </header>
 
-  <div class="container">
-    <h1>SmallSharp User Guide</h1>
-    <p class="muted">How to write Smalltalk MVU apps, run them on desktop, transpile to Android/iOS/C#, and debug halts.</p>
+  <nav>
+    <div class="container">
+      <a href="architecture.html">Architecture</a>
+      <a href="user_guide.html">User Guide</a>
+      <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
+      <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
+      <a href="#quickstart">1. Quick Start</a>
+      <a href="#browser-workflow">2. SmalltalkBrowser</a>
+      <a href="#debugging">3. Debugging &amp; Trace</a>
+      <a href="#flyout-dsl">4. Flyout DSL</a>
+      <a href="#async-mvu">5. Async MVU &amp; Multitasking</a>
+      <a href="#monads">6. Computation Expressions</a>
+      <a href="#projects">7. Projects &amp; Platforms</a>
+      <a href="#desktop-nuget">8. Desktop &amp; NuGet</a>
+      <a href="#maui-migration">9. Migrating MAUI Apps</a>
+      <a href="#cli">10. CLI &amp; Native Runners</a>
+    </div>
+  </nav>
 
-    <div class="card">
-      <h2>1. Running the Browser &amp; CLI</h2>
-      <pre><code># Launch the Smalltalk System Browser on SampleApp
+  <main class="container">
+    <section id="quickstart">
+      <h2>1. Quick Start</h2>
+      <p>Run the Avalonia System Browser against <code>SampleApp</code> or invoke the CLI from the repository root:</p>
+      <pre># Launch the 4-pane Smalltalk System Browser, Debugger &amp; Live MVU Runtime
 dotnet run --project src/SmalltalkBrowser -- SampleApp
 
-# Generate Swift, Kotlin, C# Desktop, and C# NativeAOT outputs
-dotnet run --project src/St2Native.Cli -- SampleApp</code></pre>
-    </div>
+# Extract and generate runnable native targets for a declared project
+dotnet run --project src/St2Native.Cli -- SampleApp CounterMobileApp
+dotnet run --project src/St2Native.Cli -- SampleApp CheckoutSuite
+dotnet run --project src/St2Native.Cli -- SampleApp AsyncDemoApp
+dotnet run --project src/St2Native.Cli -- SampleApp AsyncTimerApp
 
-    <div class="card">
-      <h2>2. Organizing <code>.st</code> Files &amp; Platform Extensions</h2>
-      <ul>
-        <li><strong><code>Shared/*.st</code>:</strong> Cross-platform MVU state, actions, and UI views.</li>
-        <li><strong><code>Platforms/Android/*.android.st</code>:</strong> Android-specific class extensions and native calls.</li>
-        <li><strong><code>Platforms/iOS/*.ios.st</code> &amp; <code>Platforms/macOS/*.macos.st</code>:</strong> Apple platform extensions.</li>
-        <li><strong><code>smallsharp.interop.json</code>:</strong> Maps Smalltalk selectors and required libraries to native targets.</li>
-      </ul>
-    </div>
+# Evaluate a Smalltalk expression from the command line (with optional --trace)
+dotnet run --project src/St2Native.Cli -- eval SampleApp "PricingEngine calculateTotalFor: 100 taxRate: 0.08"
+dotnet run --project src/St2Native.Cli -- eval --trace SampleApp "(CounterApp new) update: #increment model: (CounterApp new init)"
 
-    <div class="card">
-      <h2>3. Testing Hardware Features (Camera &amp; QR) &amp; Device Halts</h2>
+# Migrate a .NET MAUI (XAML + MVVM) app into SmallSharp MVU DSL and build native targets
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMaui ./TaskCounterMaui-SmallSharp --build
+
+# Deterministic FlyoutPage sample (promoted when verification gate passes)
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/SimpleFlyoutMaui MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-SmallSharp
+
+# FlyoutPage that escalates to FlyoutAgent (handlers / DependencyService / platform chrome)
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMaui MauiSamples/FlyoutShellMaui/FlyoutShellMaui-SmallSharp</pre>
+    </section>
+
+    <section id="browser-workflow">
+      <h2>2. Using <code>SmalltalkBrowser</code></h2>
       <ol>
-        <li>Test MVU transitions and simulated payloads first in <code>SmalltalkBrowser</code> via <strong>▶ Run Desktop App</strong>.</li>
-        <li>Add <code>self halt</code> in a Smalltalk method where you want an Android build to pause and notify <code>SmalltalkBrowser</code> over WebSocket (port <code>5199</code>).</li>
-        <li>Rebuild targets so <code>KotlinEmitter</code> emits <code>SmallSharpDevInspector.halt(...)</code>, build the Android app in Android Studio / Gradle, and click <strong>▶ Resume Device</strong> in <code>SmalltalkBrowser</code> when halted.</li>
+        <li><strong>Navigate the Class Hierarchy:</strong> Select a <strong>Package</strong> (including virtual built-in packages such as <code>SmallSharp-UI</code>, <code>SmallSharp-Async</code>, <code>SmallSharp-Monads</code>, and <code>SmallSharp-Kernel</code>), pick a class from <strong>Classes (Inheritance)</strong>, toggle <strong>Built-ins</strong> to show/hide built-in superclasses, or toggle <strong>Class Side</strong> for class methods. Click a class or press <strong>Class Def</strong> to view and edit its <code>subclass:</code> definition.</li>
+        <li><strong>Create &amp; Edit Code In-Place:</strong> Use <strong>+ Class</strong>, <strong>+ Protocol</strong> (confirm with <code>Enter</code>, cancel with <code>Esc</code>), and <strong>+ Method</strong> to scaffold new items directly in the <strong>Smalltalk Source (.st)</strong> editor. Press <code>Ctrl+S</code> (or <code>Cmd+S</code>) to save surgically back to disk and automatically rebuild generated targets.</li>
+        <li><strong>Evaluate &amp; Step in Workspace:</strong> Open the <strong>Workspace (Print It: Ctrl+P)</strong> tab, highlight any expression (or leave unselected to run the full buffer), and press <code>Ctrl+P</code> / <code>Cmd+P</code> to evaluate and insert <code>"=&gt; result"</code> inline, or click <strong>Debug It (Ctrl+D)</strong> / press <code>Ctrl+D</code> / <code>Cmd+D</code> to step through it line by line.</li>
+        <li><strong>Run an MVU App Live:</strong> Click <strong>&#9654; Run Desktop App</strong> in the top toolbar to launch the currently selected <code>SmalltalkMVUApp</code> subclass (or the active project's <code>#entryClass</code> such as <code>CounterApp</code>, <code>TodoApp</code>, <code>AsyncDemoApp</code>, or <code>AsyncTimerApp</code>) in a live interactive window with a real-time model state, queued action, and active <code>Tasks</code> / <code>Subs</code> status bar.</li>
+        <li><strong>Import a .NET MAUI App:</strong> Click <strong>Import MAUI...</strong> in the top toolbar to pick a MAUI project folder. SmallSharp converts its XAML pages and MVVM ViewModels into a new SmallSharp workspace, loads it directly into the browser, and displays <code>MIGRATION_REPORT.md</code> (and <code>FLYOUT_ROUTE.md</code> when a <code>FlyoutPage</code> is present) in the <strong>Transcript &amp; Trace</strong> tab.</li>
+        <li><strong>Resume a Halted Android Device:</strong> With an Android build that connected to <code>ws://127.0.0.1:5199/inspector</code>, click <strong>&#9654; Resume Device</strong> when the toolbar shows <code>HALTED: Class&gt;&gt;selector</code>. <code>KotlinEmitter</code> turns <code>self halt</code> into <code>SmallSharpDevInspector.halt(...)</code> with source file/line comments.</li>
+        <li><strong>Inspect Extraction &amp; Native Code:</strong> Open <strong>Project Extraction Manifest</strong> to see included vs. pruned classes/methods, required libraries, and async runtime detection, or inspect <strong>Extracted Swift</strong>, <strong>Extracted Kotlin</strong>, <strong>Extracted C# Desktop (JIT)</strong>, and <strong>Extracted C# NativeAOT</strong>.</li>
       </ol>
-    </div>
-  </div>
+      <div class="tip">
+        <strong>Dark workbench:</strong> The browser uses canvas <code>#121215</code>, panels <code>#1B1B20</code>, and chrome <code>#0A0A0D</code>. Changes land on <code>develop</code> (no feature branches for now) and are promoted to <code>main</code> after <code>dotnet build</code> / <code>St2Native.Cli</code> checks.
+      </div>
+      <h3>Keyboard Shortcuts</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Shortcut</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>Ctrl+S</code> / <code>Cmd+S</code></td>
+            <td>Save edited method, class definition, or newly created class/method and rebuild targets.</td>
+          </tr>
+          <tr>
+            <td><code>Ctrl+P</code> / <code>Cmd+P</code></td>
+            <td><strong>Print It:</strong> evaluate the selected (or full) Workspace expression and insert the result inline.</td>
+          </tr>
+          <tr>
+            <td><code>Ctrl+D</code> / <code>Cmd+D</code></td>
+            <td><strong>Debug It:</strong> step into the selected (or full) Workspace expression in the Debugger tab.</td>
+          </tr>
+          <tr>
+            <td><code>F5</code> / <code>F10</code> / <code>F11</code> / <code>Shift+F11</code></td>
+            <td>When paused in the debugger: <strong>Continue</strong>, <strong>Step Over</strong>, <strong>Step Into</strong>, and <strong>Step Out</strong>.</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="tip">
+        <strong>Tip:</strong> Tag exploratory or scratch methods with <code>&lt;protocol: 'dev-playground'&gt;</code> so you can iterate freely in the browser while keeping them out of extracted native builds.
+      </div>
+    </section>
+
+    <section id="debugging">
+      <h2>3. Interactive Debugging, <code>Transcript</code> &amp; Execution Trace</h2>
+      <p>
+        You can debug both Workspace snippets and live MVU desktop app interactions (including async
+        <code>Task</code> and <code>Cmd</code> callbacks) right inside <code>SmalltalkBrowser</code>:
+      </p>
+      <ul>
+        <li><strong>Method Breakpoints:</strong> Select any method and click <strong>&#9675; Breakpoint</strong> (changes to <strong>&#9679; Breakpoint</strong> when active). Manage breakpoints from the <strong>Active Breakpoints</strong> list in the <strong>Debugger</strong> tab.</li>
+        <li><strong>Programmatic Halts:</strong> Insert <code>self halt.</code> or <code>self haltIf: count &gt; 5.</code> inside any Smalltalk method to pause execution interactively when reached.</li>
+        <li><strong>Call Stack, Source &amp; Variables:</strong> When paused, the <strong>Debugger</strong> tab activates automatically, highlights the next statement with <code>&#9654;</code>, lists call frames (including <code>--- Async boundary: ... ---</code> origin markers across worker threads), and displays parameters, temporaries, and <code>self.&lt;ivar&gt;</code> fields.</li>
+        <li><strong>Evaluate in Paused Frame:</strong> Use the <strong>Evaluate in Paused Frame</strong> input box below the Variables list to inspect expressions (for example <code>model at: #count</code>) without mutating or re-breaking the live session.</li>
+        <li><strong>Transcript &amp; Trace:</strong> Write diagnostic output from any method using <code>Transcript show:</code>, <code>Transcript showCr:</code>, <code>Transcript cr</code>, <code>Transcript clear</code>, or <code>value inspect</code>. Toggle <strong>Trace</strong> in the toolbar (or <strong>Enable Execution Trace</strong> in the <strong>Transcript &amp; Trace</strong> tab) to log every method call, return value, and statement.</li>
+      </ul>
+      <pre>CounterApp &gt;&gt; update: msg model: model [
+    &lt;protocol: 'mvu-lifecycle'&gt;
+    | count step |
+    count := model at: #count.
+    step := model at: #step.
+    Transcript showCr: 'Dispatching ', msg asString, ' from count=', count asString.
+    self haltIf: (count &gt;= 10).
+    (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: (count + step) ].
+    ^ model
+]</pre>
+    </section>
+
+    <section id="flyout-dsl">
+      <h2>4. Authoring a <code>Flyout</code> (SplitView-Backed)</h2>
+      <p>
+        Keep open/closed state and the active route in the immutable model from <code>init</code>. Put toggles and
+        route selection in <code>update:model:</code> with a <code>#_</code> branch. Keep <code>view:dispatch:</code>
+        declarative.
+      </p>
+      <pre>MigratedFlyoutApp &gt;&gt; view: model dispatch: dispatch [
+    &lt;protocol: 'ui-views'&gt;
+    ^ Flyout new
+        isOpen: (model at: #isFlyoutOpen);
+        paneWidth: 260;
+        onDismiss: [ dispatch value: #closeFlyout ];
+        flyout: (VerticalStack new
+            spacing: 12;
+            padding: 16;
+            add: (Button new text: 'Home'; onTap: [ dispatch value: #selectHome ]; yourself);
+            yourself);
+        detail: (VerticalStack new
+            spacing: 12;
+            padding: 20;
+            add: (Button new text: 'Open menu'; onTap: [ dispatch value: #toggleFlyout ]; yourself);
+            yourself);
+        yourself
+]</pre>
+      <ul>
+        <li><code>flyout:</code> is always <code>Children[0]</code>; <code>detail:</code> is always <code>Children[1]</code> (even if <code>detail:</code> appears first in the cascade).</li>
+        <li>Live desktop and generated desktop use Avalonia <code>SplitView</code> (inline on wide viewports, overlay on compact ones). Swift emits <code>NavigationSplitView</code>; Kotlin maps to <code>ModalNavigationDrawer</code>.</li>
+        <li>Platform-specific status chrome belongs in <code>Platforms/*/*.st</code> plus static <code>smallsharp.interop.json</code> templates—never MAUI handlers or reflection.</li>
+      </ul>
+    </section>
+
+    <section id="async-mvu">
+      <h2>5. Async MVU, <code>Cmd</code>, <code>Sub</code> &amp; Multitasking</h2>
+      <p>
+        Keep <code>update:model:</code> pure and deterministic, and keep <code>view:dispatch:</code> declarative.
+        To run timers, HTTP calls, or background computations, return a transition via <code>model withCmd: aCmd</code>
+        and/or override <code>subscriptions: model</code> for recurring timers:
+      </p>
+      <pre>AsyncTimerApp &gt;&gt; subscriptions: model [
+    &lt;protocol: 'mvu-lifecycle'&gt;
+    (model at: #running) ifTrue: [
+        ^ Sub key: #clock every: 1000 dispatch: #tick
+    ].
+    ^ Sub none
+]
+
+AsyncTimerApp &gt;&gt; update: msg model: model [
+    &lt;protocol: 'mvu-lifecycle'&gt;
+    | rawType msgType |
+    rawType := msg at: #type.
+    msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
+    ^ msgType match: #{
+        #runJob -&gt; [
+            (model at: #banner putImmutable: 'Computing in background...')
+                withCmd: (Cmd
+                    key: #compute
+                    run: [ (100 + 25) * 4 ]
+                    onSuccess: [ :val | #{ #type -&gt; #jobDone. #value -&gt; val } ]
+                    onError: [ :err | #{ #type -&gt; #jobFailed. #error -&gt; err } ])
+        ].
+        #fetchHttp -&gt; [
+            (model at: #banner putImmutable: 'Fetching...')
+                withCmd: ((Http get: 'https://httpbin.org/uuid')
+                    toCmdKey: #fetchHttp
+                    onSuccess: [ :body | #{ #type -&gt; #httpLoaded. #payload -&gt; body } ]
+                    onError: [ :err | #{ #type -&gt; #httpFailed. #error -&gt; err } ])
+        ].
+        #cancelJob -&gt; [
+            (model at: #banner putImmutable: 'Cancelled')
+                withCmd: (Cmd batch: #( (Cmd cancel: #compute) (Cmd delay: 600 dispatch: #clearBanner) ))
+        ].
+        #_ -&gt; [ model ]
+    }
+]</pre>
+      <div class="tip">
+        <strong>Note:</strong> Re-using a command <code>key:</code> (such as <code>#fetchHttp</code> or <code>#compute</code>)
+        automatically cancels any previous in-flight command with the same key. <code>Task&gt;&gt;await</code> is allowed in
+        Workspace <strong>Print It</strong> and CLI <code>eval</code> for quick scripts, but is intentionally disallowed
+        inside <code>update:model:</code> and <code>view:dispatch:</code>.
+      </div>
+    </section>
+
+    <section id="monads">
+      <h2>6. Computation Expressions &amp; Monads</h2>
+      <p>
+        SmallSharp supports F#-style computation expressions (<code>builder { ... }</code>) that desugar to pure
+        Smalltalk message sends and work identically in the interpreter and across Swift, Kotlin, and C# targets.
+        Built-in shortcuts include <code>option</code> (alias <code>maybe</code>), <code>result</code>, and
+        <code>list</code> (alias <code>seq</code>):
+      </p>
+      <pre>"Option computation expression (short-circuits on Option none)"
+option {
+    let! a = Option some: 20.
+    and! b = Option some: 22.
+    let sum = a + b.
+    return sum
+}
+
+"Result computation expression (railway-oriented error handling)"
+result {
+    let! price = Result ok: 100.
+    let! tax = Result ok: 0.08.
+    return price * (1 + tax)
+}
+
+"List/Sequence comprehension"
+list {
+    for! x in #( 1 2 3 ).
+    yield (x * 10)
+}</pre>
+      <table>
+        <thead>
+          <tr>
+            <th>Clause</th>
+            <th>Desugared Selector on Builder</th>
+            <th>Purpose</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>let! x = expr</code> / <code>and! y = expr2</code></td>
+            <td><code>bind:do:</code> / <code>merge:with:do:</code></td>
+            <td>Monadic bind (or applicative merge when paired with <code>and!</code>).</td>
+          </tr>
+          <tr>
+            <td><code>let x = expr</code></td>
+            <td>Lexical block binding</td>
+            <td>Immutable local variable inside the computation expression.</td>
+          </tr>
+          <tr>
+            <td><code>do! expr</code></td>
+            <td><code>bind:do:</code></td>
+            <td>Sequence a side-effecting/monadic expression ignoring its value.</td>
+          </tr>
+          <tr>
+            <td><code>for! x in col</code></td>
+            <td><code>for:do:</code></td>
+            <td>Iterate over a collection within the computation builder.</td>
+          </tr>
+          <tr>
+            <td><code>return expr</code> / <code>return! expr</code></td>
+            <td><code>return:</code> / <code>returnFrom:</code></td>
+            <td>Wrap a plain value or return an existing monadic value directly.</td>
+          </tr>
+          <tr>
+            <td><code>yield expr</code> / <code>yield! expr</code></td>
+            <td><code>yield:</code> / <code>yieldFrom:</code></td>
+            <td>Emit a single item or splice a sub-sequence in sequence builders.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        To create a custom monad builder, subclass <code>ComputationBuilder</code> and override <code>bind:do:</code>
+        and <code>return:</code> (plus optionally <code>zero</code>, <code>combine:with:</code>, and <code>merge:with:do:</code>).
+      </p>
+    </section>
+
+    <section id="projects">
+      <h2>7. Defining &amp; Extracting Projects (and Platform Files)</h2>
+      <p>
+        To emit a standalone native build without bundling unrelated classes or scratchpads, define a subclass of
+        <code>SmallSharpProject</code> with a class-side <code>spec</code> method:
+      </p>
+      <pre>SmallSharpProject subclass: #MyDesktopProject
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+MyDesktopProject class &gt;&gt; spec [
+    &lt;protocol: 'project-spec'&gt;
+    ^ #{
+        #name -&gt; 'MyDesktopApp'.
+        #entryClass -&gt; #TodoApp.
+        #packages -&gt; #( 'App' ).
+        #targets -&gt; #( #csharpDesktop #swift #kotlin ).
+        #excludeProtocols -&gt; #( 'tests' 'dev-playground' 'project-spec' ).
+        #interopLibraries -&gt; #( 'Newtonsoft.Json' ).
+        #assets -&gt; #( )
+    }
+]</pre>
+      <p>
+        Select the project from the <strong>Active Project</strong> dropdown in <code>SmalltalkBrowser</code> and click
+        <strong>Extract &amp; Build</strong> to write scoped outputs to <code>Generated/&lt;Name&gt;/</code>.
+      </p>
+      <h3>Built-In <code>SampleApp</code> Projects</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Project Name</th>
+            <th>Entry Class</th>
+            <th>Demonstrates</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>CounterMobileApp</code></td>
+            <td><code>CounterApp</code></td>
+            <td>MVU counter, todo list, subclass override (<code>MyCounterApp</code>), and dev-playground pruning.</td>
+          </tr>
+          <tr>
+            <td><code>CheckoutSuite</code></td>
+            <td><code>CheckoutService</code></td>
+            <td>Cross-language interop (<code>PricingEngine</code>, <code>BiometricVault</code>, <code>OfflineSyncEngine</code>), platform files, and bundled assets.</td>
+          </tr>
+          <tr>
+            <td><code>AsyncDemoApp</code></td>
+            <td><code>AsyncDemoApp</code></td>
+            <td>Keyed delayed <code>Cmd</code>, <code>Http get:</code> to <code>Cmd</code>, and <code>Cmd cancel:</code> / <code>Cmd batch:</code>.</td>
+          </tr>
+          <tr>
+            <td><code>AsyncTimerApp</code></td>
+            <td><code>AsyncTimerApp</code></td>
+            <td>Recurring <code>subscriptions:</code> (<code>Sub key:every:dispatch:</code>) combined with keyed background <code>Cmd key:run:onSuccess:onError:</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>Platform-Specific Files &amp; Pharo Import</h3>
+      <ul>
+        <li><strong>Platform Overrides:</strong> Place platform-specific methods in files ending with <code>.ios.st</code>, <code>.android.st</code>, <code>.macos.st</code>, <code>.win.st</code> / <code>.windows.st</code>, <code>.desktop.st</code>, or <code>.cs.st</code> (or under matching folders such as <code>Platforms/iOS/</code> and <code>Platforms/Android/</code>).</li>
+        <li><strong>Pharo Source Conversion:</strong> <code>PharoImporter</code> supports converting Pharo <strong>Tonel</strong> (<code>.class.st</code>) and <strong>Chunk</strong> (<code>!</code>-delimited) files into SmallSharp syntax (see examples in <code>PharoSamples/</code>).</li>
+      </ul>
+    </section>
+
+    <section id="desktop-nuget">
+      <h2>8. Desktop Target &amp; Using NuGet Packages</h2>
+      <p>
+        The C# Desktop target (<code>Generated/&lt;Name&gt;/CSharpDesktop/</code>) compiles on .NET 11 with
+        <code>&lt;PublishAot&gt;false&lt;/PublishAot&gt;</code> (tiered compilation &amp; PGO) alongside Avalonia UI 11.2.3:
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Context</th>
+            <th>How to Use NuGet Packages</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Generated C# Desktop Project</strong></td>
+            <td>Declare libraries with <code>kind: "nuget"</code>, <code>nugetPackage</code>, and <code>nugetVersion</code> in <code>smallsharp.interop.json</code> (and list them in <code>#interopLibraries</code> or trigger them via <code>csharpDesktopTemplate</code> mappings) so they appear as <code>&lt;PackageReference&gt;</code> entries in the emitted <code>.csproj</code>, or add packages directly to the generated project.</td>
+          </tr>
+          <tr>
+            <td><strong>Live <code>SmalltalkBrowser</code> Preview</strong></td>
+            <td>Because <code>SmalltalkBrowser</code> executes via the in-memory <code>SmalltalkInterpreter</code> AST evaluator rather than compiling C# on every edit, reference the NuGet package in <code>St2Native.Core</code> / <code>SmalltalkBrowser</code> and expose a wrapper global or primitive in <code>SmalltalkInterpreter</code> when you want live browser evaluation.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="maui-migration">
+      <h2>9. Migrating .NET MAUI Apps (XAML + MVVM / <code>FlyoutPage</code>)</h2>
+      <p>
+        SmallSharp includes an automated migrator for .NET MAUI apps built with XAML and MVVM
+        (<code>CommunityToolkit.Mvvm</code> or classic <code>INotifyPropertyChanged</code>), including
+        <code>FlyoutPage</code>. You can run it from the CLI or inside <code>SmalltalkBrowser</code> via
+        <strong>Import MAUI...</strong>. <code>FlyoutMigrationRouter</code> classifies each Flyout page as
+        <code>Deterministic</code> or <code>FlyoutAgent</code> and writes the reasons into <code>FLYOUT_ROUTE.md</code>.
+      </p>
+      <pre># ContentPage MVVM sample
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMaui ./TaskCounterMaui-SmallSharp --build
+
+# Deterministic FlyoutPage (IsPresented -&gt; #isFlyoutOpen, no handlers)
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/SimpleFlyoutMaui MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-SmallSharp
+
+# FlyoutPage with handlers / DependencyService (escalates; draft + errors kept)
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMaui MauiSamples/FlyoutShellMaui/FlyoutShellMaui-SmallSharp
+
+# Open a migrated workspace
+dotnet run --project src/SmalltalkBrowser -- MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-SmallSharp</pre>
+      <h3>What Gets Migrated Automatically</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>MAUI Construct</th>
+            <th>SmallSharp MVU Equivalent</th>
+            <th>Notes / Diagnostics</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>ContentPage</code> / <code>FlyoutPage</code> + paired <code>ViewModel</code></td>
+            <td><code>SmalltalkMVUApp</code> subclass; Flyout pages become <code>MigratedFlyoutApp</code> with a declarative <code>Flyout</code> view</td>
+            <td>Paired via <code>x:DataType</code>, binding context, code-behind assignment/DI, or naming convention. <code>IsPresented</code> bound to <code>IsFlyoutOpen</code> becomes <code>#isFlyoutOpen</code>.</td>
+          </tr>
+          <tr>
+            <td><code>[ObservableProperty]</code> / <code>INotifyPropertyChanged</code> / <code>ObservableCollection&lt;T&gt;</code></td>
+            <td>Immutable model keys in <code>init</code> (camelCase symbols such as <code>#count</code>, <code>#tasks</code>)</td>
+            <td>Preserves scalar defaults and collection initializers as Smalltalk literals and arrays (<code>#( ... )</code>).</td>
+          </tr>
+          <tr>
+            <td><code>[RelayCommand]</code> / <code>ICommand</code> (sync)</td>
+            <td><code>match:</code> branches in <code>update:model:</code> using <code>at:putImmutable:</code>, <code>addImmutable:</code>, <code>removeAtImmutable:</code></td>
+            <td>Lowers <code>++</code>/<code>--</code>/<code>+=</code>/<code>-=</code>, boolean toggles, empty-string guards, and <code>ObservableCollection</code> add/remove/clear.</td>
+          </tr>
+          <tr>
+            <td><code>Task.Delay(ms)</code> / <code>HttpClient.GetStringAsync(url)</code></td>
+            <td><code>Cmd delay:key:msg:</code> / <code>(Http get: url) toCmdKey:onSuccess:onError:</code></td>
+            <td>Generates paired async completion branches (<code>#&lt;cmd&gt;Loaded</code>, <code>#&lt;cmd&gt;Failed</code>, <code>#&lt;cmd&gt;Done</code>).</td>
+          </tr>
+          <tr>
+            <td><code>VerticalStackLayout</code>, <code>HorizontalStackLayout</code>, <code>StackLayout</code>, <code>ScrollView</code>, <code>Frame</code>/<code>Border</code></td>
+            <td><code>VerticalStack</code>, <code>HorizontalStack</code>, <code>ScrollView</code>, <code>Card</code></td>
+            <td>Preserves <code>Spacing</code>, <code>Padding</code>, <code>CornerRadius</code>, <code>BackgroundColor</code>, and sizing props.</td>
+          </tr>
+          <tr>
+            <td><code>Label</code>, <code>Button</code>, <code>Entry</code>/<code>Editor</code>, <code>Switch</code>, <code>CollectionView</code>/<code>ListView</code>, <code>Image</code>, <code>BoxView</code></td>
+            <td><code>Label</code>, <code>Button</code>, <code>TextField</code>, <code>Switch</code>, <code>ListView</code>, <code>Image</code>, <code>Spacer</code></td>
+            <td>Supports <code>StringFormat</code>, <code>Command</code>/<code>CommandParameter</code>, and two-way <code>Entry</code> / <code>Switch</code> bindings via <code>onChange:</code>.</td>
+          </tr>
+          <tr>
+            <td><code>Grid</code> &amp; custom <code>ItemTemplate</code></td>
+            <td>Flattened nested stacks / simplified <code>ListView</code></td>
+            <td>Emits a <code>Warning</code> (Grid) or escalates Flyout routing when rich <code>ItemTemplate</code>s are present.</td>
+          </tr>
+          <tr>
+            <td>Unsupported controls (e.g. <code>Picker</code>), handlers, <code>DependencyService</code>, OS APIs</td>
+            <td>Placeholder <code>Label</code> / safe comment; Flyout pages may escalate to <code>FlyoutAgent</code></td>
+            <td>Logged in <code>MIGRATION_REPORT.md</code> / <code>FLYOUT_ROUTE.md</code>; port native services via <code>Platforms/*</code> and static <code>smallsharp.interop.json</code> templates.</td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>Generated Output &amp; Validation</h3>
+      <ul>
+        <li><code>Shared/&lt;ProjectName&gt;.st</code> &mdash; migrated <code>SmalltalkMVUApp</code> classes ready for <code>SmalltalkInterpreter</code> and all native emitters.</li>
+        <li><code>Projects/Projects.st</code> &mdash; <code>SmallSharpProject</code> manifest targeting <code>#swift</code>, <code>#kotlin</code>, <code>#csharp</code>, and <code>#csharpDesktop</code>.</li>
+        <li><code>MIGRATION_REPORT.md</code> &mdash; full summary of migrated pages/properties/commands/widgets plus categorized diagnostics.</li>
+        <li><code>FLYOUT_ROUTE.md</code> (Flyout pages) &mdash; classified vs final mode, promotion status, verification gate results, and human-readable reasons.</li>
+        <li>Every migration runs <code>SmalltalkParser</code> and smoke-evaluates <code>init</code> / <code>view:dispatch:</code>. Flyout pages also require emission markers and <code>dotnet build</code> of generated C# / C# Desktop before promotion.</li>
+      </ul>
+      <div class="tip">
+        <strong>Try the samples:</strong> <code>MauiSamples/TaskCounterMaui/</code> (ContentPage MVVM),
+        <code>MauiSamples/SimpleFlyoutMaui/</code> (deterministic Flyout), and
+        <code>MauiSamples/FlyoutShellMaui/</code> (agent-escalated Flyout with handlers / chrome).
+      </div>
+    </section>
+
+    <section id="cli">
+      <h2>10. CLI (<code>st2native</code>) &amp; Running Generated Native Targets</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Command</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- &lt;projectDir&gt;</code></td>
+            <td>Loads the workspace, extracts the active project (or all classes if none is defined), and emits Swift, Kotlin, C# NativeAOT, and C# Desktop targets.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- &lt;projectDir&gt; &lt;ProjectName&gt;</code></td>
+            <td>Selects a named or class-named <code>SmallSharpProject</code> and emits its extracted native projects into <code>Generated/&lt;ProjectName&gt;/</code>.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- migrate-maui &lt;mauiDir&gt; [outDir] [--build]</code></td>
+            <td>Migrates a .NET MAUI (XAML + MVVM / <code>FlyoutPage</code>) project into SmallSharp MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- eval &lt;projectDir&gt; "&lt;expr&gt;"</code></td>
+            <td>Evaluates a Smalltalk expression using the tree-walking interpreter and prints the result (along with any <code>Transcript</code> output).</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- eval --trace &lt;projectDir&gt; "&lt;expr&gt;"</code></td>
+            <td>Evaluates an expression while streaming method call/return and statement trace lines to <code>stderr</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>Running Emitted Native Targets</h3>
+      <p>
+        Every generated target includes a runnable entry point that launches a native GUI window (SwiftUI/AppKit on macOS,
+        Swing on JVM, Avalonia on .NET Desktop) or runs an automated headless check with <code>--smoke-test</code>:
+      </p>
+      <pre># Swift target (macOS SwiftUI window, or add --smoke-test / --headless)
+cd SampleApp/Generated/CounterMobileApp/Swift &amp;&amp; swift run CounterMobileApp --smoke-test
+
+# Kotlin target (JVM Swing window, or pass --args="--smoke-test")
+cd SampleApp/Generated/CounterMobileApp/Kotlin &amp;&amp; gradle run --args="--smoke-test"
+
+# C# Desktop target (Avalonia GUI window, or add --smoke-test)
+dotnet run --project SampleApp/Generated/CounterMobileApp/CSharpDesktop -- --smoke-test
+
+# C# NativeAOT console runner
+dotnet run --project SampleApp/Generated/CounterMobileApp/CSharp -- --smoke-test</pre>
+    </section>
+  </main>
+
+  <footer>
+    SmallSharp (st2native) User Guide
+  </footer>
 </body>
 </html>
