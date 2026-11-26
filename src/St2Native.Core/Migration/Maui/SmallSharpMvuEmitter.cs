@@ -85,7 +85,7 @@ public static class SmallSharpMvuEmitter
             totalWidgets += ctx.WidgetsMapped;
         }
 
-        if (project.Pages.Any(p => p.IsFlyoutPage) || project.UsesFlyoutChrome)
+        if (project.UsesFlyoutChrome)
         {
             appSb.AppendLine();
             appSb.AppendLine("\"Shared fallback for the migrated flyout status bar. Platform files override this selector.\"");

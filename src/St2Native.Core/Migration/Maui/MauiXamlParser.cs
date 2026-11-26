@@ -141,7 +141,9 @@ public static class MauiXamlParser
             PageName = pageName,
             XamlFilePath = xamlPath,
             ExplicitDataType = dataType,
-            IsFlyoutPage = true
+            IsFlyoutPage = true,
+            IsPresentedExpression = root.Attributes()
+                .FirstOrDefault(a => a.Name.LocalName == "IsPresented")?.Value
         };
 
         MauiXamlNode? flyout = null;

@@ -7,6 +7,19 @@ public enum MauiDiagnosticSeverity
     Gap
 }
 
+public enum FlyoutMigrationMode
+{
+    Deterministic,
+    FlyoutAgent
+}
+
+public sealed record FlyoutRouteReason(string Code, string Source, string Message, bool BlocksDeterministic);
+
+public sealed record FlyoutRouteDecision(
+    FlyoutMigrationMode Mode,
+    IReadOnlyList<FlyoutRouteReason> Reasons,
+    bool AppliesToFlyout);
+
 public sealed record MauiMigrationDiagnostic(
     MauiDiagnosticSeverity Severity,
     string SourceFile,
@@ -112,6 +125,7 @@ public sealed class MauiPageInfo
     public MauiXamlNode? FlyoutContent { get; set; }
     public MauiXamlNode? DetailContent { get; set; }
     public bool IsFlyoutPage { get; set; }
+    public string? IsPresentedExpression { get; set; }
     public MauiViewModelInfo? ViewModel { get; set; }
 }
 
@@ -142,6 +156,16 @@ public sealed class MauiMigrationResult
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
     public bool ValidationSucceeded { get; set; }
     public string? ValidationError { get; set; }
+    public bool RouteApplies { get; set; }
+    public FlyoutMigrationMode RouteMode { get; set; } = FlyoutMigrationMode.Deterministic;
+    public FlyoutMigrationMode ClassifiedMode { get; set; } = FlyoutMigrationMode.Deterministic;
+    public bool Promoted { get; set; }
+    public bool EscalatedToAgent { get; set; }
+    public bool EmissionGatePassed { get; set; }
+    public bool BuildGatePassed { get; set; }
+    public string? RouteReportPath { get; set; }
+    public List<string> RouteReasons { get; } = new();
+    public List<string> GateErrors { get; } = new();
     public int PagesMigrated { get; set; }
     public int PropertiesMigrated { get; set; }
     public int CommandsMigrated { get; set; }

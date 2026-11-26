@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Parsing;
@@ -10,6 +11,7 @@ public static class MauiMigrator
     public static MauiMigrationResult Migrate(string mauiProjectDir, string outputDir, bool buildNativeTargets = false)
     {
         var project = MauiProjectScanner.Scan(mauiProjectDir);
+        var route = FlyoutMigrationRouter.Classify(project);
         var emitted = SmallSharpMvuEmitter.Emit(project);
 
         var fullOut = Path.GetFullPath(outputDir);
@@ -41,12 +43,39 @@ public static class MauiMigrator
         result.GeneratedFiles.Add(appStPath);
         result.GeneratedFiles.Add(projectsStPath);
         result.Diagnostics.AddRange(project.Diagnostics);
+        result.RouteApplies = route.AppliesToFlyout;
+        result.ClassifiedMode = route.Mode;
+        result.RouteMode = route.Mode;
+        foreach (var reason in route.Reasons)
+            result.RouteReasons.Add($"{reason.Code}: {reason.Message} ({reason.Source})");
 
-        if (project.Pages.Any(p => p.IsFlyoutPage) || project.UsesFlyoutChrome)
+        if (project.UsesFlyoutChrome)
             WriteFlyoutPlatformExtensions(fullOut, result);
 
-        // Post-migration validation: parse generated .st files and smoke-evaluate init & view:dispatch:.
-        ValidateGeneratedWorkspace(fullOut, emitted.EntryClassName, buildNativeTargets, result);
+        // Parser + interpreter first. Flyout pages then go through emission and dotnet build.
+        ValidateGeneratedWorkspace(fullOut, emitted.EntryClassName, buildNativeTargets && !route.AppliesToFlyout, result);
+        if (route.AppliesToFlyout)
+            RunFlyoutVerificationGate(fullOut, project.ProjectName, result);
+
+        if (route.AppliesToFlyout && route.Mode == FlyoutMigrationMode.Deterministic && result.GateErrors.Count > 0)
+        {
+            result.RouteMode = FlyoutMigrationMode.FlyoutAgent;
+            result.RouteReasons.Add(
+                "verification-fallback: Deterministic emission failed SmalltalkParser, St2Native.Cli emission, or dotnet build. Escalating to the Flyout Migration Agent with the .st draft and the errors below. (" + fullOut + ")");
+        }
+
+        result.EscalatedToAgent = route.AppliesToFlyout && result.RouteMode == FlyoutMigrationMode.FlyoutAgent;
+        result.Promoted = route.AppliesToFlyout
+            ? route.Mode == FlyoutMigrationMode.Deterministic && result.ValidationSucceeded && result.GateErrors.Count == 0
+            : result.ValidationSucceeded;
+
+        if (route.AppliesToFlyout)
+        {
+            var routePath = Path.Combine(fullOut, "FLYOUT_ROUTE.md");
+            File.WriteAllText(routePath, BuildRouteReport(project, result));
+            result.RouteReportPath = routePath;
+            result.GeneratedFiles.Add(routePath);
+        }
 
         result.ReportMarkdown = BuildMarkdownReport(project, result);
         File.WriteAllText(reportPath, result.ReportMarkdown);
@@ -130,6 +159,7 @@ public static class MauiMigrator
             if (buildNativeTargets)
             {
                 ws.RebuildAllTargets();
+                result.EmissionGatePassed = true;
             }
 
             result.ValidationSucceeded = true;
@@ -144,6 +174,7 @@ public static class MauiMigrator
         {
             result.ValidationSucceeded = false;
             result.ValidationError = ex.Message;
+            result.GateErrors.Add("SmalltalkParser / interpreter: " + ex.Message);
             result.Diagnostics.Add(new MauiMigrationDiagnostic(
                 MauiDiagnosticSeverity.Gap,
                 outputDir,
@@ -151,6 +182,173 @@ public static class MauiMigrator
                 "Validation",
                 $"Post-migration validation failed: {ex.Message}"));
         }
+    }
+
+    private static void RunFlyoutVerificationGate(string outputDir, string projectName, MauiMigrationResult result)
+    {
+        if (!result.ValidationSucceeded)
+        {
+            result.EmissionGatePassed = false;
+            result.BuildGatePassed = false;
+            return;
+        }
+
+        try
+        {
+            var workspace = new SmalltalkWorkspace(outputDir);
+            workspace.RebuildAllTargets();
+            result.EmissionGatePassed = true;
+            result.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                outputDir,
+                null,
+                "St2Native",
+                $"St2Native.Cli emission wrote Swift, Kotlin, C#, and C# desktop under Generated/{projectName}."));
+        }
+        catch (Exception ex)
+        {
+            result.EmissionGatePassed = false;
+            result.GateErrors.Add("St2Native.Cli emission: " + ex.Message);
+            result.BuildGatePassed = false;
+            return;
+        }
+
+        var generated = Path.Combine(outputDir, "Generated", projectName);
+        var errorsBeforeMarkers = result.GateErrors.Count;
+        RequireGeneratedMarker(generated, Path.Combine("Swift", projectName + ".swift"), "NavigationSplitView", result);
+        RequireGeneratedMarker(generated, Path.Combine("Kotlin", "Main.kt"), "ModalNavigationDrawer", result);
+        RequireGeneratedMarker(generated, Path.Combine("CSharp", projectName + ".g.cs"), "SmallSharpFlyoutBindings", result);
+        RequireGeneratedMarker(generated, Path.Combine("CSharpDesktop", "SmallSharpDesktopRuntime.cs"), "new SplitView", result);
+        if (result.GateErrors.Count > errorsBeforeMarkers)
+            result.EmissionGatePassed = false;
+
+        var csharpProj = Path.Combine(generated, "CSharp", projectName + ".csproj");
+        var desktopProj = Path.Combine(generated, "CSharpDesktop", projectName + ".csproj");
+        var csharpOk = DotNetBuild(csharpProj, result);
+        var desktopOk = DotNetBuild(desktopProj, result);
+        result.BuildGatePassed = csharpOk && desktopOk;
+    }
+
+    private static void RequireGeneratedMarker(string generatedRoot, string relativePath, string needle, MauiMigrationResult result)
+    {
+        var path = Path.Combine(generatedRoot, relativePath);
+        if (!File.Exists(path))
+        {
+            result.GateErrors.Add($"Missing emitted file '{relativePath}'.");
+            return;
+        }
+
+        var text = File.ReadAllText(path);
+        if (!text.Contains(needle, StringComparison.Ordinal))
+            result.GateErrors.Add($"Emitted '{relativePath}' does not contain '{needle}'.");
+    }
+
+    private static bool DotNetBuild(string csprojPath, MauiMigrationResult result)
+    {
+        if (!File.Exists(csprojPath))
+        {
+            result.GateErrors.Add("Missing generated project: " + csprojPath);
+            return false;
+        }
+
+        var psi = new ProcessStartInfo("dotnet", $"build \"{csprojPath}\" --nologo -v q")
+        {
+            WorkingDirectory = Path.GetDirectoryName(csprojPath) ?? Directory.GetCurrentDirectory(),
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+
+        using var process = Process.Start(psi);
+        if (process is null)
+        {
+            result.GateErrors.Add("Could not start dotnet build for " + csprojPath);
+            return false;
+        }
+
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        process.OutputDataReceived += (_, e) => { if (e.Data is not null) stdout.AppendLine(e.Data); };
+        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) stderr.AppendLine(e.Data); };
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        if (!process.WaitForExit(180000))
+        {
+            try { process.Kill(entireProcessTree: true); } catch { /* already exiting */ }
+            result.GateErrors.Add("dotnet build timed out: " + csprojPath);
+            return false;
+        }
+
+        if (process.ExitCode == 0)
+            return true;
+
+        var tail = (stdout.ToString() + stderr.ToString()).Trim();
+        if (tail.Length > 1200)
+            tail = tail[^1200..];
+        result.GateErrors.Add($"dotnet build failed ({process.ExitCode}) for {Path.GetFileName(csprojPath)}: {tail}");
+        return false;
+    }
+
+    private static string BuildRouteReport(MauiProjectInfo project, MauiMigrationResult result)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"# Flyout migration route — {result.ProjectName}");
+        sb.AppendLine();
+        sb.AppendLine($"- **Classified mode:** `{result.ClassifiedMode}`");
+        sb.AppendLine($"- **Final mode:** `{result.RouteMode}`");
+        sb.AppendLine($"- **Promoted:** {(result.Promoted ? "yes" : "no")}");
+        sb.AppendLine($"- **SmalltalkParser + init/view:** {(result.ValidationSucceeded ? "passed" : "failed")}");
+        sb.AppendLine($"- **St2Native.Cli emission:** {(result.EmissionGatePassed ? "passed" : "failed")}");
+        sb.AppendLine($"- **dotnet build:** {(result.BuildGatePassed ? "passed" : "failed")}");
+        sb.AppendLine();
+        sb.AppendLine("## Why this mode");
+        sb.AppendLine();
+        if (result.RouteReasons.Count == 0)
+            sb.AppendLine("_No reasons recorded._");
+        else
+        {
+            foreach (var reason in result.RouteReasons)
+                sb.AppendLine($"- {reason}");
+        }
+        sb.AppendLine();
+        sb.AppendLine("## Original MAUI source");
+        sb.AppendLine();
+        foreach (var page in project.Pages.Where(p => p.IsFlyoutPage))
+        {
+            sb.AppendLine($"- XAML: `{page.XamlFilePath}`");
+            if (!string.IsNullOrWhiteSpace(page.CodeBehindFilePath))
+                sb.AppendLine($"- Code-behind: `{page.CodeBehindFilePath}`");
+            if (page.ViewModel is not null)
+                sb.AppendLine($"- ViewModel: `{page.ViewModel.FilePath}`");
+        }
+        if (!string.IsNullOrWhiteSpace(project.CsprojPath))
+            sb.AppendLine($"- Project: `{project.CsprojPath}`");
+        sb.AppendLine();
+        sb.AppendLine("## Draft Smalltalk");
+        sb.AppendLine();
+        foreach (var file in result.GeneratedFiles.Where(f => f.EndsWith(".st", StringComparison.OrdinalIgnoreCase)))
+            sb.AppendLine($"- `{file}`");
+        sb.AppendLine();
+        sb.AppendLine("## Verification errors");
+        sb.AppendLine();
+        if (result.GateErrors.Count == 0)
+            sb.AppendLine("_None._");
+        else
+        {
+            foreach (var error in result.GateErrors)
+                sb.AppendLine($"- {error}");
+        }
+        sb.AppendLine();
+        if (result.RouteMode == FlyoutMigrationMode.FlyoutAgent)
+        {
+            sb.AppendLine("This draft is not promoted. The Flyout Migration Agent should edit `Shared/*.st` so `update:model:` stays immutable, `view:dispatch:` stays a `Flyout` cascade (`flyout:` = Children[0], `detail:` = Children[1], `; yourself`), and platform calls live in `Platforms/*` plus `smallsharp.interop.json`.");
+        }
+        else
+        {
+            sb.AppendLine("Deterministic output passed parsing, native emission, and `dotnet build`, and is promoted.");
+        }
+        sb.AppendLine();
+        return sb.ToString();
     }
 
     private static string BuildMarkdownReport(MauiProjectInfo project, MauiMigrationResult result)
@@ -163,7 +361,31 @@ public static class MauiMigrator
         sb.AppendLine($"- **Entry MVU class:** `{result.EntryClassName}`");
         sb.AppendLine($"- **Project manifest:** `{result.ProjectManifestClassName}`");
         sb.AppendLine($"- **Validation:** {(result.ValidationSucceeded ? "Passed (SmalltalkParser + init + view:dispatch:)" : $"Failed — {result.ValidationError}")}");
+        if (result.RouteApplies)
+        {
+            sb.AppendLine($"- **Flyout route:** `{result.ClassifiedMode}` classified, `{result.RouteMode}` final, promoted: {(result.Promoted ? "yes" : "no")}");
+            sb.AppendLine($"- **Emission gate:** {(result.EmissionGatePassed ? "passed" : "failed")}");
+            sb.AppendLine($"- **dotnet build gate:** {(result.BuildGatePassed ? "passed" : "failed")}");
+            if (!string.IsNullOrWhiteSpace(result.RouteReportPath))
+                sb.AppendLine($"- **Route audit:** `{result.RouteReportPath}`");
+        }
         sb.AppendLine();
+        if (result.RouteApplies)
+        {
+            sb.AppendLine("## Flyout route");
+            sb.AppendLine();
+            foreach (var reason in result.RouteReasons)
+                sb.AppendLine($"- {reason}");
+            if (result.GateErrors.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("Verification errors:");
+                sb.AppendLine();
+                foreach (var error in result.GateErrors)
+                    sb.AppendLine($"- {error}");
+            }
+            sb.AppendLine();
+        }
         sb.AppendLine("## Summary");
         sb.AppendLine();
         sb.AppendLine($"- Pages migrated: **{result.PagesMigrated}**");
