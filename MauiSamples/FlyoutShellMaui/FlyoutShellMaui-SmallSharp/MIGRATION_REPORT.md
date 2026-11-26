@@ -5,6 +5,20 @@
 - **Entry MVU class:** `MigratedFlyoutApp`
 - **Project manifest:** `FlyoutShellMauiProject`
 - **Validation:** Passed (SmalltalkParser + init + view:dispatch:)
+- **Flyout route:** `FlyoutAgent` classified, `FlyoutAgent` final, promoted: no
+- **Emission gate:** passed
+- **dotnet build gate:** passed
+- **Route audit:** `/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/FlyoutShellMaui/FlyoutShellMaui-SmallSharp/FLYOUT_ROUTE.md`
+
+## Flyout route
+
+- platform-call: Command 'SelectHomeCommand' calls platform chrome. That needs Platforms/*.st and smallsharp.interop.json, which the Flyout Migration Agent owns. (ViewModels/FlyoutShellViewModel.cs:28)
+- platform-call: Command 'SelectTasksCommand' calls platform chrome. That needs Platforms/*.st and smallsharp.interop.json, which the Flyout Migration Agent owns. (ViewModels/FlyoutShellViewModel.cs:36)
+- platform-call: Command 'SelectSettingsCommand' calls platform chrome. That needs Platforms/*.st and smallsharp.interop.json, which the Flyout Migration Agent owns. (ViewModels/FlyoutShellViewModel.cs:44)
+- platform-call: Flyout chrome is reached through DependencyService or ApplyStatusBar. Platform behavior belongs in Platforms/iOS, Android, macOS, and Windows extension files plus smallsharp.interop.json. (/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/FlyoutShellMaui)
+- maui-handler: Handler registration 'FlyoutPageHandler' is a custom MAUI handler. It is not copied into the SmallSharp module. (ConfigureMauiHandlers)
+- maui-handler: ConfigureMauiHandlers registers a MAUI handler. The deterministic path does not copy handlers. (MauiProgram.cs)
+- dependency-service: DependencyService needs a static smallsharp.interop.json mapping and platform extension files. (ViewModels/FlyoutShellViewModel.cs)
 
 ## Summary
 
@@ -12,7 +26,7 @@
 - State properties migrated: **3**
 - Commands migrated: **5**
 - Widgets mapped: **10**
-- Diagnostics: **0** gap(s), **0** warning(s), **5** info
+- Diagnostics: **0** gap(s), **0** warning(s), **6** info
 
 ## Migration Gaps (Manual Follow-up Required)
 
@@ -29,6 +43,7 @@ _None._
 - **[AppFlyoutPage]** (`AppFlyoutPage.xaml:2`): MAUI FlyoutPage lowered to SmallSharp Flyout (Children[0] = flyout, Children[1] = detail). IsPresented becomes #isFlyoutOpen. No FlyoutPageHandler or Microsoft.Maui dependency is emitted.
 - **[AppFlyoutPage]** (`AppFlyoutPage.xaml`): Paired ContentPage 'AppFlyoutPage' with ViewModel 'FlyoutShellViewModel' (3 state properties, 5 commands).
 - **[Validation]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/FlyoutShellMaui/FlyoutShellMaui-SmallSharp`): Verified MigratedFlyoutApp parses cleanly and evaluates init + view:dispatch: (a Flyout(children: 2)).
+- **[St2Native]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/FlyoutShellMaui/FlyoutShellMaui-SmallSharp`): St2Native.Cli emission wrote Swift, Kotlin, C#, and C# desktop under Generated/FlyoutShellMaui.
 
 ## Next Steps
 
