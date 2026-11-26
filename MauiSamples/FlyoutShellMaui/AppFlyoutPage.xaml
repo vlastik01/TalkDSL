@@ -4,6 +4,7 @@
             xmlns:vm="clr-namespace:FlyoutShellMaui.ViewModels"
             x:Class="FlyoutShellMaui.AppFlyoutPage"
             x:DataType="vm:FlyoutShellViewModel"
+            x:Name="RootFlyout"
             IsPresented="{Binding IsFlyoutOpen, Mode=TwoWay}"
             FlyoutLayoutBehavior="Popover">
 
@@ -19,17 +20,13 @@
         </ContentPage>
     </FlyoutPage.Flyout>
 
-    <!-- Detail must be a NavigationPage on Mac Catalyst / iPad idioms or IsPresented toggles are ignored. -->
+    <!-- Keep Detail as ContentPage in XAML (migrator-friendly). NavigationPage wrap is applied in code-behind for Mac Catalyst. -->
     <FlyoutPage.Detail>
-        <NavigationPage>
-            <x:Arguments>
-                <ContentPage Title="Detail">
-                    <VerticalStackLayout Padding="20" Spacing="12">
-                        <Button Text="Open menu" Command="{Binding ToggleFlyoutCommand}" />
-                        <Label Text="{Binding Route, StringFormat='Route: {0}'}" FontSize="20" />
-                    </VerticalStackLayout>
-                </ContentPage>
-            </x:Arguments>
-        </NavigationPage>
+        <ContentPage x:Name="DetailHost" Title="Detail">
+            <VerticalStackLayout Padding="20" Spacing="12">
+                <Button Text="Open menu" Command="{Binding ToggleFlyoutCommand}" />
+                <Label Text="{Binding Route, StringFormat='Route: {0}'}" FontSize="20" />
+            </VerticalStackLayout>
+        </ContentPage>
     </FlyoutPage.Detail>
 </FlyoutPage>

@@ -185,13 +185,60 @@ public static class MauiXamlParser
         string relativePath,
         List<MauiMigrationDiagnostic> diagnostics)
     {
-        var inner = slotElement.Elements().FirstOrDefault();
+        var inner = FirstContentElement(slotElement);
         if (inner is null) return null;
         return UnwrapShell(ParseElement(inner, relativePath, diagnostics));
     }
 
+    /// <summary>
+    /// Skips XAML constructor wrappers such as <c>x:Arguments</c> so NavigationPage detail
+    /// content is the real <c>ContentPage</c>, not an unsupported "Arguments" control.
+    /// </summary>
+    private static XElement? FirstContentElement(XElement parent)
+    {
+        foreach (var child in parent.Elements())
+        {
+            if (IsXamlDirectiveElement(child.Name.LocalName))
+            {
+                var nested = FirstContentElement(child);
+                if (nested is not null) return nested;
+                continue;
+            }
+            return child;
+        }
+        return null;
+    }
+
+    private static bool IsXamlDirectiveElement(string localName)
+        => localName is "Arguments" or "NameScope" or "Shared" or "Key" or "FactoryMethod";
+
     private static MauiXamlNode UnwrapShell(MauiXamlNode node)
     {
+        // x:Arguments was sometimes parsed as a fake child named Arguments — drop it.
+        if (IsXamlDirectiveElement(node.ElementName))
+        {
+            if (node.Children.Count == 1)
+                return UnwrapShell(node.Children[0]);
+            if (node.Children.Count > 1)
+            {
+                var stack = new MauiXamlNode
+                {
+                    ElementName = "VerticalStackLayout",
+                    SourceFile = node.SourceFile,
+                    Line = node.Line
+                };
+                foreach (var child in node.Children)
+                    stack.Children.Add(UnwrapShell(child));
+                return stack;
+            }
+            return new MauiXamlNode
+            {
+                ElementName = "VerticalStackLayout",
+                SourceFile = node.SourceFile,
+                Line = node.Line
+            };
+        }
+
         if (node.ElementName is "ContentPage" or "NavigationPage" or "TabbedPage" or "FlyoutPage")
         {
             if (node.Children.Count == 1)
@@ -265,6 +312,16 @@ public static class MauiXamlParser
         foreach (var child in el.Elements())
         {
             var childName = child.Name.LocalName;
+            if (IsXamlDirectiveElement(childName))
+            {
+                foreach (var grand in child.Elements())
+                {
+                    if (IsXamlDirectiveElement(grand.Name.LocalName)) continue;
+                    node.Children.Add(ParseElement(grand, relativePath, diagnostics));
+                }
+                continue;
+            }
+
             if (childName.Contains('.'))
             {
                 var propName = childName[(childName.IndexOf('.') + 1)..];
@@ -276,7 +333,15 @@ public static class MauiXamlParser
                          propName.Equals("Children", StringComparison.OrdinalIgnoreCase))
                 {
                     foreach (var grand in child.Elements())
-                        node.Children.Add(ParseElement(grand, relativePath, diagnostics));
+                    {
+                        if (IsXamlDirectiveElement(grand.Name.LocalName))
+                        {
+                            foreach (var nested in grand.Elements())
+                                node.Children.Add(ParseElement(nested, relativePath, diagnostics));
+                        }
+                        else
+                            node.Children.Add(ParseElement(grand, relativePath, diagnostics));
+                    }
                 }
                 else if (propName.Equals("StrokeShape", StringComparison.OrdinalIgnoreCase))
                 {

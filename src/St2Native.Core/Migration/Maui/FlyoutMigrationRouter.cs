@@ -385,8 +385,9 @@ public static class FlyoutMigrationRouter
 
     private static void NoteDynamicNavigation(string text, string rel, List<FlyoutRouteReason> reasons)
     {
+        // NavigationPage wrapping Detail for Mac Catalyst/tablet idioms is not dynamic navigation.
         if (Regex.IsMatch(text, @"\b(PushAsync|PopAsync|PopToRootAsync|InsertPageBefore)\b") ||
-            Regex.IsMatch(text, @"\bnew\s+(ContentPage|NavigationPage|FlyoutPage|TabbedPage)\b"))
+            Regex.IsMatch(text, @"\bnew\s+(ContentPage|FlyoutPage|TabbedPage)\b"))
         {
             if (reasons.Any(r => r.Code == "dynamic-navigation" && r.Source == rel))
                 return;

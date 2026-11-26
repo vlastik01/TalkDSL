@@ -19,15 +19,11 @@
     </FlyoutPage.Flyout>
 
     <FlyoutPage.Detail>
-        <NavigationPage>
-            <x:Arguments>
-                <ContentPage Title="Detail">
-                    <VerticalStackLayout Padding="20" Spacing="12">
-                        <Button Text="Open menu" Command="{Binding ToggleFlyoutCommand}" />
-                        <Label Text="{Binding Route, StringFormat='Route: {0}'}" FontSize="20" />
-                    </VerticalStackLayout>
-                </ContentPage>
-            </x:Arguments>
-        </NavigationPage>
+        <ContentPage Title="Detail">
+            <VerticalStackLayout Padding="20" Spacing="12">
+                <Button Text="Open menu" Command="{Binding ToggleFlyoutCommand}" />
+                <Label Text="{Binding Route, StringFormat='Route: {0}'}" FontSize="20" />
+            </VerticalStackLayout>
+        </ContentPage>
     </FlyoutPage.Detail>
 </FlyoutPage>
