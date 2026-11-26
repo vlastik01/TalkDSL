@@ -34,6 +34,9 @@ public static class MauiXamlParser
         var root = doc.Root;
         if (root is null) return null;
 
+        if (root.Name.LocalName.Equals("FlyoutPage", StringComparison.Ordinal))
+            return ParseFlyoutPage(root, xamlPath, relativePath, diagnostics);
+
         // Only migrate ContentPage roots in MVP; report ResourceDictionary / Shell / Views.
         if (!root.Name.LocalName.Equals("ContentPage", StringComparison.Ordinal))
         {
@@ -116,6 +119,95 @@ public static class MauiXamlParser
         }
 
         return page;
+    }
+
+    private static MauiPageInfo ParseFlyoutPage(
+        XElement root,
+        string xamlPath,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        var xClass = root.Attributes()
+            .FirstOrDefault(a => a.Name.LocalName == "Class")?.Value;
+        var pageName = !string.IsNullOrWhiteSpace(xClass)
+            ? xClass.Split('.').Last()
+            : Path.GetFileNameWithoutExtension(xamlPath);
+
+        var dataType = root.Attributes()
+            .FirstOrDefault(a => a.Name.LocalName == "DataType")?.Value;
+
+        var page = new MauiPageInfo
+        {
+            PageName = pageName,
+            XamlFilePath = xamlPath,
+            ExplicitDataType = dataType,
+            IsFlyoutPage = true
+        };
+
+        MauiXamlNode? flyout = null;
+        MauiXamlNode? detail = null;
+        foreach (var child in root.Elements())
+        {
+            var local = child.Name.LocalName;
+            if (local.Equals("FlyoutPage.Flyout", StringComparison.Ordinal))
+                flyout = ParseSlot(child, relativePath, diagnostics);
+            else if (local.Equals("FlyoutPage.Detail", StringComparison.Ordinal))
+                detail = ParseSlot(child, relativePath, diagnostics);
+        }
+
+        page.FlyoutContent = flyout;
+        page.DetailContent = detail;
+
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            relativePath,
+            GetLine(root),
+            pageName,
+            "MAUI FlyoutPage lowered to SmallSharp Flyout (Children[0] = flyout, Children[1] = detail). IsPresented becomes #isFlyoutOpen. No FlyoutPageHandler or Microsoft.Maui dependency is emitted."));
+
+        if (flyout is null || detail is null)
+        {
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Warning,
+                relativePath,
+                GetLine(root),
+                pageName,
+                "FlyoutPage is missing FlyoutPage.Flyout or FlyoutPage.Detail; the empty slot becomes an empty VerticalStack."));
+        }
+
+        return page;
+    }
+
+    private static MauiXamlNode? ParseSlot(
+        XElement slotElement,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        var inner = slotElement.Elements().FirstOrDefault();
+        if (inner is null) return null;
+        return UnwrapShell(ParseElement(inner, relativePath, diagnostics));
+    }
+
+    private static MauiXamlNode UnwrapShell(MauiXamlNode node)
+    {
+        if (node.ElementName is "ContentPage" or "NavigationPage" or "TabbedPage" or "FlyoutPage")
+        {
+            if (node.Children.Count == 1)
+                return UnwrapShell(node.Children[0]);
+            if (node.Children.Count > 1)
+            {
+                var stack = new MauiXamlNode
+                {
+                    ElementName = "VerticalStackLayout",
+                    SourceFile = node.SourceFile,
+                    Line = node.Line
+                };
+                foreach (var child in node.Children)
+                    stack.Children.Add(UnwrapShell(child));
+                return stack;
+            }
+        }
+        return node;
     }
 
     private static MauiXamlNode ParseElement(

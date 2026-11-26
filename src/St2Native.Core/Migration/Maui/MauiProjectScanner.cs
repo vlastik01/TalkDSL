@@ -90,6 +90,9 @@ public static class MauiProjectScanner
                 DetectEntryPageFromAppCs(csFile, project);
             }
 
+            var csText = File.ReadAllText(csFile);
+            NoteRemovedMauiArtifacts(csText, rel, project);
+
             if (csFile.EndsWith(".xaml.cs", StringComparison.OrdinalIgnoreCase))
                 continue;
 
@@ -127,7 +130,9 @@ public static class MauiProjectScanner
                 InspectCodeBehind(codeBehind, Path.GetRelativePath(fullRoot, codeBehind), parsed, project.Diagnostics);
             }
 
-            parsed.AppClassName = BuildAppClassName(parsed.PageName, project.ProjectName);
+            parsed.AppClassName = parsed.IsFlyoutPage
+                ? "MigratedFlyoutApp"
+                : BuildAppClassName(parsed.PageName, project.ProjectName);
             project.Pages.Add(parsed);
         }
 
@@ -247,6 +252,52 @@ public static class MauiProjectScanner
                 null,
                 "CsprojParse",
                 $"Could not parse .csproj XML: {ex.Message}"));
+        }
+    }
+
+    private static void NoteRemovedMauiArtifacts(string source, string relativePath, MauiProjectInfo project)
+    {
+        if (source.Contains("ConfigureMauiHandlers", StringComparison.Ordinal))
+        {
+            var handlerPattern = new Regex(
+                @"AddHandler\s*\(\s*typeof\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*\)\s*,\s*typeof\s*\(\s*(?<handler>[A-Za-z_][A-Za-z0-9_]*)\s*\)|AddHandler<\s*[^,>]+,\s*(?<handler>[A-Za-z_][A-Za-z0-9_]*)\s*>",
+                RegexOptions.Compiled);
+            foreach (Match m in handlerPattern.Matches(source))
+            {
+                var handler = m.Groups["handler"].Value;
+                if (project.RemovedMauiHandlers.Contains(handler)) continue;
+                project.RemovedMauiHandlers.Add(handler);
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    relativePath,
+                    null,
+                    "ConfigureMauiHandlers",
+                    $"Dropped MAUI handler registration '{handler}'. The migrated module does not reference Microsoft.Maui or ConfigureMauiHandlers.",
+                    "Flyout chrome is a static SmallSharp binding (SplitView / NavigationSplitView / ModalNavigationDrawer), not a MAUI handler."));
+            }
+
+            if (project.RemovedMauiHandlers.Count == 0)
+            {
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    relativePath,
+                    null,
+                    "ConfigureMauiHandlers",
+                    "Dropped ConfigureMauiHandlers. The migrated module has no Microsoft.Maui handler registrations."));
+            }
+        }
+
+        if (source.Contains("DependencyService", StringComparison.Ordinal) ||
+            source.Contains("ApplyStatusBar", StringComparison.Ordinal) ||
+            source.Contains("IFlyoutChrome", StringComparison.Ordinal))
+        {
+            project.UsesFlyoutChrome = true;
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                relativePath,
+                null,
+                "FlyoutChrome",
+                "Moved platform status-bar calls out of DependencyService / MAUI handlers into FlyoutChrome platform extensions (.ios.st, .android.st, .macos.st, .win.st) and smallsharp.interop.json static templates."));
         }
     }
 

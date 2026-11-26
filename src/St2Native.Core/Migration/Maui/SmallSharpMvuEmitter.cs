@@ -85,6 +85,20 @@ public static class SmallSharpMvuEmitter
             totalWidgets += ctx.WidgetsMapped;
         }
 
+        if (project.Pages.Any(p => p.IsFlyoutPage) || project.UsesFlyoutChrome)
+        {
+            appSb.AppendLine();
+            appSb.AppendLine("\"Shared fallback for the migrated flyout status bar. Platform files override this selector.\"");
+            appSb.AppendLine("SmalltalkObject subclass: #FlyoutChrome");
+            appSb.AppendLine("    instanceVariableNames: ''");
+            appSb.AppendLine("    classVariableNames: ''.");
+            appSb.AppendLine();
+            appSb.AppendLine("FlyoutChrome class >> applyStatusBarForRoute: route [");
+            appSb.AppendLine("    <protocol: 'native-shared'>");
+            appSb.AppendLine("    ^ 'status:' , route asString");
+            appSb.AppendLine("]");
+        }
+
         entryClassName ??= project.Pages[0].AppClassName;
         var manifestClassName = project.ProjectName.EndsWith("Project", StringComparison.Ordinal)
             ? project.ProjectName
@@ -164,8 +178,17 @@ public static class SmallSharpMvuEmitter
 
         // Pre-scan XAML bindings to capture two-way Entry/Editor bindings & any unbound properties.
         if (page.RootContent is not null)
-        {
             CollectXamlBindings(page.RootContent, ctx);
+        if (page.FlyoutContent is not null)
+            CollectXamlBindings(page.FlyoutContent, ctx);
+        if (page.DetailContent is not null)
+            CollectXamlBindings(page.DetailContent, ctx);
+
+        if (page.IsFlyoutPage)
+        {
+            ctx.EnsureProperty("IsFlyoutOpen", isBoolean: true);
+            EnsureFlyoutCommand(ctx, "CloseFlyoutCommand", "closeFlyout", new SetPropertyOp("isFlyoutOpen", "false"));
+            EnsureFlyoutCommand(ctx, "ToggleFlyoutCommand", "toggleFlyout", new ToggleBoolOp("isFlyoutOpen"));
         }
 
         var cls = page.AppClassName;
@@ -188,6 +211,20 @@ public static class SmallSharpMvuEmitter
         EmitView(cls, page, ctx, diagnostics, sb);
 
         return ctx;
+    }
+
+    private static void EnsureFlyoutCommand(PageEmitContext ctx, string commandName, string message, MauiActionOp op)
+    {
+        if (ctx.CommandsByName.ContainsKey(commandName))
+            return;
+        var cmd = new MauiCommandInfo
+        {
+            CommandName = commandName,
+            MessageSymbol = message,
+            MethodName = message
+        };
+        cmd.Operations.Add(op);
+        ctx.CommandsByName[commandName] = cmd;
     }
 
     private static void CollectXamlBindings(MauiXamlNode node, PageEmitContext ctx)
@@ -340,6 +377,10 @@ public static class SmallSharpMvuEmitter
         {
             switch (op)
             {
+                case NativeChromeOp chrome:
+                    lines.Add($"FlyoutChrome applyStatusBarForRoute: {chrome.RouteExpr}.");
+                    break;
+
                 case UnsupportedStatementOp unsup:
                     var safeComment = unsup.RawCSharp.Replace("\"", "'");
                     lines.Add($"\"TODO (MAUI line {unsup.Line}): {safeComment}\"");
@@ -456,6 +497,26 @@ public static class SmallSharpMvuEmitter
     {
         sb.AppendLine($"{cls} >> view: model dispatch: dispatch [");
         sb.AppendLine("    <protocol: 'ui-views'>");
+
+        if (page.IsFlyoutPage)
+        {
+            ctx.WidgetsMapped++;
+            var flyoutExpr = page.FlyoutContent is null
+                ? "VerticalStack new spacing: 12; padding: 16; yourself"
+                : EmitWidgetExpression(page.FlyoutContent, ctx, diagnostics, indentLevel: 2);
+            var detailExpr = page.DetailContent is null
+                ? "VerticalStack new spacing: 12; padding: 20; yourself"
+                : EmitWidgetExpression(page.DetailContent, ctx, diagnostics, indentLevel: 2);
+            sb.AppendLine("    ^ Flyout new");
+            sb.AppendLine("        isOpen: (model at: #isFlyoutOpen);");
+            sb.AppendLine("        paneWidth: 260;");
+            sb.AppendLine("        onDismiss: [ dispatch value: #closeFlyout ];");
+            sb.AppendLine($"        flyout: ({flyoutExpr});");
+            sb.AppendLine($"        detail: ({detailExpr});");
+            sb.AppendLine("        yourself");
+            sb.AppendLine("]");
+            return;
+        }
 
         if (page.RootContent is null)
         {

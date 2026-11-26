@@ -42,6 +42,9 @@ public static class MauiMigrator
         result.GeneratedFiles.Add(projectsStPath);
         result.Diagnostics.AddRange(project.Diagnostics);
 
+        if (project.Pages.Any(p => p.IsFlyoutPage) || project.UsesFlyoutChrome)
+            WriteFlyoutPlatformExtensions(fullOut, result);
+
         // Post-migration validation: parse generated .st files and smoke-evaluate init & view:dispatch:.
         ValidateGeneratedWorkspace(fullOut, emitted.EntryClassName, buildNativeTargets, result);
 
@@ -50,6 +53,51 @@ public static class MauiMigrator
         result.GeneratedFiles.Add(reportPath);
 
         return result;
+    }
+
+    private static void WriteFlyoutPlatformExtensions(string outputDir, MauiMigrationResult result)
+    {
+        var platforms = new (string Folder, string FileName, string Protocol, string Prefix)[]
+        {
+            ("iOS", "FlyoutChrome.ios.st", "native-ios", "ios-status:"),
+            ("Android", "FlyoutChrome.android.st", "native-android", "android-status:"),
+            ("macOS", "FlyoutChrome.macos.st", "native-macos", "macos-status:"),
+            ("Windows", "FlyoutChrome.win.st", "native-windows", "windows-status:")
+        };
+
+        foreach (var (folder, fileName, protocol, prefix) in platforms)
+        {
+            var dir = Path.Combine(outputDir, "Platforms", folder);
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, fileName);
+            var source =
+                $"\"Platform extension for the migrated Flyout status bar. No MAUI handler.\"\n" +
+                $"FlyoutChrome class >> applyStatusBarForRoute: route [\n" +
+                $"    <protocol: '{protocol}'>\n" +
+                $"    ^ '{prefix}' , route asString\n" +
+                $"]\n";
+            File.WriteAllText(path, source);
+            result.GeneratedFiles.Add(path);
+        }
+
+        var interopPath = Path.Combine(outputDir, "smallsharp.interop.json");
+        var interop = """
+{
+  "libraries": [],
+  "mappings": [
+    {
+      "receiverType": "FlyoutChrome",
+      "selector": "applyStatusBarForRoute:",
+      "swiftTemplate": "ssConcat(\"ios-status:\", {0})",
+      "kotlinTemplate": "ssConcat(\"android-status:\", {0})",
+      "csharpTemplate": "SmallSharpRuntime.Concat(\"aot-status:\", {0})",
+      "csharpDesktopTemplate": "SmallSharpRuntime.Concat(\"desktop-status:\", {0})"
+    }
+  ]
+}
+""";
+        File.WriteAllText(interopPath, interop);
+        result.GeneratedFiles.Add(interopPath);
     }
 
     private static void ValidateGeneratedWorkspace(

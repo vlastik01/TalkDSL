@@ -78,6 +78,8 @@ public sealed record HttpGetCmdOp(
 
 public sealed record UnsupportedStatementOp(string RawCSharp, string Reason, int Line) : MauiActionOp;
 
+public sealed record NativeChromeOp(string RouteExpr) : MauiActionOp;
+
 public sealed class MauiCommandInfo
 {
     public string CommandName { get; set; } = string.Empty;
@@ -107,6 +109,9 @@ public sealed class MauiPageInfo
     public string? ExplicitDataType { get; set; }
     public string? ExplicitBindingContextType { get; set; }
     public MauiXamlNode? RootContent { get; set; }
+    public MauiXamlNode? FlyoutContent { get; set; }
+    public MauiXamlNode? DetailContent { get; set; }
+    public bool IsFlyoutPage { get; set; }
     public MauiViewModelInfo? ViewModel { get; set; }
 }
 
@@ -119,6 +124,8 @@ public sealed class MauiProjectInfo
     public List<MauiPageInfo> Pages { get; } = new();
     public List<MauiViewModelInfo> ViewModels { get; } = new();
     public List<string> PlatformFiles { get; } = new();
+    public List<string> RemovedMauiHandlers { get; } = new();
+    public bool UsesFlyoutChrome { get; set; }
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
 }
 
