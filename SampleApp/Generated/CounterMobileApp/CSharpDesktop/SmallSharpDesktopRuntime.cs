@@ -1335,7 +1335,7 @@ public class DesktopHostApp : Application
     }
 }
 
-public sealed class SmallSharpMvuWindow : Window
+public sealed class SmallSharpMvuWindow : Window, IDisposable
 {
     private readonly string _projectName;
     private readonly Border _host = new() { Padding = new Thickness(16) };
@@ -1357,12 +1357,7 @@ public sealed class SmallSharpMvuWindow : Window
         Height = 620;
         Background = new SolidColorBrush(Color.Parse("#11111B"));
 
-        Closed += (_, _) =>
-        {
-            _isClosed = true;
-            _cmdRunner?.Dispose();
-            _cmdRunner = null;
-        };
+        Closed += (_, _) => Dispose();
 
         var selector = new ComboBox
         {
@@ -1416,6 +1411,14 @@ public sealed class SmallSharpMvuWindow : Window
 
         var startName = selector.SelectedItem as string ?? initialApp;
         LoadApp(startName);
+    }
+
+    public void Dispose()
+    {
+        if (_isClosed && _cmdRunner is null) return;
+        _isClosed = true;
+        _cmdRunner?.Dispose();
+        _cmdRunner = null;
     }
 
     private void LoadApp(string appName)
