@@ -73,6 +73,7 @@ public class StWidgetNode
     public Dictionary<string, object?> Props { get; } = new();
     public List<StWidgetNode> Children { get; } = new();
     public StBlock? OnTap { get; set; }
+    public StBlock? OnDismiss { get; set; }
 }
 
 public class SmalltalkInterpreter
@@ -365,6 +366,23 @@ public class SmalltalkInterpreter
             if (selector == "detail:" && args.Length > 0 && args[0] is StWidgetNode detailChild)
             {
                 SetWidgetChild(widget, 1, detailChild);
+                return widget;
+            }
+            if (selector == "isOpen:" && args.Length > 0)
+            {
+                widget.Props["isOpen"] = args[0];
+                return widget;
+            }
+            if (selector == "paneWidth:" && args.Length > 0)
+            {
+                widget.Props["paneWidth"] = args[0];
+                return widget;
+            }
+            if (selector == "onDismiss:" && args.Length > 0)
+            {
+                widget.Props["onDismiss"] = args[0];
+                if (args[0] is StBlock dismissBlock)
+                    widget.OnDismiss = dismissBlock;
                 return widget;
             }
             if (selector is "bold" or "italic" or "aspectFit")
@@ -905,7 +923,7 @@ public class SmalltalkInterpreter
 
     private object? EvalPrimitive(string name, string selector, object?[] args)
     {
-        if (selector == "new" && St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetClass(name))
+        if (selector == "new" && SmalltalkParser.IsUiWidgetClass(name))
             return new StWidgetNode { Kind = name };
 
         if (name == "Transcript")

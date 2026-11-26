@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using St2Native.Core.Workspace;
 
 namespace St2Native.Core.Parsing;
 
@@ -17,12 +18,23 @@ public partial class SmalltalkParser
         RegexOptions.Compiled);
 
     /// <summary>
+    /// Built-in SmallSharp-UI classes. <c>Flyout</c> is included so <c>Flyout new</c>
+    /// parses as a UI widget node.
+    /// </summary>
+    public static bool IsUiWidgetClass(string name)
+        => name.Equals("Flyout", StringComparison.Ordinal) || BuiltInClassCatalog.IsWidgetClass(name);
+
+    /// <summary>
     /// Parse a <c>Widget new</c> cascade. <c>flyout:</c> and <c>detail:</c> land in
-    /// <c>Children[0]</c> and <c>Children[1]</c>. Nested parentheses, brackets, braces,
-    /// blocks, comments, and string literals are not treated as cascade separators.
+    /// <c>Children[0]</c> and <c>Children[1]</c> even when <c>detail:</c> is sent first.
+    /// <c>isOpen:</c>, <c>paneWidth:</c>, and <c>onDismiss:</c> stay in <c>Properties</c>,
+    /// including a block such as <c>[ dispatch value: #closeFlyout ]</c>.
+    /// Nested parentheses, brackets, braces, blocks, comments, and string literals
+    /// are not treated as cascade separators. <c>; yourself</c> ends the cascade.
     /// </summary>
     public static UiWidgetParseResult ParseWidgetExpression(string expr, Func<string, bool>? isKnownWidgetKind = null)
     {
+        isKnownWidgetKind ??= IsUiWidgetClass;
         var trimmed = StripOuterParens(StripLeadingCommentsAndPragmas(expr).Trim());
         if (string.IsNullOrWhiteSpace(trimmed))
             return new UiWidgetParseResult(false, null, "Empty widget expression.");
@@ -91,6 +103,10 @@ public partial class SmalltalkParser
                 if (!childRes.Success || childRes.Root is null)
                     return new UiWidgetParseResult(false, null, $"Invalid child widget in '{key}:': {childRes.Error}");
                 SetChildSlot(node, slot, childRes.Root);
+            }
+            else if (key is "isOpen" or "paneWidth" or "onDismiss")
+            {
+                node.Properties[key] = val;
             }
             else
             {

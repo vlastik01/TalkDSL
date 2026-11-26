@@ -3,7 +3,7 @@
 ## 1. Objective & Baseline Target
 - **Target Project Baseline:** `SmallSharp-complete` (the 40-file unified SmallSharp codebase) [cite: 2].
 - **Local Workspace Directory:** `/Users/vlastik01/FabulousProjects/SmallSharp-fixed-v8` (or a newly extracted `SmallSharp-complete` folder if you already downloaded `SmallSharp-complete.zip` from the earlier session).
-- **Goal:** Ensure the local workspace matches the full 40-file `SmallSharp-complete` architecture, builds cleanly (`dotnet build SmallSharp.sln`), launches `SmalltalkBrowser`, and follows the two-stage Git PR workflow (`feat/*` -> `develop` -> `main`).
+- **Goal:** Ensure the local workspace matches the full 40-file `SmallSharp-complete` architecture, builds cleanly (`dotnet build SmallSharp.sln`), launches `SmalltalkBrowser`, and follows the Git workflow of committing on `develop` and promoting `develop` to `main`. Do not create feature branches.
 
 ---
 
@@ -99,14 +99,13 @@ SmallSharp-complete/
 
 ---
 
-## 4. Cursor Rules & DevOps Workflow (`feat/*` -> `develop` -> `main`)
+## 4. Cursor Rules & DevOps Workflow (`develop` -> `main`)
 
 Create `.cursor/rules/smallsharp-dsl.mdc` in the repository root with these conventions [cite: 2]:
 1. **Unambiguous MVU Boundaries:** Keep state transitions deterministic in `update:model:` and keep `view:dispatch:` focused on declarative layout/widget trees [cite: 2].
 2. **Pattern Matching & Immutable Updates:** Include a `#_` wildcard fallback branch in `match:` expressions, and use immutable updates (`at:putImmutable:`, `addImmutable:`, `removeAtImmutable:`) [cite: 2].
 3. **Cascades & Return Values:** End widget cascades (`;`) with `; yourself` when returning the constructed receiver object [cite: 2].
 4. **Interpreter & Emitter Parity:** Keep selectors, blocks (`[ ... ]`), and platform extension files (`.ios.st`, `.android.st`, `.macos.st`, `.win.st`) compatible with both `SmalltalkInterpreter` and all four emitters (`SwiftEmitter`, `KotlinEmitter`, `CSharpEmitter`, `CSharpDesktopEmitter`) [cite: 2].
-5. **Two-Stage Git PR Pipeline:**
-   - Branch feature work off `develop` (`git checkout -b feat/<feature-name> develop`) [cite: 2].
-   - Open PRs targeting `develop`, iterating on AI review feedback until approved and merged to `develop` [cite: 2].
-   - Promote stable batches via PR from `develop` into `main` [cite: 2].
+5. **Git PR Pipeline (no feature branches for now):**
+   - Do feature, UI/MVU, parser, runtime, emitter, and migration work directly on `develop`. Do not create `feat/*` branches, and do not commit directly to `main` [cite: 2].
+   - Promote a reviewed, verified `develop` batch with a pull request into `main` [cite: 2].
