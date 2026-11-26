@@ -25,6 +25,7 @@ public static class Program
             "MyCounterApp" => new MyCounterApp(),
             "AsyncDemoApp" => new AsyncDemoApp(),
             "AsyncTimerApp" => new AsyncTimerApp(),
+            "FlyoutMenuApp" => new FlyoutMenuApp(),
             _ => null
         };
 
@@ -122,6 +123,8 @@ public static class Program
     private static void PrintWidget(SmallSharpWidget node, int depth)
     {
         var indent = new string(' ', depth * 2);
+        if (node.Kind == "Flyout")
+            Console.WriteLine(indent + SmallSharpFlyoutBindings.Describe(node));
         var props = node.Props.Where(kv => kv.Key != "onTap" && kv.Key != "onChange")
             .Select(kv => $"{kv.Key}={SmallSharpRuntime.FormatValue(kv.Value)}");
         var propText = string.Join(", ", props);

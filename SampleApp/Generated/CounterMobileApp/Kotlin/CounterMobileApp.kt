@@ -539,6 +539,17 @@ fun ssWidgetAdd(target: Any?, child: Any?): Any? {
     return target
 }
 
+fun ssWidgetSetChild(target: Any?, index: Int, child: Any?): Any? {
+    if (target is SmallSharpWidget && child is SmallSharpWidget) {
+        while (target.children.size <= index) {
+            target.children.add(SmallSharpWidget(""))
+        }
+        target.children[index] = child
+        return target
+    }
+    return target
+}
+
 fun ssDict(pairs: List<Pair<Any?, Any?>>): Map<String, Any?> {
     val result = linkedMapOf<String, Any?>()
     for ((k, v) in pairs) {
@@ -1134,6 +1145,28 @@ open class AsyncTimerApp : SmallSharpMVUApp() {
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
         // Smalltalk: view:dispatch:
         return run { val _r1: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r1, "spacing", 14); ssWidgetProp(_r1, "padding", 20); ssWidgetAdd(_r1, run { val _r2: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r2, "text", "SmallSharp Multitasking (Cmd + Sub)"); ssWidgetProp(_r2, "fontSize", 22); ssWidgetFlag(_r2, "bold") }); ssWidgetAdd(_r1, run { val _r3: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r3, "text", ssConcat("Elapsed Seconds: ", ssAsString(ssAt(model, SmallSharpSymbol("seconds"))))); ssWidgetProp(_r3, "fontSize", 18) }); ssWidgetAdd(_r1, run { val _r4: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r4, "text", ssConcat("Banner: ", ssAsString(ssAt(model, SmallSharpSymbol("banner"))))); ssWidgetProp(_r4, "fontSize", 15) }); ssWidgetAdd(_r1, run { val _r5: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r5, "text", ssConcat("Last Job Result: ", ssAsString(ssAt(model, SmallSharpSymbol("result"))))); ssWidgetProp(_r5, "fontSize", 15) }); ssWidgetAdd(_r1, run { val _r6: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r6, "spacing", 10); ssWidgetAdd(_r6, run { val _r7: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r7, "text", "Start / Pause Timer"); ssWidgetProp(_r7, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("toggle")) }) }); ssWidgetAdd(_r6, run { val _r8: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r8, "text", "Run Background Job"); ssWidgetProp(_r8, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("runJob")) }) }); ssWidgetAdd(_r6, run { val _r9: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r9, "text", "Cancel Job"); ssWidgetProp(_r9, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("cancelJob")) }) }); _r6 }); _r1 }
+    }
+}
+
+// Source: App.st:250
+open class FlyoutMenuApp : SmallSharpMVUApp() {
+
+    // Source: App.st:254
+    override fun init(): Any? {
+        // Smalltalk: init
+        return ssDict(listOf(SmallSharpSymbol("menuOpen") to false, SmallSharpSymbol("page") to "Home"))
+    }
+
+    // Source: App.st:259
+    override fun updateModel(msg: Any?, model: Any?): Any? {
+        // Smalltalk: update:model:
+        return ssMatch(msg, listOf(SmallSharpSymbol("toggleMenu") to { ssAtPutImmutable(model, SmallSharpSymbol("menuOpen"), (if (ssBool(ssAt(model, SmallSharpSymbol("menuOpen")))) ssCallBlock({ false }) else ssCallBlock({ true }))) }, SmallSharpSymbol("closeMenu") to { ssAtPutImmutable(model, SmallSharpSymbol("menuOpen"), false) }, SmallSharpSymbol("showHome") to { ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("page"), "Home"), SmallSharpSymbol("menuOpen"), false) }, SmallSharpSymbol("showSettings") to { ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("page"), "Settings"), SmallSharpSymbol("menuOpen"), false) }, SmallSharpSymbol("_") to { model }))
+    }
+
+    // Source: App.st:278
+    override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
+        // Smalltalk: view:dispatch:
+        return run { val _r1: Any? = SmallSharpWidget("Flyout"); ssWidgetProp(_r1, "isOpen", ssAt(model, SmallSharpSymbol("menuOpen"))); ssWidgetProp(_r1, "paneWidth", 250); ssWidgetProp(_r1, "onDismiss", { ssCallBlock(dispatch, SmallSharpSymbol("closeMenu")) }); ssWidgetSetChild(_r1, 0, run { val _r2: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r2, "spacing", 12); ssWidgetProp(_r2, "padding", 16); ssWidgetProp(_r2, "backgroundColor", "#1E1E2E"); ssWidgetAdd(_r2, run { val _r3: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r3, "text", "Menu"); ssWidgetProp(_r3, "fontSize", 20); ssWidgetFlag(_r3, "bold"); _r3 }); ssWidgetAdd(_r2, run { val _r4: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r4, "text", "Home"); ssWidgetProp(_r4, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("showHome")) }); _r4 }); ssWidgetAdd(_r2, run { val _r5: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r5, "text", "Settings"); ssWidgetProp(_r5, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("showSettings")) }); _r5 }); _r2 }); ssWidgetSetChild(_r1, 1, run { val _r6: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r6, "spacing", 14); ssWidgetProp(_r6, "padding", 20); ssWidgetAdd(_r6, run { val _r7: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r7, "text", "Open menu"); ssWidgetProp(_r7, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("toggleMenu")) }); _r7 }); ssWidgetAdd(_r6, run { val _r8: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r8, "text", ssConcat("Page: ", ssAsString(ssAt(model, SmallSharpSymbol("page"))))); ssWidgetProp(_r8, "fontSize", 22); ssWidgetFlag(_r8, "bold"); _r8 }); _r6 }); _r1 }
     }
 }
 

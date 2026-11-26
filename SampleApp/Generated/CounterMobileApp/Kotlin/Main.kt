@@ -7,6 +7,8 @@ import java.awt.Component
 import java.awt.Dimension
 import java.awt.Font
 import java.awt.GraphicsEnvironment
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
 import javax.swing.BorderFactory
 import javax.swing.Box
 import javax.swing.BoxLayout
@@ -23,7 +25,7 @@ import javax.swing.SwingUtilities
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
-private val ssAvailableApps = listOf("CounterApp", "TodoApp", "MyCounterApp", "AsyncDemoApp", "AsyncTimerApp")
+private val ssAvailableApps = listOf("CounterApp", "TodoApp", "MyCounterApp", "AsyncDemoApp", "AsyncTimerApp", "FlyoutMenuApp")
 
 private fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {
     "CounterApp" -> CounterApp()
@@ -31,6 +33,7 @@ private fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {
     "MyCounterApp" -> MyCounterApp()
     "AsyncDemoApp" -> AsyncDemoApp()
     "AsyncTimerApp" -> AsyncTimerApp()
+    "FlyoutMenuApp" -> FlyoutMenuApp()
     else -> null
 }
 
@@ -102,6 +105,7 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
             }
             JScrollPane(inner)
         }
+        "Flyout" -> ssBuildFlyout(node)
         "Label" -> JLabel(node.stringProp("text", "")).apply {
             val size = node.doubleProp("fontSize", 16.0).toFloat()
             val style = (if (node.boolProp("bold")) Font.BOLD else 0) or (if (node.boolProp("italic")) Font.ITALIC else 0)
@@ -161,6 +165,74 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
     }
     return comp
 }
+
+private fun ssFlyoutChild(node: SmallSharpWidget, index: Int): SmallSharpWidget? =
+    node.children.getOrNull(index)?.takeIf { it.kind.isNotEmpty() }
+
+private fun ssBuildFlyout(node: SmallSharpWidget): JComponent {
+    val isOpen = node.boolProp("isOpen")
+    val paneWidth = node.doubleProp("paneWidth", 250.0).toInt().coerceAtLeast(0)
+    val pane = ssFlyoutChild(node, 0)
+    val detail = ssFlyoutChild(node, 1)
+    val onDismiss = node.prop("onDismiss")
+    val root = JPanel(BorderLayout())
+    root.isOpaque = false
+    val content = JPanel(BorderLayout())
+    content.isOpaque = false
+    if (detail != null) content.add(buildSwingWidget(detail), BorderLayout.CENTER)
+    if (isOpen && onDismiss != null) {
+        content.addMouseListener(object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent?) { ssCallBlock(onDismiss) }
+        })
+    }
+    root.add(content, BorderLayout.CENTER)
+    if (isOpen && pane != null) {
+        val drawer = JPanel(BorderLayout())
+        drawer.preferredSize = Dimension(paneWidth, 0)
+        drawer.background = Color(0x1E, 0x1E, 0x2E)
+        drawer.add(buildSwingWidget(pane), BorderLayout.CENTER)
+        root.add(drawer, BorderLayout.WEST)
+    }
+    return root
+}
+
+/**
+ * Jetpack Compose mapping for Flyout. Children[0] is the drawer sheet and
+ * Children[1] is the detail content. isOpen drives the drawer state and
+ * paneWidth sizes ModalDrawerSheet. Dismissing the drawer runs onDismiss.
+ */
+@Suppress("unused")
+private const val SmallSharpFlyoutCompose = """
+@Composable
+fun SmallSharpFlyout(
+    node: SmallSharpWidget,
+    renderChild: @Composable (SmallSharpWidget) -> Unit
+) {
+    val isOpen = node.boolProp("isOpen")
+    val paneWidth = node.doubleProp("paneWidth", 250.0).dp
+    val pane = node.children.getOrNull(0)
+    val detail = node.children.getOrNull(1)
+    val onDismiss = node.prop("onDismiss")
+    val drawerState = rememberDrawerState(
+        initialValue = if (isOpen) DrawerValue.Open else DrawerValue.Closed
+    )
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.width(paneWidth)) {
+                if (pane != null && pane.kind.isNotEmpty()) renderChild(pane)
+            }
+        }
+    ) {
+        if (detail != null && detail.kind.isNotEmpty()) renderChild(detail)
+    }
+    LaunchedEffect(drawerState.currentValue, isOpen) {
+        if (isOpen && drawerState.currentValue == DrawerValue.Closed) {
+            ssCallBlock(onDismiss)
+        }
+    }
+}
+"""
 
 fun main(args: Array<String>) {
     val selectedApp = args.firstOrNull { !it.startsWith("--") } ?: "CounterApp"

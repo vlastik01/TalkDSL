@@ -68,6 +68,17 @@ public func ssWidgetAdd(_ target: Any?, _ child: Any?) -> Any? {
     return target
 }
 
+public func ssWidgetSetChild(_ target: Any?, _ index: Int, _ child: Any?) -> Any? {
+    if let w = target as? SmallSharpWidget, let c = child as? SmallSharpWidget {
+        while w.children.count <= index {
+            w.children.append(SmallSharpWidget(""))
+        }
+        w.children[index] = c
+        return w
+    }
+    return target
+}
+
 public func ssDict(_ pairs: [(Any?, Any?)]) -> [String: Any?] {
     var result: [String: Any?] = [:]
     for (k, v) in pairs {
@@ -886,6 +897,38 @@ public struct SmallSharpWidgetView: View {
                     }
                 }
             })
+        case "Flyout":
+            let paneWidth = CGFloat(ssDouble(node.props["paneWidth"] ?? 250))
+            let isOpen = ssBool(node.props["isOpen"] ?? nil)
+            let onDismiss = node.props["onDismiss"] ?? nil
+            let pane = node.children.count > 0 ? node.children[0] : nil
+            let detail = node.children.count > 1 ? node.children[1] : nil
+            let columnVisibility = Binding<NavigationSplitViewVisibility>(
+                get: {
+                    isOpen ? NavigationSplitViewVisibility.doubleColumn : NavigationSplitViewVisibility.detailOnly
+                },
+                set: { value in
+                    if value == NavigationSplitViewVisibility.detailOnly && isOpen {
+                        _ = ssCallBlock(onDismiss)
+                    }
+                }
+            )
+            base = AnyView(
+                NavigationSplitView(columnVisibility: columnVisibility) {
+                    if let pane, !pane.kind.isEmpty {
+                        renderNode(pane)
+                            .navigationSplitViewColumnWidth(min: paneWidth, ideal: paneWidth, max: paneWidth)
+                    } else {
+                        EmptyView()
+                    }
+                } detail: {
+                    if let detail, !detail.kind.isEmpty {
+                        renderNode(detail)
+                    } else {
+                        EmptyView()
+                    }
+                }
+            )
         case "Label":
             let text = ssAsString(node.props["text"] ?? "")
             let size = CGFloat(ssDouble(node.props["fontSize"] ?? 16))
@@ -1278,6 +1321,29 @@ open class AsyncTimerApp: SmallSharpMVUApp {
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 14); _ = ssWidgetProp(_r1, "padding", 20); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r2, "text", "SmallSharp Multitasking (Cmd + Sub)"); _ = ssWidgetProp(_r2, "fontSize", 22); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r3, "text", ssConcat("Elapsed Seconds: ", ssAsString(ssAt(model, SmallSharpSymbol("seconds"))))); return ssWidgetProp(_r3, "fontSize", 18) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r4: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r4, "text", ssConcat("Banner: ", ssAsString(ssAt(model, SmallSharpSymbol("banner"))))); return ssWidgetProp(_r4, "fontSize", 15) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r5: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r5, "text", ssConcat("Last Job Result: ", ssAsString(ssAt(model, SmallSharpSymbol("result"))))); return ssWidgetProp(_r5, "fontSize", 15) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r6: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r6, "spacing", 10); _ = ssWidgetAdd(_r6, { () -> Any? in let _r7: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r7, "text", "Start / Pause Timer"); return ssWidgetProp(_r7, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("toggle")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r8: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r8, "text", "Run Background Job"); return ssWidgetProp(_r8, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("runJob")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r9: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r9, "text", "Cancel Job"); return ssWidgetProp(_r9, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("cancelJob")) }) }()); return _r6 }()); return _r1 }()
+    }
+}
+#sourceLocation()
+
+#sourceLocation(file: "App.st", line: 250)
+open class FlyoutMenuApp: SmallSharpMVUApp {
+
+    #sourceLocation(file: "App.st", line: 254)
+    open override func initModel() -> Any? {
+        // Smalltalk: init
+        return ssDict([(SmallSharpSymbol("menuOpen"), false), (SmallSharpSymbol("page"), "Home")])
+    }
+
+    #sourceLocation(file: "App.st", line: 259)
+    open override func update(_ msg: Any?, model: Any?) -> Any? {
+        // Smalltalk: update:model:
+        return ssMatch(msg, [(SmallSharpSymbol("toggleMenu"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("menuOpen"), (ssBool(ssAt(model, SmallSharpSymbol("menuOpen"))) ? ssCallBlock({ () -> Any? in return false }) : ssCallBlock({ () -> Any? in return true }))) }), (SmallSharpSymbol("closeMenu"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("menuOpen"), false) }), (SmallSharpSymbol("showHome"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("page"), "Home"), SmallSharpSymbol("menuOpen"), false) }), (SmallSharpSymbol("showSettings"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("page"), "Settings"), SmallSharpSymbol("menuOpen"), false) }), (SmallSharpSymbol("_"), { () -> Any? in return model })])
+    }
+
+    #sourceLocation(file: "App.st", line: 278)
+    open override func view(_ model: Any?, dispatch: Any?) -> Any? {
+        // Smalltalk: view:dispatch:
+        return { () -> Any? in let _r1: Any? = SmallSharpWidget("Flyout"); _ = ssWidgetProp(_r1, "isOpen", ssAt(model, SmallSharpSymbol("menuOpen"))); _ = ssWidgetProp(_r1, "paneWidth", 250); _ = ssWidgetProp(_r1, "onDismiss", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("closeMenu")) }); _ = ssWidgetSetChild(_r1, 0, { () -> Any? in let _r2: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r2, "spacing", 12); _ = ssWidgetProp(_r2, "padding", 16); _ = ssWidgetProp(_r2, "backgroundColor", "#1E1E2E"); _ = ssWidgetAdd(_r2, { () -> Any? in let _r3: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r3, "text", "Menu"); _ = ssWidgetProp(_r3, "fontSize", 20); _ = ssWidgetFlag(_r3, "bold"); return _r3 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r4: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r4, "text", "Home"); _ = ssWidgetProp(_r4, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("showHome")) }); return _r4 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r5: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r5, "text", "Settings"); _ = ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("showSettings")) }); return _r5 }()); return _r2 }()); _ = ssWidgetSetChild(_r1, 1, { () -> Any? in let _r6: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r6, "spacing", 14); _ = ssWidgetProp(_r6, "padding", 20); _ = ssWidgetAdd(_r6, { () -> Any? in let _r7: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r7, "text", "Open menu"); _ = ssWidgetProp(_r7, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("toggleMenu")) }); return _r7 }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r8: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r8, "text", ssConcat("Page: ", ssAsString(ssAt(model, SmallSharpSymbol("page"))))); _ = ssWidgetProp(_r8, "fontSize", 22); _ = ssWidgetFlag(_r8, "bold"); return _r8 }()); return _r6 }()); return _r1 }()
     }
 }
 #sourceLocation()
