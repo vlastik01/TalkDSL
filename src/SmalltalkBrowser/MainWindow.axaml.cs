@@ -464,6 +464,10 @@ public class LiveDesktopAppWindow : Window
     /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
     private bool _flyoutDismissArmed;
     private bool _flyoutWasOpen;
+    /// <summary>Reused SplitView so FluentTheme can animate IsPaneOpen across MVU cycles.</summary>
+    private SplitView? _flyoutSplit;
+    private StBlock? _flyoutOnDismiss;
+    private bool _flyoutHandlersWired;
 
     public LiveDesktopAppWindow(
         St2Native.Core.Workspace.SmalltalkWorkspace workspace,
@@ -652,9 +656,115 @@ public class LiveDesktopAppWindow : Window
         {
             if (_isClosed) return;
             if (rootWidget is StWidgetNode w)
-                _host.Child = BuildControl(w);
+            {
+                // Keep the same SplitView instance across MVU renders so open/close animates.
+                if (string.Equals(w.Kind, "Flyout", StringComparison.Ordinal))
+                {
+                    _host.Child = BuildOrUpdateFlyout(w);
+                }
+                else
+                {
+                    _flyoutSplit = null;
+                    _flyoutHandlersWired = false;
+                    _flyoutOnDismiss = null;
+                    _flyoutWasOpen = false;
+                    _flyoutDismissArmed = false;
+                    _host.Child = BuildControl(w);
+                }
+            }
             _stateBar.Text = stateText;
         });
+    }
+
+    private Control BuildOrUpdateFlyout(StWidgetNode node)
+    {
+        var paneWidth = GetDoubleProp(node, "paneWidth", 250);
+        var isOpen = GetProp(node, "isOpen") is true;
+        var paneNode = node.Children.ElementAtOrDefault(0);
+        var detailNode = node.Children.ElementAtOrDefault(1);
+        _flyoutOnDismiss = GetProp(node, "onDismiss") as StBlock;
+
+        var split = _flyoutSplit;
+        var created = split is null;
+        if (split is null)
+        {
+            split = new SplitView
+            {
+                OpenPaneLength = paneWidth,
+                CompactPaneLength = 0,
+                // Overlay-only so light-dismiss (click outside) works; Inline never closes on outside click.
+                DisplayMode = SplitViewDisplayMode.Overlay,
+                // Start closed so the first open can animate after attach.
+                IsPaneOpen = false,
+                UseLightDismissOverlayMode = true,
+                PaneBackground = new SolidColorBrush(Color.Parse("#1E1E2E")),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            _flyoutSplit = split;
+        }
+
+        split.OpenPaneLength = paneWidth;
+        split.DisplayMode = SplitViewDisplayMode.Overlay;
+        split.UseLightDismissOverlayMode = true;
+        split.Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null;
+        // Transparent full-bleed host so clicks on empty detail area hit-test and light-dismiss.
+        var detail = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null;
+        split.Content = new Border
+        {
+            Background = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Child = detail
+        };
+
+        if (!_flyoutHandlersWired)
+        {
+            _flyoutHandlersWired = true;
+            // Arm only after the opening click's pointer release has been processed; otherwise
+            // Overlay light-dismiss on the detail "Open menu" button closes the pane immediately.
+            split.PaneOpened += (_, _) =>
+            {
+                _flyoutDismissArmed = false;
+                Dispatcher.UIThread.Post(() => _flyoutDismissArmed = true, DispatcherPriority.Input);
+            };
+            split.PaneClosed += (_, _) => _flyoutDismissArmed = false;
+            split.PaneClosing += (_, e) =>
+            {
+                // Ignore the light-dismiss that rides the same gesture that opened the pane.
+                if (!_flyoutDismissArmed)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                // Keep the native pane open until MVU sets isOpen:false (animated close on next render).
+                e.Cancel = true;
+                if (_flyoutOnDismiss is StBlock dismissBlock)
+                    EnqueueMvuWork(() => dismissBlock.Value());
+            };
+        }
+
+        if (!isOpen)
+            _flyoutWasOpen = false;
+        else if (!_flyoutWasOpen)
+            _flyoutDismissArmed = false; // re-armed from PaneOpened (deferred) after open
+        _flyoutWasOpen = isOpen;
+
+        // Toggle IsPaneOpen on the same instance so FluentTheme runs the pane slide.
+        if (created && isOpen)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed || !ReferenceEquals(_flyoutSplit, split)) return;
+                split.IsPaneOpen = true;
+            }, DispatcherPriority.Loaded);
+        }
+        else if (split.IsPaneOpen != isOpen)
+        {
+            split.IsPaneOpen = isOpen;
+        }
+
+        return split;
     }
 
     private Control BuildControl(StWidgetNode node)
@@ -739,83 +849,9 @@ public class LiveDesktopAppWindow : Window
                 break;
             }
             case "Flyout":
-            {
-                const double wideBreakpoint = 720;
-                var paneWidth = GetDoubleProp(node, "paneWidth", 250);
-                var isOpen = GetProp(node, "isOpen") is true;
-                var paneNode = node.Children.ElementAtOrDefault(0);
-                var detailNode = node.Children.ElementAtOrDefault(1);
-                var split = new SplitView
-                {
-                    OpenPaneLength = paneWidth,
-                    CompactPaneLength = 0,
-                    DisplayMode = SplitViewDisplayMode.Overlay,
-                    IsPaneOpen = isOpen,
-                    UseLightDismissOverlayMode = true,
-                    PaneBackground = new SolidColorBrush(Color.Parse("#1E1E2E")),
-                    Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null,
-                    Content = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch
-                };
-                // Light-dismiss can fire on the same pointer release that opened the pane.
-                // Arm once on closed→open; keep the flag across MVU rebuilds while still open.
-                var adjusting = false;
-                if (!isOpen)
-                {
-                    _flyoutWasOpen = false;
-                    _flyoutDismissArmed = false;
-                }
-                else if (!_flyoutWasOpen)
-                {
-                    _flyoutDismissArmed = false;
-                    Dispatcher.UIThread.Post(() => _flyoutDismissArmed = true);
-                }
-                _flyoutWasOpen = isOpen;
-                void SyncChrome()
-                {
-                    if (split.Bounds.Width <= 0) return;
-                    var wide = split.Bounds.Width >= wideBreakpoint;
-                    var mode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
-                    if (split.DisplayMode == mode) return;
-                    // Close before changing mode. Avalonia keeps the overlay light-dismiss
-                    // subscription if the pane is already open when DisplayMode becomes Inline.
-                    adjusting = true;
-                    try
-                    {
-                        var reopen = split.IsPaneOpen;
-                        if (reopen)
-                            split.IsPaneOpen = false;
-                        split.DisplayMode = mode;
-                        if (reopen)
-                            split.IsPaneOpen = true;
-                    }
-                    finally
-                    {
-                        adjusting = false;
-                    }
-                }
-                split.AttachedToVisualTree += (_, _) => SyncChrome();
-                split.SizeChanged += (_, _) => SyncChrome();
-                if (GetProp(node, "onDismiss") is StBlock dismissBlock)
-                {
-                    split.PaneClosing += (_, e) =>
-                    {
-                        var overlay = split.DisplayMode is SplitViewDisplayMode.Overlay
-                            or SplitViewDisplayMode.CompactOverlay;
-                        if (adjusting || !overlay || !isOpen) return;
-                        if (!_flyoutDismissArmed)
-                        {
-                            e.Cancel = true;
-                            return;
-                        }
-                        EnqueueMvuWork(() => dismissBlock.Value());
-                    };
-                }
-                control = split;
+                control = BuildOrUpdateFlyout(node);
                 handlesOwnBoxStyles = true;
                 break;
-            }
             case "Label":
             {
                 var tb = new TextBlock

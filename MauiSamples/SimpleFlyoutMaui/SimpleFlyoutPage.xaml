@@ -4,7 +4,8 @@
             xmlns:vm="clr-namespace:SimpleFlyoutMaui.ViewModels"
             x:Class="SimpleFlyoutMaui.SimpleFlyoutPage"
             x:DataType="vm:SimpleFlyoutViewModel"
-            IsPresented="{Binding IsFlyoutOpen}">
+            IsPresented="{Binding IsFlyoutOpen, Mode=TwoWay}"
+            FlyoutLayoutBehavior="Popover">
 
     <FlyoutPage.Flyout>
         <ContentPage Title="Menu">
@@ -18,11 +19,15 @@
     </FlyoutPage.Flyout>
 
     <FlyoutPage.Detail>
-        <ContentPage Title="Detail">
-            <VerticalStackLayout Padding="20" Spacing="12">
-                <Button Text="Open menu" Command="{Binding ToggleFlyoutCommand}" />
-                <Label Text="{Binding Route, StringFormat='Route: {0}'}" FontSize="20" />
-            </VerticalStackLayout>
-        </ContentPage>
+        <NavigationPage>
+            <x:Arguments>
+                <ContentPage Title="Detail">
+                    <VerticalStackLayout Padding="20" Spacing="12">
+                        <Button Text="Open menu" Command="{Binding ToggleFlyoutCommand}" />
+                        <Label Text="{Binding Route, StringFormat='Route: {0}'}" FontSize="20" />
+                    </VerticalStackLayout>
+                </ContentPage>
+            </x:Arguments>
+        </NavigationPage>
     </FlyoutPage.Detail>
 </FlyoutPage>

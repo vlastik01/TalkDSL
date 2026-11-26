@@ -14,10 +14,19 @@
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">17.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
+    <!-- Migrated SmallSharp workspace + Generated emitters must not compile into this MAUI app. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);FlyoutShellMaui-SmallSharp/**;**/FlyoutShellMaui-SmallSharp/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="FlyoutShellMaui-SmallSharp/**" />
+    <None Remove="FlyoutShellMaui-SmallSharp/**" />
+    <EmbeddedResource Remove="FlyoutShellMaui-SmallSharp/**" />
+    <MauiXaml Remove="FlyoutShellMaui-SmallSharp/**" />
   </ItemGroup>
 </Project>
