@@ -137,22 +137,36 @@ object SmallSharpDevInspector {
     @Volatile private var resumeLatch: java.util.concurrent.CountDownLatch? = null
 
     fun connect(hostIp: String = "10.0.2.2", port: Int = 5199) {
-        val client = java.net.http.HttpClient.newHttpClient()
-        socket = client.newWebSocketBuilder()
-            .buildAsync(java.net.URI.create("ws://$hostIp:$port/inspector"), object : java.net.http.WebSocket.Listener {
-                override fun onText(webSocket: java.net.http.WebSocket, data: CharSequence, last: Boolean): java.util.concurrent.CompletionStage<*> {
-                    if (data.toString().contains("resume")) resumeLatch?.countDown()
-                    webSocket.request(1)
-                    return java.util.concurrent.CompletableFuture.completedFuture(null)
-                }
-            }).join()
+        try {
+            val client = java.net.http.HttpClient.newHttpClient()
+            socket = client.newWebSocketBuilder()
+                .buildAsync(java.net.URI.create("ws://$hostIp:$port/inspector"), object : java.net.http.WebSocket.Listener {
+                    override fun onText(webSocket: java.net.http.WebSocket, data: CharSequence, last: Boolean): java.util.concurrent.CompletionStage<*> {
+                        if (data.toString().contains("resume")) resumeLatch?.countDown()
+                        webSocket.request(1)
+                        return java.util.concurrent.CompletableFuture.completedFuture(null)
+                    }
+                }).join()
+            System.err.println("SmallSharpDevInspector: connected to ws://$hostIp:$port/inspector")
+        } catch (ex: Exception) {
+            socket = null
+            System.err.println("SmallSharpDevInspector: connect failed ($hostIp:$port) — ${ex.message}")
+        }
     }
 
     fun halt(location: String, file: String, line: Int) {
+        val sock = socket
+        if (sock == null) {
+            System.err.println("SmallSharpDevInspector: not connected; ignoring halt at $location ($file:$line)")
+            return
+        }
         val latch = java.util.concurrent.CountDownLatch(1)
         resumeLatch = latch
-        socket?.sendText("{\"event\":\"halt\",\"location\":\"$location\",\"file\":\"$file\",\"line\":$line}", true)
-        latch.await()
+        sock.sendText("{\"event\":\"halt\",\"location\":\"$location\",\"file\":\"$file\",\"line\":$line}", true)
+        // Bound wait so a dead browser cannot ANR the device forever.
+        if (!latch.await(10, java.util.concurrent.TimeUnit.MINUTES)) {
+            System.err.println("SmallSharpDevInspector: resume timed out at $location ($file:$line)")
+        }
     }
 }
 """);
@@ -293,6 +307,7 @@ object SmallSharpDevInspector {
         sb.AppendLine("import javax.swing.JPanel");
         sb.AppendLine("import javax.swing.JScrollPane");
         sb.AppendLine("import javax.swing.JTextField");
+        sb.AppendLine("import javax.swing.OverlayLayout");
         sb.AppendLine("import javax.swing.SwingUtilities");
         sb.AppendLine("import javax.swing.event.DocumentEvent");
         sb.AppendLine("import javax.swing.event.DocumentListener");
@@ -448,15 +463,27 @@ object SmallSharpDevInspector {
         sb.AppendLine("    val onDismiss = node.prop(\"onDismiss\")");
         sb.AppendLine("    val root = JPanel(BorderLayout())");
         sb.AppendLine("    root.isOpaque = false");
-        sb.AppendLine("    val content = JPanel(BorderLayout())");
-        sb.AppendLine("    content.isOpaque = false");
+        sb.AppendLine("    val content = JPanel(BorderLayout()).apply { isOpaque = false }");
         sb.AppendLine("    if (detail != null) content.add(buildSwingWidget(detail), BorderLayout.CENTER)");
-        sb.AppendLine("    if (isOpen && onDismiss != null) {");
-        sb.AppendLine("        content.addMouseListener(object : MouseAdapter() {");
-        sb.AppendLine("            override fun mousePressed(e: MouseEvent?) { ssCallBlock(onDismiss) }");
-        sb.AppendLine("        })");
-        sb.AppendLine("    }");
-        sb.AppendLine("    root.add(content, BorderLayout.CENTER)");
+        sb.AppendLine("    // Overlay light-dismiss: a scrim above detail (not a mouse listener on detail itself),");
+        sb.AppendLine("    // so buttons/fields keep working when the pane is closed and only scrim clicks dismiss.");
+        sb.AppendLine("    val center: JComponent = if (isOpen && onDismiss != null) {");
+        sb.AppendLine("        val stack = JPanel().apply {");
+        sb.AppendLine("            layout = OverlayLayout(this)");
+        sb.AppendLine("            isOpaque = false");
+        sb.AppendLine("        }");
+        sb.AppendLine("        stack.add(content)");
+        sb.AppendLine("        val scrim = JPanel().apply {");
+        sb.AppendLine("            isOpaque = true");
+        sb.AppendLine("            background = Color(0, 0, 0, 96)");
+        sb.AppendLine("            addMouseListener(object : MouseAdapter() {");
+        sb.AppendLine("                override fun mousePressed(e: MouseEvent?) { ssCallBlock(onDismiss) }");
+        sb.AppendLine("            })");
+        sb.AppendLine("        }");
+        sb.AppendLine("        stack.add(scrim)");
+        sb.AppendLine("        stack");
+        sb.AppendLine("    } else content");
+        sb.AppendLine("    root.add(center, BorderLayout.CENTER)");
         sb.AppendLine("    if (isOpen && pane != null) {");
         sb.AppendLine("        val drawer = JPanel(BorderLayout())");
         sb.AppendLine("        drawer.preferredSize = Dimension(paneWidth, 0)");
@@ -487,16 +514,6 @@ object SmallSharpDevInspector {
         sb.AppendLine("    val drawerState = rememberDrawerState(");
         sb.AppendLine("        initialValue = if (isOpen) DrawerValue.Open else DrawerValue.Closed");
         sb.AppendLine("    )");
-        sb.AppendLine("    ModalNavigationDrawer(");
-        sb.AppendLine("        drawerState = drawerState,");
-        sb.AppendLine("        drawerContent = {");
-        sb.AppendLine("            ModalDrawerSheet(modifier = Modifier.width(paneWidth)) {");
-        sb.AppendLine("                if (pane != null && pane.kind.isNotEmpty()) renderChild(pane)");
-        sb.AppendLine("            }");
-        sb.AppendLine("        }");
-        sb.AppendLine("    ) {");
-        sb.AppendLine("        if (detail != null && detail.kind.isNotEmpty()) renderChild(detail)");
-        sb.AppendLine("    }");
         sb.AppendLine("    var wasOpen by remember { mutableStateOf(false) }");
         sb.AppendLine("    LaunchedEffect(isOpen) {");
         sb.AppendLine("        if (isOpen && drawerState.currentValue != DrawerValue.Open) drawerState.open()");
@@ -510,12 +527,27 @@ object SmallSharpDevInspector {
         sb.AppendLine("            ssCallBlock(onDismiss)");
         sb.AppendLine("        }");
         sb.AppendLine("    }");
+        sb.AppendLine("    ModalNavigationDrawer(");
+        sb.AppendLine("        drawerState = drawerState,");
+        sb.AppendLine("        drawerContent = {");
+        sb.AppendLine("            ModalDrawerSheet(modifier = Modifier.width(paneWidth)) {");
+        sb.AppendLine("                if (pane != null && pane.kind.isNotEmpty()) renderChild(pane)");
+        sb.AppendLine("            }");
+        sb.AppendLine("        }");
+        sb.AppendLine("    ) {");
+        sb.AppendLine("        if (detail != null && detail.kind.isNotEmpty()) renderChild(detail)");
+        sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine("\"\"\"");
         sb.AppendLine();
         sb.AppendLine("fun main(args: Array<String>) {");
         sb.AppendLine($"    val selectedApp = args.firstOrNull {{ !it.startsWith(\"--\") }} ?: \"{entryClass}\"");
         sb.AppendLine("    val smokeTest = args.contains(\"--smoke-test\") || args.contains(\"--headless\")");
+        sb.AppendLine("    val inspectorHost = args.firstOrNull { it.startsWith(\"--inspector-host=\") }?.substringAfter(\"=\")");
+        sb.AppendLine("    if (!smokeTest) {");
+        sb.AppendLine("        // Emulator loopback to host is 10.0.2.2; override with --inspector-host= for device/LAN.");
+        sb.AppendLine("        SmallSharpDevInspector.connect(hostIp = inspectorHost ?: \"10.0.2.2\")");
+        sb.AppendLine("    }");
         sb.AppendLine("    if (smokeTest || GraphicsEnvironment.isHeadless() || ssCreateMvuApp(selectedApp) == null) {");
         sb.AppendLine("        ssRunSmokeTest(selectedApp)");
         sb.AppendLine("        return");

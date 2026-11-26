@@ -461,11 +461,11 @@ AsyncTimerProject class &gt;&gt; spec [
           </tr>
           <tr>
             <td><code>SwiftEmitter</code></td>
-            <td><code>NavigationSplitView</code> with column visibility synced to <code>isOpen</code> and sidebar width from <code>paneWidth</code>.</td>
+            <td><code>NavigationSplitView</code> via <code>SsFlyoutHost</code>: two-way column visibility synced to <code>isOpen</code>, armed <code>onDismiss</code> on user hide, sidebar width from <code>paneWidth</code>.</td>
           </tr>
           <tr>
             <td><code>KotlinEmitter</code></td>
-            <td>Compose mapping via <code>ModalNavigationDrawer</code> / <code>ModalDrawerSheet</code>; Swing host for the JVM sample. <code>self halt</code> emits <code>SmallSharpDevInspector.halt(location, file, line)</code>.</td>
+            <td>Compose mapping via <code>ModalNavigationDrawer</code> / <code>ModalDrawerSheet</code>; Swing host uses a light-dismiss scrim (not a detail mouse listener). <code>self halt</code> emits <code>SmallSharpDevInspector.halt</code>; runtime calls <code>connect(10.0.2.2:5199)</code> at startup and no-ops halt when disconnected.</td>
           </tr>
           <tr>
             <td><code>CSharpEmitter</code> (NativeAOT)</td>
