@@ -1,5 +1,9 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Net;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
 using System.Threading.Channels;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -19,6 +23,9 @@ public partial class MainWindow : Window
 {
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly List<LiveDesktopAppWindow> _liveWindows = new();
+    private readonly List<WebSocket> _connectedDevices = new();
+    private readonly object _socketLock = new();
+    private HttpListener? _inspectorListener;
     private volatile bool _isClosed;
     private SystemBrowserViewModel? _boundVm;
     private PropertyChangedEventHandler? _vmPropChangedHandler;
@@ -32,6 +39,7 @@ public partial class MainWindow : Window
         {
             _isClosed = true;
             _lifetimeCts.Cancel();
+            try { _inspectorListener?.Stop(); } catch { /* listener already stopped */ }
             if (DataContext is SystemBrowserViewModel vm)
                 vm.Workspace.Interpreter.Debugger.RequestShutdown();
             foreach (var win in _liveWindows.ToList())
@@ -73,6 +81,8 @@ public partial class MainWindow : Window
             if (DataContext is SystemBrowserViewModel vm)
                 RunWorkspaceSnippet(vm, stepInto: true);
         };
+        ResumeDeviceButton.Click += async (_, _) => await ResumeDeviceAsync();
+        StartInspectorServer();
         ClassesListBox.Tapped += (_, _) =>
         {
             if (DataContext is SystemBrowserViewModel vm && vm.SelectedClass is not null && vm.SelectedMethod is not null)
@@ -168,6 +178,123 @@ public partial class MainWindow : Window
             if (DataContext is SystemBrowserViewModel vm)
                 vm.StatusMessage = $"MAUI migration failed: {ex.Message}";
         }
+    }
+
+    private void StartInspectorServer()
+    {
+        try
+        {
+            _inspectorListener = new HttpListener();
+            _inspectorListener.Prefixes.Add("http://127.0.0.1:5199/inspector/");
+            _inspectorListener.Start();
+            _ = Task.Run(() => AcceptInspectorLoopAsync(_lifetimeCts.Token));
+            InspectorStatusText.Text = "Inspector: :5199";
+        }
+        catch (Exception ex)
+        {
+            InspectorStatusText.Text = $"Inspector: {ex.Message}";
+        }
+    }
+
+    private async Task AcceptInspectorLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && _inspectorListener is { IsListening: true })
+        {
+            try
+            {
+                var ctx = await _inspectorListener.GetContextAsync();
+                if (!ctx.Request.IsWebSocketRequest)
+                {
+                    ctx.Response.StatusCode = 400;
+                    ctx.Response.Close();
+                    continue;
+                }
+
+                var wsCtx = await ctx.AcceptWebSocketAsync(subProtocol: null);
+                lock (_socketLock) _connectedDevices.Add(wsCtx.WebSocket);
+                _ = Task.Run(() => ReceiveDeviceFramesAsync(wsCtx.WebSocket, ct));
+            }
+            catch when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch
+            {
+                if (ct.IsCancellationRequested) break;
+            }
+        }
+    }
+
+    private async Task ReceiveDeviceFramesAsync(WebSocket ws, CancellationToken ct)
+    {
+        var buffer = new byte[4096];
+        var sb = new StringBuilder();
+        try
+        {
+            while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
+            {
+                sb.Clear();
+                WebSocketReceiveResult result;
+                do
+                {
+                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                        return;
+                    sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+                } while (!result.EndOfMessage);
+
+                HandleInspectorPayload(sb.ToString());
+            }
+        }
+        finally
+        {
+            lock (_socketLock) _connectedDevices.Remove(ws);
+        }
+    }
+
+    private void HandleInspectorPayload(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var ev = root.TryGetProperty("event", out var evProp) ? evProp.GetString() : "";
+            if (ev == "halt")
+            {
+                var loc = root.TryGetProperty("location", out var lProp) ? lProp.GetString() ?? "" : "";
+                var file = root.TryGetProperty("file", out var fProp) ? fProp.GetString() ?? "" : "";
+                var line = root.TryGetProperty("line", out var lineProp) && lineProp.TryGetInt32(out var ln) ? ln : 0;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    ResumeDeviceButton.IsEnabled = true;
+                    InspectorStatusText.Text = $"HALTED: {loc} ({file}:{line})";
+                    var parts = loc.Split(">>", StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length == 2 && DataContext is SystemBrowserViewModel vm)
+                        vm.ShowHaltedMethod(parts[0], parts[1]);
+                });
+            }
+            else if (ev == "mvu")
+            {
+                var app = root.TryGetProperty("app", out var aProp) ? aProp.GetString() ?? "" : "";
+                var msg = root.TryGetProperty("msg", out var mProp) ? mProp.GetString() ?? "" : "";
+                Dispatcher.UIThread.Post(() => InspectorStatusText.Text = $"[{app}] msg={msg}");
+            }
+        }
+        catch
+        {
+            // Ignore malformed inspector frames.
+        }
+    }
+
+    private async Task ResumeDeviceAsync()
+    {
+        var payload = Encoding.UTF8.GetBytes("{\"command\":\"resume\"}");
+        List<WebSocket> targets;
+        lock (_socketLock) targets = _connectedDevices.Where(s => s.State == WebSocketState.Open).ToList();
+        foreach (var ws in targets)
+            await ws.SendAsync(new ArraySegment<byte>(payload), WebSocketMessageType.Text, true, CancellationToken.None);
+        ResumeDeviceButton.IsEnabled = false;
+        InspectorStatusText.Text = "Inspector: Resumed device";
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs ke)

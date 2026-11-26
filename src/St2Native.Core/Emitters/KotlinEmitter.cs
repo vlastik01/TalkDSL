@@ -130,6 +130,33 @@ public class KotlinEmitter
             sb.AppendLine();
         }
 
+        sb.AppendLine();
+        sb.AppendLine("""
+object SmallSharpDevInspector {
+    private var socket: java.net.http.WebSocket? = null
+    @Volatile private var resumeLatch: java.util.concurrent.CountDownLatch? = null
+
+    fun connect(hostIp: String = "10.0.2.2", port: Int = 5199) {
+        val client = java.net.http.HttpClient.newHttpClient()
+        socket = client.newWebSocketBuilder()
+            .buildAsync(java.net.URI.create("ws://$hostIp:$port/inspector"), object : java.net.http.WebSocket.Listener {
+                override fun onText(webSocket: java.net.http.WebSocket, data: CharSequence, last: Boolean): java.util.concurrent.CompletionStage<*> {
+                    if (data.toString().contains("resume")) resumeLatch?.countDown()
+                    webSocket.request(1)
+                    return java.util.concurrent.CompletableFuture.completedFuture(null)
+                }
+            }).join()
+    }
+
+    fun halt(location: String, file: String, line: Int) {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        resumeLatch = latch
+        socket?.sendText("{\"event\":\"halt\",\"location\":\"$location\",\"file\":\"$file\",\"line\":$line}", true)
+        latch.await()
+    }
+}
+""");
+
         return sb.ToString();
     }
 
@@ -155,12 +182,28 @@ public class KotlinEmitter
                 : "open fun";
         sb.AppendLine($"{indent}{funMod} {methodName}({paramList}): Any? {{");
 
+        var sourceName = string.IsNullOrEmpty(m.FilePath) ? "unknown.st" : Path.GetFileName(m.FilePath);
+        var rawLines = m.BodySource.Replace("\r\n", "\n").Split('\n');
+        for (int i = 0; i < rawLines.Length; i++)
+        {
+            var trimmed = rawLines[i].Trim();
+            if (trimmed.Length == 0) continue;
+            var sourceLine = Math.Max(1, m.StartLine) + i + 1;
+            var comment = trimmed.Replace("*/", "* /");
+            sb.AppendLine($"{indent}    // ST ({sourceName}:{sourceLine}): {comment}");
+        }
+
         var transpiler = new MethodBodyTranspiler(
             _mapper,
             workspaceClassNames,
             isCompanion ? new HashSet<string>(StringComparer.Ordinal) : ivars,
             m.Parameters.ToHashSet(StringComparer.Ordinal),
-            m.Temporaries.ToHashSet(StringComparer.Ordinal));
+            m.Temporaries.ToHashSet(StringComparer.Ordinal),
+            cls.Name,
+            m.Selector,
+            sourceName,
+            m.StartLine,
+            m.BodySource);
 
         var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
         sb.AppendLine($"{indent}    // Smalltalk: {m.Selector}");
@@ -1631,6 +1674,11 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
         private readonly HashSet<string> _locals;
         private readonly Dictionary<string, int> _blockParamDepth = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _varTypes = new(StringComparer.Ordinal);
+        private readonly string _className;
+        private readonly string _selector;
+        private readonly string _sourceFile;
+        private readonly int _startLine;
+        private readonly string _body;
         private int _tempCounter;
 
         public MethodBodyTranspiler(
@@ -1638,13 +1686,33 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             HashSet<string> workspaceClasses,
             HashSet<string> ivars,
             HashSet<string> paramsSet,
-            HashSet<string> localsSet)
+            HashSet<string> localsSet,
+            string className,
+            string selector,
+            string sourceFile,
+            int startLine,
+            string body)
         {
             _mapper = mapper;
             _workspaceClasses = workspaceClasses;
             _ivars = ivars;
             _params = paramsSet;
             _locals = new HashSet<string>(localsSet, StringComparer.Ordinal);
+            _className = className;
+            _selector = selector;
+            _sourceFile = sourceFile;
+            _startLine = startLine;
+            _body = body;
+        }
+
+        private int HaltSourceLine()
+        {
+            var idx = _body.IndexOf("self halt", StringComparison.Ordinal);
+            if (idx < 0) return Math.Max(1, _startLine);
+            var lineOffset = 0;
+            for (int i = 0; i < idx; i++)
+                if (_body[i] == '\n') lineOffset++;
+            return Math.Max(1, _startLine) + lineOffset + 1;
         }
 
         public List<string> Transpile(string body, IReadOnlyList<string> headerTemps)
@@ -2096,7 +2164,12 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return "run { println(); null }";
 
             if (selector is "halt" or "inspect")
-                return kotlinReceiver;
+            {
+                var line = HaltSourceLine();
+                var location = EscapeKotlinString($"{_className}>>{_selector}");
+                var file = EscapeKotlinString(string.IsNullOrEmpty(_sourceFile) ? "unknown.st" : _sourceFile);
+                return $"run {{ SmallSharpDevInspector.halt({location}, {file}, {line}); {kotlinReceiver} }}";
+            }
 
             var mappedName = EscapeKotlinIdent(ToCamelCase(selector));
             var target = _varTypes.TryGetValue(rawReceiver, out var knownType)

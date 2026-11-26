@@ -3,9 +3,10 @@
         xmlns:avaloniaEdit="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
         x:Class="SmalltalkBrowser.MainWindow"
         Title="SmallSharp — System Browser &amp; Native Project Extractor"
-        Width="1360" Height="860">
+        Width="1360" Height="860"
+        Background="#121215">
   <DockPanel>
-    <Border DockPanel.Dock="Top" Background="#1E1E2E" Padding="10,8" BorderBrush="#313244" BorderThickness="0,0,0,1">
+    <Border DockPanel.Dock="Top" Background="#0A0A0D" Padding="10,8" BorderBrush="#1B1B20" BorderThickness="0,0,0,1">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <TextBlock Text="Active Project:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#CDD6F4"/>
         <ComboBox Width="250"
@@ -32,13 +33,23 @@
                 Content="Debug It (Ctrl+D)"
                 Background="#FAB387" Foreground="#11111B" FontWeight="Bold"
                 ToolTip.Tip="Step into the selected (or full) Workspace expression"/>
+        <Button Name="ResumeDeviceButton"
+                Content="▶ Resume Device"
+                IsEnabled="False"
+                Background="#89DCEB" Foreground="#0A0A0D" FontWeight="Bold"
+                ToolTip.Tip="Resume an Android device halted on self halt via WebSocket :5199"/>
+        <TextBlock Name="InspectorStatusText"
+                   Text="Inspector: :5199"
+                   VerticalAlignment="Center"
+                   Foreground="#A6ADC8"
+                   FontSize="12"/>
         <ToggleButton Content="Trace"
                       IsChecked="{Binding IsTraceEnabled}"
                       ToolTip.Tip="Log method calls and statements to Transcript &amp; Trace"/>
       </StackPanel>
     </Border>
 
-    <Border DockPanel.Dock="Bottom" Background="#181825" Padding="10,5">
+    <Border DockPanel.Dock="Bottom" Background="#0A0A0D" Padding="10,5">
       <TextBlock Text="{Binding StatusMessage}" Foreground="#A6ADC8" FontSize="12"/>
     </Border>
 
@@ -152,7 +163,7 @@
       <TabControl Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
         <TabItem Header="Smalltalk Source (.st)">
           <DockPanel>
-            <Border DockPanel.Dock="Top" Background="#181825" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="10,4">
+            <Border DockPanel.Dock="Top" Background="#1B1B20" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="10,4">
               <DockPanel>
                 <Button DockPanel.Dock="Right"
                         Content="Cancel"
@@ -177,7 +188,7 @@
         <TabItem Header="Visual Designer">
           <DockPanel>
             <!-- Designer Top Bar -->
-            <Border DockPanel.Dock="Top" Background="#1E1E2E" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="8,6">
+            <Border DockPanel.Dock="Top" Background="#1B1B20" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="8,6">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6">
                   <TextBlock Text="MVU App:" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="#CDD6F4"/>
@@ -214,7 +225,7 @@
             </Border>
 
             <!-- Designer Context Banner -->
-            <Border DockPanel.Dock="Top" Background="#181825" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="10,3">
+            <Border DockPanel.Dock="Top" Background="#1B1B20" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="10,3">
               <DockPanel>
                 <TextBlock DockPanel.Dock="Right"
                            Text="● Unsaved visual changes"
@@ -234,7 +245,7 @@
             <Grid ColumnDefinitions="235, 4, *, 4, 320">
               <!-- Left Pane: Toolbox Palette + Widget Outline -->
               <Grid Grid.Column="0" RowDefinitions="*, 4, *">
-                <Border Grid.Row="0" Padding="8" Background="#181825">
+                <Border Grid.Row="0" Padding="8" Background="#1B1B20">
                   <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="Toolbox Palette (click to add)" FontWeight="Bold" FontSize="12" Margin="0,0,0,6"/>
                     <ScrollViewer>
@@ -285,7 +296,7 @@
 
                 <GridSplitter Grid.Row="1" Background="#313244" ResizeDirection="Rows"/>
 
-                <Border Grid.Row="2" Padding="8" Background="#181825">
+                <Border Grid.Row="2" Padding="8" Background="#1B1B20">
                   <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="Widget Tree Outline" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
                     <WrapPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
@@ -316,8 +327,8 @@
 
               <!-- Center Pane: Live Design Canvas + Synced .st Preview -->
               <Grid Grid.Column="2" RowDefinitions="*, 4, 135">
-                <DockPanel Grid.Row="0" Background="#11111B">
-                  <Border DockPanel.Dock="Bottom" Background="#181825" BorderBrush="#313244" BorderThickness="0,1,0,0" Padding="10,4">
+                <DockPanel Grid.Row="0" Background="#0A0A0D">
+                  <Border DockPanel.Dock="Bottom" Background="#1B1B20" BorderBrush="#313244" BorderThickness="0,1,0,0" Padding="10,4">
                     <TextBlock Text="{Binding Designer.PreviewStateText}"
                                FontFamily="Consolas, Menlo, monospace"
                                FontSize="11"
@@ -328,7 +339,7 @@
                     <Border Name="DesignerViewportFrame"
                             Margin="16"
                             Padding="12"
-                            Background="#1E1E2E"
+                            Background="#1B1B20"
                             BorderBrush="#45475A"
                             BorderThickness="1"
                             CornerRadius="10"
@@ -341,7 +352,7 @@
 
                 <GridSplitter Grid.Row="1" Background="#313244" ResizeDirection="Rows"/>
 
-                <DockPanel Grid.Row="2" Background="#181825">
+                <DockPanel Grid.Row="2" Background="#1B1B20">
                   <TextBlock DockPanel.Dock="Top"
                              Text="Generated view:dispatch: (.st) — live two-way preview"
                              FontSize="11"
@@ -354,14 +365,14 @@
                            FontFamily="Consolas, Menlo, monospace"
                            FontSize="12"
                            BorderThickness="0"
-                           Background="#11111B"/>
+                           Background="#0A0A0D"/>
                 </DockPanel>
               </Grid>
 
               <GridSplitter Grid.Column="3" Background="#313244" ResizeDirection="Columns"/>
 
               <!-- Right Pane: Property Inspector & MVU Binding Helpers -->
-              <Border Grid.Column="4" Background="#181825" Padding="10">
+              <Border Grid.Column="4" Background="#1B1B20" Padding="10">
                 <DockPanel>
                   <TextBlock DockPanel.Dock="Top"
                              Text="{Binding Designer.SelectedNodeHeader}"
@@ -372,7 +383,7 @@
 
                   <!-- MVU Quick-Bind & Action Helper -->
                   <Border DockPanel.Dock="Top"
-                          Background="#1E1E2E"
+                          Background="#1B1B20"
                           BorderBrush="#313244"
                           BorderThickness="1"
                           CornerRadius="6"
@@ -591,7 +602,7 @@
 
         <TabItem Header="Debugger">
           <DockPanel Margin="8">
-            <Border DockPanel.Dock="Top" Background="#1E1E2E" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+            <Border DockPanel.Dock="Top" Background="#1B1B20" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
                   <Button Content="▶ Continue (F5)"
@@ -643,7 +654,7 @@
               <Border Grid.Column="1" BorderBrush="#313244" BorderThickness="0,0,1,0" Padding="8,0,8,0">
                 <DockPanel>
                   <TextBlock DockPanel.Dock="Top" Text="Variables (Selected Frame)" FontWeight="Bold" Margin="0,0,0,6"/>
-                  <Border DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="6" Background="#1E1E2E" CornerRadius="4">
+                  <Border DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="6" Background="#1B1B20" CornerRadius="4">
                     <StackPanel Spacing="4">
                       <TextBlock Text="Evaluate in Paused Frame:" FontSize="11" FontWeight="SemiBold" Foreground="#CDD6F4"/>
                       <DockPanel>
@@ -678,7 +689,7 @@
               <Grid Grid.Column="2" RowDefinitions="*, 140" Margin="8,0,0,0">
                 <DockPanel Grid.Row="0" Margin="0,0,0,8">
                   <TextBlock DockPanel.Dock="Top" Text="Frame Source (▶ = next statement)" FontWeight="Bold" Margin="0,0,0,6"/>
-                  <Border Background="#181825" BorderBrush="#313244" BorderThickness="1" CornerRadius="4">
+                  <Border Background="#1B1B20" BorderBrush="#313244" BorderThickness="1" CornerRadius="4">
                     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                       <ItemsControl ItemsSource="{Binding FrameSourceLines}" Margin="4">
                         <ItemsControl.ItemTemplate>

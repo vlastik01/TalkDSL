@@ -528,6 +528,25 @@ public partial class SystemBrowserViewModel : ObservableObject
         LoadClassDefinitionIntoEditor();
     }
 
+    public void ShowHaltedMethod(string className, string selector)
+    {
+        var method = Workspace.AllMethods.FirstOrDefault(m =>
+            m.ClassName == className && m.Selector == selector);
+        if (method is null)
+        {
+            StatusMessage = $"Device halt at {className}>>{selector}";
+            return;
+        }
+
+        IsClassSide = method.IsClassSide;
+        var item = ClassHierarchy.FirstOrDefault(c => c.Name == className && c.ClassNode is not null);
+        if (item is not null)
+            SelectedClassItem = item;
+        SelectedProtocol = string.IsNullOrEmpty(method.Protocol) ? AllProtocolsLabel : method.Protocol;
+        SelectedMethod = Methods.FirstOrDefault(m => m.Selector == selector && m.IsClassSide == method.IsClassSide) ?? method;
+        StatusMessage = $"Device halt at {className}>>{selector}";
+    }
+
     partial void OnSelectedMethodChanged(MethodNode? value)
     {
         if (_suppressEditorRefresh) return;
