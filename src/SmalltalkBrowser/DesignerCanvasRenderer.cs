@@ -512,11 +512,42 @@ public static class DesignerCanvasRenderer
             foreach (var c in node.Children) sp.Children.Add(BuildRuntimeWidgetPreview(c));
             return sp;
         }
-        if (node.Kind is "HorizontalStack" or "ResponsiveStack" or "Flyout")
+        if (node.Kind is "HorizontalStack" or "ResponsiveStack")
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             foreach (var c in node.Children) sp.Children.Add(BuildRuntimeWidgetPreview(c));
             return sp;
+        }
+        if (node.Kind == "Flyout")
+        {
+            var isOpen = node.Props.TryGetValue("isOpen", out var open) && open is true;
+            var paneWidth = 250.0;
+            if (node.Props.TryGetValue("paneWidth", out var widthRaw) && widthRaw is not null)
+            {
+                try { paneWidth = Convert.ToDouble(widthRaw); } catch { paneWidth = 250; }
+            }
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition(isOpen ? new GridLength(paneWidth) : new GridLength(0)));
+            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            if (node.Children.Count > 0 && !string.IsNullOrEmpty(node.Children[0].Kind))
+            {
+                var pane = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#1E1E2E")),
+                    Child = BuildRuntimeWidgetPreview(node.Children[0]),
+                    IsVisible = isOpen,
+                    IsHitTestVisible = false
+                };
+                Grid.SetColumn(pane, 0);
+                grid.Children.Add(pane);
+            }
+            if (node.Children.Count > 1 && !string.IsNullOrEmpty(node.Children[1].Kind))
+            {
+                var detail = BuildRuntimeWidgetPreview(node.Children[1]);
+                Grid.SetColumn(detail, 1);
+                grid.Children.Add(detail);
+            }
+            return grid;
         }
         if (node.Kind == "Label")
             return new TextBlock { Text = node.Props.TryGetValue("text", out var t) ? t?.ToString() ?? "" : "" };

@@ -454,8 +454,16 @@ public class KotlinEmitter
         sb.AppendLine("    ) {");
         sb.AppendLine("        if (detail != null && detail.kind.isNotEmpty()) renderChild(detail)");
         sb.AppendLine("    }");
+        sb.AppendLine("    var wasOpen by remember { mutableStateOf(false) }");
+        sb.AppendLine("    LaunchedEffect(isOpen) {");
+        sb.AppendLine("        if (isOpen && drawerState.currentValue != DrawerValue.Open) drawerState.open()");
+        sb.AppendLine("        else if (!isOpen && drawerState.currentValue != DrawerValue.Closed) drawerState.close()");
+        sb.AppendLine("    }");
         sb.AppendLine("    LaunchedEffect(drawerState.currentValue, isOpen) {");
-        sb.AppendLine("        if (isOpen && drawerState.currentValue == DrawerValue.Closed) {");
+        sb.AppendLine("        if (isOpen && drawerState.currentValue == DrawerValue.Open) {");
+        sb.AppendLine("            wasOpen = true");
+        sb.AppendLine("        } else if (wasOpen && isOpen && drawerState.currentValue == DrawerValue.Closed) {");
+        sb.AppendLine("            wasOpen = false");
         sb.AppendLine("            ssCallBlock(onDismiss)");
         sb.AppendLine("        }");
         sb.AppendLine("    }");

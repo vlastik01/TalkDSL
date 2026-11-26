@@ -226,8 +226,16 @@ fun SmallSharpFlyout(
     ) {
         if (detail != null && detail.kind.isNotEmpty()) renderChild(detail)
     }
+    var wasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(isOpen) {
+        if (isOpen && drawerState.currentValue != DrawerValue.Open) drawerState.open()
+        else if (!isOpen && drawerState.currentValue != DrawerValue.Closed) drawerState.close()
+    }
     LaunchedEffect(drawerState.currentValue, isOpen) {
-        if (isOpen && drawerState.currentValue == DrawerValue.Closed) {
+        if (isOpen && drawerState.currentValue == DrawerValue.Open) {
+            wasOpen = true
+        } else if (wasOpen && isOpen && drawerState.currentValue == DrawerValue.Closed) {
+            wasOpen = false
             ssCallBlock(onDismiss)
         }
     }

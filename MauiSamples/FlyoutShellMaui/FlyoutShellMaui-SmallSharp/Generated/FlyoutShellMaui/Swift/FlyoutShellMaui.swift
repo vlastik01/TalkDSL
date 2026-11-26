@@ -897,18 +897,12 @@ public struct SmallSharpWidgetView: View {
         case "Flyout":
             let paneWidth = CGFloat(ssDouble(node.props["paneWidth"] ?? 250))
             let isOpen = ssBool(node.props["isOpen"] ?? nil)
-            let onDismiss = node.props["onDismiss"] ?? nil
             let pane = node.children.count > 0 ? node.children[0] : nil
             let detail = node.children.count > 1 ? node.children[1] : nil
-            let columnVisibility = Binding<NavigationSplitViewVisibility>(
-                get: {
-                    isOpen ? NavigationSplitViewVisibility.doubleColumn : NavigationSplitViewVisibility.detailOnly
-                },
-                set: { value in
-                    if value == NavigationSplitViewVisibility.detailOnly && isOpen {
-                        _ = ssCallBlock(onDismiss)
-                    }
-                }
+            // One-way: SwiftUI writes detailOnly while laying out, which used to
+            // call onDismiss and close the pane on the same frame it opened.
+            let columnVisibility = Binding.constant(
+                isOpen ? NavigationSplitViewVisibility.doubleColumn : NavigationSplitViewVisibility.detailOnly
             )
             base = AnyView(
                 NavigationSplitView(columnVisibility: columnVisibility) {

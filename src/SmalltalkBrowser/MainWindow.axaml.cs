@@ -628,24 +628,48 @@ public class LiveDesktopAppWindow : Window
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch
                 };
-                var dismissed = false;
+                // Light-dismiss subscribes during the pointer release that opened the pane.
+                // Ignore that first close so isOpen can keep the pane open.
+                var dismissArmed = false;
+                var adjusting = false;
+                Dispatcher.UIThread.Post(() => dismissArmed = true);
                 void SyncChrome()
                 {
+                    if (split.Bounds.Width <= 0) return;
                     var wide = split.Bounds.Width >= wideBreakpoint;
-                    split.DisplayMode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
-                    if (dismissed && !wide) return;
-                    var open = wide || isOpen;
-                    if (split.IsPaneOpen != open)
-                        split.IsPaneOpen = open;
+                    var mode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
+                    if (split.DisplayMode == mode) return;
+                    // Close before changing mode. Avalonia keeps the overlay light-dismiss
+                    // subscription if the pane is already open when DisplayMode becomes Inline.
+                    adjusting = true;
+                    try
+                    {
+                        var reopen = split.IsPaneOpen;
+                        if (reopen)
+                            split.IsPaneOpen = false;
+                        split.DisplayMode = mode;
+                        if (reopen)
+                            split.IsPaneOpen = true;
+                    }
+                    finally
+                    {
+                        adjusting = false;
+                    }
                 }
                 split.AttachedToVisualTree += (_, _) => SyncChrome();
                 split.SizeChanged += (_, _) => SyncChrome();
                 if (GetProp(node, "onDismiss") is StBlock dismissBlock)
                 {
-                    split.PaneClosing += (_, _) =>
+                    split.PaneClosing += (_, e) =>
                     {
-                        if (dismissed || split.DisplayMode != SplitViewDisplayMode.Overlay || !isOpen) return;
-                        dismissed = true;
+                        var overlay = split.DisplayMode is SplitViewDisplayMode.Overlay
+                            or SplitViewDisplayMode.CompactOverlay;
+                        if (adjusting || !overlay || !isOpen) return;
+                        if (!dismissArmed)
+                        {
+                            e.Cancel = true;
+                            return;
+                        }
                         EnqueueMvuWork(() => dismissBlock.Value());
                     };
                 }

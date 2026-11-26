@@ -610,7 +610,7 @@ public static class BuiltInClassCatalog
                     "\"Install the main content view as Children[1] and return the receiver.\"\n    <primitive: #widgetSetChild>\n    ^ self",
                     "contentView"),
                 M("Flyout", "isOpen:", "state", false,
-                    "\"Bind whether the pane is open (true or false). Wide viewports also keep an inline pane expanded.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "\"Bind whether the pane is open (true or false). Wide viewports show an open pane inline; narrow viewports overlay it.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aBoolean"),
                 M("Flyout", "paneWidth:", "layout", false,
                     "\"Set the open pane width in logical pixels (default 250).\"\n    <primitive: #widgetProp>\n    ^ self",
