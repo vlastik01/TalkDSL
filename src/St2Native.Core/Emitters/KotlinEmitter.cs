@@ -472,6 +472,13 @@ object SmallSharpDevInspector {
         sb.AppendLine("            layout = OverlayLayout(this)");
         sb.AppendLine("            isOpaque = false");
         sb.AppendLine("        }");
+        sb.AppendLine("        // Fill the overlay stack so an empty scrim still covers the detail region.");
+        sb.AppendLine("        fun fillOverlay(child: JComponent) {");
+        sb.AppendLine("            child.alignmentX = 0f");
+        sb.AppendLine("            child.alignmentY = 0f");
+        sb.AppendLine("            child.maximumSize = Dimension(Int.MAX_VALUE, Int.MAX_VALUE)");
+        sb.AppendLine("        }");
+        sb.AppendLine("        fillOverlay(content)");
         sb.AppendLine("        stack.add(content)");
         sb.AppendLine("        val scrim = JPanel().apply {");
         sb.AppendLine("            isOpaque = true");
@@ -480,6 +487,7 @@ object SmallSharpDevInspector {
         sb.AppendLine("                override fun mousePressed(e: MouseEvent?) { ssCallBlock(onDismiss) }");
         sb.AppendLine("            })");
         sb.AppendLine("        }");
+        sb.AppendLine("        fillOverlay(scrim)");
         sb.AppendLine("        stack.add(scrim)");
         sb.AppendLine("        stack");
         sb.AppendLine("    } else content");
@@ -524,7 +532,7 @@ object SmallSharpDevInspector {
         sb.AppendLine("            wasOpen = true");
         sb.AppendLine("        } else if (wasOpen && isOpen && drawerState.currentValue == DrawerValue.Closed) {");
         sb.AppendLine("            wasOpen = false");
-        sb.AppendLine("            ssCallBlock(onDismiss)");
+        sb.AppendLine("            if (onDismiss != null) ssCallBlock(onDismiss)");
         sb.AppendLine("        }");
         sb.AppendLine("    }");
         sb.AppendLine("    ModalNavigationDrawer(");

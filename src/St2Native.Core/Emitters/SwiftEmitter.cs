@@ -1322,13 +1322,14 @@ public struct SmallSharpWidgetView: View {
             let onDismiss = node.props["onDismiss"] ?? nil
             let paneView: AnyView? = (pane != nil && !(pane!.kind.isEmpty)) ? renderNode(pane!) : nil
             let detailView: AnyView? = (detail != nil && !(detail!.kind.isEmpty)) ? renderNode(detail!) : nil
+            // Stable id keeps SsFlyoutHost @State across model-only MVU rebuilds.
             base = AnyView(SsFlyoutHost(
                 isOpen: isOpen,
                 paneWidth: paneWidth,
                 pane: paneView,
                 detail: detailView,
                 onDismiss: onDismiss
-            ))
+            ).id("ss-flyout"))
         case "Label":
             let text = ssAsString(node.props["text"] ?? "")
             let size = CGFloat(ssDouble(node.props["fontSize"] ?? 16))

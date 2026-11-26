@@ -340,13 +340,13 @@ public static class MauiMigrator
                 sb.AppendLine($"- {error}");
         }
         sb.AppendLine();
-        if (result.RouteMode == FlyoutMigrationMode.FlyoutAgent)
+        if (result.Promoted)
         {
-            sb.AppendLine("This draft is not promoted. The Flyout Migration Agent should edit `Shared/*.st` so `update:model:` stays immutable, `view:dispatch:` stays a `Flyout` cascade (`flyout:` = Children[0], `detail:` = Children[1], `; yourself`), and platform calls live in `Platforms/*` plus `smallsharp.interop.json`.");
+            sb.AppendLine("Promoted=yes (final mode Deterministic): parsing, native emission, and `dotnet build` gates passed.");
         }
         else
         {
-            sb.AppendLine("Deterministic output passed parsing, native emission, and `dotnet build`, and is promoted.");
+            sb.AppendLine("Promoted=no. The Flyout Migration Agent should edit `Shared/*.st` so `update:model:` stays immutable, `view:dispatch:` stays a `Flyout` cascade (`flyout:` = Children[0], `detail:` = Children[1], `; yourself`), and platform calls live in `Platforms/*` plus `smallsharp.interop.json`.");
         }
         sb.AppendLine();
         return sb.ToString();
