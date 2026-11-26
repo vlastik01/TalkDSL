@@ -65,8 +65,9 @@ public static class MauiMigrator
         }
 
         result.EscalatedToAgent = route.AppliesToFlyout && result.RouteMode == FlyoutMigrationMode.FlyoutAgent;
+        // Use final RouteMode (post verification-fallback), not the pre-gate ClassifiedMode.
         result.Promoted = route.AppliesToFlyout
-            ? route.Mode == FlyoutMigrationMode.Deterministic && result.ValidationSucceeded && result.GateErrors.Count == 0
+            ? result.RouteMode == FlyoutMigrationMode.Deterministic && result.ValidationSucceeded && result.GateErrors.Count == 0
             : result.ValidationSucceeded;
 
         if (route.AppliesToFlyout)

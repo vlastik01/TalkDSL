@@ -461,6 +461,9 @@ public class LiveDesktopAppWindow : Window
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private volatile bool _isClosed;
     private int _pendingCount;
+    /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
+    private bool _flyoutDismissArmed;
+    private bool _flyoutWasOpen;
 
     public LiveDesktopAppWindow(
         St2Native.Core.Workspace.SmalltalkWorkspace workspace,
@@ -755,11 +758,20 @@ public class LiveDesktopAppWindow : Window
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch
                 };
-                // Light-dismiss subscribes during the pointer release that opened the pane.
-                // Ignore that first close so isOpen can keep the pane open.
-                var dismissArmed = false;
+                // Light-dismiss can fire on the same pointer release that opened the pane.
+                // Arm once on closed→open; keep the flag across MVU rebuilds while still open.
                 var adjusting = false;
-                Dispatcher.UIThread.Post(() => dismissArmed = true);
+                if (!isOpen)
+                {
+                    _flyoutWasOpen = false;
+                    _flyoutDismissArmed = false;
+                }
+                else if (!_flyoutWasOpen)
+                {
+                    _flyoutDismissArmed = false;
+                    Dispatcher.UIThread.Post(() => _flyoutDismissArmed = true);
+                }
+                _flyoutWasOpen = isOpen;
                 void SyncChrome()
                 {
                     if (split.Bounds.Width <= 0) return;
@@ -792,7 +804,7 @@ public class LiveDesktopAppWindow : Window
                         var overlay = split.DisplayMode is SplitViewDisplayMode.Overlay
                             or SplitViewDisplayMode.CompactOverlay;
                         if (adjusting || !overlay || !isOpen) return;
-                        if (!dismissArmed)
+                        if (!_flyoutDismissArmed)
                         {
                             e.Cancel = true;
                             return;

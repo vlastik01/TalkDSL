@@ -339,6 +339,9 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
     private object? _model;
     private SmallSharpCmdRunner? _cmdRunner;
     private volatile bool _isClosed;
+    /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
+    private bool _flyoutDismissArmed;
+    private bool _flyoutWasOpen;
 
     public SmallSharpMvuWindow(string projectName, string initialApp)
     {
@@ -413,8 +416,11 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
 
     private void LoadApp(string appName)
     {
+        if (_isClosed) return;
         _cmdRunner?.Dispose();
         _cmdRunner = null;
+        _flyoutDismissArmed = false;
+        _flyoutWasOpen = false;
         _app = SmallSharpAppRegistry.Create(appName);
         Title = $"{_projectName} — Native Desktop Build ({appName})";
         if (_app is null)
@@ -653,11 +659,20 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch
                 };
-                // Light-dismiss subscribes during the pointer release that opened the pane.
-                // Ignore that first close so isOpen can keep the pane open.
-                var dismissArmed = false;
+                // Light-dismiss can fire on the same pointer release that opened the pane.
+                // Arm once on closed→open; keep the flag across MVU rebuilds while still open.
                 var adjusting = false;
-                Dispatcher.UIThread.Post(() => dismissArmed = true);
+                if (!isOpen)
+                {
+                    _flyoutWasOpen = false;
+                    _flyoutDismissArmed = false;
+                }
+                else if (!_flyoutWasOpen)
+                {
+                    _flyoutDismissArmed = false;
+                    Dispatcher.UIThread.Post(() => _flyoutDismissArmed = true);
+                }
+                _flyoutWasOpen = isOpen;
                 void SyncChrome()
                 {
                     if (split.Bounds.Width <= 0) return;
@@ -691,7 +706,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         var overlay = split.DisplayMode is SplitViewDisplayMode.Overlay
                             or SplitViewDisplayMode.CompactOverlay;
                         if (adjusting || !overlay || !isOpen) return;
-                        if (!dismissArmed)
+                        if (!_flyoutDismissArmed)
                         {
                             e.Cancel = true;
                             return;
