@@ -108,17 +108,19 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
             foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x1C, 0x1C, 0x1E)
         }
         "Button" -> JButton(node.stringProp("text", "Button")).apply {
-            // Mac Catalyst / default MAUI Button: system-blue text on a clear fill.
-            val bg = toAwtColor(node.colorProp("backgroundColor"))
-            val isTransparent = bg == null || bg.alpha < 8
-            val isWhiteFill = bg != null && !isTransparent && bg.red > 240 && bg.green > 240 && bg.blue > 240
-            background = bg ?: Color(0, 0, 0, 0)
-            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x00, 0x7A, 0xFF)
+            // Default MAUI Button: AppTheme.Primary fill (#512BD4) + white label.
+            val rawBg = toAwtColor(node.colorProp("backgroundColor"))
+            val rawFg = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color"))
+            val bg = rawBg ?: if (rawFg == null) Color(0x51, 0x2B, 0xD4) else Color(0, 0, 0, 0)
+            val isTransparent = bg.alpha < 8
+            val isWhiteFill = !isTransparent && bg.red > 240 && bg.green > 240 && bg.blue > 240
+            background = bg
+            foreground = rawFg ?: if (isTransparent || isWhiteFill) Color(0x00, 0x7A, 0xFF) else Color.WHITE
             isOpaque = !isTransparent
             isContentAreaFilled = !isTransparent
             isBorderPainted = isWhiteFill
             if (isWhiteFill) border = BorderFactory.createLineBorder(Color(0xC6, 0xC6, 0xC8))
-            horizontalAlignment = SwingConstants.LEFT
+            horizontalAlignment = SwingConstants.CENTER
             val onTap = node.prop("onTap")
             if (onTap != null) addActionListener { ssCallBlock(onTap) }
         }
@@ -155,12 +157,13 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
             val items = node.prop("items") as? List<*> ?: emptyList<Any?>()
             val onSelect = node.prop("onSelect") ?: node.prop("onTap")
             val selected = ssAsString(node.prop("selectedItem"))
+            val itemFg = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x51, 0x2B, 0xD4)
             items.forEachIndexed { idx, item ->
                 val label = ssAsString(item)
                 val isSelected = selected.isNotEmpty() && label == selected
                 val row = JPanel(BorderLayout()).apply {
                     isOpaque = true
-                    background = if (isSelected) Color(0xE5, 0xE5, 0xEA) else Color.WHITE
+                    background = if (isSelected) Color(0xD1, 0xD1, 0xD6) else Color.WHITE
                     border = BorderFactory.createCompoundBorder(
                         if (idx == items.lastIndex) BorderFactory.createEmptyBorder()
                         else BorderFactory.createMatteBorder(0, 0, 1, 0, Color(0xC6, 0xC6, 0xC8)),
@@ -169,7 +172,7 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
                     preferredSize = Dimension(Int.MAX_VALUE, 44)
                     maximumSize = Dimension(Int.MAX_VALUE, 44)
                     add(JLabel(label).apply {
-                        foreground = Color(0x1C, 0x1C, 0x1E)
+                        foreground = itemFg
                         font = font.deriveFont(17f)
                     }, BorderLayout.CENTER)
                     if (onSelect != null) {

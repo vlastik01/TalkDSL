@@ -1628,7 +1628,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 };
                 var onTap = node.GetProp("onTap");
                 var hoverBg = isTransparent || isWhiteFill
-                    ? (IBrush)new SolidColorBrush(Color.Parse("#E5E5EA"))
+                    ? (IBrush)new SolidColorBrush(Color.Parse("#F2F2F7"))
                     : DarkenBrush(bgBrush, 0.12);
                 var pressedBg = DarkenBrush(hoverBg, 0.08);
                 btn.PointerEntered += (_, _) => btn.Background = hoverBg;
@@ -1701,8 +1701,8 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         var label = SmallSharpRuntime.AsString(item);
                         var isSelected = !string.IsNullOrEmpty(selected) &&
                             string.Equals(label, selected, StringComparison.Ordinal);
-                        var idleBg = new SolidColorBrush(Color.Parse(isSelected ? "#E5E5EA" : "#FFFFFF"));
-                        var hoverBg = new SolidColorBrush(Color.Parse("#E5E5EA"));
+                        var idleBg = new SolidColorBrush(Color.Parse(isSelected ? "#D1D1D6" : "#FFFFFF"));
+                        var hoverBg = new SolidColorBrush(Color.Parse(isSelected ? "#C7C7CC" : "#F2F2F7"));
                         var pressedBg = DarkenBrush(hoverBg, 0.08);
                         var row = new Border
                         {
