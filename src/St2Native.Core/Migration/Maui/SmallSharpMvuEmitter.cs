@@ -550,13 +550,13 @@ public static class SmallSharpMvuEmitter
     }
 
     /// <summary>
-    /// Wraps Detail content in Mac Catalyst / MAUI NavigationPage chrome:
-    /// bordered "Menu" toggle on the left and a centered page title (e.g. "Detail").
-    /// Skips when the Detail tree already includes that chrome (avoids a double Menu/Detail row).
+    /// Wraps Detail content in Mac Catalyst / MAUI NavigationPage chrome: page title only
+    /// (hamburger is platform chrome; body keeps "Open menu" for explicit toggle).
+    /// Skips when the Detail tree already includes a title row.
     /// </summary>
     private static string WrapDetailWithNavigationChrome(string detailBody, string title)
     {
-        if (DetailAlreadyHasNavigationChrome(detailBody))
+        if (DetailAlreadyHasNavigationChrome(detailBody, title))
             return detailBody;
 
         var escapedTitle = MauiNaming.EscapeSmalltalkString(title);
@@ -564,29 +564,21 @@ public static class SmallSharpMvuEmitter
             "VerticalStack new\n" +
             "            spacing: 0;\n" +
             "            backgroundColor: '#FFFFFF';\n" +
-            "            add: (HorizontalStack new\n" +
-            "                spacing: 12;\n" +
-            "                padding: 10;\n" +
+            "            add: (VerticalStack new\n" +
+            "                spacing: 0;\n" +
             "                backgroundColor: '#FFFFFF';\n" +
-            "                add: (Button new\n" +
-            "                    text: 'Menu';\n" +
-            "                    foregroundColor: '#1C1C1E';\n" +
-            "                    backgroundColor: '#FFFFFF';\n" +
-            "                    cornerRadius: 8;\n" +
-            "                    padding: 8;\n" +
-            "                    onTap: [ dispatch value: #toggleFlyout ];\n" +
-            "                    yourself);\n" +
-            $"                add: (Label new text: {escapedTitle}; fontSize: 17; bold; color: '#1C1C1E'; yourself);\n" +
+            $"                add: (Label new text: {escapedTitle}; fontSize: 17; bold; color: '#1C1C1E'; padding: 12; yourself);\n" +
             "                yourself);\n" +
             $"            add: ({detailBody});\n" +
             "            yourself";
     }
 
-    private static bool DetailAlreadyHasNavigationChrome(string detailBody)
+    private static bool DetailAlreadyHasNavigationChrome(string detailBody, string title)
     {
-        // XAML Detail may already ship a Menu toggle + title row (e.g. Android hamburger substitute).
-        return detailBody.Contains("text: 'Menu'", StringComparison.Ordinal)
-            && detailBody.Contains("#toggleFlyout", StringComparison.Ordinal);
+        var escapedTitle = MauiNaming.EscapeSmalltalkString(title);
+        // Avoid double title when Detail XAML/body already renders the NavigationPage title.
+        return detailBody.Contains($"text: {escapedTitle}", StringComparison.Ordinal)
+            && detailBody.Contains("fontSize: 17", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -710,29 +702,21 @@ public static class SmallSharpMvuEmitter
                 if (TryExtractFirstNumber(node, "FontSize", out var bfs))
                     cascades.Add($"fontSize: {bfs}");
                 AppendFontAttributes(node, cascades);
-                // Default MAUI Button (Android Material / AppTheme Primary): filled #512BD4, white label.
-                if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
+                // Mac Catalyst / default MAUI Button: borderless system-blue text (not purple fill).
+                if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
+                                       c.StartsWith("color:", StringComparison.Ordinal)))
                 {
-                    if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
-                                           c.StartsWith("color:", StringComparison.Ordinal)))
+                    if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
                         cascades.Add($"foregroundColor: {tc}");
-                }
-                else if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
-                                            c.StartsWith("color:", StringComparison.Ordinal)))
-                {
-                    cascades.Add("foregroundColor: '#FFFFFF'");
+                    else
+                        cascades.Add("foregroundColor: '#007AFF'");
                 }
                 if (!cascades.Any(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal)))
-                {
-                    if (TryExtractColor(node, "BackgroundColor", out var bb))
-                        cascades.Add($"backgroundColor: {bb}");
-                    else
-                        cascades.Add("backgroundColor: '#512BD4'");
-                }
+                    cascades.Add("backgroundColor: '#00000000'");
                 if (!cascades.Any(c => c.StartsWith("cornerRadius:", StringComparison.Ordinal)))
-                    cascades.Add("cornerRadius: 8");
+                    cascades.Add("cornerRadius: 0");
                 if (!cascades.Any(c => c.StartsWith("padding:", StringComparison.Ordinal)))
-                    cascades.Add("padding: 14");
+                    cascades.Add("padding: 8");
 
                 if (node.Bindings.TryGetValue("Command", out var cmdBinding))
                 {
@@ -783,6 +767,12 @@ public static class SmallSharpMvuEmitter
                     cascades.Add($"fontSize: {tfs}");
                 if (TryExtractColor(node, "TextColor", out var ttc))
                     cascades.Add($"foregroundColor: {ttc}");
+                if (TryExtractColor(node, "BorderColor", out var border) ||
+                    TryExtractColor(node, "Stroke", out border))
+                    cascades.Add($"borderColor: {border}");
+                if (node.Attributes.TryGetValue("selectAllOnFocus", out var saof) &&
+                    saof.Equals("true", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("selectAllOnFocus: true");
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
                 break;
             }
@@ -1005,9 +995,11 @@ public static class SmallSharpMvuEmitter
                 continue;
             cascades.Add(evt == "onSelect"
                 ? $"{evt}: [ :item | dispatch value: #{{ #type -> #{msg}. #value -> item asString }} ]"
-                : evt == "onChange"
+                : evt is "onChange"
                     ? $"{evt}: [ :val | dispatch value: #{{ #type -> #{msg}. #value -> val }} ]"
-                    : $"{evt}: [ dispatch value: #{msg} ]");
+                    : evt is "onSubmit" or "onFocus" or "onTap"
+                        ? $"{evt}: [ dispatch value: #{msg} ]"
+                        : $"{evt}: [ dispatch value: #{msg} ]");
         }
     }
 

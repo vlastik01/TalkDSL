@@ -932,6 +932,18 @@ public static class MauiViewModelAnalyzer
             case InvocationExpressionSyntax inv when inv.Expression is MemberAccessExpressionSyntax ma:
             {
                 var methodName = ma.Name.Identifier.Text;
+                if ((methodName is "IsNullOrWhiteSpace" or "IsNullOrEmpty") &&
+                    inv.ArgumentList.Arguments.Count == 1)
+                {
+                    if (!TryTranslateExpr(
+                            inv.ArgumentList.Arguments[0].Expression,
+                            propByClr, backingFieldToProp, locals, paramName,
+                            out var emptyArg))
+                        return false;
+                    // Treat blank / whitespace-only as empty for MVU guards and ternaries.
+                    smallSharpExpr = $"(({emptyArg}) asString trim isEmpty)";
+                    return true;
+                }
                 if (methodName == "Trim" && inv.ArgumentList.Arguments.Count == 0)
                 {
                     return TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out smallSharpExpr);

@@ -325,10 +325,13 @@ public static class MauiXamlParser
             {
                 // Leave the markup in place; MauiStyleCatalog resolves it during ApplyToTree.
                 node.Attributes[localName] = val;
+                // Attached props (e.g. FocusBorderEffect.BorderColor) also under the leaf name.
+                StoreAttachedLeafAlias(node, localName, val);
             }
             else
             {
                 node.Attributes[localName] = val;
+                StoreAttachedLeafAlias(node, localName, val);
             }
         }
 
@@ -483,6 +486,19 @@ public static class MauiXamlParser
            || propName.Equals("VisualStateGroups", StringComparison.OrdinalIgnoreCase)
            || propName.Equals("Setters", StringComparison.OrdinalIgnoreCase)
            || propName.Contains("VisualState", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// XAML attached properties arrive as Type.Property (e.g. FocusBorderEffect.BorderColor).
+    /// Mirror the leaf name so Behavior/Effect baking and widget emitters can find them.
+    /// </summary>
+    private static void StoreAttachedLeafAlias(MauiXamlNode node, string localName, string val)
+    {
+        var dot = localName.LastIndexOf('.');
+        if (dot < 0 || dot >= localName.Length - 1) return;
+        var leaf = localName[(dot + 1)..];
+        if (leaf.Length == 0 || node.Attributes.ContainsKey(leaf)) return;
+        node.Attributes[leaf] = val;
+    }
 
     private static int GetLine(XObject obj)
         => obj is IXmlLineInfo li && li.HasLineInfo() ? li.LineNumber : 0;

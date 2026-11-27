@@ -97,6 +97,12 @@ public static class MauiInteractionHoister
                 if (TryHoistEventToCommand(node, attachment, vm, project, page))
                     continue;
 
+                if (TryHoistSelectAllOnFocus(node, attachment, vm, project, page))
+                    continue;
+
+                // Pull attached Effect.* visual props from the host (e.g. FocusBorderEffect.BorderColor).
+                BakeAttachedVisualPropsFromHost(node, project.StyleCatalog);
+
                 if (TryBakeStaticVisualSetters(node, attachment, project.StyleCatalog))
                 {
                     Record(project, vm, new MauiHoistedInteraction
@@ -107,6 +113,21 @@ public static class MauiInteractionHoister
                         Line = attachment.Line,
                         ControlElement = node.ElementName,
                         Summary = $"Baked visual setters from {typeName} onto {node.ElementName}."
+                    });
+                    continue;
+                }
+
+                if (isEffect && TryBakeEffectChrome(node, attachment, project.StyleCatalog))
+                {
+                    // Visual chrome migrated; remaining focus drawing is optional platform work.
+                    Record(project, vm, new MauiHoistedInteraction
+                    {
+                        Kind = "Effect",
+                        SourceType = typeName,
+                        SourceFile = page.XamlFilePath,
+                        Line = attachment.Line,
+                        ControlElement = node.ElementName,
+                        Summary = $"{typeName} chrome baked (BorderColor); remaining platform focus drawing is optional via Platforms/*.st."
                     });
                     continue;
                 }
@@ -137,6 +158,65 @@ public static class MauiInteractionHoister
             }
         }
     }
+
+    private static bool TryHoistSelectAllOnFocus(
+        MauiXamlNode host,
+        MauiXamlNode attachment,
+        MauiViewModelInfo vm,
+        MauiProjectInfo project,
+        MauiPageInfo page)
+    {
+        var type = attachment.ElementName;
+        if (!type.Contains("SelectAllOnFocus", StringComparison.OrdinalIgnoreCase)
+            && !type.Contains("SelectAll", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        host.Attributes["selectAllOnFocus"] = "true";
+        Record(project, vm, new MauiHoistedInteraction
+        {
+            Kind = "Behavior",
+            SourceType = type,
+            SourceFile = page.XamlFilePath,
+            Line = attachment.Line,
+            ControlElement = host.ElementName,
+            Summary = $"{type} → TextField selectAllOnFocus: true (platform selection APIs optional)."
+        });
+        return true;
+    }
+
+    private static void BakeAttachedVisualPropsFromHost(MauiXamlNode host, MauiStyleCatalog? catalog)
+    {
+        foreach (var key in host.Attributes.Keys.ToList())
+        {
+            var leaf = key;
+            var dot = key.LastIndexOf('.');
+            if (dot >= 0)
+                leaf = key[(dot + 1)..];
+            if (!VisualProps.Contains(leaf) && !leaf.Equals("BorderColor", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (host.Attributes.ContainsKey(leaf) && !key.Equals(leaf, StringComparison.Ordinal))
+                continue;
+            var value = host.Attributes[key];
+            if (catalog is not null && catalog.TryResolveResource(value, out var resolved))
+                value = resolved;
+            host.Attributes[leaf] = value;
+        }
+    }
+
+    private static bool TryBakeEffectChrome(
+        MauiXamlNode host,
+        MauiXamlNode attachment,
+        MauiStyleCatalog? catalog)
+    {
+        var baked = TryBakeStaticVisualSetters(host, attachment, catalog);
+        BakeAttachedVisualPropsFromHost(host, catalog);
+        return baked || HasBakedBorderChrome(host);
+    }
+
+    private static bool HasBakedBorderChrome(MauiXamlNode host)
+        => host.Attributes.ContainsKey("BorderColor")
+           || host.Attributes.ContainsKey("Stroke")
+           || host.Attributes.ContainsKey("StrokeThickness");
 
     private static bool TryHoistEventToCommand(
         MauiXamlNode host,
@@ -705,6 +785,12 @@ public static class MauiInteractionHoister
 
     private static string MapMauiEventToSmallSharp(string mauiEvent, string elementName)
     {
+        if (mauiEvent.Contains("Complete", StringComparison.OrdinalIgnoreCase) ||
+            mauiEvent.Contains("Submit", StringComparison.OrdinalIgnoreCase) ||
+            mauiEvent.Contains("Return", StringComparison.OrdinalIgnoreCase))
+            return "onSubmit";
+        if (mauiEvent.Contains("Focus", StringComparison.OrdinalIgnoreCase))
+            return "onFocus";
         if (mauiEvent.Contains("Click", StringComparison.OrdinalIgnoreCase) ||
             mauiEvent.Contains("Tap", StringComparison.OrdinalIgnoreCase) ||
             mauiEvent.Contains("Press", StringComparison.OrdinalIgnoreCase))

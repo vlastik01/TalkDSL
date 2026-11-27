@@ -727,7 +727,6 @@ public class LiveDesktopAppWindow : Window
         }
 
         split.OpenPaneLength = paneWidth;
-        split.DisplayMode = SplitViewDisplayMode.Overlay;
         split.UseLightDismissOverlayMode = true;
         split.PaneBackground = new SolidColorBrush(Color.Parse("#FFFFFF"));
         split.Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null;
@@ -738,12 +737,41 @@ public class LiveDesktopAppWindow : Window
             Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
+            // Bottom border under a NavigationPage-style title when present.
+            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+            BorderThickness = new Avalonia.Thickness(0),
             Child = detail
         };
+
+        // Mac Catalyst MAUI FlyoutPage: Inline split on wide viewports, Overlay (popover) when compact.
+        const double wideBreakpoint = 720;
+        void SyncFlyoutChrome()
+        {
+            if (split.Bounds.Width <= 0) return;
+            var wide = split.Bounds.Width >= wideBreakpoint;
+            var mode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
+            if (split.DisplayMode == mode) return;
+            _flyoutApplyingModel = true;
+            try
+            {
+                var reopen = split.IsPaneOpen;
+                if (reopen)
+                    split.IsPaneOpen = false;
+                split.DisplayMode = mode;
+                if (reopen)
+                    split.IsPaneOpen = true;
+            }
+            finally
+            {
+                _flyoutApplyingModel = false;
+            }
+        }
 
         if (!_flyoutHandlersWired)
         {
             _flyoutHandlersWired = true;
+            split.AttachedToVisualTree += (_, _) => SyncFlyoutChrome();
+            split.SizeChanged += (_, _) => SyncFlyoutChrome();
             // Arm only after the opening click's pointer release has been processed; otherwise
             // Overlay light-dismiss on the detail "Open menu" button closes the pane immediately.
             split.PaneOpened += (_, _) =>
@@ -757,6 +785,11 @@ public class LiveDesktopAppWindow : Window
                 // Allow MVU-driven IsPaneOpen=false to proceed (otherwise the pane sticks open forever).
                 if (_flyoutApplyingModel)
                     return;
+                // Inline (Mac-wide) never light-dismisses; only Overlay does.
+                var overlay = split.DisplayMode is SplitViewDisplayMode.Overlay
+                    or SplitViewDisplayMode.CompactOverlay;
+                if (!overlay)
+                    return;
                 // Ignore the light-dismiss that rides the same gesture that opened the pane.
                 if (!_flyoutDismissArmed)
                 {
@@ -768,6 +801,10 @@ public class LiveDesktopAppWindow : Window
                 if (_flyoutOnDismiss is StBlock dismissBlock)
                     EnqueueMvuWork(() => dismissBlock.Value());
             };
+        }
+        else
+        {
+            SyncFlyoutChrome();
         }
 
         if (!isOpen)
@@ -915,29 +952,11 @@ public class LiveDesktopAppWindow : Window
                 // :pointerover and makes custom fills disappear on the light live-app canvas.
                 var bg = ParseBrush(GetProp(node, "backgroundColor"));
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
-                // Unspecified colors follow MAUI AppTheme.Primary (filled purple + white label).
-                IBrush bgBrush;
-                IBrush fgBrush;
-                if (bg is null && fg is null)
-                {
-                    bgBrush = new SolidColorBrush(Color.Parse("#512BD4"));
-                    fgBrush = new SolidColorBrush(Color.Parse("#FFFFFF"));
-                }
-                else
-                {
-                    bgBrush = bg ?? Brushes.Transparent;
-                    if (fg is not null)
-                        fgBrush = fg;
-                    else if (!IsTransparentBrush(bgBrush) &&
-                             !(bgBrush is SolidColorBrush solid && IsNearWhite(solid.Color)))
-                        fgBrush = new SolidColorBrush(Color.Parse("#FFFFFF"));
-                    else
-                        fgBrush = new SolidColorBrush(Color.Parse("#007AFF"));
-                }
+                // Unspecified colors follow Mac Catalyst MAUI Button: system-blue text on clear fill.
+                var bgBrush = bg ?? Brushes.Transparent;
+                var fgBrush = fg ?? new SolidColorBrush(Color.Parse("#007AFF"));
                 var isTransparent = IsTransparentBrush(bgBrush);
                 var isWhiteFill = bgBrush is SolidColorBrush scb && IsNearWhite(scb.Color) && !isTransparent;
-                var isPrimaryFill = bgBrush is SolidColorBrush primary &&
-                    primary.Color.R == 0x51 && primary.Color.G == 0x2B && primary.Color.B == 0xD4;
                 var borderBrush = isWhiteFill
                     ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
                     : Brushes.Transparent;
@@ -957,11 +976,11 @@ public class LiveDesktopAppWindow : Window
                         : new Avalonia.Thickness(0),
                     CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
                         ? new Avalonia.CornerRadius(cr)
-                        : new Avalonia.CornerRadius(isWhiteFill || isTransparent || isPrimaryFill ? 8 : 0),
+                        : new Avalonia.CornerRadius(isWhiteFill || isTransparent ? 8 : 0),
                     Padding = TryGetDoubleProp(node, "padding", out var pad)
                         ? new Avalonia.Thickness(pad)
-                        : new Avalonia.Thickness(isPrimaryFill ? 14 : 8, isPrimaryFill ? 14 : 6),
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                        : new Avalonia.Thickness(8, 6),
+                    HorizontalAlignment = HorizontalAlignment.Left,
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                     Child = label
                 };
@@ -1020,7 +1039,7 @@ public class LiveDesktopAppWindow : Window
                 var onSelect = (GetProp(node, "onSelect") ?? GetProp(node, "onTap")) as StBlock;
                 var selected = GetProp(node, "selectedItem")?.ToString();
                 var itemFg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
-                    ?? new SolidColorBrush(Color.Parse("#512BD4")); // MAUI Android list accent
+                    ?? new SolidColorBrush(Color.Parse("#1C1C1E")); // MAUI Mac Catalyst list primary
                 if (GetProp(node, "items") is IEnumerable<object?> items)
                 {
                     var list = items.ToList();

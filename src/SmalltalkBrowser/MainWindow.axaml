@@ -25,6 +25,27 @@
                 Background="#CBA6F7" Foreground="#11111B" FontWeight="SemiBold"
                 ToolTip.Tip="Migrate a .NET MAUI (XAML + MVVM) project folder into SmallSharp MVU DSL and open it"/>
         <Border Width="1" Background="#45475A" Margin="4,2"/>
+        <TextBlock Text="Deploy:" VerticalAlignment="Center" Foreground="#A6ADC8" FontSize="12"/>
+        <ComboBox Width="100"
+                  ItemsSource="{Binding DeployOsOptions}"
+                  SelectedItem="{Binding SelectedDeployOs}"
+                  IsEnabled="{Binding CanDeployControls}"
+                  ToolTip.Tip="Target OS for native deploy"/>
+        <ComboBox Width="220"
+                  ItemsSource="{Binding DeployDevices}"
+                  SelectedItem="{Binding SelectedDeployDevice}"
+                  IsEnabled="{Binding CanDeployControls}"
+                  ToolTip.Tip="Connected device for the selected OS"/>
+        <Button Content="↻"
+                Command="{Binding RefreshDeployDevicesCommand}"
+                IsEnabled="{Binding CanDeployControls}"
+                ToolTip.Tip="Refresh connected devices for the selected OS"/>
+        <Button Content="Deploy"
+                Command="{Binding DeployToSelectedDeviceCommand}"
+                IsEnabled="{Binding CanDeployControls}"
+                Background="#F9E2AF" Foreground="#11111B" FontWeight="Bold"
+                ToolTip.Tip="Emit, build, and install/launch on the selected OS device"/>
+        <Border Width="1" Background="#45475A" Margin="4,2"/>
         <Button Content="{Binding BreakpointButtonLabel}"
                 Command="{Binding ToggleBreakpointForSelectedMethodCommand}"
                 Background="#F38BA8" Foreground="#11111B" FontWeight="SemiBold"

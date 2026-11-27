@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:BehaviorsEffectsMaui.ViewModels"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             xmlns:behaviors="clr-namespace:BehaviorsEffectsMaui.Behaviors"
+             xmlns:effects="clr-namespace:BehaviorsEffectsMaui.Effects"
+             x:Class="BehaviorsEffectsMaui.MainPage"
+             x:DataType="vm:MainViewModel"
+             Title="Behaviors &amp; Effects">
+
+    <ContentPage.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Resources/Styles/Colors.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="TitleLabelStyle" TargetType="Label">
+                <Setter Property="FontSize" Value="22" />
+                <Setter Property="FontAttributes" Value="Bold" />
+                <Setter Property="TextColor" Value="{StaticResource PrimaryText}" />
+            </Style>
+            <Style x:Key="SectionLabelStyle" TargetType="Label">
+                <Setter Property="FontSize" Value="16" />
+                <Setter Property="FontAttributes" Value="Bold" />
+                <Setter Property="TextColor" Value="{StaticResource PrimaryText}" />
+                <Setter Property="Margin" Value="0,8,0,0" />
+            </Style>
+        </ResourceDictionary>
+    </ContentPage.Resources>
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="12">
+
+            <Label Text="MAUI Behaviors &amp; Effects"
+                   Style="{StaticResource TitleLabelStyle}" />
+            <Label Text="{Binding Status}"
+                   FontSize="14"
+                   TextColor="{StaticResource PrimaryAccent}" />
+
+            <!-- 1) CommunityToolkit EventToCommandBehavior → onTap / #incrementTap -->
+            <Label Text="1. EventToCommandBehavior (Tapped)"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Label Text="{Binding TapCount, StringFormat='Tap count: {0}'}"
+                   FontSize="18"
+                   TextColor="{StaticResource PrimaryAccent}">
+                <Label.Behaviors>
+                    <toolkit:EventToCommandBehavior EventName="Tapped"
+                                                    Command="{Binding IncrementTapCommand}" />
+                </Label.Behaviors>
+            </Label>
+
+            <!-- 2) EventToCommandBehavior on Entry Completed → #submitEmail -->
+            <Label Text="2. EventToCommandBehavior (Entry.Completed)"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Entry Placeholder="Email (press Done / Completed)"
+                   Text="{Binding Email, Mode=TwoWay}"
+                   Keyboard="Email">
+                <Entry.Behaviors>
+                    <toolkit:EventToCommandBehavior EventName="Completed"
+                                                    Command="{Binding SubmitEmailCommand}" />
+                </Entry.Behaviors>
+            </Entry>
+
+            <!-- 3) Custom SelectAllOnFocusBehavior → platform stub #behavior_SelectAllOnFocusBehavior -->
+            <Label Text="3. Custom SelectAllOnFocusBehavior"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Entry Placeholder="Focus me — select-all behavior"
+                   Text="{Binding Notes, Mode=TwoWay}">
+                <Entry.Behaviors>
+                    <behaviors:SelectAllOnFocusBehavior />
+                </Entry.Behaviors>
+            </Entry>
+
+            <!-- 4) Custom TintBackgroundBehavior — visual props bake onto host -->
+            <Label Text="4. TintBackgroundBehavior (bake visuals)"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Frame Padding="14" CornerRadius="10">
+                <Frame.Behaviors>
+                    <behaviors:TintBackgroundBehavior
+                        BackgroundColor="{StaticResource TintSurface}"
+                        Opacity="1.0" />
+                </Frame.Behaviors>
+                <Label Text="Tint baked from Behavior BackgroundColor / Opacity"
+                       TextColor="{StaticResource PrimaryText}" />
+            </Frame>
+
+            <!-- 5) Classic RoutingEffect in Effects collection + attached BorderColor -->
+            <Label Text="5. FocusBorderEffect (RoutingEffect)"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Entry Placeholder="Effect draws focus border"
+                   effects:FocusBorderEffect.BorderColor="{StaticResource EffectBorder}">
+                <Entry.Effects>
+                    <effects:FocusBorderEffect />
+                </Entry.Effects>
+            </Entry>
+
+            <!-- 6) Button with EventToCommandBehavior Clicked -->
+            <Label Text="6. EventToCommandBehavior (Clicked)"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Button Text="Toggle highlight flag">
+                <Button.Behaviors>
+                    <toolkit:EventToCommandBehavior EventName="Clicked"
+                                                    Command="{Binding ToggleHighlightCommand}" />
+                </Button.Behaviors>
+            </Button>
+            <Label Text="{Binding HighlightOn, StringFormat='HighlightOn: {0}'}"
+                   FontSize="14" />
+
+            <Button Text="Clear / Reset"
+                    BackgroundColor="{StaticResource PrimaryAccent}"
+                    TextColor="White"
+                    Command="{Binding ClearStatusCommand}" />
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

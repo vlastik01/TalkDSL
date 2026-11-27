@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SmalltalkBrowser.Deploy;
 using St2Native.Core.Ast;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Project;
@@ -123,6 +124,19 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private bool isTraceEnabled;
     [ObservableProperty] private string transcriptText = string.Empty;
 
+    public ObservableCollection<string> DeployOsOptions { get; } = new() { "Android", "iOS", "Mac", "Windows" };
+    public ObservableCollection<DeployDevice> DeployDevices { get; } = new();
+    private readonly Dictionary<DeployTargetOs, string> _lastDeviceByOs = new();
+    private CancellationTokenSource? _deployCts;
+
+    [ObservableProperty] private string? selectedDeployOs = "Android";
+    [ObservableProperty] private DeployDevice? selectedDeployDevice;
+    [ObservableProperty] private bool isDeployBusy;
+    [ObservableProperty] private bool canDeployControls = true;
+    [ObservableProperty] private string deployStatusText = "";
+
+    partial void OnIsDeployBusyChanged(bool value) => CanDeployControls = !value;
+
     public event Action? DebuggerActivated;
 
     public SystemBrowserViewModel(SmalltalkWorkspace workspace)
@@ -133,6 +147,113 @@ public partial class SystemBrowserViewModel : ObservableObject
         RefreshProjectsAndPackages();
         RefreshPreviews();
         Designer.SyncFromWorkspace();
+        RefreshDeployDevices();
+    }
+
+    partial void OnSelectedDeployOsChanged(string? value)
+    {
+        RefreshDeployDevices();
+    }
+
+    [RelayCommand]
+    public void RefreshDeployDevices()
+    {
+        var os = DeployTargetOsExtensions.ParseDisplayName(SelectedDeployOs) ?? DeployTargetOs.Android;
+        DeployDevices.Clear();
+        IReadOnlyList<DeployDevice> found;
+        try
+        {
+            found = DeviceDiscovery.ListDevices(os);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Device discovery failed: {ex.Message}";
+            SelectedDeployDevice = null;
+            return;
+        }
+
+        foreach (var d in found)
+            DeployDevices.Add(d);
+
+        DeployDevice? pick = null;
+        if (_lastDeviceByOs.TryGetValue(os, out var lastId))
+            pick = DeployDevices.FirstOrDefault(d => d.Id == lastId && d.IsOnline);
+        pick ??= DeployDevices.Count == 1 && DeployDevices[0].IsOnline ? DeployDevices[0] : null;
+        pick ??= DeployDevices.FirstOrDefault(d => d.IsOnline);
+        SelectedDeployDevice = pick;
+
+        StatusMessage = DeployDevices.Count == 0
+            ? os switch
+            {
+                DeployTargetOs.Android => "No Android devices. Enable USB debugging and connect a phone.",
+                DeployTargetOs.iOS => "No iOS devices. Pair an iPhone in Xcode / Finder.",
+                DeployTargetOs.Mac => "Mac deploy is only available when running on macOS.",
+                DeployTargetOs.Windows => "Windows deploy is only available when running on Windows.",
+                _ => "No devices found."
+            }
+            : $"Found {DeployDevices.Count} {os.ToDisplayName()} device(s).";
+    }
+
+    [RelayCommand]
+    public async Task DeployToSelectedDeviceAsync()
+    {
+        if (IsDeployBusy) return;
+        var os = DeployTargetOsExtensions.ParseDisplayName(SelectedDeployOs);
+        if (os is null)
+        {
+            StatusMessage = "Pick a target OS.";
+            return;
+        }
+
+        RefreshDeployDevices();
+        var device = SelectedDeployDevice;
+        if (device is null || !device.IsOnline)
+        {
+            StatusMessage = DeployDevices.Count == 0
+                ? $"No online {os.Value.ToDisplayName()} device. Connect one and Refresh."
+                : "Pick a connected device, then Deploy.";
+            return;
+        }
+
+        _lastDeviceByOs[os.Value] = device.Id;
+        IsDeployBusy = true;
+        DeployStatusText = "Deploying…";
+        StatusMessage = $"Deploying to {device.DisplayName} ({os.Value.ToDisplayName()})…";
+        _deployCts?.Cancel();
+        _deployCts = new CancellationTokenSource();
+        var ct = _deployCts.Token;
+        var progress = new Progress<string>(msg => PostUi(() =>
+        {
+            DeployStatusText = msg;
+            StatusMessage = msg;
+        }));
+
+        try
+        {
+            var result = await NativeDeployer.DeployAsync(Workspace, os.Value, device, progress, ct)
+                .ConfigureAwait(true);
+            PostUi(() =>
+            {
+                StatusMessage = result.Message;
+                DeployStatusText = result.Succeeded ? "Deploy succeeded." : "Deploy failed.";
+                if (!string.IsNullOrWhiteSpace(result.Log))
+                    Workspace.Interpreter.Debugger.WriteTranscript(
+                        result.Log.EndsWith('\n') ? result.Log : result.Log + "\n");
+                RefreshPreviews();
+            });
+        }
+        catch (Exception ex)
+        {
+            PostUi(() =>
+            {
+                StatusMessage = $"Deploy error: {ex.Message}";
+                DeployStatusText = "Deploy failed.";
+            });
+        }
+        finally
+        {
+            PostUi(() => IsDeployBusy = false);
+        }
     }
 
     public void NotifyExecutionIdle(string? status = null) => PostUi(() =>

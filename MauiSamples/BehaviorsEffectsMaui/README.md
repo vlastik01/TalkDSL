@@ -1,0 +1,19 @@
+# BehaviorsEffectsMaui
+
+MAUI sample that exercises **Behaviors** and **Effects** in XAML so SmallSharp migration can lower them into MVU.
+
+| # | Feature | Migration result |
+|---|---------|------------------|
+| 1 | `EventToCommandBehavior` Tapped on Label | `onTap` → `#incrementTap` |
+| 2 | `EventToCommandBehavior` Completed on Entry | `onSubmit` → `#submitEmail` |
+| 3 | Custom `SelectAllOnFocusBehavior` | `selectAllOnFocus: true` on TextField |
+| 4 | Custom `TintBackgroundBehavior` | Bake `backgroundColor` / `opacity` onto Card |
+| 5 | `FocusBorderEffect` RoutingEffect | Bake `borderColor`; optional platform focus draw |
+| 6 | `EventToCommandBehavior` Clicked on Button | `onTap` → `#toggleHighlight` |
+
+Migrate:
+
+```bash
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/BehaviorsEffectsMaui \
+  MauiSamples/BehaviorsEffectsMaui/BehaviorsEffectsMaui-SmallSharp
+```
