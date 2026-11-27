@@ -20,13 +20,33 @@
         </ContentPage>
     </FlyoutPage.Flyout>
 
-    <!-- Keep Detail as ContentPage in XAML (migrator-friendly). NavigationPage wrap is applied in code-behind for Mac Catalyst. -->
+    <!-- Keep Detail as ContentPage in XAML (migrator-friendly). NavigationPage wrap is applied in code-behind for Mac Catalyst.
+         Android FlyoutPage often omits the NavigationPage hamburger, so mirror MigratedFlyoutApp's top-left Menu chrome here. -->
     <FlyoutPage.Detail>
-        <ContentPage x:Name="DetailHost" Title="Detail">
-            <VerticalStackLayout Padding="20" Spacing="12">
-                <Button Text="Open menu" Command="{Binding ToggleFlyoutCommand}" />
-                <Label Text="{Binding Route, StringFormat='Route: {0}'}" FontSize="20" />
-            </VerticalStackLayout>
+        <ContentPage x:Name="DetailHost" Title="Detail" NavigationPage.HasNavigationBar="True">
+            <Grid RowDefinitions="Auto,*" BackgroundColor="#FFFFFF">
+                <HorizontalStackLayout Grid.Row="0"
+                                       Padding="10"
+                                       Spacing="12"
+                                       BackgroundColor="#FFFFFF">
+                    <Button Text="Menu"
+                            BackgroundColor="#FFFFFF"
+                            TextColor="#1C1C1E"
+                            Padding="8"
+                            CornerRadius="8"
+                            HorizontalOptions="Start"
+                            Command="{Binding ToggleFlyoutCommand}" />
+                    <Label Text="Detail"
+                           FontSize="17"
+                           FontAttributes="Bold"
+                           TextColor="#1C1C1E"
+                           VerticalOptions="Center" />
+                </HorizontalStackLayout>
+                <VerticalStackLayout Grid.Row="1" Padding="20" Spacing="12">
+                    <Button Text="Open menu" Command="{Binding ToggleFlyoutCommand}" />
+                    <Label Text="{Binding Route, StringFormat='Route: {0}'}" FontSize="20" />
+                </VerticalStackLayout>
+            </Grid>
         </ContentPage>
     </FlyoutPage.Detail>
 </FlyoutPage>

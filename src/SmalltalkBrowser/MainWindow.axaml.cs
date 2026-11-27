@@ -915,10 +915,29 @@ public class LiveDesktopAppWindow : Window
                 // :pointerover and makes custom fills disappear on the light live-app canvas.
                 var bg = ParseBrush(GetProp(node, "backgroundColor"));
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
-                var isTransparent = bg is null || IsTransparentBrush(bg);
-                var isWhiteFill = bg is SolidColorBrush scb && IsNearWhite(scb.Color) && !isTransparent;
-                var bgBrush = bg ?? Brushes.Transparent;
-                var fgBrush = fg ?? new SolidColorBrush(Color.Parse("#007AFF"));
+                // Unspecified colors follow MAUI AppTheme.Primary (filled purple + white label).
+                IBrush bgBrush;
+                IBrush fgBrush;
+                if (bg is null && fg is null)
+                {
+                    bgBrush = new SolidColorBrush(Color.Parse("#512BD4"));
+                    fgBrush = new SolidColorBrush(Color.Parse("#FFFFFF"));
+                }
+                else
+                {
+                    bgBrush = bg ?? Brushes.Transparent;
+                    if (fg is not null)
+                        fgBrush = fg;
+                    else if (!IsTransparentBrush(bgBrush) &&
+                             !(bgBrush is SolidColorBrush solid && IsNearWhite(solid.Color)))
+                        fgBrush = new SolidColorBrush(Color.Parse("#FFFFFF"));
+                    else
+                        fgBrush = new SolidColorBrush(Color.Parse("#007AFF"));
+                }
+                var isTransparent = IsTransparentBrush(bgBrush);
+                var isWhiteFill = bgBrush is SolidColorBrush scb && IsNearWhite(scb.Color) && !isTransparent;
+                var isPrimaryFill = bgBrush is SolidColorBrush primary &&
+                    primary.Color.R == 0x51 && primary.Color.G == 0x2B && primary.Color.B == 0xD4;
                 var borderBrush = isWhiteFill
                     ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
                     : Brushes.Transparent;
@@ -938,10 +957,10 @@ public class LiveDesktopAppWindow : Window
                         : new Avalonia.Thickness(0),
                     CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
                         ? new Avalonia.CornerRadius(cr)
-                        : new Avalonia.CornerRadius(isWhiteFill || isTransparent ? 8 : 0),
+                        : new Avalonia.CornerRadius(isWhiteFill || isTransparent || isPrimaryFill ? 8 : 0),
                     Padding = TryGetDoubleProp(node, "padding", out var pad)
                         ? new Avalonia.Thickness(pad)
-                        : new Avalonia.Thickness(8, 6),
+                        : new Avalonia.Thickness(isPrimaryFill ? 14 : 8, isPrimaryFill ? 14 : 6),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                     Child = label
@@ -950,7 +969,7 @@ public class LiveDesktopAppWindow : Window
                     btn,
                     idleBackground: bgBrush,
                     hoverBackground: isTransparent || isWhiteFill
-                        ? new SolidColorBrush(Color.Parse("#F2F2F7")) // hover (lighter than selected)
+                        ? new SolidColorBrush(Color.Parse("#F2F2F7"))
                         : DarkenBrush(bgBrush, 0.12),
                     onTap: GetProp(node, "onTap") ?? node.OnTap);
                 control = btn;
@@ -1000,6 +1019,8 @@ public class LiveDesktopAppWindow : Window
                 var sp = new StackPanel { Spacing = 0 };
                 var onSelect = (GetProp(node, "onSelect") ?? GetProp(node, "onTap")) as StBlock;
                 var selected = GetProp(node, "selectedItem")?.ToString();
+                var itemFg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
+                    ?? new SolidColorBrush(Color.Parse("#512BD4")); // MAUI Android list accent
                 if (GetProp(node, "items") is IEnumerable<object?> items)
                 {
                     var list = items.ToList();
@@ -1027,7 +1048,7 @@ public class LiveDesktopAppWindow : Window
                             {
                                 Text = label,
                                 FontSize = 17,
-                                Foreground = new SolidColorBrush(Color.Parse("#1C1C1E")),
+                                Foreground = itemFg,
                                 VerticalAlignment = VerticalAlignment.Center
                             }
                         };

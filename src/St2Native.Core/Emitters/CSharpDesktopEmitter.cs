@@ -586,11 +586,24 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 // Border-based control — Avalonia.Button Fluent :pointerover hides custom fills.
                 var bg = ParseBrush(node.GetProp("backgroundColor"));
                 var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
-                var isTransparent = bg is null || (bg is SolidColorBrush tscb && tscb.Color.A < 8);
-                var isWhiteFill = bg is SolidColorBrush wscb && wscb.Color.A > 200 &&
+                IBrush bgBrush;
+                IBrush fgBrush;
+                if (bg is null && fg is null)
+                {
+                    bgBrush = new SolidColorBrush(Color.Parse("#512BD4"));
+                    fgBrush = new SolidColorBrush(Color.Parse("#FFFFFF"));
+                }
+                else
+                {
+                    bgBrush = bg ?? Brushes.Transparent;
+                    fgBrush = fg ?? (bgBrush is SolidColorBrush filled && filled.Color.A > 8 &&
+                        !(filled.Color.R > 240 && filled.Color.G > 240 && filled.Color.B > 240)
+                        ? new SolidColorBrush(Color.Parse("#FFFFFF"))
+                        : new SolidColorBrush(Color.Parse("#007AFF")));
+                }
+                var isTransparent = bgBrush is SolidColorBrush tscb && tscb.Color.A < 8 || ReferenceEquals(bgBrush, Brushes.Transparent);
+                var isWhiteFill = bgBrush is SolidColorBrush wscb && wscb.Color.A > 200 &&
                     wscb.Color.R > 240 && wscb.Color.G > 240 && wscb.Color.B > 240 && !isTransparent;
-                var bgBrush = bg ?? Brushes.Transparent;
-                var fgBrush = fg ?? new SolidColorBrush(Color.Parse("#007AFF"));
                 var borderBrush = isWhiteFill
                     ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
                     : Brushes.Transparent;
@@ -608,10 +621,10 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     BorderThickness = isWhiteFill ? new Thickness(1) : new Thickness(0),
                     CornerRadius = node.TryGetDoubleProp("cornerRadius", out var cr)
                         ? new CornerRadius(cr)
-                        : new CornerRadius(isWhiteFill || isTransparent ? 8 : 0),
+                        : new CornerRadius(8),
                     Padding = node.TryGetDoubleProp("padding", out var pad)
                         ? new Thickness(pad)
-                        : new Thickness(8, 6),
+                        : new Thickness(14, 14),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     Cursor = new Cursor(StandardCursorType.Hand),
                     Child = label
@@ -682,6 +695,8 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 var sp = new StackPanel { Spacing = 0 };
                 var onSelect = node.GetProp("onSelect") ?? node.GetProp("onTap");
                 var selected = node.GetProp("selectedItem")?.ToString();
+                var itemFg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
+                    ?? new SolidColorBrush(Color.Parse("#512BD4"));
                 if (node.GetProp("items") is IEnumerable<object?> items)
                 {
                     var list = items.ToList();
@@ -706,7 +721,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                             {
                                 Text = label,
                                 FontSize = 17,
-                                Foreground = new SolidColorBrush(Color.Parse("#1C1C1E")),
+                                Foreground = itemFg,
                                 VerticalAlignment = VerticalAlignment.Center
                             }
                         };

@@ -699,21 +699,29 @@ public static class SmallSharpMvuEmitter
                 if (TryExtractFirstNumber(node, "FontSize", out var bfs))
                     cascades.Add($"fontSize: {bfs}");
                 AppendFontAttributes(node, cascades);
-                // Mac Catalyst / default MAUI Button: borderless system-blue text (not purple fill).
-                if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
-                                       c.StartsWith("color:", StringComparison.Ordinal)))
+                // Default MAUI Button (Android Material / AppTheme Primary): filled #512BD4, white label.
+                if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
                 {
-                    if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
+                    if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
+                                           c.StartsWith("color:", StringComparison.Ordinal)))
                         cascades.Add($"foregroundColor: {tc}");
-                    else
-                        cascades.Add("foregroundColor: '#007AFF'");
+                }
+                else if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
+                                            c.StartsWith("color:", StringComparison.Ordinal)))
+                {
+                    cascades.Add("foregroundColor: '#FFFFFF'");
                 }
                 if (!cascades.Any(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal)))
-                    cascades.Add("backgroundColor: '#00000000'");
+                {
+                    if (TryExtractColor(node, "BackgroundColor", out var bb))
+                        cascades.Add($"backgroundColor: {bb}");
+                    else
+                        cascades.Add("backgroundColor: '#512BD4'");
+                }
                 if (!cascades.Any(c => c.StartsWith("cornerRadius:", StringComparison.Ordinal)))
-                    cascades.Add("cornerRadius: 0");
+                    cascades.Add("cornerRadius: 8");
                 if (!cascades.Any(c => c.StartsWith("padding:", StringComparison.Ordinal)))
-                    cascades.Add("padding: 8");
+                    cascades.Add("padding: 14");
 
                 if (node.Bindings.TryGetValue("Command", out var cmdBinding))
                 {
