@@ -1618,28 +1618,32 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     BorderThickness = isWhiteFill ? new Thickness(1) : new Thickness(0),
                     CornerRadius = node.TryGetDoubleProp("cornerRadius", out var cr)
                         ? new CornerRadius(cr)
-                        : new CornerRadius(isWhiteFill ? 8 : 0),
+                        : new CornerRadius(isWhiteFill || isTransparent ? 8 : 0),
                     Padding = node.TryGetDoubleProp("padding", out var pad)
                         ? new Thickness(pad)
                         : new Thickness(8, 6),
-                    HorizontalAlignment = HorizontalAlignment.Left,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
                     Cursor = new Cursor(StandardCursorType.Hand),
                     Child = label
                 };
                 var onTap = node.GetProp("onTap");
-                btn.PointerEntered += (_, _) => btn.Opacity = 0.88;
-                btn.PointerExited += (_, _) => btn.Opacity = 1.0;
+                var hoverBg = isTransparent || isWhiteFill
+                    ? (IBrush)new SolidColorBrush(Color.Parse("#E5E5EA"))
+                    : DarkenBrush(bgBrush, 0.12);
+                var pressedBg = DarkenBrush(hoverBg, 0.08);
+                btn.PointerEntered += (_, _) => btn.Background = hoverBg;
+                btn.PointerExited += (_, _) => btn.Background = bgBrush;
                 btn.PointerPressed += (_, e) =>
                 {
                     if (e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed)
                     {
-                        btn.Opacity = 0.72;
+                        btn.Background = pressedBg;
                         e.Handled = true;
                     }
                 };
                 btn.PointerReleased += (_, e) =>
                 {
-                    btn.Opacity = btn.IsPointerOver ? 0.88 : 1.0;
+                    btn.Background = btn.IsPointerOver ? hoverBg : bgBrush;
                     if (e.InitialPressMouseButton == MouseButton.Left && onTap is not null)
                         SmallSharpRuntime.CallBlock(onTap);
                     e.Handled = true;
@@ -1697,9 +1701,12 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         var label = SmallSharpRuntime.AsString(item);
                         var isSelected = !string.IsNullOrEmpty(selected) &&
                             string.Equals(label, selected, StringComparison.Ordinal);
+                        var idleBg = new SolidColorBrush(Color.Parse(isSelected ? "#E5E5EA" : "#FFFFFF"));
+                        var hoverBg = new SolidColorBrush(Color.Parse("#E5E5EA"));
+                        var pressedBg = DarkenBrush(hoverBg, 0.08);
                         var row = new Border
                         {
-                            Background = new SolidColorBrush(Color.Parse(isSelected ? "#E5E5EA" : "#FFFFFF")),
+                            Background = idleBg,
                             BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
                             BorderThickness = new Thickness(0, 0, 0, i == list.Count - 1 ? 0 : 1),
                             Padding = new Thickness(16, 12),
@@ -1713,11 +1720,27 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                                 VerticalAlignment = VerticalAlignment.Center
                             }
                         };
+                        row.PointerEntered += (_, _) => row.Background = hoverBg;
+                        row.PointerExited += (_, _) => row.Background = idleBg;
                         if (onSelect is not null)
                         {
                             var captured = item;
                             row.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
-                            row.PointerPressed += (_, _) => SmallSharpRuntime.CallBlock(onSelect, captured);
+                            row.PointerPressed += (_, e) =>
+                            {
+                                if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed)
+                                {
+                                    row.Background = pressedBg;
+                                    e.Handled = true;
+                                }
+                            };
+                            row.PointerReleased += (_, e) =>
+                            {
+                                row.Background = row.IsPointerOver ? hoverBg : idleBg;
+                                if (e.InitialPressMouseButton == MouseButton.Left)
+                                    SmallSharpRuntime.CallBlock(onSelect, captured);
+                                e.Handled = true;
+                            };
                         }
                         sp.Children.Add(row);
                     }
@@ -1866,6 +1889,14 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         if (Color.TryParse(raw, out var color)) return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color)) return new SolidColorBrush(color);
         return null;
+    }
+
+    private static IBrush DarkenBrush(IBrush brush, double amount)
+    {
+        if (brush is not SolidColorBrush scb) return brush;
+        var c = scb.Color;
+        byte Darken(byte channel) => (byte)Math.Clamp((int)(channel * (1.0 - amount)), 0, 255);
+        return new SolidColorBrush(Color.FromArgb(c.A, Darken(c.R), Darken(c.G), Darken(c.B)));
     }
 
     private static void ApplyStackAlignment(StackPanel sp, SmallSharpWidget node, bool isVertical)
