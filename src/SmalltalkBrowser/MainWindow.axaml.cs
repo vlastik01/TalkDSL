@@ -718,8 +718,8 @@ public class LiveDesktopAppWindow : Window
                 // Start closed so the first open can animate after attach.
                 IsPaneOpen = false,
                 UseLightDismissOverlayMode = true,
-                // MAUI FlyoutPage chrome (light grouped background).
-                PaneBackground = new SolidColorBrush(Color.Parse("#F2F2F7")),
+                // MAUI FlyoutPage chrome (white menu surface on Mac Catalyst).
+                PaneBackground = new SolidColorBrush(Color.Parse("#FFFFFF")),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch
             };
@@ -729,7 +729,7 @@ public class LiveDesktopAppWindow : Window
         split.OpenPaneLength = paneWidth;
         split.DisplayMode = SplitViewDisplayMode.Overlay;
         split.UseLightDismissOverlayMode = true;
-        split.PaneBackground = new SolidColorBrush(Color.Parse("#F2F2F7"));
+        split.PaneBackground = new SolidColorBrush(Color.Parse("#FFFFFF"));
         split.Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null;
         // White detail surface fills the page like a MAUI ContentPage; receives light-dismiss hits.
         var detail = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null;
@@ -914,19 +914,36 @@ public class LiveDesktopAppWindow : Window
                 var btn = new Button
                 {
                     Content = GetProp(node, "text")?.ToString() ?? "Button",
-                    HorizontalAlignment = HorizontalAlignment.Stretch
+                    HorizontalAlignment = HorizontalAlignment.Left
                 };
-                // MAUI default accent when the DSL omits colors.
-                btn.Background = ParseBrush(GetProp(node, "backgroundColor"))
-                    ?? new SolidColorBrush(Color.Parse("#512BD4"));
-                btn.Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
-                    ?? Brushes.White;
+                // Mac Catalyst / default MAUI Button: system-blue text on a clear fill.
+                // White filled + dark text becomes a bordered toolbar pill (NavigationPage "Menu").
+                var bg = ParseBrush(GetProp(node, "backgroundColor"));
+                var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                var isTransparent = bg is null || IsTransparentBrush(bg);
+                var isWhiteFill = bg is SolidColorBrush scb && IsNearWhite(scb.Color) && !isTransparent;
+                var bgBrush = bg ?? Brushes.Transparent;
+                var fgBrush = fg ?? new SolidColorBrush(Color.Parse("#007AFF"));
+                var borderBrush = isWhiteFill
+                    ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
+                    : Brushes.Transparent;
+                btn.Background = bgBrush;
+                btn.Foreground = fgBrush;
                 btn.Padding = TryGetDoubleProp(node, "padding", out var pad)
                     ? new Avalonia.Thickness(pad)
-                    : new Avalonia.Thickness(12, 10);
+                    : new Avalonia.Thickness(8, 6);
                 btn.CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
                     ? new Avalonia.CornerRadius(cr)
-                    : new Avalonia.CornerRadius(8);
+                    : new Avalonia.CornerRadius(isWhiteFill ? 8 : 0);
+                btn.BorderBrush = borderBrush;
+                btn.BorderThickness = isWhiteFill
+                    ? new Avalonia.Thickness(1)
+                    : new Avalonia.Thickness(0);
+                // Lock chrome across Fluent :pointerover (see App.axaml Button.ss-mvu-button).
+                btn.Resources["SsMvuButtonBg"] = bgBrush;
+                btn.Resources["SsMvuButtonFg"] = fgBrush;
+                btn.Resources["SsMvuButtonBorder"] = borderBrush;
+                btn.Classes.Add("ss-mvu-button");
                 if ((GetProp(node, "onTap") ?? node.OnTap) is StBlock tapBlock)
                     btn.Click += (_, _) => EnqueueMvuWork(() => tapBlock.Value());
                 control = btn;
@@ -972,9 +989,10 @@ public class LiveDesktopAppWindow : Window
             }
             case "ListView":
             {
-                // MAUI ListView-like inset grouped rows (white cells, hairline separators).
+                // MAUI ListView-like rows: white cells, hairline separators, gray selection.
                 var sp = new StackPanel { Spacing = 0 };
                 var onSelect = (GetProp(node, "onSelect") ?? GetProp(node, "onTap")) as StBlock;
+                var selected = GetProp(node, "selectedItem")?.ToString();
                 if (GetProp(node, "items") is IEnumerable<object?> items)
                 {
                     var list = items.ToList();
@@ -982,9 +1000,11 @@ public class LiveDesktopAppWindow : Window
                     {
                         var item = list[i];
                         var label = item?.ToString() ?? "";
+                        var isSelected = !string.IsNullOrEmpty(selected) &&
+                            string.Equals(label, selected, StringComparison.Ordinal);
                         var row = new Border
                         {
-                            Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                            Background = new SolidColorBrush(Color.Parse(isSelected ? "#E5E5EA" : "#FFFFFF")),
                             BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
                             BorderThickness = new Avalonia.Thickness(0, 0, 0, i == list.Count - 1 ? 0 : 1),
                             Padding = new Avalonia.Thickness(16, 12),
@@ -1010,8 +1030,8 @@ public class LiveDesktopAppWindow : Window
                 {
                     Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
                     BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
-                    BorderThickness = new Avalonia.Thickness(1),
-                    CornerRadius = new Avalonia.CornerRadius(10),
+                    BorderThickness = new Avalonia.Thickness(0, 1, 0, 1),
+                    CornerRadius = new Avalonia.CornerRadius(0),
                     ClipToBounds = true,
                     Child = sp
                 };
@@ -1098,12 +1118,21 @@ public class LiveDesktopAppWindow : Window
         var raw = value is StSymbol sym ? sym.Name : value.ToString();
         if (string.IsNullOrWhiteSpace(raw)) return null;
         raw = raw.Trim();
+        if (string.Equals(raw, "transparent", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(raw, "clear", StringComparison.OrdinalIgnoreCase))
+            return Brushes.Transparent;
         if (Color.TryParse(raw, out var color))
             return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color))
             return new SolidColorBrush(color);
         return null;
     }
+
+    private static bool IsTransparentBrush(IBrush brush)
+        => brush is SolidColorBrush scb && scb.Color.A < 8;
+
+    private static bool IsNearWhite(Color color)
+        => color.A > 200 && color.R > 240 && color.G > 240 && color.B > 240;
 
     private static void ApplyStackAlignment(StackPanel sp, StWidgetNode node, bool isVertical)
     {

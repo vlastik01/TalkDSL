@@ -309,12 +309,17 @@ public static class DesignerCanvasRenderer
                     Content = EvalString("text", "Button"),
                     IsHitTestVisible = interactive
                 };
-                var bg = ParseBrush(Eval("backgroundColor"));
-                if (bg is not null) btn.Background = bg;
-                var fg = ParseBrush(Eval("foregroundColor") ?? Eval("color"));
-                if (fg is not null) btn.Foreground = fg;
+                var bgBrush = ParseBrush(Eval("backgroundColor")) ?? Brushes.Transparent;
+                var fgBrush = ParseBrush(Eval("foregroundColor") ?? Eval("color"))
+                    ?? new SolidColorBrush(Color.Parse("#007AFF"));
+                btn.Background = bgBrush;
+                btn.Foreground = fgBrush;
                 if (TryEvalDouble("padding", out var pad)) btn.Padding = new Thickness(pad);
                 if (TryEvalDouble("cornerRadius", out var cr)) btn.CornerRadius = new CornerRadius(cr);
+                btn.Resources["SsMvuButtonBg"] = bgBrush;
+                btn.Resources["SsMvuButtonFg"] = fgBrush;
+                btn.Resources["SsMvuButtonBorder"] = btn.BorderBrush ?? Brushes.Transparent;
+                btn.Classes.Add("ss-mvu-button");
 
                 if (interactive && Eval("onTap") is StBlock tapBlock)
                     btn.Click += (_, _) => tapBlock.Value();
