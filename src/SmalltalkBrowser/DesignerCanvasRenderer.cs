@@ -311,7 +311,7 @@ public static class DesignerCanvasRenderer
                 var isTransparent = bgBrush == Brushes.Transparent ||
                     (bgBrush is SolidColorBrush tscb && tscb.Color.A < 8);
                 var hoverBg = isTransparent
-                    ? (IBrush)new SolidColorBrush(Color.Parse("#E5E5EA"))
+                    ? (IBrush)new SolidColorBrush(Color.Parse("#F2F2F7"))
                     : DarkenBrush(bgBrush, 0.12);
                 var label = new TextBlock
                 {
@@ -409,8 +409,8 @@ public static class DesignerCanvasRenderer
                         var label = it?.ToString() ?? "";
                         var rowSelected = !string.IsNullOrEmpty(selected) &&
                             string.Equals(label, selected, StringComparison.Ordinal);
-                        var idleBg = new SolidColorBrush(Color.Parse(rowSelected ? "#E5E5EA" : "#FFFFFF"));
-                        var hoverBg = new SolidColorBrush(Color.Parse("#E5E5EA"));
+                        var idleBg = new SolidColorBrush(Color.Parse(rowSelected ? "#D1D1D6" : "#FFFFFF"));
+                        var hoverBg = new SolidColorBrush(Color.Parse(rowSelected ? "#C7C7CC" : "#F2F2F7"));
                         var row = new Border
                         {
                             Background = idleBg,

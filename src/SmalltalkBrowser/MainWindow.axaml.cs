@@ -950,7 +950,7 @@ public class LiveDesktopAppWindow : Window
                     btn,
                     idleBackground: bgBrush,
                     hoverBackground: isTransparent || isWhiteFill
-                        ? new SolidColorBrush(Color.Parse("#E5E5EA")) // MAUI selected / grouped-row highlight
+                        ? new SolidColorBrush(Color.Parse("#F2F2F7")) // hover (lighter than selected)
                         : DarkenBrush(bgBrush, 0.12),
                     onTap: GetProp(node, "onTap") ?? node.OnTap);
                 control = btn;
@@ -1009,8 +1009,9 @@ public class LiveDesktopAppWindow : Window
                         var label = item?.ToString() ?? "";
                         var isSelected = !string.IsNullOrEmpty(selected) &&
                             string.Equals(label, selected, StringComparison.Ordinal);
-                        var idleBg = new SolidColorBrush(Color.Parse(isSelected ? "#E5E5EA" : "#FFFFFF"));
-                        var hoverBg = new SolidColorBrush(Color.Parse("#E5E5EA")); // selected look while hovering
+                        // Selected is darker than hover so the active row stays distinct.
+                        var idleBg = new SolidColorBrush(Color.Parse(isSelected ? "#D1D1D6" : "#FFFFFF"));
+                        var hoverBg = new SolidColorBrush(Color.Parse(isSelected ? "#C7C7CC" : "#F2F2F7"));
                         var row = new Border
                         {
                             Background = idleBg,
@@ -1147,8 +1148,8 @@ public class LiveDesktopAppWindow : Window
         => color.A > 200 && color.R > 240 && color.G > 240 && color.B > 240;
 
     /// <summary>
-    /// Hover shows a "selected" fill (#E5E5EA or darkened solid). Avoid Opacity fades —
-    /// those make transparent/link buttons look like they disappear.
+    /// Hover fill feedback without Opacity fades (those wash out transparent/link buttons).
+    /// List rows pass a lighter hover color than their selected idle color.
     /// </summary>
     private void WireMvuSelectableChrome(
         Border target,
