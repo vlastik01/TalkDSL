@@ -911,13 +911,8 @@ public class LiveDesktopAppWindow : Window
             }
             case "Button":
             {
-                var btn = new Button
-                {
-                    Content = GetProp(node, "text")?.ToString() ?? "Button",
-                    HorizontalAlignment = HorizontalAlignment.Left
-                };
-                // Mac Catalyst / default MAUI Button: system-blue text on a clear fill.
-                // White filled + dark text becomes a bordered toolbar pill (NavigationPage "Menu").
+                // Do not use Avalonia.Button — FluentTheme swaps ContentPresenter.Background on
+                // :pointerover and makes custom fills disappear on the light live-app canvas.
                 var bg = ParseBrush(GetProp(node, "backgroundColor"));
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
                 var isTransparent = bg is null || IsTransparentBrush(bg);
@@ -927,25 +922,31 @@ public class LiveDesktopAppWindow : Window
                 var borderBrush = isWhiteFill
                     ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
                     : Brushes.Transparent;
-                btn.Background = bgBrush;
-                btn.Foreground = fgBrush;
-                btn.Padding = TryGetDoubleProp(node, "padding", out var pad)
-                    ? new Avalonia.Thickness(pad)
-                    : new Avalonia.Thickness(8, 6);
-                btn.CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
-                    ? new Avalonia.CornerRadius(cr)
-                    : new Avalonia.CornerRadius(isWhiteFill ? 8 : 0);
-                btn.BorderBrush = borderBrush;
-                btn.BorderThickness = isWhiteFill
-                    ? new Avalonia.Thickness(1)
-                    : new Avalonia.Thickness(0);
-                // Lock chrome across Fluent :pointerover (see App.axaml Button.ss-mvu-button).
-                btn.Resources["SsMvuButtonBg"] = bgBrush;
-                btn.Resources["SsMvuButtonFg"] = fgBrush;
-                btn.Resources["SsMvuButtonBorder"] = borderBrush;
-                btn.Classes.Add("ss-mvu-button");
-                if ((GetProp(node, "onTap") ?? node.OnTap) is StBlock tapBlock)
-                    btn.Click += (_, _) => EnqueueMvuWork(() => tapBlock.Value());
+                var label = new TextBlock
+                {
+                    Text = GetProp(node, "text")?.ToString() ?? "Button",
+                    Foreground = fgBrush,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var btn = new Border
+                {
+                    Background = bgBrush,
+                    BorderBrush = borderBrush,
+                    BorderThickness = isWhiteFill
+                        ? new Avalonia.Thickness(1)
+                        : new Avalonia.Thickness(0),
+                    CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
+                        ? new Avalonia.CornerRadius(cr)
+                        : new Avalonia.CornerRadius(isWhiteFill ? 8 : 0),
+                    Padding = TryGetDoubleProp(node, "padding", out var pad)
+                        ? new Avalonia.Thickness(pad)
+                        : new Avalonia.Thickness(8, 6),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+                    Child = label
+                };
+                WireMvuButtonChrome(btn, GetProp(node, "onTap") ?? node.OnTap);
                 control = btn;
                 handlesOwnBoxStyles = true;
                 break;
@@ -1133,6 +1134,30 @@ public class LiveDesktopAppWindow : Window
 
     private static bool IsNearWhite(Color color)
         => color.A > 200 && color.R > 240 && color.G > 240 && color.B > 240;
+
+    /// <summary>Hover/press feedback for Border-based MVU buttons (no Fluent Button template).</summary>
+    private void WireMvuButtonChrome(Border btn, object? onTap)
+    {
+        const double idle = 1.0, hover = 0.88, pressed = 0.72;
+        var tapBlock = onTap as StBlock;
+        btn.PointerEntered += (_, _) => btn.Opacity = hover;
+        btn.PointerExited += (_, _) => btn.Opacity = idle;
+        btn.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed)
+            {
+                btn.Opacity = pressed;
+                e.Handled = true;
+            }
+        };
+        btn.PointerReleased += (_, e) =>
+        {
+            btn.Opacity = btn.IsPointerOver ? hover : idle;
+            if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left && tapBlock is not null)
+                EnqueueMvuWork(() => tapBlock.Value());
+            e.Handled = true;
+        };
+    }
 
     private static void ApplyStackAlignment(StackPanel sp, StWidgetNode node, bool isVertical)
     {

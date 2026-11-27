@@ -304,25 +304,40 @@ public static class DesignerCanvasRenderer
             }
             case "Button":
             {
-                var btn = new Button
-                {
-                    Content = EvalString("text", "Button"),
-                    IsHitTestVisible = interactive
-                };
+                // Border-based — Fluent Button :pointerover hides custom fills.
                 var bgBrush = ParseBrush(Eval("backgroundColor")) ?? Brushes.Transparent;
                 var fgBrush = ParseBrush(Eval("foregroundColor") ?? Eval("color"))
                     ?? new SolidColorBrush(Color.Parse("#007AFF"));
-                btn.Background = bgBrush;
-                btn.Foreground = fgBrush;
+                var label = new TextBlock
+                {
+                    Text = EvalString("text", "Button"),
+                    Foreground = fgBrush,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false
+                };
+                var btn = new Border
+                {
+                    Background = bgBrush,
+                    Child = label,
+                    Cursor = interactive
+                        ? new Cursor(StandardCursorType.Hand)
+                        : Cursor.Default,
+                    IsHitTestVisible = interactive
+                };
                 if (TryEvalDouble("padding", out var pad)) btn.Padding = new Thickness(pad);
                 if (TryEvalDouble("cornerRadius", out var cr)) btn.CornerRadius = new CornerRadius(cr);
-                btn.Resources["SsMvuButtonBg"] = bgBrush;
-                btn.Resources["SsMvuButtonFg"] = fgBrush;
-                btn.Resources["SsMvuButtonBorder"] = btn.BorderBrush ?? Brushes.Transparent;
-                btn.Classes.Add("ss-mvu-button");
-
                 if (interactive && Eval("onTap") is StBlock tapBlock)
-                    btn.Click += (_, _) => tapBlock.Value();
+                {
+                    btn.PointerEntered += (_, _) => btn.Opacity = 0.88;
+                    btn.PointerExited += (_, _) => btn.Opacity = 1.0;
+                    btn.PointerReleased += (_, e) =>
+                    {
+                        if (e.InitialPressMouseButton == MouseButton.Left)
+                            tapBlock.Value();
+                        e.Handled = true;
+                    };
+                }
 
                 control = btn;
                 handlesOwnBoxStyles = true;

@@ -10,30 +10,5 @@
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
-    <!-- MVU buttons set their own fill/text; Fluent :pointerover would replace them and
-         make buttons vanish on the light live-app canvas under the dark workbench theme. -->
-    <Style Selector="Button.ss-mvu-button">
-      <Setter Property="Background" Value="{DynamicResource SsMvuButtonBg}" />
-      <Setter Property="Foreground" Value="{DynamicResource SsMvuButtonFg}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SsMvuButtonBorder}" />
-    </Style>
-    <Style Selector="Button.ss-mvu-button:pointerover">
-      <Setter Property="Background" Value="{DynamicResource SsMvuButtonBg}" />
-      <Setter Property="Foreground" Value="{DynamicResource SsMvuButtonFg}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SsMvuButtonBorder}" />
-      <Setter Property="Opacity" Value="0.92" />
-    </Style>
-    <Style Selector="Button.ss-mvu-button:pressed">
-      <Setter Property="Background" Value="{DynamicResource SsMvuButtonBg}" />
-      <Setter Property="Foreground" Value="{DynamicResource SsMvuButtonFg}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SsMvuButtonBorder}" />
-      <Setter Property="Opacity" Value="0.8" />
-    </Style>
-    <Style Selector="Button.ss-mvu-button:disabled">
-      <Setter Property="Background" Value="{DynamicResource SsMvuButtonBg}" />
-      <Setter Property="Foreground" Value="{DynamicResource SsMvuButtonFg}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SsMvuButtonBorder}" />
-      <Setter Property="Opacity" Value="0.45" />
-    </Style>
   </Application.Styles>
 </Application>

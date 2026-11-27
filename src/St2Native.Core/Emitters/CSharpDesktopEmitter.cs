@@ -197,7 +197,6 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using Avalonia.Controls.ApplicationLifetimes;");
         sb.AppendLine("using Avalonia.Input;");
         sb.AppendLine("using Avalonia.Layout;");
-        sb.AppendLine("using Avalonia.Markup.Xaml.MarkupExtensions;");
         sb.AppendLine("using Avalonia.Media;");
         sb.AppendLine("using Avalonia.Styling;");
         sb.AppendLine("using Avalonia.Themes.Fluent;");
@@ -314,28 +313,7 @@ public class DesktopHostApp : Application
 {
     private readonly string _initialApp;
     public DesktopHostApp(string initialApp) => _initialApp = initialApp;
-    public override void Initialize()
-    {
-        Styles.Add(new FluentTheme());
-        // Fluent :pointerover replaces Button.Background; re-assert MVU chrome via resources.
-        void LockMvuButton(Func<Selector, Selector> sel, double opacity)
-        {
-            Styles.Add(new Style(sel)
-            {
-                Setters =
-                {
-                    new Setter(Button.BackgroundProperty, new DynamicResourceExtension("SsMvuButtonBg")),
-                    new Setter(Button.ForegroundProperty, new DynamicResourceExtension("SsMvuButtonFg")),
-                    new Setter(Button.BorderBrushProperty, new DynamicResourceExtension("SsMvuButtonBorder")),
-                    new Setter(Visual.OpacityProperty, opacity)
-                }
-            });
-        }
-        LockMvuButton(x => x.OfType<Button>().Class("ss-mvu-button"), 1.0);
-        LockMvuButton(x => x.OfType<Button>().Class("ss-mvu-button").PseudoClass(":pointerover"), 0.92);
-        LockMvuButton(x => x.OfType<Button>().Class("ss-mvu-button").PseudoClass(":pressed"), 0.8);
-        LockMvuButton(x => x.OfType<Button>().Class("ss-mvu-button").PseudoClass(":disabled"), 0.45);
-    }
+    public override void Initialize() => Styles.Add(new FluentTheme());
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -605,6 +583,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
             }
             case "Button":
             {
+                // Border-based control — Avalonia.Button Fluent :pointerover hides custom fills.
                 var bg = ParseBrush(node.GetProp("backgroundColor"));
                 var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
                 var isTransparent = bg is null || (bg is SolidColorBrush tscb && tscb.Color.A < 8);
@@ -615,28 +594,46 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 var borderBrush = isWhiteFill
                     ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
                     : Brushes.Transparent;
-                var btn = new Button
+                var label = new TextBlock
                 {
-                    Content = node.StringProp("text", "Button"),
-                    HorizontalAlignment = HorizontalAlignment.Left,
-                    Background = bgBrush,
+                    Text = node.StringProp("text", "Button"),
                     Foreground = fgBrush,
-                    Padding = node.TryGetDoubleProp("padding", out var pad)
-                        ? new Thickness(pad)
-                        : new Thickness(8, 6),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var btn = new Border
+                {
+                    Background = bgBrush,
+                    BorderBrush = borderBrush,
+                    BorderThickness = isWhiteFill ? new Thickness(1) : new Thickness(0),
                     CornerRadius = node.TryGetDoubleProp("cornerRadius", out var cr)
                         ? new CornerRadius(cr)
                         : new CornerRadius(isWhiteFill ? 8 : 0),
-                    BorderBrush = borderBrush,
-                    BorderThickness = isWhiteFill ? new Thickness(1) : new Thickness(0)
+                    Padding = node.TryGetDoubleProp("padding", out var pad)
+                        ? new Thickness(pad)
+                        : new Thickness(8, 6),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                    Child = label
                 };
-                btn.Resources["SsMvuButtonBg"] = bgBrush;
-                btn.Resources["SsMvuButtonFg"] = fgBrush;
-                btn.Resources["SsMvuButtonBorder"] = borderBrush;
-                btn.Classes.Add("ss-mvu-button");
                 var onTap = node.GetProp("onTap");
-                if (onTap is not null)
-                    btn.Click += (_, _) => SmallSharpRuntime.CallBlock(onTap);
+                btn.PointerEntered += (_, _) => btn.Opacity = 0.88;
+                btn.PointerExited += (_, _) => btn.Opacity = 1.0;
+                btn.PointerPressed += (_, e) =>
+                {
+                    if (e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed)
+                    {
+                        btn.Opacity = 0.72;
+                        e.Handled = true;
+                    }
+                };
+                btn.PointerReleased += (_, e) =>
+                {
+                    btn.Opacity = btn.IsPointerOver ? 0.88 : 1.0;
+                    if (e.InitialPressMouseButton == MouseButton.Left && onTap is not null)
+                        SmallSharpRuntime.CallBlock(onTap);
+                    e.Handled = true;
+                };
                 control = btn;
                 handlesOwnBoxStyles = true;
                 break;
