@@ -938,15 +938,21 @@ public class LiveDesktopAppWindow : Window
                         : new Avalonia.Thickness(0),
                     CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
                         ? new Avalonia.CornerRadius(cr)
-                        : new Avalonia.CornerRadius(isWhiteFill ? 8 : 0),
+                        : new Avalonia.CornerRadius(isWhiteFill || isTransparent ? 8 : 0),
                     Padding = TryGetDoubleProp(node, "padding", out var pad)
                         ? new Avalonia.Thickness(pad)
                         : new Avalonia.Thickness(8, 6),
-                    HorizontalAlignment = HorizontalAlignment.Left,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                     Child = label
                 };
-                WireMvuButtonChrome(btn, GetProp(node, "onTap") ?? node.OnTap);
+                WireMvuSelectableChrome(
+                    btn,
+                    idleBackground: bgBrush,
+                    hoverBackground: isTransparent || isWhiteFill
+                        ? new SolidColorBrush(Color.Parse("#E5E5EA")) // MAUI selected / grouped-row highlight
+                        : DarkenBrush(bgBrush, 0.12),
+                    onTap: GetProp(node, "onTap") ?? node.OnTap);
                 control = btn;
                 handlesOwnBoxStyles = true;
                 break;
@@ -1003,14 +1009,19 @@ public class LiveDesktopAppWindow : Window
                         var label = item?.ToString() ?? "";
                         var isSelected = !string.IsNullOrEmpty(selected) &&
                             string.Equals(label, selected, StringComparison.Ordinal);
+                        var idleBg = new SolidColorBrush(Color.Parse(isSelected ? "#E5E5EA" : "#FFFFFF"));
+                        var hoverBg = new SolidColorBrush(Color.Parse("#E5E5EA")); // selected look while hovering
                         var row = new Border
                         {
-                            Background = new SolidColorBrush(Color.Parse(isSelected ? "#E5E5EA" : "#FFFFFF")),
+                            Background = idleBg,
                             BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
                             BorderThickness = new Avalonia.Thickness(0, 0, 0, i == list.Count - 1 ? 0 : 1),
                             Padding = new Avalonia.Thickness(16, 12),
                             MinHeight = 44,
                             HorizontalAlignment = HorizontalAlignment.Stretch,
+                            Cursor = onSelect is not null
+                                ? new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+                                : Avalonia.Input.Cursor.Default,
                             Child = new TextBlock
                             {
                                 Text = label,
@@ -1019,11 +1030,11 @@ public class LiveDesktopAppWindow : Window
                                 VerticalAlignment = VerticalAlignment.Center
                             }
                         };
-                        if (onSelect is not null)
-                        {
-                            row.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
-                            row.PointerPressed += (_, _) => EnqueueMvuWork(() => onSelect.Value(item));
-                        }
+                        WireMvuSelectableChrome(
+                            row,
+                            idleBackground: idleBg,
+                            hoverBackground: hoverBg,
+                            onTap: onSelect is null ? null : (object)new Action(() => onSelect.Value(item)));
                         sp.Children.Add(row);
                     }
                 }
@@ -1135,28 +1146,51 @@ public class LiveDesktopAppWindow : Window
     private static bool IsNearWhite(Color color)
         => color.A > 200 && color.R > 240 && color.G > 240 && color.B > 240;
 
-    /// <summary>Hover/press feedback for Border-based MVU buttons (no Fluent Button template).</summary>
-    private void WireMvuButtonChrome(Border btn, object? onTap)
+    /// <summary>
+    /// Hover shows a "selected" fill (#E5E5EA or darkened solid). Avoid Opacity fades —
+    /// those make transparent/link buttons look like they disappear.
+    /// </summary>
+    private void WireMvuSelectableChrome(
+        Border target,
+        IBrush idleBackground,
+        IBrush hoverBackground,
+        object? onTap)
     {
-        const double idle = 1.0, hover = 0.88, pressed = 0.72;
-        var tapBlock = onTap as StBlock;
-        btn.PointerEntered += (_, _) => btn.Opacity = hover;
-        btn.PointerExited += (_, _) => btn.Opacity = idle;
-        btn.PointerPressed += (_, e) =>
+        var pressedBackground = DarkenBrush(hoverBackground, 0.08);
+        target.PointerEntered += (_, _) => target.Background = hoverBackground;
+        target.PointerExited += (_, _) => target.Background = idleBackground;
+        target.PointerPressed += (_, e) =>
         {
-            if (e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed)
+            if (e.GetCurrentPoint(target).Properties.IsLeftButtonPressed)
             {
-                btn.Opacity = pressed;
+                target.Background = pressedBackground;
                 e.Handled = true;
             }
         };
-        btn.PointerReleased += (_, e) =>
+        target.PointerReleased += (_, e) =>
         {
-            btn.Opacity = btn.IsPointerOver ? hover : idle;
-            if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left && tapBlock is not null)
+            target.Background = target.IsPointerOver ? hoverBackground : idleBackground;
+            if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Left)
+            {
+                e.Handled = true;
+                return;
+            }
+
+            if (onTap is StBlock tapBlock)
                 EnqueueMvuWork(() => tapBlock.Value());
+            else if (onTap is Action action)
+                EnqueueMvuWork(action);
             e.Handled = true;
         };
+    }
+
+    private static IBrush DarkenBrush(IBrush brush, double amount)
+    {
+        if (brush is not SolidColorBrush scb)
+            return brush;
+        var c = scb.Color;
+        byte Darken(byte channel) => (byte)Math.Clamp((int)(channel * (1.0 - amount)), 0, 255);
+        return new SolidColorBrush(Color.FromArgb(c.A, Darken(c.R), Darken(c.G), Darken(c.B)));
     }
 
     private static void ApplyStackAlignment(StackPanel sp, StWidgetNode node, bool isVertical)

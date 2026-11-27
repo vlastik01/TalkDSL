@@ -308,6 +308,11 @@ public static class DesignerCanvasRenderer
                 var bgBrush = ParseBrush(Eval("backgroundColor")) ?? Brushes.Transparent;
                 var fgBrush = ParseBrush(Eval("foregroundColor") ?? Eval("color"))
                     ?? new SolidColorBrush(Color.Parse("#007AFF"));
+                var isTransparent = bgBrush == Brushes.Transparent ||
+                    (bgBrush is SolidColorBrush tscb && tscb.Color.A < 8);
+                var hoverBg = isTransparent
+                    ? (IBrush)new SolidColorBrush(Color.Parse("#E5E5EA"))
+                    : DarkenBrush(bgBrush, 0.12);
                 var label = new TextBlock
                 {
                     Text = EvalString("text", "Button"),
@@ -329,10 +334,11 @@ public static class DesignerCanvasRenderer
                 if (TryEvalDouble("cornerRadius", out var cr)) btn.CornerRadius = new CornerRadius(cr);
                 if (interactive && Eval("onTap") is StBlock tapBlock)
                 {
-                    btn.PointerEntered += (_, _) => btn.Opacity = 0.88;
-                    btn.PointerExited += (_, _) => btn.Opacity = 1.0;
+                    btn.PointerEntered += (_, _) => btn.Background = hoverBg;
+                    btn.PointerExited += (_, _) => btn.Background = bgBrush;
                     btn.PointerReleased += (_, e) =>
                     {
+                        btn.Background = btn.IsPointerOver ? hoverBg : bgBrush;
                         if (e.InitialPressMouseButton == MouseButton.Left)
                             tapBlock.Value();
                         e.Handled = true;
@@ -391,23 +397,67 @@ public static class DesignerCanvasRenderer
             }
             case "ListView":
             {
-                var sp = new StackPanel { Spacing = EvalDouble("spacing", 6) };
+                var sp = new StackPanel { Spacing = 0 };
+                var selected = Eval("selectedItem")?.ToString();
+                var onSelect = Eval("onSelect") ?? Eval("onTap");
                 if (Eval("items") is IEnumerable<object?> items)
                 {
-                    foreach (var it in items)
+                    var list = items.ToList();
+                    for (var i = 0; i < list.Count; i++)
                     {
-                        sp.Children.Add(new Border
+                        var it = list[i];
+                        var label = it?.ToString() ?? "";
+                        var rowSelected = !string.IsNullOrEmpty(selected) &&
+                            string.Equals(label, selected, StringComparison.Ordinal);
+                        var idleBg = new SolidColorBrush(Color.Parse(rowSelected ? "#E5E5EA" : "#FFFFFF"));
+                        var hoverBg = new SolidColorBrush(Color.Parse("#E5E5EA"));
+                        var row = new Border
                         {
-                            Background = new SolidColorBrush(Color.Parse("#1E1E2E")),
-                            Padding = new Thickness(8),
-                            CornerRadius = new CornerRadius(6),
-                            Child = new TextBlock { Text = it?.ToString() ?? "" }
-                        });
+                            Background = idleBg,
+                            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                            BorderThickness = new Thickness(0, 0, 0, i == list.Count - 1 ? 0 : 1),
+                            Padding = new Thickness(16, 12),
+                            MinHeight = 44,
+                            HorizontalAlignment = HorizontalAlignment.Stretch,
+                            Child = new TextBlock
+                            {
+                                Text = label,
+                                FontSize = 17,
+                                Foreground = new SolidColorBrush(Color.Parse("#1C1C1E")),
+                                VerticalAlignment = VerticalAlignment.Center
+                            }
+                        };
+                        if (interactive)
+                        {
+                            row.Cursor = new Cursor(StandardCursorType.Hand);
+                            row.PointerEntered += (_, _) => row.Background = hoverBg;
+                            row.PointerExited += (_, _) => row.Background = idleBg;
+                            if (onSelect is StBlock selectBlock)
+                            {
+                                var captured = it;
+                                row.PointerReleased += (_, e) =>
+                                {
+                                    row.Background = row.IsPointerOver ? hoverBg : idleBg;
+                                    if (e.InitialPressMouseButton == MouseButton.Left)
+                                        selectBlock.Value(captured);
+                                    e.Handled = true;
+                                };
+                            }
+                        }
+                        sp.Children.Add(row);
                     }
                 }
                 if (sp.Children.Count == 0 && !interactive)
                     sp.Children.Add(MakeEmptyContainerHint("ListView (0 items)"));
-                control = sp;
+                control = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                    BorderThickness = new Thickness(0, 1, 0, 1),
+                    ClipToBounds = true,
+                    Child = sp
+                };
+                handlesOwnBoxStyles = true;
                 break;
             }
             case "Image":
@@ -576,6 +626,14 @@ public static class DesignerCanvasRenderer
         if (node.Kind == "Switch")
             return new ToggleSwitch { IsChecked = node.Props.TryGetValue("isOn", out var v) && v is true, IsHitTestVisible = false };
         return new TextBlock { Text = $"[{node.Kind}]" };
+    }
+
+    private static IBrush DarkenBrush(IBrush brush, double amount)
+    {
+        if (brush is not SolidColorBrush scb) return brush;
+        var c = scb.Color;
+        byte Darken(byte channel) => (byte)Math.Clamp((int)(channel * (1.0 - amount)), 0, 255);
+        return new SolidColorBrush(Color.FromArgb(c.A, Darken(c.R), Darken(c.G), Darken(c.B)));
     }
 
     private static IBrush? ParseBrush(object? value)
