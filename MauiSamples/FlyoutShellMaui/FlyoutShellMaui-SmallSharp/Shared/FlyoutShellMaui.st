@@ -1,5 +1,4 @@
 "Migrated from MAUI AppFlyoutPage.xaml + FlyoutShellViewModel"
-"Visuals aligned to default MAUI Android (Primary #512BD4 filled buttons, purple list text)."
 SmalltalkMVUApp subclass: #MigratedFlyoutApp
     instanceVariableNames: ''
     classVariableNames: ''.

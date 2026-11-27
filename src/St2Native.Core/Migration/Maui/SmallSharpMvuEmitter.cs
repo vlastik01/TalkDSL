@@ -552,9 +552,13 @@ public static class SmallSharpMvuEmitter
     /// <summary>
     /// Wraps Detail content in Mac Catalyst / MAUI NavigationPage chrome:
     /// bordered "Menu" toggle on the left and a centered page title (e.g. "Detail").
+    /// Skips when the Detail tree already includes that chrome (avoids a double Menu/Detail row).
     /// </summary>
     private static string WrapDetailWithNavigationChrome(string detailBody, string title)
     {
+        if (DetailAlreadyHasNavigationChrome(detailBody))
+            return detailBody;
+
         var escapedTitle = MauiNaming.EscapeSmalltalkString(title);
         return
             "VerticalStack new\n" +
@@ -576,6 +580,13 @@ public static class SmallSharpMvuEmitter
             "                yourself);\n" +
             $"            add: ({detailBody});\n" +
             "            yourself";
+    }
+
+    private static bool DetailAlreadyHasNavigationChrome(string detailBody)
+    {
+        // XAML Detail may already ship a Menu toggle + title row (e.g. Android hamburger substitute).
+        return detailBody.Contains("text: 'Menu'", StringComparison.Ordinal)
+            && detailBody.Contains("#toggleFlyout", StringComparison.Ordinal);
     }
 
     /// <summary>
