@@ -625,7 +625,7 @@ public static class BuiltInClassCatalog
             Name: "ListView",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "items spacing",
+            InstanceVariableNames: "items selectedItem spacing",
             Comment: "Renders a vertical list of item values or row views.",
             IsWidget: true,
             Methods: new[]
@@ -633,6 +633,9 @@ public static class BuiltInClassCatalog
                 M("ListView", "items:", "data", false,
                     "\"Bind an immutable collection of items to display.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "collection"),
+                M("ListView", "selectedItem:", "data", false,
+                    "\"Highlight the row matching value (MAUI ListView selection).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "value"),
                 M("ListView", "spacing:", "layout", false,
                     "\"Set vertical spacing between rendered rows.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "pixels"),

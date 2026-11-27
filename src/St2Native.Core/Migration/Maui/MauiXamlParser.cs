@@ -140,17 +140,27 @@ public static class MauiXamlParser
 
         MauiXamlNode? flyout = null;
         MauiXamlNode? detail = null;
+        string? flyoutTitle = null;
+        string? detailTitle = null;
         foreach (var child in root.Elements())
         {
             var local = child.Name.LocalName;
             if (local.Equals("FlyoutPage.Flyout", StringComparison.Ordinal))
+            {
+                flyoutTitle = ReadSlotPageTitle(child);
                 flyout = ParseSlot(child, relativePath, diagnostics);
+            }
             else if (local.Equals("FlyoutPage.Detail", StringComparison.Ordinal))
+            {
+                detailTitle = ReadSlotPageTitle(child);
                 detail = ParseSlot(child, relativePath, diagnostics);
+            }
         }
 
         page.FlyoutContent = flyout;
         page.DetailContent = detail;
+        page.FlyoutTitle = flyoutTitle;
+        page.DetailTitle = detailTitle;
 
         diagnostics.Add(new MauiMigrationDiagnostic(
             MauiDiagnosticSeverity.Info,
@@ -180,6 +190,31 @@ public static class MauiXamlParser
         var inner = FirstContentElement(slotElement);
         if (inner is null) return null;
         return UnwrapShell(ParseElement(inner, relativePath, diagnostics));
+    }
+
+    /// <summary>
+    /// Reads <c>ContentPage.Title</c> (or nested NavigationPage/ContentPage Title) before shell unwrap,
+    /// so Detail can emit Mac Catalyst NavigationPage chrome ("Menu" + centered title).
+    /// </summary>
+    private static string? ReadSlotPageTitle(XElement slotElement)
+    {
+        var inner = FirstContentElement(slotElement);
+        while (inner is not null)
+        {
+            var title = inner.Attributes()
+                .FirstOrDefault(a => a.Name.LocalName.Equals("Title", StringComparison.OrdinalIgnoreCase))
+                ?.Value?.Trim();
+            if (!string.IsNullOrWhiteSpace(title))
+                return title;
+
+            if (inner.Name.LocalName is "NavigationPage" or "ContentPage" or "FlyoutPage")
+            {
+                inner = FirstContentElement(inner);
+                continue;
+            }
+            break;
+        }
+        return null;
     }
 
     /// <summary>

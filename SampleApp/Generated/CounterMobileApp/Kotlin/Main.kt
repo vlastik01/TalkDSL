@@ -23,6 +23,7 @@ import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.JTextField
 import javax.swing.OverlayLayout
+import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
@@ -116,10 +117,17 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
             foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x1C, 0x1C, 0x1E)
         }
         "Button" -> JButton(node.stringProp("text", "Button")).apply {
-            // MAUI accent (#512BD4) when the DSL omits colors.
-            background = toAwtColor(node.colorProp("backgroundColor")) ?: Color(0x51, 0x2B, 0xD4)
-            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color.WHITE
-            isOpaque = true
+            // Mac Catalyst / default MAUI Button: system-blue text on a clear fill.
+            val bg = toAwtColor(node.colorProp("backgroundColor"))
+            val isTransparent = bg == null || bg.alpha < 8
+            val isWhiteFill = bg != null && !isTransparent && bg.red > 240 && bg.green > 240 && bg.blue > 240
+            background = bg ?: Color(0, 0, 0, 0)
+            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x00, 0x7A, 0xFF)
+            isOpaque = !isTransparent
+            isContentAreaFilled = !isTransparent
+            isBorderPainted = isWhiteFill
+            if (isWhiteFill) border = BorderFactory.createLineBorder(Color(0xC6, 0xC6, 0xC8))
+            horizontalAlignment = SwingConstants.LEFT
             val onTap = node.prop("onTap")
             if (onTap != null) addActionListener { ssCallBlock(onTap) }
         }
@@ -148,19 +156,20 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
         }
         "Spacer" -> (Box.createRigidArea(Dimension(node.doubleProp("minLength", 12.0).toInt(), node.doubleProp("minLength", 12.0).toInt())) as JComponent)
         "ListView" -> JPanel().apply {
-            // MAUI ListView-like inset grouped rows.
+            // MAUI ListView rows with hairline separators and gray selection.
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             isOpaque = true
             background = Color.WHITE
-            border = BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(Color(0xC6, 0xC6, 0xC8)),
-                BorderFactory.createEmptyBorder(0, 0, 0, 0))
+            border = BorderFactory.createMatteBorder(1, 0, 1, 0, Color(0xC6, 0xC6, 0xC8))
             val items = node.prop("items") as? List<*> ?: emptyList<Any?>()
             val onSelect = node.prop("onSelect") ?: node.prop("onTap")
+            val selected = ssAsString(node.prop("selectedItem"))
             items.forEachIndexed { idx, item ->
+                val label = ssAsString(item)
+                val isSelected = selected.isNotEmpty() && label == selected
                 val row = JPanel(BorderLayout()).apply {
                     isOpaque = true
-                    background = Color.WHITE
+                    background = if (isSelected) Color(0xE5, 0xE5, 0xEA) else Color.WHITE
                     border = BorderFactory.createCompoundBorder(
                         if (idx == items.lastIndex) BorderFactory.createEmptyBorder()
                         else BorderFactory.createMatteBorder(0, 0, 1, 0, Color(0xC6, 0xC6, 0xC8)),
@@ -168,7 +177,7 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
                     minimumSize = Dimension(0, 44)
                     preferredSize = Dimension(Int.MAX_VALUE, 44)
                     maximumSize = Dimension(Int.MAX_VALUE, 44)
-                    add(JLabel(ssAsString(item)).apply {
+                    add(JLabel(label).apply {
                         foreground = Color(0x1C, 0x1C, 0x1E)
                         font = font.deriveFont(17f)
                     }, BorderLayout.CENTER)

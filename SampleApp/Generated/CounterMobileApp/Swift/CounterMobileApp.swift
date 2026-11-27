@@ -980,11 +980,12 @@ public struct SmallSharpWidgetView: View {
         case "Button":
             let title = ssAsString(node.props["text"] ?? "Button")
             let onTap = node.props["onTap"] ?? nil
-            // Label only here; MAUI accent chrome is applied via props (or defaults just below).
-            let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil)) ?? Color.white
+            // Mac Catalyst / default MAUI Button: system-blue text (not purple fill).
+            let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
+                ?? Color(red: 0, green: 122.0/255.0, blue: 1.0)
             base = AnyView(
                 SwiftUI.Button(action: { _ = ssCallBlock(onTap) }) {
-                    Text(title).frame(maxWidth: .infinity).foregroundColor(fg)
+                    Text(title).frame(maxWidth: .infinity, alignment: .leading).foregroundColor(fg)
                 }
                 .buttonStyle(.plain)
             )
@@ -1009,12 +1010,15 @@ public struct SmallSharpWidgetView: View {
         case "ListView":
             let items = ((node.props["items"] ?? nil) as? [Any?]) ?? []
             let onSelect = (node.props["onSelect"] ?? nil) ?? (node.props["onTap"] ?? nil)
-            // MAUI ListView-like inset grouped rows.
+            let selected = ssAsString(node.props["selectedItem"] ?? "")
+            // MAUI ListView rows with hairline separators and gray selection.
             base = AnyView(
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+                        let label = ssAsString(item)
+                        let isSelected = !selected.isEmpty && label == selected
                         HStack {
-                            Text(ssAsString(item))
+                            Text(label)
                                 .font(.system(size: 17))
                                 .foregroundColor(Color(red: 28.0/255.0, green: 28.0/255.0, blue: 30.0/255.0))
                             Spacer()
@@ -1022,7 +1026,9 @@ public struct SmallSharpWidgetView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                         .frame(minHeight: 44)
-                        .background(Color.white)
+                        .background(isSelected
+                            ? Color(red: 229.0/255.0, green: 229.0/255.0, blue: 234.0/255.0)
+                            : Color.white)
                         .overlay(alignment: .bottom) {
                             if idx < items.count - 1 {
                                 Rectangle()
@@ -1037,11 +1043,6 @@ public struct SmallSharpWidgetView: View {
                     }
                 }
                 .background(Color.white)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color(red: 198.0/255.0, green: 198.0/255.0, blue: 200.0/255.0), lineWidth: 1)
-                )
-                .cornerRadius(10)
             )
         case "Spacer":
             let minLen = (node.props["minLength"] ?? nil).map { CGFloat(ssDouble($0)) }
@@ -1051,22 +1052,20 @@ public struct SmallSharpWidgetView: View {
         }
 
         var styled = base
-        // MAUI Button accent when the DSL omits chrome props.
+        // Mac Catalyst MAUI Button: transparent fill by default; white fill gets a hairline border.
         let isButton = node.kind == "Button"
         if let pad = node.props["padding"] ?? nil {
             styled = AnyView(styled.padding(CGFloat(ssDouble(pad))))
         } else if isButton {
-            styled = AnyView(styled.padding(12))
+            styled = AnyView(styled.padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)))
         }
         if let bg = ssColor(node.props["backgroundColor"] ?? nil) {
             styled = AnyView(styled.background(bg))
         } else if isButton {
-            styled = AnyView(styled.background(Color(red: 81.0/255.0, green: 43.0/255.0, blue: 212.0/255.0)))
+            styled = AnyView(styled.background(Color.clear))
         }
         if let radius = node.props["cornerRadius"] ?? nil {
             styled = AnyView(styled.cornerRadius(CGFloat(ssDouble(radius))))
-        } else if isButton {
-            styled = AnyView(styled.cornerRadius(8))
         }
         if let opacity = node.props["opacity"] ?? nil {
             styled = AnyView(styled.opacity(ssDouble(opacity)))

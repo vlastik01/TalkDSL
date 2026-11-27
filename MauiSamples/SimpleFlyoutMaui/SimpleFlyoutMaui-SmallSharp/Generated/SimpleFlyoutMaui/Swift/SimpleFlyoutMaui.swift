@@ -977,11 +977,12 @@ public struct SmallSharpWidgetView: View {
         case "Button":
             let title = ssAsString(node.props["text"] ?? "Button")
             let onTap = node.props["onTap"] ?? nil
-            // Label only here; MAUI accent chrome is applied via props (or defaults just below).
-            let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil)) ?? Color.white
+            // Mac Catalyst / default MAUI Button: system-blue text (not purple fill).
+            let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
+                ?? Color(red: 0, green: 122.0/255.0, blue: 1.0)
             base = AnyView(
                 SwiftUI.Button(action: { _ = ssCallBlock(onTap) }) {
-                    Text(title).frame(maxWidth: .infinity).foregroundColor(fg)
+                    Text(title).frame(maxWidth: .infinity, alignment: .leading).foregroundColor(fg)
                 }
                 .buttonStyle(.plain)
             )
@@ -1006,12 +1007,15 @@ public struct SmallSharpWidgetView: View {
         case "ListView":
             let items = ((node.props["items"] ?? nil) as? [Any?]) ?? []
             let onSelect = (node.props["onSelect"] ?? nil) ?? (node.props["onTap"] ?? nil)
-            // MAUI ListView-like inset grouped rows.
+            let selected = ssAsString(node.props["selectedItem"] ?? "")
+            // MAUI ListView rows with hairline separators and gray selection.
             base = AnyView(
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+                        let label = ssAsString(item)
+                        let isSelected = !selected.isEmpty && label == selected
                         HStack {
-                            Text(ssAsString(item))
+                            Text(label)
                                 .font(.system(size: 17))
                                 .foregroundColor(Color(red: 28.0/255.0, green: 28.0/255.0, blue: 30.0/255.0))
                             Spacer()
@@ -1019,7 +1023,9 @@ public struct SmallSharpWidgetView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                         .frame(minHeight: 44)
-                        .background(Color.white)
+                        .background(isSelected
+                            ? Color(red: 229.0/255.0, green: 229.0/255.0, blue: 234.0/255.0)
+                            : Color.white)
                         .overlay(alignment: .bottom) {
                             if idx < items.count - 1 {
                                 Rectangle()
@@ -1034,11 +1040,6 @@ public struct SmallSharpWidgetView: View {
                     }
                 }
                 .background(Color.white)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color(red: 198.0/255.0, green: 198.0/255.0, blue: 200.0/255.0), lineWidth: 1)
-                )
-                .cornerRadius(10)
             )
         case "Spacer":
             let minLen = (node.props["minLength"] ?? nil).map { CGFloat(ssDouble($0)) }
@@ -1048,22 +1049,20 @@ public struct SmallSharpWidgetView: View {
         }
 
         var styled = base
-        // MAUI Button accent when the DSL omits chrome props.
+        // Mac Catalyst MAUI Button: transparent fill by default; white fill gets a hairline border.
         let isButton = node.kind == "Button"
         if let pad = node.props["padding"] ?? nil {
             styled = AnyView(styled.padding(CGFloat(ssDouble(pad))))
         } else if isButton {
-            styled = AnyView(styled.padding(12))
+            styled = AnyView(styled.padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)))
         }
         if let bg = ssColor(node.props["backgroundColor"] ?? nil) {
             styled = AnyView(styled.background(bg))
         } else if isButton {
-            styled = AnyView(styled.background(Color(red: 81.0/255.0, green: 43.0/255.0, blue: 212.0/255.0)))
+            styled = AnyView(styled.background(Color.clear))
         }
         if let radius = node.props["cornerRadius"] ?? nil {
             styled = AnyView(styled.cornerRadius(CGFloat(ssDouble(radius))))
-        } else if isButton {
-            styled = AnyView(styled.cornerRadius(8))
         }
         if let opacity = node.props["opacity"] ?? nil {
             styled = AnyView(styled.opacity(ssDouble(opacity)))
@@ -1267,7 +1266,7 @@ open class MigratedFlyoutApp: SmallSharpMVUApp {
     #sourceLocation(file: "SimpleFlyoutMaui.st", line: 52)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
-        return { () -> Any? in let _r1: Any? = SmallSharpWidget("Flyout"); _ = ssWidgetProp(_r1, "isOpen", ssAt(model, SmallSharpSymbol("isFlyoutOpen"))); _ = ssWidgetProp(_r1, "paneWidth", 280); _ = ssWidgetProp(_r1, "onDismiss", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("closeFlyout")) }); _ = ssWidgetSetChild(_r1, 0, { () -> Any? in let _r2: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r2, "padding", 16); _ = ssWidgetProp(_r2, "spacing", 12); _ = ssWidgetProp(_r2, "backgroundColor", "#F2F2F7"); _ = ssWidgetAdd(_r2, { () -> Any? in let _r3: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r3, "text", "Menu"); _ = ssWidgetProp(_r3, "fontSize", 22); _ = ssWidgetFlag(_r3, "bold"); _ = ssWidgetProp(_r3, "color", "#1C1C1E"); return _r3 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r4: Any? = SmallSharpWidget("ListView"); _ = ssWidgetProp(_r4, "items", ssAt(model, SmallSharpSymbol("menuItems"))); _ = ssWidgetProp(_r4, "spacing", 8); _ = ssWidgetProp(_r4, "onSelect", { (item: Any?) -> Any? in return ssCallBlock(dispatch, ssDict([(SmallSharpSymbol("type"), SmallSharpSymbol("selectMenuItem")), (SmallSharpSymbol("value"), ssAsString(item))])) }); return _r4 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r5: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r5, "text", "Home"); _ = ssWidgetProp(_r5, "foregroundColor", "#FFFFFF"); _ = ssWidgetProp(_r5, "backgroundColor", "#512BD4"); _ = ssWidgetProp(_r5, "cornerRadius", 8); _ = ssWidgetProp(_r5, "padding", 12); _ = ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("selectHome")) }); return _r5 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r6: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r6, "text", "Tasks"); _ = ssWidgetProp(_r6, "foregroundColor", "#FFFFFF"); _ = ssWidgetProp(_r6, "backgroundColor", "#512BD4"); _ = ssWidgetProp(_r6, "cornerRadius", 8); _ = ssWidgetProp(_r6, "padding", 12); _ = ssWidgetProp(_r6, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("selectTasks")) }); return _r6 }()); return _r2 }()); _ = ssWidgetSetChild(_r1, 1, { () -> Any? in let _r7: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r7, "padding", 20); _ = ssWidgetProp(_r7, "spacing", 12); _ = ssWidgetProp(_r7, "backgroundColor", "#FFFFFF"); _ = ssWidgetAdd(_r7, { () -> Any? in let _r8: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r8, "text", "Open menu"); _ = ssWidgetProp(_r8, "foregroundColor", "#FFFFFF"); _ = ssWidgetProp(_r8, "backgroundColor", "#512BD4"); _ = ssWidgetProp(_r8, "cornerRadius", 8); _ = ssWidgetProp(_r8, "padding", 12); _ = ssWidgetProp(_r8, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("toggleFlyout")) }); return _r8 }()); _ = ssWidgetAdd(_r7, { () -> Any? in let _r9: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r9, "text", ssConcat("Route: ", ssAsString(ssAt(model, SmallSharpSymbol("route"))))); _ = ssWidgetProp(_r9, "fontSize", 20); _ = ssWidgetProp(_r9, "color", "#1C1C1E"); return _r9 }()); return _r7 }()); return _r1 }()
+        return { () -> Any? in let _r1: Any? = SmallSharpWidget("Flyout"); _ = ssWidgetProp(_r1, "isOpen", ssAt(model, SmallSharpSymbol("isFlyoutOpen"))); _ = ssWidgetProp(_r1, "paneWidth", 280); _ = ssWidgetProp(_r1, "onDismiss", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("closeFlyout")) }); _ = ssWidgetSetChild(_r1, 0, { () -> Any? in let _r2: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r2, "padding", 16); _ = ssWidgetProp(_r2, "spacing", 12); _ = ssWidgetProp(_r2, "backgroundColor", "#FFFFFF"); _ = ssWidgetAdd(_r2, { () -> Any? in let _r3: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r3, "text", "Menu"); _ = ssWidgetProp(_r3, "fontSize", 22); _ = ssWidgetFlag(_r3, "bold"); _ = ssWidgetProp(_r3, "color", "#1C1C1E"); return _r3 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r4: Any? = SmallSharpWidget("ListView"); _ = ssWidgetProp(_r4, "items", ssAt(model, SmallSharpSymbol("menuItems"))); _ = ssWidgetProp(_r4, "spacing", 0); _ = ssWidgetProp(_r4, "selectedItem", ssAt(model, SmallSharpSymbol("route"))); _ = ssWidgetProp(_r4, "onSelect", { (item: Any?) -> Any? in return ssCallBlock(dispatch, ssDict([(SmallSharpSymbol("type"), SmallSharpSymbol("selectMenuItem")), (SmallSharpSymbol("value"), ssAsString(item))])) }); return _r4 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r5: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r5, "text", "Home"); _ = ssWidgetProp(_r5, "foregroundColor", "#007AFF"); _ = ssWidgetProp(_r5, "backgroundColor", "#00000000"); _ = ssWidgetProp(_r5, "cornerRadius", 0); _ = ssWidgetProp(_r5, "padding", 8); _ = ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("selectHome")) }); return _r5 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r6: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r6, "text", "Tasks"); _ = ssWidgetProp(_r6, "foregroundColor", "#007AFF"); _ = ssWidgetProp(_r6, "backgroundColor", "#00000000"); _ = ssWidgetProp(_r6, "cornerRadius", 0); _ = ssWidgetProp(_r6, "padding", 8); _ = ssWidgetProp(_r6, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("selectTasks")) }); return _r6 }()); return _r2 }()); _ = ssWidgetSetChild(_r1, 1, { () -> Any? in let _r7: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r7, "spacing", 0); _ = ssWidgetProp(_r7, "backgroundColor", "#FFFFFF"); _ = ssWidgetAdd(_r7, { () -> Any? in let _r8: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r8, "spacing", 12); _ = ssWidgetProp(_r8, "padding", 10); _ = ssWidgetProp(_r8, "backgroundColor", "#FFFFFF"); _ = ssWidgetAdd(_r8, { () -> Any? in let _r9: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r9, "text", "Menu"); _ = ssWidgetProp(_r9, "foregroundColor", "#1C1C1E"); _ = ssWidgetProp(_r9, "backgroundColor", "#FFFFFF"); _ = ssWidgetProp(_r9, "cornerRadius", 8); _ = ssWidgetProp(_r9, "padding", 8); _ = ssWidgetProp(_r9, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("toggleFlyout")) }); return _r9 }()); _ = ssWidgetAdd(_r8, { () -> Any? in let _r10: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r10, "text", "Detail"); _ = ssWidgetProp(_r10, "fontSize", 17); _ = ssWidgetFlag(_r10, "bold"); _ = ssWidgetProp(_r10, "color", "#1C1C1E"); return _r10 }()); return _r8 }()); _ = ssWidgetAdd(_r7, { () -> Any? in let _r11: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r11, "padding", 20); _ = ssWidgetProp(_r11, "spacing", 12); _ = ssWidgetProp(_r11, "backgroundColor", "#FFFFFF"); _ = ssWidgetAdd(_r11, { () -> Any? in let _r12: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r12, "text", "Open menu"); _ = ssWidgetProp(_r12, "foregroundColor", "#007AFF"); _ = ssWidgetProp(_r12, "backgroundColor", "#00000000"); _ = ssWidgetProp(_r12, "cornerRadius", 0); _ = ssWidgetProp(_r12, "padding", 8); _ = ssWidgetProp(_r12, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("toggleFlyout")) }); return _r12 }()); _ = ssWidgetAdd(_r11, { () -> Any? in let _r13: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r13, "text", ssConcat("Route: ", ssAsString(ssAt(model, SmallSharpSymbol("route"))))); _ = ssWidgetProp(_r13, "fontSize", 20); _ = ssWidgetProp(_r13, "color", "#1C1C1E"); return _r13 }()); return _r11 }()); return _r7 }()); return _r1 }()
     }
 }
 #sourceLocation()

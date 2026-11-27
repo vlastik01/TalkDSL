@@ -150,6 +150,10 @@ public sealed class MauiPageInfo
     public MauiXamlNode? RootContent { get; set; }
     public MauiXamlNode? FlyoutContent { get; set; }
     public MauiXamlNode? DetailContent { get; set; }
+    /// <summary>ContentPage.Title from FlyoutPage.Flyout (typically "Menu").</summary>
+    public string? FlyoutTitle { get; set; }
+    /// <summary>ContentPage.Title from FlyoutPage.Detail (typically "Detail"); drives NavigationPage chrome.</summary>
+    public string? DetailTitle { get; set; }
     public bool IsFlyoutPage { get; set; }
     public string? IsPresentedExpression { get; set; }
     public MauiViewModelInfo? ViewModel { get; set; }

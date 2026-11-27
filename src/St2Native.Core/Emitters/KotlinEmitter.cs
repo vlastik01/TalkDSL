@@ -16,7 +16,7 @@ public class KotlinEmitter
     {
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "placeholder:", "isOn:", "onChange:",
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:"
     };
@@ -309,6 +309,7 @@ object SmallSharpDevInspector {
         sb.AppendLine("import javax.swing.JScrollPane");
         sb.AppendLine("import javax.swing.JTextField");
         sb.AppendLine("import javax.swing.OverlayLayout");
+        sb.AppendLine("import javax.swing.SwingConstants");
         sb.AppendLine("import javax.swing.SwingUtilities");
         sb.AppendLine("import javax.swing.event.DocumentEvent");
         sb.AppendLine("import javax.swing.event.DocumentListener");
@@ -401,10 +402,17 @@ object SmallSharpDevInspector {
         sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color(0x1C, 0x1C, 0x1E)");
         sb.AppendLine("        }");
         sb.AppendLine("        \"Button\" -> JButton(node.stringProp(\"text\", \"Button\")).apply {");
-        sb.AppendLine("            // MAUI accent (#512BD4) when the DSL omits colors.");
-        sb.AppendLine("            background = toAwtColor(node.colorProp(\"backgroundColor\")) ?: Color(0x51, 0x2B, 0xD4)");
-        sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color.WHITE");
-        sb.AppendLine("            isOpaque = true");
+        sb.AppendLine("            // Mac Catalyst / default MAUI Button: system-blue text on a clear fill.");
+        sb.AppendLine("            val bg = toAwtColor(node.colorProp(\"backgroundColor\"))");
+        sb.AppendLine("            val isTransparent = bg == null || bg.alpha < 8");
+        sb.AppendLine("            val isWhiteFill = bg != null && !isTransparent && bg.red > 240 && bg.green > 240 && bg.blue > 240");
+        sb.AppendLine("            background = bg ?: Color(0, 0, 0, 0)");
+        sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color(0x00, 0x7A, 0xFF)");
+        sb.AppendLine("            isOpaque = !isTransparent");
+        sb.AppendLine("            isContentAreaFilled = !isTransparent");
+        sb.AppendLine("            isBorderPainted = isWhiteFill");
+        sb.AppendLine("            if (isWhiteFill) border = BorderFactory.createLineBorder(Color(0xC6, 0xC6, 0xC8))");
+        sb.AppendLine("            horizontalAlignment = SwingConstants.LEFT");
         sb.AppendLine("            val onTap = node.prop(\"onTap\")");
         sb.AppendLine("            if (onTap != null) addActionListener { ssCallBlock(onTap) }");
         sb.AppendLine("        }");
@@ -433,19 +441,20 @@ object SmallSharpDevInspector {
         sb.AppendLine("        }");
         sb.AppendLine("        \"Spacer\" -> (Box.createRigidArea(Dimension(node.doubleProp(\"minLength\", 12.0).toInt(), node.doubleProp(\"minLength\", 12.0).toInt())) as JComponent)");
         sb.AppendLine("        \"ListView\" -> JPanel().apply {");
-        sb.AppendLine("            // MAUI ListView-like inset grouped rows.");
+        sb.AppendLine("            // MAUI ListView rows with hairline separators and gray selection.");
         sb.AppendLine("            layout = BoxLayout(this, BoxLayout.Y_AXIS)");
         sb.AppendLine("            isOpaque = true");
         sb.AppendLine("            background = Color.WHITE");
-        sb.AppendLine("            border = BorderFactory.createCompoundBorder(");
-        sb.AppendLine("                BorderFactory.createLineBorder(Color(0xC6, 0xC6, 0xC8)),");
-        sb.AppendLine("                BorderFactory.createEmptyBorder(0, 0, 0, 0))");
+        sb.AppendLine("            border = BorderFactory.createMatteBorder(1, 0, 1, 0, Color(0xC6, 0xC6, 0xC8))");
         sb.AppendLine("            val items = node.prop(\"items\") as? List<*> ?: emptyList<Any?>()");
         sb.AppendLine("            val onSelect = node.prop(\"onSelect\") ?: node.prop(\"onTap\")");
+        sb.AppendLine("            val selected = ssAsString(node.prop(\"selectedItem\"))");
         sb.AppendLine("            items.forEachIndexed { idx, item ->");
+        sb.AppendLine("                val label = ssAsString(item)");
+        sb.AppendLine("                val isSelected = selected.isNotEmpty() && label == selected");
         sb.AppendLine("                val row = JPanel(BorderLayout()).apply {");
         sb.AppendLine("                    isOpaque = true");
-        sb.AppendLine("                    background = Color.WHITE");
+        sb.AppendLine("                    background = if (isSelected) Color(0xE5, 0xE5, 0xEA) else Color.WHITE");
         sb.AppendLine("                    border = BorderFactory.createCompoundBorder(");
         sb.AppendLine("                        if (idx == items.lastIndex) BorderFactory.createEmptyBorder()");
         sb.AppendLine("                        else BorderFactory.createMatteBorder(0, 0, 1, 0, Color(0xC6, 0xC6, 0xC8)),");
@@ -453,7 +462,7 @@ object SmallSharpDevInspector {
         sb.AppendLine("                    minimumSize = Dimension(0, 44)");
         sb.AppendLine("                    preferredSize = Dimension(Int.MAX_VALUE, 44)");
         sb.AppendLine("                    maximumSize = Dimension(Int.MAX_VALUE, 44)");
-        sb.AppendLine("                    add(JLabel(ssAsString(item)).apply {");
+        sb.AppendLine("                    add(JLabel(label).apply {");
         sb.AppendLine("                        foreground = Color(0x1C, 0x1C, 0x1E)");
         sb.AppendLine("                        font = font.deriveFont(17f)");
         sb.AppendLine("                    }, BorderLayout.CENTER)");

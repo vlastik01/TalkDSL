@@ -514,13 +514,15 @@ public static class SmallSharpMvuEmitter
         if (page.IsFlyoutPage)
         {
             ctx.WidgetsMapped++;
-            // MAUI ContentPage defaults: light surfaces (flyout chrome + white detail), system-blue buttons.
+            // MAUI ContentPage defaults: light surfaces. Detail gets NavigationPage chrome (Menu + title).
             var flyoutExpr = page.FlyoutContent is null
-                ? "VerticalStack new spacing: 12; padding: 16; backgroundColor: '#F2F2F7'; yourself"
-                : EnsureMauiSurface(EmitWidgetExpression(page.FlyoutContent, ctx, diagnostics, indentLevel: 2), "#F2F2F7");
-            var detailExpr = page.DetailContent is null
+                ? "VerticalStack new spacing: 12; padding: 16; backgroundColor: '#FFFFFF'; yourself"
+                : EnsureMauiSurface(EmitWidgetExpression(page.FlyoutContent, ctx, diagnostics, indentLevel: 2), "#FFFFFF");
+            var detailBody = page.DetailContent is null
                 ? "VerticalStack new spacing: 12; padding: 20; backgroundColor: '#FFFFFF'; yourself"
-                : EnsureMauiSurface(EmitWidgetExpression(page.DetailContent, ctx, diagnostics, indentLevel: 2), "#FFFFFF");
+                : EnsureMauiSurface(EmitWidgetExpression(page.DetailContent, ctx, diagnostics, indentLevel: 3), "#FFFFFF");
+            var detailTitle = string.IsNullOrWhiteSpace(page.DetailTitle) ? "Detail" : page.DetailTitle!;
+            var detailExpr = WrapDetailWithNavigationChrome(detailBody, detailTitle);
             sb.AppendLine("    ^ Flyout new");
             sb.AppendLine("        isOpen: (model at: #isFlyoutOpen);");
             sb.AppendLine("        paneWidth: 280;");
@@ -545,6 +547,35 @@ public static class SmallSharpMvuEmitter
         var expr = EmitWidgetExpression(page.RootContent, ctx, diagnostics, indentLevel: 1);
         sb.AppendLine($"    ^ {expr}");
         sb.AppendLine("]");
+    }
+
+    /// <summary>
+    /// Wraps Detail content in Mac Catalyst / MAUI NavigationPage chrome:
+    /// bordered "Menu" toggle on the left and a centered page title (e.g. "Detail").
+    /// </summary>
+    private static string WrapDetailWithNavigationChrome(string detailBody, string title)
+    {
+        var escapedTitle = MauiNaming.EscapeSmalltalkString(title);
+        return
+            "VerticalStack new\n" +
+            "            spacing: 0;\n" +
+            "            backgroundColor: '#FFFFFF';\n" +
+            "            add: (HorizontalStack new\n" +
+            "                spacing: 12;\n" +
+            "                padding: 10;\n" +
+            "                backgroundColor: '#FFFFFF';\n" +
+            "                add: (Button new\n" +
+            "                    text: 'Menu';\n" +
+            "                    foregroundColor: '#1C1C1E';\n" +
+            "                    backgroundColor: '#FFFFFF';\n" +
+            "                    cornerRadius: 8;\n" +
+            "                    padding: 8;\n" +
+            "                    onTap: [ dispatch value: #toggleFlyout ];\n" +
+            "                    yourself);\n" +
+            $"                add: (Label new text: {escapedTitle}; fontSize: 17; bold; color: '#1C1C1E'; yourself);\n" +
+            "                yourself);\n" +
+            $"            add: ({detailBody});\n" +
+            "            yourself";
     }
 
     /// <summary>
@@ -668,17 +699,21 @@ public static class SmallSharpMvuEmitter
                 if (TryExtractFirstNumber(node, "FontSize", out var bfs))
                     cascades.Add($"fontSize: {bfs}");
                 AppendFontAttributes(node, cascades);
-                if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
-                    cascades.Add($"foregroundColor: {tc}");
-                else
-                    cascades.Add("foregroundColor: '#FFFFFF'");
-                // Default MAUI accent when XAML omits BackgroundColor.
+                // Mac Catalyst / default MAUI Button: borderless system-blue text (not purple fill).
+                if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
+                                       c.StartsWith("color:", StringComparison.Ordinal)))
+                {
+                    if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
+                        cascades.Add($"foregroundColor: {tc}");
+                    else
+                        cascades.Add("foregroundColor: '#007AFF'");
+                }
                 if (!cascades.Any(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal)))
-                    cascades.Add("backgroundColor: '#512BD4'");
+                    cascades.Add("backgroundColor: '#00000000'");
                 if (!cascades.Any(c => c.StartsWith("cornerRadius:", StringComparison.Ordinal)))
-                    cascades.Add("cornerRadius: 8");
+                    cascades.Add("cornerRadius: 0");
                 if (!cascades.Any(c => c.StartsWith("padding:", StringComparison.Ordinal)))
-                    cascades.Add("padding: 12");
+                    cascades.Add("padding: 8");
 
                 if (node.Bindings.TryGetValue("Command", out var cmdBinding))
                 {
@@ -777,6 +812,10 @@ public static class SmallSharpMvuEmitter
 
                 if (!node.Attributes.ContainsKey("Spacing"))
                     cascades.Add("spacing: 8");
+
+                // Highlight the active route like MAUI ListView selection.
+                if (ctx.PropsByKey.ContainsKey("route"))
+                    cascades.Add("selectedItem: (model at: #route)");
 
                 // Make rows tappable in the live desktop host / emitters that honor onSelect:.
                 if (ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
