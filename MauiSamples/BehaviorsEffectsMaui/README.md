@@ -8,7 +8,7 @@ MAUI sample that exercises **Behaviors** and **Effects** in XAML so SmallSharp m
 | 2 | `EventToCommandBehavior` Completed on Entry | `onSubmit` → `#submitEmail` |
 | 3 | Custom `SelectAllOnFocusBehavior` | `selectAllOnFocus: true` on TextField |
 | 4 | Custom `TintBackgroundBehavior` | Bake `backgroundColor` / `opacity` onto Card |
-| 5 | `FocusBorderEffect` RoutingEffect | Bake `borderColor`; optional platform focus draw |
+| 5 | `FocusBorderEffect` RoutingEffect | Bake `focusBorderColor:` (idle uses `borderColor:`) |
 | 6 | `EventToCommandBehavior` Clicked on Button | `onTap` → `#toggleHighlight` |
 
 Migrate:
@@ -23,4 +23,4 @@ Open `BehaviorsEffectsMaui-SmallSharp` in Smalltalk Browser → **Run Desktop Ap
 - `#submitEmail` (Completed → `onSubmit` / Enter)
 - `selectAllOnFocus: true` (SelectAllOnFocusBehavior)
 - tint `backgroundColor` (TintBackgroundBehavior bake)
-- `borderColor:` (FocusBorderEffect bake)
+- `focusBorderColor:` (FocusBorderEffect bake; `borderColor:` = unfocused)

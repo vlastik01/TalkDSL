@@ -16,7 +16,7 @@ public class KotlinEmitter
     {
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:",
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "focusBorderColor:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:"
     };
@@ -420,16 +420,22 @@ object SmallSharpDevInspector {
         sb.AppendLine("            val initialText = node.stringProp(\"text\", \"\")");
         sb.AppendLine("            val placeholder = node.stringProp(\"placeholder\", \"\")");
         sb.AppendLine("            if (placeholder.isNotEmpty()) toolTipText = placeholder");
-        sb.AppendLine("            val focusBorder = toAwtColor(node.colorProp(\"borderColor\") ?: node.colorProp(\"stroke\"))");
-        sb.AppendLine("            val defaultBorder = border");
-        sb.AppendLine("            if (focusBorder != null) {");
+        sb.AppendLine("            val idleBorderColor = toAwtColor(node.colorProp(\"borderColor\") ?: node.colorProp(\"stroke\"))");
+        sb.AppendLine("            val focusBorderColor = toAwtColor(node.colorProp(\"focusBorderColor\"))");
+        sb.AppendLine("            val stockBorder = border");
+        sb.AppendLine("            fun applyFieldBorder(focused: Boolean) {");
+        sb.AppendLine("                val c = if (focused) (focusBorderColor ?: idleBorderColor) else idleBorderColor");
+        sb.AppendLine("                border = when {");
+        sb.AppendLine("                    c != null && focused && focusBorderColor != null -> BorderFactory.createLineBorder(c, 3)");
+        sb.AppendLine("                    c != null -> BorderFactory.createLineBorder(c, 2)");
+        sb.AppendLine("                    else -> stockBorder");
+        sb.AppendLine("                }");
+        sb.AppendLine("            }");
+        sb.AppendLine("            if (idleBorderColor != null || focusBorderColor != null) {");
+        sb.AppendLine("                applyFieldBorder(false)");
         sb.AppendLine("                addFocusListener(object : java.awt.event.FocusAdapter() {");
-        sb.AppendLine("                    override fun focusGained(e: java.awt.event.FocusEvent?) {");
-        sb.AppendLine("                        border = BorderFactory.createLineBorder(focusBorder, 3)");
-        sb.AppendLine("                    }");
-        sb.AppendLine("                    override fun focusLost(e: java.awt.event.FocusEvent?) {");
-        sb.AppendLine("                        border = defaultBorder");
-        sb.AppendLine("                    }");
+        sb.AppendLine("                    override fun focusGained(e: java.awt.event.FocusEvent?) = applyFieldBorder(true)");
+        sb.AppendLine("                    override fun focusLost(e: java.awt.event.FocusEvent?) = applyFieldBorder(false)");
         sb.AppendLine("                })");
         sb.AppendLine("            }");
         sb.AppendLine("            val onChange = node.prop(\"onChange\")");

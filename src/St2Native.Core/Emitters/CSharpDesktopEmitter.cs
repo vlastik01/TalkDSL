@@ -649,20 +649,25 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Text = node.StringProp("text", ""),
                     Watermark = node.StringProp("placeholder", "")
                 };
-                // FocusBorderEffect bakes borderColor — apply only while focused.
-                var border = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"));
-                if (border is not null)
+                // borderColor: = idle; focusBorderColor: = focused (FocusBorderEffect bake).
+                var idleBorder = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"));
+                var focusBorder = ParseBrush(node.GetProp("focusBorderColor"));
+                void ApplyTextFieldBorder(bool focused)
                 {
-                    tb.BorderThickness = new Avalonia.Thickness(0);
-                    tb.GotFocus += (_, _) =>
-                    {
-                        tb.BorderBrush = border;
-                        tb.BorderThickness = new Avalonia.Thickness(3);
-                    };
-                    tb.LostFocus += (_, _) =>
+                    var brush = focused ? (focusBorder ?? idleBorder) : idleBorder;
+                    if (brush is null)
                     {
                         tb.BorderThickness = new Avalonia.Thickness(0);
-                    };
+                        return;
+                    }
+                    tb.BorderBrush = brush;
+                    tb.BorderThickness = new Avalonia.Thickness(focused && focusBorder is not null ? 3 : 2);
+                }
+                if (idleBorder is not null || focusBorder is not null)
+                {
+                    ApplyTextFieldBorder(false);
+                    tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
+                    tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
                 }
                 var onChange = node.GetProp("onChange");
                 if (onChange is not null)

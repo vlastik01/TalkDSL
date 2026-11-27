@@ -116,7 +116,7 @@ BehaviorsEffectsMauiApp >> view: model dispatch: dispatch [
                 bold;
                 color: '#1C1C1E';
                 yourself);
-            add: (TextField new placeholder: 'Effect draws green focus border'; borderColor: '#34C759'; yourself);
+            add: (TextField new placeholder: 'Effect draws green focus border'; focusBorderColor: '#34C759'; yourself);
             add: (Label new
                 text: '6. EventToCommandBehavior (Clicked)';
                 padding: 0;

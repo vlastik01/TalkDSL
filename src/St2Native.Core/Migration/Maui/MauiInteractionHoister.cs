@@ -103,6 +103,20 @@ public static class MauiInteractionHoister
                 // Pull attached Effect.* visual props from the host (e.g. FocusBorderEffect.BorderColor).
                 BakeAttachedVisualPropsFromHost(node, project.StyleCatalog);
 
+                if (isEffect && TryBakeFocusBorderEffect(node, attachment, project.StyleCatalog))
+                {
+                    Record(project, vm, new MauiHoistedInteraction
+                    {
+                        Kind = "Effect",
+                        SourceType = typeName,
+                        SourceFile = page.XamlFilePath,
+                        Line = attachment.Line,
+                        ControlElement = node.ElementName,
+                        Summary = $"{typeName} → TextField focusBorderColor: (idle borderColor: stays separate)."
+                    });
+                    continue;
+                }
+
                 if (TryBakeStaticVisualSetters(node, attachment, project.StyleCatalog))
                 {
                     Record(project, vm, new MauiHoistedInteraction
@@ -203,6 +217,59 @@ public static class MauiInteractionHoister
         }
     }
 
+    /// <summary>
+    /// FocusBorderEffect.BorderColor → FocusBorderColor (focused stroke).
+    /// Idle <c>borderColor:</c> is a separate TextField prop and is not overwritten.
+    /// </summary>
+    private static bool TryBakeFocusBorderEffect(
+        MauiXamlNode host,
+        MauiXamlNode attachment,
+        MauiStyleCatalog? catalog)
+    {
+        var type = attachment.ElementName;
+        if (!type.Contains("FocusBorder", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        BakeAttachedVisualPropsFromHost(host, catalog);
+
+        string? color = null;
+        if (host.Attributes.TryGetValue("BorderColor", out var bc))
+            color = bc;
+        else
+        {
+            foreach (var kv in host.Attributes)
+            {
+                if (kv.Key.EndsWith(".BorderColor", StringComparison.OrdinalIgnoreCase) ||
+                    kv.Key.Equals("FocusBorderColor", StringComparison.OrdinalIgnoreCase))
+                {
+                    color = kv.Value;
+                    break;
+                }
+            }
+        }
+
+        if (color is null && attachment.Attributes.TryGetValue("BorderColor", out var attBc))
+            color = attBc;
+
+        if (color is null)
+            return false;
+
+        if (catalog is not null && catalog.TryResolveResource(color, out var resolved))
+            color = resolved;
+
+        host.Attributes["FocusBorderColor"] = color;
+        // Do not leave BorderColor as the idle stroke — that belongs to borderColor: only.
+        host.Attributes.Remove("BorderColor");
+        foreach (var key in host.Attributes.Keys.ToList())
+        {
+            if (key.EndsWith(".BorderColor", StringComparison.OrdinalIgnoreCase) &&
+                key.Contains("FocusBorder", StringComparison.OrdinalIgnoreCase))
+                host.Attributes.Remove(key);
+        }
+
+        return true;
+    }
+
     private static bool TryBakeEffectChrome(
         MauiXamlNode host,
         MauiXamlNode attachment,
@@ -215,6 +282,7 @@ public static class MauiInteractionHoister
 
     private static bool HasBakedBorderChrome(MauiXamlNode host)
         => host.Attributes.ContainsKey("BorderColor")
+           || host.Attributes.ContainsKey("FocusBorderColor")
            || host.Attributes.ContainsKey("Stroke")
            || host.Attributes.ContainsKey("StrokeThickness");
 

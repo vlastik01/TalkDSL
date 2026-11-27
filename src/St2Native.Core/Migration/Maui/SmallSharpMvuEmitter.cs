@@ -767,9 +767,12 @@ public static class SmallSharpMvuEmitter
                     cascades.Add($"fontSize: {tfs}");
                 if (TryExtractColor(node, "TextColor", out var ttc))
                     cascades.Add($"foregroundColor: {ttc}");
+                // Idle stroke (always / unfocused). FocusBorderEffect bakes FocusBorderColor instead.
                 if (TryExtractColor(node, "BorderColor", out var border) ||
                     TryExtractColor(node, "Stroke", out border))
                     cascades.Add($"borderColor: {border}");
+                if (TryExtractColor(node, "FocusBorderColor", out var focusBorder))
+                    cascades.Add($"focusBorderColor: {focusBorder}");
                 if (node.Attributes.TryGetValue("selectAllOnFocus", out var saof) &&
                     saof.Equals("true", StringComparison.OrdinalIgnoreCase))
                     cascades.Add("selectAllOnFocus: true");
