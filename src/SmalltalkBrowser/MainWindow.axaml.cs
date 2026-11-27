@@ -1006,11 +1006,20 @@ public class LiveDesktopAppWindow : Window
                 if (bg is not null) tb.Background = bg;
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
                 if (fg is not null) tb.Foreground = fg;
+                // FocusBorderEffect (RoutingEffect) → borderColor shown only while focused.
                 var border = ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"));
                 if (border is not null)
                 {
-                    tb.BorderBrush = border;
-                    tb.BorderThickness = new Avalonia.Thickness(2);
+                    tb.BorderThickness = new Avalonia.Thickness(0);
+                    tb.GotFocus += (_, _) =>
+                    {
+                        tb.BorderBrush = border;
+                        tb.BorderThickness = new Avalonia.Thickness(3);
+                    };
+                    tb.LostFocus += (_, _) =>
+                    {
+                        tb.BorderThickness = new Avalonia.Thickness(0);
+                    };
                 }
                 if (GetProp(node, "onChange") is StBlock changeBlock)
                     tb.TextChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(tb.Text ?? ""));

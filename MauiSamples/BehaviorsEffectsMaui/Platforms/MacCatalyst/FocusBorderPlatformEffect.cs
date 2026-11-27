@@ -1,56 +1,60 @@
-using CoreAnimation;
 using CoreGraphics;
 using Microsoft.Maui.Controls.Platform;
 using UIKit;
 
 namespace BehaviorsEffectsMaui.Effects;
 
-/// <summary>Mac Catalyst platform resolution for <see cref="FocusBorderEffect"/>.</summary>
+/// <summary>Mac Catalyst platform resolution for <see cref="FocusBorderEffect"/> — stroke on focus.</summary>
 public sealed class FocusBorderPlatformEffect : PlatformEffect
 {
-    private CALayer? _border;
+    private UITextField? _field;
+    private nfloat _savedWidth;
+    private CGColor? _savedColor;
 
     protected override void OnAttached()
     {
         var view = Control ?? Container;
-        if (view is null) return;
+        if (view is not UITextField field) return;
 
-        var color = FocusBorderEffect.GetBorderColor(Element);
-        var cg = color.ToCGColor();
+        _field = field;
+        _savedWidth = field.Layer.BorderWidth;
+        _savedColor = field.Layer.BorderColor;
 
-        // Entry on Catalyst may be UITextField or a wrapper UIView.
-        if (view is UITextField field)
-        {
-            field.BorderStyle = UITextBorderStyle.None;
-            field.Layer.BorderWidth = 2f;
-            field.Layer.BorderColor = cg;
-            field.Layer.CornerRadius = 6f;
-            field.ClipsToBounds = true;
-            return;
-        }
-
-        _border = new CALayer
-        {
-            BorderWidth = 2f,
-            BorderColor = cg,
-            CornerRadius = 6f,
-            Frame = view.Bounds,
-            NeedsDisplayOnBoundsChange = true
-        };
-        view.Layer?.AddSublayer(_border);
+        field.EditingDidBegin += OnEditingDidBegin;
+        field.EditingDidEnd += OnEditingDidEnd;
+        Apply(field.IsFirstResponder);
     }
 
     protected override void OnDetached()
     {
-        var view = Control ?? Container;
-        if (view is UITextField field)
+        if (_field is null) return;
+
+        _field.EditingDidBegin -= OnEditingDidBegin;
+        _field.EditingDidEnd -= OnEditingDidEnd;
+        _field.Layer.BorderWidth = _savedWidth;
+        _field.Layer.BorderColor = _savedColor;
+        _field = null;
+    }
+
+    private void OnEditingDidBegin(object? sender, EventArgs e) => Apply(true);
+
+    private void OnEditingDidEnd(object? sender, EventArgs e) => Apply(false);
+
+    private void Apply(bool focused)
+    {
+        if (_field is null) return;
+        if (!focused)
         {
-            field.Layer.BorderWidth = 0f;
-            field.BorderStyle = UITextBorderStyle.RoundedRect;
+            _field.Layer.BorderWidth = 0f;
+            return;
         }
 
-        _border?.RemoveFromSuperLayer();
-        _border = null;
+        var color = FocusBorderEffect.GetBorderColor(Element);
+        _field.BorderStyle = UITextBorderStyle.None;
+        _field.Layer.BorderWidth = 3f;
+        _field.Layer.BorderColor = color.ToCGColor();
+        _field.Layer.CornerRadius = 6f;
+        _field.ClipsToBounds = true;
     }
 }
 
