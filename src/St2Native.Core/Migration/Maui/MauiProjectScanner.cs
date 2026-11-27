@@ -199,6 +199,34 @@ public static class MauiProjectScanner
                 ?? project.Pages.FirstOrDefault()?.PageName;
         }
 
+        // Visual style catalog + apply Style/StaticResource, then hoist Behaviors/Effects/VSM/Triggers to VM.
+        var catalog = MauiStyleCatalog.Load(project);
+        project.StyleCatalog = catalog;
+        foreach (var page in project.Pages)
+        {
+            catalog.LoadXamlResources(
+                page.XamlFilePath,
+                Path.GetRelativePath(fullRoot, page.XamlFilePath),
+                project.Diagnostics);
+            catalog.ApplyToTree(page.RootContent, project.Diagnostics);
+            catalog.ApplyToTree(page.FlyoutContent, project.Diagnostics);
+            catalog.ApplyToTree(page.DetailContent, project.Diagnostics);
+        }
+
+        catalog.ReportSummary(project);
+
+        foreach (var key in catalog.UnresolvedKeys)
+        {
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Warning,
+                fullRoot,
+                null,
+                $"StaticResource:{key}",
+                $"Resource '{key}' was referenced but not found in App/Resources dictionaries."));
+        }
+
+        MauiInteractionHoister.Hoist(project);
+
         return project;
     }
 

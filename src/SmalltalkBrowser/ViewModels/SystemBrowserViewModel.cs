@@ -1034,21 +1034,53 @@ public partial class SystemBrowserViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public void ContinueDebug() => Workspace.Interpreter.Debugger.Resume(DebugStepAction.Continue);
+    public void ContinueDebug()
+    {
+        var dbg = Workspace.Interpreter.Debugger;
+        if (!dbg.IsPaused) return;
+        dbg.Resume(DebugStepAction.Continue);
+    }
 
     [RelayCommand]
-    public void StepOverDebug() => Workspace.Interpreter.Debugger.Resume(DebugStepAction.StepOver);
+    public void StepOverDebug()
+    {
+        var dbg = Workspace.Interpreter.Debugger;
+        if (!dbg.IsPaused) return;
+        dbg.Resume(DebugStepAction.StepOver);
+    }
 
     [RelayCommand]
-    public void StepIntoDebug() => Workspace.Interpreter.Debugger.Resume(DebugStepAction.StepInto);
+    public void StepIntoDebug()
+    {
+        var dbg = Workspace.Interpreter.Debugger;
+        if (!dbg.IsPaused) return;
+        dbg.Resume(DebugStepAction.StepInto);
+    }
 
     [RelayCommand]
-    public void StepOutDebug() => Workspace.Interpreter.Debugger.Resume(DebugStepAction.StepOut);
+    public void StepOutDebug()
+    {
+        var dbg = Workspace.Interpreter.Debugger;
+        if (!dbg.IsPaused) return;
+        dbg.Resume(DebugStepAction.StepOut);
+    }
 
     [RelayCommand]
     public void AbortDebug()
     {
-        Workspace.Interpreter.Debugger.Resume(DebugStepAction.Abort);
+        var dbg = Workspace.Interpreter.Debugger;
+        if (dbg.IsPaused)
+            dbg.Resume(DebugStepAction.Abort);
+        else
+            dbg.ResetStepState(force: true);
+
+        // Clear UI pause chrome immediately — Resumed may be a no-op if nothing was paused.
+        IsDebuggerPaused = false;
+        CurrentDebugStatement = string.Empty;
+        CallStack.Clear();
+        FrameVariables.Clear();
+        FrameSourceLines.Clear();
+        SelectedFrameSource = string.Empty;
         DebuggerStatusText = "Aborted — idle.";
         StatusMessage = "Debug session aborted.";
     }

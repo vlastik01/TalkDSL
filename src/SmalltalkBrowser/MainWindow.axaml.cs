@@ -317,7 +317,9 @@ public partial class MainWindow : Window
             RunWorkspaceSnippet(vm, stepInto: true);
             ke.Handled = true;
         }
-        else if (vm.IsDebuggerPaused)
+        // Prefer the interpreter pause flag — UI IsDebuggerPaused lags via Dispatcher.Post
+        // and can miss the first step key or fire after the gate already resumed.
+        else if (vm.Workspace.Interpreter.Debugger.IsPaused || vm.IsDebuggerPaused)
         {
             if (ke.Key == Key.F5) { vm.ContinueDebug(); ke.Handled = true; }
             else if (ke.Key == Key.F10) { vm.StepOverDebug(); ke.Handled = true; }
@@ -351,7 +353,7 @@ public partial class MainWindow : Window
             : WorkspaceEditor.Text.Length;
 
         var dbg = vm.Workspace.Interpreter.Debugger;
-        dbg.ResetStepState();
+        dbg.ResetStepState(force: true);
         if (stepInto)
         {
             dbg.ArmStepInto();
@@ -398,7 +400,7 @@ public partial class MainWindow : Window
                 }
                 finally
                 {
-                    dbg.ResetStepState();
+                    dbg.ResetStepState(force: true);
                 }
             }
         }, token);
@@ -538,7 +540,8 @@ public class LiveDesktopAppWindow : Window
             var (initialModel, initialCmd) = StTransition.Unwrap(_workspace.Interpreter.SendMessage(_instance, "init"));
             _model = initialModel;
             ReconcileSubscriptions();
-            _workspace.Interpreter.Debugger.ResetStepState();
+            // Force-clear leftover Debug It step mode before the first view paint.
+            _workspace.Interpreter.Debugger.ResetStepState(force: true);
             RenderCurrentModel();
             _effectRunner.Execute(initialCmd);
         });
@@ -604,6 +607,8 @@ public class LiveDesktopAppWindow : Window
                     }
                     finally
                     {
+                        // Preserve an active Step Into/Over session across queued MVU work;
+                        // only clears when idle (Continue) so the next message is not sticky-stepping.
                         _workspace.Interpreter.Debugger.ResetStepState();
                         Interlocked.Decrement(ref _pendingCount);
                         _onCycleFinished?.Invoke();
@@ -627,6 +632,7 @@ public class LiveDesktopAppWindow : Window
             _workspace.Interpreter.SendMessage(_instance, "update:model:", msg, _model));
         _model = nextModel;
         ReconcileSubscriptions();
+        // Do not force-clear here: Step Into/Over must survive update: → view: in the same cycle.
         _workspace.Interpreter.Debugger.ResetStepState();
         RenderCurrentModel();
         _effectRunner.Execute(nextCmd);

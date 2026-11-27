@@ -5,17 +5,40 @@
              x:Class="TaskCounterMaui.MainPage"
              x:DataType="vm:MainViewModel"
              Title="Task Counter">
+    <ContentPage.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Resources/Styles/Colors.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <Style x:Key="TitleLabelStyle" TargetType="Label">
+                <Setter Property="FontSize" Value="24" />
+                <Setter Property="FontAttributes" Value="Bold" />
+                <Setter Property="TextColor" Value="{StaticResource PrimaryText}" />
+            </Style>
+
+            <Style TargetType="Button">
+                <Setter Property="BackgroundColor" Value="{StaticResource PrimaryAccent}" />
+                <Setter Property="TextColor" Value="White" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Padding" Value="12" />
+            </Style>
+        </ResourceDictionary>
+    </ContentPage.Resources>
+
     <ScrollView>
         <VerticalStackLayout Padding="20" Spacing="14">
             <Label Text="MAUI Task Counter"
-                   FontSize="24"
-                   FontAttributes="Bold" />
+                   Style="{StaticResource TitleLabelStyle}" />
 
-            <Frame Padding="14" CornerRadius="10" BackgroundColor="#1E1E2E">
+            <Frame Padding="14"
+                   CornerRadius="10"
+                   BackgroundColor="{StaticResource CardSurface}">
                 <VerticalStackLayout Spacing="10">
                     <Label Text="{Binding Count, StringFormat='Count: {0}'}"
                            FontSize="20"
-                           FontAttributes="Bold" />
+                           FontAttributes="Bold"
+                           TextColor="White" />
                     <HorizontalStackLayout Spacing="10">
                         <Button Text="-" Command="{Binding DecrementCommand}" />
                         <Button Text="+" Command="{Binding IncrementCommand}" />
@@ -39,7 +62,48 @@
             </HorizontalStackLayout>
             <Label Text="{Binding QuoteResponse}" FontSize="13" />
 
-            <!-- Unsupported control to verify gap reporting -->
+            <!-- Gesture → ViewModel command (hoisted) -->
+            <Label Text="Tap to refresh quote"
+                   FontSize="14"
+                   TextColor="{StaticResource PrimaryAccent}">
+                <Label.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding FetchQuoteCommand}" />
+                </Label.GestureRecognizers>
+            </Label>
+
+            <!-- Event→Command behavior pattern (hoisted to onTap / VM) -->
+            <Label Text="Behavior-driven increment"
+                   FontSize="14">
+                <Label.Behaviors>
+                    <EventToCommandBehavior EventName="Tapped" Command="{Binding IncrementCommand}" />
+                </Label.Behaviors>
+            </Label>
+
+            <!-- VisualStateManager → model #buttonState + view match: -->
+            <Button x:Name="StatefulButton"
+                    Text="Stateful"
+                    Command="{Binding ResetCommand}">
+                <VisualStateManager.VisualStateGroups>
+                    <VisualStateGroupList>
+                        <VisualStateGroup Name="CommonStates">
+                            <VisualState Name="Normal">
+                                <VisualState.Setters>
+                                    <Setter Property="BackgroundColor" Value="{StaticResource PrimaryAccent}" />
+                                    <Setter Property="TextColor" Value="White" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState Name="Disabled">
+                                <VisualState.Setters>
+                                    <Setter Property="BackgroundColor" Value="#C6C6C8" />
+                                    <Setter Property="TextColor" Value="#8E8E93" />
+                                    <Setter Property="Opacity" Value="0.6" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                    </VisualStateGroupList>
+                </VisualStateManager.VisualStateGroups>
+            </Button>
+
             <Switch IsToggled="{Binding DarkMode}" />
         </VerticalStackLayout>
     </ScrollView>

@@ -642,21 +642,7 @@ public static class SmallSharpMvuEmitter
         ctx.WidgetsMapped++;
         var cascades = new List<string>();
 
-        // Common View styling props.
-        if (TryExtractFirstNumber(node, "Padding", out var padding))
-            cascades.Add($"padding: {padding}");
-        if (TryExtractFirstNumber(node, "Spacing", out var spacing))
-            cascades.Add($"spacing: {spacing}");
-        if (TryExtractFirstNumber(node, "CornerRadius", out var radius))
-            cascades.Add($"cornerRadius: {radius}");
-        if (TryExtractFirstNumber(node, "WidthRequest", out var width))
-            cascades.Add($"width: {width}");
-        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
-            cascades.Add($"height: {height}");
-        if (TryExtractFirstNumber(node, "Opacity", out var opacity))
-            cascades.Add($"opacity: {opacity}");
-        if (TryExtractColor(node, "BackgroundColor", out var bg))
-            cascades.Add($"backgroundColor: {bg}");
+        AppendCommonVisualProps(node, cascades, diagnostics);
 
         switch (widgetClass)
         {
@@ -666,15 +652,12 @@ public static class SmallSharpMvuEmitter
                 cascades.Insert(0, $"text: {textExpr}");
                 if (TryExtractFirstNumber(node, "FontSize", out var fs))
                     cascades.Add($"fontSize: {fs}");
-                if (node.Attributes.TryGetValue("FontAttributes", out var fa))
-                {
-                    if (fa.Contains("Bold", StringComparison.OrdinalIgnoreCase)) cascades.Add("bold");
-                    if (fa.Contains("Italic", StringComparison.OrdinalIgnoreCase)) cascades.Add("italic");
-                }
-                if (TryExtractColor(node, "TextColor", out var tc))
+                AppendFontAttributes(node, cascades);
+                if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
                     cascades.Add($"color: {tc}");
                 else
                     cascades.Add("color: '#1C1C1E'"); // MAUI / iOS label primary
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                 break;
             }
 
@@ -682,7 +665,10 @@ public static class SmallSharpMvuEmitter
             {
                 var textExpr = ResolveTextExpression(node, ctx, fallback: "Button");
                 cascades.Insert(0, $"text: {textExpr}");
-                if (TryExtractColor(node, "TextColor", out var tc))
+                if (TryExtractFirstNumber(node, "FontSize", out var bfs))
+                    cascades.Add($"fontSize: {bfs}");
+                AppendFontAttributes(node, cascades);
+                if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
                     cascades.Add($"foregroundColor: {tc}");
                 else
                     cascades.Add("foregroundColor: '#FFFFFF'");
@@ -716,6 +702,10 @@ public static class SmallSharpMvuEmitter
                     var sym = MauiNaming.ToCamelCase(clickedHandler.Replace("On", ""));
                     cascades.Add($"onTap: [ dispatch value: #{sym} ]");
                 }
+                else
+                {
+                    AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
+                }
                 break;
             }
 
@@ -735,6 +725,11 @@ public static class SmallSharpMvuEmitter
 
                 if (node.Attributes.TryGetValue("Placeholder", out var ph))
                     cascades.Add($"placeholder: {MauiNaming.EscapeSmalltalkString(ph)}");
+                if (TryExtractFirstNumber(node, "FontSize", out var tfs))
+                    cascades.Add($"fontSize: {tfs}");
+                if (TryExtractColor(node, "TextColor", out var ttc))
+                    cascades.Add($"foregroundColor: {ttc}");
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
                 break;
             }
 
@@ -764,6 +759,7 @@ public static class SmallSharpMvuEmitter
 
                 if (TryExtractColor(node, "OnColor", out var onColor))
                     cascades.Add($"foregroundColor: {onColor}");
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
                 break;
             }
 
@@ -787,6 +783,10 @@ public static class SmallSharpMvuEmitter
                 {
                     cascades.Add(
                         "onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]");
+                }
+                else
+                {
+                    AppendHoistedEvents(node, cascades, ctx, prefer: "onSelect");
                 }
 
                 if (node.HasItemTemplate)
@@ -836,14 +836,31 @@ public static class SmallSharpMvuEmitter
             case "Card":
             case "__layoutChildren":
             {
+                if (widgetClass == "Card")
+                {
+                    if (TryExtractFirstNumber(node, "Shadow", out var elev) ||
+                        TryExtractFirstNumber(node, "Elevation", out elev))
+                        cascades.Add($"elevation: {elev}");
+                    else if (node.Attributes.ContainsKey("Shadow") ||
+                             node.Children.Any(c => c.ElementName.Contains("Shadow", StringComparison.OrdinalIgnoreCase)))
+                        cascades.Add("elevation: 4");
+                }
+
                 foreach (var child in node.Children)
                 {
+                    // Skip leftover attachment nodes if any survived stripping.
+                    if (IsAttachmentElementName(child.ElementName))
+                        continue;
                     var childExpr = EmitWidgetExpression(child, ctx, diagnostics, indentLevel + 1);
                     cascades.Add($"add: ({childExpr})");
                 }
                 break;
             }
         }
+
+        // VSM / DataTrigger: wrap widget in a match: on the hoisted model key.
+        if (!string.IsNullOrWhiteSpace(node.VisualStateModelKey) && node.VisualStateSetters.Count > 0)
+            return EmitVisualStateWrappedWidget(widgetClass, cascades, node, pad, indentLevel);
 
         if (cascades.Count == 0)
             return $"{widgetClass} new yourself";
@@ -861,6 +878,246 @@ public static class SmallSharpMvuEmitter
             sb.AppendLine($"{pad}{c};");
         sb.Append($"{pad}yourself");
         return sb.ToString();
+    }
+
+    private static void AppendCommonVisualProps(
+        MauiXamlNode node,
+        List<string> cascades,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        if (TryExtractFirstNumber(node, "Padding", out var padding))
+            cascades.Add($"padding: {padding}");
+        else if (TryExtractFirstNumber(node, "Margin", out var margin))
+            cascades.Add($"padding: {margin}");
+
+        if (TryExtractFirstNumber(node, "Spacing", out var spacing))
+            cascades.Add($"spacing: {spacing}");
+        if (TryExtractFirstNumber(node, "CornerRadius", out var radius))
+            cascades.Add($"cornerRadius: {radius}");
+        if (TryExtractFirstNumber(node, "WidthRequest", out var width))
+            cascades.Add($"width: {width}");
+        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
+            cascades.Add($"height: {height}");
+
+        var hasOpacity = TryExtractFirstNumber(node, "Opacity", out var opacity);
+        if (node.Attributes.TryGetValue("IsVisible", out var vis) &&
+            vis.Equals("False", StringComparison.OrdinalIgnoreCase))
+        {
+            cascades.Add("opacity: 0");
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                node.SourceFile,
+                node.Line,
+                $"{node.ElementName}.IsVisible",
+                "IsVisible=False mapped to opacity: 0 (layout space may still be reserved)."));
+        }
+        else if (hasOpacity)
+        {
+            cascades.Add($"opacity: {opacity}");
+        }
+
+        if (TryExtractColor(node, "BackgroundColor", out var bg) ||
+            TryExtractColor(node, "Background", out bg))
+            cascades.Add($"backgroundColor: {bg}");
+
+        if (TryMapAlignment(node, out var align))
+            cascades.Add($"alignment: #{align}");
+    }
+
+    private static void AppendFontAttributes(MauiXamlNode node, List<string> cascades)
+    {
+        if (!node.Attributes.TryGetValue("FontAttributes", out var fa)) return;
+        if (fa.Contains("Bold", StringComparison.OrdinalIgnoreCase)) cascades.Add("bold");
+        if (fa.Contains("Italic", StringComparison.OrdinalIgnoreCase)) cascades.Add("italic");
+    }
+
+    private static void AppendHoistedEvents(
+        MauiXamlNode node,
+        List<string> cascades,
+        PageEmitContext ctx,
+        string prefer)
+    {
+        foreach (var kv in node.HoistedEventCommands)
+        {
+            var evt = kv.Key;
+            var msg = kv.Value;
+            if (cascades.Any(c => c.StartsWith(evt + ":", StringComparison.Ordinal)))
+                continue;
+            if (!string.IsNullOrEmpty(prefer) && evt != prefer && node.HoistedEventCommands.ContainsKey(prefer))
+                continue;
+            cascades.Add(evt == "onSelect"
+                ? $"{evt}: [ :item | dispatch value: #{{ #type -> #{msg}. #value -> item asString }} ]"
+                : evt == "onChange"
+                    ? $"{evt}: [ :val | dispatch value: #{{ #type -> #{msg}. #value -> val }} ]"
+                    : $"{evt}: [ dispatch value: #{msg} ]");
+        }
+    }
+
+    private static bool TryMapAlignment(MauiXamlNode node, out string align)
+    {
+        align = "start";
+        string? raw = null;
+        if (node.Attributes.TryGetValue("HorizontalOptions", out var ho))
+            raw = ho;
+        else if (node.Attributes.TryGetValue("VerticalOptions", out var vo))
+            raw = vo;
+        else if (node.Attributes.TryGetValue("HorizontalTextAlignment", out var hta))
+            raw = hta;
+        else if (node.Attributes.TryGetValue("VerticalTextAlignment", out var vta))
+            raw = vta;
+        if (raw is null) return false;
+
+        align = raw.Trim().ToLowerInvariant() switch
+        {
+            "start" or "left" or "top" or "leading" => "start",
+            "center" => "center",
+            "end" or "right" or "bottom" or "trailing" => "end",
+            "fill" or "fillandexpand" or "stretch" => "stretch",
+            _ when raw.Contains("Center", StringComparison.OrdinalIgnoreCase) => "center",
+            _ when raw.Contains("End", StringComparison.OrdinalIgnoreCase) => "end",
+            _ when raw.Contains("Fill", StringComparison.OrdinalIgnoreCase) => "stretch",
+            _ => "start"
+        };
+        return true;
+    }
+
+    private static bool IsAttachmentElementName(string name)
+        => name.EndsWith(".Behaviors", StringComparison.OrdinalIgnoreCase)
+           || name.Equals("Behaviors", StringComparison.OrdinalIgnoreCase)
+           || name.EndsWith(".Effects", StringComparison.OrdinalIgnoreCase)
+           || name.Equals("Effects", StringComparison.OrdinalIgnoreCase)
+           || name.Contains("VisualState", StringComparison.OrdinalIgnoreCase)
+           || name.EndsWith(".Triggers", StringComparison.OrdinalIgnoreCase)
+           || name.Equals("Triggers", StringComparison.OrdinalIgnoreCase)
+           || name.EndsWith(".GestureRecognizers", StringComparison.OrdinalIgnoreCase)
+           || name.Equals("GestureRecognizers", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Emit a match: on the hoisted visual-state model key, with per-state cascade overrides.
+    /// </summary>
+    private static string EmitVisualStateWrappedWidget(
+        string widgetClass,
+        List<string> baseCascades,
+        MauiXamlNode node,
+        string pad,
+        int indentLevel)
+    {
+        var key = node.VisualStateModelKey!;
+        var innerPad = new string(' ', (indentLevel + 2) * 4);
+        var branchPad = new string(' ', (indentLevel + 3) * 4);
+        var sb = new StringBuilder();
+        sb.AppendLine($"(model at: #{key}) match: #{{");
+
+        foreach (var state in node.VisualStateSetters.OrderBy(s => s.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var merged = new List<string>(baseCascades);
+            foreach (var setter in state.Value)
+            {
+                var cascade = MapVisualSetterToCascade(setter.Key, setter.Value);
+                if (cascade is null) continue;
+                var prefix = cascade.Split(':')[0] + ":";
+                merged.RemoveAll(c => c.StartsWith(prefix, StringComparison.Ordinal));
+                // TextColor also replaces a prior color: cascade on labels.
+                if (setter.Key.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
+                    merged.RemoveAll(c => c.StartsWith("color:", StringComparison.Ordinal));
+                merged.Add(cascade);
+                if (setter.Key.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
+                    merged.Add($"color: {FormatColorLiteral(setter.Value.Trim())}");
+            }
+
+            // Keep MAUI VisualState names (Normal/Disabled/...) as symbol text.
+            var stateSym = Regex.Replace(state.Key, @"[^A-Za-z0-9_]", "");
+            if (string.IsNullOrEmpty(stateSym)) stateSym = "state";
+            sb.AppendLine($"{innerPad}#{stateSym} -> [");
+            if (merged.Count == 0)
+            {
+                sb.AppendLine($"{branchPad}{widgetClass} new yourself");
+            }
+            else if (merged.Count <= 4 && merged.All(c => !c.Contains('\n')))
+            {
+                sb.AppendLine($"{branchPad}{widgetClass} new {string.Join("; ", merged)}; yourself");
+            }
+            else
+            {
+                sb.AppendLine($"{branchPad}{widgetClass} new");
+                foreach (var c in merged)
+                    sb.AppendLine($"{branchPad}    {c};");
+                sb.AppendLine($"{branchPad}    yourself");
+            }
+            sb.AppendLine($"{innerPad}].");
+        }
+
+        // Default / Normal fallback.
+        sb.AppendLine($"{innerPad}#_ -> [");
+        if (baseCascades.Count == 0)
+            sb.AppendLine($"{branchPad}{widgetClass} new yourself");
+        else if (baseCascades.Count <= 4 && baseCascades.All(c => !c.Contains('\n')))
+            sb.AppendLine($"{branchPad}{widgetClass} new {string.Join("; ", baseCascades)}; yourself");
+        else
+        {
+            sb.AppendLine($"{branchPad}{widgetClass} new");
+            foreach (var c in baseCascades)
+                sb.AppendLine($"{branchPad}    {c};");
+            sb.AppendLine($"{branchPad}    yourself");
+        }
+        sb.AppendLine($"{innerPad}]");
+        sb.Append($"{pad}}}");
+        return sb.ToString();
+    }
+
+    private static string? MapVisualSetterToCascade(string mauiProp, string value)
+    {
+        if (string.IsNullOrWhiteSpace(mauiProp)) return null;
+        var v = value.Trim();
+        if (v.StartsWith('{', StringComparison.Ordinal)) return null;
+
+        return mauiProp switch
+        {
+            _ when mauiProp.Equals("BackgroundColor", StringComparison.OrdinalIgnoreCase) ||
+                   mauiProp.Equals("Background", StringComparison.OrdinalIgnoreCase)
+                => $"backgroundColor: {FormatColorLiteral(v)}",
+            _ when mauiProp.Equals("TextColor", StringComparison.OrdinalIgnoreCase)
+                // Buttons use foregroundColor:; labels use color:. Emit both-compatible foregroundColor
+                // and also color so either widget picks it up.
+                => $"foregroundColor: {FormatColorLiteral(v)}",
+            _ when mauiProp.Equals("Color", StringComparison.OrdinalIgnoreCase)
+                => $"color: {FormatColorLiteral(v)}",
+            _ when mauiProp.Equals("FontSize", StringComparison.OrdinalIgnoreCase)
+                => $"fontSize: {v}",
+            _ when mauiProp.Equals("Opacity", StringComparison.OrdinalIgnoreCase)
+                => $"opacity: {v}",
+            _ when mauiProp.Equals("Padding", StringComparison.OrdinalIgnoreCase) ||
+                   mauiProp.Equals("Margin", StringComparison.OrdinalIgnoreCase)
+                => $"padding: {v.Split(',', ' ').FirstOrDefault() ?? v}",
+            _ when mauiProp.Equals("CornerRadius", StringComparison.OrdinalIgnoreCase)
+                => $"cornerRadius: {v.Split(',', ' ').FirstOrDefault() ?? v}",
+            _ when mauiProp.Equals("WidthRequest", StringComparison.OrdinalIgnoreCase)
+                => $"width: {v}",
+            _ when mauiProp.Equals("HeightRequest", StringComparison.OrdinalIgnoreCase)
+                => $"height: {v}",
+            _ when mauiProp.Equals("IsVisible", StringComparison.OrdinalIgnoreCase)
+                => v.Equals("False", StringComparison.OrdinalIgnoreCase) ? "opacity: 0" : "opacity: 1",
+            _ when mauiProp.Equals("FontAttributes", StringComparison.OrdinalIgnoreCase) &&
+                   v.Contains("Bold", StringComparison.OrdinalIgnoreCase)
+                => "bold",
+            _ => null
+        };
+    }
+
+    private static string FormatColorLiteral(string raw)
+    {
+        var t = raw.Trim();
+        if (t.StartsWith('#'))
+            return MauiNaming.EscapeSmalltalkString(t);
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "blue", "red", "green", "yellow", "orange", "purple", "pink",
+            "gray", "grey", "white", "black", "transparent", "clear",
+            "cyan", "teal", "indigo", "mint", "brown"
+        };
+        if (known.Contains(t))
+            return "#" + t.ToLowerInvariant();
+        return MauiNaming.EscapeSmalltalkString(t);
     }
 
     private static string EmitGridAsStacks(

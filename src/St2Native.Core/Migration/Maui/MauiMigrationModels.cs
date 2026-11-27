@@ -45,6 +45,31 @@ public sealed class MauiXamlNode
     public int GridRow { get; set; }
     public int GridColumn { get; set; }
     public bool HasItemTemplate { get; set; }
+
+    /// <summary>Visual-state key on the MVU model when VSM was hoisted for this control.</summary>
+    public string? VisualStateModelKey { get; set; }
+
+    /// <summary>VSM state name → visual attribute overrides (already resolved).</summary>
+    public Dictionary<string, Dictionary<string, string>> VisualStateSetters { get; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Event name on the SmallSharp widget (onTap/onChange/onSelect) → command message symbol.</summary>
+    public Dictionary<string, string> HoistedEventCommands { get; } =
+        new(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>Record of a Behavior/Effect/VSM/Trigger/gesture lowered onto the ViewModel.</summary>
+public sealed class MauiHoistedInteraction
+{
+    public string Kind { get; set; } = string.Empty; // Behavior | Effect | VisualState | Trigger | Gesture
+    public string SourceType { get; set; } = string.Empty;
+    public string SourceFile { get; set; } = string.Empty;
+    public int Line { get; set; }
+    public string? ControlElement { get; set; }
+    public string? ModelKey { get; set; }
+    public string? MessageSymbol { get; set; }
+    public string Summary { get; set; } = string.Empty;
+    public bool IsStubGap { get; set; }
 }
 
 public sealed class MauiStateProperty
@@ -111,6 +136,7 @@ public sealed class MauiViewModelInfo
     public string FilePath { get; set; } = string.Empty;
     public List<MauiStateProperty> Properties { get; } = new();
     public List<MauiCommandInfo> Commands { get; } = new();
+    public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
 }
 
 public sealed class MauiPageInfo
@@ -141,6 +167,8 @@ public sealed class MauiProjectInfo
     public List<string> RemovedMauiHandlers { get; } = new();
     public bool UsesFlyoutChrome { get; set; }
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
+    public MauiStyleCatalog? StyleCatalog { get; set; }
+    public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
 }
 
 public sealed class MauiMigrationResult

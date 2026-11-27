@@ -394,7 +394,44 @@ public static class MauiMigrator
         sb.AppendLine($"- Commands migrated: **{result.CommandsMigrated}**");
         sb.AppendLine($"- Widgets mapped: **{result.WidgetsMapped}**");
         sb.AppendLine($"- Diagnostics: **{result.GapCount}** gap(s), **{result.WarningCount}** warning(s), **{result.InfoCount}** info");
+        if (project.StyleCatalog is not null)
+        {
+            sb.AppendLine($"- Style catalog: **{project.StyleCatalog.ColorCount}** resource value(s), **{project.StyleCatalog.StyleCount}** style(s)");
+            sb.AppendLine($"- Resources resolved: **{project.StyleCatalog.ResolvedKeys.Count}**, unresolved: **{project.StyleCatalog.UnresolvedKeys.Count}**");
+        }
+        sb.AppendLine($"- Interactions hoisted: **{project.HoistedInteractions.Count}**");
         sb.AppendLine();
+
+        if (project.StyleCatalog is not null)
+        {
+            sb.AppendLine("## Styles & resources");
+            sb.AppendLine();
+            if (project.StyleCatalog.ResolvedKeys.Count == 0 && project.StyleCatalog.UnresolvedKeys.Count == 0)
+                sb.AppendLine("_No StaticResource/DynamicResource lookups during this migrate._");
+            else
+            {
+                foreach (var key in project.StyleCatalog.ResolvedKeys)
+                    sb.AppendLine($"- Resolved `{key}`");
+                foreach (var key in project.StyleCatalog.UnresolvedKeys)
+                    sb.AppendLine($"- **Unresolved** `{key}`");
+            }
+            sb.AppendLine();
+        }
+
+        if (project.HoistedInteractions.Count > 0)
+        {
+            sb.AppendLine("## Behaviors / Effects / VSM / Triggers (hoisted to ViewModel)");
+            sb.AppendLine();
+            foreach (var h in project.HoistedInteractions)
+            {
+                var loc = h.Line > 0 ? $"{h.SourceFile}:{h.Line}" : h.SourceFile;
+                var target = !string.IsNullOrWhiteSpace(h.MessageSymbol)
+                    ? $"#{h.MessageSymbol}"
+                    : (!string.IsNullOrWhiteSpace(h.ModelKey) ? $"#{h.ModelKey}" : "(inline)");
+                sb.AppendLine($"- **[{h.Kind}]** `{h.SourceType}` on `<{h.ControlElement}>` → {target} (`{loc}`): {h.Summary}");
+            }
+            sb.AppendLine();
+        }
 
         AppendDiagnosticSection(sb, "Migration Gaps (Manual Follow-up Required)", result.Diagnostics.Where(d => d.Severity == MauiDiagnosticSeverity.Gap).ToList());
         AppendDiagnosticSection(sb, "Warnings (Simplified / Best-Effort Mappings)", result.Diagnostics.Where(d => d.Severity == MauiDiagnosticSeverity.Warning).ToList());

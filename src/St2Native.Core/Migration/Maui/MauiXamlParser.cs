@@ -81,15 +81,7 @@ public static class MauiXamlParser
             }
             if (child.Name.LocalName.Contains('.'))
             {
-                if (child.Name.LocalName == "ContentPage.Resources")
-                {
-                    diagnostics.Add(new MauiMigrationDiagnostic(
-                        MauiDiagnosticSeverity.Warning,
-                        relativePath,
-                        GetLine(child),
-                        "ContentPage.Resources",
-                        "Page-level XAML Resources/Styles/Converters are not automatically converted; inline visual styles are preserved."));
-                }
+                // Page-level Resources are ingested by MauiStyleCatalog after scan.
                 continue;
             }
             contentElement = child;
@@ -296,12 +288,8 @@ public static class MauiXamlParser
             else if (val.StartsWith("{StaticResource", StringComparison.OrdinalIgnoreCase) ||
                      val.StartsWith("{DynamicResource", StringComparison.OrdinalIgnoreCase))
             {
-                diagnostics.Add(new MauiMigrationDiagnostic(
-                    MauiDiagnosticSeverity.Warning,
-                    relativePath,
-                    node.Line,
-                    $"{node.ElementName}.{localName}",
-                    $"Markup extension '{val}' is not resolved in MVP; attribute omitted."));
+                // Leave the markup in place; MauiStyleCatalog resolves it during ApplyToTree.
+                node.Attributes[localName] = val;
             }
             else
             {
@@ -349,6 +337,11 @@ public static class MauiXamlParser
                     var cr = rr?.Attribute("CornerRadius")?.Value;
                     if (!string.IsNullOrWhiteSpace(cr))
                         node.Attributes["CornerRadius"] = cr;
+                }
+                else if (IsInteractionAttachmentProperty(propName))
+                {
+                    // Keep Behaviors/Effects/VSM/Triggers/gestures as children so the hoister can lower them to VM.
+                    node.Children.Add(ParseElement(child, relativePath, diagnostics));
                 }
                 continue;
             }
@@ -446,6 +439,15 @@ public static class MauiXamlParser
             return s[1..^1];
         return s;
     }
+
+    private static bool IsInteractionAttachmentProperty(string propName)
+        => propName.Equals("Behaviors", StringComparison.OrdinalIgnoreCase)
+           || propName.Equals("Effects", StringComparison.OrdinalIgnoreCase)
+           || propName.Equals("Triggers", StringComparison.OrdinalIgnoreCase)
+           || propName.Equals("GestureRecognizers", StringComparison.OrdinalIgnoreCase)
+           || propName.Equals("VisualStateGroups", StringComparison.OrdinalIgnoreCase)
+           || propName.Equals("Setters", StringComparison.OrdinalIgnoreCase)
+           || propName.Contains("VisualState", StringComparison.OrdinalIgnoreCase);
 
     private static int GetLine(XObject obj)
         => obj is IXmlLineInfo li && li.HasLineInfo() ? li.LineNumber : 0;
