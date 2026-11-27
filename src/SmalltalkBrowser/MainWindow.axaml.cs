@@ -1006,8 +1006,37 @@ public class LiveDesktopAppWindow : Window
                 if (bg is not null) tb.Background = bg;
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
                 if (fg is not null) tb.Foreground = fg;
+                var border = ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"));
+                if (border is not null)
+                {
+                    tb.BorderBrush = border;
+                    tb.BorderThickness = new Avalonia.Thickness(2);
+                }
                 if (GetProp(node, "onChange") is StBlock changeBlock)
                     tb.TextChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(tb.Text ?? ""));
+                // Migrated Entry.Completed / EventToCommandBehavior → onSubmit (Return / Enter).
+                if (GetProp(node, "onSubmit") is StBlock submitBlock)
+                {
+                    tb.KeyDown += (_, e) =>
+                    {
+                        if (e.Key == Avalonia.Input.Key.Enter || e.Key == Avalonia.Input.Key.Return)
+                        {
+                            e.Handled = true;
+                            EnqueueMvuWork(() => submitBlock.Value());
+                        }
+                    };
+                }
+                // Migrated SelectAllOnFocusBehavior → selectAllOnFocus: true.
+                if (HasFlag(node, "selectAllOnFocus") ||
+                    string.Equals(GetProp(node, "selectAllOnFocus")?.ToString(), "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    tb.GotFocus += (_, _) =>
+                    {
+                        if (string.IsNullOrEmpty(tb.Text)) return;
+                        tb.SelectionStart = 0;
+                        tb.SelectionEnd = tb.Text.Length;
+                    };
+                }
                 control = tb;
                 handlesOwnBoxStyles = true;
                 break;

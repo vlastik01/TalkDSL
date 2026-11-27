@@ -16,7 +16,7 @@ public class KotlinEmitter
     {
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:",
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:"
     };
@@ -420,6 +420,8 @@ object SmallSharpDevInspector {
         sb.AppendLine("            val initialText = node.stringProp(\"text\", \"\")");
         sb.AppendLine("            val placeholder = node.stringProp(\"placeholder\", \"\")");
         sb.AppendLine("            if (placeholder.isNotEmpty()) toolTipText = placeholder");
+        sb.AppendLine("            val border = toAwtColor(node.colorProp(\"borderColor\") ?: node.colorProp(\"stroke\"))");
+        sb.AppendLine("            if (border != null) setBorder(BorderFactory.createLineBorder(border, 2))");
         sb.AppendLine("            val onChange = node.prop(\"onChange\")");
         sb.AppendLine("            if (onChange != null) {");
         sb.AppendLine("                document.addDocumentListener(object : DocumentListener {");
@@ -430,6 +432,15 @@ object SmallSharpDevInspector {
         sb.AppendLine("                    override fun insertUpdate(e: DocumentEvent?) = notifyChange()");
         sb.AppendLine("                    override fun removeUpdate(e: DocumentEvent?) = notifyChange()");
         sb.AppendLine("                    override fun changedUpdate(e: DocumentEvent?) = notifyChange()");
+        sb.AppendLine("                })");
+        sb.AppendLine("            }");
+        sb.AppendLine("            val onSubmit = node.prop(\"onSubmit\")");
+        sb.AppendLine("            if (onSubmit != null) addActionListener { ssCallBlock(onSubmit) }");
+        sb.AppendLine("            if (node.boolProp(\"selectAllOnFocus\")) {");
+        sb.AppendLine("                addFocusListener(object : java.awt.event.FocusAdapter() {");
+        sb.AppendLine("                    override fun focusGained(e: java.awt.event.FocusEvent?) {");
+        sb.AppendLine("                        SwingUtilities.invokeLater { selectAll() }");
+        sb.AppendLine("                    }");
         sb.AppendLine("                })");
         sb.AppendLine("            }");
         sb.AppendLine("        }");

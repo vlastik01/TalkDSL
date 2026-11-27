@@ -649,9 +649,36 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Text = node.StringProp("text", ""),
                     Watermark = node.StringProp("placeholder", "")
                 };
+                var border = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"));
+                if (border is not null)
+                {
+                    tb.BorderBrush = border;
+                    tb.BorderThickness = new Avalonia.Thickness(2);
+                }
                 var onChange = node.GetProp("onChange");
                 if (onChange is not null)
                     tb.TextChanged += (_, _) => SmallSharpRuntime.CallBlock(onChange, tb.Text ?? "");
+                var onSubmit = node.GetProp("onSubmit");
+                if (onSubmit is not null)
+                {
+                    tb.KeyDown += (_, e) =>
+                    {
+                        if (e.Key == Avalonia.Input.Key.Enter || e.Key == Avalonia.Input.Key.Return)
+                        {
+                            e.Handled = true;
+                            SmallSharpRuntime.CallBlock(onSubmit);
+                        }
+                    };
+                }
+                if (node.BoolProp("selectAllOnFocus"))
+                {
+                    tb.GotFocus += (_, _) =>
+                    {
+                        if (string.IsNullOrEmpty(tb.Text)) return;
+                        tb.SelectionStart = 0;
+                        tb.SelectionEnd = tb.Text.Length;
+                    };
+                }
                 control = tb;
                 handlesOwnBoxStyles = true;
                 break;

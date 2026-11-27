@@ -246,12 +246,38 @@ internal static class MauiNaming
 
     public static string CommandToMessageSymbol(string commandName)
     {
-        var baseName = commandName.Trim();
+        var baseName = NormalizeCommandPath(commandName);
         if (baseName.EndsWith("Command", StringComparison.Ordinal) && baseName.Length > "Command".Length)
             baseName = baseName[..^"Command".Length];
         if (baseName.EndsWith("Async", StringComparison.Ordinal) && baseName.Length > "Async".Length)
             baseName = baseName[..^"Async".Length];
         return ToCamelCase(baseName);
+    }
+
+    /// <summary>
+    /// Unwraps Binding paths like BindingContext.IncrementTapCommand / ThisPage.Foo.Command → IncrementTapCommand.
+    /// </summary>
+    public static string NormalizeCommandPath(string commandName)
+    {
+        var baseName = (commandName ?? "").Trim();
+        if (baseName.Length == 0) return baseName;
+        // Drop markup noise if a raw Binding string slipped through.
+        if (baseName.StartsWith("{Binding", StringComparison.OrdinalIgnoreCase))
+        {
+            var inner = baseName.Trim('{', '}');
+            const string prefix = "Binding";
+            if (inner.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                inner = inner[prefix.Length..].Trim();
+            var comma = inner.IndexOf(',');
+            if (comma >= 0) inner = inner[..comma];
+            baseName = inner.Trim();
+        }
+        if (baseName.Contains('.'))
+            baseName = baseName.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[^1];
+        if (baseName.StartsWith("BindingContext", StringComparison.OrdinalIgnoreCase) &&
+            baseName.Length == "BindingContext".Length)
+            return "Command";
+        return baseName;
     }
 
     public static string EscapeSmalltalkString(string value)

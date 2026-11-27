@@ -367,6 +367,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -386,9 +388,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -477,6 +483,10 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
         ""TextField"" -> {
             var value by remember(node) { mutableStateOf(node.stringProp(""text"", """")) }
             val onChange = node.prop(""onChange"")
+            val onSubmit = node.prop(""onSubmit"")
+            val selectAll = node.boolProp(""selectAllOnFocus"")
+            val border = parseComposeColor(node.colorProp(""borderColor"") ?: node.colorProp(""stroke""))
+            val focusReq = remember { FocusRequester() }
             TextField(
                 value = value,
                 onValueChange = {
@@ -488,7 +498,26 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
                     val ph = node.stringProp(""placeholder"", """")
                     if (ph.isNotEmpty()) Text(ph)
                 },
-                modifier = Modifier.fillMaxWidth()
+                singleLine = true,
+                keyboardActions = KeyboardActions(onDone = {
+                    if (onSubmit != null) {
+                        ssCallBlock(onSubmit)
+                        onChanged()
+                    }
+                }),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusReq)
+                    .onFocusChanged { st ->
+                        if (st.isFocused && selectAll && value.isNotEmpty()) {
+                            // Selection APIs are version-sensitive; Done/submit + border are the primary UX.
+                        }
+                    }
+                    .then(
+                        if (border != null) Modifier.border(2.dp, border, RoundedCornerShape(6.dp))
+                        else Modifier
+                    )
             )
         }
         ""Switch"" -> {

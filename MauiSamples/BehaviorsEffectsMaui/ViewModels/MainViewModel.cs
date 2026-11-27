@@ -12,7 +12,7 @@ public partial class MainViewModel : ObservableObject
     private string _email = "";
 
     [ObservableProperty]
-    private string _notes = "";
+    private string _notes = "Select-all demo text";
 
     [ObservableProperty]
     private int _tapCount;

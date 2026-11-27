@@ -254,9 +254,10 @@ public static class MauiInteractionHoister
             var ssEvent = MapMauiEventToSmallSharp(eventName, host.ElementName);
             host.HoistedEventCommands[ssEvent] = msg;
 
-            // Also wire Binding-style Command if the host is a Button without Command.
-            if (ssEvent == "onTap" && !host.Bindings.ContainsKey("Command"))
-                host.Bindings["Command"] = new MauiBinding(commandPath, null, null, $"{{Binding {commandPath}}}");
+            // Prefer the resolved leaf command name so emitters don't invent #bindingContextFoo.
+            var leafPath = MauiNaming.NormalizeCommandPath(commandPath);
+            if (ssEvent == "onTap")
+                host.Bindings["Command"] = new MauiBinding(leafPath, null, null, $"{{Binding {leafPath}}}");
 
             Record(project, vm, new MauiHoistedInteraction
             {
@@ -754,14 +755,15 @@ public static class MauiInteractionHoister
         string sourceFile,
         int line)
     {
-        var leaf = commandPath.Split('.').Last();
+        var leaf = MauiNaming.NormalizeCommandPath(commandPath);
+        var msg = MauiNaming.CommandToMessageSymbol(leaf);
         var existing = vm.Commands.FirstOrDefault(c =>
             c.CommandName.Equals(leaf, StringComparison.OrdinalIgnoreCase) ||
-            c.MessageSymbol.Equals(MauiNaming.CommandToMessageSymbol(leaf), StringComparison.OrdinalIgnoreCase));
+            c.CommandName.Equals(leaf.EndsWith("Command", StringComparison.OrdinalIgnoreCase) ? leaf : leaf + "Command", StringComparison.OrdinalIgnoreCase) ||
+            c.MessageSymbol.Equals(msg, StringComparison.OrdinalIgnoreCase));
         if (existing is not null)
             return existing.MessageSymbol;
 
-        var msg = MauiNaming.CommandToMessageSymbol(leaf);
         var cmd = new MauiCommandInfo
         {
             CommandName = leaf.EndsWith("Command", StringComparison.OrdinalIgnoreCase) ? leaf : leaf + "Command",

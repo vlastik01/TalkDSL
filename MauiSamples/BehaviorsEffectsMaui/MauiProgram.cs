@@ -1,4 +1,5 @@
 using CommunityToolkit.Maui;
+using BehaviorsEffectsMaui.Effects;
 
 namespace BehaviorsEffectsMaui;
 
@@ -10,9 +11,10 @@ public static class MauiProgram
         builder
             .UseMauiApp<App>()
             .UseMauiCommunityToolkit()
-            .ConfigureFonts(fonts =>
+            // Ensure classic EffectsFactory is registered (MAUI 11 + trim can omit it).
+            .ConfigureEffects(effects =>
             {
-                fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
+                effects.Add<FocusBorderEffect, FocusBorderPlatformEffect>();
             });
         return builder.Build();
     }

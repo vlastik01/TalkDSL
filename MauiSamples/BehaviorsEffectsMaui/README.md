@@ -4,7 +4,7 @@ MAUI sample that exercises **Behaviors** and **Effects** in XAML so SmallSharp m
 
 | # | Feature | Migration result |
 |---|---------|------------------|
-| 1 | `EventToCommandBehavior` Tapped on Label | `onTap` → `#incrementTap` |
+| 1 | `EventToCommandBehavior` Clicked on Button | `onTap` → `#incrementTap` |
 | 2 | `EventToCommandBehavior` Completed on Entry | `onSubmit` → `#submitEmail` |
 | 3 | Custom `SelectAllOnFocusBehavior` | `selectAllOnFocus: true` on TextField |
 | 4 | Custom `TintBackgroundBehavior` | Bake `backgroundColor` / `opacity` onto Card |
@@ -17,3 +17,10 @@ Migrate:
 dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/BehaviorsEffectsMaui \
   MauiSamples/BehaviorsEffectsMaui/BehaviorsEffectsMaui-SmallSharp
 ```
+
+Open `BehaviorsEffectsMaui-SmallSharp` in Smalltalk Browser → **Run Desktop App** to exercise:
+- `#incrementTap` / `#toggleHighlight` (EventToCommand → `onTap`)
+- `#submitEmail` (Completed → `onSubmit` / Enter)
+- `selectAllOnFocus: true` (SelectAllOnFocusBehavior)
+- tint `backgroundColor` (TintBackgroundBehavior bake)
+- `borderColor:` (FocusBorderEffect bake)

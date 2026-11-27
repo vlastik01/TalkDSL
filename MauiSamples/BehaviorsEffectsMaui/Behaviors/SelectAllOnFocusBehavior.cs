@@ -1,9 +1,7 @@
 namespace BehaviorsEffectsMaui.Behaviors;
 
 /// <summary>
-/// Custom Behavior: selects all text when an Entry/Editor receives focus.
-/// Migrator should hoist this to a platform stub (#behavior_SelectAllOnFocusBehavior)
-/// or map Focused → a SmallSharp focus hook.
+/// Selects all text when an Entry receives focus (works on Mac Catalyst / iOS / Android).
 /// </summary>
 public sealed class SelectAllOnFocusBehavior : Behavior<InputView>
 {
@@ -21,10 +19,14 @@ public sealed class SelectAllOnFocusBehavior : Behavior<InputView>
 
     private static void OnFocused(object? sender, FocusEventArgs e)
     {
-        if (sender is Entry entry)
+        if (sender is not Entry entry || string.IsNullOrEmpty(entry.Text))
+            return;
+
+        // Defer one tick so the native field has finished focusing (especially Mac Catalyst).
+        entry.Dispatcher.DispatchAsync(() =>
+        {
             entry.CursorPosition = 0;
-        // Full select-all needs platform cursor/selection APIs; sample keeps attach lifecycle.
-        if (sender is Entry e2 && !string.IsNullOrEmpty(e2.Text))
-            e2.CursorPosition = 0;
+            entry.SelectionLength = entry.Text.Length;
+        });
     }
 }

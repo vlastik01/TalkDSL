@@ -1265,9 +1265,13 @@ public static class SmallSharpMvuEmitter
 
     private static string ResolveCommandSymbol(string bindingPath, PageEmitContext ctx)
     {
-        if (ctx.CommandsByName.TryGetValue(bindingPath, out var cmd))
+        var leaf = MauiNaming.NormalizeCommandPath(bindingPath);
+        if (ctx.CommandsByName.TryGetValue(bindingPath, out var cmd) ||
+            ctx.CommandsByName.TryGetValue(leaf, out cmd) ||
+            ctx.CommandsByName.TryGetValue(leaf + "Command", out cmd) ||
+            ctx.CommandsByName.TryGetValue(MauiNaming.CommandToMessageSymbol(leaf), out cmd))
             return cmd.MessageSymbol;
-        return MauiNaming.CommandToMessageSymbol(bindingPath);
+        return MauiNaming.CommandToMessageSymbol(leaf);
     }
 
     private static bool TryExtractFirstNumber(MauiXamlNode node, string attrName, out string numText)

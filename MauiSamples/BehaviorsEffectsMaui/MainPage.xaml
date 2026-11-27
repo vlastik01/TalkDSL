@@ -6,8 +6,12 @@
              xmlns:behaviors="clr-namespace:BehaviorsEffectsMaui.Behaviors"
              xmlns:effects="clr-namespace:BehaviorsEffectsMaui.Effects"
              x:Class="BehaviorsEffectsMaui.MainPage"
-             x:DataType="vm:MainViewModel"
+             x:Name="ThisPage"
              Title="Behaviors &amp; Effects">
+    <!--
+      Note: no x:DataType here. Compiled bindings break CommunityToolkit EventToCommandBehavior
+      Command="{Binding …}" on Mac / Catalyst because Behaviors are outside the compiled scope.
+    -->
 
     <ContentPage.Resources>
         <ResourceDictionary>
@@ -37,70 +41,78 @@
                    FontSize="14"
                    TextColor="{StaticResource PrimaryAccent}" />
 
-            <!-- 1) CommunityToolkit EventToCommandBehavior → onTap / #incrementTap -->
-            <Label Text="1. EventToCommandBehavior (Tapped)"
+            <!-- 1) EventToCommandBehavior — Button.Clicked (Label has no CLR Tapped event) -->
+            <Label Text="1. EventToCommandBehavior (Button.Clicked)"
                    Style="{StaticResource SectionLabelStyle}" />
-            <Label Text="{Binding TapCount, StringFormat='Tap count: {0}'}"
-                   FontSize="18"
-                   TextColor="{StaticResource PrimaryAccent}">
-                <Label.Behaviors>
-                    <toolkit:EventToCommandBehavior EventName="Tapped"
-                                                    Command="{Binding IncrementTapCommand}" />
-                </Label.Behaviors>
-            </Label>
+            <Button Text="{Binding TapCount, StringFormat='Tap count: {0} — tap me'}"
+                    TextColor="{StaticResource PrimaryAccent}"
+                    BackgroundColor="#E8F1FF">
+                <Button.Behaviors>
+                    <toolkit:EventToCommandBehavior
+                        EventName="Clicked"
+                        Command="{Binding BindingContext.IncrementTapCommand, Source={x:Reference ThisPage}}" />
+                </Button.Behaviors>
+            </Button>
 
-            <!-- 2) EventToCommandBehavior on Entry Completed → #submitEmail -->
+            <!-- 2) Entry.Completed — ReturnType=Done so Mac Catalyst fires Completed -->
             <Label Text="2. EventToCommandBehavior (Entry.Completed)"
                    Style="{StaticResource SectionLabelStyle}" />
-            <Entry Placeholder="Email (press Done / Completed)"
+            <Entry Placeholder="Email — press Return / Done"
                    Text="{Binding Email, Mode=TwoWay}"
-                   Keyboard="Email">
+                   Keyboard="Email"
+                   ReturnType="Done">
                 <Entry.Behaviors>
-                    <toolkit:EventToCommandBehavior EventName="Completed"
-                                                    Command="{Binding SubmitEmailCommand}" />
+                    <toolkit:EventToCommandBehavior
+                        EventName="Completed"
+                        Command="{Binding BindingContext.SubmitEmailCommand, Source={x:Reference ThisPage}}" />
                 </Entry.Behaviors>
             </Entry>
 
-            <!-- 3) Custom SelectAllOnFocusBehavior → platform stub #behavior_SelectAllOnFocusBehavior -->
+            <!-- 3) Select-all on focus -->
             <Label Text="3. Custom SelectAllOnFocusBehavior"
                    Style="{StaticResource SectionLabelStyle}" />
-            <Entry Placeholder="Focus me — select-all behavior"
+            <Entry Placeholder="Focus me — selects all text"
                    Text="{Binding Notes, Mode=TwoWay}">
                 <Entry.Behaviors>
                     <behaviors:SelectAllOnFocusBehavior />
                 </Entry.Behaviors>
             </Entry>
 
-            <!-- 4) Custom TintBackgroundBehavior — visual props bake onto host -->
-            <Label Text="4. TintBackgroundBehavior (bake visuals)"
+            <!-- 4) Tint behavior (Border — Frame is obsolete on .NET 9+) -->
+            <Label Text="4. TintBackgroundBehavior"
                    Style="{StaticResource SectionLabelStyle}" />
-            <Frame Padding="14" CornerRadius="10">
-                <Frame.Behaviors>
+            <Border StrokeThickness="0"
+                    Padding="14"
+                    StrokeShape="RoundRectangle 10">
+                <Border.Behaviors>
                     <behaviors:TintBackgroundBehavior
                         BackgroundColor="{StaticResource TintSurface}"
                         Opacity="1.0" />
-                </Frame.Behaviors>
-                <Label Text="Tint baked from Behavior BackgroundColor / Opacity"
+                </Border.Behaviors>
+                <Label Text="Tint from Behavior BackgroundColor / Opacity"
                        TextColor="{StaticResource PrimaryText}" />
-            </Frame>
+            </Border>
 
-            <!-- 5) Classic RoutingEffect in Effects collection + attached BorderColor -->
+            <!-- 5) RoutingEffect + attached BorderColor -->
             <Label Text="5. FocusBorderEffect (RoutingEffect)"
                    Style="{StaticResource SectionLabelStyle}" />
-            <Entry Placeholder="Effect draws focus border"
+            <Entry Placeholder="Effect draws green focus border"
                    effects:FocusBorderEffect.BorderColor="{StaticResource EffectBorder}">
                 <Entry.Effects>
                     <effects:FocusBorderEffect />
                 </Entry.Effects>
             </Entry>
 
-            <!-- 6) Button with EventToCommandBehavior Clicked -->
+            <!-- 6) EventToCommandBehavior Clicked -->
             <Label Text="6. EventToCommandBehavior (Clicked)"
                    Style="{StaticResource SectionLabelStyle}" />
-            <Button Text="Toggle highlight flag">
+            <Button Text="Toggle highlight flag"
+                    BackgroundColor="#E8F1FF"
+                    TextColor="{StaticResource PrimaryAccent}">
                 <Button.Behaviors>
-                    <toolkit:EventToCommandBehavior EventName="Clicked"
-                                                    Command="{Binding ToggleHighlightCommand}" />
+                    <toolkit:EventToCommandBehavior
+                        EventName="Clicked"
+                        Command="{Binding BindingContext.ToggleHighlightCommand, Source={x:Reference ThisPage}}" />
                 </Button.Behaviors>
             </Button>
             <Label Text="{Binding HighlightOn, StringFormat='HighlightOn: {0}'}"
