@@ -1003,24 +1003,141 @@ open class MigratedFlyoutApp : SmallSharpMVUApp() {
 
     // Source: SimpleFlyoutMaui.st:6
     override fun init(): Any? {
+        // ST (SimpleFlyoutMaui.st:7): ^ #{
+        // ST (SimpleFlyoutMaui.st:8): #isFlyoutOpen -> false.
+        // ST (SimpleFlyoutMaui.st:9): #route -> 'Home'.
+        // ST (SimpleFlyoutMaui.st:10): #menuItems -> #( 'Home' 'Tasks' )
+        // ST (SimpleFlyoutMaui.st:11): }
         // Smalltalk: init
         return ssDict(listOf(SmallSharpSymbol("isFlyoutOpen") to false, SmallSharpSymbol("route") to "Home", SmallSharpSymbol("menuItems") to listOf<Any?>("Home", "Tasks")))
     }
 
     // Source: SimpleFlyoutMaui.st:15
     override fun updateModel(msg: Any?, model: Any?): Any? {
+        // ST (SimpleFlyoutMaui.st:16): rawType := msg at: #type.
+        // ST (SimpleFlyoutMaui.st:17): msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
+        // ST (SimpleFlyoutMaui.st:18): ^ msgType match: #{
+        // ST (SimpleFlyoutMaui.st:19): #toggleFlyout -> [
+        // ST (SimpleFlyoutMaui.st:20): model at: #isFlyoutOpen putImmutable: ((model at: #isFlyoutOpen) ifTrue: [ false ] ifFalse: [ true ])
+        // ST (SimpleFlyoutMaui.st:21): ].
+        // ST (SimpleFlyoutMaui.st:22): #closeFlyout -> [
+        // ST (SimpleFlyoutMaui.st:23): model at: #isFlyoutOpen putImmutable: false
+        // ST (SimpleFlyoutMaui.st:24): ].
+        // ST (SimpleFlyoutMaui.st:25): #selectHome -> [
+        // ST (SimpleFlyoutMaui.st:26): | next |
+        // ST (SimpleFlyoutMaui.st:27): next := model.
+        // ST (SimpleFlyoutMaui.st:28): next := next at: #route putImmutable: 'Home'.
+        // ST (SimpleFlyoutMaui.st:29): next := next at: #isFlyoutOpen putImmutable: false.
+        // ST (SimpleFlyoutMaui.st:30): next
+        // ST (SimpleFlyoutMaui.st:31): ].
+        // ST (SimpleFlyoutMaui.st:32): #selectTasks -> [
+        // ST (SimpleFlyoutMaui.st:33): | next |
+        // ST (SimpleFlyoutMaui.st:34): next := model.
+        // ST (SimpleFlyoutMaui.st:35): next := next at: #route putImmutable: 'Tasks'.
+        // ST (SimpleFlyoutMaui.st:36): next := next at: #isFlyoutOpen putImmutable: false.
+        // ST (SimpleFlyoutMaui.st:37): next
+        // ST (SimpleFlyoutMaui.st:38): ].
+        // ST (SimpleFlyoutMaui.st:39): #selectMenuItem -> [
+        // ST (SimpleFlyoutMaui.st:40): | next |
+        // ST (SimpleFlyoutMaui.st:41): next := model.
+        // ST (SimpleFlyoutMaui.st:42): next := next at: #route putImmutable: (msg at: #value).
+        // ST (SimpleFlyoutMaui.st:43): next := next at: #isFlyoutOpen putImmutable: false.
+        // ST (SimpleFlyoutMaui.st:44): next
+        // ST (SimpleFlyoutMaui.st:45): ].
+        // ST (SimpleFlyoutMaui.st:46): #_ -> [ model ]
+        // ST (SimpleFlyoutMaui.st:47): }
         // Smalltalk: update:model:
         var rawType: Any? = null
         var msgType: Any? = null
         rawType = ssAt(msg, SmallSharpSymbol("type"))
         msgType = (if (ssBool(ssEq(rawType, null))) ssCallBlock({ msg }) else ssCallBlock({ rawType }))
-        return ssMatch(msgType, listOf(SmallSharpSymbol("toggleFlyout") to { ssAtPutImmutable(model, SmallSharpSymbol("isFlyoutOpen"), (if (ssBool(ssAt(model, SmallSharpSymbol("isFlyoutOpen")))) ssCallBlock({ false }) else ssCallBlock({ true }))) }, SmallSharpSymbol("closeFlyout") to { ssAtPutImmutable(model, SmallSharpSymbol("isFlyoutOpen"), false) }, SmallSharpSymbol("selectHome") to { var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("route"), "Home"); next = ssAtPutImmutable(next, SmallSharpSymbol("isFlyoutOpen"), false); next }, SmallSharpSymbol("selectTasks") to { var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("route"), "Tasks"); next = ssAtPutImmutable(next, SmallSharpSymbol("isFlyoutOpen"), false); next }, SmallSharpSymbol("_") to { model }))
+        return ssMatch(msgType, listOf(SmallSharpSymbol("toggleFlyout") to { ssAtPutImmutable(model, SmallSharpSymbol("isFlyoutOpen"), (if (ssBool(ssAt(model, SmallSharpSymbol("isFlyoutOpen")))) ssCallBlock({ false }) else ssCallBlock({ true }))) }, SmallSharpSymbol("closeFlyout") to { ssAtPutImmutable(model, SmallSharpSymbol("isFlyoutOpen"), false) }, SmallSharpSymbol("selectHome") to { var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("route"), "Home"); next = ssAtPutImmutable(next, SmallSharpSymbol("isFlyoutOpen"), false); next }, SmallSharpSymbol("selectTasks") to { var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("route"), "Tasks"); next = ssAtPutImmutable(next, SmallSharpSymbol("isFlyoutOpen"), false); next }, SmallSharpSymbol("selectMenuItem") to { var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("route"), ssAt(msg, SmallSharpSymbol("value"))); next = ssAtPutImmutable(next, SmallSharpSymbol("isFlyoutOpen"), false); next }, SmallSharpSymbol("_") to { model }))
     }
 
-    // Source: SimpleFlyoutMaui.st:45
+    // Source: SimpleFlyoutMaui.st:52
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
+        // ST (SimpleFlyoutMaui.st:53): ^ Flyout new
+        // ST (SimpleFlyoutMaui.st:54): isOpen: (model at: #isFlyoutOpen);
+        // ST (SimpleFlyoutMaui.st:55): paneWidth: 280;
+        // ST (SimpleFlyoutMaui.st:56): onDismiss: [ dispatch value: #closeFlyout ];
+        // ST (SimpleFlyoutMaui.st:57): flyout: (VerticalStack new
+        // ST (SimpleFlyoutMaui.st:58): padding: 16;
+        // ST (SimpleFlyoutMaui.st:59): spacing: 12;
+        // ST (SimpleFlyoutMaui.st:60): backgroundColor: '#F2F2F7';
+        // ST (SimpleFlyoutMaui.st:61): add: (Label new text: 'Menu'; fontSize: 22; bold; color: '#1C1C1E'; yourself);
+        // ST (SimpleFlyoutMaui.st:62): add: (ListView new items: (model at: #menuItems); spacing: 8; onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]; yourself);
+        // ST (SimpleFlyoutMaui.st:63): add: (Button new
+        // ST (SimpleFlyoutMaui.st:64): text: 'Home';
+        // ST (SimpleFlyoutMaui.st:65): foregroundColor: '#FFFFFF';
+        // ST (SimpleFlyoutMaui.st:66): backgroundColor: '#512BD4';
+        // ST (SimpleFlyoutMaui.st:67): cornerRadius: 8;
+        // ST (SimpleFlyoutMaui.st:68): padding: 12;
+        // ST (SimpleFlyoutMaui.st:69): onTap: [ dispatch value: #selectHome ];
+        // ST (SimpleFlyoutMaui.st:70): yourself);
+        // ST (SimpleFlyoutMaui.st:71): add: (Button new
+        // ST (SimpleFlyoutMaui.st:72): text: 'Tasks';
+        // ST (SimpleFlyoutMaui.st:73): foregroundColor: '#FFFFFF';
+        // ST (SimpleFlyoutMaui.st:74): backgroundColor: '#512BD4';
+        // ST (SimpleFlyoutMaui.st:75): cornerRadius: 8;
+        // ST (SimpleFlyoutMaui.st:76): padding: 12;
+        // ST (SimpleFlyoutMaui.st:77): onTap: [ dispatch value: #selectTasks ];
+        // ST (SimpleFlyoutMaui.st:78): yourself);
+        // ST (SimpleFlyoutMaui.st:79): yourself);
+        // ST (SimpleFlyoutMaui.st:80): detail: (VerticalStack new
+        // ST (SimpleFlyoutMaui.st:81): padding: 20;
+        // ST (SimpleFlyoutMaui.st:82): spacing: 12;
+        // ST (SimpleFlyoutMaui.st:83): backgroundColor: '#FFFFFF';
+        // ST (SimpleFlyoutMaui.st:84): add: (Button new
+        // ST (SimpleFlyoutMaui.st:85): text: 'Open menu';
+        // ST (SimpleFlyoutMaui.st:86): foregroundColor: '#FFFFFF';
+        // ST (SimpleFlyoutMaui.st:87): backgroundColor: '#512BD4';
+        // ST (SimpleFlyoutMaui.st:88): cornerRadius: 8;
+        // ST (SimpleFlyoutMaui.st:89): padding: 12;
+        // ST (SimpleFlyoutMaui.st:90): onTap: [ dispatch value: #toggleFlyout ];
+        // ST (SimpleFlyoutMaui.st:91): yourself);
+        // ST (SimpleFlyoutMaui.st:92): add: (Label new text: ('Route: ', (model at: #route) asString); fontSize: 20; color: '#1C1C1E'; yourself);
+        // ST (SimpleFlyoutMaui.st:93): yourself);
+        // ST (SimpleFlyoutMaui.st:94): yourself
         // Smalltalk: view:dispatch:
-        return run { val _r1: Any? = SmallSharpWidget("Flyout"); ssWidgetProp(_r1, "isOpen", ssAt(model, SmallSharpSymbol("isFlyoutOpen"))); ssWidgetProp(_r1, "paneWidth", 260); ssWidgetProp(_r1, "onDismiss", { ssCallBlock(dispatch, SmallSharpSymbol("closeFlyout")) }); ssWidgetSetChild(_r1, 0, run { val _r2: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r2, "padding", 16); ssWidgetProp(_r2, "spacing", 12); ssWidgetAdd(_r2, run { val _r3: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r3, "text", "Menu"); ssWidgetProp(_r3, "fontSize", 22); ssWidgetFlag(_r3, "bold"); _r3 }); ssWidgetAdd(_r2, run { val _r4: Any? = SmallSharpWidget("ListView"); ssWidgetProp(_r4, "items", ssAt(model, SmallSharpSymbol("menuItems"))); ssWidgetProp(_r4, "spacing", 8); _r4 }); ssWidgetAdd(_r2, run { val _r5: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r5, "text", "Home"); ssWidgetProp(_r5, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("selectHome")) }); _r5 }); ssWidgetAdd(_r2, run { val _r6: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r6, "text", "Tasks"); ssWidgetProp(_r6, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("selectTasks")) }); _r6 }); _r2 }); ssWidgetSetChild(_r1, 1, run { val _r7: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r7, "padding", 20); ssWidgetProp(_r7, "spacing", 12); ssWidgetAdd(_r7, run { val _r8: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r8, "text", "Open menu"); ssWidgetProp(_r8, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("toggleFlyout")) }); _r8 }); ssWidgetAdd(_r7, run { val _r9: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r9, "text", ssConcat("Route: ", ssAsString(ssAt(model, SmallSharpSymbol("route"))))); ssWidgetProp(_r9, "fontSize", 20); _r9 }); _r7 }); _r1 }
+        return run { val _r1: Any? = SmallSharpWidget("Flyout"); ssWidgetProp(_r1, "isOpen", ssAt(model, SmallSharpSymbol("isFlyoutOpen"))); ssWidgetProp(_r1, "paneWidth", 280); ssWidgetProp(_r1, "onDismiss", { ssCallBlock(dispatch, SmallSharpSymbol("closeFlyout")) }); ssWidgetSetChild(_r1, 0, run { val _r2: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r2, "padding", 16); ssWidgetProp(_r2, "spacing", 12); ssWidgetProp(_r2, "backgroundColor", "#F2F2F7"); ssWidgetAdd(_r2, run { val _r3: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r3, "text", "Menu"); ssWidgetProp(_r3, "fontSize", 22); ssWidgetFlag(_r3, "bold"); ssWidgetProp(_r3, "color", "#1C1C1E"); _r3 }); ssWidgetAdd(_r2, run { val _r4: Any? = SmallSharpWidget("ListView"); ssWidgetProp(_r4, "items", ssAt(model, SmallSharpSymbol("menuItems"))); ssWidgetProp(_r4, "spacing", 8); ssWidgetProp(_r4, "onSelect", { item: Any? -> ssCallBlock(dispatch, ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("selectMenuItem"), SmallSharpSymbol("value") to ssAsString(item)))) }); _r4 }); ssWidgetAdd(_r2, run { val _r5: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r5, "text", "Home"); ssWidgetProp(_r5, "foregroundColor", "#FFFFFF"); ssWidgetProp(_r5, "backgroundColor", "#512BD4"); ssWidgetProp(_r5, "cornerRadius", 8); ssWidgetProp(_r5, "padding", 12); ssWidgetProp(_r5, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("selectHome")) }); _r5 }); ssWidgetAdd(_r2, run { val _r6: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r6, "text", "Tasks"); ssWidgetProp(_r6, "foregroundColor", "#FFFFFF"); ssWidgetProp(_r6, "backgroundColor", "#512BD4"); ssWidgetProp(_r6, "cornerRadius", 8); ssWidgetProp(_r6, "padding", 12); ssWidgetProp(_r6, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("selectTasks")) }); _r6 }); _r2 }); ssWidgetSetChild(_r1, 1, run { val _r7: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r7, "padding", 20); ssWidgetProp(_r7, "spacing", 12); ssWidgetProp(_r7, "backgroundColor", "#FFFFFF"); ssWidgetAdd(_r7, run { val _r8: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r8, "text", "Open menu"); ssWidgetProp(_r8, "foregroundColor", "#FFFFFF"); ssWidgetProp(_r8, "backgroundColor", "#512BD4"); ssWidgetProp(_r8, "cornerRadius", 8); ssWidgetProp(_r8, "padding", 12); ssWidgetProp(_r8, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("toggleFlyout")) }); _r8 }); ssWidgetAdd(_r7, run { val _r9: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r9, "text", ssConcat("Route: ", ssAsString(ssAt(model, SmallSharpSymbol("route"))))); ssWidgetProp(_r9, "fontSize", 20); ssWidgetProp(_r9, "color", "#1C1C1E"); _r9 }); _r7 }); _r1 }
     }
 }
 
+
+object SmallSharpDevInspector {
+    private var socket: java.net.http.WebSocket? = null
+    @Volatile private var resumeLatch: java.util.concurrent.CountDownLatch? = null
+
+    fun connect(hostIp: String = "10.0.2.2", port: Int = 5199) {
+        try {
+            val client = java.net.http.HttpClient.newHttpClient()
+            socket = client.newWebSocketBuilder()
+                .buildAsync(java.net.URI.create("ws://$hostIp:$port/inspector"), object : java.net.http.WebSocket.Listener {
+                    override fun onText(webSocket: java.net.http.WebSocket, data: CharSequence, last: Boolean): java.util.concurrent.CompletionStage<*> {
+                        if (data.toString().contains("resume")) resumeLatch?.countDown()
+                        webSocket.request(1)
+                        return java.util.concurrent.CompletableFuture.completedFuture(null)
+                    }
+                }).join()
+            System.err.println("SmallSharpDevInspector: connected to ws://$hostIp:$port/inspector")
+        } catch (ex: Exception) {
+            socket = null
+            System.err.println("SmallSharpDevInspector: connect failed ($hostIp:$port) — ${ex.message}")
+        }
+    }
+
+    fun halt(location: String, file: String, line: Int) {
+        val sock = socket
+        if (sock == null) {
+            System.err.println("SmallSharpDevInspector: not connected; ignoring halt at $location ($file:$line)")
+            return
+        }
+        val latch = java.util.concurrent.CountDownLatch(1)
+        resumeLatch = latch
+        sock.sendText("{\"event\":\"halt\",\"location\":\"$location\",\"file\":\"$file\",\"line\":$line}", true)
+        // Bound wait so a dead browser cannot ANR the device forever.
+        if (!latch.await(10, java.util.concurrent.TimeUnit.MINUTES)) {
+            System.err.println("SmallSharpDevInspector: resume timed out at $location ($file:$line)")
+        }
+    }
+}

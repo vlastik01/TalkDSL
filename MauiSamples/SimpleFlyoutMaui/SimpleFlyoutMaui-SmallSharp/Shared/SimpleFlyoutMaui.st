@@ -38,6 +38,13 @@ MigratedFlyoutApp >> update: msg model: model [
             next := next at: #isFlyoutOpen putImmutable: false.
             next
         ].
+        #selectMenuItem -> [
+            | next |
+            next := model.
+            next := next at: #route putImmutable: (msg at: #value).
+            next := next at: #isFlyoutOpen putImmutable: false.
+            next
+        ].
         #_ -> [ model ]
     }
 ]
@@ -46,21 +53,44 @@ MigratedFlyoutApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ Flyout new
         isOpen: (model at: #isFlyoutOpen);
-        paneWidth: 260;
+        paneWidth: 280;
         onDismiss: [ dispatch value: #closeFlyout ];
         flyout: (VerticalStack new
             padding: 16;
             spacing: 12;
-            add: (Label new text: 'Menu'; fontSize: 22; bold; yourself);
-            add: (ListView new items: (model at: #menuItems); spacing: 8; yourself);
-            add: (Button new text: 'Home'; onTap: [ dispatch value: #selectHome ]; yourself);
-            add: (Button new text: 'Tasks'; onTap: [ dispatch value: #selectTasks ]; yourself);
+            backgroundColor: '#F2F2F7';
+            add: (Label new text: 'Menu'; fontSize: 22; bold; color: '#1C1C1E'; yourself);
+            add: (ListView new items: (model at: #menuItems); spacing: 8; onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]; yourself);
+            add: (Button new
+                text: 'Home';
+                foregroundColor: '#FFFFFF';
+                backgroundColor: '#512BD4';
+                cornerRadius: 8;
+                padding: 12;
+                onTap: [ dispatch value: #selectHome ];
+                yourself);
+            add: (Button new
+                text: 'Tasks';
+                foregroundColor: '#FFFFFF';
+                backgroundColor: '#512BD4';
+                cornerRadius: 8;
+                padding: 12;
+                onTap: [ dispatch value: #selectTasks ];
+                yourself);
             yourself);
         detail: (VerticalStack new
             padding: 20;
             spacing: 12;
-            add: (Button new text: 'Open menu'; onTap: [ dispatch value: #toggleFlyout ]; yourself);
-            add: (Label new text: ('Route: ', (model at: #route) asString); fontSize: 20; yourself);
+            backgroundColor: '#FFFFFF';
+            add: (Button new
+                text: 'Open menu';
+                foregroundColor: '#FFFFFF';
+                backgroundColor: '#512BD4';
+                cornerRadius: 8;
+                padding: 12;
+                onTap: [ dispatch value: #toggleFlyout ];
+                yourself);
+            add: (Label new text: ('Route: ', (model at: #route) asString); fontSize: 20; color: '#1C1C1E'; yourself);
             yourself);
         yourself
 ]

@@ -54,20 +54,12 @@ if smokeTest || ssCreateMvuApp(selectedApp) == nil {
         @State private var currentName: String
         init(initial: String) { _currentName = State(initialValue: initial) }
         var body: some View {
-            VStack(spacing: 12) {
-                if ssAvailableApps.count > 1 {
-                    Picker("App", selection: $currentName) {
-                        ForEach(ssAvailableApps, id: \.self) { name in Text(name).tag(name) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                }
+            Group {
                 if let app = ssCreateMvuApp(currentName) {
                     SmallSharpMVUHostView(app: app).id(currentName)
                 }
             }
-            .padding(20)
-            .frame(minWidth: 480, minHeight: 360)
+            .frame(minWidth: 960, minHeight: 640)
         }
     }
 
@@ -75,7 +67,7 @@ if smokeTest || ssCreateMvuApp(selectedApp) == nil {
         var window: NSWindow?
         func applicationDidFinishLaunching(_ notification: Notification) {
             let win = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+                contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered,
                 defer: false)

@@ -1359,21 +1359,35 @@ object SmallSharpDevInspector {
     @Volatile private var resumeLatch: java.util.concurrent.CountDownLatch? = null
 
     fun connect(hostIp: String = "10.0.2.2", port: Int = 5199) {
-        val client = java.net.http.HttpClient.newHttpClient()
-        socket = client.newWebSocketBuilder()
-            .buildAsync(java.net.URI.create("ws://$hostIp:$port/inspector"), object : java.net.http.WebSocket.Listener {
-                override fun onText(webSocket: java.net.http.WebSocket, data: CharSequence, last: Boolean): java.util.concurrent.CompletionStage<*> {
-                    if (data.toString().contains("resume")) resumeLatch?.countDown()
-                    webSocket.request(1)
-                    return java.util.concurrent.CompletableFuture.completedFuture(null)
-                }
-            }).join()
+        try {
+            val client = java.net.http.HttpClient.newHttpClient()
+            socket = client.newWebSocketBuilder()
+                .buildAsync(java.net.URI.create("ws://$hostIp:$port/inspector"), object : java.net.http.WebSocket.Listener {
+                    override fun onText(webSocket: java.net.http.WebSocket, data: CharSequence, last: Boolean): java.util.concurrent.CompletionStage<*> {
+                        if (data.toString().contains("resume")) resumeLatch?.countDown()
+                        webSocket.request(1)
+                        return java.util.concurrent.CompletableFuture.completedFuture(null)
+                    }
+                }).join()
+            System.err.println("SmallSharpDevInspector: connected to ws://$hostIp:$port/inspector")
+        } catch (ex: Exception) {
+            socket = null
+            System.err.println("SmallSharpDevInspector: connect failed ($hostIp:$port) — ${ex.message}")
+        }
     }
 
     fun halt(location: String, file: String, line: Int) {
+        val sock = socket
+        if (sock == null) {
+            System.err.println("SmallSharpDevInspector: not connected; ignoring halt at $location ($file:$line)")
+            return
+        }
         val latch = java.util.concurrent.CountDownLatch(1)
         resumeLatch = latch
-        socket?.sendText("{\"event\":\"halt\",\"location\":\"$location\",\"file\":\"$file\",\"line\":$line}", true)
-        latch.await()
+        sock.sendText("{\"event\":\"halt\",\"location\":\"$location\",\"file\":\"$file\",\"line\":$line}", true)
+        // Bound wait so a dead browser cannot ANR the device forever.
+        if (!latch.await(10, java.util.concurrent.TimeUnit.MINUTES)) {
+            System.err.println("SmallSharpDevInspector: resume timed out at $location ($file:$line)")
+        }
     }
 }

@@ -18,7 +18,7 @@
 
 - Pages migrated: **1**
 - State properties migrated: **3**
-- Commands migrated: **4**
+- Commands migrated: **5**
 - Widgets mapped: **9**
 - Diagnostics: **0** gap(s), **0** warning(s), **4** info
 

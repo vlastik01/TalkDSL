@@ -7,6 +7,8 @@ import java.awt.Component
 import java.awt.Dimension
 import java.awt.Font
 import java.awt.GraphicsEnvironment
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
 import javax.swing.BorderFactory
 import javax.swing.Box
 import javax.swing.BoxLayout
@@ -19,6 +21,7 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.JTextField
+import javax.swing.OverlayLayout
 import javax.swing.SwingUtilities
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
@@ -94,6 +97,7 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
             }
             JScrollPane(inner)
         }
+        "Flyout" -> ssBuildFlyout(node)
         "Label" -> JLabel(node.stringProp("text", "")).apply {
             val size = node.doubleProp("fontSize", 16.0).toFloat()
             val style = (if (node.boolProp("bold")) Font.BOLD else 0) or (if (node.boolProp("italic")) Font.ITALIC else 0)
@@ -154,9 +158,110 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
     return comp
 }
 
+private fun ssFlyoutChild(node: SmallSharpWidget, index: Int): SmallSharpWidget? =
+    node.children.getOrNull(index)?.takeIf { it.kind.isNotEmpty() }
+
+private fun ssBuildFlyout(node: SmallSharpWidget): JComponent {
+    val isOpen = node.boolProp("isOpen")
+    val paneWidth = node.doubleProp("paneWidth", 250.0).toInt().coerceAtLeast(0)
+    val pane = ssFlyoutChild(node, 0)
+    val detail = ssFlyoutChild(node, 1)
+    val onDismiss = node.prop("onDismiss")
+    val root = JPanel(BorderLayout())
+    root.isOpaque = false
+    val content = JPanel(BorderLayout()).apply { isOpaque = false }
+    if (detail != null) content.add(buildSwingWidget(detail), BorderLayout.CENTER)
+    // Overlay light-dismiss: a scrim above detail (not a mouse listener on detail itself),
+    // so buttons/fields keep working when the pane is closed and only scrim clicks dismiss.
+    val center: JComponent = if (isOpen && onDismiss != null) {
+        val stack = JPanel().apply {
+            layout = OverlayLayout(this)
+            isOpaque = false
+        }
+        // Fill the overlay stack so an empty scrim still covers the detail region.
+        fun fillOverlay(child: JComponent) {
+            child.alignmentX = 0f
+            child.alignmentY = 0f
+            child.maximumSize = Dimension(Int.MAX_VALUE, Int.MAX_VALUE)
+        }
+        fillOverlay(content)
+        stack.add(content)
+        val scrim = JPanel().apply {
+            isOpaque = true
+            background = Color(0, 0, 0, 96)
+            addMouseListener(object : MouseAdapter() {
+                override fun mousePressed(e: MouseEvent?) { ssCallBlock(onDismiss) }
+            })
+        }
+        fillOverlay(scrim)
+        stack.add(scrim)
+        stack
+    } else content
+    root.add(center, BorderLayout.CENTER)
+    if (isOpen && pane != null) {
+        val drawer = JPanel(BorderLayout())
+        drawer.preferredSize = Dimension(paneWidth, 0)
+        drawer.background = Color(0x1E, 0x1E, 0x2E)
+        drawer.add(buildSwingWidget(pane), BorderLayout.CENTER)
+        root.add(drawer, BorderLayout.WEST)
+    }
+    return root
+}
+
+/**
+ * Jetpack Compose mapping for Flyout. Children[0] is the drawer sheet and
+ * Children[1] is the detail content. isOpen drives the drawer state and
+ * paneWidth sizes ModalDrawerSheet. Dismissing the drawer runs onDismiss.
+ */
+@Suppress("unused")
+private const val SmallSharpFlyoutCompose = """
+@Composable
+fun SmallSharpFlyout(
+    node: SmallSharpWidget,
+    renderChild: @Composable (SmallSharpWidget) -> Unit
+) {
+    val isOpen = node.boolProp("isOpen")
+    val paneWidth = node.doubleProp("paneWidth", 250.0).dp
+    val pane = node.children.getOrNull(0)
+    val detail = node.children.getOrNull(1)
+    val onDismiss = node.prop("onDismiss")
+    val drawerState = rememberDrawerState(
+        initialValue = if (isOpen) DrawerValue.Open else DrawerValue.Closed
+    )
+    var wasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(isOpen) {
+        if (isOpen && drawerState.currentValue != DrawerValue.Open) drawerState.open()
+        else if (!isOpen && drawerState.currentValue != DrawerValue.Closed) drawerState.close()
+    }
+    LaunchedEffect(drawerState.currentValue, isOpen) {
+        if (isOpen && drawerState.currentValue == DrawerValue.Open) {
+            wasOpen = true
+        } else if (wasOpen && isOpen && drawerState.currentValue == DrawerValue.Closed) {
+            wasOpen = false
+            if (onDismiss != null) ssCallBlock(onDismiss)
+        }
+    }
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.width(paneWidth)) {
+                if (pane != null && pane.kind.isNotEmpty()) renderChild(pane)
+            }
+        }
+    ) {
+        if (detail != null && detail.kind.isNotEmpty()) renderChild(detail)
+    }
+}
+"""
+
 fun main(args: Array<String>) {
     val selectedApp = args.firstOrNull { !it.startsWith("--") } ?: "TaskCounterMauiApp"
     val smokeTest = args.contains("--smoke-test") || args.contains("--headless")
+    val inspectorHost = args.firstOrNull { it.startsWith("--inspector-host=") }?.substringAfter("=")
+    if (!smokeTest) {
+        // Emulator loopback to host is 10.0.2.2; override with --inspector-host= for device/LAN.
+        SmallSharpDevInspector.connect(hostIp = inspectorHost ?: "10.0.2.2")
+    }
     if (smokeTest || GraphicsEnvironment.isHeadless() || ssCreateMvuApp(selectedApp) == null) {
         ssRunSmokeTest(selectedApp)
         return

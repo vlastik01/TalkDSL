@@ -107,6 +107,18 @@ public static class SmallSharpRuntime
         return target;
     }
 
+    public static object? WidgetSetChild(object? target, int index, object? child)
+    {
+        if (target is SmallSharpWidget w && child is SmallSharpWidget c)
+        {
+            while (w.Children.Count <= index)
+                w.Children.Add(new SmallSharpWidget(""));
+            w.Children[index] = c;
+            return w;
+        }
+        return target;
+    }
+
     public static Dictionary<string, object?> Dict(params (object? Key, object? Value)[] pairs)
     {
         var result = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -1216,6 +1228,28 @@ public class OfflineSyncEngine
 
     public string EnqueueRecord(object? entityId, object? payloadJson)
         => $"QUEUED[{SmallSharpRuntime.AsString(entityId)}] -> {EndpointUrl} ({SmallSharpRuntime.AsString(payloadJson)})";
+}
+
+public static class SmallSharpFlyoutBindings
+{
+    public const double CompactPaneLength = 0;
+    public const int FlyoutSlot = 0;
+    public const int DetailSlot = 1;
+
+    public static string Describe(SmallSharpWidget node)
+    {
+        var paneWidth = node.DoubleProp("paneWidth", 250);
+        var isOpen = node.BoolProp("isOpen");
+        var hasPane = node.Children.Count > FlyoutSlot && node.Children[FlyoutSlot].Kind.Length > 0;
+        var hasDetail = node.Children.Count > DetailSlot && node.Children[DetailSlot].Kind.Length > 0;
+        return "Avalonia.Controls.SplitView"
+            + " OpenPaneLength=" + paneWidth.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " CompactPaneLength=" + CompactPaneLength.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " IsPaneOpen=" + isOpen
+            + " DisplayMode=" + (isOpen ? "Inline|Overlay" : "detail")
+            + " Pane=" + (hasPane ? "Children[0]" : "empty")
+            + " Content=" + (hasDetail ? "Children[1]" : "empty");
+    }
 }
 
 public static class PricingEngineExports

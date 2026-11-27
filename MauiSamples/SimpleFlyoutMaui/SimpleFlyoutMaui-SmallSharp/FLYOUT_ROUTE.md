@@ -27,5 +27,5 @@
 
 _None._
 
-Deterministic output passed parsing, native emission, and `dotnet build`, and is promoted.
+Promoted=yes (final mode Deterministic): parsing, native emission, and `dotnet build` gates passed.
 

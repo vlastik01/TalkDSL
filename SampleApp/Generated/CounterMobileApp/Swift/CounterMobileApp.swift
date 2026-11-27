@@ -835,6 +835,60 @@ public func ssTaskToCmd(_ task: Any?, _ key: Any?, _ onSuccess: Any?, _ onError:
 }
 
 #if canImport(SwiftUI)
+/// Two-way Flyout host: keeps NavigationSplitView visibility aligned with MVU isOpen
+/// and only fires onDismiss after the view is armed (avoids same-frame close on open).
+private struct SsFlyoutHost: View {
+    let isOpen: Bool
+    let paneWidth: CGFloat
+    let pane: AnyView?
+    let detail: AnyView?
+    let onDismiss: Any?
+
+    @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
+    @State private var syncing = false
+    @State private var armed = false
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            // MAUI FlyoutPage chrome (light grouped background).
+            Group {
+                if let pane {
+                    pane.navigationSplitViewColumnWidth(min: paneWidth, ideal: paneWidth, max: paneWidth)
+                } else {
+                    EmptyView()
+                }
+            }
+            .background(Color(red: 242.0/255.0, green: 242.0/255.0, blue: 247.0/255.0))
+        } detail: {
+            Group {
+                if let detail {
+                    detail
+                } else {
+                    EmptyView()
+                }
+            }
+            .background(Color.white)
+        }
+        .onAppear {
+            syncing = true
+            columnVisibility = isOpen ? .doubleColumn : .detailOnly
+            DispatchQueue.main.async {
+                syncing = false
+                armed = true
+            }
+        }
+        .onChange(of: isOpen) { open in
+            syncing = true
+            columnVisibility = open ? .doubleColumn : .detailOnly
+            DispatchQueue.main.async { syncing = false }
+        }
+        .onChange(of: columnVisibility) { visibility in
+            guard armed, !syncing, isOpen, visibility == .detailOnly else { return }
+            _ = ssCallBlock(onDismiss)
+        }
+    }
+}
+
 public func ssColor(_ value: Any?) -> Color? {
     guard let v = value else { return nil }
     let raw = ((v as? SmallSharpSymbol)?.name ?? ssAsString(v)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -902,40 +956,38 @@ public struct SmallSharpWidgetView: View {
             let isOpen = ssBool(node.props["isOpen"] ?? nil)
             let pane = node.children.count > 0 ? node.children[0] : nil
             let detail = node.children.count > 1 ? node.children[1] : nil
-            // One-way: SwiftUI writes detailOnly while laying out, which used to
-            // call onDismiss and close the pane on the same frame it opened.
-            let columnVisibility = Binding.constant(
-                isOpen ? NavigationSplitViewVisibility.doubleColumn : NavigationSplitViewVisibility.detailOnly
-            )
-            base = AnyView(
-                NavigationSplitView(columnVisibility: columnVisibility) {
-                    if let pane, !pane.kind.isEmpty {
-                        renderNode(pane)
-                            .navigationSplitViewColumnWidth(min: paneWidth, ideal: paneWidth, max: paneWidth)
-                    } else {
-                        EmptyView()
-                    }
-                } detail: {
-                    if let detail, !detail.kind.isEmpty {
-                        renderNode(detail)
-                    } else {
-                        EmptyView()
-                    }
-                }
-            )
+            let onDismiss = node.props["onDismiss"] ?? nil
+            let paneView: AnyView? = (pane != nil && !(pane!.kind.isEmpty)) ? renderNode(pane!) : nil
+            let detailView: AnyView? = (detail != nil && !(detail!.kind.isEmpty)) ? renderNode(detail!) : nil
+            // Stable id keeps SsFlyoutHost @State across model-only MVU rebuilds.
+            base = AnyView(SsFlyoutHost(
+                isOpen: isOpen,
+                paneWidth: paneWidth,
+                pane: paneView,
+                detail: detailView,
+                onDismiss: onDismiss
+            ).id("ss-flyout"))
         case "Label":
             let text = ssAsString(node.props["text"] ?? "")
             let size = CGFloat(ssDouble(node.props["fontSize"] ?? 16))
             let weight: Font.Weight = ssBool(node.props["bold"] ?? nil) ? .bold : .regular
+            // MAUI / iOS label primary when color is omitted.
             let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
-            var txt = Text(text).font(.system(size: size, weight: weight))
+                ?? Color(red: 28.0/255.0, green: 28.0/255.0, blue: 30.0/255.0)
+            var txt = Text(text).font(.system(size: size, weight: weight)).foregroundColor(fg)
             if ssBool(node.props["italic"] ?? nil) { txt = txt.italic() }
-            if let fg { txt = txt.foregroundColor(fg) }
             base = AnyView(txt)
         case "Button":
             let title = ssAsString(node.props["text"] ?? "Button")
             let onTap = node.props["onTap"] ?? nil
-            base = AnyView(SwiftUI.Button(title) { _ = ssCallBlock(onTap) })
+            // Label only here; MAUI accent chrome is applied via props (or defaults just below).
+            let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil)) ?? Color.white
+            base = AnyView(
+                SwiftUI.Button(action: { _ = ssCallBlock(onTap) }) {
+                    Text(title).frame(maxWidth: .infinity).foregroundColor(fg)
+                }
+                .buttonStyle(.plain)
+            )
         case "TextField":
             let currentText = ssAsString(node.props["text"] ?? "")
             let placeholder = ssAsString(node.props["placeholder"] ?? "")
@@ -956,13 +1008,41 @@ public struct SmallSharpWidgetView: View {
             base = AnyView(SwiftUI.Toggle(label, isOn: binding))
         case "ListView":
             let items = ((node.props["items"] ?? nil) as? [Any?]) ?? []
-            let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 6))
-            base = AnyView(VStack(alignment: .leading, spacing: spacing) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    Text(ssAsString(item))
-                        .padding(8)
+            let onSelect = (node.props["onSelect"] ?? nil) ?? (node.props["onTap"] ?? nil)
+            // MAUI ListView-like inset grouped rows.
+            base = AnyView(
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+                        HStack {
+                            Text(ssAsString(item))
+                                .font(.system(size: 17))
+                                .foregroundColor(Color(red: 28.0/255.0, green: 28.0/255.0, blue: 30.0/255.0))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .frame(minHeight: 44)
+                        .background(Color.white)
+                        .overlay(alignment: .bottom) {
+                            if idx < items.count - 1 {
+                                Rectangle()
+                                    .fill(Color(red: 198.0/255.0, green: 198.0/255.0, blue: 200.0/255.0))
+                                    .frame(height: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if onSelect != nil { _ = ssCallBlock(onSelect, item) }
+                        }
+                    }
                 }
-            })
+                .background(Color.white)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color(red: 198.0/255.0, green: 198.0/255.0, blue: 200.0/255.0), lineWidth: 1)
+                )
+                .cornerRadius(10)
+            )
         case "Spacer":
             let minLen = (node.props["minLength"] ?? nil).map { CGFloat(ssDouble($0)) }
             base = AnyView(SwiftUI.Spacer(minLength: minLen))
@@ -971,14 +1051,22 @@ public struct SmallSharpWidgetView: View {
         }
 
         var styled = base
+        // MAUI Button accent when the DSL omits chrome props.
+        let isButton = node.kind == "Button"
         if let pad = node.props["padding"] ?? nil {
             styled = AnyView(styled.padding(CGFloat(ssDouble(pad))))
+        } else if isButton {
+            styled = AnyView(styled.padding(12))
         }
         if let bg = ssColor(node.props["backgroundColor"] ?? nil) {
             styled = AnyView(styled.background(bg))
+        } else if isButton {
+            styled = AnyView(styled.background(Color(red: 81.0/255.0, green: 43.0/255.0, blue: 212.0/255.0)))
         }
         if let radius = node.props["cornerRadius"] ?? nil {
             styled = AnyView(styled.cornerRadius(CGFloat(ssDouble(radius))))
+        } else if isButton {
+            styled = AnyView(styled.cornerRadius(8))
         }
         if let opacity = node.props["opacity"] ?? nil {
             styled = AnyView(styled.opacity(ssDouble(opacity)))

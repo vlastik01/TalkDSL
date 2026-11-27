@@ -114,6 +114,18 @@ public static class SmallSharpRuntime
         return target;
     }
 
+    public static object? WidgetSetChild(object? target, int index, object? child)
+    {
+        if (target is SmallSharpWidget w && child is SmallSharpWidget c)
+        {
+            while (w.Children.Count <= index)
+                w.Children.Add(new SmallSharpWidget(""));
+            w.Children[index] = c;
+            return w;
+        }
+        return target;
+    }
+
     public static Dictionary<string, object?> Dict(params (object? Key, object? Value)[] pairs)
     {
         var result = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -1315,7 +1327,7 @@ public class DesktopHostApp : Application
     }
 }
 
-public sealed class SmallSharpMvuWindow : Window
+public sealed class SmallSharpMvuWindow : Window, IDisposable
 {
     private readonly string _projectName;
     private readonly Border _host = new() { Padding = new Thickness(16) };
@@ -1329,6 +1341,9 @@ public sealed class SmallSharpMvuWindow : Window
     private object? _model;
     private SmallSharpCmdRunner? _cmdRunner;
     private volatile bool _isClosed;
+    /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
+    private bool _flyoutDismissArmed;
+    private bool _flyoutWasOpen;
 
     public SmallSharpMvuWindow(string projectName, string initialApp)
     {
@@ -1337,12 +1352,7 @@ public sealed class SmallSharpMvuWindow : Window
         Height = 620;
         Background = new SolidColorBrush(Color.Parse("#11111B"));
 
-        Closed += (_, _) =>
-        {
-            _isClosed = true;
-            _cmdRunner?.Dispose();
-            _cmdRunner = null;
-        };
+        Closed += (_, _) => Dispose();
 
         var selector = new ComboBox
         {
@@ -1398,10 +1408,21 @@ public sealed class SmallSharpMvuWindow : Window
         LoadApp(startName);
     }
 
-    private void LoadApp(string appName)
+    public void Dispose()
     {
+        if (_isClosed && _cmdRunner is null) return;
+        _isClosed = true;
         _cmdRunner?.Dispose();
         _cmdRunner = null;
+    }
+
+    private void LoadApp(string appName)
+    {
+        if (_isClosed) return;
+        _cmdRunner?.Dispose();
+        _cmdRunner = null;
+        _flyoutDismissArmed = false;
+        _flyoutWasOpen = false;
         _app = SmallSharpAppRegistry.Create(appName);
         Title = $"{_projectName} — Native Desktop Build ({appName})";
         if (_app is null)
@@ -1618,6 +1639,85 @@ public sealed class SmallSharpMvuWindow : Window
                     }
                 }
                 control = sp;
+                break;
+            }
+            case "Flyout":
+            {
+                const double wideBreakpoint = 720;
+                var paneWidth = node.DoubleProp("paneWidth", 250);
+                var isOpen = node.BoolProp("isOpen");
+                var paneNode = node.Children.ElementAtOrDefault(0);
+                var detailNode = node.Children.ElementAtOrDefault(1);
+                var split = new SplitView
+                {
+                    OpenPaneLength = paneWidth,
+                    CompactPaneLength = 0,
+                    DisplayMode = SplitViewDisplayMode.Overlay,
+                    IsPaneOpen = isOpen,
+                    UseLightDismissOverlayMode = true,
+                    PaneBackground = new SolidColorBrush(Color.Parse("#1E1E2E")),
+                    Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null,
+                    Content = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                // Light-dismiss can fire on the same pointer release that opened the pane.
+                // Arm once on closed→open; keep the flag across MVU rebuilds while still open.
+                var adjusting = false;
+                if (!isOpen)
+                {
+                    _flyoutWasOpen = false;
+                    _flyoutDismissArmed = false;
+                }
+                else if (!_flyoutWasOpen)
+                {
+                    _flyoutDismissArmed = false;
+                    Dispatcher.UIThread.Post(() => _flyoutDismissArmed = true);
+                }
+                _flyoutWasOpen = isOpen;
+                void SyncChrome()
+                {
+                    if (split.Bounds.Width <= 0) return;
+                    var wide = split.Bounds.Width >= wideBreakpoint;
+                    var mode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
+                    if (split.DisplayMode == mode) return;
+                    // Close before changing mode. Avalonia keeps the overlay light-dismiss
+                    // subscription if the pane is already open when DisplayMode becomes Inline.
+                    adjusting = true;
+                    try
+                    {
+                        var reopen = split.IsPaneOpen;
+                        if (reopen)
+                            split.IsPaneOpen = false;
+                        split.DisplayMode = mode;
+                        if (reopen)
+                            split.IsPaneOpen = true;
+                    }
+                    finally
+                    {
+                        adjusting = false;
+                    }
+                }
+                split.AttachedToVisualTree += (_, _) => SyncChrome();
+                split.SizeChanged += (_, _) => SyncChrome();
+                var onDismiss = node.GetProp("onDismiss");
+                if (onDismiss is not null)
+                {
+                    split.PaneClosing += (_, e) =>
+                    {
+                        var overlay = split.DisplayMode is SplitViewDisplayMode.Overlay
+                            or SplitViewDisplayMode.CompactOverlay;
+                        if (adjusting || !overlay || !isOpen) return;
+                        if (!_flyoutDismissArmed)
+                        {
+                            e.Cancel = true;
+                            return;
+                        }
+                        Dispatcher.UIThread.Post(() => SmallSharpRuntime.CallBlock(onDismiss));
+                    };
+                }
+                control = split;
+                handlesOwnBoxStyles = true;
                 break;
             }
             case "Spacer":

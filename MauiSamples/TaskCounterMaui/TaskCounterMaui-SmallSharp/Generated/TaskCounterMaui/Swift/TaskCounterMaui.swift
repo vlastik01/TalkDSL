@@ -65,6 +65,17 @@ public func ssWidgetAdd(_ target: Any?, _ child: Any?) -> Any? {
     return target
 }
 
+public func ssWidgetSetChild(_ target: Any?, _ index: Int, _ child: Any?) -> Any? {
+    if let w = target as? SmallSharpWidget, let c = child as? SmallSharpWidget {
+        while w.children.count <= index {
+            w.children.append(SmallSharpWidget(""))
+        }
+        w.children[index] = c
+        return w
+    }
+    return target
+}
+
 public func ssDict(_ pairs: [(Any?, Any?)]) -> [String: Any?] {
     var result: [String: Any?] = [:]
     for (k, v) in pairs {
@@ -821,6 +832,53 @@ public func ssTaskToCmd(_ task: Any?, _ key: Any?, _ onSuccess: Any?, _ onError:
 }
 
 #if canImport(SwiftUI)
+/// Two-way Flyout host: keeps NavigationSplitView visibility aligned with MVU isOpen
+/// and only fires onDismiss after the view is armed (avoids same-frame close on open).
+private struct SsFlyoutHost: View {
+    let isOpen: Bool
+    let paneWidth: CGFloat
+    let pane: AnyView?
+    let detail: AnyView?
+    let onDismiss: Any?
+
+    @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
+    @State private var syncing = false
+    @State private var armed = false
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            if let pane {
+                pane.navigationSplitViewColumnWidth(min: paneWidth, ideal: paneWidth, max: paneWidth)
+            } else {
+                EmptyView()
+            }
+        } detail: {
+            if let detail {
+                detail
+            } else {
+                EmptyView()
+            }
+        }
+        .onAppear {
+            syncing = true
+            columnVisibility = isOpen ? .doubleColumn : .detailOnly
+            DispatchQueue.main.async {
+                syncing = false
+                armed = true
+            }
+        }
+        .onChange(of: isOpen) { open in
+            syncing = true
+            columnVisibility = open ? .doubleColumn : .detailOnly
+            DispatchQueue.main.async { syncing = false }
+        }
+        .onChange(of: columnVisibility) { visibility in
+            guard armed, !syncing, isOpen, visibility == .detailOnly else { return }
+            _ = ssCallBlock(onDismiss)
+        }
+    }
+}
+
 public func ssColor(_ value: Any?) -> Color? {
     guard let v = value else { return nil }
     let raw = ((v as? SmallSharpSymbol)?.name ?? ssAsString(v)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -883,6 +941,22 @@ public struct SmallSharpWidgetView: View {
                     }
                 }
             })
+        case "Flyout":
+            let paneWidth = CGFloat(ssDouble(node.props["paneWidth"] ?? 250))
+            let isOpen = ssBool(node.props["isOpen"] ?? nil)
+            let pane = node.children.count > 0 ? node.children[0] : nil
+            let detail = node.children.count > 1 ? node.children[1] : nil
+            let onDismiss = node.props["onDismiss"] ?? nil
+            let paneView: AnyView? = (pane != nil && !(pane!.kind.isEmpty)) ? renderNode(pane!) : nil
+            let detailView: AnyView? = (detail != nil && !(detail!.kind.isEmpty)) ? renderNode(detail!) : nil
+            // Stable id keeps SsFlyoutHost @State across model-only MVU rebuilds.
+            base = AnyView(SsFlyoutHost(
+                isOpen: isOpen,
+                paneWidth: paneWidth,
+                pane: paneView,
+                detail: detailView,
+                onDismiss: onDismiss
+            ).id("ss-flyout"))
         case "Label":
             let text = ssAsString(node.props["text"] ?? "")
             let size = CGFloat(ssDouble(node.props["fontSize"] ?? 16))
