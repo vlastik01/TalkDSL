@@ -20,7 +20,14 @@
 - State properties migrated: **3**
 - Commands migrated: **5**
 - Widgets mapped: **9**
-- Diagnostics: **0** gap(s), **0** warning(s), **4** info
+- Diagnostics: **0** gap(s), **0** warning(s), **5** info
+- Style catalog: **0** resource value(s), **0** style(s)
+- Resources resolved: **0**, unresolved: **0**
+- Interactions hoisted: **0**
+
+## Styles & resources
+
+_No StaticResource/DynamicResource lookups during this migrate._
 
 ## Migration Gaps (Manual Follow-up Required)
 
@@ -34,6 +41,7 @@ _None._
 
 - **[SimpleFlyoutPage]** (`SimpleFlyoutPage.xaml:2`): MAUI FlyoutPage lowered to SmallSharp Flyout (Children[0] = flyout, Children[1] = detail). IsPresented becomes #isFlyoutOpen. No FlyoutPageHandler or Microsoft.Maui dependency is emitted.
 - **[SimpleFlyoutPage]** (`SimpleFlyoutPage.xaml`): Paired ContentPage 'SimpleFlyoutPage' with ViewModel 'SimpleFlyoutViewModel' (3 state properties, 4 commands).
+- **[MauiStyleCatalog]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/SimpleFlyoutMaui`): Loaded 0 resource value(s) and 0 style(s) for MAUI visual parity.
 - **[Validation]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-SmallSharp`): Verified MigratedFlyoutApp parses cleanly and evaluates init + view:dispatch: (a Flyout(children: 2)).
 - **[St2Native]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-SmallSharp`): St2Native.Cli emission wrote Swift, Kotlin, C#, and C# desktop under Generated/SimpleFlyoutMaui.
 
