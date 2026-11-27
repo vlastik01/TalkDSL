@@ -1659,11 +1659,20 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Text = node.StringProp("text", ""),
                     Watermark = node.StringProp("placeholder", "")
                 };
+                // FocusBorderEffect bakes borderColor — apply only while focused.
                 var border = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"));
                 if (border is not null)
                 {
-                    tb.BorderBrush = border;
-                    tb.BorderThickness = new Avalonia.Thickness(2);
+                    tb.BorderThickness = new Avalonia.Thickness(0);
+                    tb.GotFocus += (_, _) =>
+                    {
+                        tb.BorderBrush = border;
+                        tb.BorderThickness = new Avalonia.Thickness(3);
+                    };
+                    tb.LostFocus += (_, _) =>
+                    {
+                        tb.BorderThickness = new Avalonia.Thickness(0);
+                    };
                 }
                 var onChange = node.GetProp("onChange");
                 if (onChange is not null)

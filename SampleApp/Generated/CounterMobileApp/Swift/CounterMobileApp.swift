@@ -921,6 +921,26 @@ public func ssColor(_ value: Any?) -> Color? {
     }
 }
 
+/// TextField with optional FocusBorderEffect stroke (borderColor only while focused).
+private struct FocusBorderTextField: View {
+    let placeholder: String
+    @Binding var text: String
+    let border: Color?
+    let onSubmit: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        SwiftUI.TextField(placeholder, text: $text)
+            .textFieldStyle(.roundedBorder)
+            .focused($focused)
+            .onSubmit(onSubmit)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(border ?? Color.clear, lineWidth: (border != nil && focused) ? 3 : 0)
+            )
+    }
+}
+
 public struct SmallSharpWidgetView: View {
     public let node: SmallSharpWidget
     public init(_ node: SmallSharpWidget) { self.node = node }
@@ -999,15 +1019,13 @@ public struct SmallSharpWidgetView: View {
                 get: { currentText },
                 set: { newVal in _ = ssCallBlock(onChange, newVal) }
             )
-            var field = AnyView(
-                SwiftUI.TextField(placeholder, text: binding)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { _ = ssCallBlock(onSubmit) }
-            )
-            if let border {
-                field = AnyView(field.overlay(RoundedRectangle(cornerRadius: 6).stroke(border, lineWidth: 2)))
-            }
-            base = field
+            // FocusBorderEffect bakes borderColor — stroke only while focused.
+            base = AnyView(FocusBorderTextField(
+                placeholder: placeholder,
+                text: binding,
+                border: border,
+                onSubmit: { _ = ssCallBlock(onSubmit) }
+            ))
         case "Switch":
             let currentOn = ssBool(node.props["isOn"] ?? nil)
             let label = ssAsString(node.props["text"] ?? "")

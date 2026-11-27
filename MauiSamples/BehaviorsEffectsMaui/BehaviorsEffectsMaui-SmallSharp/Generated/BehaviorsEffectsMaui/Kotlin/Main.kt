@@ -126,8 +126,24 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
             val initialText = node.stringProp("text", "")
             val placeholder = node.stringProp("placeholder", "")
             if (placeholder.isNotEmpty()) toolTipText = placeholder
-            val border = toAwtColor(node.colorProp("borderColor") ?: node.colorProp("stroke"))
-            if (border != null) setBorder(BorderFactory.createLineBorder(border, 2))
+            val idleBorderColor = toAwtColor(node.colorProp("borderColor") ?: node.colorProp("stroke"))
+            val focusBorderColor = toAwtColor(node.colorProp("focusBorderColor"))
+            val stockBorder = border
+            fun applyFieldBorder(focused: Boolean) {
+                val c = if (focused) (focusBorderColor ?: idleBorderColor) else idleBorderColor
+                border = when {
+                    c != null && focused && focusBorderColor != null -> BorderFactory.createLineBorder(c, 3)
+                    c != null -> BorderFactory.createLineBorder(c, 2)
+                    else -> stockBorder
+                }
+            }
+            if (idleBorderColor != null || focusBorderColor != null) {
+                applyFieldBorder(false)
+                addFocusListener(object : java.awt.event.FocusAdapter() {
+                    override fun focusGained(e: java.awt.event.FocusEvent?) = applyFieldBorder(true)
+                    override fun focusLost(e: java.awt.event.FocusEvent?) = applyFieldBorder(false)
+                })
+            }
             val onChange = node.prop("onChange")
             if (onChange != null) {
                 document.addDocumentListener(object : DocumentListener {

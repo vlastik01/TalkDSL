@@ -25,6 +25,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -37,13 +38,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -51,14 +62,36 @@ import kotlinx.coroutines.delay
 @Composable
 fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
     when (node.kind) {
-        "VerticalStack", "Card" -> {
+        "ScrollView" -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                node.children.forEach { child -> RenderWidget(child, onChanged) }
+            }
+        }
+        "VerticalStack", "Card", "Border" -> {
             val spacing = node.doubleProp("spacing", 8.0).dp
             val pad = node.doubleProp("padding", 0.0).dp
             val bg = parseComposeColor(node.colorProp("backgroundColor")) ?: Color.Transparent
+            val border = parseComposeColor(node.colorProp("borderColor") ?: node.colorProp("stroke"))
+            val defaultRadius = if (node.kind == "Card" || node.kind == "Border") 10.0 else 0.0
+            val radius = node.doubleProp("cornerRadius", defaultRadius).dp
+            val opacity = node.doubleProp("opacity", 1.0).toFloat().coerceIn(0f, 1f)
+            val shape = RoundedCornerShape(radius)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(bg)
+                    .alpha(opacity)
+                    .then(
+                        if (border != null) Modifier.border(
+                            width = node.doubleProp("strokeThickness", 1.0).dp,
+                            color = border,
+                            shape = shape
+                        ) else Modifier
+                    )
+                    .background(bg, shape)
                     .padding(pad),
                 verticalArrangement = Arrangement.spacedBy(spacing)
             ) {
@@ -130,17 +163,54 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
             }
         }
         "TextField" -> {
-            var value by remember(node) { mutableStateOf(node.stringProp("text", "")) }
+            val modelText = node.stringProp("text", "")
             val onChange = node.prop("onChange")
             val onSubmit = node.prop("onSubmit")
             val selectAll = node.boolProp("selectAllOnFocus")
             val border = parseComposeColor(node.colorProp("borderColor") ?: node.colorProp("stroke"))
-            val focusReq = remember { FocusRequester() }
+            val focusManager = LocalFocusManager.current
+            val keyboard = LocalSoftwareKeyboardController.current
+            var tfv by remember {
+                mutableStateOf(TextFieldValue(modelText, TextRange(modelText.length)))
+            }
+            var focused by remember { mutableStateOf(false) }
+            // Keep Compose text in sync when MVU model text changes (without clobbering selection).
+            LaunchedEffect(modelText) {
+                if (modelText != tfv.text) {
+                    tfv = TextFieldValue(modelText, TextRange(modelText.length))
+                }
+            }
+            // Select-all must run after focus settles; onFocusChanged alone is flaky on Android.
+            LaunchedEffect(focused, selectAll, modelText) {
+                if (focused && selectAll && tfv.text.isNotEmpty()) {
+                    delay(16)
+                    tfv = tfv.copy(selection = TextRange(0, tfv.text.length))
+                }
+            }
+            fun fireSubmit() {
+                if (onSubmit == null) return
+                ssCallBlock(onSubmit)
+                keyboard?.hide()
+                focusManager.clearFocus()
+                onChanged()
+            }
+            fun isSubmitKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean =
+                (e.key == Key.Enter || e.key == Key.NumPadEnter) &&
+                    (e.type == KeyEventType.KeyUp || e.type == KeyEventType.KeyDown)
             TextField(
-                value = value,
-                onValueChange = {
-                    value = it
-                    if (onChange != null) ssCallBlock(onChange, it)
+                value = tfv,
+                onValueChange = { incoming ->
+                    // Soft keyboards / adb sometimes insert '\n' instead of IME Done.
+                    if (incoming.text.contains('\n') || incoming.text.contains('\r')) {
+                        val cleaned = incoming.text.replace("\r", "").replace("\n", "")
+                        tfv = incoming.copy(text = cleaned, selection = TextRange(cleaned.length))
+                        if (onChange != null) ssCallBlock(onChange, cleaned)
+                        onChanged()
+                        fireSubmit()
+                        return@TextField
+                    }
+                    tfv = incoming
+                    if (onChange != null) ssCallBlock(onChange, incoming.text)
                     onChanged()
                 },
                 placeholder = {
@@ -148,23 +218,44 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
                     if (ph.isNotEmpty()) Text(ph)
                 },
                 singleLine = true,
-                keyboardActions = KeyboardActions(onDone = {
-                    if (onSubmit != null) {
-                        ssCallBlock(onSubmit)
-                        onChanged()
-                    }
-                }),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardOptions = KeyboardOptions(
+                    imeAction = ImeAction.Done,
+                    keyboardType = KeyboardType.Text
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { fireSubmit() },
+                    onGo = { fireSubmit() },
+                    onSend = { fireSubmit() },
+                    onSearch = { fireSubmit() }
+                ),
+                // FocusBorderEffect (RoutingEffect) bakes borderColor — show only while focused.
+                colors = if (border != null) {
+                    TextFieldDefaults.colors(
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent
+                    )
+                } else {
+                    TextFieldDefaults.colors()
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusRequester(focusReq)
-                    .onFocusChanged { st ->
-                        if (st.isFocused && selectAll && value.isNotEmpty()) {
-                            // Selection APIs are version-sensitive; Done/submit + border are the primary UX.
-                        }
+                    .onFocusChanged { st -> focused = st.isFocused }
+                    .onPreviewKeyEvent { e ->
+                        if (isSubmitKey(e)) {
+                            if (e.type == KeyEventType.KeyUp) fireSubmit()
+                            true
+                        } else false
+                    }
+                    .onKeyEvent { e ->
+                        if (isSubmitKey(e)) {
+                            if (e.type == KeyEventType.KeyUp) fireSubmit()
+                            true
+                        } else false
                     }
                     .then(
-                        if (border != null) Modifier.border(2.dp, border, RoundedCornerShape(6.dp))
+                        if (border != null && focused)
+                            Modifier.border(3.dp, border, RoundedCornerShape(8.dp))
                         else Modifier
                     )
             )
@@ -236,7 +327,16 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
             }
         }
         "Flyout" -> SmallSharpFlyout(node, onChanged)
-        else -> Text("[${node.kind}]", color = Color.Gray)
+        else -> {
+            // Unknown widgets still paint children so pages aren't blank (e.g. future containers).
+            if (node.children.isNotEmpty()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    node.children.forEach { child -> RenderWidget(child, onChanged) }
+                }
+            } else {
+                Text("[${node.kind}]", color = Color.Gray)
+            }
+        }
     }
 }
 
