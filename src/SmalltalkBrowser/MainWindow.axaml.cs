@@ -468,6 +468,8 @@ public class LiveDesktopAppWindow : Window
     private SplitView? _flyoutSplit;
     private StBlock? _flyoutOnDismiss;
     private bool _flyoutHandlersWired;
+    /// <summary>True while applying model isOpen to IsPaneOpen so PaneClosing must not cancel or re-dispatch.</summary>
+    private bool _flyoutApplyingModel;
 
     public LiveDesktopAppWindow(
         St2Native.Core.Workspace.SmalltalkWorkspace workspace,
@@ -488,8 +490,21 @@ public class LiveDesktopAppWindow : Window
             _lifetimeCts.Token);
         _effectRunner.StateChanged += RefreshStateBar;
 
+        // Light content canvas so migrated MAUI Flyout pages match system ContentPage chrome.
+        Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
+        _host.Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
+        _host.Padding = new Avalonia.Thickness(0);
+
         var dock = new DockPanel();
-        var footer = new Border { Background = Brushes.Black, Padding = new Avalonia.Thickness(10, 6), Child = _stateBar };
+        var footer = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#F2F2F7")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+            BorderThickness = new Avalonia.Thickness(0, 1, 0, 0),
+            Padding = new Avalonia.Thickness(10, 6),
+            Child = _stateBar
+        };
+        _stateBar.Foreground = new SolidColorBrush(Color.Parse("#3A3A3C"));
         DockPanel.SetDock(footer, Dock.Bottom);
         dock.Children.Add(footer);
         dock.Children.Add(_host);
@@ -697,7 +712,8 @@ public class LiveDesktopAppWindow : Window
                 // Start closed so the first open can animate after attach.
                 IsPaneOpen = false,
                 UseLightDismissOverlayMode = true,
-                PaneBackground = new SolidColorBrush(Color.Parse("#1E1E2E")),
+                // MAUI FlyoutPage chrome (light grouped background).
+                PaneBackground = new SolidColorBrush(Color.Parse("#F2F2F7")),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch
             };
@@ -707,12 +723,13 @@ public class LiveDesktopAppWindow : Window
         split.OpenPaneLength = paneWidth;
         split.DisplayMode = SplitViewDisplayMode.Overlay;
         split.UseLightDismissOverlayMode = true;
+        split.PaneBackground = new SolidColorBrush(Color.Parse("#F2F2F7"));
         split.Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null;
-        // Transparent full-bleed host so clicks on empty detail area hit-test and light-dismiss.
+        // White detail surface fills the page like a MAUI ContentPage; receives light-dismiss hits.
         var detail = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null;
         split.Content = new Border
         {
-            Background = Brushes.Transparent,
+            Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
             Child = detail
@@ -731,6 +748,9 @@ public class LiveDesktopAppWindow : Window
             split.PaneClosed += (_, _) => _flyoutDismissArmed = false;
             split.PaneClosing += (_, e) =>
             {
+                // Allow MVU-driven IsPaneOpen=false to proceed (otherwise the pane sticks open forever).
+                if (_flyoutApplyingModel)
+                    return;
                 // Ignore the light-dismiss that rides the same gesture that opened the pane.
                 if (!_flyoutDismissArmed)
                 {
@@ -751,17 +771,31 @@ public class LiveDesktopAppWindow : Window
         _flyoutWasOpen = isOpen;
 
         // Toggle IsPaneOpen on the same instance so FluentTheme runs the pane slide.
+        void ApplyPaneOpen(bool open)
+        {
+            if (split.IsPaneOpen == open) return;
+            _flyoutApplyingModel = true;
+            try
+            {
+                split.IsPaneOpen = open;
+            }
+            finally
+            {
+                _flyoutApplyingModel = false;
+            }
+        }
+
         if (created && isOpen)
         {
             Dispatcher.UIThread.Post(() =>
             {
                 if (_isClosed || !ReferenceEquals(_flyoutSplit, split)) return;
-                split.IsPaneOpen = true;
+                ApplyPaneOpen(true);
             }, DispatcherPriority.Loaded);
         }
-        else if (split.IsPaneOpen != isOpen)
+        else
         {
-            split.IsPaneOpen = isOpen;
+            ApplyPaneOpen(isOpen);
         }
 
         return split;
@@ -819,10 +853,12 @@ public class LiveDesktopAppWindow : Window
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
                 var card = new Border
                 {
-                    Background = ParseBrush(GetProp(node, "backgroundColor")) ?? new SolidColorBrush(Color.Parse("#1E1E2E")),
+                    // MAUI ContentView / frame: white surface, light hairline.
+                    Background = ParseBrush(GetProp(node, "backgroundColor"))
+                        ?? new SolidColorBrush(Color.Parse("#FFFFFF")),
                     Padding = new Avalonia.Thickness(GetDoubleProp(node, "padding", 16)),
                     CornerRadius = new Avalonia.CornerRadius(GetDoubleProp(node, "cornerRadius", 10)),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#45475A")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
                     BorderThickness = new Avalonia.Thickness(1),
                     Child = sp
                 };
@@ -859,24 +895,32 @@ public class LiveDesktopAppWindow : Window
                     Text = GetProp(node, "text")?.ToString() ?? "",
                     FontSize = GetDoubleProp(node, "fontSize", 16),
                     FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
-                    FontStyle = HasFlag(node, "italic") ? FontStyle.Italic : FontStyle.Normal
+                    FontStyle = HasFlag(node, "italic") ? FontStyle.Italic : FontStyle.Normal,
+                    // MAUI / iOS primary label color when unspecified.
+                    Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
+                        ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
-                var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
-                if (fg is not null) tb.Foreground = fg;
                 control = tb;
                 break;
             }
             case "Button":
             {
-                var btn = new Button { Content = GetProp(node, "text")?.ToString() ?? "Button" };
-                var bg = ParseBrush(GetProp(node, "backgroundColor"));
-                if (bg is not null) btn.Background = bg;
-                var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
-                if (fg is not null) btn.Foreground = fg;
-                if (TryGetDoubleProp(node, "padding", out var pad))
-                    btn.Padding = new Avalonia.Thickness(pad);
-                if (TryGetDoubleProp(node, "cornerRadius", out var cr))
-                    btn.CornerRadius = new Avalonia.CornerRadius(cr);
+                var btn = new Button
+                {
+                    Content = GetProp(node, "text")?.ToString() ?? "Button",
+                    HorizontalAlignment = HorizontalAlignment.Stretch
+                };
+                // MAUI default accent when the DSL omits colors.
+                btn.Background = ParseBrush(GetProp(node, "backgroundColor"))
+                    ?? new SolidColorBrush(Color.Parse("#512BD4"));
+                btn.Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
+                    ?? Brushes.White;
+                btn.Padding = TryGetDoubleProp(node, "padding", out var pad)
+                    ? new Avalonia.Thickness(pad)
+                    : new Avalonia.Thickness(12, 10);
+                btn.CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
+                    ? new Avalonia.CornerRadius(cr)
+                    : new Avalonia.CornerRadius(8);
                 if ((GetProp(node, "onTap") ?? node.OnTap) is StBlock tapBlock)
                     btn.Click += (_, _) => EnqueueMvuWork(() => tapBlock.Value());
                 control = btn;
@@ -922,18 +966,50 @@ public class LiveDesktopAppWindow : Window
             }
             case "ListView":
             {
-                var sp = new StackPanel { Spacing = GetDoubleProp(node, "spacing", 6) };
+                // MAUI ListView-like inset grouped rows (white cells, hairline separators).
+                var sp = new StackPanel { Spacing = 0 };
+                var onSelect = (GetProp(node, "onSelect") ?? GetProp(node, "onTap")) as StBlock;
                 if (GetProp(node, "items") is IEnumerable<object?> items)
                 {
-                    foreach (var it in items)
-                        sp.Children.Add(new Border
+                    var list = items.ToList();
+                    for (var i = 0; i < list.Count; i++)
+                    {
+                        var item = list[i];
+                        var label = item?.ToString() ?? "";
+                        var row = new Border
                         {
-                            Padding = new Avalonia.Thickness(8),
-                            CornerRadius = new Avalonia.CornerRadius(6),
-                            Child = new TextBlock { Text = it?.ToString() ?? "" }
-                        });
+                            Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                            BorderThickness = new Avalonia.Thickness(0, 0, 0, i == list.Count - 1 ? 0 : 1),
+                            Padding = new Avalonia.Thickness(16, 12),
+                            MinHeight = 44,
+                            HorizontalAlignment = HorizontalAlignment.Stretch,
+                            Child = new TextBlock
+                            {
+                                Text = label,
+                                FontSize = 17,
+                                Foreground = new SolidColorBrush(Color.Parse("#1C1C1E")),
+                                VerticalAlignment = VerticalAlignment.Center
+                            }
+                        };
+                        if (onSelect is not null)
+                        {
+                            row.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+                            row.PointerPressed += (_, _) => EnqueueMvuWork(() => onSelect.Value(item));
+                        }
+                        sp.Children.Add(row);
+                    }
                 }
-                control = sp;
+                control = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                    BorderThickness = new Avalonia.Thickness(1),
+                    CornerRadius = new Avalonia.CornerRadius(10),
+                    ClipToBounds = true,
+                    Child = sp
+                };
+                handlesOwnBoxStyles = true;
                 break;
             }
             case "Spacer":

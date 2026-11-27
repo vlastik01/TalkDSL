@@ -13,7 +13,7 @@ internal static class CSharpCodegenHelpers
     {
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "isOn:", "onChange:",
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "placeholder:", "isOn:", "onChange:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:"
     };

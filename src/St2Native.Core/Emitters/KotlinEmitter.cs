@@ -16,7 +16,7 @@ public class KotlinEmitter
     {
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "isOn:", "onChange:",
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "placeholder:", "isOn:", "onChange:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:"
     };
@@ -290,6 +290,7 @@ object SmallSharpDevInspector {
         sb.AppendLine("import java.awt.BorderLayout");
         sb.AppendLine("import java.awt.Color");
         sb.AppendLine("import java.awt.Component");
+        sb.AppendLine("import java.awt.Cursor");
         sb.AppendLine("import java.awt.Dimension");
         sb.AppendLine("import java.awt.Font");
         sb.AppendLine("import java.awt.GraphicsEnvironment");
@@ -396,9 +397,14 @@ object SmallSharpDevInspector {
         sb.AppendLine("            val size = node.doubleProp(\"fontSize\", 16.0).toFloat()");
         sb.AppendLine("            val style = (if (node.boolProp(\"bold\")) Font.BOLD else 0) or (if (node.boolProp(\"italic\")) Font.ITALIC else 0)");
         sb.AppendLine("            font = font.deriveFont(style, size)");
-        sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color(0xE6, 0xE6, 0xF0)");
+        sb.AppendLine("            // MAUI / iOS label primary when color is omitted.");
+        sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color(0x1C, 0x1C, 0x1E)");
         sb.AppendLine("        }");
         sb.AppendLine("        \"Button\" -> JButton(node.stringProp(\"text\", \"Button\")).apply {");
+        sb.AppendLine("            // MAUI accent (#512BD4) when the DSL omits colors.");
+        sb.AppendLine("            background = toAwtColor(node.colorProp(\"backgroundColor\")) ?: Color(0x51, 0x2B, 0xD4)");
+        sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color.WHITE");
+        sb.AppendLine("            isOpaque = true");
         sb.AppendLine("            val onTap = node.prop(\"onTap\")");
         sb.AppendLine("            if (onTap != null) addActionListener { ssCallBlock(onTap) }");
         sb.AppendLine("        }");
@@ -427,13 +433,38 @@ object SmallSharpDevInspector {
         sb.AppendLine("        }");
         sb.AppendLine("        \"Spacer\" -> (Box.createRigidArea(Dimension(node.doubleProp(\"minLength\", 12.0).toInt(), node.doubleProp(\"minLength\", 12.0).toInt())) as JComponent)");
         sb.AppendLine("        \"ListView\" -> JPanel().apply {");
+        sb.AppendLine("            // MAUI ListView-like inset grouped rows.");
         sb.AppendLine("            layout = BoxLayout(this, BoxLayout.Y_AXIS)");
-        sb.AppendLine("            isOpaque = false");
+        sb.AppendLine("            isOpaque = true");
+        sb.AppendLine("            background = Color.WHITE");
+        sb.AppendLine("            border = BorderFactory.createCompoundBorder(");
+        sb.AppendLine("                BorderFactory.createLineBorder(Color(0xC6, 0xC6, 0xC8)),");
+        sb.AppendLine("                BorderFactory.createEmptyBorder(0, 0, 0, 0))");
         sb.AppendLine("            val items = node.prop(\"items\") as? List<*> ?: emptyList<Any?>()");
-        sb.AppendLine("            val sp = node.doubleProp(\"spacing\", 6.0).toInt()");
+        sb.AppendLine("            val onSelect = node.prop(\"onSelect\") ?: node.prop(\"onTap\")");
         sb.AppendLine("            items.forEachIndexed { idx, item ->");
-        sb.AppendLine("                if (idx > 0) add(Box.createVerticalStrut(sp))");
-        sb.AppendLine("                add(JLabel(\"• ${ssAsString(item)}\").apply { foreground = Color(0xE6, 0xE6, 0xF0) })");
+        sb.AppendLine("                val row = JPanel(BorderLayout()).apply {");
+        sb.AppendLine("                    isOpaque = true");
+        sb.AppendLine("                    background = Color.WHITE");
+        sb.AppendLine("                    border = BorderFactory.createCompoundBorder(");
+        sb.AppendLine("                        if (idx == items.lastIndex) BorderFactory.createEmptyBorder()");
+        sb.AppendLine("                        else BorderFactory.createMatteBorder(0, 0, 1, 0, Color(0xC6, 0xC6, 0xC8)),");
+        sb.AppendLine("                        BorderFactory.createEmptyBorder(12, 16, 12, 16))");
+        sb.AppendLine("                    minimumSize = Dimension(0, 44)");
+        sb.AppendLine("                    preferredSize = Dimension(Int.MAX_VALUE, 44)");
+        sb.AppendLine("                    maximumSize = Dimension(Int.MAX_VALUE, 44)");
+        sb.AppendLine("                    add(JLabel(ssAsString(item)).apply {");
+        sb.AppendLine("                        foreground = Color(0x1C, 0x1C, 0x1E)");
+        sb.AppendLine("                        font = font.deriveFont(17f)");
+        sb.AppendLine("                    }, BorderLayout.CENTER)");
+        sb.AppendLine("                    if (onSelect != null) {");
+        sb.AppendLine("                        cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)");
+        sb.AppendLine("                        addMouseListener(object : MouseAdapter() {");
+        sb.AppendLine("                            override fun mousePressed(e: MouseEvent?) { ssCallBlock(onSelect, item) }");
+        sb.AppendLine("                        })");
+        sb.AppendLine("                    }");
+        sb.AppendLine("                }");
+        sb.AppendLine("                add(row)");
         sb.AppendLine("            }");
         sb.AppendLine("        }");
         sb.AppendLine("        else -> JLabel(\"[${node.kind}]\").apply { foreground = Color.LIGHT_GRAY }");
@@ -495,7 +526,8 @@ object SmallSharpDevInspector {
         sb.AppendLine("    if (isOpen && pane != null) {");
         sb.AppendLine("        val drawer = JPanel(BorderLayout())");
         sb.AppendLine("        drawer.preferredSize = Dimension(paneWidth, 0)");
-        sb.AppendLine("        drawer.background = Color(0x1E, 0x1E, 0x2E)");
+        sb.AppendLine("        // MAUI FlyoutPage chrome (light grouped background).");
+        sb.AppendLine("        drawer.background = Color(0xF2, 0xF2, 0xF7)");
         sb.AppendLine("        drawer.add(buildSwingWidget(pane), BorderLayout.CENTER)");
         sb.AppendLine("        root.add(drawer, BorderLayout.WEST)");
         sb.AppendLine("    }");
@@ -565,13 +597,14 @@ object SmallSharpDevInspector {
         sb.AppendLine($"        val frame = JFrame(\"{projectName} — Native Kotlin ($selectedApp)\")");
         sb.AppendLine("        frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE");
         sb.AppendLine("        frame.size = Dimension(720, 520)");
-        sb.AppendLine("        val root = JPanel(BorderLayout()).apply { background = Color(0x11, 0x11, 0x1B) }");
+        sb.AppendLine("        // Light content canvas so migrated MAUI pages match ContentPage chrome.");
+        sb.AppendLine("        val root = JPanel(BorderLayout()).apply { background = Color.WHITE }");
         sb.AppendLine("        val host = JPanel(BorderLayout()).apply {");
-        sb.AppendLine("            background = Color(0x11, 0x11, 0x1B)");
-        sb.AppendLine("            border = BorderFactory.createEmptyBorder(16, 16, 16, 16)");
+        sb.AppendLine("            background = Color.WHITE");
+        sb.AppendLine("            border = BorderFactory.createEmptyBorder(0, 0, 0, 0)");
         sb.AppendLine("        }");
         sb.AppendLine("        val stateBar = JLabel(\"State: ...\").apply {");
-        sb.AppendLine("            foreground = Color(0xA6, 0xAD, 0xC8)");
+        sb.AppendLine("            foreground = Color(0x3A, 0x3A, 0x3C)");
         sb.AppendLine("            border = BorderFactory.createEmptyBorder(8, 14, 8, 14)");
         sb.AppendLine("        }");
         sb.AppendLine();
@@ -601,13 +634,16 @@ object SmallSharpDevInspector {
         sb.AppendLine("            addActionListener { (selectedItem as? String)?.let(::mount) }");
         sb.AppendLine("        }");
         sb.AppendLine("        val header = JPanel(BorderLayout()).apply {");
-        sb.AppendLine("            background = Color(0x18, 0x18, 0x25)");
-        sb.AppendLine("            border = BorderFactory.createEmptyBorder(10, 14, 10, 14)");
-        sb.AppendLine($"            add(JLabel(\"{projectName} — Native Kotlin\").apply {{ foreground = Color.WHITE }}, BorderLayout.WEST)");
+        sb.AppendLine("            background = Color(0xF2, 0xF2, 0xF7)");
+        sb.AppendLine("            border = BorderFactory.createCompoundBorder(");
+        sb.AppendLine("                BorderFactory.createMatteBorder(0, 0, 1, 0, Color(0xC6, 0xC6, 0xC8)),");
+        sb.AppendLine("                BorderFactory.createEmptyBorder(10, 14, 10, 14))");
+        sb.AppendLine($"            add(JLabel(\"{projectName} — Native Kotlin\").apply {{ foreground = Color(0x1C, 0x1C, 0x1E) }}, BorderLayout.WEST)");
         sb.AppendLine("            add(picker, BorderLayout.EAST)");
         sb.AppendLine("        }");
         sb.AppendLine("        val footer = JPanel(BorderLayout()).apply {");
-        sb.AppendLine("            background = Color(0x18, 0x18, 0x25)");
+        sb.AppendLine("            background = Color(0xF2, 0xF2, 0xF7)");
+        sb.AppendLine("            border = BorderFactory.createMatteBorder(1, 0, 0, 0, Color(0xC6, 0xC6, 0xC8))");
         sb.AppendLine("            add(stateBar, BorderLayout.WEST)");
         sb.AppendLine("        }");
         sb.AppendLine("        root.add(header, BorderLayout.NORTH)");

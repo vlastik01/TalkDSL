@@ -635,7 +635,10 @@ public static class BuiltInClassCatalog
                     "collection"),
                 M("ListView", "spacing:", "layout", false,
                     "\"Set vertical spacing between rendered rows.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "pixels")
+                    "pixels"),
+                M("ListView", "onSelect:", "actions", false,
+                    "\"Block invoked with the selected row value when a list item is tapped.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock")
             }),
 
         new(

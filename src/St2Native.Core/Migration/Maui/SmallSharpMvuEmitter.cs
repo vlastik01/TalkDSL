@@ -189,6 +189,18 @@ public static class SmallSharpMvuEmitter
             ctx.EnsureProperty("IsFlyoutOpen", isBoolean: true);
             EnsureFlyoutCommand(ctx, "CloseFlyoutCommand", "closeFlyout", new SetPropertyOp("isFlyoutOpen", "false"));
             EnsureFlyoutCommand(ctx, "ToggleFlyoutCommand", "toggleFlyout", new ToggleBoolOp("isFlyoutOpen"));
+            // ListView menu rows dispatch #selectMenuItem with the row string (see ListView onSelect:).
+            if (!ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
+            {
+                var selectOps = new List<MauiActionOp>();
+                if (ctx.PropsByKey.ContainsKey("route"))
+                    selectOps.Add(new SetPropertyOp("route", "(msg at: #value)"));
+                // Mirror chrome calls used by Select* commands when present.
+                if (ctx.CommandsByName.Values.Any(c => c.Operations.OfType<NativeChromeOp>().Any()))
+                    selectOps.Add(new NativeChromeOp("(msg at: #value)"));
+                selectOps.Add(new SetPropertyOp("isFlyoutOpen", "false"));
+                EnsureFlyoutCommand(ctx, "SelectMenuItemCommand", "selectMenuItem", selectOps.ToArray());
+            }
         }
 
         var cls = page.AppClassName;
@@ -213,7 +225,7 @@ public static class SmallSharpMvuEmitter
         return ctx;
     }
 
-    private static void EnsureFlyoutCommand(PageEmitContext ctx, string commandName, string message, MauiActionOp op)
+    private static void EnsureFlyoutCommand(PageEmitContext ctx, string commandName, string message, params MauiActionOp[] ops)
     {
         if (ctx.CommandsByName.ContainsKey(commandName))
             return;
@@ -223,7 +235,8 @@ public static class SmallSharpMvuEmitter
             MessageSymbol = message,
             MethodName = message
         };
-        cmd.Operations.Add(op);
+        foreach (var op in ops)
+            cmd.Operations.Add(op);
         ctx.CommandsByName[commandName] = cmd;
     }
 
@@ -501,15 +514,16 @@ public static class SmallSharpMvuEmitter
         if (page.IsFlyoutPage)
         {
             ctx.WidgetsMapped++;
+            // MAUI ContentPage defaults: light surfaces (flyout chrome + white detail), system-blue buttons.
             var flyoutExpr = page.FlyoutContent is null
-                ? "VerticalStack new spacing: 12; padding: 16; yourself"
-                : EmitWidgetExpression(page.FlyoutContent, ctx, diagnostics, indentLevel: 2);
+                ? "VerticalStack new spacing: 12; padding: 16; backgroundColor: '#F2F2F7'; yourself"
+                : EnsureMauiSurface(EmitWidgetExpression(page.FlyoutContent, ctx, diagnostics, indentLevel: 2), "#F2F2F7");
             var detailExpr = page.DetailContent is null
-                ? "VerticalStack new spacing: 12; padding: 20; yourself"
-                : EmitWidgetExpression(page.DetailContent, ctx, diagnostics, indentLevel: 2);
+                ? "VerticalStack new spacing: 12; padding: 20; backgroundColor: '#FFFFFF'; yourself"
+                : EnsureMauiSurface(EmitWidgetExpression(page.DetailContent, ctx, diagnostics, indentLevel: 2), "#FFFFFF");
             sb.AppendLine("    ^ Flyout new");
             sb.AppendLine("        isOpen: (model at: #isFlyoutOpen);");
-            sb.AppendLine("        paneWidth: 260;");
+            sb.AppendLine("        paneWidth: 280;");
             sb.AppendLine("        onDismiss: [ dispatch value: #closeFlyout ];");
             sb.AppendLine($"        flyout: ({flyoutExpr});");
             sb.AppendLine($"        detail: ({detailExpr});");
@@ -531,6 +545,41 @@ public static class SmallSharpMvuEmitter
         var expr = EmitWidgetExpression(page.RootContent, ctx, diagnostics, indentLevel: 1);
         sb.AppendLine($"    ^ {expr}");
         sb.AppendLine("]");
+    }
+
+    /// <summary>
+    /// Ensures a migrated stack/card carries a MAUI ContentPage-like surface color when XAML omitted BackgroundColor.
+    /// Nested button/label colors must not count as the root surface.
+    /// </summary>
+    private static string EnsureMauiSurface(string widgetExpr, string hexBackground)
+    {
+        // Only inspect root cascades before the first child add so nested button backgrounds
+        // do not suppress the page/flyout surface color.
+        var addIdx = widgetExpr.IndexOf("add:", StringComparison.Ordinal);
+        var probeEnd = addIdx >= 0 ? addIdx : widgetExpr.Length;
+        var head = widgetExpr.AsSpan(0, probeEnd);
+        if (head.Contains("backgroundColor:", StringComparison.Ordinal))
+            return widgetExpr;
+
+        // Multi-line containers end with a bare "yourself" line (no leading ';').
+        // Insert the surface color as a cascade immediately before the first root "add:".
+        if (addIdx >= 0)
+        {
+            var lineStart = widgetExpr.LastIndexOf('\n', addIdx) + 1;
+            var pad = widgetExpr[lineStart..addIdx];
+            return widgetExpr.Insert(addIdx, $"backgroundColor: '{hexBackground}';\n{pad}");
+        }
+
+        // Single-line leaf/container: insert before the terminating yourself.
+        var semiIdx = widgetExpr.LastIndexOf("; yourself", StringComparison.Ordinal);
+        if (semiIdx >= 0)
+            return widgetExpr.Insert(semiIdx, $"; backgroundColor: '{hexBackground}'");
+
+        var bareIdx = widgetExpr.LastIndexOf("yourself", StringComparison.Ordinal);
+        if (bareIdx >= 0)
+            return widgetExpr.Insert(bareIdx, $"backgroundColor: '{hexBackground}'; ");
+
+        return widgetExpr;
     }
 
     private static string EmitWidgetExpression(
@@ -624,6 +673,8 @@ public static class SmallSharpMvuEmitter
                 }
                 if (TryExtractColor(node, "TextColor", out var tc))
                     cascades.Add($"color: {tc}");
+                else
+                    cascades.Add("color: '#1C1C1E'"); // MAUI / iOS label primary
                 break;
             }
 
@@ -633,6 +684,15 @@ public static class SmallSharpMvuEmitter
                 cascades.Insert(0, $"text: {textExpr}");
                 if (TryExtractColor(node, "TextColor", out var tc))
                     cascades.Add($"foregroundColor: {tc}");
+                else
+                    cascades.Add("foregroundColor: '#FFFFFF'");
+                // Default MAUI accent when XAML omits BackgroundColor.
+                if (!cascades.Any(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal)))
+                    cascades.Add("backgroundColor: '#512BD4'");
+                if (!cascades.Any(c => c.StartsWith("cornerRadius:", StringComparison.Ordinal)))
+                    cascades.Add("cornerRadius: 8");
+                if (!cascades.Any(c => c.StartsWith("padding:", StringComparison.Ordinal)))
+                    cascades.Add("padding: 12");
 
                 if (node.Bindings.TryGetValue("Command", out var cmdBinding))
                 {
@@ -721,6 +781,13 @@ public static class SmallSharpMvuEmitter
 
                 if (!node.Attributes.ContainsKey("Spacing"))
                     cascades.Add("spacing: 8");
+
+                // Make rows tappable in the live desktop host / emitters that honor onSelect:.
+                if (ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
+                {
+                    cascades.Add(
+                        "onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]");
+                }
 
                 if (node.HasItemTemplate)
                 {

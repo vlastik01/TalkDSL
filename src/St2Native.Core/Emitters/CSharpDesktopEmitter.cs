@@ -195,6 +195,7 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using Avalonia;");
         sb.AppendLine("using Avalonia.Controls;");
         sb.AppendLine("using Avalonia.Controls.ApplicationLifetimes;");
+        sb.AppendLine("using Avalonia.Input;");
         sb.AppendLine("using Avalonia.Layout;");
         sb.AppendLine("using Avalonia.Media;");
         sb.AppendLine("using Avalonia.Styling;");
@@ -316,7 +317,8 @@ public class DesktopHostApp : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        RequestedThemeVariant = ThemeVariant.Dark;
+        // Light Fluent chrome matches MAUI ContentPage defaults.
+        RequestedThemeVariant = ThemeVariant.Light;
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new SmallSharpMvuWindow("{{projectName}}", _initialApp);
@@ -328,12 +330,16 @@ public class DesktopHostApp : Application
 public sealed class SmallSharpMvuWindow : Window, IDisposable
 {
     private readonly string _projectName;
-    private readonly Border _host = new() { Padding = new Thickness(16) };
+    private readonly Border _host = new()
+    {
+        Padding = new Thickness(0),
+        Background = new SolidColorBrush(Color.Parse("#FFFFFF"))
+    };
     private readonly TextBlock _stateBar = new()
     {
         FontFamily = new FontFamily("Menlo, Consolas, monospace"),
         FontSize = 12,
-        Foreground = new SolidColorBrush(Color.Parse("#A6ADC8"))
+        Foreground = new SolidColorBrush(Color.Parse("#3A3A3C"))
     };
     private SmalltalkMVUAppBase? _app;
     private object? _model;
@@ -348,7 +354,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         _projectName = projectName;
         Width = 860;
         Height = 620;
-        Background = new SolidColorBrush(Color.Parse("#11111B"));
+        Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
 
         Closed += (_, _) => Dispose();
 
@@ -368,7 +374,9 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
 
         var header = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#181825")),
+            Background = new SolidColorBrush(Color.Parse("#F2F2F7")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+            BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(14, 10),
             Child = new DockPanel
             {
@@ -379,6 +387,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         Text = $"{projectName} — Native C# Desktop",
                         FontWeight = FontWeight.SemiBold,
                         FontSize = 15,
+                        Foreground = new SolidColorBrush(Color.Parse("#1C1C1E")),
                         VerticalAlignment = VerticalAlignment.Center
                     },
                     selector
@@ -389,7 +398,9 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
 
         var footer = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#181825")),
+            Background = new SolidColorBrush(Color.Parse("#F2F2F7")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+            BorderThickness = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(14, 8),
             Child = _stateBar
         };
@@ -532,10 +543,11 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
                 control = new Border
                 {
-                    Background = ParseBrush(node.GetProp("backgroundColor")) ?? new SolidColorBrush(Color.Parse("#1E1E2E")),
+                    Background = ParseBrush(node.GetProp("backgroundColor"))
+                        ?? new SolidColorBrush(Color.Parse("#FFFFFF")),
                     Padding = new Thickness(node.DoubleProp("padding", 16)),
                     CornerRadius = new CornerRadius(node.DoubleProp("cornerRadius", 10)),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#45475A")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
                     BorderThickness = new Thickness(1),
                     Child = sp
                 };
@@ -562,22 +574,30 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Text = node.StringProp("text", ""),
                     FontSize = node.DoubleProp("fontSize", 16),
                     FontWeight = node.BoolProp("bold") ? FontWeight.Bold : FontWeight.Normal,
-                    FontStyle = node.BoolProp("italic") ? FontStyle.Italic : FontStyle.Normal
+                    FontStyle = node.BoolProp("italic") ? FontStyle.Italic : FontStyle.Normal,
+                    Foreground = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
+                        ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
-                var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
-                if (fg is not null) tb.Foreground = fg;
                 control = tb;
                 break;
             }
             case "Button":
             {
-                var btn = new Button { Content = node.StringProp("text", "Button") };
-                var bg = ParseBrush(node.GetProp("backgroundColor"));
-                if (bg is not null) btn.Background = bg;
-                var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
-                if (fg is not null) btn.Foreground = fg;
-                if (node.TryGetDoubleProp("padding", out var pad)) btn.Padding = new Thickness(pad);
-                if (node.TryGetDoubleProp("cornerRadius", out var cr)) btn.CornerRadius = new CornerRadius(cr);
+                var btn = new Button
+                {
+                    Content = node.StringProp("text", "Button"),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Background = ParseBrush(node.GetProp("backgroundColor"))
+                        ?? new SolidColorBrush(Color.Parse("#512BD4")),
+                    Foreground = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
+                        ?? Brushes.White,
+                    Padding = node.TryGetDoubleProp("padding", out var pad)
+                        ? new Thickness(pad)
+                        : new Thickness(12, 10),
+                    CornerRadius = node.TryGetDoubleProp("cornerRadius", out var cr)
+                        ? new CornerRadius(cr)
+                        : new CornerRadius(8)
+                };
                 var onTap = node.GetProp("onTap");
                 if (onTap is not null)
                     btn.Click += (_, _) => SmallSharpRuntime.CallBlock(onTap);
@@ -622,21 +642,49 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
             }
             case "ListView":
             {
-                var sp = new StackPanel { Spacing = node.DoubleProp("spacing", 6) };
+                var sp = new StackPanel { Spacing = 0 };
+                var onSelect = node.GetProp("onSelect") ?? node.GetProp("onTap");
                 if (node.GetProp("items") is IEnumerable<object?> items)
                 {
-                    foreach (var it in items)
+                    var list = items.ToList();
+                    for (var i = 0; i < list.Count; i++)
                     {
-                        sp.Children.Add(new Border
+                        var item = list[i];
+                        var row = new Border
                         {
-                            Background = new SolidColorBrush(Color.Parse("#1E1E2E")),
-                            Padding = new Thickness(8),
-                            CornerRadius = new CornerRadius(6),
-                            Child = new TextBlock { Text = SmallSharpRuntime.AsString(it) }
-                        });
+                            Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                            BorderThickness = new Thickness(0, 0, 0, i == list.Count - 1 ? 0 : 1),
+                            Padding = new Thickness(16, 12),
+                            MinHeight = 44,
+                            HorizontalAlignment = HorizontalAlignment.Stretch,
+                            Child = new TextBlock
+                            {
+                                Text = SmallSharpRuntime.AsString(item),
+                                FontSize = 17,
+                                Foreground = new SolidColorBrush(Color.Parse("#1C1C1E")),
+                                VerticalAlignment = VerticalAlignment.Center
+                            }
+                        };
+                        if (onSelect is not null)
+                        {
+                            var captured = item;
+                            row.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+                            row.PointerPressed += (_, _) => SmallSharpRuntime.CallBlock(onSelect, captured);
+                        }
+                        sp.Children.Add(row);
                     }
                 }
-                control = sp;
+                control = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(10),
+                    ClipToBounds = true,
+                    Child = sp
+                };
+                handlesOwnBoxStyles = true;
                 break;
             }
             case "Flyout":
@@ -646,6 +694,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 var isOpen = node.BoolProp("isOpen");
                 var paneNode = node.Children.ElementAtOrDefault(0);
                 var detailNode = node.Children.ElementAtOrDefault(1);
+                var detail = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null;
                 var split = new SplitView
                 {
                     OpenPaneLength = paneWidth,
@@ -653,9 +702,15 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     DisplayMode = SplitViewDisplayMode.Overlay,
                     IsPaneOpen = isOpen,
                     UseLightDismissOverlayMode = true,
-                    PaneBackground = new SolidColorBrush(Color.Parse("#1E1E2E")),
+                    PaneBackground = new SolidColorBrush(Color.Parse("#F2F2F7")),
                     Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null,
-                    Content = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null,
+                    Content = new Border
+                    {
+                        Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        VerticalAlignment = VerticalAlignment.Stretch,
+                        Child = detail
+                    },
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch
                 };
