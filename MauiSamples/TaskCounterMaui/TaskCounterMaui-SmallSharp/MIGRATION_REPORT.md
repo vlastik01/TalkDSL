@@ -1,6 +1,6 @@
 # SmallSharp MAUI Migration Report — TaskCounterMaui
 
-- **Source MAUI directory:** `/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/TaskCounterMaui`
+- **Source MAUI directory:** `/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/TaskCounterMaui/`
 - **Generated SmallSharp workspace:** `/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/TaskCounterMaui/TaskCounterMaui-SmallSharp`
 - **Entry MVU class:** `TaskCounterMauiApp`
 - **Project manifest:** `TaskCounterMauiProject`
@@ -41,8 +41,8 @@ _None._
 ## Info
 
 - **[MainPage]** (`MainPage.xaml`): Paired ContentPage 'MainPage' with ViewModel 'MainViewModel' (7 state properties, 6 commands).
-- **[MauiStyleCatalog]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/TaskCounterMaui`): Loaded 3 resource value(s) and 2 style(s) for MAUI visual parity.
-- **[MauiInteractionHoister]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/TaskCounterMaui`): Hoisted 3 Behavior/Effect/VSM/Trigger/gesture attachment(s) into ViewModel state/commands.
+- **[MauiStyleCatalog]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/TaskCounterMaui/`): Loaded 3 resource value(s) and 2 style(s) for MAUI visual parity.
+- **[MauiInteractionHoister]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/TaskCounterMaui/`): Hoisted 3 Behavior/Effect/VSM/Trigger/gesture attachment(s) into ViewModel state/commands.
 - **[Validation]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/TaskCounterMaui/TaskCounterMaui-SmallSharp`): Verified TaskCounterMauiApp parses cleanly and evaluates init + view:dispatch: (a ScrollView(children: 1)).
 
 ## Next Steps

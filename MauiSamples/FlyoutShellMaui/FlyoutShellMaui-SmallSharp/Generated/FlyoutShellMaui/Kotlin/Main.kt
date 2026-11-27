@@ -108,19 +108,17 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
             foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x1C, 0x1C, 0x1E)
         }
         "Button" -> JButton(node.stringProp("text", "Button")).apply {
-            // Default MAUI Button: AppTheme.Primary fill (#512BD4) + white label.
-            val rawBg = toAwtColor(node.colorProp("backgroundColor"))
-            val rawFg = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color"))
-            val bg = rawBg ?: if (rawFg == null) Color(0x51, 0x2B, 0xD4) else Color(0, 0, 0, 0)
-            val isTransparent = bg.alpha < 8
-            val isWhiteFill = !isTransparent && bg.red > 240 && bg.green > 240 && bg.blue > 240
-            background = bg
-            foreground = rawFg ?: if (isTransparent || isWhiteFill) Color(0x00, 0x7A, 0xFF) else Color.WHITE
+            // Mac Catalyst / default MAUI Button: system-blue text on a clear fill.
+            val bg = toAwtColor(node.colorProp("backgroundColor"))
+            val isTransparent = bg == null || bg.alpha < 8
+            val isWhiteFill = bg != null && !isTransparent && bg.red > 240 && bg.green > 240 && bg.blue > 240
+            background = bg ?: Color(0, 0, 0, 0)
+            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x00, 0x7A, 0xFF)
             isOpaque = !isTransparent
             isContentAreaFilled = !isTransparent
             isBorderPainted = isWhiteFill
             if (isWhiteFill) border = BorderFactory.createLineBorder(Color(0xC6, 0xC6, 0xC8))
-            horizontalAlignment = SwingConstants.CENTER
+            horizontalAlignment = SwingConstants.LEFT
             val onTap = node.prop("onTap")
             if (onTap != null) addActionListener { ssCallBlock(onTap) }
         }
@@ -157,7 +155,7 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
             val items = node.prop("items") as? List<*> ?: emptyList<Any?>()
             val onSelect = node.prop("onSelect") ?: node.prop("onTap")
             val selected = ssAsString(node.prop("selectedItem"))
-            val itemFg = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x51, 0x2B, 0xD4)
+            val itemFg = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x1C, 0x1C, 0x1E)
             items.forEachIndexed { idx, item ->
                 val label = ssAsString(item)
                 val isSelected = selected.isNotEmpty() && label == selected

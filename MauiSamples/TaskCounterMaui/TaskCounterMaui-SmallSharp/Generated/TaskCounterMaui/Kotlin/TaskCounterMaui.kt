@@ -1010,122 +1010,205 @@ open class TaskCounterMauiApp : SmallSharpMVUApp() {
         // ST (TaskCounterMaui.st:11): #status -> 'Ready'.
         // ST (TaskCounterMaui.st:12): #quoteResponse -> 'Click Fetch Quote'.
         // ST (TaskCounterMaui.st:13): #darkMode -> true.
-        // ST (TaskCounterMaui.st:14): #tasks -> #( 'Audit MAUI XAML' 'Convert ViewModel to MVU' )
-        // ST (TaskCounterMaui.st:15): }
+        // ST (TaskCounterMaui.st:14): #tasks -> #( 'Audit MAUI XAML' 'Convert ViewModel to MVU' ).
+        // ST (TaskCounterMaui.st:15): #statefulButtonState -> 'Normal'
+        // ST (TaskCounterMaui.st:16): }
         // Smalltalk: init
-        return ssDict(listOf(SmallSharpSymbol("count") to 0, SmallSharpSymbol("step") to 1, SmallSharpSymbol("newTaskText") to "", SmallSharpSymbol("status") to "Ready", SmallSharpSymbol("quoteResponse") to "Click Fetch Quote", SmallSharpSymbol("darkMode") to true, SmallSharpSymbol("tasks") to listOf<Any?>("Audit MAUI XAML", "Convert ViewModel to MVU")))
+        return ssDict(listOf(SmallSharpSymbol("count") to 0, SmallSharpSymbol("step") to 1, SmallSharpSymbol("newTaskText") to "", SmallSharpSymbol("status") to "Ready", SmallSharpSymbol("quoteResponse") to "Click Fetch Quote", SmallSharpSymbol("darkMode") to true, SmallSharpSymbol("tasks") to listOf<Any?>("Audit MAUI XAML", "Convert ViewModel to MVU"), SmallSharpSymbol("statefulButtonState") to "Normal"))
     }
 
-    // Source: TaskCounterMaui.st:19
+    // Source: TaskCounterMaui.st:20
     override fun updateModel(msg: Any?, model: Any?): Any? {
-        // ST (TaskCounterMaui.st:20): rawType := msg at: #type.
-        // ST (TaskCounterMaui.st:21): msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-        // ST (TaskCounterMaui.st:22): ^ msgType match: #{
-        // ST (TaskCounterMaui.st:23): #setDarkMode -> [
-        // ST (TaskCounterMaui.st:24): model at: #darkMode putImmutable: (msg at: #value)
-        // ST (TaskCounterMaui.st:25): ].
-        // ST (TaskCounterMaui.st:26): #setNewTaskText -> [
-        // ST (TaskCounterMaui.st:27): model at: #newTaskText putImmutable: (msg at: #value)
-        // ST (TaskCounterMaui.st:28): ].
-        // ST (TaskCounterMaui.st:29): #increment -> [
-        // ST (TaskCounterMaui.st:30): model at: #count putImmutable: ((model at: #count) + (model at: #step))
-        // ST (TaskCounterMaui.st:31): ].
-        // ST (TaskCounterMaui.st:32): #decrement -> [
-        // ST (TaskCounterMaui.st:33): model at: #count putImmutable: ((model at: #count) - (model at: #step))
-        // ST (TaskCounterMaui.st:34): ].
-        // ST (TaskCounterMaui.st:35): #reset -> [
-        // ST (TaskCounterMaui.st:36): | next |
-        // ST (TaskCounterMaui.st:37): next := model.
-        // ST (TaskCounterMaui.st:38): next := next at: #count putImmutable: 0.
-        // ST (TaskCounterMaui.st:39): next := next at: #status putImmutable: 'Counter reset'.
-        // ST (TaskCounterMaui.st:40): next
-        // ST (TaskCounterMaui.st:41): ].
-        // ST (TaskCounterMaui.st:42): #addTask -> [
-        // ST (TaskCounterMaui.st:43): (((model at: #newTaskText) == '')
-        // ST (TaskCounterMaui.st:44): ifTrue: [ model ]
-        // ST (TaskCounterMaui.st:45): ifFalse: [
-        // ST (TaskCounterMaui.st:46): | next |
-        // ST (TaskCounterMaui.st:47): next := model.
-        // ST (TaskCounterMaui.st:48): next := next at: #tasks putImmutable: ((next at: #tasks) addImmutable: (next at: #newTaskText)).
-        // ST (TaskCounterMaui.st:49): next := next at: #newTaskText putImmutable: ''.
-        // ST (TaskCounterMaui.st:50): next := next at: #status putImmutable: 'Task added'.
-        // ST (TaskCounterMaui.st:51): next
-        // ST (TaskCounterMaui.st:52): ])
-        // ST (TaskCounterMaui.st:53): ].
-        // ST (TaskCounterMaui.st:54): #removeLastTask -> [
-        // ST (TaskCounterMaui.st:55): (((((model at: #tasks) size) > 0) ifTrue: [ model at: #tasks putImmutable: ((model at: #tasks) removeAtImmutable: ((model at: #tasks) size)) ] ifFalse: [ model ]))
-        // ST (TaskCounterMaui.st:56): ].
-        // ST (TaskCounterMaui.st:57): #fetchQuote -> [
-        // ST (TaskCounterMaui.st:58): (model at: #status putImmutable: 'Fetching...')
-        // ST (TaskCounterMaui.st:59): withCmd: ((Http get: 'https://httpbin.org/uuid')
-        // ST (TaskCounterMaui.st:60): toCmdKey: #fetchQuote
-        // ST (TaskCounterMaui.st:61): onSuccess: [ :body | #{ #type -> #fetchQuoteLoaded. #payload -> body } ]
-        // ST (TaskCounterMaui.st:62): onError: [ :err | #{ #type -> #fetchQuoteFailed. #error -> err } ])
-        // ST (TaskCounterMaui.st:63): ].
-        // ST (TaskCounterMaui.st:64): #fetchQuoteLoaded -> [
-        // ST (TaskCounterMaui.st:65): | next |
-        // ST (TaskCounterMaui.st:66): next := model.
-        // ST (TaskCounterMaui.st:67): next := next at: #status putImmutable: 'Loaded'.
-        // ST (TaskCounterMaui.st:68): next := next at: #quoteResponse putImmutable: (msg at: #payload).
-        // ST (TaskCounterMaui.st:69): next
-        // ST (TaskCounterMaui.st:70): ].
-        // ST (TaskCounterMaui.st:71): #fetchQuoteFailed -> [
-        // ST (TaskCounterMaui.st:72): | next |
-        // ST (TaskCounterMaui.st:73): next := model.
-        // ST (TaskCounterMaui.st:74): next := next at: #status putImmutable: 'Error'.
-        // ST (TaskCounterMaui.st:75): next := next at: #quoteResponse putImmutable: (msg at: #error).
-        // ST (TaskCounterMaui.st:76): next
-        // ST (TaskCounterMaui.st:77): ].
-        // ST (TaskCounterMaui.st:78): #_ -> [ model ]
-        // ST (TaskCounterMaui.st:79): }
+        // ST (TaskCounterMaui.st:21): rawType := msg at: #type.
+        // ST (TaskCounterMaui.st:22): msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
+        // ST (TaskCounterMaui.st:23): ^ msgType match: #{
+        // ST (TaskCounterMaui.st:24): #setDarkMode -> [
+        // ST (TaskCounterMaui.st:25): model at: #darkMode putImmutable: (msg at: #value)
+        // ST (TaskCounterMaui.st:26): ].
+        // ST (TaskCounterMaui.st:27): #setNewTaskText -> [
+        // ST (TaskCounterMaui.st:28): model at: #newTaskText putImmutable: (msg at: #value)
+        // ST (TaskCounterMaui.st:29): ].
+        // ST (TaskCounterMaui.st:30): #increment -> [
+        // ST (TaskCounterMaui.st:31): model at: #count putImmutable: ((model at: #count) + (model at: #step))
+        // ST (TaskCounterMaui.st:32): ].
+        // ST (TaskCounterMaui.st:33): #decrement -> [
+        // ST (TaskCounterMaui.st:34): model at: #count putImmutable: ((model at: #count) - (model at: #step))
+        // ST (TaskCounterMaui.st:35): ].
+        // ST (TaskCounterMaui.st:36): #reset -> [
+        // ST (TaskCounterMaui.st:37): | next |
+        // ST (TaskCounterMaui.st:38): next := model.
+        // ST (TaskCounterMaui.st:39): next := next at: #count putImmutable: 0.
+        // ST (TaskCounterMaui.st:40): next := next at: #status putImmutable: 'Counter reset'.
+        // ST (TaskCounterMaui.st:41): next
+        // ST (TaskCounterMaui.st:42): ].
+        // ST (TaskCounterMaui.st:43): #addTask -> [
+        // ST (TaskCounterMaui.st:44): (((model at: #newTaskText) == '')
+        // ST (TaskCounterMaui.st:45): ifTrue: [ model ]
+        // ST (TaskCounterMaui.st:46): ifFalse: [
+        // ST (TaskCounterMaui.st:47): | next |
+        // ST (TaskCounterMaui.st:48): next := model.
+        // ST (TaskCounterMaui.st:49): next := next at: #tasks putImmutable: ((next at: #tasks) addImmutable: (next at: #newTaskText)).
+        // ST (TaskCounterMaui.st:50): next := next at: #newTaskText putImmutable: ''.
+        // ST (TaskCounterMaui.st:51): next := next at: #status putImmutable: 'Task added'.
+        // ST (TaskCounterMaui.st:52): next
+        // ST (TaskCounterMaui.st:53): ])
+        // ST (TaskCounterMaui.st:54): ].
+        // ST (TaskCounterMaui.st:55): #removeLastTask -> [
+        // ST (TaskCounterMaui.st:56): (((((model at: #tasks) size) > 0) ifTrue: [ model at: #tasks putImmutable: ((model at: #tasks) removeAtImmutable: ((model at: #tasks) size)) ] ifFalse: [ model ]))
+        // ST (TaskCounterMaui.st:57): ].
+        // ST (TaskCounterMaui.st:58): #fetchQuote -> [
+        // ST (TaskCounterMaui.st:59): (model at: #status putImmutable: 'Fetching...')
+        // ST (TaskCounterMaui.st:60): withCmd: ((Http get: 'https://httpbin.org/uuid')
+        // ST (TaskCounterMaui.st:61): toCmdKey: #fetchQuote
+        // ST (TaskCounterMaui.st:62): onSuccess: [ :body | #{ #type -> #fetchQuoteLoaded. #payload -> body } ]
+        // ST (TaskCounterMaui.st:63): onError: [ :err | #{ #type -> #fetchQuoteFailed. #error -> err } ])
+        // ST (TaskCounterMaui.st:64): ].
+        // ST (TaskCounterMaui.st:65): #setStatefulButtonState -> [
+        // ST (TaskCounterMaui.st:66): model at: #statefulButtonState putImmutable: (msg at: #value)
+        // ST (TaskCounterMaui.st:67): ].
+        // ST (TaskCounterMaui.st:68): #fetchQuoteLoaded -> [
+        // ST (TaskCounterMaui.st:69): | next |
+        // ST (TaskCounterMaui.st:70): next := model.
+        // ST (TaskCounterMaui.st:71): next := next at: #status putImmutable: 'Loaded'.
+        // ST (TaskCounterMaui.st:72): next := next at: #quoteResponse putImmutable: (msg at: #payload).
+        // ST (TaskCounterMaui.st:73): next
+        // ST (TaskCounterMaui.st:74): ].
+        // ST (TaskCounterMaui.st:75): #fetchQuoteFailed -> [
+        // ST (TaskCounterMaui.st:76): | next |
+        // ST (TaskCounterMaui.st:77): next := model.
+        // ST (TaskCounterMaui.st:78): next := next at: #status putImmutable: 'Error'.
+        // ST (TaskCounterMaui.st:79): next := next at: #quoteResponse putImmutable: (msg at: #error).
+        // ST (TaskCounterMaui.st:80): next
+        // ST (TaskCounterMaui.st:81): ].
+        // ST (TaskCounterMaui.st:82): #_ -> [ model ]
+        // ST (TaskCounterMaui.st:83): }
         // Smalltalk: update:model:
         var rawType: Any? = null
         var msgType: Any? = null
         rawType = ssAt(msg, SmallSharpSymbol("type"))
         msgType = (if (ssBool(ssEq(rawType, null))) ssCallBlock({ msg }) else ssCallBlock({ rawType }))
-        return ssMatch(msgType, listOf(SmallSharpSymbol("setDarkMode") to { ssAtPutImmutable(model, SmallSharpSymbol("darkMode"), ssAt(msg, SmallSharpSymbol("value"))) }, SmallSharpSymbol("setNewTaskText") to { ssAtPutImmutable(model, SmallSharpSymbol("newTaskText"), ssAt(msg, SmallSharpSymbol("value"))) }, SmallSharpSymbol("increment") to { ssAtPutImmutable(model, SmallSharpSymbol("count"), ssAdd(ssAt(model, SmallSharpSymbol("count")), ssAt(model, SmallSharpSymbol("step")))) }, SmallSharpSymbol("decrement") to { ssAtPutImmutable(model, SmallSharpSymbol("count"), ssSub(ssAt(model, SmallSharpSymbol("count")), ssAt(model, SmallSharpSymbol("step")))) }, SmallSharpSymbol("reset") to { var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("count"), 0); next = ssAtPutImmutable(next, SmallSharpSymbol("status"), "Counter reset"); next }, SmallSharpSymbol("addTask") to { (if (ssBool(ssEq(ssAt(model, SmallSharpSymbol("newTaskText")), ""))) ssCallBlock({ model }) else ssCallBlock({ var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("tasks"), ssAddImmutable(ssAt(next, SmallSharpSymbol("tasks")), ssAt(next, SmallSharpSymbol("newTaskText")))); next = ssAtPutImmutable(next, SmallSharpSymbol("newTaskText"), ""); next = ssAtPutImmutable(next, SmallSharpSymbol("status"), "Task added"); next })) }, SmallSharpSymbol("removeLastTask") to { (if (ssBool(ssGt(ssSize(ssAt(model, SmallSharpSymbol("tasks"))), 0))) ssCallBlock({ ssAtPutImmutable(model, SmallSharpSymbol("tasks"), ssRemoveAtImmutable(ssAt(model, SmallSharpSymbol("tasks")), ssSize(ssAt(model, SmallSharpSymbol("tasks"))))) }) else ssCallBlock({ model })) }, SmallSharpSymbol("fetchQuote") to { ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Fetching..."), ssTaskToCmd(SmallSharpHttp.get("https://httpbin.org/uuid"), SmallSharpSymbol("fetchQuote"), { body: Any? -> ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("fetchQuoteLoaded"), SmallSharpSymbol("payload") to body)) }, { err: Any? -> ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("fetchQuoteFailed"), SmallSharpSymbol("error") to err)) })) }, SmallSharpSymbol("fetchQuoteLoaded") to { var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("status"), "Loaded"); next = ssAtPutImmutable(next, SmallSharpSymbol("quoteResponse"), ssAt(msg, SmallSharpSymbol("payload"))); next }, SmallSharpSymbol("fetchQuoteFailed") to { var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("status"), "Error"); next = ssAtPutImmutable(next, SmallSharpSymbol("quoteResponse"), ssAt(msg, SmallSharpSymbol("error"))); next }, SmallSharpSymbol("_") to { model }))
+        return ssMatch(msgType, listOf(SmallSharpSymbol("setDarkMode") to { ssAtPutImmutable(model, SmallSharpSymbol("darkMode"), ssAt(msg, SmallSharpSymbol("value"))) }, SmallSharpSymbol("setNewTaskText") to { ssAtPutImmutable(model, SmallSharpSymbol("newTaskText"), ssAt(msg, SmallSharpSymbol("value"))) }, SmallSharpSymbol("increment") to { ssAtPutImmutable(model, SmallSharpSymbol("count"), ssAdd(ssAt(model, SmallSharpSymbol("count")), ssAt(model, SmallSharpSymbol("step")))) }, SmallSharpSymbol("decrement") to { ssAtPutImmutable(model, SmallSharpSymbol("count"), ssSub(ssAt(model, SmallSharpSymbol("count")), ssAt(model, SmallSharpSymbol("step")))) }, SmallSharpSymbol("reset") to { var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("count"), 0); next = ssAtPutImmutable(next, SmallSharpSymbol("status"), "Counter reset"); next }, SmallSharpSymbol("addTask") to { (if (ssBool(ssEq(ssAt(model, SmallSharpSymbol("newTaskText")), ""))) ssCallBlock({ model }) else ssCallBlock({ var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("tasks"), ssAddImmutable(ssAt(next, SmallSharpSymbol("tasks")), ssAt(next, SmallSharpSymbol("newTaskText")))); next = ssAtPutImmutable(next, SmallSharpSymbol("newTaskText"), ""); next = ssAtPutImmutable(next, SmallSharpSymbol("status"), "Task added"); next })) }, SmallSharpSymbol("removeLastTask") to { (if (ssBool(ssGt(ssSize(ssAt(model, SmallSharpSymbol("tasks"))), 0))) ssCallBlock({ ssAtPutImmutable(model, SmallSharpSymbol("tasks"), ssRemoveAtImmutable(ssAt(model, SmallSharpSymbol("tasks")), ssSize(ssAt(model, SmallSharpSymbol("tasks"))))) }) else ssCallBlock({ model })) }, SmallSharpSymbol("fetchQuote") to { ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Fetching..."), ssTaskToCmd(SmallSharpHttp.get("https://httpbin.org/uuid"), SmallSharpSymbol("fetchQuote"), { body: Any? -> ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("fetchQuoteLoaded"), SmallSharpSymbol("payload") to body)) }, { err: Any? -> ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("fetchQuoteFailed"), SmallSharpSymbol("error") to err)) })) }, SmallSharpSymbol("setStatefulButtonState") to { ssAtPutImmutable(model, SmallSharpSymbol("statefulButtonState"), ssAt(msg, SmallSharpSymbol("value"))) }, SmallSharpSymbol("fetchQuoteLoaded") to { var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("status"), "Loaded"); next = ssAtPutImmutable(next, SmallSharpSymbol("quoteResponse"), ssAt(msg, SmallSharpSymbol("payload"))); next }, SmallSharpSymbol("fetchQuoteFailed") to { var next: Any? = null; next = model; next = ssAtPutImmutable(next, SmallSharpSymbol("status"), "Error"); next = ssAtPutImmutable(next, SmallSharpSymbol("quoteResponse"), ssAt(msg, SmallSharpSymbol("error"))); next }, SmallSharpSymbol("_") to { model }))
     }
 
-    // Source: TaskCounterMaui.st:84
+    // Source: TaskCounterMaui.st:88
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
-        // ST (TaskCounterMaui.st:85): ^ ScrollView new
-        // ST (TaskCounterMaui.st:86): add: (VerticalStack new
-        // ST (TaskCounterMaui.st:87): padding: 20;
-        // ST (TaskCounterMaui.st:88): spacing: 14;
-        // ST (TaskCounterMaui.st:89): add: (Label new text: 'MAUI Task Counter'; fontSize: 24; bold; yourself);
-        // ST (TaskCounterMaui.st:90): add: (Card new
-        // ST (TaskCounterMaui.st:91): padding: 14;
-        // ST (TaskCounterMaui.st:92): cornerRadius: 10;
-        // ST (TaskCounterMaui.st:93): backgroundColor: '#1E1E2E';
-        // ST (TaskCounterMaui.st:94): add: (VerticalStack new
-        // ST (TaskCounterMaui.st:95): spacing: 10;
-        // ST (TaskCounterMaui.st:96): add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 20; bold; yourself);
-        // ST (TaskCounterMaui.st:97): add: (HorizontalStack new
-        // ST (TaskCounterMaui.st:98): spacing: 10;
-        // ST (TaskCounterMaui.st:99): add: (Button new text: '-'; onTap: [ dispatch value: #decrement ]; yourself);
-        // ST (TaskCounterMaui.st:100): add: (Button new text: '+'; onTap: [ dispatch value: #increment ]; yourself);
-        // ST (TaskCounterMaui.st:101): add: (Button new text: 'Reset'; onTap: [ dispatch value: #reset ]; yourself);
-        // ST (TaskCounterMaui.st:102): yourself);
-        // ST (TaskCounterMaui.st:103): yourself);
-        // ST (TaskCounterMaui.st:104): yourself);
-        // ST (TaskCounterMaui.st:105): add: (HorizontalStack new
-        // ST (TaskCounterMaui.st:106): spacing: 10;
-        // ST (TaskCounterMaui.st:107): add: (TextField new text: (model at: #newTaskText) asString; onChange: [ :val | dispatch value: #{ #type -> #setNewTaskText. #value -> val } ]; placeholder: 'Enter a new task...'; yourself);
-        // ST (TaskCounterMaui.st:108): add: (Button new text: 'Add Task'; onTap: [ dispatch value: #addTask ]; yourself);
-        // ST (TaskCounterMaui.st:109): add: (Button new text: 'Remove Last'; onTap: [ dispatch value: #removeLastTask ]; yourself);
+        // ST (TaskCounterMaui.st:89): ^ ScrollView new
+        // ST (TaskCounterMaui.st:90): add: (VerticalStack new
+        // ST (TaskCounterMaui.st:91): padding: 20;
+        // ST (TaskCounterMaui.st:92): spacing: 14;
+        // ST (TaskCounterMaui.st:93): add: (Label new text: 'MAUI Task Counter'; fontSize: 24; bold; color: '#1C1C1E'; yourself);
+        // ST (TaskCounterMaui.st:94): add: (Card new
+        // ST (TaskCounterMaui.st:95): padding: 14;
+        // ST (TaskCounterMaui.st:96): cornerRadius: 10;
+        // ST (TaskCounterMaui.st:97): backgroundColor: '#1E1E2E';
+        // ST (TaskCounterMaui.st:98): add: (VerticalStack new
+        // ST (TaskCounterMaui.st:99): spacing: 10;
+        // ST (TaskCounterMaui.st:100): add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 20; bold; color: #white; yourself);
+        // ST (TaskCounterMaui.st:101): add: (HorizontalStack new
+        // ST (TaskCounterMaui.st:102): spacing: 10;
+        // ST (TaskCounterMaui.st:103): add: (Button new
+        // ST (TaskCounterMaui.st:104): text: '-';
+        // ST (TaskCounterMaui.st:105): padding: 12;
+        // ST (TaskCounterMaui.st:106): cornerRadius: 8;
+        // ST (TaskCounterMaui.st:107): backgroundColor: '#512BD4';
+        // ST (TaskCounterMaui.st:108): foregroundColor: #white;
+        // ST (TaskCounterMaui.st:109): onTap: [ dispatch value: #decrement ];
         // ST (TaskCounterMaui.st:110): yourself);
-        // ST (TaskCounterMaui.st:111): add: (ListView new items: (model at: #tasks); spacing: 8; yourself);
-        // ST (TaskCounterMaui.st:112): add: (HorizontalStack new
-        // ST (TaskCounterMaui.st:113): spacing: 10;
-        // ST (TaskCounterMaui.st:114): add: (Button new text: 'Fetch Quote'; onTap: [ dispatch value: #fetchQuote ]; yourself);
-        // ST (TaskCounterMaui.st:115): add: (Label new text: ('Status: ', (model at: #status) asString); fontSize: 14; yourself);
-        // ST (TaskCounterMaui.st:116): yourself);
-        // ST (TaskCounterMaui.st:117): add: (Label new text: (model at: #quoteResponse) asString; fontSize: 13; yourself);
-        // ST (TaskCounterMaui.st:118): add: (Switch new isOn: (model at: #darkMode); onChange: [ :val | dispatch value: #{ #type -> #setDarkMode. #value -> val } ]; yourself);
-        // ST (TaskCounterMaui.st:119): yourself);
-        // ST (TaskCounterMaui.st:120): yourself
+        // ST (TaskCounterMaui.st:111): add: (Button new
+        // ST (TaskCounterMaui.st:112): text: '+';
+        // ST (TaskCounterMaui.st:113): padding: 12;
+        // ST (TaskCounterMaui.st:114): cornerRadius: 8;
+        // ST (TaskCounterMaui.st:115): backgroundColor: '#512BD4';
+        // ST (TaskCounterMaui.st:116): foregroundColor: #white;
+        // ST (TaskCounterMaui.st:117): onTap: [ dispatch value: #increment ];
+        // ST (TaskCounterMaui.st:118): yourself);
+        // ST (TaskCounterMaui.st:119): add: (Button new
+        // ST (TaskCounterMaui.st:120): text: 'Reset';
+        // ST (TaskCounterMaui.st:121): padding: 12;
+        // ST (TaskCounterMaui.st:122): cornerRadius: 8;
+        // ST (TaskCounterMaui.st:123): backgroundColor: '#512BD4';
+        // ST (TaskCounterMaui.st:124): foregroundColor: #white;
+        // ST (TaskCounterMaui.st:125): onTap: [ dispatch value: #reset ];
+        // ST (TaskCounterMaui.st:126): yourself);
+        // ST (TaskCounterMaui.st:127): yourself);
+        // ST (TaskCounterMaui.st:128): yourself);
+        // ST (TaskCounterMaui.st:129): yourself);
+        // ST (TaskCounterMaui.st:130): add: (HorizontalStack new
+        // ST (TaskCounterMaui.st:131): spacing: 10;
+        // ST (TaskCounterMaui.st:132): add: (TextField new text: (model at: #newTaskText) asString; onChange: [ :val | dispatch value: #{ #type -> #setNewTaskText. #value -> val } ]; placeholder: 'Enter a new task...'; yourself);
+        // ST (TaskCounterMaui.st:133): add: (Button new
+        // ST (TaskCounterMaui.st:134): text: 'Add Task';
+        // ST (TaskCounterMaui.st:135): padding: 12;
+        // ST (TaskCounterMaui.st:136): cornerRadius: 8;
+        // ST (TaskCounterMaui.st:137): backgroundColor: '#512BD4';
+        // ST (TaskCounterMaui.st:138): foregroundColor: #white;
+        // ST (TaskCounterMaui.st:139): onTap: [ dispatch value: #addTask ];
+        // ST (TaskCounterMaui.st:140): yourself);
+        // ST (TaskCounterMaui.st:141): add: (Button new
+        // ST (TaskCounterMaui.st:142): text: 'Remove Last';
+        // ST (TaskCounterMaui.st:143): padding: 12;
+        // ST (TaskCounterMaui.st:144): cornerRadius: 8;
+        // ST (TaskCounterMaui.st:145): backgroundColor: '#512BD4';
+        // ST (TaskCounterMaui.st:146): foregroundColor: #white;
+        // ST (TaskCounterMaui.st:147): onTap: [ dispatch value: #removeLastTask ];
+        // ST (TaskCounterMaui.st:148): yourself);
+        // ST (TaskCounterMaui.st:149): yourself);
+        // ST (TaskCounterMaui.st:150): add: (ListView new items: (model at: #tasks); spacing: 8; yourself);
+        // ST (TaskCounterMaui.st:151): add: (HorizontalStack new
+        // ST (TaskCounterMaui.st:152): spacing: 10;
+        // ST (TaskCounterMaui.st:153): add: (Button new
+        // ST (TaskCounterMaui.st:154): text: 'Fetch Quote';
+        // ST (TaskCounterMaui.st:155): padding: 12;
+        // ST (TaskCounterMaui.st:156): cornerRadius: 8;
+        // ST (TaskCounterMaui.st:157): backgroundColor: '#512BD4';
+        // ST (TaskCounterMaui.st:158): foregroundColor: #white;
+        // ST (TaskCounterMaui.st:159): onTap: [ dispatch value: #fetchQuote ];
+        // ST (TaskCounterMaui.st:160): yourself);
+        // ST (TaskCounterMaui.st:161): add: (Label new text: ('Status: ', (model at: #status) asString); fontSize: 14; color: '#1C1C1E'; yourself);
+        // ST (TaskCounterMaui.st:162): yourself);
+        // ST (TaskCounterMaui.st:163): add: (Label new text: (model at: #quoteResponse) asString; fontSize: 13; color: '#1C1C1E'; yourself);
+        // ST (TaskCounterMaui.st:164): add: (Label new text: 'Tap to refresh quote'; fontSize: 14; color: '#512BD4'; onTap: [ dispatch value: #fetchQuote ]; yourself);
+        // ST (TaskCounterMaui.st:165): add: (Label new text: 'Behavior-driven increment'; fontSize: 14; color: '#1C1C1E'; onTap: [ dispatch value: #increment ]; yourself);
+        // ST (TaskCounterMaui.st:166): add: ((model at: #statefulButtonState) match: #{
+        // ST (TaskCounterMaui.st:167): #Disabled -> [
+        // ST (TaskCounterMaui.st:168): Button new
+        // ST (TaskCounterMaui.st:169): text: 'Stateful';
+        // ST (TaskCounterMaui.st:170): padding: 12;
+        // ST (TaskCounterMaui.st:171): cornerRadius: 8;
+        // ST (TaskCounterMaui.st:172): onTap: [ dispatch value: #reset ];
+        // ST (TaskCounterMaui.st:173): backgroundColor: '#C6C6C8';
+        // ST (TaskCounterMaui.st:174): foregroundColor: '#8E8E93';
+        // ST (TaskCounterMaui.st:175): color: '#8E8E93';
+        // ST (TaskCounterMaui.st:176): opacity: 0.6;
+        // ST (TaskCounterMaui.st:177): yourself
+        // ST (TaskCounterMaui.st:178): ].
+        // ST (TaskCounterMaui.st:179): #Normal -> [
+        // ST (TaskCounterMaui.st:180): Button new
+        // ST (TaskCounterMaui.st:181): text: 'Stateful';
+        // ST (TaskCounterMaui.st:182): padding: 12;
+        // ST (TaskCounterMaui.st:183): cornerRadius: 8;
+        // ST (TaskCounterMaui.st:184): onTap: [ dispatch value: #reset ];
+        // ST (TaskCounterMaui.st:185): backgroundColor: '#512BD4';
+        // ST (TaskCounterMaui.st:186): foregroundColor: #white;
+        // ST (TaskCounterMaui.st:187): color: #white;
+        // ST (TaskCounterMaui.st:188): yourself
+        // ST (TaskCounterMaui.st:189): ].
+        // ST (TaskCounterMaui.st:190): #_ -> [
+        // ST (TaskCounterMaui.st:191): Button new
+        // ST (TaskCounterMaui.st:192): text: 'Stateful';
+        // ST (TaskCounterMaui.st:193): padding: 12;
+        // ST (TaskCounterMaui.st:194): cornerRadius: 8;
+        // ST (TaskCounterMaui.st:195): backgroundColor: '#512BD4';
+        // ST (TaskCounterMaui.st:196): foregroundColor: #white;
+        // ST (TaskCounterMaui.st:197): onTap: [ dispatch value: #reset ];
+        // ST (TaskCounterMaui.st:198): yourself
+        // ST (TaskCounterMaui.st:199): ]
+        // ST (TaskCounterMaui.st:200): });
+        // ST (TaskCounterMaui.st:201): add: (Switch new isOn: (model at: #darkMode); onChange: [ :val | dispatch value: #{ #type -> #setDarkMode. #value -> val } ]; yourself);
+        // ST (TaskCounterMaui.st:202): yourself);
+        // ST (TaskCounterMaui.st:203): yourself
         // Smalltalk: view:dispatch:
-        return run { val _r1: Any? = SmallSharpWidget("ScrollView"); ssWidgetAdd(_r1, run { val _r2: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r2, "padding", 20); ssWidgetProp(_r2, "spacing", 14); ssWidgetAdd(_r2, run { val _r3: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r3, "text", "MAUI Task Counter"); ssWidgetProp(_r3, "fontSize", 24); ssWidgetFlag(_r3, "bold"); _r3 }); ssWidgetAdd(_r2, run { val _r4: Any? = SmallSharpWidget("Card"); ssWidgetProp(_r4, "padding", 14); ssWidgetProp(_r4, "cornerRadius", 10); ssWidgetProp(_r4, "backgroundColor", "#1E1E2E"); ssWidgetAdd(_r4, run { val _r5: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r5, "spacing", 10); ssWidgetAdd(_r5, run { val _r6: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r6, "text", ssConcat("Count: ", ssAsString(ssAt(model, SmallSharpSymbol("count"))))); ssWidgetProp(_r6, "fontSize", 20); ssWidgetFlag(_r6, "bold"); _r6 }); ssWidgetAdd(_r5, run { val _r7: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r7, "spacing", 10); ssWidgetAdd(_r7, run { val _r8: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r8, "text", "-"); ssWidgetProp(_r8, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("decrement")) }); _r8 }); ssWidgetAdd(_r7, run { val _r9: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r9, "text", "+"); ssWidgetProp(_r9, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("increment")) }); _r9 }); ssWidgetAdd(_r7, run { val _r10: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r10, "text", "Reset"); ssWidgetProp(_r10, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("reset")) }); _r10 }); _r7 }); _r5 }); _r4 }); ssWidgetAdd(_r2, run { val _r11: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r11, "spacing", 10); ssWidgetAdd(_r11, run { val _r12: Any? = SmallSharpWidget("TextField"); ssWidgetProp(_r12, "text", ssAsString(ssAt(model, SmallSharpSymbol("newTaskText")))); ssWidgetProp(_r12, "onChange", { `val`: Any? -> ssCallBlock(dispatch, ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("setNewTaskText"), SmallSharpSymbol("value") to `val`))) }); ssWidgetProp(_r12, "placeholder", "Enter a new task..."); _r12 }); ssWidgetAdd(_r11, run { val _r13: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r13, "text", "Add Task"); ssWidgetProp(_r13, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("addTask")) }); _r13 }); ssWidgetAdd(_r11, run { val _r14: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r14, "text", "Remove Last"); ssWidgetProp(_r14, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("removeLastTask")) }); _r14 }); _r11 }); ssWidgetAdd(_r2, run { val _r15: Any? = SmallSharpWidget("ListView"); ssWidgetProp(_r15, "items", ssAt(model, SmallSharpSymbol("tasks"))); ssWidgetProp(_r15, "spacing", 8); _r15 }); ssWidgetAdd(_r2, run { val _r16: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r16, "spacing", 10); ssWidgetAdd(_r16, run { val _r17: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r17, "text", "Fetch Quote"); ssWidgetProp(_r17, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("fetchQuote")) }); _r17 }); ssWidgetAdd(_r16, run { val _r18: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r18, "text", ssConcat("Status: ", ssAsString(ssAt(model, SmallSharpSymbol("status"))))); ssWidgetProp(_r18, "fontSize", 14); _r18 }); _r16 }); ssWidgetAdd(_r2, run { val _r19: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r19, "text", ssAsString(ssAt(model, SmallSharpSymbol("quoteResponse")))); ssWidgetProp(_r19, "fontSize", 13); _r19 }); ssWidgetAdd(_r2, run { val _r20: Any? = SmallSharpWidget("Switch"); ssWidgetProp(_r20, "isOn", ssAt(model, SmallSharpSymbol("darkMode"))); ssWidgetProp(_r20, "onChange", { `val`: Any? -> ssCallBlock(dispatch, ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("setDarkMode"), SmallSharpSymbol("value") to `val`))) }); _r20 }); _r2 }); _r1 }
+        return run { val _r1: Any? = SmallSharpWidget("ScrollView"); ssWidgetAdd(_r1, run { val _r2: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r2, "padding", 20); ssWidgetProp(_r2, "spacing", 14); ssWidgetAdd(_r2, run { val _r3: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r3, "text", "MAUI Task Counter"); ssWidgetProp(_r3, "fontSize", 24); ssWidgetFlag(_r3, "bold"); ssWidgetProp(_r3, "color", "#1C1C1E"); _r3 }); ssWidgetAdd(_r2, run { val _r4: Any? = SmallSharpWidget("Card"); ssWidgetProp(_r4, "padding", 14); ssWidgetProp(_r4, "cornerRadius", 10); ssWidgetProp(_r4, "backgroundColor", "#1E1E2E"); ssWidgetAdd(_r4, run { val _r5: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r5, "spacing", 10); ssWidgetAdd(_r5, run { val _r6: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r6, "text", ssConcat("Count: ", ssAsString(ssAt(model, SmallSharpSymbol("count"))))); ssWidgetProp(_r6, "fontSize", 20); ssWidgetFlag(_r6, "bold"); ssWidgetProp(_r6, "color", SmallSharpSymbol("white")); _r6 }); ssWidgetAdd(_r5, run { val _r7: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r7, "spacing", 10); ssWidgetAdd(_r7, run { val _r8: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r8, "text", "-"); ssWidgetProp(_r8, "padding", 12); ssWidgetProp(_r8, "cornerRadius", 8); ssWidgetProp(_r8, "backgroundColor", "#512BD4"); ssWidgetProp(_r8, "foregroundColor", SmallSharpSymbol("white")); ssWidgetProp(_r8, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("decrement")) }); _r8 }); ssWidgetAdd(_r7, run { val _r9: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r9, "text", "+"); ssWidgetProp(_r9, "padding", 12); ssWidgetProp(_r9, "cornerRadius", 8); ssWidgetProp(_r9, "backgroundColor", "#512BD4"); ssWidgetProp(_r9, "foregroundColor", SmallSharpSymbol("white")); ssWidgetProp(_r9, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("increment")) }); _r9 }); ssWidgetAdd(_r7, run { val _r10: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r10, "text", "Reset"); ssWidgetProp(_r10, "padding", 12); ssWidgetProp(_r10, "cornerRadius", 8); ssWidgetProp(_r10, "backgroundColor", "#512BD4"); ssWidgetProp(_r10, "foregroundColor", SmallSharpSymbol("white")); ssWidgetProp(_r10, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("reset")) }); _r10 }); _r7 }); _r5 }); _r4 }); ssWidgetAdd(_r2, run { val _r11: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r11, "spacing", 10); ssWidgetAdd(_r11, run { val _r12: Any? = SmallSharpWidget("TextField"); ssWidgetProp(_r12, "text", ssAsString(ssAt(model, SmallSharpSymbol("newTaskText")))); ssWidgetProp(_r12, "onChange", { `val`: Any? -> ssCallBlock(dispatch, ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("setNewTaskText"), SmallSharpSymbol("value") to `val`))) }); ssWidgetProp(_r12, "placeholder", "Enter a new task..."); _r12 }); ssWidgetAdd(_r11, run { val _r13: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r13, "text", "Add Task"); ssWidgetProp(_r13, "padding", 12); ssWidgetProp(_r13, "cornerRadius", 8); ssWidgetProp(_r13, "backgroundColor", "#512BD4"); ssWidgetProp(_r13, "foregroundColor", SmallSharpSymbol("white")); ssWidgetProp(_r13, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("addTask")) }); _r13 }); ssWidgetAdd(_r11, run { val _r14: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r14, "text", "Remove Last"); ssWidgetProp(_r14, "padding", 12); ssWidgetProp(_r14, "cornerRadius", 8); ssWidgetProp(_r14, "backgroundColor", "#512BD4"); ssWidgetProp(_r14, "foregroundColor", SmallSharpSymbol("white")); ssWidgetProp(_r14, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("removeLastTask")) }); _r14 }); _r11 }); ssWidgetAdd(_r2, run { val _r15: Any? = SmallSharpWidget("ListView"); ssWidgetProp(_r15, "items", ssAt(model, SmallSharpSymbol("tasks"))); ssWidgetProp(_r15, "spacing", 8); _r15 }); ssWidgetAdd(_r2, run { val _r16: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r16, "spacing", 10); ssWidgetAdd(_r16, run { val _r17: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r17, "text", "Fetch Quote"); ssWidgetProp(_r17, "padding", 12); ssWidgetProp(_r17, "cornerRadius", 8); ssWidgetProp(_r17, "backgroundColor", "#512BD4"); ssWidgetProp(_r17, "foregroundColor", SmallSharpSymbol("white")); ssWidgetProp(_r17, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("fetchQuote")) }); _r17 }); ssWidgetAdd(_r16, run { val _r18: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r18, "text", ssConcat("Status: ", ssAsString(ssAt(model, SmallSharpSymbol("status"))))); ssWidgetProp(_r18, "fontSize", 14); ssWidgetProp(_r18, "color", "#1C1C1E"); _r18 }); _r16 }); ssWidgetAdd(_r2, run { val _r19: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r19, "text", ssAsString(ssAt(model, SmallSharpSymbol("quoteResponse")))); ssWidgetProp(_r19, "fontSize", 13); ssWidgetProp(_r19, "color", "#1C1C1E"); _r19 }); ssWidgetAdd(_r2, run { val _r20: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r20, "text", "Tap to refresh quote"); ssWidgetProp(_r20, "fontSize", 14); ssWidgetProp(_r20, "color", "#512BD4"); ssWidgetProp(_r20, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("fetchQuote")) }); _r20 }); ssWidgetAdd(_r2, run { val _r21: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r21, "text", "Behavior-driven increment"); ssWidgetProp(_r21, "fontSize", 14); ssWidgetProp(_r21, "color", "#1C1C1E"); ssWidgetProp(_r21, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("increment")) }); _r21 }); ssWidgetAdd(_r2, ssMatch(ssAt(model, SmallSharpSymbol("statefulButtonState")), listOf(SmallSharpSymbol("Disabled") to { run { val _r22: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r22, "text", "Stateful"); ssWidgetProp(_r22, "padding", 12); ssWidgetProp(_r22, "cornerRadius", 8); ssWidgetProp(_r22, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("reset")) }); ssWidgetProp(_r22, "backgroundColor", "#C6C6C8"); ssWidgetProp(_r22, "foregroundColor", "#8E8E93"); ssWidgetProp(_r22, "color", "#8E8E93"); ssWidgetProp(_r22, "opacity", 0.6); _r22 } }, SmallSharpSymbol("Normal") to { run { val _r23: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r23, "text", "Stateful"); ssWidgetProp(_r23, "padding", 12); ssWidgetProp(_r23, "cornerRadius", 8); ssWidgetProp(_r23, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("reset")) }); ssWidgetProp(_r23, "backgroundColor", "#512BD4"); ssWidgetProp(_r23, "foregroundColor", SmallSharpSymbol("white")); ssWidgetProp(_r23, "color", SmallSharpSymbol("white")); _r23 } }, SmallSharpSymbol("_") to { run { val _r24: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r24, "text", "Stateful"); ssWidgetProp(_r24, "padding", 12); ssWidgetProp(_r24, "cornerRadius", 8); ssWidgetProp(_r24, "backgroundColor", "#512BD4"); ssWidgetProp(_r24, "foregroundColor", SmallSharpSymbol("white")); ssWidgetProp(_r24, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("reset")) }); _r24 } }))); ssWidgetAdd(_r2, run { val _r25: Any? = SmallSharpWidget("Switch"); ssWidgetProp(_r25, "isOn", ssAt(model, SmallSharpSymbol("darkMode"))); ssWidgetProp(_r25, "onChange", { `val`: Any? -> ssCallBlock(dispatch, ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("setDarkMode"), SmallSharpSymbol("value") to `val`))) }); _r25 }); _r2 }); _r1 }
     }
 }
 

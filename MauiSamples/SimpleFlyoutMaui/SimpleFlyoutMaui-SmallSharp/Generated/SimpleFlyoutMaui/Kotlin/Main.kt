@@ -155,12 +155,13 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
             val items = node.prop("items") as? List<*> ?: emptyList<Any?>()
             val onSelect = node.prop("onSelect") ?: node.prop("onTap")
             val selected = ssAsString(node.prop("selectedItem"))
+            val itemFg = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x1C, 0x1C, 0x1E)
             items.forEachIndexed { idx, item ->
                 val label = ssAsString(item)
                 val isSelected = selected.isNotEmpty() && label == selected
                 val row = JPanel(BorderLayout()).apply {
                     isOpaque = true
-                    background = if (isSelected) Color(0xE5, 0xE5, 0xEA) else Color.WHITE
+                    background = if (isSelected) Color(0xD1, 0xD1, 0xD6) else Color.WHITE
                     border = BorderFactory.createCompoundBorder(
                         if (idx == items.lastIndex) BorderFactory.createEmptyBorder()
                         else BorderFactory.createMatteBorder(0, 0, 1, 0, Color(0xC6, 0xC6, 0xC8)),
@@ -169,7 +170,7 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
                     preferredSize = Dimension(Int.MAX_VALUE, 44)
                     maximumSize = Dimension(Int.MAX_VALUE, 44)
                     add(JLabel(label).apply {
-                        foreground = Color(0x1C, 0x1C, 0x1E)
+                        foreground = itemFg
                         font = font.deriveFont(17f)
                     }, BorderLayout.CENTER)
                     if (onSelect != null) {

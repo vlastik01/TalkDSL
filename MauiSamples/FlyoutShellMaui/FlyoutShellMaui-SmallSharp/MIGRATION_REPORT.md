@@ -27,8 +27,8 @@
 - Pages migrated: **1**
 - State properties migrated: **3**
 - Commands migrated: **6**
-- Widgets mapped: **14**
-- Diagnostics: **0** gap(s), **1** warning(s), **8** info
+- Widgets mapped: **10**
+- Diagnostics: **0** gap(s), **0** warning(s), **8** info
 - Style catalog: **0** resource value(s), **0** style(s)
 - Resources resolved: **0**, unresolved: **0**
 - Interactions hoisted: **0**
@@ -43,7 +43,7 @@ _None._
 
 ## Warnings (Simplified / Best-Effort Mappings)
 
-- **[Grid]** (`AppFlyoutPage.xaml:27`): MAUI <Grid> was flattened into nested VerticalStack/HorizontalStack rows for MVP. _Suggestion: Refine spacing/alignment in view:dispatch: if exact proportional columns are required._
+_None._
 
 ## Info
 

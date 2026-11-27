@@ -4,6 +4,7 @@ package com.smallsharp.generated
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
+import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.Font
 import java.awt.GraphicsEnvironment
@@ -22,6 +23,7 @@ import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.JTextField
 import javax.swing.OverlayLayout
+import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
@@ -102,9 +104,21 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
             val size = node.doubleProp("fontSize", 16.0).toFloat()
             val style = (if (node.boolProp("bold")) Font.BOLD else 0) or (if (node.boolProp("italic")) Font.ITALIC else 0)
             font = font.deriveFont(style, size)
-            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0xE6, 0xE6, 0xF0)
+            // MAUI / iOS label primary when color is omitted.
+            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x1C, 0x1C, 0x1E)
         }
         "Button" -> JButton(node.stringProp("text", "Button")).apply {
+            // Mac Catalyst / default MAUI Button: system-blue text on a clear fill.
+            val bg = toAwtColor(node.colorProp("backgroundColor"))
+            val isTransparent = bg == null || bg.alpha < 8
+            val isWhiteFill = bg != null && !isTransparent && bg.red > 240 && bg.green > 240 && bg.blue > 240
+            background = bg ?: Color(0, 0, 0, 0)
+            foreground = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x00, 0x7A, 0xFF)
+            isOpaque = !isTransparent
+            isContentAreaFilled = !isTransparent
+            isBorderPainted = isWhiteFill
+            if (isWhiteFill) border = BorderFactory.createLineBorder(Color(0xC6, 0xC6, 0xC8))
+            horizontalAlignment = SwingConstants.LEFT
             val onTap = node.prop("onTap")
             if (onTap != null) addActionListener { ssCallBlock(onTap) }
         }
@@ -133,13 +147,40 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
         }
         "Spacer" -> (Box.createRigidArea(Dimension(node.doubleProp("minLength", 12.0).toInt(), node.doubleProp("minLength", 12.0).toInt())) as JComponent)
         "ListView" -> JPanel().apply {
+            // MAUI ListView rows with hairline separators and gray selection.
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            isOpaque = false
+            isOpaque = true
+            background = Color.WHITE
+            border = BorderFactory.createMatteBorder(1, 0, 1, 0, Color(0xC6, 0xC6, 0xC8))
             val items = node.prop("items") as? List<*> ?: emptyList<Any?>()
-            val sp = node.doubleProp("spacing", 6.0).toInt()
+            val onSelect = node.prop("onSelect") ?: node.prop("onTap")
+            val selected = ssAsString(node.prop("selectedItem"))
+            val itemFg = toAwtColor(node.colorProp("foregroundColor") ?: node.colorProp("color")) ?: Color(0x1C, 0x1C, 0x1E)
             items.forEachIndexed { idx, item ->
-                if (idx > 0) add(Box.createVerticalStrut(sp))
-                add(JLabel("• ${ssAsString(item)}").apply { foreground = Color(0xE6, 0xE6, 0xF0) })
+                val label = ssAsString(item)
+                val isSelected = selected.isNotEmpty() && label == selected
+                val row = JPanel(BorderLayout()).apply {
+                    isOpaque = true
+                    background = if (isSelected) Color(0xD1, 0xD1, 0xD6) else Color.WHITE
+                    border = BorderFactory.createCompoundBorder(
+                        if (idx == items.lastIndex) BorderFactory.createEmptyBorder()
+                        else BorderFactory.createMatteBorder(0, 0, 1, 0, Color(0xC6, 0xC6, 0xC8)),
+                        BorderFactory.createEmptyBorder(12, 16, 12, 16))
+                    minimumSize = Dimension(0, 44)
+                    preferredSize = Dimension(Int.MAX_VALUE, 44)
+                    maximumSize = Dimension(Int.MAX_VALUE, 44)
+                    add(JLabel(label).apply {
+                        foreground = itemFg
+                        font = font.deriveFont(17f)
+                    }, BorderLayout.CENTER)
+                    if (onSelect != null) {
+                        cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                        addMouseListener(object : MouseAdapter() {
+                            override fun mousePressed(e: MouseEvent?) { ssCallBlock(onSelect, item) }
+                        })
+                    }
+                }
+                add(row)
             }
         }
         else -> JLabel("[${node.kind}]").apply { foreground = Color.LIGHT_GRAY }
@@ -201,7 +242,8 @@ private fun ssBuildFlyout(node: SmallSharpWidget): JComponent {
     if (isOpen && pane != null) {
         val drawer = JPanel(BorderLayout())
         drawer.preferredSize = Dimension(paneWidth, 0)
-        drawer.background = Color(0x1E, 0x1E, 0x2E)
+        // MAUI FlyoutPage chrome (light grouped background).
+        drawer.background = Color(0xF2, 0xF2, 0xF7)
         drawer.add(buildSwingWidget(pane), BorderLayout.CENTER)
         root.add(drawer, BorderLayout.WEST)
     }
@@ -271,13 +313,14 @@ fun main(args: Array<String>) {
         val frame = JFrame("TaskCounterMaui — Native Kotlin ($selectedApp)")
         frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE
         frame.size = Dimension(720, 520)
-        val root = JPanel(BorderLayout()).apply { background = Color(0x11, 0x11, 0x1B) }
+        // Light content canvas so migrated MAUI pages match ContentPage chrome.
+        val root = JPanel(BorderLayout()).apply { background = Color.WHITE }
         val host = JPanel(BorderLayout()).apply {
-            background = Color(0x11, 0x11, 0x1B)
-            border = BorderFactory.createEmptyBorder(16, 16, 16, 16)
+            background = Color.WHITE
+            border = BorderFactory.createEmptyBorder(0, 0, 0, 0)
         }
         val stateBar = JLabel("State: ...").apply {
-            foreground = Color(0xA6, 0xAD, 0xC8)
+            foreground = Color(0x3A, 0x3A, 0x3C)
             border = BorderFactory.createEmptyBorder(8, 14, 8, 14)
         }
 
@@ -307,13 +350,16 @@ fun main(args: Array<String>) {
             addActionListener { (selectedItem as? String)?.let(::mount) }
         }
         val header = JPanel(BorderLayout()).apply {
-            background = Color(0x18, 0x18, 0x25)
-            border = BorderFactory.createEmptyBorder(10, 14, 10, 14)
-            add(JLabel("TaskCounterMaui — Native Kotlin").apply { foreground = Color.WHITE }, BorderLayout.WEST)
+            background = Color(0xF2, 0xF2, 0xF7)
+            border = BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, Color(0xC6, 0xC6, 0xC8)),
+                BorderFactory.createEmptyBorder(10, 14, 10, 14))
+            add(JLabel("TaskCounterMaui — Native Kotlin").apply { foreground = Color(0x1C, 0x1C, 0x1E) }, BorderLayout.WEST)
             add(picker, BorderLayout.EAST)
         }
         val footer = JPanel(BorderLayout()).apply {
-            background = Color(0x18, 0x18, 0x25)
+            background = Color(0xF2, 0xF2, 0xF7)
+            border = BorderFactory.createMatteBorder(1, 0, 0, 0, Color(0xC6, 0xC6, 0xC8))
             add(stateBar, BorderLayout.WEST)
         }
         root.add(header, BorderLayout.NORTH)

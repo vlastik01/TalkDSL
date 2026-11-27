@@ -1,6 +1,6 @@
 # SmallSharp MAUI Migration Report — SimpleFlyoutMaui
 
-- **Source MAUI directory:** `/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/SimpleFlyoutMaui`
+- **Source MAUI directory:** `/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/SimpleFlyoutMaui/`
 - **Generated SmallSharp workspace:** `/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-SmallSharp`
 - **Entry MVU class:** `MigratedFlyoutApp`
 - **Project manifest:** `SimpleFlyoutMauiProject`
@@ -41,7 +41,7 @@ _None._
 
 - **[SimpleFlyoutPage]** (`SimpleFlyoutPage.xaml:2`): MAUI FlyoutPage lowered to SmallSharp Flyout (Children[0] = flyout, Children[1] = detail). IsPresented becomes #isFlyoutOpen. No FlyoutPageHandler or Microsoft.Maui dependency is emitted.
 - **[SimpleFlyoutPage]** (`SimpleFlyoutPage.xaml`): Paired ContentPage 'SimpleFlyoutPage' with ViewModel 'SimpleFlyoutViewModel' (3 state properties, 4 commands).
-- **[MauiStyleCatalog]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/SimpleFlyoutMaui`): Loaded 0 resource value(s) and 0 style(s) for MAUI visual parity.
+- **[MauiStyleCatalog]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/SimpleFlyoutMaui/`): Loaded 0 resource value(s) and 0 style(s) for MAUI visual parity.
 - **[Validation]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-SmallSharp`): Verified MigratedFlyoutApp parses cleanly and evaluates init + view:dispatch: (a Flyout(children: 2)).
 - **[St2Native]** (`/Users/vlastik01/FabulousProjects/SmallSharp-complete/MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-SmallSharp`): St2Native.Cli emission wrote Swift, Kotlin, C#, and C# desktop under Generated/SimpleFlyoutMaui.
 

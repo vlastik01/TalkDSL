@@ -993,11 +993,21 @@ public struct SmallSharpWidgetView: View {
             let currentText = ssAsString(node.props["text"] ?? "")
             let placeholder = ssAsString(node.props["placeholder"] ?? "")
             let onChange = node.props["onChange"] ?? nil
+            let onSubmit = node.props["onSubmit"] ?? nil
+            let border = ssColor((node.props["borderColor"] ?? nil) ?? (node.props["stroke"] ?? nil))
             let binding = Binding<String>(
                 get: { currentText },
                 set: { newVal in _ = ssCallBlock(onChange, newVal) }
             )
-            base = AnyView(SwiftUI.TextField(placeholder, text: binding).textFieldStyle(.roundedBorder))
+            var field = AnyView(
+                SwiftUI.TextField(placeholder, text: binding)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { _ = ssCallBlock(onSubmit) }
+            )
+            if let border {
+                field = AnyView(field.overlay(RoundedRectangle(cornerRadius: 6).stroke(border, lineWidth: 2)))
+            }
+            base = field
         case "Switch":
             let currentOn = ssBool(node.props["isOn"] ?? nil)
             let label = ssAsString(node.props["text"] ?? "")

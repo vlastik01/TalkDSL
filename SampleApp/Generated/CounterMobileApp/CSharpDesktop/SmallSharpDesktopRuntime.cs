@@ -1596,24 +1596,11 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 // Border-based control — Avalonia.Button Fluent :pointerover hides custom fills.
                 var bg = ParseBrush(node.GetProp("backgroundColor"));
                 var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
-                IBrush bgBrush;
-                IBrush fgBrush;
-                if (bg is null && fg is null)
-                {
-                    bgBrush = new SolidColorBrush(Color.Parse("#512BD4"));
-                    fgBrush = new SolidColorBrush(Color.Parse("#FFFFFF"));
-                }
-                else
-                {
-                    bgBrush = bg ?? Brushes.Transparent;
-                    fgBrush = fg ?? (bgBrush is SolidColorBrush filled && filled.Color.A > 8 &&
-                        !(filled.Color.R > 240 && filled.Color.G > 240 && filled.Color.B > 240)
-                        ? new SolidColorBrush(Color.Parse("#FFFFFF"))
-                        : new SolidColorBrush(Color.Parse("#007AFF")));
-                }
-                var isTransparent = bgBrush is SolidColorBrush tscb && tscb.Color.A < 8 || ReferenceEquals(bgBrush, Brushes.Transparent);
-                var isWhiteFill = bgBrush is SolidColorBrush wscb && wscb.Color.A > 200 &&
+                var isTransparent = bg is null || (bg is SolidColorBrush tscb && tscb.Color.A < 8);
+                var isWhiteFill = bg is SolidColorBrush wscb && wscb.Color.A > 200 &&
                     wscb.Color.R > 240 && wscb.Color.G > 240 && wscb.Color.B > 240 && !isTransparent;
+                var bgBrush = bg ?? Brushes.Transparent;
+                var fgBrush = fg ?? new SolidColorBrush(Color.Parse("#007AFF"));
                 var borderBrush = isWhiteFill
                     ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
                     : Brushes.Transparent;
@@ -1631,11 +1618,11 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     BorderThickness = isWhiteFill ? new Thickness(1) : new Thickness(0),
                     CornerRadius = node.TryGetDoubleProp("cornerRadius", out var cr)
                         ? new CornerRadius(cr)
-                        : new CornerRadius(8),
+                        : new CornerRadius(isWhiteFill || isTransparent ? 8 : 0),
                     Padding = node.TryGetDoubleProp("padding", out var pad)
                         ? new Thickness(pad)
-                        : new Thickness(14, 14),
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                        : new Thickness(8, 6),
+                    HorizontalAlignment = HorizontalAlignment.Left,
                     Cursor = new Cursor(StandardCursorType.Hand),
                     Child = label
                 };
@@ -1672,9 +1659,36 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Text = node.StringProp("text", ""),
                     Watermark = node.StringProp("placeholder", "")
                 };
+                var border = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"));
+                if (border is not null)
+                {
+                    tb.BorderBrush = border;
+                    tb.BorderThickness = new Avalonia.Thickness(2);
+                }
                 var onChange = node.GetProp("onChange");
                 if (onChange is not null)
                     tb.TextChanged += (_, _) => SmallSharpRuntime.CallBlock(onChange, tb.Text ?? "");
+                var onSubmit = node.GetProp("onSubmit");
+                if (onSubmit is not null)
+                {
+                    tb.KeyDown += (_, e) =>
+                    {
+                        if (e.Key == Avalonia.Input.Key.Enter || e.Key == Avalonia.Input.Key.Return)
+                        {
+                            e.Handled = true;
+                            SmallSharpRuntime.CallBlock(onSubmit);
+                        }
+                    };
+                }
+                if (node.BoolProp("selectAllOnFocus"))
+                {
+                    tb.GotFocus += (_, _) =>
+                    {
+                        if (string.IsNullOrEmpty(tb.Text)) return;
+                        tb.SelectionStart = 0;
+                        tb.SelectionEnd = tb.Text.Length;
+                    };
+                }
                 control = tb;
                 handlesOwnBoxStyles = true;
                 break;
@@ -1706,7 +1720,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 var onSelect = node.GetProp("onSelect") ?? node.GetProp("onTap");
                 var selected = node.GetProp("selectedItem")?.ToString();
                 var itemFg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
-                    ?? new SolidColorBrush(Color.Parse("#512BD4"));
+                    ?? new SolidColorBrush(Color.Parse("#1C1C1E"));
                 if (node.GetProp("items") is IEnumerable<object?> items)
                 {
                     var list = items.ToList();

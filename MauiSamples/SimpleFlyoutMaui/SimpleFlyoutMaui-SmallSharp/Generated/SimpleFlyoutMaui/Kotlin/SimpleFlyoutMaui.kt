@@ -1056,74 +1056,59 @@ open class MigratedFlyoutApp : SmallSharpMVUApp() {
 
     // Source: SimpleFlyoutMaui.st:52
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
-        // ST (SimpleFlyoutMaui.st:53): "Match Mac Catalyst FlyoutPage + NavigationPage chrome from SimpleFlyoutPage.xaml."
-        // ST (SimpleFlyoutMaui.st:54): ^ Flyout new
-        // ST (SimpleFlyoutMaui.st:55): isOpen: (model at: #isFlyoutOpen);
-        // ST (SimpleFlyoutMaui.st:56): paneWidth: 280;
-        // ST (SimpleFlyoutMaui.st:57): onDismiss: [ dispatch value: #closeFlyout ];
-        // ST (SimpleFlyoutMaui.st:58): flyout: (VerticalStack new
-        // ST (SimpleFlyoutMaui.st:59): padding: 16;
-        // ST (SimpleFlyoutMaui.st:60): spacing: 12;
-        // ST (SimpleFlyoutMaui.st:61): backgroundColor: '#FFFFFF';
-        // ST (SimpleFlyoutMaui.st:62): add: (Label new text: 'Menu'; fontSize: 22; bold; color: '#1C1C1E'; yourself);
-        // ST (SimpleFlyoutMaui.st:63): add: (ListView new
-        // ST (SimpleFlyoutMaui.st:64): items: (model at: #menuItems);
-        // ST (SimpleFlyoutMaui.st:65): spacing: 0;
-        // ST (SimpleFlyoutMaui.st:66): selectedItem: (model at: #route);
-        // ST (SimpleFlyoutMaui.st:67): onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ];
-        // ST (SimpleFlyoutMaui.st:68): yourself);
-        // ST (SimpleFlyoutMaui.st:69): add: (Button new
-        // ST (SimpleFlyoutMaui.st:70): text: 'Home';
-        // ST (SimpleFlyoutMaui.st:71): foregroundColor: '#007AFF';
-        // ST (SimpleFlyoutMaui.st:72): backgroundColor: '#00000000';
-        // ST (SimpleFlyoutMaui.st:73): cornerRadius: 0;
-        // ST (SimpleFlyoutMaui.st:74): padding: 8;
-        // ST (SimpleFlyoutMaui.st:75): onTap: [ dispatch value: #selectHome ];
-        // ST (SimpleFlyoutMaui.st:76): yourself);
-        // ST (SimpleFlyoutMaui.st:77): add: (Button new
-        // ST (SimpleFlyoutMaui.st:78): text: 'Tasks';
-        // ST (SimpleFlyoutMaui.st:79): foregroundColor: '#007AFF';
-        // ST (SimpleFlyoutMaui.st:80): backgroundColor: '#00000000';
-        // ST (SimpleFlyoutMaui.st:81): cornerRadius: 0;
-        // ST (SimpleFlyoutMaui.st:82): padding: 8;
-        // ST (SimpleFlyoutMaui.st:83): onTap: [ dispatch value: #selectTasks ];
-        // ST (SimpleFlyoutMaui.st:84): yourself);
-        // ST (SimpleFlyoutMaui.st:85): yourself);
-        // ST (SimpleFlyoutMaui.st:86): detail: (VerticalStack new
-        // ST (SimpleFlyoutMaui.st:87): spacing: 0;
-        // ST (SimpleFlyoutMaui.st:88): backgroundColor: '#FFFFFF';
-        // ST (SimpleFlyoutMaui.st:89): add: (HorizontalStack new
+        // ST (SimpleFlyoutMaui.st:53): ^ Flyout new
+        // ST (SimpleFlyoutMaui.st:54): isOpen: (model at: #isFlyoutOpen);
+        // ST (SimpleFlyoutMaui.st:55): paneWidth: 280;
+        // ST (SimpleFlyoutMaui.st:56): onDismiss: [ dispatch value: #closeFlyout ];
+        // ST (SimpleFlyoutMaui.st:57): flyout: (VerticalStack new
+        // ST (SimpleFlyoutMaui.st:58): padding: 16;
+        // ST (SimpleFlyoutMaui.st:59): spacing: 12;
+        // ST (SimpleFlyoutMaui.st:60): backgroundColor: '#FFFFFF';
+        // ST (SimpleFlyoutMaui.st:61): add: (Label new text: 'Menu'; fontSize: 22; bold; color: '#1C1C1E'; yourself);
+        // ST (SimpleFlyoutMaui.st:62): add: (ListView new items: (model at: #menuItems); spacing: 8; selectedItem: (model at: #route); onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]; yourself);
+        // ST (SimpleFlyoutMaui.st:63): add: (Button new
+        // ST (SimpleFlyoutMaui.st:64): text: 'Home';
+        // ST (SimpleFlyoutMaui.st:65): foregroundColor: '#007AFF';
+        // ST (SimpleFlyoutMaui.st:66): backgroundColor: '#00000000';
+        // ST (SimpleFlyoutMaui.st:67): cornerRadius: 0;
+        // ST (SimpleFlyoutMaui.st:68): padding: 8;
+        // ST (SimpleFlyoutMaui.st:69): onTap: [ dispatch value: #selectHome ];
+        // ST (SimpleFlyoutMaui.st:70): yourself);
+        // ST (SimpleFlyoutMaui.st:71): add: (Button new
+        // ST (SimpleFlyoutMaui.st:72): text: 'Tasks';
+        // ST (SimpleFlyoutMaui.st:73): foregroundColor: '#007AFF';
+        // ST (SimpleFlyoutMaui.st:74): backgroundColor: '#00000000';
+        // ST (SimpleFlyoutMaui.st:75): cornerRadius: 0;
+        // ST (SimpleFlyoutMaui.st:76): padding: 8;
+        // ST (SimpleFlyoutMaui.st:77): onTap: [ dispatch value: #selectTasks ];
+        // ST (SimpleFlyoutMaui.st:78): yourself);
+        // ST (SimpleFlyoutMaui.st:79): yourself);
+        // ST (SimpleFlyoutMaui.st:80): detail: (VerticalStack new
+        // ST (SimpleFlyoutMaui.st:81): spacing: 0;
+        // ST (SimpleFlyoutMaui.st:82): backgroundColor: '#FFFFFF';
+        // ST (SimpleFlyoutMaui.st:83): add: (VerticalStack new
+        // ST (SimpleFlyoutMaui.st:84): spacing: 0;
+        // ST (SimpleFlyoutMaui.st:85): backgroundColor: '#FFFFFF';
+        // ST (SimpleFlyoutMaui.st:86): add: (Label new text: 'Detail'; fontSize: 17; bold; color: '#1C1C1E'; padding: 12; yourself);
+        // ST (SimpleFlyoutMaui.st:87): yourself);
+        // ST (SimpleFlyoutMaui.st:88): add: (VerticalStack new
+        // ST (SimpleFlyoutMaui.st:89): padding: 20;
         // ST (SimpleFlyoutMaui.st:90): spacing: 12;
-        // ST (SimpleFlyoutMaui.st:91): padding: 10;
-        // ST (SimpleFlyoutMaui.st:92): backgroundColor: '#FFFFFF';
-        // ST (SimpleFlyoutMaui.st:93): add: (Button new
-        // ST (SimpleFlyoutMaui.st:94): text: 'Menu';
-        // ST (SimpleFlyoutMaui.st:95): foregroundColor: '#1C1C1E';
-        // ST (SimpleFlyoutMaui.st:96): backgroundColor: '#FFFFFF';
-        // ST (SimpleFlyoutMaui.st:97): cornerRadius: 8;
-        // ST (SimpleFlyoutMaui.st:98): padding: 8;
-        // ST (SimpleFlyoutMaui.st:99): onTap: [ dispatch value: #toggleFlyout ];
-        // ST (SimpleFlyoutMaui.st:100): yourself);
-        // ST (SimpleFlyoutMaui.st:101): add: (Label new text: 'Detail'; fontSize: 17; bold; color: '#1C1C1E'; yourself);
+        // ST (SimpleFlyoutMaui.st:91): backgroundColor: '#FFFFFF';
+        // ST (SimpleFlyoutMaui.st:92): add: (Button new
+        // ST (SimpleFlyoutMaui.st:93): text: 'Open menu';
+        // ST (SimpleFlyoutMaui.st:94): foregroundColor: '#007AFF';
+        // ST (SimpleFlyoutMaui.st:95): backgroundColor: '#00000000';
+        // ST (SimpleFlyoutMaui.st:96): cornerRadius: 0;
+        // ST (SimpleFlyoutMaui.st:97): padding: 8;
+        // ST (SimpleFlyoutMaui.st:98): onTap: [ dispatch value: #toggleFlyout ];
+        // ST (SimpleFlyoutMaui.st:99): yourself);
+        // ST (SimpleFlyoutMaui.st:100): add: (Label new text: ('Route: ', (model at: #route) asString); fontSize: 20; color: '#1C1C1E'; yourself);
+        // ST (SimpleFlyoutMaui.st:101): yourself);
         // ST (SimpleFlyoutMaui.st:102): yourself);
-        // ST (SimpleFlyoutMaui.st:103): add: (VerticalStack new
-        // ST (SimpleFlyoutMaui.st:104): padding: 20;
-        // ST (SimpleFlyoutMaui.st:105): spacing: 12;
-        // ST (SimpleFlyoutMaui.st:106): backgroundColor: '#FFFFFF';
-        // ST (SimpleFlyoutMaui.st:107): add: (Button new
-        // ST (SimpleFlyoutMaui.st:108): text: 'Open menu';
-        // ST (SimpleFlyoutMaui.st:109): foregroundColor: '#007AFF';
-        // ST (SimpleFlyoutMaui.st:110): backgroundColor: '#00000000';
-        // ST (SimpleFlyoutMaui.st:111): cornerRadius: 0;
-        // ST (SimpleFlyoutMaui.st:112): padding: 8;
-        // ST (SimpleFlyoutMaui.st:113): onTap: [ dispatch value: #toggleFlyout ];
-        // ST (SimpleFlyoutMaui.st:114): yourself);
-        // ST (SimpleFlyoutMaui.st:115): add: (Label new text: ('Route: ', (model at: #route) asString); fontSize: 20; color: '#1C1C1E'; yourself);
-        // ST (SimpleFlyoutMaui.st:116): yourself);
-        // ST (SimpleFlyoutMaui.st:117): yourself);
-        // ST (SimpleFlyoutMaui.st:118): yourself
+        // ST (SimpleFlyoutMaui.st:103): yourself
         // Smalltalk: view:dispatch:
-        return run { val _r1: Any? = SmallSharpWidget("Flyout"); ssWidgetProp(_r1, "isOpen", ssAt(model, SmallSharpSymbol("isFlyoutOpen"))); ssWidgetProp(_r1, "paneWidth", 280); ssWidgetProp(_r1, "onDismiss", { ssCallBlock(dispatch, SmallSharpSymbol("closeFlyout")) }); ssWidgetSetChild(_r1, 0, run { val _r2: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r2, "padding", 16); ssWidgetProp(_r2, "spacing", 12); ssWidgetProp(_r2, "backgroundColor", "#FFFFFF"); ssWidgetAdd(_r2, run { val _r3: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r3, "text", "Menu"); ssWidgetProp(_r3, "fontSize", 22); ssWidgetFlag(_r3, "bold"); ssWidgetProp(_r3, "color", "#1C1C1E"); _r3 }); ssWidgetAdd(_r2, run { val _r4: Any? = SmallSharpWidget("ListView"); ssWidgetProp(_r4, "items", ssAt(model, SmallSharpSymbol("menuItems"))); ssWidgetProp(_r4, "spacing", 0); ssWidgetProp(_r4, "selectedItem", ssAt(model, SmallSharpSymbol("route"))); ssWidgetProp(_r4, "onSelect", { item: Any? -> ssCallBlock(dispatch, ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("selectMenuItem"), SmallSharpSymbol("value") to ssAsString(item)))) }); _r4 }); ssWidgetAdd(_r2, run { val _r5: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r5, "text", "Home"); ssWidgetProp(_r5, "foregroundColor", "#007AFF"); ssWidgetProp(_r5, "backgroundColor", "#00000000"); ssWidgetProp(_r5, "cornerRadius", 0); ssWidgetProp(_r5, "padding", 8); ssWidgetProp(_r5, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("selectHome")) }); _r5 }); ssWidgetAdd(_r2, run { val _r6: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r6, "text", "Tasks"); ssWidgetProp(_r6, "foregroundColor", "#007AFF"); ssWidgetProp(_r6, "backgroundColor", "#00000000"); ssWidgetProp(_r6, "cornerRadius", 0); ssWidgetProp(_r6, "padding", 8); ssWidgetProp(_r6, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("selectTasks")) }); _r6 }); _r2 }); ssWidgetSetChild(_r1, 1, run { val _r7: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r7, "spacing", 0); ssWidgetProp(_r7, "backgroundColor", "#FFFFFF"); ssWidgetAdd(_r7, run { val _r8: Any? = SmallSharpWidget("HorizontalStack"); ssWidgetProp(_r8, "spacing", 12); ssWidgetProp(_r8, "padding", 10); ssWidgetProp(_r8, "backgroundColor", "#FFFFFF"); ssWidgetAdd(_r8, run { val _r9: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r9, "text", "Menu"); ssWidgetProp(_r9, "foregroundColor", "#1C1C1E"); ssWidgetProp(_r9, "backgroundColor", "#FFFFFF"); ssWidgetProp(_r9, "cornerRadius", 8); ssWidgetProp(_r9, "padding", 8); ssWidgetProp(_r9, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("toggleFlyout")) }); _r9 }); ssWidgetAdd(_r8, run { val _r10: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r10, "text", "Detail"); ssWidgetProp(_r10, "fontSize", 17); ssWidgetFlag(_r10, "bold"); ssWidgetProp(_r10, "color", "#1C1C1E"); _r10 }); _r8 }); ssWidgetAdd(_r7, run { val _r11: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r11, "padding", 20); ssWidgetProp(_r11, "spacing", 12); ssWidgetProp(_r11, "backgroundColor", "#FFFFFF"); ssWidgetAdd(_r11, run { val _r12: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r12, "text", "Open menu"); ssWidgetProp(_r12, "foregroundColor", "#007AFF"); ssWidgetProp(_r12, "backgroundColor", "#00000000"); ssWidgetProp(_r12, "cornerRadius", 0); ssWidgetProp(_r12, "padding", 8); ssWidgetProp(_r12, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("toggleFlyout")) }); _r12 }); ssWidgetAdd(_r11, run { val _r13: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r13, "text", ssConcat("Route: ", ssAsString(ssAt(model, SmallSharpSymbol("route"))))); ssWidgetProp(_r13, "fontSize", 20); ssWidgetProp(_r13, "color", "#1C1C1E"); _r13 }); _r11 }); _r7 }); _r1 }
+        return run { val _r1: Any? = SmallSharpWidget("Flyout"); ssWidgetProp(_r1, "isOpen", ssAt(model, SmallSharpSymbol("isFlyoutOpen"))); ssWidgetProp(_r1, "paneWidth", 280); ssWidgetProp(_r1, "onDismiss", { ssCallBlock(dispatch, SmallSharpSymbol("closeFlyout")) }); ssWidgetSetChild(_r1, 0, run { val _r2: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r2, "padding", 16); ssWidgetProp(_r2, "spacing", 12); ssWidgetProp(_r2, "backgroundColor", "#FFFFFF"); ssWidgetAdd(_r2, run { val _r3: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r3, "text", "Menu"); ssWidgetProp(_r3, "fontSize", 22); ssWidgetFlag(_r3, "bold"); ssWidgetProp(_r3, "color", "#1C1C1E"); _r3 }); ssWidgetAdd(_r2, run { val _r4: Any? = SmallSharpWidget("ListView"); ssWidgetProp(_r4, "items", ssAt(model, SmallSharpSymbol("menuItems"))); ssWidgetProp(_r4, "spacing", 8); ssWidgetProp(_r4, "selectedItem", ssAt(model, SmallSharpSymbol("route"))); ssWidgetProp(_r4, "onSelect", { item: Any? -> ssCallBlock(dispatch, ssDict(listOf(SmallSharpSymbol("type") to SmallSharpSymbol("selectMenuItem"), SmallSharpSymbol("value") to ssAsString(item)))) }); _r4 }); ssWidgetAdd(_r2, run { val _r5: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r5, "text", "Home"); ssWidgetProp(_r5, "foregroundColor", "#007AFF"); ssWidgetProp(_r5, "backgroundColor", "#00000000"); ssWidgetProp(_r5, "cornerRadius", 0); ssWidgetProp(_r5, "padding", 8); ssWidgetProp(_r5, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("selectHome")) }); _r5 }); ssWidgetAdd(_r2, run { val _r6: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r6, "text", "Tasks"); ssWidgetProp(_r6, "foregroundColor", "#007AFF"); ssWidgetProp(_r6, "backgroundColor", "#00000000"); ssWidgetProp(_r6, "cornerRadius", 0); ssWidgetProp(_r6, "padding", 8); ssWidgetProp(_r6, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("selectTasks")) }); _r6 }); _r2 }); ssWidgetSetChild(_r1, 1, run { val _r7: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r7, "spacing", 0); ssWidgetProp(_r7, "backgroundColor", "#FFFFFF"); ssWidgetAdd(_r7, run { val _r8: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r8, "spacing", 0); ssWidgetProp(_r8, "backgroundColor", "#FFFFFF"); ssWidgetAdd(_r8, run { val _r9: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r9, "text", "Detail"); ssWidgetProp(_r9, "fontSize", 17); ssWidgetFlag(_r9, "bold"); ssWidgetProp(_r9, "color", "#1C1C1E"); ssWidgetProp(_r9, "padding", 12); _r9 }); _r8 }); ssWidgetAdd(_r7, run { val _r10: Any? = SmallSharpWidget("VerticalStack"); ssWidgetProp(_r10, "padding", 20); ssWidgetProp(_r10, "spacing", 12); ssWidgetProp(_r10, "backgroundColor", "#FFFFFF"); ssWidgetAdd(_r10, run { val _r11: Any? = SmallSharpWidget("Button"); ssWidgetProp(_r11, "text", "Open menu"); ssWidgetProp(_r11, "foregroundColor", "#007AFF"); ssWidgetProp(_r11, "backgroundColor", "#00000000"); ssWidgetProp(_r11, "cornerRadius", 0); ssWidgetProp(_r11, "padding", 8); ssWidgetProp(_r11, "onTap", { ssCallBlock(dispatch, SmallSharpSymbol("toggleFlyout")) }); _r11 }); ssWidgetAdd(_r10, run { val _r12: Any? = SmallSharpWidget("Label"); ssWidgetProp(_r12, "text", ssConcat("Route: ", ssAsString(ssAt(model, SmallSharpSymbol("route"))))); ssWidgetProp(_r12, "fontSize", 20); ssWidgetProp(_r12, "color", "#1C1C1E"); _r12 }); _r10 }); _r7 }); _r1 }
     }
 }
 

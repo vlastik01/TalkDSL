@@ -1,0 +1,311 @@
+package com.smallsharp.generated
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+@Composable
+fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
+    when (node.kind) {
+        "VerticalStack", "Card" -> {
+            val spacing = node.doubleProp("spacing", 8.0).dp
+            val pad = node.doubleProp("padding", 0.0).dp
+            val bg = parseComposeColor(node.colorProp("backgroundColor")) ?: Color.Transparent
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(bg)
+                    .padding(pad),
+                verticalArrangement = Arrangement.spacedBy(spacing)
+            ) {
+                node.children.forEach { child -> RenderWidget(child, onChanged) }
+            }
+        }
+        "HorizontalStack" -> {
+            val spacing = node.doubleProp("spacing", 8.0).dp
+            val pad = node.doubleProp("padding", 0.0).dp
+            val bg = parseComposeColor(node.colorProp("backgroundColor")) ?: Color.Transparent
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(bg)
+                    .padding(pad),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                node.children.forEach { child -> RenderWidget(child, onChanged) }
+            }
+        }
+        "Label" -> {
+            val text = node.stringProp("text", "")
+            val size = node.doubleProp("fontSize", 16.0).sp
+            val color = parseComposeColor(node.colorProp("foregroundColor") ?: node.colorProp("color"))
+                ?: Color(0xFF1C1C1E)
+            val bold = node.boolProp("bold")
+            val italic = node.boolProp("italic")
+            val pad = node.doubleProp("padding", 0.0).dp
+            Text(
+                text = text,
+                fontSize = size,
+                color = color,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
+                modifier = Modifier.padding(pad)
+            )
+        }
+        "Button" -> {
+            val text = node.stringProp("text", "Button")
+            val bg = parseComposeColor(node.colorProp("backgroundColor"))
+            val fg = parseComposeColor(node.colorProp("foregroundColor") ?: node.colorProp("color"))
+                ?: Color(0xFF007AFF)
+            val transparent = bg == null || bg.alpha < 0.05f
+            val onTap = node.prop("onTap")
+            val shape = RoundedCornerShape(node.doubleProp("cornerRadius", if (transparent) 0.0 else 8.0).dp)
+            val pad = node.doubleProp("padding", 8.0).dp
+            if (transparent) {
+                TextButton(onClick = {
+                    if (onTap != null) ssCallBlock(onTap)
+                    onChanged()
+                }) {
+                    Text(text = text, color = fg, modifier = Modifier.padding(pad))
+                }
+            } else {
+                Button(
+                    onClick = {
+                        if (onTap != null) ssCallBlock(onTap)
+                        onChanged()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = bg ?: Color(0xFF512BD4),
+                        contentColor = fg
+                    ),
+                    shape = shape
+                ) {
+                    Text(text = text, modifier = Modifier.padding(pad))
+                }
+            }
+        }
+        "TextField" -> {
+            var value by remember(node) { mutableStateOf(node.stringProp("text", "")) }
+            val onChange = node.prop("onChange")
+            val onSubmit = node.prop("onSubmit")
+            val selectAll = node.boolProp("selectAllOnFocus")
+            val border = parseComposeColor(node.colorProp("borderColor") ?: node.colorProp("stroke"))
+            val focusReq = remember { FocusRequester() }
+            TextField(
+                value = value,
+                onValueChange = {
+                    value = it
+                    if (onChange != null) ssCallBlock(onChange, it)
+                    onChanged()
+                },
+                placeholder = {
+                    val ph = node.stringProp("placeholder", "")
+                    if (ph.isNotEmpty()) Text(ph)
+                },
+                singleLine = true,
+                keyboardActions = KeyboardActions(onDone = {
+                    if (onSubmit != null) {
+                        ssCallBlock(onSubmit)
+                        onChanged()
+                    }
+                }),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusReq)
+                    .onFocusChanged { st ->
+                        if (st.isFocused && selectAll && value.isNotEmpty()) {
+                            // Selection APIs are version-sensitive; Done/submit + border are the primary UX.
+                        }
+                    }
+                    .then(
+                        if (border != null) Modifier.border(2.dp, border, RoundedCornerShape(6.dp))
+                        else Modifier
+                    )
+            )
+        }
+        "Switch" -> {
+            var on by remember(node) { mutableStateOf(node.boolProp("isOn")) }
+            val label = node.stringProp("text", "")
+            val onChange = node.prop("onChange")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (label.isNotEmpty()) {
+                    Text(label, modifier = Modifier.padding(end = 8.dp))
+                }
+                Switch(checked = on, onCheckedChange = {
+                    on = it
+                    if (onChange != null) ssCallBlock(onChange, it)
+                    onChanged()
+                })
+            }
+        }
+        "Spacer" -> {
+            val min = node.doubleProp("minLength", 12.0).dp
+            Spacer(modifier = Modifier.width(min).height(min))
+        }
+        "ListView" -> {
+            val items = (node.prop("items") as? List<*>) ?: emptyList<Any?>()
+            val selected = ssAsString(node.prop("selectedItem"))
+            val onSelect = node.prop("onSelect") ?: node.prop("onTap")
+            val itemFg = parseComposeColor(node.colorProp("foregroundColor") ?: node.colorProp("color"))
+                ?: Color(0xFF1C1C1E)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(width = 1.dp, color = Color(0xFFC6C6C8))
+                    .background(Color.White)
+            ) {
+                items.forEachIndexed { idx, item ->
+                    val label = ssAsString(item)
+                    val isSelected = selected.isNotEmpty() && label == selected
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (isSelected) Color(0xFFD1D1D6) else Color.White)
+                            .clickable {
+                                if (onSelect != null) ssCallBlock(onSelect, item)
+                                onChanged()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .then(
+                                if (idx == items.lastIndex) Modifier
+                                else Modifier.border(width = 0.dp, color = Color.Transparent)
+                            )
+                    ) {
+                        Column {
+                            Text(text = label, color = itemFg, fontSize = 17.sp)
+                            if (idx != items.lastIndex) {
+                                Spacer(modifier = Modifier.height(0.dp))
+                            }
+                        }
+                    }
+                    if (idx != items.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Color(0xFFC6C6C8))
+                        )
+                    }
+                }
+            }
+        }
+        "Flyout" -> SmallSharpFlyout(node, onChanged)
+        else -> Text("[${node.kind}]", color = Color.Gray)
+    }
+}
+
+@Composable
+fun SmallSharpFlyout(node: SmallSharpWidget, onChanged: () -> Unit) {
+    val isOpen = node.boolProp("isOpen")
+    val paneWidth = node.doubleProp("paneWidth", 250.0).dp
+    val pane = node.children.getOrNull(0)
+    val detail = node.children.getOrNull(1)
+    val onDismiss = node.prop("onDismiss")
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    // Same race as Avalonia SplitView: the Open-menu tap lands on the scrim as the drawer
+    // opens and would immediately dismiss. Arm scrim/gesture dismiss only after open settles.
+    var dismissArmed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isOpen) {
+        if (isOpen) {
+            dismissArmed = false
+            if (drawerState.targetValue != DrawerValue.Open) {
+                drawerState.open()
+            }
+            // Let the opening pointer-up finish before scrim clicks can close.
+            delay(50)
+            dismissArmed = true
+        } else {
+            dismissArmed = false
+            if (drawerState.targetValue != DrawerValue.Closed) {
+                drawerState.close()
+            }
+        }
+    }
+    LaunchedEffect(drawerState.currentValue, isOpen, dismissArmed) {
+        if (isOpen && dismissArmed && drawerState.currentValue == DrawerValue.Closed) {
+            dismissArmed = false
+            if (onDismiss != null) {
+                ssCallBlock(onDismiss)
+                onChanged()
+            }
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        // Scrim close is gated on gesturesEnabled in Material3; keep off until armed.
+        gesturesEnabled = isOpen && dismissArmed,
+        drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.width(paneWidth)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .background(Color.White)
+                ) {
+                    if (pane != null && pane.kind.isNotEmpty()) RenderWidget(pane, onChanged)
+                }
+            }
+        }
+    ) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.White)) {
+            if (detail != null && detail.kind.isNotEmpty()) RenderWidget(detail, onChanged)
+        }
+    }
+}
+
+private fun parseComposeColor(color: SmallSharpColor?): Color? {
+    if (color == null) return null
+    val a = ((color.argb ushr 24) and 0xFF).toInt()
+    val r = ((color.argb ushr 16) and 0xFF).toInt()
+    val g = ((color.argb ushr 8) and 0xFF).toInt()
+    val b = (color.argb and 0xFF).toInt()
+    return Color(red = r / 255f, green = g / 255f, blue = b / 255f, alpha = a / 255f)
+}
