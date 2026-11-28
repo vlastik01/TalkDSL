@@ -259,6 +259,20 @@ public static class SmallSharpMvuEmitter
                 ctx.EditableKeys.Add(prop.Key);
             }
         }
+        else if (el is "CheckBox")
+        {
+            if (node.Bindings.TryGetValue("IsChecked", out var cb) && cb.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(cb.Path, isBoolean: true);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+            else
+            {
+                // Unbound CheckBox (e.g. x:Name only) — keep checked state in MVU.
+                var prop = ctx.EnsureProperty("IsChecked", isBoolean: true);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
         else if (el is "CollectionView" or "ListView" or "CarouselView")
         {
             if (node.Bindings.TryGetValue("ItemsSource", out var ib) && ib.Path != ".")
@@ -695,7 +709,7 @@ public static class SmallSharpMvuEmitter
             "Label" => "Label",
             "Button" => "Button",
             "Entry" or "Editor" => "TextField",
-            "Switch" => "Switch",
+            "Switch" or "CheckBox" => "Switch",
             "CollectionView" or "ListView" or "CarouselView" => "ListView",
             "Image" => "Image",
             "BoxView" => "Spacer",
@@ -829,9 +843,24 @@ public static class SmallSharpMvuEmitter
 
             case "Switch":
             {
+                var isCheckBox = el.Equals("CheckBox", StringComparison.OrdinalIgnoreCase);
                 if (node.Bindings.TryGetValue("IsToggled", out var toggleBinding) && toggleBinding.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(toggleBinding.Path, isBoolean: true);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+                else if (node.Bindings.TryGetValue("IsChecked", out var checkedBinding) && checkedBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(checkedBinding.Path, isBoolean: true);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+                else if (isCheckBox)
+                {
+                    var prop = ctx.EnsureProperty("IsChecked", isBoolean: true);
                     var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
                     cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
                     cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
@@ -851,9 +880,21 @@ public static class SmallSharpMvuEmitter
                     }
                 }
 
-                if (TryExtractColor(node, "OnColor", out var onColor))
+                if (TryExtractColor(node, "OnColor", out var onColor) ||
+                    TryExtractColor(node, "Color", out onColor))
                     cascades.Add($"foregroundColor: {onColor}");
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
+
+                if (isCheckBox)
+                {
+                    diagnostics.Add(new MauiMigrationDiagnostic(
+                        MauiDiagnosticSeverity.Info,
+                        node.SourceFile,
+                        node.Line,
+                        "CheckBox",
+                        "MAUI <CheckBox> composed as Switch (IsChecked → isOn:).",
+                        "Prefer Switch isOn:/onChange:; optional later: first-class CheckBox widget."));
+                }
                 break;
             }
 
