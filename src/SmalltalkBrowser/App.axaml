@@ -2,6 +2,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="SmalltalkBrowser.App"
              RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <SolidColorBrush x:Key="WorkbenchCanvas" Color="#121215"/>
+    <SolidColorBrush x:Key="WorkbenchPanel" Color="#1B1B20"/>
+    <SolidColorBrush x:Key="WorkbenchChrome" Color="#0A0A0D"/>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />

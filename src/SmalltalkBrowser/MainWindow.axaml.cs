@@ -1,5 +1,9 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Net;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
 using System.Threading.Channels;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -19,6 +23,9 @@ public partial class MainWindow : Window
 {
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly List<LiveDesktopAppWindow> _liveWindows = new();
+    private readonly List<WebSocket> _connectedDevices = new();
+    private readonly object _socketLock = new();
+    private HttpListener? _inspectorListener;
     private volatile bool _isClosed;
     private SystemBrowserViewModel? _boundVm;
     private PropertyChangedEventHandler? _vmPropChangedHandler;
@@ -32,6 +39,7 @@ public partial class MainWindow : Window
         {
             _isClosed = true;
             _lifetimeCts.Cancel();
+            try { _inspectorListener?.Stop(); } catch { /* listener already stopped */ }
             if (DataContext is SystemBrowserViewModel vm)
                 vm.Workspace.Interpreter.Debugger.RequestShutdown();
             foreach (var win in _liveWindows.ToList())
@@ -73,6 +81,8 @@ public partial class MainWindow : Window
             if (DataContext is SystemBrowserViewModel vm)
                 RunWorkspaceSnippet(vm, stepInto: true);
         };
+        ResumeDeviceButton.Click += async (_, _) => await ResumeDeviceAsync();
+        StartInspectorServer();
         ClassesListBox.Tapped += (_, _) =>
         {
             if (DataContext is SystemBrowserViewModel vm && vm.SelectedClass is not null && vm.SelectedMethod is not null)
@@ -82,6 +92,8 @@ public partial class MainWindow : Window
         DataContextChanged += (_, _) => BindViewModel(DataContext as SystemBrowserViewModel);
     }
 
+    private Action<string>? _vmCopyHandler;
+
     private void BindViewModel(SystemBrowserViewModel? vm)
     {
         if (_boundVm is not null)
@@ -90,6 +102,8 @@ public partial class MainWindow : Window
                 _boundVm.PropertyChanged -= _vmPropChangedHandler;
             if (_vmDebuggerActivatedHandler is not null)
                 _boundVm.DebuggerActivated -= _vmDebuggerActivatedHandler;
+            if (_vmCopyHandler is not null)
+                _boundVm.CopyToClipboardRequested -= _vmCopyHandler;
         }
 
         _boundVm = vm;
@@ -127,6 +141,17 @@ public partial class MainWindow : Window
                 Activate();
         };
         vm.DebuggerActivated += _vmDebuggerActivatedHandler;
+
+        _vmCopyHandler = text =>
+        {
+            _ = Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+                if (clipboard is not null)
+                    await clipboard.SetTextAsync(text);
+            });
+        };
+        vm.CopyToClipboardRequested += _vmCopyHandler;
     }
 
     private async Task ImportMauiProjectAsync()
@@ -160,14 +185,133 @@ public partial class MainWindow : Window
                     $"Imported MAUI '{result.ProjectName}' -> {result.EntryClassName} " +
                     $"({result.WidgetsMapped} widgets, {result.CommandsMigrated} commands, {result.GapCount} gaps, {result.WarningCount} warnings). Report: {result.ReportPath}"
             };
-
+            newVm.LoadMigrationGaps();
             DataContext = newVm;
+            if (result.GapCount > 0)
+                newVm.SelectedTabIndex = SystemBrowserViewModel.MigrationGapsTabIndex;
         }
         catch (Exception ex)
         {
             if (DataContext is SystemBrowserViewModel vm)
                 vm.StatusMessage = $"MAUI migration failed: {ex.Message}";
         }
+    }
+
+    private void StartInspectorServer()
+    {
+        try
+        {
+            _inspectorListener = new HttpListener();
+            _inspectorListener.Prefixes.Add("http://127.0.0.1:5199/inspector/");
+            _inspectorListener.Start();
+            _ = Task.Run(() => AcceptInspectorLoopAsync(_lifetimeCts.Token));
+            InspectorStatusText.Text = "Inspector: :5199";
+        }
+        catch (Exception ex)
+        {
+            InspectorStatusText.Text = $"Inspector: {ex.Message}";
+        }
+    }
+
+    private async Task AcceptInspectorLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && _inspectorListener is { IsListening: true })
+        {
+            try
+            {
+                var ctx = await _inspectorListener.GetContextAsync();
+                if (!ctx.Request.IsWebSocketRequest)
+                {
+                    ctx.Response.StatusCode = 400;
+                    ctx.Response.Close();
+                    continue;
+                }
+
+                var wsCtx = await ctx.AcceptWebSocketAsync(subProtocol: null);
+                lock (_socketLock) _connectedDevices.Add(wsCtx.WebSocket);
+                _ = Task.Run(() => ReceiveDeviceFramesAsync(wsCtx.WebSocket, ct));
+            }
+            catch when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch
+            {
+                if (ct.IsCancellationRequested) break;
+            }
+        }
+    }
+
+    private async Task ReceiveDeviceFramesAsync(WebSocket ws, CancellationToken ct)
+    {
+        var buffer = new byte[4096];
+        var sb = new StringBuilder();
+        try
+        {
+            while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
+            {
+                sb.Clear();
+                WebSocketReceiveResult result;
+                do
+                {
+                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                        return;
+                    sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+                } while (!result.EndOfMessage);
+
+                HandleInspectorPayload(sb.ToString());
+            }
+        }
+        finally
+        {
+            lock (_socketLock) _connectedDevices.Remove(ws);
+        }
+    }
+
+    private void HandleInspectorPayload(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var ev = root.TryGetProperty("event", out var evProp) ? evProp.GetString() : "";
+            if (ev == "halt")
+            {
+                var loc = root.TryGetProperty("location", out var lProp) ? lProp.GetString() ?? "" : "";
+                var file = root.TryGetProperty("file", out var fProp) ? fProp.GetString() ?? "" : "";
+                var line = root.TryGetProperty("line", out var lineProp) && lineProp.TryGetInt32(out var ln) ? ln : 0;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    ResumeDeviceButton.IsEnabled = true;
+                    InspectorStatusText.Text = $"HALTED: {loc} ({file}:{line})";
+                    var parts = loc.Split(">>", StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length == 2 && DataContext is SystemBrowserViewModel vm)
+                        vm.ShowHaltedMethod(parts[0], parts[1]);
+                });
+            }
+            else if (ev == "mvu")
+            {
+                var app = root.TryGetProperty("app", out var aProp) ? aProp.GetString() ?? "" : "";
+                var msg = root.TryGetProperty("msg", out var mProp) ? mProp.GetString() ?? "" : "";
+                Dispatcher.UIThread.Post(() => InspectorStatusText.Text = $"[{app}] msg={msg}");
+            }
+        }
+        catch
+        {
+            // Ignore malformed inspector frames.
+        }
+    }
+
+    private async Task ResumeDeviceAsync()
+    {
+        var payload = Encoding.UTF8.GetBytes("{\"command\":\"resume\"}");
+        List<WebSocket> targets;
+        lock (_socketLock) targets = _connectedDevices.Where(s => s.State == WebSocketState.Open).ToList();
+        foreach (var ws in targets)
+            await ws.SendAsync(new ArraySegment<byte>(payload), WebSocketMessageType.Text, true, CancellationToken.None);
+        ResumeDeviceButton.IsEnabled = false;
+        InspectorStatusText.Text = "Inspector: Resumed device";
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs ke)
@@ -190,7 +334,9 @@ public partial class MainWindow : Window
             RunWorkspaceSnippet(vm, stepInto: true);
             ke.Handled = true;
         }
-        else if (vm.IsDebuggerPaused)
+        // Prefer the interpreter pause flag — UI IsDebuggerPaused lags via Dispatcher.Post
+        // and can miss the first step key or fire after the gate already resumed.
+        else if (vm.Workspace.Interpreter.Debugger.IsPaused || vm.IsDebuggerPaused)
         {
             if (ke.Key == Key.F5) { vm.ContinueDebug(); ke.Handled = true; }
             else if (ke.Key == Key.F10) { vm.StepOverDebug(); ke.Handled = true; }
@@ -224,7 +370,7 @@ public partial class MainWindow : Window
             : WorkspaceEditor.Text.Length;
 
         var dbg = vm.Workspace.Interpreter.Debugger;
-        dbg.ResetStepState();
+        dbg.ResetStepState(force: true);
         if (stepInto)
         {
             dbg.ArmStepInto();
@@ -271,7 +417,7 @@ public partial class MainWindow : Window
                 }
                 finally
                 {
-                    dbg.ResetStepState();
+                    dbg.ResetStepState(force: true);
                 }
             }
         }, token);
@@ -334,6 +480,19 @@ public class LiveDesktopAppWindow : Window
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private volatile bool _isClosed;
     private int _pendingCount;
+    /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
+    private bool _flyoutDismissArmed;
+    private bool _flyoutWasOpen;
+    /// <summary>Reused SplitView so FluentTheme can animate IsPaneOpen across MVU cycles.</summary>
+    private SplitView? _flyoutSplit;
+    private StBlock? _flyoutOnDismiss;
+    private bool _flyoutHandlersWired;
+    /// <summary>True while applying model isOpen to IsPaneOpen so PaneClosing must not cancel or re-dispatch.</summary>
+    private bool _flyoutApplyingModel;
+
+    /// <summary>Widgets with animationKey: — Cmd animate: looks them up after each render.</summary>
+    private readonly Dictionary<string, (Control Control, object? Spec)> _animationTargets =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public LiveDesktopAppWindow(
         St2Native.Core.Workspace.SmalltalkWorkspace workspace,
@@ -353,9 +512,31 @@ public class LiveDesktopAppWindow : Window
             msg => EnqueueMvuWork(() => DispatchMessage(msg)),
             _lifetimeCts.Token);
         _effectRunner.StateChanged += RefreshStateBar;
+        _effectRunner.AnimateKeyHandler = key =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed) return;
+                if (_animationTargets.TryGetValue(key, out var entry))
+                    PlayWidgetAnimation(entry.Control, entry.Spec);
+            });
+        };
+
+        // Light content canvas so migrated MAUI Flyout pages match system ContentPage chrome.
+        Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
+        _host.Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
+        _host.Padding = new Avalonia.Thickness(0);
 
         var dock = new DockPanel();
-        var footer = new Border { Background = Brushes.Black, Padding = new Avalonia.Thickness(10, 6), Child = _stateBar };
+        var footer = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#F2F2F7")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+            BorderThickness = new Avalonia.Thickness(0, 1, 0, 0),
+            Padding = new Avalonia.Thickness(10, 6),
+            Child = _stateBar
+        };
+        _stateBar.Foreground = new SolidColorBrush(Color.Parse("#3A3A3C"));
         DockPanel.SetDock(footer, Dock.Bottom);
         dock.Children.Add(footer);
         dock.Children.Add(_host);
@@ -389,7 +570,8 @@ public class LiveDesktopAppWindow : Window
             var (initialModel, initialCmd) = StTransition.Unwrap(_workspace.Interpreter.SendMessage(_instance, "init"));
             _model = initialModel;
             ReconcileSubscriptions();
-            _workspace.Interpreter.Debugger.ResetStepState();
+            // Force-clear leftover Debug It step mode before the first view paint.
+            _workspace.Interpreter.Debugger.ResetStepState(force: true);
             RenderCurrentModel();
             _effectRunner.Execute(initialCmd);
         });
@@ -455,6 +637,8 @@ public class LiveDesktopAppWindow : Window
                     }
                     finally
                     {
+                        // Preserve an active Step Into/Over session across queued MVU work;
+                        // only clears when idle (Continue) so the next message is not sticky-stepping.
                         _workspace.Interpreter.Debugger.ResetStepState();
                         Interlocked.Decrement(ref _pendingCount);
                         _onCycleFinished?.Invoke();
@@ -478,6 +662,7 @@ public class LiveDesktopAppWindow : Window
             _workspace.Interpreter.SendMessage(_instance, "update:model:", msg, _model));
         _model = nextModel;
         ReconcileSubscriptions();
+        // Do not force-clear here: Step Into/Over must survive update: → view: in the same cycle.
         _workspace.Interpreter.Debugger.ResetStepState();
         RenderCurrentModel();
         _effectRunner.Execute(nextCmd);
@@ -522,9 +707,172 @@ public class LiveDesktopAppWindow : Window
         {
             if (_isClosed) return;
             if (rootWidget is StWidgetNode w)
-                _host.Child = BuildControl(w);
+            {
+                // Keep the same SplitView instance across MVU renders so open/close animates.
+                if (string.Equals(w.Kind, "Flyout", StringComparison.Ordinal))
+                {
+                    _host.Child = BuildOrUpdateFlyout(w);
+                }
+                else
+                {
+                    _flyoutSplit = null;
+                    _flyoutHandlersWired = false;
+                    _flyoutOnDismiss = null;
+                    _flyoutWasOpen = false;
+                    _flyoutDismissArmed = false;
+                    _animationTargets.Clear();
+                    _host.Child = BuildControl(w);
+                }
+            }
             _stateBar.Text = stateText;
         });
+    }
+
+    private Control BuildOrUpdateFlyout(StWidgetNode node)
+    {
+        var paneWidth = GetDoubleProp(node, "paneWidth", 250);
+        var isOpen = GetProp(node, "isOpen") is true;
+        var paneNode = node.Children.ElementAtOrDefault(0);
+        var detailNode = node.Children.ElementAtOrDefault(1);
+        _flyoutOnDismiss = GetProp(node, "onDismiss") as StBlock;
+
+        var split = _flyoutSplit;
+        var created = split is null;
+        if (split is null)
+        {
+            split = new SplitView
+            {
+                OpenPaneLength = paneWidth,
+                CompactPaneLength = 0,
+                // Overlay-only so light-dismiss (click outside) works; Inline never closes on outside click.
+                DisplayMode = SplitViewDisplayMode.Overlay,
+                // Start closed so the first open can animate after attach.
+                IsPaneOpen = false,
+                UseLightDismissOverlayMode = true,
+                // MAUI FlyoutPage chrome (white menu surface on Mac Catalyst).
+                PaneBackground = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            _flyoutSplit = split;
+        }
+
+        split.OpenPaneLength = paneWidth;
+        split.UseLightDismissOverlayMode = true;
+        split.PaneBackground = new SolidColorBrush(Color.Parse("#FFFFFF"));
+        split.Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null;
+        // White detail surface fills the page like a MAUI ContentPage; receives light-dismiss hits.
+        var detail = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null;
+        split.Content = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            // Bottom border under a NavigationPage-style title when present.
+            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+            BorderThickness = new Avalonia.Thickness(0),
+            Child = detail
+        };
+
+        // Mac Catalyst MAUI FlyoutPage: Inline split on wide viewports, Overlay (popover) when compact.
+        const double wideBreakpoint = 720;
+        void SyncFlyoutChrome()
+        {
+            if (split.Bounds.Width <= 0) return;
+            var wide = split.Bounds.Width >= wideBreakpoint;
+            var mode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
+            if (split.DisplayMode == mode) return;
+            _flyoutApplyingModel = true;
+            try
+            {
+                var reopen = split.IsPaneOpen;
+                if (reopen)
+                    split.IsPaneOpen = false;
+                split.DisplayMode = mode;
+                if (reopen)
+                    split.IsPaneOpen = true;
+            }
+            finally
+            {
+                _flyoutApplyingModel = false;
+            }
+        }
+
+        if (!_flyoutHandlersWired)
+        {
+            _flyoutHandlersWired = true;
+            split.AttachedToVisualTree += (_, _) => SyncFlyoutChrome();
+            split.SizeChanged += (_, _) => SyncFlyoutChrome();
+            // Arm only after the opening click's pointer release has been processed; otherwise
+            // Overlay light-dismiss on the detail "Open menu" button closes the pane immediately.
+            split.PaneOpened += (_, _) =>
+            {
+                _flyoutDismissArmed = false;
+                Dispatcher.UIThread.Post(() => _flyoutDismissArmed = true, DispatcherPriority.Input);
+            };
+            split.PaneClosed += (_, _) => _flyoutDismissArmed = false;
+            split.PaneClosing += (_, e) =>
+            {
+                // Allow MVU-driven IsPaneOpen=false to proceed (otherwise the pane sticks open forever).
+                if (_flyoutApplyingModel)
+                    return;
+                // Inline (Mac-wide) never light-dismisses; only Overlay does.
+                var overlay = split.DisplayMode is SplitViewDisplayMode.Overlay
+                    or SplitViewDisplayMode.CompactOverlay;
+                if (!overlay)
+                    return;
+                // Ignore the light-dismiss that rides the same gesture that opened the pane.
+                if (!_flyoutDismissArmed)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                // Keep the native pane open until MVU sets isOpen:false (animated close on next render).
+                e.Cancel = true;
+                if (_flyoutOnDismiss is StBlock dismissBlock)
+                    EnqueueMvuWork(() => dismissBlock.Value());
+            };
+        }
+        else
+        {
+            SyncFlyoutChrome();
+        }
+
+        if (!isOpen)
+            _flyoutWasOpen = false;
+        else if (!_flyoutWasOpen)
+            _flyoutDismissArmed = false; // re-armed from PaneOpened (deferred) after open
+        _flyoutWasOpen = isOpen;
+
+        // Toggle IsPaneOpen on the same instance so FluentTheme runs the pane slide.
+        void ApplyPaneOpen(bool open)
+        {
+            if (split.IsPaneOpen == open) return;
+            _flyoutApplyingModel = true;
+            try
+            {
+                split.IsPaneOpen = open;
+            }
+            finally
+            {
+                _flyoutApplyingModel = false;
+            }
+        }
+
+        if (created && isOpen)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed || !ReferenceEquals(_flyoutSplit, split)) return;
+                ApplyPaneOpen(true);
+            }, DispatcherPriority.Loaded);
+        }
+        else
+        {
+            ApplyPaneOpen(isOpen);
+        }
+
+        return split;
     }
 
     private Control BuildControl(StWidgetNode node)
@@ -579,13 +927,28 @@ public class LiveDesktopAppWindow : Window
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
                 var card = new Border
                 {
-                    Background = ParseBrush(GetProp(node, "backgroundColor")) ?? new SolidColorBrush(Color.Parse("#1E1E2E")),
+                    // MAUI ContentView / frame: white surface, light hairline.
+                    Background = ParseBrush(GetProp(node, "backgroundColor"))
+                        ?? new SolidColorBrush(Color.Parse("#FFFFFF")),
                     Padding = new Avalonia.Thickness(GetDoubleProp(node, "padding", 16)),
-                    CornerRadius = new Avalonia.CornerRadius(GetDoubleProp(node, "cornerRadius", 10)),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#45475A")),
+                    CornerRadius = new Avalonia.CornerRadius(GetDoubleProp(node, "cornerRadius", 4)),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
                     BorderThickness = new Avalonia.Thickness(1),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
                     Child = sp
                 };
+                var cardTap = GetProp(node, "onTap") ?? node.OnTap;
+                var cardAnim = GetProp(node, "animateOnTap");
+                if (cardTap is not null || cardAnim is not null)
+                {
+                    card.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+                    WireMvuSelectableChrome(
+                        card,
+                        idleBackground: card.Background ?? Brushes.White,
+                        hoverBackground: new SolidColorBrush(Color.Parse("#E8F1FF")),
+                        onTap: cardTap,
+                        animateOnTap: cardAnim);
+                }
                 control = card;
                 handlesOwnBoxStyles = true;
                 break;
@@ -608,6 +971,10 @@ public class LiveDesktopAppWindow : Window
                 };
                 break;
             }
+            case "Flyout":
+                control = BuildOrUpdateFlyout(node);
+                handlesOwnBoxStyles = true;
+                break;
             case "Label":
             {
                 var tb = new TextBlock
@@ -615,26 +982,85 @@ public class LiveDesktopAppWindow : Window
                     Text = GetProp(node, "text")?.ToString() ?? "",
                     FontSize = GetDoubleProp(node, "fontSize", 16),
                     FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
-                    FontStyle = HasFlag(node, "italic") ? FontStyle.Italic : FontStyle.Normal
+                    FontStyle = HasFlag(node, "italic") ? FontStyle.Italic : FontStyle.Normal,
+                    // MAUI / iOS primary label color when unspecified.
+                    Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
+                        ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
-                var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
-                if (fg is not null) tb.Foreground = fg;
-                control = tb;
+                var labelTap = GetProp(node, "onTap") ?? node.OnTap;
+                var labelAnim = GetProp(node, "animateOnTap");
+                if (labelTap is not null || labelAnim is not null)
+                {
+                    // TextBlock alone is not a good hit target; wrap for PointerPressed.
+                    var hit = new Border
+                    {
+                        Background = Brushes.Transparent,
+                        Child = tb,
+                        Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+                    };
+                    WireMvuSelectableChrome(
+                        hit,
+                        idleBackground: Brushes.Transparent,
+                        hoverBackground: new SolidColorBrush(Color.Parse("#F2F2F7")),
+                        onTap: labelTap,
+                        animateOnTap: labelAnim);
+                    control = hit;
+                    handlesOwnBoxStyles = true;
+                }
+                else
+                {
+                    control = tb;
+                }
                 break;
             }
             case "Button":
             {
-                var btn = new Button { Content = GetProp(node, "text")?.ToString() ?? "Button" };
+                // Do not use Avalonia.Button — FluentTheme swaps ContentPresenter.Background on
+                // :pointerover and makes custom fills disappear on the light live-app canvas.
                 var bg = ParseBrush(GetProp(node, "backgroundColor"));
-                if (bg is not null) btn.Background = bg;
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
-                if (fg is not null) btn.Foreground = fg;
-                if (TryGetDoubleProp(node, "padding", out var pad))
-                    btn.Padding = new Avalonia.Thickness(pad);
-                if (TryGetDoubleProp(node, "cornerRadius", out var cr))
-                    btn.CornerRadius = new Avalonia.CornerRadius(cr);
-                if ((GetProp(node, "onTap") ?? node.OnTap) is StBlock tapBlock)
-                    btn.Click += (_, _) => EnqueueMvuWork(() => tapBlock.Value());
+                // Unspecified colors follow Mac Catalyst MAUI Button: system-blue text on clear fill.
+                var bgBrush = bg ?? Brushes.Transparent;
+                var fgBrush = fg ?? new SolidColorBrush(Color.Parse("#007AFF"));
+                var isTransparent = IsTransparentBrush(bgBrush);
+                var isWhiteFill = bgBrush is SolidColorBrush scb && IsNearWhite(scb.Color) && !isTransparent;
+                var borderBrush = isWhiteFill
+                    ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
+                    : Brushes.Transparent;
+                var label = new TextBlock
+                {
+                    Text = GetProp(node, "text")?.ToString() ?? "Button",
+                    Foreground = fgBrush,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var btn = new Border
+                {
+                    Background = bgBrush,
+                    BorderBrush = borderBrush,
+                    BorderThickness = isWhiteFill
+                        ? new Avalonia.Thickness(1)
+                        : new Avalonia.Thickness(0),
+                    // Filled MAUI/Material buttons are nearly square; keep rounding for link/clear buttons.
+                    CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
+                        ? new Avalonia.CornerRadius(isTransparent || isWhiteFill ? cr : Math.Min(cr, 4))
+                        : new Avalonia.CornerRadius(isWhiteFill || isTransparent ? 8 : 0),
+                    Padding = TryGetDoubleProp(node, "padding", out var pad)
+                        ? new Avalonia.Thickness(Math.Max(pad, 12), 12)
+                        : new Avalonia.Thickness(12, 12),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    MinHeight = 44,
+                    Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+                    Child = label
+                };
+                WireMvuSelectableChrome(
+                    btn,
+                    idleBackground: bgBrush,
+                    hoverBackground: isTransparent || isWhiteFill
+                        ? new SolidColorBrush(Color.Parse("#F2F2F7"))
+                        : DarkenBrush(bgBrush, 0.12),
+                    onTap: GetProp(node, "onTap") ?? node.OnTap,
+                    animateOnTap: GetProp(node, "animateOnTap"));
                 control = btn;
                 handlesOwnBoxStyles = true;
                 break;
@@ -644,32 +1070,187 @@ public class LiveDesktopAppWindow : Window
                 var tb = new TextBox
                 {
                     Text = GetProp(node, "text")?.ToString() ?? "",
-                    Watermark = GetProp(node, "placeholder")?.ToString() ?? ""
+                    Watermark = GetProp(node, "placeholder")?.ToString() ?? "",
+                    MinHeight = 40,
+                    HorizontalAlignment = HorizontalAlignment.Stretch
                 };
+                if (TryGetDoubleProp(node, "padding", out var fieldPad))
+                    tb.Padding = new Avalonia.Thickness(fieldPad);
+                else
+                    tb.Padding = new Avalonia.Thickness(12, 10);
                 var bg = ParseBrush(GetProp(node, "backgroundColor"));
-                if (bg is not null) tb.Background = bg;
+                // Transparent Entry on white Live canvas is invisible — use MAUI-like field surface.
+                if (bg is null || IsTransparentBrush(bg))
+                    tb.Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
+                else
+                    tb.Background = bg;
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
                 if (fg is not null) tb.Foreground = fg;
+                else
+                    tb.Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"));
+                // borderColor: = idle/unfocused; focusBorderColor: = focused (FocusBorderEffect bake).
+                var idleBorder = ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"))
+                    ?? new SolidColorBrush(Color.Parse("#C6C6C8"));
+                var focusBorder = ParseBrush(GetProp(node, "focusBorderColor"))
+                    ?? new SolidColorBrush(Color.Parse("#007AFF"));
+                void ApplyTextFieldBorder(bool focused)
+                {
+                    tb.BorderBrush = focused ? focusBorder : idleBorder;
+                    tb.BorderThickness = new Avalonia.Thickness(focused ? 2 : 1);
+                }
+                ApplyTextFieldBorder(false);
+                tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
+                tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
                 if (GetProp(node, "onChange") is StBlock changeBlock)
                     tb.TextChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(tb.Text ?? ""));
+                // Migrated Entry.Completed / EventToCommandBehavior → onSubmit (Return / Enter).
+                if (GetProp(node, "onSubmit") is StBlock submitBlock)
+                {
+                    tb.KeyDown += (_, e) =>
+                    {
+                        if (e.Key == Avalonia.Input.Key.Enter || e.Key == Avalonia.Input.Key.Return)
+                        {
+                            e.Handled = true;
+                            EnqueueMvuWork(() => submitBlock.Value());
+                        }
+                    };
+                }
+                var focusAnim = GetProp(node, "animateOnFocus");
+                var blurAnim = GetProp(node, "animateOnBlur");
+                var tapAnim = GetProp(node, "animateOnTap");
+                // AnimationBehavior EventName=Focused/Unfocused → onFocus:/onBlur: (+ optional chrome anim).
+                if (GetProp(node, "onFocus") is StBlock focusBlock || focusAnim is not null)
+                {
+                    tb.GotFocus += (_, _) =>
+                    {
+                        if (focusAnim is not null) PlayWidgetAnimation(tb, focusAnim);
+                        if (GetProp(node, "onFocus") is StBlock fb)
+                            EnqueueMvuWork(() => fb.Value());
+                    };
+                }
+                if (GetProp(node, "onBlur") is StBlock || blurAnim is not null)
+                {
+                    tb.LostFocus += (_, _) =>
+                    {
+                        if (blurAnim is not null) PlayWidgetAnimation(tb, blurAnim);
+                        if (GetProp(node, "onBlur") is StBlock bb)
+                            EnqueueMvuWork(() => bb.Value());
+                    };
+                }
+                // AnimateOnTap on Entry → onTap: (+ optional chrome anim).
+                if (GetProp(node, "onTap") is StBlock || tapAnim is not null)
+                {
+                    tb.PointerPressed += (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(tb).Properties.IsLeftButtonPressed) return;
+                        if (tapAnim is not null) PlayWidgetAnimation(tb, tapAnim);
+                        if (GetProp(node, "onTap") is StBlock fieldTap)
+                            EnqueueMvuWork(() => fieldTap.Value());
+                    };
+                }
+                // Migrated SelectAllOnFocusBehavior → selectAllOnFocus: true.
+                if (HasFlag(node, "selectAllOnFocus") ||
+                    string.Equals(GetProp(node, "selectAllOnFocus")?.ToString(), "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    tb.GotFocus += (_, _) =>
+                    {
+                        if (string.IsNullOrEmpty(tb.Text)) return;
+                        tb.SelectionStart = 0;
+                        tb.SelectionEnd = tb.Text.Length;
+                    };
+                }
                 control = tb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Switch":
+            {
+                var isOnProp = GetProp(node, "isOn");
+                var isOn = isOnProp is true ||
+                           (isOnProp is not null && !Equals(isOnProp, false) && HasFlag(node, "isOn"));
+                // Explicit false from model must stay off (HasFlag alone is fine; keep clear).
+                if (Equals(isOnProp, false)) isOn = false;
+                var ts = new ToggleSwitch
+                {
+                    IsChecked = isOn,
+                    MinWidth = 64,
+                    MinHeight = 32,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    // Empty content keeps the track visible; null content can collapse width in Fluent.
+                    OnContent = "",
+                    OffContent = ""
+                };
+                var label = GetProp(node, "text")?.ToString();
+                if (!string.IsNullOrEmpty(label))
+                {
+                    ts.OnContent = label;
+                    ts.OffContent = label;
+                }
+                var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (fg is not null) ts.Foreground = fg;
+                if (GetProp(node, "onChange") is StBlock changeBlock)
+                    ts.IsCheckedChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(ts.IsChecked == true));
+                control = ts;
                 handlesOwnBoxStyles = true;
                 break;
             }
             case "ListView":
             {
-                var sp = new StackPanel { Spacing = GetDoubleProp(node, "spacing", 6) };
+                // MAUI ListView-like rows: white cells, hairline separators, gray selection.
+                var sp = new StackPanel { Spacing = 0 };
+                var onSelect = (GetProp(node, "onSelect") ?? GetProp(node, "onTap")) as StBlock;
+                var selected = GetProp(node, "selectedItem")?.ToString();
+                var itemFg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
+                    ?? new SolidColorBrush(Color.Parse("#1C1C1E")); // MAUI Mac Catalyst list primary
                 if (GetProp(node, "items") is IEnumerable<object?> items)
                 {
-                    foreach (var it in items)
-                        sp.Children.Add(new Border
+                    var list = items.ToList();
+                    for (var i = 0; i < list.Count; i++)
+                    {
+                        var item = list[i];
+                        var label = item?.ToString() ?? "";
+                        var isSelected = !string.IsNullOrEmpty(selected) &&
+                            string.Equals(label, selected, StringComparison.Ordinal);
+                        // Selected is darker than hover so the active row stays distinct.
+                        var idleBg = new SolidColorBrush(Color.Parse(isSelected ? "#D1D1D6" : "#FFFFFF"));
+                        var hoverBg = new SolidColorBrush(Color.Parse(isSelected ? "#C7C7CC" : "#F2F2F7"));
+                        var row = new Border
                         {
-                            Padding = new Avalonia.Thickness(8),
-                            CornerRadius = new Avalonia.CornerRadius(6),
-                            Child = new TextBlock { Text = it?.ToString() ?? "" }
-                        });
+                            Background = idleBg,
+                            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                            BorderThickness = new Avalonia.Thickness(0, 0, 0, i == list.Count - 1 ? 0 : 1),
+                            Padding = new Avalonia.Thickness(16, 12),
+                            MinHeight = 44,
+                            HorizontalAlignment = HorizontalAlignment.Stretch,
+                            Cursor = onSelect is not null
+                                ? new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+                                : Avalonia.Input.Cursor.Default,
+                            Child = new TextBlock
+                            {
+                                Text = label,
+                                FontSize = 17,
+                                Foreground = itemFg,
+                                VerticalAlignment = VerticalAlignment.Center
+                            }
+                        };
+                        WireMvuSelectableChrome(
+                            row,
+                            idleBackground: idleBg,
+                            hoverBackground: hoverBg,
+                            onTap: onSelect is null ? null : (object)new Action(() => onSelect.Value(item)));
+                        sp.Children.Add(row);
+                    }
                 }
-                control = sp;
+                control = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                    BorderThickness = new Avalonia.Thickness(0, 1, 0, 1),
+                    CornerRadius = new Avalonia.CornerRadius(0),
+                    ClipToBounds = true,
+                    Child = sp
+                };
+                handlesOwnBoxStyles = true;
                 break;
             }
             case "Spacer":
@@ -704,7 +1285,146 @@ public class LiveDesktopAppWindow : Window
         if (TryGetDoubleProp(node, "height", out var height)) result.Height = height;
         if (TryGetDoubleProp(node, "opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
 
+        RegisterAnimationTarget(node, result);
         return result;
+    }
+
+    private void RegisterAnimationTarget(StWidgetNode node, Control control)
+    {
+        var keyRaw = GetProp(node, "animationKey");
+        if (keyRaw is null) return;
+        var key = keyRaw is StSymbol sym ? sym.Name : keyRaw.ToString();
+        if (string.IsNullOrWhiteSpace(key)) return;
+        var spec = GetProp(node, "animate") ?? GetProp(node, "animateOnTap");
+        _animationTargets[key] = (control, spec);
+    }
+
+    /// <summary>
+    /// Host chrome for AnimationBehavior: scalePulse / scaleTo / fadePulse from a ST dict
+    /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>.
+    /// </summary>
+    private void PlayWidgetAnimation(Control control, object? spec)
+    {
+        if (!TryParseAnimationSpec(spec, out var kind, out var to, out var ms))
+            return;
+        _ = RunWidgetAnimationAsync(control, kind, to, ms);
+    }
+
+    private static bool TryParseAnimationSpec(object? raw, out string kind, out double to, out int ms)
+    {
+        kind = "scalePulse";
+        to = 1.2;
+        ms = 100;
+        if (raw is null || raw is false) return false;
+        if (raw is not Dictionary<object, object?> dict) return false;
+
+        object? Get(string name)
+        {
+            foreach (var kv in dict)
+            {
+                var k = kv.Key is StSymbol s ? s.Name : kv.Key?.ToString();
+                if (string.Equals(k, name, StringComparison.OrdinalIgnoreCase))
+                    return kv.Value;
+            }
+            return null;
+        }
+
+        var kindRaw = Get("kind");
+        if (kindRaw is not null)
+            kind = (kindRaw is StSymbol ks ? ks.Name : kindRaw.ToString()) ?? kind;
+
+        var toRaw = Get("to");
+        if (toRaw is not null)
+            to = Convert.ToDouble(toRaw);
+
+        var msRaw = Get("ms") ?? Get("length");
+        if (msRaw is not null)
+            ms = Math.Max(1, Convert.ToInt32(msRaw));
+
+        return true;
+    }
+
+    private async Task RunWidgetAnimationAsync(Control control, string kind, double to, int ms)
+    {
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                if (_isClosed) return;
+                var normalized = kind.TrimStart('#').ToLowerInvariant();
+                switch (normalized)
+                {
+                    case "scalepulse":
+                        await AnimateScaleAsync(control, 1.0, to, ms).ConfigureAwait(true);
+                        await AnimateScaleAsync(control, to, 1.0, ms).ConfigureAwait(true);
+                        break;
+                    case "scaleto":
+                        await AnimateScaleAsync(control, GetCurrentScale(control), to, ms).ConfigureAwait(true);
+                        break;
+                    case "fadepulse":
+                    {
+                        var original = control.Opacity;
+                        await AnimateOpacityAsync(control, original, to, ms).ConfigureAwait(true);
+                        await AnimateOpacityAsync(control, to, original, ms).ConfigureAwait(true);
+                        break;
+                    }
+                }
+            }).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Animation is chrome; never break MVU for a missed frame.
+        }
+    }
+
+    private static double GetCurrentScale(Control control)
+        => control.RenderTransform is ScaleTransform st ? st.ScaleX : 1.0;
+
+    private static ScaleTransform EnsureScaleTransform(Control control)
+    {
+        if (control.RenderTransform is ScaleTransform existing)
+            return existing;
+        var st = new ScaleTransform(1, 1);
+        control.RenderTransform = st;
+        control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+        return st;
+    }
+
+    private static async Task AnimateScaleAsync(Control control, double from, double to, int ms)
+    {
+        var st = EnsureScaleTransform(control);
+        await AnimateDoubleAsync(ms, t =>
+        {
+            var v = from + (to - from) * t;
+            st.ScaleX = v;
+            st.ScaleY = v;
+        }).ConfigureAwait(true);
+    }
+
+    private static async Task AnimateOpacityAsync(Control control, double from, double to, int ms)
+    {
+        await AnimateDoubleAsync(ms, t =>
+        {
+            control.Opacity = from + (to - from) * t;
+        }).ConfigureAwait(true);
+    }
+
+    private static async Task AnimateDoubleAsync(int ms, Action<double> apply)
+    {
+        if (ms <= 0)
+        {
+            apply(1);
+            return;
+        }
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < ms)
+        {
+            var t = Math.Clamp(sw.ElapsedMilliseconds / (double)ms, 0, 1);
+            apply(t);
+            await Task.Delay(16).ConfigureAwait(true);
+        }
+        apply(1);
     }
 
     private static object? GetProp(StWidgetNode node, string key)
@@ -751,12 +1471,84 @@ public class LiveDesktopAppWindow : Window
         if (value is null) return null;
         var raw = value is StSymbol sym ? sym.Name : value.ToString();
         if (string.IsNullOrWhiteSpace(raw)) return null;
-        raw = raw.Trim();
+        raw = raw.Trim().Trim('\'', '"');
+        // Unresolved MAUI markup is not a color — ignore so callers can use defaults.
+        if (raw.Contains("AppThemeBinding", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("StaticResource", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("DynamicResource", StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (string.Equals(raw, "transparent", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(raw, "clear", StringComparison.OrdinalIgnoreCase))
+            return Brushes.Transparent;
+        // Named MAUI / X11 colors used by Toolkit samples.
+        if (string.Equals(raw, "LightGreen", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#90EE90"));
+        if (string.Equals(raw, "Black", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#000000"));
+        if (string.Equals(raw, "White", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#FFFFFF"));
         if (Color.TryParse(raw, out var color))
             return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color))
             return new SolidColorBrush(color);
         return null;
+    }
+
+    private static bool IsTransparentBrush(IBrush brush)
+        => brush is SolidColorBrush scb && scb.Color.A < 8;
+
+    private static bool IsNearWhite(Color color)
+        => color.A > 200 && color.R > 240 && color.G > 240 && color.B > 240;
+
+    /// <summary>
+    /// Hover fill feedback without Opacity fades (those wash out transparent/link buttons).
+    /// List rows pass a lighter hover color than their selected idle color.
+    /// </summary>
+    private void WireMvuSelectableChrome(
+        Border target,
+        IBrush idleBackground,
+        IBrush hoverBackground,
+        object? onTap,
+        object? animateOnTap = null)
+    {
+        var pressedBackground = DarkenBrush(hoverBackground, 0.08);
+        target.PointerEntered += (_, _) => target.Background = hoverBackground;
+        target.PointerExited += (_, _) => target.Background = idleBackground;
+        target.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(target).Properties.IsLeftButtonPressed)
+            {
+                target.Background = pressedBackground;
+                e.Handled = true;
+            }
+        };
+        target.PointerReleased += (_, e) =>
+        {
+            target.Background = target.IsPointerOver ? hoverBackground : idleBackground;
+            if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Left)
+            {
+                e.Handled = true;
+                return;
+            }
+
+            if (animateOnTap is not null)
+                PlayWidgetAnimation(target, animateOnTap);
+
+            if (onTap is StBlock tapBlock)
+                EnqueueMvuWork(() => tapBlock.Value());
+            else if (onTap is Action action)
+                EnqueueMvuWork(action);
+            e.Handled = true;
+        };
+    }
+
+    private static IBrush DarkenBrush(IBrush brush, double amount)
+    {
+        if (brush is not SolidColorBrush scb)
+            return brush;
+        var c = scb.Color;
+        byte Darken(byte channel) => (byte)Math.Clamp((int)(channel * (1.0 - amount)), 0, 255);
+        return new SolidColorBrush(Color.FromArgb(c.A, Darken(c.R), Darken(c.G), Darken(c.B)));
     }
 
     private static void ApplyStackAlignment(StackPanel sp, StWidgetNode node, bool isVertical)

@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TalkDSL — Smalltalk MVU for native apps</title>
+  <meta name="description" content="TalkDSL is a Smalltalk-shaped MVU language for Live preview and native iOS, Android, and desktop apps." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Sora:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ink: #0c2e2a;
+      --ink-soft: #1a4a43;
+      --mist: #e8f2ef;
+      --foam: #f7fbf9;
+      --accent: #0d9488;
+      --accent-deep: #0f766e;
+      --warm: #c4a574;
+      --text: #14332f;
+      --muted: #4a6661;
+      --line: rgba(12, 46, 42, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Sora", sans-serif;
+      color: var(--text);
+      background: var(--foam);
+      line-height: 1.6;
+    }
+
+    /* Atmosphere: layered wash + soft grain */
+    .hero {
+      position: relative;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 90% 70% at 10% 20%, rgba(13, 148, 136, 0.22), transparent 55%),
+        radial-gradient(ellipse 70% 60% at 90% 10%, rgba(196, 165, 116, 0.28), transparent 50%),
+        linear-gradient(165deg, #d5ebe6 0%, var(--mist) 42%, #f3f7f2 100%);
+    }
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Ccircle cx='2' cy='2' r='1.2' fill='%230c2e2a' fill-opacity='0.06'/%3E%3C/svg%3E");
+      opacity: 0.9;
+      pointer-events: none;
+      animation: drift 28s linear infinite;
+    }
+    @keyframes drift {
+      from { transform: translateY(0); }
+      to { transform: translateY(-60px); }
+    }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(18px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes underlineGrow {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
+
+    .top {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1.25rem 1.75rem;
+      max-width: 1100px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .top a {
+      color: var(--ink-soft);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    .top a:hover { color: var(--accent-deep); }
+
+    .hero-body {
+      position: relative;
+      z-index: 1;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 2rem 1.75rem 4rem;
+      max-width: 1100px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .brand {
+      font-family: "Fraunces", serif;
+      font-weight: 700;
+      font-size: clamp(3.4rem, 12vw, 6.5rem);
+      line-height: 0.95;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      margin: 0 0 1.25rem;
+      animation: rise 0.8s ease-out both;
+    }
+    .brand span {
+      display: inline-block;
+      position: relative;
+    }
+    .brand span::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 12%;
+      bottom: 0.08em;
+      height: 0.12em;
+      background: var(--warm);
+      transform-origin: left;
+      animation: underlineGrow 0.9s 0.35s ease-out both;
+    }
+
+    .tagline {
+      font-size: clamp(1.15rem, 2.4vw, 1.45rem);
+      font-weight: 500;
+      color: var(--ink-soft);
+      max-width: 28ch;
+      margin: 0 0 0.75rem;
+      animation: rise 0.8s 0.12s ease-out both;
+    }
+    .lede {
+      font-size: 1.05rem;
+      color: var(--muted);
+      max-width: 38ch;
+      margin: 0 0 2rem;
+      animation: rise 0.8s 0.2s ease-out both;
+    }
+
+    .ctas {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1rem;
+      animation: rise 0.8s 0.28s ease-out both;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.85rem 1.35rem;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      text-decoration: none;
+      transition: transform 0.2s ease, background 0.2s ease, color 0.2s ease;
+    }
+    .btn:hover { transform: translateY(-2px); }
+    .btn-primary {
+      background: var(--ink);
+      color: #f4faf8;
+    }
+    .btn-primary:hover { background: var(--accent-deep); }
+    .btn-ghost {
+      background: transparent;
+      color: var(--ink);
+      box-shadow: inset 0 0 0 1.5px var(--ink);
+    }
+    .btn-ghost:hover { background: rgba(12, 46, 42, 0.06); }
+
+    .section {
+      padding: 4.5rem 1.75rem;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+    .section h2 {
+      font-family: "Fraunces", serif;
+      font-size: clamp(1.75rem, 3vw, 2.25rem);
+      font-weight: 700;
+      color: var(--ink);
+      margin: 0 0 0.75rem;
+    }
+    .section > p {
+      color: var(--muted);
+      max-width: 52ch;
+      margin: 0 0 2rem;
+    }
+
+    .doc-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 0;
+      border-top: 1px solid var(--line);
+    }
+    .doc-list a {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 1rem;
+      align-items: baseline;
+      padding: 1.15rem 0;
+      border-bottom: 1px solid var(--line);
+      text-decoration: none;
+      color: inherit;
+      transition: color 0.15s ease, padding-left 0.2s ease;
+    }
+    .doc-list a:hover {
+      color: var(--accent-deep);
+      padding-left: 0.35rem;
+    }
+    .doc-list strong {
+      font-family: "Fraunces", serif;
+      font-size: 1.2rem;
+      font-weight: 600;
+    }
+    .doc-list span {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .doc-list em {
+      font-style: normal;
+      font-size: 0.85rem;
+      color: var(--warm);
+      font-weight: 600;
+    }
+
+    .code-block {
+      background: var(--ink);
+      color: #d7ebe6;
+      border-radius: 10px;
+      padding: 1.25rem 1.35rem;
+      overflow-x: auto;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 0.86rem;
+      line-height: 1.55;
+      box-shadow: 0 18px 40px rgba(12, 46, 42, 0.18);
+    }
+    .code-block .c { color: #7eb8ae; }
+    .code-block .k { color: #e8c99a; }
+
+    footer {
+      padding: 2.5rem 1.75rem 3rem;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 0.9rem;
+      text-align: center;
+    }
+    footer a { color: var(--accent-deep); }
+
+    @media (max-width: 640px) {
+      .top { padding: 1rem 1.15rem; }
+      .hero-body { padding: 1.5rem 1.15rem 3rem; }
+      .doc-list a { grid-template-columns: 1fr; gap: 0.25rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="top">
+      <a href="./">TalkDSL</a>
+      <a href="https://github.com/vlastik01/TalkDSL">GitHub</a>
+    </div>
+    <div class="hero-body">
+      <h1 class="brand"><span>TalkDSL</span></h1>
+      <p class="tagline">One MVU dialect. Native on every platform.</p>
+      <p class="lede">
+        A Smalltalk-shaped language for declarative UI and deterministic updates —
+        Live preview today, iOS, Android, and desktop from the same sources.
+      </p>
+      <div class="ctas">
+        <a class="btn btn-primary" href="user_guide.html">Read the user guide</a>
+        <a class="btn btn-ghost" href="https://github.com/vlastik01/TalkDSL">View on GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="section" id="docs">
+    <h2>Documentation</h2>
+    <p>Start with the user guide, then dig into architecture and the C# hosting model.</p>
+    <ul class="doc-list">
+      <li>
+        <a href="user_guide.html">
+          <strong>User guide</strong>
+          <em>Start here</em>
+          <span>Language, widgets, Live workflow, and MVU conventions</span>
+        </a>
+      </li>
+      <li>
+        <a href="architecture.html">
+          <strong>Architecture</strong>
+          <em>Internals</em>
+          <span>Interpreter, emitters, Cmd/Sub effects, project layout</span>
+        </a>
+      </li>
+      <li>
+        <a href="smalltalk_on_csharp.html">
+          <strong>Smalltalk on C#</strong>
+          <em>Hosting</em>
+          <span>How TalkDSL maps onto the .NET runtime</span>
+        </a>
+      </li>
+      <li>
+        <a href="roslyn_source_generator.html">
+          <strong>Roslyn source generator</strong>
+          <em>Codegen</em>
+          <span>Generator and emit pipeline notes</span>
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/vlastik01/TalkDSL/blob/main/README.md">
+          <strong>README on GitHub</strong>
+          <em>Repo</em>
+          <span>Clone, build, migrate-maui, and layout overview</span>
+        </a>
+      </li>
+    </ul>
+  </section>
+
+  <section class="section" id="example">
+    <h2>Shape of an app</h2>
+    <p>State changes stay in <code>update:model:</code>. The view only declares widgets and dispatches messages.</p>
+    <pre class="code-block"><code><span class="c">CounterApp >> update: msg model: model [</span>
+    ^ msg match: #{
+        <span class="k">#increment</span> -> [ model at: #count putImmutable: ((model at: #count) + 1) ].
+        <span class="k">#_</span> -> [ model ]
+    }
+]
+
+<span class="c">CounterApp >> view: model dispatch: dispatch [</span>
+    ^ VerticalStack new
+        spacing: 12;
+        add: (Label new text: (model at: #count) asString; yourself);
+        add: (Button new text: '+'; onTap: [ dispatch value: #increment ]; yourself);
+        yourself
+]</code></pre>
+  </section>
+
+  <footer>
+    TalkDSL ·
+    <a href="https://github.com/vlastik01/TalkDSL">github.com/vlastik01/TalkDSL</a>
+  </footer>
+</body>
+</html>

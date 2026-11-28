@@ -20,13 +20,15 @@ CounterApp >> update: msg model: model [
 CounterApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
+        text: (model at: #count) asString;
         spacing: 16;
         padding: 24;
-        add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold);
+        onTap: [ dispatch value: #decrement ];
+        add: (Label new text: ('Count: ', (model at: #count) asString); fontSize: 28; bold; yourself);
         add: (HorizontalStack new
             spacing: 20;
-            add: (Button new text: '-'; onTap: [ dispatch value: #decrement ]);
-            add: (Button new text: '+'; onTap: [ dispatch value: #increment ]);
+            add: (Button new text: '-'; onTap: [ dispatch value: #decrement ]; yourself);
+            add: (Button new text: '+'; onTap: [ dispatch value: #increment ]; yourself);
             yourself);
         yourself
 ]
@@ -241,6 +243,57 @@ AsyncTimerApp >> view: model dispatch: dispatch [
             add: (Button new text: 'Start / Pause Timer'; onTap: [ dispatch value: #toggle ]);
             add: (Button new text: 'Run Background Job'; onTap: [ dispatch value: #runJob ]);
             add: (Button new text: 'Cancel Job'; onTap: [ dispatch value: #cancelJob ]);
+            yourself);
+        yourself
+]
+
+SmalltalkMVUApp subclass: #FlyoutMenuApp
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+FlyoutMenuApp >> init [
+    <protocol: 'mvu-lifecycle'>
+    ^ #{ #menuOpen -> false. #page -> 'Home' }
+]
+
+FlyoutMenuApp >> update: msg model: model [
+    <protocol: 'mvu-lifecycle'>
+    ^ msg match: #{
+        #toggleMenu -> [
+            model at: #menuOpen putImmutable: ((model at: #menuOpen) ifTrue: [ false ] ifFalse: [ true ])
+        ].
+        #closeMenu -> [
+            model at: #menuOpen putImmutable: false
+        ].
+        #showHome -> [
+            (model at: #page putImmutable: 'Home') at: #menuOpen putImmutable: false
+        ].
+        #showSettings -> [
+            (model at: #page putImmutable: 'Settings') at: #menuOpen putImmutable: false
+        ].
+        #_ -> [ model ]
+    }
+]
+
+FlyoutMenuApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ Flyout new
+        isOpen: (model at: #menuOpen);
+        paneWidth: 250;
+        onDismiss: [ dispatch value: #closeMenu ];
+        flyout: (VerticalStack new
+            spacing: 12;
+            padding: 16;
+            backgroundColor: '#1E1E2E';
+            add: (Label new text: 'Menu'; fontSize: 20; bold; yourself);
+            add: (Button new text: 'Home'; onTap: [ dispatch value: #showHome ]; yourself);
+            add: (Button new text: 'Settings'; onTap: [ dispatch value: #showSettings ]; yourself);
+            yourself);
+        detail: (VerticalStack new
+            spacing: 14;
+            padding: 20;
+            add: (Button new text: 'Open menu'; onTap: [ dispatch value: #toggleMenu ]; yourself);
+            add: (Label new text: ('Page: ', (model at: #page) asString); fontSize: 22; bold; yourself);
             yourself);
         yourself
 ]

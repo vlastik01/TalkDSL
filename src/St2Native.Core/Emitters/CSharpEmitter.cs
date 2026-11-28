@@ -264,6 +264,8 @@ public class CSharpEmitter
         sb.AppendLine("    private static void PrintWidget(SmallSharpWidget node, int depth)");
         sb.AppendLine("    {");
         sb.AppendLine("        var indent = new string(' ', depth * 2);");
+        sb.AppendLine("        if (node.Kind == \"Flyout\")");
+        sb.AppendLine("            Console.WriteLine(indent + SmallSharpFlyoutBindings.Describe(node));");
         sb.AppendLine("        var props = node.Props.Where(kv => kv.Key != \"onTap\" && kv.Key != \"onChange\")");
         sb.AppendLine("            .Select(kv => $\"{kv.Key}={SmallSharpRuntime.FormatValue(kv.Value)}\");");
         sb.AppendLine("        var propText = string.Join(\", \", props);");
@@ -297,6 +299,28 @@ public class CSharpEmitter
         CSharpCodegenHelpers.EmitSharedRuntimeClasses(sb);
 
         sb.AppendLine("""
+
+public static class SmallSharpFlyoutBindings
+{
+    public const double CompactPaneLength = 0;
+    public const int FlyoutSlot = 0;
+    public const int DetailSlot = 1;
+
+    public static string Describe(SmallSharpWidget node)
+    {
+        var paneWidth = node.DoubleProp("paneWidth", 250);
+        var isOpen = node.BoolProp("isOpen");
+        var hasPane = node.Children.Count > FlyoutSlot && node.Children[FlyoutSlot].Kind.Length > 0;
+        var hasDetail = node.Children.Count > DetailSlot && node.Children[DetailSlot].Kind.Length > 0;
+        return "Avalonia.Controls.SplitView"
+            + " OpenPaneLength=" + paneWidth.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " CompactPaneLength=" + CompactPaneLength.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " IsPaneOpen=" + isOpen
+            + " DisplayMode=" + (isOpen ? "Inline|Overlay" : "detail")
+            + " Pane=" + (hasPane ? "Children[0]" : "empty")
+            + " Content=" + (hasDetail ? "Children[1]" : "empty");
+    }
+}
 
 public static class PricingEngineExports
 {

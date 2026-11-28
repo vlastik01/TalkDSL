@@ -41,13 +41,25 @@ if (args.Length >= 1 && args[0] == "migrate-maui")
     Console.WriteLine($"  Summary         : {result.PagesMigrated} page(s), {result.PropertiesMigrated} prop(s), {result.CommandsMigrated} command(s), {result.WidgetsMapped} widget(s)");
     Console.WriteLine($"  Diagnostics     : {result.GapCount} gap(s), {result.WarningCount} warning(s), {result.InfoCount} info");
     Console.WriteLine($"  Validation      : {(result.ValidationSucceeded ? "PASSED" : $"FAILED ({result.ValidationError})")}");
+    if (result.RouteApplies)
+    {
+        Console.WriteLine($"  Flyout route    : {result.ClassifiedMode} -> {result.RouteMode} ({(result.Promoted ? "promoted" : "not promoted")})");
+        foreach (var reason in result.RouteReasons)
+            Console.WriteLine($"    - {reason}");
+        foreach (var error in result.GateErrors)
+            Console.WriteLine($"    ! {error}");
+        if (!string.IsNullOrWhiteSpace(result.RouteReportPath))
+            Console.WriteLine($"  Route audit     : {result.RouteReportPath}");
+    }
     Console.WriteLine($"  Report          : {result.ReportPath}");
-    if (buildTargets && result.ValidationSucceeded)
+    if ((buildTargets || result.RouteApplies) && result.EmissionGatePassed)
     {
         Console.WriteLine($"  Native targets  : {Path.Combine(result.OutputDirectory, "Generated", result.ProjectName)}");
     }
 
-    return result.ValidationSucceeded ? 0 : 2;
+    if (result.Promoted)
+        return 0;
+    return result.EscalatedToAgent ? 3 : 2;
 }
 
 if (args.Length >= 3 && args[0] == "eval")

@@ -134,8 +134,9 @@
       <h1>SmallSharp (st2native) User Guide</h1>
       <p class="subtitle">
         Get started with the Smalltalk System Browser, interactive step debugger, Transcript &amp; execution trace,
-        async MVU multitasking (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>), F#-style computation
-        expressions, .NET MAUI (XAML + MVVM) migration, declarative project extraction, NuGet desktop interop,
+        async MVU multitasking (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>), SplitView-backed
+        <code>Flyout</code>, F#-style computation expressions, .NET MAUI (XAML + MVVM / <code>FlyoutPage</code>)
+        migration with deterministic vs. agent routing, declarative project extraction, NuGet desktop interop,
         and runnable native targets.
       </p>
     </div>
@@ -143,15 +144,20 @@
 
   <nav>
     <div class="container">
+      <a href="architecture.html">Architecture</a>
+      <a href="user_guide.html">User Guide</a>
+      <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
+      <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
       <a href="#quickstart">1. Quick Start</a>
       <a href="#browser-workflow">2. SmalltalkBrowser</a>
       <a href="#debugging">3. Debugging &amp; Trace</a>
-      <a href="#async-mvu">4. Async MVU &amp; Multitasking</a>
-      <a href="#monads">5. Computation Expressions</a>
-      <a href="#projects">6. Projects &amp; Platforms</a>
-      <a href="#desktop-nuget">7. Desktop &amp; NuGet</a>
-      <a href="#maui-migration">8. Migrating MAUI Apps</a>
-      <a href="#cli">9. CLI &amp; Native Runners</a>
+      <a href="#flyout-dsl">4. Flyout DSL</a>
+      <a href="#async-mvu">5. Async MVU &amp; Multitasking</a>
+      <a href="#monads">6. Computation Expressions</a>
+      <a href="#projects">7. Projects &amp; Platforms</a>
+      <a href="#desktop-nuget">8. Desktop &amp; NuGet</a>
+      <a href="#maui-migration">9. Migrating MAUI Apps</a>
+      <a href="#cli">10. CLI &amp; Native Runners</a>
     </div>
   </nav>
 
@@ -173,7 +179,13 @@ dotnet run --project src/St2Native.Cli -- eval SampleApp "PricingEngine calculat
 dotnet run --project src/St2Native.Cli -- eval --trace SampleApp "(CounterApp new) update: #increment model: (CounterApp new init)"
 
 # Migrate a .NET MAUI (XAML + MVVM) app into SmallSharp MVU DSL and build native targets
-dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMaui ./TaskCounterMaui-SmallSharp --build</pre>
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMaui ./TaskCounterMaui-SmallSharp --build
+
+# Deterministic FlyoutPage sample (promoted when verification gate passes)
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/SimpleFlyoutMaui MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-SmallSharp
+
+# FlyoutPage that escalates to FlyoutAgent (handlers / DependencyService / platform chrome)
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMaui MauiSamples/FlyoutShellMaui/FlyoutShellMaui-SmallSharp</pre>
     </section>
 
     <section id="browser-workflow">
@@ -183,9 +195,13 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMa
         <li><strong>Create &amp; Edit Code In-Place:</strong> Use <strong>+ Class</strong>, <strong>+ Protocol</strong> (confirm with <code>Enter</code>, cancel with <code>Esc</code>), and <strong>+ Method</strong> to scaffold new items directly in the <strong>Smalltalk Source (.st)</strong> editor. Press <code>Ctrl+S</code> (or <code>Cmd+S</code>) to save surgically back to disk and automatically rebuild generated targets.</li>
         <li><strong>Evaluate &amp; Step in Workspace:</strong> Open the <strong>Workspace (Print It: Ctrl+P)</strong> tab, highlight any expression (or leave unselected to run the full buffer), and press <code>Ctrl+P</code> / <code>Cmd+P</code> to evaluate and insert <code>"=&gt; result"</code> inline, or click <strong>Debug It (Ctrl+D)</strong> / press <code>Ctrl+D</code> / <code>Cmd+D</code> to step through it line by line.</li>
         <li><strong>Run an MVU App Live:</strong> Click <strong>&#9654; Run Desktop App</strong> in the top toolbar to launch the currently selected <code>SmalltalkMVUApp</code> subclass (or the active project's <code>#entryClass</code> such as <code>CounterApp</code>, <code>TodoApp</code>, <code>AsyncDemoApp</code>, or <code>AsyncTimerApp</code>) in a live interactive window with a real-time model state, queued action, and active <code>Tasks</code> / <code>Subs</code> status bar.</li>
-        <li><strong>Import a .NET MAUI App:</strong> Click <strong>Import MAUI...</strong> in the top toolbar to pick a MAUI project folder. SmallSharp converts its XAML pages and MVVM ViewModels into a new SmallSharp workspace, loads it directly into the browser, and displays <code>MIGRATION_REPORT.md</code> in the <strong>Transcript &amp; Trace</strong> tab.</li>
-        <li><strong>Inspect Extraction &amp; Native Code:</strong> Switch to <strong>Project Extraction Manifest</strong> to see included vs. pruned classes/methods, required libraries, and async runtime detection, or inspect <strong>Extracted Swift</strong>, <strong>Extracted Kotlin</strong>, <strong>Extracted C# Desktop (JIT)</strong>, and <strong>Extracted C# NativeAOT</strong>.</li>
+        <li><strong>Import a .NET MAUI App:</strong> Click <strong>Import MAUI...</strong> in the top toolbar to pick a MAUI project folder. SmallSharp converts its XAML pages and MVVM ViewModels into a new SmallSharp workspace, loads it directly into the browser, and displays <code>MIGRATION_REPORT.md</code> (and <code>FLYOUT_ROUTE.md</code> when a <code>FlyoutPage</code> is present) in the <strong>Transcript &amp; Trace</strong> tab.</li>
+        <li><strong>Resume a Halted Android Device:</strong> Emulator builds call <code>SmallSharpDevInspector.connect()</code> at startup (default host <code>10.0.2.2:5199</code> — the emulator’s loopback to the host; override with <code>--inspector-host=&lt;ip&gt;</code> on JVM / pass the LAN IP from Android). When halted, click <strong>&#9654; Resume Device</strong> in <code>SmalltalkBrowser</code>. If the browser is offline, <code>halt</code> logs and returns instead of hanging. <code>KotlinEmitter</code> turns <code>self halt</code> into <code>SmallSharpDevInspector.halt(...)</code> with source file/line comments.</li>
+        <li><strong>Inspect Extraction &amp; Native Code:</strong> Open <strong>Project Extraction Manifest</strong> to see included vs. pruned classes/methods, required libraries, and async runtime detection, or inspect <strong>Extracted Swift</strong>, <strong>Extracted Kotlin</strong>, <strong>Extracted C# Desktop (JIT)</strong>, and <strong>Extracted C# NativeAOT</strong>.</li>
       </ol>
+      <div class="tip">
+        <strong>Dark workbench:</strong> The browser uses canvas <code>#121215</code>, panels <code>#1B1B20</code>, and chrome <code>#0A0A0D</code>. Changes land on <code>develop</code> (no feature branches for now) and are promoted to <code>main</code> after <code>dotnet build</code> / <code>St2Native.Cli</code> checks.
+      </div>
       <h3>Keyboard Shortcuts</h3>
       <table>
         <thead>
@@ -243,8 +259,40 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMa
 ]</pre>
     </section>
 
+    <section id="flyout-dsl">
+      <h2>4. Authoring a <code>Flyout</code> (SplitView-Backed)</h2>
+      <p>
+        Keep open/closed state and the active route in the immutable model from <code>init</code>. Put toggles and
+        route selection in <code>update:model:</code> with a <code>#_</code> branch. Keep <code>view:dispatch:</code>
+        declarative.
+      </p>
+      <pre>MigratedFlyoutApp &gt;&gt; view: model dispatch: dispatch [
+    &lt;protocol: 'ui-views'&gt;
+    ^ Flyout new
+        isOpen: (model at: #isFlyoutOpen);
+        paneWidth: 260;
+        onDismiss: [ dispatch value: #closeFlyout ];
+        flyout: (VerticalStack new
+            spacing: 12;
+            padding: 16;
+            add: (Button new text: 'Home'; onTap: [ dispatch value: #selectHome ]; yourself);
+            yourself);
+        detail: (VerticalStack new
+            spacing: 12;
+            padding: 20;
+            add: (Button new text: 'Open menu'; onTap: [ dispatch value: #toggleFlyout ]; yourself);
+            yourself);
+        yourself
+]</pre>
+      <ul>
+        <li><code>flyout:</code> is always <code>Children[0]</code>; <code>detail:</code> is always <code>Children[1]</code> (even if <code>detail:</code> appears first in the cascade).</li>
+        <li>Live desktop and generated desktop use Avalonia <code>SplitView</code> (inline on wide viewports, overlay on compact ones). Swift emits <code>NavigationSplitView</code>; Kotlin maps to <code>ModalNavigationDrawer</code>.</li>
+        <li>Platform-specific status chrome belongs in <code>Platforms/*/*.st</code> plus static <code>smallsharp.interop.json</code> templates—never MAUI handlers or reflection.</li>
+      </ul>
+    </section>
+
     <section id="async-mvu">
-      <h2>4. Async MVU, <code>Cmd</code>, <code>Sub</code> &amp; Multitasking</h2>
+      <h2>5. Async MVU, <code>Cmd</code>, <code>Sub</code> &amp; Multitasking</h2>
       <p>
         Keep <code>update:model:</code> pure and deterministic, and keep <code>view:dispatch:</code> declarative.
         To run timers, HTTP calls, or background computations, return a transition via <code>model withCmd: aCmd</code>
@@ -295,7 +343,7 @@ AsyncTimerApp &gt;&gt; update: msg model: model [
     </section>
 
     <section id="monads">
-      <h2>5. Computation Expressions &amp; Monads</h2>
+      <h2>6. Computation Expressions &amp; Monads</h2>
       <p>
         SmallSharp supports F#-style computation expressions (<code>builder { ... }</code>) that desugar to pure
         Smalltalk message sends and work identically in the interpreter and across Swift, Kotlin, and C# targets.
@@ -370,7 +418,7 @@ list {
     </section>
 
     <section id="projects">
-      <h2>6. Defining &amp; Extracting Projects (and Platform Files)</h2>
+      <h2>7. Defining &amp; Extracting Projects (and Platform Files)</h2>
       <p>
         To emit a standalone native build without bundling unrelated classes or scratchpads, define a subclass of
         <code>SmallSharpProject</code> with a class-side <code>spec</code> method:
@@ -435,7 +483,7 @@ MyDesktopProject class &gt;&gt; spec [
     </section>
 
     <section id="desktop-nuget">
-      <h2>7. Desktop Target &amp; Using NuGet Packages</h2>
+      <h2>8. Desktop Target &amp; Using NuGet Packages</h2>
       <p>
         The C# Desktop target (<code>Generated/&lt;Name&gt;/CSharpDesktop/</code>) compiles on .NET 11 with
         <code>&lt;PublishAot&gt;false&lt;/PublishAot&gt;</code> (tiered compilation &amp; PGO) alongside Avalonia UI 11.2.3:
@@ -461,17 +509,25 @@ MyDesktopProject class &gt;&gt; spec [
     </section>
 
     <section id="maui-migration">
-      <h2>8. Migrating .NET MAUI Apps (XAML + MVVM)</h2>
+      <h2>9. Migrating .NET MAUI Apps (XAML + MVVM / <code>FlyoutPage</code>)</h2>
       <p>
         SmallSharp includes an automated migrator for .NET MAUI apps built with XAML and MVVM
-        (<code>CommunityToolkit.Mvvm</code> or classic <code>INotifyPropertyChanged</code>). You can run it from the
-        CLI or directly inside <code>SmalltalkBrowser</code> via the <strong>Import MAUI...</strong> toolbar button.
+        (<code>CommunityToolkit.Mvvm</code> or classic <code>INotifyPropertyChanged</code>), including
+        <code>FlyoutPage</code>. You can run it from the CLI or inside <code>SmalltalkBrowser</code> via
+        <strong>Import MAUI...</strong>. <code>FlyoutMigrationRouter</code> classifies each Flyout page as
+        <code>Deterministic</code> or <code>FlyoutAgent</code> and writes the reasons into <code>FLYOUT_ROUTE.md</code>.
       </p>
-      <pre># Migrate the bundled MAUI MVVM sample and emit Swift, Kotlin, C#, and C# Desktop targets
+      <pre># ContentPage MVVM sample
 dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/TaskCounterMaui ./TaskCounterMaui-SmallSharp --build
 
-# Open the migrated SmallSharp workspace in the live System Browser
-dotnet run --project src/SmalltalkBrowser -- ./TaskCounterMaui-SmallSharp</pre>
+# Deterministic FlyoutPage (IsPresented -&gt; #isFlyoutOpen, no handlers)
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/SimpleFlyoutMaui MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-SmallSharp
+
+# FlyoutPage with handlers / DependencyService (escalates; draft + errors kept)
+dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMaui MauiSamples/FlyoutShellMaui/FlyoutShellMaui-SmallSharp
+
+# Open a migrated workspace
+dotnet run --project src/SmalltalkBrowser -- MauiSamples/SimpleFlyoutMaui/SimpleFlyoutMaui-SmallSharp</pre>
       <h3>What Gets Migrated Automatically</h3>
       <table>
         <thead>
@@ -483,9 +539,9 @@ dotnet run --project src/SmalltalkBrowser -- ./TaskCounterMaui-SmallSharp</pre>
         </thead>
         <tbody>
           <tr>
-            <td><code>ContentPage</code> + paired <code>ViewModel</code></td>
-            <td><code>SmalltalkMVUApp</code> subclass (<code>init</code>, <code>update:model:</code>, <code>view:dispatch:</code>)</td>
-            <td>Paired via <code>x:DataType</code>, <code>ContentPage.BindingContext</code>, code-behind assignment/DI, or <code>FooPage</code> &rarr; <code>FooViewModel</code> convention.</td>
+            <td><code>ContentPage</code> / <code>FlyoutPage</code> + paired <code>ViewModel</code></td>
+            <td><code>SmalltalkMVUApp</code> subclass; Flyout pages become <code>MigratedFlyoutApp</code> with a declarative <code>Flyout</code> view</td>
+            <td>Paired via <code>x:DataType</code>, binding context, code-behind assignment/DI, or naming convention. <code>IsPresented</code> bound to <code>IsFlyoutOpen</code> becomes <code>#isFlyoutOpen</code>.</td>
           </tr>
           <tr>
             <td><code>[ObservableProperty]</code> / <code>INotifyPropertyChanged</code> / <code>ObservableCollection&lt;T&gt;</code></td>
@@ -508,19 +564,19 @@ dotnet run --project src/SmalltalkBrowser -- ./TaskCounterMaui-SmallSharp</pre>
             <td>Preserves <code>Spacing</code>, <code>Padding</code>, <code>CornerRadius</code>, <code>BackgroundColor</code>, and sizing props.</td>
           </tr>
           <tr>
-            <td><code>Label</code>, <code>Button</code>, <code>Entry</code>/<code>Editor</code>, <code>CollectionView</code>/<code>ListView</code>, <code>Image</code>, <code>BoxView</code></td>
-            <td><code>Label</code>, <code>Button</code>, <code>TextField</code>, <code>ListView</code>, <code>Image</code>, <code>Spacer</code></td>
-            <td>Supports <code>StringFormat</code>, <code>Command</code>/<code>CommandParameter</code>, and two-way <code>Entry</code> bindings via <code>onChange:</code> &rarr; <code>#set&lt;Prop&gt;</code>.</td>
+            <td><code>Label</code>, <code>Button</code>, <code>Entry</code>/<code>Editor</code>, <code>Switch</code>, <code>CollectionView</code>/<code>ListView</code>, <code>Image</code>, <code>BoxView</code></td>
+            <td><code>Label</code>, <code>Button</code>, <code>TextField</code>, <code>Switch</code>, <code>ListView</code>, <code>Image</code>, <code>Spacer</code></td>
+            <td>Supports <code>StringFormat</code>, <code>Command</code>/<code>CommandParameter</code>, and two-way <code>Entry</code> / <code>Switch</code> bindings via <code>onChange:</code>.</td>
           </tr>
           <tr>
             <td><code>Grid</code> &amp; custom <code>ItemTemplate</code></td>
             <td>Flattened nested stacks / simplified <code>ListView</code></td>
-            <td>Emits a <code>Warning</code> in <code>MIGRATION_REPORT.md</code> so you can refine layout details if needed.</td>
+            <td>Emits a <code>Warning</code> (Grid) or escalates Flyout routing when rich <code>ItemTemplate</code>s are present.</td>
           </tr>
           <tr>
-            <td>Unsupported controls (e.g. <code>Switch</code>, <code>Picker</code>), external NuGets, complex C# APIs</td>
-            <td>Placeholder <code>Label</code> / safe comment in <code>update:model:</code></td>
-            <td>Logged as actionable <code>Gap</code> items in <code>MIGRATION_REPORT.md</code>; wire native services via <code>smallsharp.interop.json</code>.</td>
+            <td>Unsupported controls (e.g. <code>Picker</code>), handlers, <code>DependencyService</code>, OS APIs</td>
+            <td>Placeholder <code>Label</code> / safe comment; Flyout pages may escalate to <code>FlyoutAgent</code></td>
+            <td>Logged in <code>MIGRATION_REPORT.md</code> / <code>FLYOUT_ROUTE.md</code>; port native services via <code>Platforms/*</code> and static <code>smallsharp.interop.json</code> templates.</td>
           </tr>
         </tbody>
       </table>
@@ -528,16 +584,19 @@ dotnet run --project src/SmalltalkBrowser -- ./TaskCounterMaui-SmallSharp</pre>
       <ul>
         <li><code>Shared/&lt;ProjectName&gt;.st</code> &mdash; migrated <code>SmalltalkMVUApp</code> classes ready for <code>SmalltalkInterpreter</code> and all native emitters.</li>
         <li><code>Projects/Projects.st</code> &mdash; <code>SmallSharpProject</code> manifest targeting <code>#swift</code>, <code>#kotlin</code>, <code>#csharp</code>, and <code>#csharpDesktop</code>.</li>
-        <li><code>MIGRATION_REPORT.md</code> &mdash; full summary of migrated pages/properties/commands/widgets plus categorized <strong>Migration Gaps</strong>, <strong>Warnings</strong>, and <strong>Info</strong> diagnostics.</li>
-        <li>Every migration automatically runs <code>SmalltalkParser</code> and smoke-evaluates <code>init</code> and <code>view:dispatch:</code> before finishing.</li>
+        <li><code>MIGRATION_REPORT.md</code> &mdash; full summary of migrated pages/properties/commands/widgets plus categorized diagnostics.</li>
+        <li><code>FLYOUT_ROUTE.md</code> (Flyout pages) &mdash; classified vs final mode, promotion status, verification gate results, and human-readable reasons.</li>
+        <li>Every migration runs <code>SmalltalkParser</code> and smoke-evaluates <code>init</code> / <code>view:dispatch:</code>. Flyout pages also require emission markers and <code>dotnet build</code> of generated C# / C# Desktop before promotion.</li>
       </ul>
       <div class="tip">
-        <strong>Try the Sample Fixture:</strong> Explore <code>MauiSamples/TaskCounterMaui/</code> for a complete MAUI MVVM example (counters, two-way <code>Entry</code>, <code>ObservableCollection</code> tasks, async <code>HttpClient</code> fetch, and a <code>&lt;Switch&gt;</code> gap item).
+        <strong>Try the samples:</strong> <code>MauiSamples/TaskCounterMaui/</code> (ContentPage MVVM),
+        <code>MauiSamples/SimpleFlyoutMaui/</code> (deterministic Flyout), and
+        <code>MauiSamples/FlyoutShellMaui/</code> (agent-escalated Flyout with handlers / chrome).
       </div>
     </section>
 
     <section id="cli">
-      <h2>9. CLI (<code>st2native</code>) &amp; Running Generated Native Targets</h2>
+      <h2>10. CLI (<code>st2native</code>) &amp; Running Generated Native Targets</h2>
       <table>
         <thead>
           <tr>
@@ -556,7 +615,7 @@ dotnet run --project src/SmalltalkBrowser -- ./TaskCounterMaui-SmallSharp</pre>
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- migrate-maui &lt;mauiDir&gt; [outDir] [--build]</code></td>
-            <td>Migrates a .NET MAUI (XAML + MVVM) project into SmallSharp MVU <code>.st</code> source, <code>Projects/Projects.st</code>, and <code>MIGRATION_REPORT.md</code>, validates the result, and optionally builds all native targets when <code>--build</code> is supplied.</td>
+            <td>Migrates a .NET MAUI (XAML + MVVM / <code>FlyoutPage</code>) project into SmallSharp MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- eval &lt;projectDir&gt; "&lt;expr&gt;"</code></td>

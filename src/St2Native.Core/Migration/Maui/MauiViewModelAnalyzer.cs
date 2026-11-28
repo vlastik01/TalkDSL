@@ -168,6 +168,13 @@ public static class MauiViewModelAnalyzer
             var rawCmdStem = methodName.EndsWith("Async", StringComparison.Ordinal) && methodName.Length > 5
                 ? methodName[..^5]
                 : methodName;
+            // CommunityToolkit.Mvvm RelayCommand: OnFoo → FooCommand (strip leading "On").
+            if (rawCmdStem.Length > 2 &&
+                rawCmdStem.StartsWith("On", StringComparison.Ordinal) &&
+                char.IsUpper(rawCmdStem[2]))
+            {
+                rawCmdStem = rawCmdStem[2..];
+            }
             var cmdName = rawCmdStem + "Command";
             var msgSymbol = MauiNaming.ToCamelCase(rawCmdStem);
 
@@ -366,6 +373,9 @@ public static class MauiViewModelAnalyzer
 
             if (stmt is ExpressionStatementSyntax exprStmt)
             {
+                if (TryLowerFlyoutChrome(exprStmt.Expression, cmd, propByClr, backingFieldToProp, locals))
+                    continue;
+
                 // Check await Task.Delay(ms)
                 if (exprStmt.Expression is AwaitExpressionSyntax awaitStmt)
                 {
@@ -575,6 +585,29 @@ public static class MauiViewModelAnalyzer
         return false;
     }
 
+    private static bool TryLowerFlyoutChrome(
+        ExpressionSyntax expr,
+        MauiCommandInfo cmd,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        Dictionary<string, string> locals)
+    {
+        if (expr is not InvocationExpressionSyntax inv ||
+            inv.Expression is not MemberAccessExpressionSyntax ma ||
+            ma.Name.Identifier.Text != "ApplyStatusBar" ||
+            inv.ArgumentList.Arguments.Count != 1)
+        {
+            return false;
+        }
+
+        var arg = inv.ArgumentList.Arguments[0].Expression;
+        if (!TryTranslateExpr(arg, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var routeExpr))
+            return false;
+
+        cmd.Operations.Add(new NativeChromeOp(routeExpr));
+        return true;
+    }
+
     private static bool TryLowerExpressionStatement(
         ExpressionSyntax expr,
         MauiCommandInfo cmd,
@@ -680,6 +713,9 @@ public static class MauiViewModelAnalyzer
 
             return false;
         }
+
+        if (TryLowerFlyoutChrome(expr, cmd, propByClr, backingFieldToProp, locals))
+            return true;
 
         // Collection invocations: Items.Add(...), Items.RemoveAt(...), Items.Clear()
         if (expr is InvocationExpressionSyntax inv &&
@@ -903,6 +939,18 @@ public static class MauiViewModelAnalyzer
             case InvocationExpressionSyntax inv when inv.Expression is MemberAccessExpressionSyntax ma:
             {
                 var methodName = ma.Name.Identifier.Text;
+                if ((methodName is "IsNullOrWhiteSpace" or "IsNullOrEmpty") &&
+                    inv.ArgumentList.Arguments.Count == 1)
+                {
+                    if (!TryTranslateExpr(
+                            inv.ArgumentList.Arguments[0].Expression,
+                            propByClr, backingFieldToProp, locals, paramName,
+                            out var emptyArg))
+                        return false;
+                    // Treat blank / whitespace-only as empty for MVU guards and ternaries.
+                    smallSharpExpr = $"(({emptyArg}) asString trim isEmpty)";
+                    return true;
+                }
                 if (methodName == "Trim" && inv.ArgumentList.Arguments.Count == 0)
                 {
                     return TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out smallSharpExpr);

@@ -68,6 +68,17 @@ public func ssWidgetAdd(_ target: Any?, _ child: Any?) -> Any? {
     return target
 }
 
+public func ssWidgetSetChild(_ target: Any?, _ index: Int, _ child: Any?) -> Any? {
+    if let w = target as? SmallSharpWidget, let c = child as? SmallSharpWidget {
+        while w.children.count <= index {
+            w.children.append(SmallSharpWidget(""))
+        }
+        w.children[index] = c
+        return w
+    }
+    return target
+}
+
 public func ssDict(_ pairs: [(Any?, Any?)]) -> [String: Any?] {
     var result: [String: Any?] = [:]
     for (k, v) in pairs {
@@ -694,6 +705,7 @@ public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible
     case delay(ms: Int, key: String?, msg: Any?)
     case batch([SmallSharpCmd])
     case cancel(String)
+    case animate(String)
     case runTask(task: SmallSharpTask, key: String?, onSuccess: Any?, onError: Any?)
     case runBlock(work: Any?, key: String?, onSuccess: Any?, onError: Any?)
 
@@ -716,6 +728,10 @@ public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible
         return .cancel(ssKeyString(key))
     }
 
+    public static func fromAnimate(_ key: Any?) -> SmallSharpCmd {
+        return .animate(ssKeyString(key))
+    }
+
     public var description: String {
         switch self {
         case .none: return "Cmd none"
@@ -723,6 +739,7 @@ public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible
         case .delay(let ms, _, _): return "Cmd delay: \(ms)"
         case .batch(let c): return "Cmd batch: (\(c.count))"
         case .cancel(let k): return "Cmd cancel: #\(k)"
+        case .animate(let k): return "Cmd animate: #\(k)"
         case .runTask(_, let k, _, _): return k == nil ? "Cmd task" : "Cmd task(#\(k!))"
         case .runBlock(_, let k, _, _): return k == nil ? "Cmd run" : "Cmd run(#\(k!))"
         }
@@ -824,6 +841,60 @@ public func ssTaskToCmd(_ task: Any?, _ key: Any?, _ onSuccess: Any?, _ onError:
 }
 
 #if canImport(SwiftUI)
+/// Two-way Flyout host: keeps NavigationSplitView visibility aligned with MVU isOpen
+/// and only fires onDismiss after the view is armed (avoids same-frame close on open).
+private struct SsFlyoutHost: View {
+    let isOpen: Bool
+    let paneWidth: CGFloat
+    let pane: AnyView?
+    let detail: AnyView?
+    let onDismiss: Any?
+
+    @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
+    @State private var syncing = false
+    @State private var armed = false
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            // MAUI FlyoutPage chrome (light grouped background).
+            Group {
+                if let pane {
+                    pane.navigationSplitViewColumnWidth(min: paneWidth, ideal: paneWidth, max: paneWidth)
+                } else {
+                    EmptyView()
+                }
+            }
+            .background(Color(red: 242.0/255.0, green: 242.0/255.0, blue: 247.0/255.0))
+        } detail: {
+            Group {
+                if let detail {
+                    detail
+                } else {
+                    EmptyView()
+                }
+            }
+            .background(Color.white)
+        }
+        .onAppear {
+            syncing = true
+            columnVisibility = isOpen ? .doubleColumn : .detailOnly
+            DispatchQueue.main.async {
+                syncing = false
+                armed = true
+            }
+        }
+        .onChange(of: isOpen) { open in
+            syncing = true
+            columnVisibility = open ? .doubleColumn : .detailOnly
+            DispatchQueue.main.async { syncing = false }
+        }
+        .onChange(of: columnVisibility) { visibility in
+            guard armed, !syncing, isOpen, visibility == .detailOnly else { return }
+            _ = ssCallBlock(onDismiss)
+        }
+    }
+}
+
 public func ssColor(_ value: Any?) -> Color? {
     guard let v = value else { return nil }
     let raw = ((v as? SmallSharpSymbol)?.name ?? ssAsString(v)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -853,6 +924,36 @@ public func ssColor(_ value: Any?) -> Color? {
             return Color(red: r, green: g, blue: b)
         }
         return nil
+    }
+}
+
+/// TextField borders: borderColor = idle, focusBorderColor = focused.
+private struct FocusBorderTextField: View {
+    let placeholder: String
+    @Binding var text: String
+    let idleBorder: Color?
+    let focusBorder: Color?
+    let onSubmit: () -> Void
+    @FocusState private var focused: Bool
+
+    private var activeBorder: Color? {
+        focused ? (focusBorder ?? idleBorder) : idleBorder
+    }
+
+    private var lineWidth: CGFloat {
+        guard activeBorder != nil else { return 0 }
+        return (focused && focusBorder != nil) ? 3 : 2
+    }
+
+    var body: some View {
+        SwiftUI.TextField(placeholder, text: $text)
+            .textFieldStyle(.roundedBorder)
+            .focused($focused)
+            .onSubmit(onSubmit)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(activeBorder ?? Color.clear, lineWidth: lineWidth)
+            )
     }
 }
 
@@ -886,28 +987,108 @@ public struct SmallSharpWidgetView: View {
                     }
                 }
             })
+        case "Flyout":
+            let paneWidth = CGFloat(ssDouble(node.props["paneWidth"] ?? 250))
+            let isOpen = ssBool(node.props["isOpen"] ?? nil)
+            let pane = node.children.count > 0 ? node.children[0] : nil
+            let detail = node.children.count > 1 ? node.children[1] : nil
+            let onDismiss = node.props["onDismiss"] ?? nil
+            let paneView: AnyView? = (pane != nil && !(pane!.kind.isEmpty)) ? renderNode(pane!) : nil
+            let detailView: AnyView? = (detail != nil && !(detail!.kind.isEmpty)) ? renderNode(detail!) : nil
+            // Stable id keeps SsFlyoutHost @State across model-only MVU rebuilds.
+            base = AnyView(SsFlyoutHost(
+                isOpen: isOpen,
+                paneWidth: paneWidth,
+                pane: paneView,
+                detail: detailView,
+                onDismiss: onDismiss
+            ).id("ss-flyout"))
         case "Label":
             let text = ssAsString(node.props["text"] ?? "")
             let size = CGFloat(ssDouble(node.props["fontSize"] ?? 16))
             let weight: Font.Weight = ssBool(node.props["bold"] ?? nil) ? .bold : .regular
+            // MAUI / iOS label primary when color is omitted.
             let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
-            var txt = Text(text).font(.system(size: size, weight: weight))
+                ?? Color(red: 28.0/255.0, green: 28.0/255.0, blue: 30.0/255.0)
+            var txt = Text(text).font(.system(size: size, weight: weight)).foregroundColor(fg)
             if ssBool(node.props["italic"] ?? nil) { txt = txt.italic() }
-            if let fg { txt = txt.foregroundColor(fg) }
             base = AnyView(txt)
         case "Button":
             let title = ssAsString(node.props["text"] ?? "Button")
             let onTap = node.props["onTap"] ?? nil
-            base = AnyView(SwiftUI.Button(title) { _ = ssCallBlock(onTap) })
+            // Mac Catalyst / default MAUI Button: system-blue text (not purple fill).
+            let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
+                ?? Color(red: 0, green: 122.0/255.0, blue: 1.0)
+            base = AnyView(
+                SwiftUI.Button(action: { _ = ssCallBlock(onTap) }) {
+                    Text(title).frame(maxWidth: .infinity, alignment: .leading).foregroundColor(fg)
+                }
+                .buttonStyle(.plain)
+            )
+        case "TextField":
+            let currentText = ssAsString(node.props["text"] ?? "")
+            let placeholder = ssAsString(node.props["placeholder"] ?? "")
+            let onChange = node.props["onChange"] ?? nil
+            let onSubmit = node.props["onSubmit"] ?? nil
+            let idleBorder = ssColor((node.props["borderColor"] ?? nil) ?? (node.props["stroke"] ?? nil))
+            let focusBorder = ssColor(node.props["focusBorderColor"] ?? nil)
+            let binding = Binding<String>(
+                get: { currentText },
+                set: { newVal in _ = ssCallBlock(onChange, newVal) }
+            )
+            base = AnyView(FocusBorderTextField(
+                placeholder: placeholder,
+                text: binding,
+                idleBorder: idleBorder,
+                focusBorder: focusBorder,
+                onSubmit: { _ = ssCallBlock(onSubmit) }
+            ))
+        case "Switch":
+            let currentOn = ssBool(node.props["isOn"] ?? nil)
+            let label = ssAsString(node.props["text"] ?? "")
+            let onChange = node.props["onChange"] ?? nil
+            let binding = Binding<Bool>(
+                get: { currentOn },
+                set: { newVal in _ = ssCallBlock(onChange, newVal) }
+            )
+            base = AnyView(SwiftUI.Toggle(label, isOn: binding))
         case "ListView":
             let items = ((node.props["items"] ?? nil) as? [Any?]) ?? []
-            let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 6))
-            base = AnyView(VStack(alignment: .leading, spacing: spacing) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    Text(ssAsString(item))
-                        .padding(8)
+            let onSelect = (node.props["onSelect"] ?? nil) ?? (node.props["onTap"] ?? nil)
+            let selected = ssAsString(node.props["selectedItem"] ?? "")
+            // MAUI ListView rows with hairline separators and gray selection.
+            base = AnyView(
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+                        let label = ssAsString(item)
+                        let isSelected = !selected.isEmpty && label == selected
+                        HStack {
+                            Text(label)
+                                .font(.system(size: 17))
+                                .foregroundColor(Color(red: 28.0/255.0, green: 28.0/255.0, blue: 30.0/255.0))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .frame(minHeight: 44)
+                        .background(isSelected
+                            ? Color(red: 229.0/255.0, green: 229.0/255.0, blue: 234.0/255.0)
+                            : Color.white)
+                        .overlay(alignment: .bottom) {
+                            if idx < items.count - 1 {
+                                Rectangle()
+                                    .fill(Color(red: 198.0/255.0, green: 198.0/255.0, blue: 200.0/255.0))
+                                    .frame(height: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if onSelect != nil { _ = ssCallBlock(onSelect, item) }
+                        }
+                    }
                 }
-            })
+                .background(Color.white)
+            )
         case "Spacer":
             let minLen = (node.props["minLength"] ?? nil).map { CGFloat(ssDouble($0)) }
             base = AnyView(SwiftUI.Spacer(minLength: minLen))
@@ -916,11 +1097,17 @@ public struct SmallSharpWidgetView: View {
         }
 
         var styled = base
+        // Mac Catalyst MAUI Button: transparent fill by default; white fill gets a hairline border.
+        let isButton = node.kind == "Button"
         if let pad = node.props["padding"] ?? nil {
             styled = AnyView(styled.padding(CGFloat(ssDouble(pad))))
+        } else if isButton {
+            styled = AnyView(styled.padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)))
         }
         if let bg = ssColor(node.props["backgroundColor"] ?? nil) {
             styled = AnyView(styled.background(bg))
+        } else if isButton {
+            styled = AnyView(styled.background(Color.clear))
         }
         if let radius = node.props["cornerRadius"] ?? nil {
             styled = AnyView(styled.cornerRadius(CGFloat(ssDouble(radius))))
@@ -1007,6 +1194,9 @@ public final class SmallSharpMVUStore: ObservableObject {
             for c in cmds { execute(c) }
         case .cancel(let key):
             activeCmds.removeValue(forKey: key)?.cancel()
+        case .animate:
+            // Host chrome; no-op unless platform wires animationKey playback.
+            break
         case .delay(let ms, let key, let msg):
             let trackKey = key ?? "__anon_\(UUID().uuidString)"
             if let k = key { activeCmds.removeValue(forKey: k)?.cancel() }
@@ -1133,21 +1323,21 @@ open class CounterApp: SmallSharpMVUApp {
     #sourceLocation(file: "App.st", line: 20)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
-        return { () -> Any? in let _r1: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 16); _ = ssWidgetProp(_r1, "padding", 24); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r2, "text", ssConcat("Count: ", ssAsString(ssAt(model, SmallSharpSymbol("count"))))); _ = ssWidgetProp(_r2, "fontSize", 28); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r3, "spacing", 20); _ = ssWidgetAdd(_r3, { () -> Any? in let _r4: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r4, "text", "-"); return ssWidgetProp(_r4, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("decrement")) }) }()); _ = ssWidgetAdd(_r3, { () -> Any? in let _r5: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r5, "text", "+"); return ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("increment")) }) }()); return _r3 }()); return _r1 }()
+        return { () -> Any? in let _r1: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r1, "text", ssAsString(ssAt(model, SmallSharpSymbol("count")))); _ = ssWidgetProp(_r1, "spacing", 16); _ = ssWidgetProp(_r1, "padding", 24); _ = ssWidgetProp(_r1, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("decrement")) }); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r2, "text", ssConcat("Count: ", ssAsString(ssAt(model, SmallSharpSymbol("count"))))); _ = ssWidgetProp(_r2, "fontSize", 28); _ = ssWidgetFlag(_r2, "bold"); return _r2 }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r3, "spacing", 20); _ = ssWidgetAdd(_r3, { () -> Any? in let _r4: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r4, "text", "-"); _ = ssWidgetProp(_r4, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("decrement")) }); return _r4 }()); _ = ssWidgetAdd(_r3, { () -> Any? in let _r5: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r5, "text", "+"); _ = ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("increment")) }); return _r5 }()); return _r3 }()); return _r1 }()
     }
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 39)
+#sourceLocation(file: "App.st", line: 41)
 open class TodoApp: SmallSharpMVUApp {
 
-    #sourceLocation(file: "App.st", line: 43)
+    #sourceLocation(file: "App.st", line: 45)
     open override func initModel() -> Any? {
         // Smalltalk: init
         return ssDict([(SmallSharpSymbol("items"), [Any?](["Design SmallSharp AST", "Extract Native Project", "Ship Zero-Bridge App"]))])
     }
 
-    #sourceLocation(file: "App.st", line: 48)
+    #sourceLocation(file: "App.st", line: 50)
     open override func update(_ msg: Any?, model: Any?) -> Any? {
         // Smalltalk: update:model:
         var items: Any? = nil
@@ -1155,7 +1345,7 @@ open class TodoApp: SmallSharpMVUApp {
         return ssMatch(msg, [(SmallSharpSymbol("addSample"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("items"), ssAddImmutable(items, "New Task Item")) }), (SmallSharpSymbol("removeLast"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("items"), ssRemoveAtImmutable(items, ssSize(items))) }), (SmallSharpSymbol("_"), { () -> Any? in return model })])
     }
 
-    #sourceLocation(file: "App.st", line: 59)
+    #sourceLocation(file: "App.st", line: 61)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 14); _ = ssWidgetProp(_r1, "padding", 20); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r2, "text", "SmallSharp Todo List"); _ = ssWidgetProp(_r2, "fontSize", 24); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r3, "spacing", 10); _ = ssWidgetAdd(_r3, { () -> Any? in let _r4: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r4, "text", "+ Add Task"); return ssWidgetProp(_r4, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("addSample")) }) }()); _ = ssWidgetAdd(_r3, { () -> Any? in let _r5: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r5, "text", "Remove Last"); return ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("removeLast")) }) }()); return _r3 }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r6: Any? = SmallSharpWidget("ListView"); _ = ssWidgetProp(_r6, "items", ssAt(model, SmallSharpSymbol("items"))); return ssWidgetProp(_r6, "spacing", 8) }()); return _r1 }()
@@ -1163,7 +1353,7 @@ open class TodoApp: SmallSharpMVUApp {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 74)
+#sourceLocation(file: "App.st", line: 76)
 open class CheckoutService: SmallSharpObject {
     public var lastTotal: Any? = nil
     public var lastSyncReceipt: Any? = nil
@@ -1176,7 +1366,7 @@ open class CheckoutService: SmallSharpObject {
         return (vault as! BiometricVault).sealSecret(ssAsString(token), keySeed: ssAsString("device-key"))
     }
 
-    #sourceLocation(file: "App.st", line: 78)
+    #sourceLocation(file: "App.st", line: 80)
     open func processOrderAmount(_ amount: Any?, taxRate rate: Any?, userId uid: Any?) -> Any? {
         // Smalltalk: processOrderAmount:taxRate:userId:
         var total: Any? = nil
@@ -1190,10 +1380,10 @@ open class CheckoutService: SmallSharpObject {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 97)
+#sourceLocation(file: "App.st", line: 99)
 open class MyCounterApp: CounterApp {
 
-    #sourceLocation(file: "App.st", line: 101)
+    #sourceLocation(file: "App.st", line: 103)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = super.view(model, dispatch: dispatch); _ = ssWidgetProp(_r1, "backgroundColor", SmallSharpSymbol("blue")); return _r1 }()
@@ -1201,16 +1391,16 @@ open class MyCounterApp: CounterApp {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 106)
+#sourceLocation(file: "App.st", line: 108)
 open class AsyncDemoApp: SmallSharpMVUApp {
 
-    #sourceLocation(file: "App.st", line: 110)
+    #sourceLocation(file: "App.st", line: 112)
     open override func initModel() -> Any? {
         // Smalltalk: init
         return ssDict([(SmallSharpSymbol("status"), "Idle"), (SmallSharpSymbol("ticks"), 0), (SmallSharpSymbol("response"), "Click Start Timer or Fetch HTTP")])
     }
 
-    #sourceLocation(file: "App.st", line: 115)
+    #sourceLocation(file: "App.st", line: 117)
     open override func update(_ msg: Any?, model: Any?) -> Any? {
         // Smalltalk: update:model:
         var rawType: Any? = nil
@@ -1220,7 +1410,7 @@ open class AsyncDemoApp: SmallSharpMVUApp {
         return ssMatch(msgType, [(SmallSharpSymbol("startTimer"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Timer running (800ms)..."), SmallSharpCmd.fromDelay(800, key: SmallSharpSymbol("timer"), msg: SmallSharpSymbol("timerDone"))) }), (SmallSharpSymbol("timerDone"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Timer completed"), SmallSharpSymbol("ticks"), ssAdd(ssAt(model, SmallSharpSymbol("ticks")), 1)) }), (SmallSharpSymbol("fetchHttp"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Fetching https://httpbin.org/uuid ..."), ssTaskToCmd(SmallSharpHttp.get("https://httpbin.org/uuid"), SmallSharpSymbol("fetchHttp"), { (body: Any?) -> Any? in return ssDict([(SmallSharpSymbol("type"), SmallSharpSymbol("httpLoaded")), (SmallSharpSymbol("payload"), body)]) }, { (err: Any?) -> Any? in return ssDict([(SmallSharpSymbol("type"), SmallSharpSymbol("httpFailed")), (SmallSharpSymbol("error"), err)]) })) }), (SmallSharpSymbol("httpLoaded"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("status"), "HTTP Loaded"), SmallSharpSymbol("response"), ssAt(msg, SmallSharpSymbol("payload"))) }), (SmallSharpSymbol("httpFailed"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("status"), "HTTP Error"), SmallSharpSymbol("response"), ssAt(msg, SmallSharpSymbol("error"))) }), (SmallSharpSymbol("cancelAll"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("status"), "Cancelled in-flight commands"), SmallSharpCmd.fromBatch([Any?]([SmallSharpCmd.fromCancel(SmallSharpSymbol("timer")), SmallSharpCmd.fromCancel(SmallSharpSymbol("fetchHttp"))]))) }), (SmallSharpSymbol("_"), { () -> Any? in return model })])
     }
 
-    #sourceLocation(file: "App.st", line: 152)
+    #sourceLocation(file: "App.st", line: 154)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 14); _ = ssWidgetProp(_r1, "padding", 20); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r2, "text", "SmallSharp Async MVU Demo"); _ = ssWidgetProp(_r2, "fontSize", 24); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r3, "text", ssConcat("Status: ", ssAsString(ssAt(model, SmallSharpSymbol("status"))))); return ssWidgetProp(_r3, "fontSize", 16) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r4: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r4, "text", ssConcat("Completed Timers: ", ssAsString(ssAt(model, SmallSharpSymbol("ticks"))))); return ssWidgetProp(_r4, "fontSize", 16) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r5: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r5, "text", ssConcat("Response: ", ssAsString(ssAt(model, SmallSharpSymbol("response"))))); return ssWidgetProp(_r5, "fontSize", 14) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r6: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r6, "spacing", 10); _ = ssWidgetAdd(_r6, { () -> Any? in let _r7: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r7, "text", "Start Timer (800ms)"); return ssWidgetProp(_r7, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("startTimer")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r8: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r8, "text", "Fetch HTTP"); return ssWidgetProp(_r8, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("fetchHttp")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r9: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r9, "text", "Cancel Active"); return ssWidgetProp(_r9, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("cancelAll")) }) }()); return _r6 }()); return _r1 }()
@@ -1228,16 +1418,16 @@ open class AsyncDemoApp: SmallSharpMVUApp {
 }
 #sourceLocation()
 
-#sourceLocation(file: "App.st", line: 170)
+#sourceLocation(file: "App.st", line: 172)
 open class AsyncTimerApp: SmallSharpMVUApp {
 
-    #sourceLocation(file: "App.st", line: 174)
+    #sourceLocation(file: "App.st", line: 176)
     open override func initModel() -> Any? {
         // Smalltalk: init
         return ssDict([(SmallSharpSymbol("running"), false), (SmallSharpSymbol("seconds"), 0), (SmallSharpSymbol("banner"), "Ready"), (SmallSharpSymbol("result"), "None")])
     }
 
-    #sourceLocation(file: "App.st", line: 179)
+    #sourceLocation(file: "App.st", line: 181)
     open override func subscriptions(_ model: Any?) -> Any? {
         // Smalltalk: subscriptions:
         if ssBool(ssAt(model, SmallSharpSymbol("running"))) {
@@ -1246,7 +1436,7 @@ open class AsyncTimerApp: SmallSharpMVUApp {
         return SmallSharpSub.none
     }
 
-    #sourceLocation(file: "App.st", line: 187)
+    #sourceLocation(file: "App.st", line: 189)
     open override func update(_ msg: Any?, model: Any?) -> Any? {
         // Smalltalk: update:model:
         var rawType: Any? = nil
@@ -1256,10 +1446,33 @@ open class AsyncTimerApp: SmallSharpMVUApp {
         return ssMatch(msgType, [(SmallSharpSymbol("toggle"), { () -> Any? in var nextRunning: Any? = nil; nextRunning = (ssBool(ssAt(model, SmallSharpSymbol("running"))) ? ssCallBlock({ () -> Any? in return false }) : ssCallBlock({ () -> Any? in return true })); return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("running"), nextRunning), SmallSharpSymbol("banner"), (ssBool(nextRunning) ? ssCallBlock({ () -> Any? in return "Timer running" }) : ssCallBlock({ () -> Any? in return "Timer paused" }))) }), (SmallSharpSymbol("tick"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("seconds"), ssAdd(ssAt(model, SmallSharpSymbol("seconds")), 1)) }), (SmallSharpSymbol("runJob"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("banner"), "Computing in background..."), SmallSharpCmd.fromRun({ () -> Any? in return ssMul(ssAdd(100, 25), 4) }, key: SmallSharpSymbol("compute"), onSuccess: { (val: Any?) -> Any? in return ssDict([(SmallSharpSymbol("type"), SmallSharpSymbol("jobDone")), (SmallSharpSymbol("value"), val)]) }, onError: { (err: Any?) -> Any? in return ssDict([(SmallSharpSymbol("type"), SmallSharpSymbol("jobFailed")), (SmallSharpSymbol("error"), err)]) })) }), (SmallSharpSymbol("jobDone"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("result"), ssAsString(ssAt(msg, SmallSharpSymbol("value")))), SmallSharpSymbol("banner"), "Background job finished"), SmallSharpCmd.fromDelay(1200, msg: SmallSharpSymbol("clearBanner"))) }), (SmallSharpSymbol("jobFailed"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("result"), ssAsString(ssAt(msg, SmallSharpSymbol("error")))), SmallSharpSymbol("banner"), "Background job failed") }), (SmallSharpSymbol("cancelJob"), { () -> Any? in return ssWithCmd(ssAtPutImmutable(model, SmallSharpSymbol("banner"), "Cancelled background job"), SmallSharpCmd.fromBatch([Any?]([SmallSharpCmd.fromCancel(SmallSharpSymbol("compute")), SmallSharpCmd.fromDelay(600, msg: SmallSharpSymbol("clearBanner"))]))) }), (SmallSharpSymbol("clearBanner"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("banner"), "Ready") }), (SmallSharpSymbol("_"), { () -> Any? in return model })])
     }
 
-    #sourceLocation(file: "App.st", line: 230)
+    #sourceLocation(file: "App.st", line: 232)
     open override func view(_ model: Any?, dispatch: Any?) -> Any? {
         // Smalltalk: view:dispatch:
         return { () -> Any? in let _r1: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r1, "spacing", 14); _ = ssWidgetProp(_r1, "padding", 20); _ = ssWidgetAdd(_r1, { () -> Any? in let _r2: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r2, "text", "SmallSharp Multitasking (Cmd + Sub)"); _ = ssWidgetProp(_r2, "fontSize", 22); return ssWidgetFlag(_r2, "bold") }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r3: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r3, "text", ssConcat("Elapsed Seconds: ", ssAsString(ssAt(model, SmallSharpSymbol("seconds"))))); return ssWidgetProp(_r3, "fontSize", 18) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r4: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r4, "text", ssConcat("Banner: ", ssAsString(ssAt(model, SmallSharpSymbol("banner"))))); return ssWidgetProp(_r4, "fontSize", 15) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r5: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r5, "text", ssConcat("Last Job Result: ", ssAsString(ssAt(model, SmallSharpSymbol("result"))))); return ssWidgetProp(_r5, "fontSize", 15) }()); _ = ssWidgetAdd(_r1, { () -> Any? in let _r6: Any? = SmallSharpWidget("HorizontalStack"); _ = ssWidgetProp(_r6, "spacing", 10); _ = ssWidgetAdd(_r6, { () -> Any? in let _r7: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r7, "text", "Start / Pause Timer"); return ssWidgetProp(_r7, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("toggle")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r8: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r8, "text", "Run Background Job"); return ssWidgetProp(_r8, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("runJob")) }) }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r9: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r9, "text", "Cancel Job"); return ssWidgetProp(_r9, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("cancelJob")) }) }()); return _r6 }()); return _r1 }()
+    }
+}
+#sourceLocation()
+
+#sourceLocation(file: "App.st", line: 250)
+open class FlyoutMenuApp: SmallSharpMVUApp {
+
+    #sourceLocation(file: "App.st", line: 254)
+    open override func initModel() -> Any? {
+        // Smalltalk: init
+        return ssDict([(SmallSharpSymbol("menuOpen"), false), (SmallSharpSymbol("page"), "Home")])
+    }
+
+    #sourceLocation(file: "App.st", line: 259)
+    open override func update(_ msg: Any?, model: Any?) -> Any? {
+        // Smalltalk: update:model:
+        return ssMatch(msg, [(SmallSharpSymbol("toggleMenu"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("menuOpen"), (ssBool(ssAt(model, SmallSharpSymbol("menuOpen"))) ? ssCallBlock({ () -> Any? in return false }) : ssCallBlock({ () -> Any? in return true }))) }), (SmallSharpSymbol("closeMenu"), { () -> Any? in return ssAtPutImmutable(model, SmallSharpSymbol("menuOpen"), false) }), (SmallSharpSymbol("showHome"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("page"), "Home"), SmallSharpSymbol("menuOpen"), false) }), (SmallSharpSymbol("showSettings"), { () -> Any? in return ssAtPutImmutable(ssAtPutImmutable(model, SmallSharpSymbol("page"), "Settings"), SmallSharpSymbol("menuOpen"), false) }), (SmallSharpSymbol("_"), { () -> Any? in return model })])
+    }
+
+    #sourceLocation(file: "App.st", line: 278)
+    open override func view(_ model: Any?, dispatch: Any?) -> Any? {
+        // Smalltalk: view:dispatch:
+        return { () -> Any? in let _r1: Any? = SmallSharpWidget("Flyout"); _ = ssWidgetProp(_r1, "isOpen", ssAt(model, SmallSharpSymbol("menuOpen"))); _ = ssWidgetProp(_r1, "paneWidth", 250); _ = ssWidgetProp(_r1, "onDismiss", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("closeMenu")) }); _ = ssWidgetSetChild(_r1, 0, { () -> Any? in let _r2: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r2, "spacing", 12); _ = ssWidgetProp(_r2, "padding", 16); _ = ssWidgetProp(_r2, "backgroundColor", "#1E1E2E"); _ = ssWidgetAdd(_r2, { () -> Any? in let _r3: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r3, "text", "Menu"); _ = ssWidgetProp(_r3, "fontSize", 20); _ = ssWidgetFlag(_r3, "bold"); return _r3 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r4: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r4, "text", "Home"); _ = ssWidgetProp(_r4, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("showHome")) }); return _r4 }()); _ = ssWidgetAdd(_r2, { () -> Any? in let _r5: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r5, "text", "Settings"); _ = ssWidgetProp(_r5, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("showSettings")) }); return _r5 }()); return _r2 }()); _ = ssWidgetSetChild(_r1, 1, { () -> Any? in let _r6: Any? = SmallSharpWidget("VerticalStack"); _ = ssWidgetProp(_r6, "spacing", 14); _ = ssWidgetProp(_r6, "padding", 20); _ = ssWidgetAdd(_r6, { () -> Any? in let _r7: Any? = SmallSharpWidget("Button"); _ = ssWidgetProp(_r7, "text", "Open menu"); _ = ssWidgetProp(_r7, "onTap", { () -> Any? in return ssCallBlock(dispatch, SmallSharpSymbol("toggleMenu")) }); return _r7 }()); _ = ssWidgetAdd(_r6, { () -> Any? in let _r8: Any? = SmallSharpWidget("Label"); _ = ssWidgetProp(_r8, "text", ssConcat("Page: ", ssAsString(ssAt(model, SmallSharpSymbol("page"))))); _ = ssWidgetProp(_r8, "fontSize", 22); _ = ssWidgetFlag(_r8, "bold"); return _r8 }()); return _r6 }()); return _r1 }()
     }
 }
 #sourceLocation()

@@ -1,5 +1,5 @@
 ---
-description: SmallSharp MVU DSL conventions and the feat/* to develop to main pull-request workflow
+description: SmallSharp MVU DSL conventions and develop to main Git workflow (no feature branches)
 alwaysApply: true
 ---
 
@@ -42,6 +42,5 @@ CounterApp >> update: msg model: model [
 - Statement periods separate statements. Decimal points stay inside numeric literals (`0.08`).
 
 ## Git pipeline
-- Branch features from `develop`: `git checkout -b feat/<feature-name> develop`.
-- Open pull requests into `develop`. Address review feedback there, then merge.
+- Do not create feature branches (`feat/*`); make changes directly on `develop` (or the active branch).
 - Promote a stable `develop` batch with a pull request into `main`.

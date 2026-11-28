@@ -256,13 +256,28 @@ public class SmalltalkWorkspace
         if (resolved is not null)
             File.WriteAllText(Path.Combine(swiftDir, "Package.swift"), swiftEmitter.EmitPackageSwift(resolved, ProjectRoot, swiftDir));
 
-        File.WriteAllText(Path.Combine(kotlinDir, $"{outFolderName}.kt"), kotlinEmitter.Emit(targetClasses, targetMethods, resolved));
+        var kotlinAppSource = kotlinEmitter.Emit(targetClasses, targetMethods, resolved);
+        File.WriteAllText(Path.Combine(kotlinDir, $"{outFolderName}.kt"), kotlinAppSource);
         File.WriteAllText(Path.Combine(kotlinDir, "Main.kt"), kotlinEmitter.EmitMainKt(targetClasses, resolved));
         if (resolved is not null)
         {
             File.WriteAllText(Path.Combine(kotlinDir, "build.gradle.kts"), kotlinEmitter.EmitBuildGradleKts(resolved, ProjectRoot, kotlinDir));
             File.WriteAllText(Path.Combine(kotlinDir, "settings.gradle.kts"), kotlinEmitter.EmitSettingsGradleKts(resolved));
         }
+
+        var kotlinAndroidDir = Path.Combine(baseOut, "KotlinAndroid");
+        Directory.CreateDirectory(kotlinAndroidDir);
+        KotlinAndroidEmitter.WriteProject(kotlinAndroidDir, kotlinAppSource, targetClasses, resolved);
+
+        // iOS device host scaffold (Xcode project generated next to shared Swift sources).
+        var swiftIosDir = Path.Combine(baseOut, "SwiftIOS");
+        Directory.CreateDirectory(swiftIosDir);
+        SwiftIosEmitter.WriteProject(
+            swiftIosDir,
+            Path.Combine(swiftDir, $"{outFolderName}.swift"),
+            Path.Combine(swiftDir, "main.swift"),
+            outFolderName,
+            resolved);
 
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.g.cs"), csharpEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.csproj"), csharpEmitter.EmitCsproj(resolved));

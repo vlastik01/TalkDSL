@@ -16,8 +16,10 @@ public class SwiftEmitter
     {
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "onChange:",
-        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "focusBorderColor:",
+        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
+        "isOpen:", "paneWidth:", "onDismiss:",
+        "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:"
     };
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
@@ -236,20 +238,12 @@ public class SwiftEmitter
         sb.AppendLine("        @State private var currentName: String");
         sb.AppendLine("        init(initial: String) { _currentName = State(initialValue: initial) }");
         sb.AppendLine("        var body: some View {");
-        sb.AppendLine("            VStack(spacing: 12) {");
-        sb.AppendLine("                if ssAvailableApps.count > 1 {");
-        sb.AppendLine("                    Picker(\"App\", selection: $currentName) {");
-        sb.AppendLine("                        ForEach(ssAvailableApps, id: \\.self) { name in Text(name).tag(name) }");
-        sb.AppendLine("                    }");
-        sb.AppendLine("                    .pickerStyle(.segmented)");
-        sb.AppendLine("                    .padding(.horizontal)");
-        sb.AppendLine("                }");
+        sb.AppendLine("            Group {");
         sb.AppendLine("                if let app = ssCreateMvuApp(currentName) {");
         sb.AppendLine("                    SmallSharpMVUHostView(app: app).id(currentName)");
         sb.AppendLine("                }");
         sb.AppendLine("            }");
-        sb.AppendLine("            .padding(20)");
-        sb.AppendLine("            .frame(minWidth: 480, minHeight: 360)");
+        sb.AppendLine("            .frame(minWidth: 960, minHeight: 640)");
         sb.AppendLine("        }");
         sb.AppendLine("    }");
         sb.AppendLine();
@@ -257,7 +251,7 @@ public class SwiftEmitter
         sb.AppendLine("        var window: NSWindow?");
         sb.AppendLine("        func applicationDidFinishLaunching(_ notification: Notification) {");
         sb.AppendLine("            let win = NSWindow(");
-        sb.AppendLine("                contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),");
+        sb.AppendLine("                contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),");
         sb.AppendLine("                styleMask: [.titled, .closable, .miniaturizable, .resizable],");
         sb.AppendLine("                backing: .buffered,");
         sb.AppendLine("                defer: false)");
@@ -440,6 +434,17 @@ public func ssWidgetFlag(_ target: Any?, _ flag: String) -> Any? {
 public func ssWidgetAdd(_ target: Any?, _ child: Any?) -> Any? {
     if let w = target as? SmallSharpWidget, let c = child as? SmallSharpWidget {
         w.children.append(c)
+        return w
+    }
+    return target
+}
+
+public func ssWidgetSetChild(_ target: Any?, _ index: Int, _ child: Any?) -> Any? {
+    if let w = target as? SmallSharpWidget, let c = child as? SmallSharpWidget {
+        while w.children.count <= index {
+            w.children.append(SmallSharpWidget(""))
+        }
+        w.children[index] = c
         return w
     }
     return target
@@ -1071,6 +1076,7 @@ public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible
     case delay(ms: Int, key: String?, msg: Any?)
     case batch([SmallSharpCmd])
     case cancel(String)
+    case animate(String)
     case runTask(task: SmallSharpTask, key: String?, onSuccess: Any?, onError: Any?)
     case runBlock(work: Any?, key: String?, onSuccess: Any?, onError: Any?)
 
@@ -1093,6 +1099,10 @@ public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible
         return .cancel(ssKeyString(key))
     }
 
+    public static func fromAnimate(_ key: Any?) -> SmallSharpCmd {
+        return .animate(ssKeyString(key))
+    }
+
     public var description: String {
         switch self {
         case .none: return "Cmd none"
@@ -1100,6 +1110,7 @@ public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible
         case .delay(let ms, _, _): return "Cmd delay: \(ms)"
         case .batch(let c): return "Cmd batch: (\(c.count))"
         case .cancel(let k): return "Cmd cancel: #\(k)"
+        case .animate(let k): return "Cmd animate: #\(k)"
         case .runTask(_, let k, _, _): return k == nil ? "Cmd task" : "Cmd task(#\(k!))"
         case .runBlock(_, let k, _, _): return k == nil ? "Cmd run" : "Cmd run(#\(k!))"
         }
@@ -1201,6 +1212,60 @@ public func ssTaskToCmd(_ task: Any?, _ key: Any?, _ onSuccess: Any?, _ onError:
 }
 
 #if canImport(SwiftUI)
+/// Two-way Flyout host: keeps NavigationSplitView visibility aligned with MVU isOpen
+/// and only fires onDismiss after the view is armed (avoids same-frame close on open).
+private struct SsFlyoutHost: View {
+    let isOpen: Bool
+    let paneWidth: CGFloat
+    let pane: AnyView?
+    let detail: AnyView?
+    let onDismiss: Any?
+
+    @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
+    @State private var syncing = false
+    @State private var armed = false
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            // MAUI FlyoutPage chrome (light grouped background).
+            Group {
+                if let pane {
+                    pane.navigationSplitViewColumnWidth(min: paneWidth, ideal: paneWidth, max: paneWidth)
+                } else {
+                    EmptyView()
+                }
+            }
+            .background(Color(red: 242.0/255.0, green: 242.0/255.0, blue: 247.0/255.0))
+        } detail: {
+            Group {
+                if let detail {
+                    detail
+                } else {
+                    EmptyView()
+                }
+            }
+            .background(Color.white)
+        }
+        .onAppear {
+            syncing = true
+            columnVisibility = isOpen ? .doubleColumn : .detailOnly
+            DispatchQueue.main.async {
+                syncing = false
+                armed = true
+            }
+        }
+        .onChange(of: isOpen) { open in
+            syncing = true
+            columnVisibility = open ? .doubleColumn : .detailOnly
+            DispatchQueue.main.async { syncing = false }
+        }
+        .onChange(of: columnVisibility) { visibility in
+            guard armed, !syncing, isOpen, visibility == .detailOnly else { return }
+            _ = ssCallBlock(onDismiss)
+        }
+    }
+}
+
 public func ssColor(_ value: Any?) -> Color? {
     guard let v = value else { return nil }
     let raw = ((v as? SmallSharpSymbol)?.name ?? ssAsString(v)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1230,6 +1295,36 @@ public func ssColor(_ value: Any?) -> Color? {
             return Color(red: r, green: g, blue: b)
         }
         return nil
+    }
+}
+
+/// TextField borders: borderColor = idle, focusBorderColor = focused.
+private struct FocusBorderTextField: View {
+    let placeholder: String
+    @Binding var text: String
+    let idleBorder: Color?
+    let focusBorder: Color?
+    let onSubmit: () -> Void
+    @FocusState private var focused: Bool
+
+    private var activeBorder: Color? {
+        focused ? (focusBorder ?? idleBorder) : idleBorder
+    }
+
+    private var lineWidth: CGFloat {
+        guard activeBorder != nil else { return 0 }
+        return (focused && focusBorder != nil) ? 3 : 2
+    }
+
+    var body: some View {
+        SwiftUI.TextField(placeholder, text: $text)
+            .textFieldStyle(.roundedBorder)
+            .focused($focused)
+            .onSubmit(onSubmit)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(activeBorder ?? Color.clear, lineWidth: lineWidth)
+            )
     }
 }
 
@@ -1263,37 +1358,108 @@ public struct SmallSharpWidgetView: View {
                     }
                 }
             })
+        case "Flyout":
+            let paneWidth = CGFloat(ssDouble(node.props["paneWidth"] ?? 250))
+            let isOpen = ssBool(node.props["isOpen"] ?? nil)
+            let pane = node.children.count > 0 ? node.children[0] : nil
+            let detail = node.children.count > 1 ? node.children[1] : nil
+            let onDismiss = node.props["onDismiss"] ?? nil
+            let paneView: AnyView? = (pane != nil && !(pane!.kind.isEmpty)) ? renderNode(pane!) : nil
+            let detailView: AnyView? = (detail != nil && !(detail!.kind.isEmpty)) ? renderNode(detail!) : nil
+            // Stable id keeps SsFlyoutHost @State across model-only MVU rebuilds.
+            base = AnyView(SsFlyoutHost(
+                isOpen: isOpen,
+                paneWidth: paneWidth,
+                pane: paneView,
+                detail: detailView,
+                onDismiss: onDismiss
+            ).id("ss-flyout"))
         case "Label":
             let text = ssAsString(node.props["text"] ?? "")
             let size = CGFloat(ssDouble(node.props["fontSize"] ?? 16))
             let weight: Font.Weight = ssBool(node.props["bold"] ?? nil) ? .bold : .regular
+            // MAUI / iOS label primary when color is omitted.
             let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
-            var txt = Text(text).font(.system(size: size, weight: weight))
+                ?? Color(red: 28.0/255.0, green: 28.0/255.0, blue: 30.0/255.0)
+            var txt = Text(text).font(.system(size: size, weight: weight)).foregroundColor(fg)
             if ssBool(node.props["italic"] ?? nil) { txt = txt.italic() }
-            if let fg { txt = txt.foregroundColor(fg) }
             base = AnyView(txt)
         case "Button":
             let title = ssAsString(node.props["text"] ?? "Button")
             let onTap = node.props["onTap"] ?? nil
-            base = AnyView(SwiftUI.Button(title) { _ = ssCallBlock(onTap) })
+            // Mac Catalyst / default MAUI Button: system-blue text (not purple fill).
+            let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
+                ?? Color(red: 0, green: 122.0/255.0, blue: 1.0)
+            base = AnyView(
+                SwiftUI.Button(action: { _ = ssCallBlock(onTap) }) {
+                    Text(title).frame(maxWidth: .infinity, alignment: .leading).foregroundColor(fg)
+                }
+                .buttonStyle(.plain)
+            )
         case "TextField":
             let currentText = ssAsString(node.props["text"] ?? "")
             let placeholder = ssAsString(node.props["placeholder"] ?? "")
             let onChange = node.props["onChange"] ?? nil
+            let onSubmit = node.props["onSubmit"] ?? nil
+            let idleBorder = ssColor((node.props["borderColor"] ?? nil) ?? (node.props["stroke"] ?? nil))
+            let focusBorder = ssColor(node.props["focusBorderColor"] ?? nil)
             let binding = Binding<String>(
                 get: { currentText },
                 set: { newVal in _ = ssCallBlock(onChange, newVal) }
             )
-            base = AnyView(SwiftUI.TextField(placeholder, text: binding).textFieldStyle(.roundedBorder))
+            base = AnyView(FocusBorderTextField(
+                placeholder: placeholder,
+                text: binding,
+                idleBorder: idleBorder,
+                focusBorder: focusBorder,
+                onSubmit: { _ = ssCallBlock(onSubmit) }
+            ))
+        case "Switch":
+            let currentOn = ssBool(node.props["isOn"] ?? nil)
+            let label = ssAsString(node.props["text"] ?? "")
+            let onChange = node.props["onChange"] ?? nil
+            let binding = Binding<Bool>(
+                get: { currentOn },
+                set: { newVal in _ = ssCallBlock(onChange, newVal) }
+            )
+            base = AnyView(SwiftUI.Toggle(label, isOn: binding))
         case "ListView":
             let items = ((node.props["items"] ?? nil) as? [Any?]) ?? []
-            let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 6))
-            base = AnyView(VStack(alignment: .leading, spacing: spacing) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    Text(ssAsString(item))
-                        .padding(8)
+            let onSelect = (node.props["onSelect"] ?? nil) ?? (node.props["onTap"] ?? nil)
+            let selected = ssAsString(node.props["selectedItem"] ?? "")
+            // MAUI ListView rows with hairline separators and gray selection.
+            base = AnyView(
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+                        let label = ssAsString(item)
+                        let isSelected = !selected.isEmpty && label == selected
+                        HStack {
+                            Text(label)
+                                .font(.system(size: 17))
+                                .foregroundColor(Color(red: 28.0/255.0, green: 28.0/255.0, blue: 30.0/255.0))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .frame(minHeight: 44)
+                        .background(isSelected
+                            ? Color(red: 229.0/255.0, green: 229.0/255.0, blue: 234.0/255.0)
+                            : Color.white)
+                        .overlay(alignment: .bottom) {
+                            if idx < items.count - 1 {
+                                Rectangle()
+                                    .fill(Color(red: 198.0/255.0, green: 198.0/255.0, blue: 200.0/255.0))
+                                    .frame(height: 1)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if onSelect != nil { _ = ssCallBlock(onSelect, item) }
+                        }
+                    }
                 }
-            })
+                .background(Color.white)
+            )
         case "Spacer":
             let minLen = (node.props["minLength"] ?? nil).map { CGFloat(ssDouble($0)) }
             base = AnyView(SwiftUI.Spacer(minLength: minLen))
@@ -1302,11 +1468,17 @@ public struct SmallSharpWidgetView: View {
         }
 
         var styled = base
+        // Mac Catalyst MAUI Button: transparent fill by default; white fill gets a hairline border.
+        let isButton = node.kind == "Button"
         if let pad = node.props["padding"] ?? nil {
             styled = AnyView(styled.padding(CGFloat(ssDouble(pad))))
+        } else if isButton {
+            styled = AnyView(styled.padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)))
         }
         if let bg = ssColor(node.props["backgroundColor"] ?? nil) {
             styled = AnyView(styled.background(bg))
+        } else if isButton {
+            styled = AnyView(styled.background(Color.clear))
         }
         if let radius = node.props["cornerRadius"] ?? nil {
             styled = AnyView(styled.cornerRadius(CGFloat(ssDouble(radius))))
@@ -1393,6 +1565,9 @@ public final class SmallSharpMVUStore: ObservableObject {
             for c in cmds { execute(c) }
         case .cancel(let key):
             activeCmds.removeValue(forKey: key)?.cancel()
+        case .animate:
+            // Host chrome; no-op unless platform wires animationKey playback.
+            break
         case .delay(let ms, let key, let msg):
             let trackKey = key ?? "__anon_\(UUID().uuidString)"
             if let k = key { activeCmds.removeValue(forKey: k)?.cancel() }
@@ -2008,6 +2183,8 @@ public struct SmallSharpMVUHostView: View {
                 return $"SmallSharpCmd.fromBatch({swiftArgs[0]})";
             if (recvTrim == "Cmd" && selector == "cancel:" && swiftArgs.Count == 1)
                 return $"SmallSharpCmd.fromCancel({swiftArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "animate:" && swiftArgs.Count == 1)
+                return $"SmallSharpCmd.fromAnimate({swiftArgs[0]})";
             if (recvTrim == "Sub" && selector == "batch:" && swiftArgs.Count == 1)
                 return $"SmallSharpSub.fromBatch({swiftArgs[0]})";
             if (recvTrim == "Sub" && selector == "key:every:dispatch:" && swiftArgs.Count == 3)
@@ -2089,6 +2266,10 @@ public struct SmallSharpMVUHostView: View {
             // Widget container & property messages
             if (selector == "add:" && swiftArgs.Count == 1)
                 return $"ssWidgetAdd({recvSwift}, {swiftArgs[0]})";
+            if (selector == "flyout:" && swiftArgs.Count == 1)
+                return $"ssWidgetSetChild({recvSwift}, 0, {swiftArgs[0]})";
+            if (selector == "detail:" && swiftArgs.Count == 1)
+                return $"ssWidgetSetChild({recvSwift}, 1, {swiftArgs[0]})";
             if (WidgetPropSelectors.Contains(selector) && swiftArgs.Count == 1)
                 return $"ssWidgetProp({recvSwift}, {EscapeSwiftString(selector.TrimEnd(':'))}, {swiftArgs[0]})";
 

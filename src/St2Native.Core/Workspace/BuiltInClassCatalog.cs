@@ -215,7 +215,10 @@ public static class BuiltInClassCatalog
                     "cmdArray"),
                 M("Cmd", "cancel:", "control", isClassSide: true,
                     "\"Cancel any in-flight keyed command matching key.\"\n    <primitive: #cmdCancel>\n    ^ self",
-                    "key")
+                    "key"),
+                M("Cmd", "animate:", "chrome", isClassSide: true,
+                    "\"Ask the host to play the widget animation registered under animationKey (AnimationBehavior AnimateCommand).\"\n    <primitive: #cmdAnimate>\n    ^ self",
+                    "animationKey")
             }),
 
         new(
@@ -476,7 +479,22 @@ public static class BuiltInClassCatalog
                     "radius"),
                 M("View", "opacity:", "styling", false,
                     "\"Set view opacity between 0.0 and 1.0 and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "alpha")
+                    "alpha"),
+                M("View", "animateOnTap:", "animation", false,
+                    "\"Host chrome: play animation spec dict on tap (#kind #scalePulse|#scaleTo|#fadePulse, #to, #ms).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "specDict"),
+                M("View", "animateOnFocus:", "animation", false,
+                    "\"Host chrome: play animation spec when the control gains focus.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "specDict"),
+                M("View", "animateOnBlur:", "animation", false,
+                    "\"Host chrome: play animation spec when the control loses focus.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "specDict"),
+                M("View", "animate:", "animation", false,
+                    "\"Default animation spec for animationKey: / Cmd animate: (same dict shape as animateOnTap:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "specDict"),
+                M("View", "animationKey:", "animation", false,
+                    "\"Register this widget under a key so Cmd animate: key can trigger its animate: spec.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "keySymbol")
             }),
 
         new(
@@ -594,12 +612,38 @@ public static class BuiltInClassCatalog
                     "axisSymbol")
             }),
 
+        new(
+            Name: "Flyout",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isOpen paneWidth onDismiss",
+            Comment: "Split pane / navigation drawer. flyout: is Children[0] and detail: is Children[1]. Wide viewports show the pane inline; narrow viewports overlay it.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Flyout", "flyout:", "children", false,
+                    "\"Install the menu/drawer view as Children[0] and return the receiver.\"\n    <primitive: #widgetSetChild>\n    ^ self",
+                    "menuView"),
+                M("Flyout", "detail:", "children", false,
+                    "\"Install the main content view as Children[1] and return the receiver.\"\n    <primitive: #widgetSetChild>\n    ^ self",
+                    "contentView"),
+                M("Flyout", "isOpen:", "state", false,
+                    "\"Bind whether the pane is open (true or false). Wide viewports show an open pane inline; narrow viewports overlay it.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Flyout", "paneWidth:", "layout", false,
+                    "\"Set the open pane width in logical pixels (default 250).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("Flyout", "onDismiss:", "events", false,
+                    "\"Attach a zero-argument block dispatched when an overlay pane is dismissed.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock")
+            }),
+
         // --- SmallSharp-UI: Leaf & Data Views ---
         new(
             Name: "ListView",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "items spacing",
+            InstanceVariableNames: "items selectedItem spacing",
             Comment: "Renders a vertical list of item values or row views.",
             IsWidget: true,
             Methods: new[]
@@ -607,9 +651,15 @@ public static class BuiltInClassCatalog
                 M("ListView", "items:", "data", false,
                     "\"Bind an immutable collection of items to display.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "collection"),
+                M("ListView", "selectedItem:", "data", false,
+                    "\"Highlight the row matching value (MAUI ListView selection).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "value"),
                 M("ListView", "spacing:", "layout", false,
                     "\"Set vertical spacing between rendered rows.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "pixels")
+                    "pixels"),
+                M("ListView", "onSelect:", "actions", false,
+                    "\"Block invoked with the selected row value when a list item is tapped.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock")
             }),
 
         new(
@@ -670,6 +720,26 @@ public static class BuiltInClassCatalog
                     "hintString"),
                 M("TextField", "onChange:", "events", false,
                     "\"Attach a one-argument block called when the text changes.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock")
+            }),
+
+        new(
+            Name: "Switch",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isOn text onChange",
+            Comment: "Interactive boolean toggle switch (SwiftUI Toggle / Swing JCheckBox / Avalonia ToggleSwitch).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Switch", "isOn:", "content", false,
+                    "\"Set whether the switch is toggled on (true or false).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Switch", "text:", "content", false,
+                    "\"Set an optional label caption displayed alongside the switch.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aString"),
+                M("Switch", "onChange:", "events", false,
+                    "\"Attach a one-argument block called with the new boolean value when toggled.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "changeBlock")
             }),
 

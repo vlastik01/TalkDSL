@@ -13,8 +13,10 @@ internal static class CSharpCodegenHelpers
     {
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "onChange:",
-        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:",
+        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
+        "isOpen:", "paneWidth:", "onDismiss:",
+        "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:"
     };
 
     internal static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
@@ -158,6 +160,18 @@ public static class SmallSharpRuntime
         if (target is SmallSharpWidget w && child is SmallSharpWidget c)
         {
             w.Children.Add(c);
+            return w;
+        }
+        return target;
+    }
+
+    public static object? WidgetSetChild(object? target, int index, object? child)
+    {
+        if (target is SmallSharpWidget w && child is SmallSharpWidget c)
+        {
+            while (w.Children.Count <= index)
+                w.Children.Add(new SmallSharpWidget(""));
+            w.Children[index] = c;
             return w;
         }
         return target;
@@ -726,7 +740,7 @@ public static class SmallSharpHttp
     }
 }
 
-public enum SmallSharpCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask, RunBlock }
+public enum SmallSharpCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask, RunBlock, Animate }
 
 public sealed class SmallSharpCmd
 {
@@ -778,6 +792,10 @@ public sealed class SmallSharpCmd
     public static SmallSharpCmd Cancel(object? key)
         => new(SmallSharpCmdKind.Cancel, key: SmallSharpRuntime.KeyString(key));
 
+    /// <summary>Host chrome animation by key (Live Avalonia); no-op on hosts without AnimateKeyHandler.</summary>
+    public static SmallSharpCmd Animate(object? animationKey)
+        => new(SmallSharpCmdKind.Animate, key: SmallSharpRuntime.KeyString(animationKey));
+
     public static SmallSharpCmd FromTask(SmallSharpTask task, string? key, object? onSuccess, object? onError)
         => new(SmallSharpCmdKind.RunTask, key: key, task: task, onSuccess: onSuccess, onError: onError);
 
@@ -793,6 +811,7 @@ public sealed class SmallSharpCmd
         SmallSharpCmdKind.Cancel => $"Cmd cancel: #{Key}",
         SmallSharpCmdKind.RunTask => Key is null ? "Cmd task" : $"Cmd task(#{Key})",
         SmallSharpCmdKind.RunBlock => Key is null ? "Cmd run" : $"Cmd run(#{Key})",
+        SmallSharpCmdKind.Animate => $"Cmd animate: #{Key}",
         _ => "Cmd"
     };
 }
@@ -886,6 +905,9 @@ public sealed class SmallSharpCmdRunner : IDisposable
 
     public SmallSharpCmdRunner(Action<object?> dispatch) => _dispatch = dispatch;
 
+    /// <summary>Optional host hook for <see cref="SmallSharpCmdKind.Animate"/> (Live Avalonia / desktop chrome).</summary>
+    public Action<string>? AnimateKeyHandler { get; set; }
+
     public int InFlightCount => Volatile.Read(ref _inFlight);
 
     public int ActiveSubscriptionCount
@@ -912,6 +934,12 @@ public sealed class SmallSharpCmdRunner : IDisposable
             case SmallSharpCmdKind.Batch:
                 foreach (var child in cmd.Commands)
                     Execute(child);
+                break;
+
+            case SmallSharpCmdKind.Animate:
+                // Desktop/native hosts may wire AnimateKeyHandler; default is a safe no-op.
+                if (!string.IsNullOrEmpty(cmd.Key))
+                    AnimateKeyHandler?.Invoke(cmd.Key);
                 break;
 
             case SmallSharpCmdKind.Cancel:
@@ -1801,6 +1829,8 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"SmallSharpCmd.Batch({csArgs[0]})";
         if (recvTrim == "Cmd" && selector == "cancel:" && csArgs.Count == 1)
             return $"SmallSharpCmd.Cancel({csArgs[0]})";
+        if (recvTrim == "Cmd" && selector == "animate:" && csArgs.Count == 1)
+            return $"SmallSharpCmd.Animate({csArgs[0]})";
         if (recvTrim == "Sub" && selector == "batch:" && csArgs.Count == 1)
             return $"SmallSharpSub.Batch({csArgs[0]})";
         if (recvTrim == "Sub" && selector == "key:every:dispatch:" && csArgs.Count == 3)
@@ -1882,6 +1912,10 @@ internal sealed class CSharpMethodBodyTranspiler
         // Widget container & property messages
         if (selector == "add:" && csArgs.Count == 1)
             return $"SmallSharpRuntime.WidgetAdd({recvCs}, {csArgs[0]})";
+        if (selector == "flyout:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.WidgetSetChild({recvCs}, 0, {csArgs[0]})";
+        if (selector == "detail:" && csArgs.Count == 1)
+            return $"SmallSharpRuntime.WidgetSetChild({recvCs}, 1, {csArgs[0]})";
         if (CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) && csArgs.Count == 1)
             return $"SmallSharpRuntime.WidgetProp({recvCs}, {CSharpCodegenHelpers.EscapeString(selector.TrimEnd(':'))}, {csArgs[0]})";
 

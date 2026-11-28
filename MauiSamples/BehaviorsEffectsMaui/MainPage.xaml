@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:BehaviorsEffectsMaui.ViewModels"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             xmlns:behaviors="clr-namespace:BehaviorsEffectsMaui.Behaviors"
+             xmlns:effects="clr-namespace:BehaviorsEffectsMaui.Effects"
+             x:Class="BehaviorsEffectsMaui.MainPage"
+             x:Name="ThisPage"
+             Title="Behaviors &amp; Effects">
+    <!--
+      Note: no x:DataType here. Compiled bindings break CommunityToolkit EventToCommandBehavior
+      Command="{Binding …}" on Mac / Catalyst because Behaviors are outside the compiled scope.
+    -->
+
+    <ContentPage.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Resources/Styles/Colors.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="TitleLabelStyle" TargetType="Label">
+                <Setter Property="FontSize" Value="22" />
+                <Setter Property="FontAttributes" Value="Bold" />
+                <Setter Property="TextColor" Value="{StaticResource PrimaryText}" />
+            </Style>
+            <Style x:Key="SectionLabelStyle" TargetType="Label">
+                <Setter Property="FontSize" Value="16" />
+                <Setter Property="FontAttributes" Value="Bold" />
+                <Setter Property="TextColor" Value="{StaticResource PrimaryText}" />
+                <Setter Property="Margin" Value="0,8,0,0" />
+            </Style>
+        </ResourceDictionary>
+    </ContentPage.Resources>
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="12">
+
+            <Label Text="MAUI Behaviors &amp; Effects"
+                   Style="{StaticResource TitleLabelStyle}" />
+            <Label Text="{Binding Status}"
+                   FontSize="14"
+                   TextColor="{StaticResource PrimaryAccent}" />
+
+            <!-- 1) EventToCommandBehavior — Button.Clicked (Label has no CLR Tapped event) -->
+            <Label Text="1. EventToCommandBehavior (Button.Clicked)"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Button Text="{Binding TapCount, StringFormat='Tap count: {0} — tap me'}"
+                    TextColor="{StaticResource PrimaryAccent}"
+                    BackgroundColor="#E8F1FF">
+                <Button.Behaviors>
+                    <toolkit:EventToCommandBehavior
+                        EventName="Clicked"
+                        Command="{Binding BindingContext.IncrementTapCommand, Source={x:Reference ThisPage}}" />
+                </Button.Behaviors>
+            </Button>
+
+            <!-- 2) Entry.Completed — ReturnType=Done so Mac Catalyst fires Completed -->
+            <Label Text="2. EventToCommandBehavior (Entry.Completed)"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Entry Placeholder="Email — press Return / Done"
+                   Text="{Binding Email, Mode=TwoWay}"
+                   Keyboard="Email"
+                   ReturnType="Done">
+                <Entry.Behaviors>
+                    <toolkit:EventToCommandBehavior
+                        EventName="Completed"
+                        Command="{Binding BindingContext.SubmitEmailCommand, Source={x:Reference ThisPage}}" />
+                </Entry.Behaviors>
+            </Entry>
+
+            <!-- 3) Select-all on focus -->
+            <Label Text="3. Custom SelectAllOnFocusBehavior"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Entry Placeholder="Focus me — selects all text"
+                   Text="{Binding Notes, Mode=TwoWay}">
+                <Entry.Behaviors>
+                    <behaviors:SelectAllOnFocusBehavior />
+                </Entry.Behaviors>
+            </Entry>
+
+            <!-- 4) Tint behavior (Border — Frame is obsolete on .NET 9+) -->
+            <Label Text="4. TintBackgroundBehavior"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Border StrokeThickness="0"
+                    Padding="14"
+                    StrokeShape="RoundRectangle 10">
+                <Border.Behaviors>
+                    <behaviors:TintBackgroundBehavior
+                        BackgroundColor="{StaticResource TintSurface}"
+                        Opacity="1.0" />
+                </Border.Behaviors>
+                <Label Text="Tint from Behavior BackgroundColor / Opacity"
+                       TextColor="{StaticResource PrimaryText}" />
+            </Border>
+
+            <!-- 5) RoutingEffect + attached BorderColor -->
+            <Label Text="5. FocusBorderEffect (RoutingEffect)"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Entry Placeholder="Effect draws green focus border"
+                   effects:FocusBorderEffect.BorderColor="{StaticResource EffectBorder}">
+                <Entry.Effects>
+                    <effects:FocusBorderEffect />
+                </Entry.Effects>
+            </Entry>
+
+            <!-- 6) EventToCommandBehavior Clicked -->
+            <Label Text="6. EventToCommandBehavior (Clicked)"
+                   Style="{StaticResource SectionLabelStyle}" />
+            <Button Text="Toggle highlight flag"
+                    BackgroundColor="#E8F1FF"
+                    TextColor="{StaticResource PrimaryAccent}">
+                <Button.Behaviors>
+                    <toolkit:EventToCommandBehavior
+                        EventName="Clicked"
+                        Command="{Binding BindingContext.ToggleHighlightCommand, Source={x:Reference ThisPage}}" />
+                </Button.Behaviors>
+            </Button>
+            <Label Text="{Binding HighlightOn, StringFormat='HighlightOn: {0}'}"
+                   FontSize="14" />
+
+            <Button Text="Clear / Reset"
+                    BackgroundColor="{StaticResource PrimaryAccent}"
+                    TextColor="White"
+                    Command="{Binding ClearStatusCommand}" />
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

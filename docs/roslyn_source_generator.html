@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Replacing Reflection &amp; Dynamic Behaviors with Roslyn Source Generators</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent2: #a78bfa;
+      --border: #334155;
+      --code-bg: #0b1120;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      margin: 0;
+      padding: 0;
+    }
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem 4rem;
+    }
+    nav {
+      background: #0b1120;
+      border-bottom: 1px solid var(--border);
+      padding: 0.9rem 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    nav a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    nav a:hover { text-decoration: underline; }
+    h1, h2, h3 { color: #f8fafc; line-height: 1.3; }
+    h1 { font-size: 2rem; border-bottom: 2px solid var(--accent); padding-bottom: 0.5rem; }
+    h2 { font-size: 1.4rem; margin-top: 2rem; color: var(--accent); }
+    h3 { font-size: 1.1rem; margin-top: 1.3rem; color: var(--accent2); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.25rem 1.5rem;
+      margin: 1rem 0;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-size: 0.9rem;
+      color: #f1f5f9;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: rgba(148, 163, 184, 0.15);
+      padding: 0.15rem 0.35rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+    }
+    pre code { background: transparent; padding: 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0;
+      background: var(--card);
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.65rem 0.85rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #0b1120; color: var(--accent); }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+<nav>
+  <a href="architecture.html">Architecture</a>
+  <a href="user_guide.html">User Guide</a>
+  <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
+  <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
+</nav>
+
+  <div class="container">
+    <h1>How Roslyn Source Generators Replace Reflection &amp; Dynamic Behaviors</h1>
+    <p class="muted">Move dynamic selector dispatch and AOT-unsafe reflection to compile-time generation. SmallSharp already follows that pattern in its emitters and MAUI ViewModel analyzer.</p>
+
+    <div class="card">
+      <h2>1. Why Replace Runtime Reflection?</h2>
+      <ul>
+        <li><strong>NativeAOT &amp; Trimming:</strong> Reflection on dynamically named members can be trimmed or fail under ahead-of-time compilation.</li>
+        <li><strong>Startup &amp; Call Overhead:</strong> Repeated reflection lookups cost more than direct strongly typed calls.</li>
+        <li><strong>Compile-Time Verification:</strong> Missing handlers and selector typos surface earlier when code is generated during build.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>2. Compile-Time Generation vs. Runtime Dynamic Dispatch</h2>
+      <table>
+        <thead>
+          <tr><th>Aspect</th><th>Runtime Reflection / Dynamic Dispatch</th><th>Roslyn Source Generator / Static Emission</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>When binding happens</td><td>At runtime during message send</td><td>At compile / emit time</td></tr>
+          <tr><td>NativeAOT friendliness</td><td>Needs careful reflection roots</td><td>Generates direct, trim-safe C#</td></tr>
+          <tr><td>Flyout / SplitView</td><td><code>Type.GetType("Avalonia.Controls.SplitView")</code> is forbidden</td><td>Desktop emits <code>new SplitView</code>; AOT uses static <code>SmallSharpFlyoutBindings</code></td></tr>
+          <tr><td>MAUI ViewModels</td><td>Runtime attribute scanning</td><td><code>MauiViewModelAnalyzer</code> uses Roslyn syntax trees at migration time</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>3. Applying This Pattern in SmallSharp</h2>
+      <p>
+        Static emitters (<code>CSharpEmitter</code>, <code>SwiftEmitter</code>, <code>KotlinEmitter</code>,
+        <code>CSharpDesktopEmitter</code>) and the MAUI migrator inspect project specifications, classes, and
+        selector mappings up front. Interop templates in <code>smallsharp.interop.json</code> must stay static
+        (<code>Concat</code> / <code>ssConcat</code> expressions for migrated Flyout chrome—never
+        <code>SendDynamic</code> / reflection—so NativeAOT and device builds remain trim-safe. Desktop JIT may keep
+        convenience helpers, but Flyout rendering and AOT bindings do not use them.
+      </p>
+    </div>
+  </div>
+</body>
+</html>

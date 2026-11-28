@@ -3,9 +3,10 @@
         xmlns:avaloniaEdit="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
         x:Class="SmalltalkBrowser.MainWindow"
         Title="SmallSharp — System Browser &amp; Native Project Extractor"
-        Width="1360" Height="860">
+        Width="1360" Height="860"
+        Background="#121215">
   <DockPanel>
-    <Border DockPanel.Dock="Top" Background="#1E1E2E" Padding="10,8" BorderBrush="#313244" BorderThickness="0,0,0,1">
+    <Border DockPanel.Dock="Top" Background="#0A0A0D" Padding="10,8" BorderBrush="#1B1B20" BorderThickness="0,0,0,1">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <TextBlock Text="Active Project:" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#CDD6F4"/>
         <ComboBox Width="250"
@@ -24,6 +25,27 @@
                 Background="#CBA6F7" Foreground="#11111B" FontWeight="SemiBold"
                 ToolTip.Tip="Migrate a .NET MAUI (XAML + MVVM) project folder into SmallSharp MVU DSL and open it"/>
         <Border Width="1" Background="#45475A" Margin="4,2"/>
+        <TextBlock Text="Deploy:" VerticalAlignment="Center" Foreground="#A6ADC8" FontSize="12"/>
+        <ComboBox Width="100"
+                  ItemsSource="{Binding DeployOsOptions}"
+                  SelectedItem="{Binding SelectedDeployOs}"
+                  IsEnabled="{Binding CanDeployControls}"
+                  ToolTip.Tip="Target OS for native deploy"/>
+        <ComboBox Width="220"
+                  ItemsSource="{Binding DeployDevices}"
+                  SelectedItem="{Binding SelectedDeployDevice}"
+                  IsEnabled="{Binding CanDeployControls}"
+                  ToolTip.Tip="Connected device for the selected OS"/>
+        <Button Content="↻"
+                Command="{Binding RefreshDeployDevicesCommand}"
+                IsEnabled="{Binding CanDeployControls}"
+                ToolTip.Tip="Refresh connected devices for the selected OS"/>
+        <Button Content="Deploy"
+                Command="{Binding DeployToSelectedDeviceCommand}"
+                IsEnabled="{Binding CanDeployControls}"
+                Background="#F9E2AF" Foreground="#11111B" FontWeight="Bold"
+                ToolTip.Tip="Emit, build, and install/launch on the selected OS device"/>
+        <Border Width="1" Background="#45475A" Margin="4,2"/>
         <Button Content="{Binding BreakpointButtonLabel}"
                 Command="{Binding ToggleBreakpointForSelectedMethodCommand}"
                 Background="#F38BA8" Foreground="#11111B" FontWeight="SemiBold"
@@ -32,13 +54,23 @@
                 Content="Debug It (Ctrl+D)"
                 Background="#FAB387" Foreground="#11111B" FontWeight="Bold"
                 ToolTip.Tip="Step into the selected (or full) Workspace expression"/>
+        <Button Name="ResumeDeviceButton"
+                Content="▶ Resume Device"
+                IsEnabled="False"
+                Background="#89DCEB" Foreground="#0A0A0D" FontWeight="Bold"
+                ToolTip.Tip="Resume an Android device halted on self halt via WebSocket :5199"/>
+        <TextBlock Name="InspectorStatusText"
+                   Text="Inspector: :5199"
+                   VerticalAlignment="Center"
+                   Foreground="#A6ADC8"
+                   FontSize="12"/>
         <ToggleButton Content="Trace"
                       IsChecked="{Binding IsTraceEnabled}"
                       ToolTip.Tip="Log method calls and statements to Transcript &amp; Trace"/>
       </StackPanel>
     </Border>
 
-    <Border DockPanel.Dock="Bottom" Background="#181825" Padding="10,5">
+    <Border DockPanel.Dock="Bottom" Background="#0A0A0D" Padding="10,5">
       <TextBlock Text="{Binding StatusMessage}" Foreground="#A6ADC8" FontSize="12"/>
     </Border>
 
@@ -152,7 +184,7 @@
       <TabControl Grid.Row="2" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
         <TabItem Header="Smalltalk Source (.st)">
           <DockPanel>
-            <Border DockPanel.Dock="Top" Background="#181825" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="10,4">
+            <Border DockPanel.Dock="Top" Background="#1B1B20" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="10,4">
               <DockPanel>
                 <Button DockPanel.Dock="Right"
                         Content="Cancel"
@@ -171,6 +203,378 @@
                                      FontFamily="Consolas, Menlo, monospace"
                                      FontSize="14"
                                      ShowLineNumbers="True"/>
+          </DockPanel>
+        </TabItem>
+
+        <TabItem Header="Visual Designer">
+          <DockPanel>
+            <!-- Designer Top Bar -->
+            <Border DockPanel.Dock="Top" Background="#1B1B20" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="8,6">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="MVU App:" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="#CDD6F4"/>
+                  <ComboBox Width="165"
+                            ItemsSource="{Binding Designer.AvailableApps}"
+                            SelectedItem="{Binding Designer.SelectedAppName}"/>
+                  <TextBlock Text="Viewport:" VerticalAlignment="Center" FontSize="12" Foreground="#A6ADC8" Margin="6,0,0,0"/>
+                  <ComboBox Width="150"
+                            ItemsSource="{Binding Designer.ViewportPresets}"
+                            SelectedItem="{Binding Designer.SelectedViewportPreset}"/>
+                  <ToggleButton Content="Interactive Preview"
+                                IsChecked="{Binding Designer.IsInteractiveMode}"
+                                FontSize="12"
+                                ToolTip.Tip="Toggle between click-to-select Design Mode and live MVU Interactive Preview"/>
+                  <Button Content="Reset Model"
+                          Command="{Binding Designer.ResetPreviewModelCommand}"
+                          FontSize="11"
+                          Padding="6,4"
+                          ToolTip.Tip="Re-run init on the preview model"/>
+                  <Border Width="1" Background="#45475A" Margin="2,2"/>
+                  <Button Content="Undo" Command="{Binding Designer.UndoCommand}" IsEnabled="{Binding Designer.CanUndo}" FontSize="11" Padding="6,4"/>
+                  <Button Content="Redo" Command="{Binding Designer.RedoCommand}" IsEnabled="{Binding Designer.CanRedo}" FontSize="11" Padding="6,4"/>
+                  <Button Content="Reload .st" Command="{Binding Designer.ReloadFromSourceCommand}" FontSize="11" Padding="6,4"/>
+                  <Button Content="Apply &amp; Save to .st"
+                          Command="{Binding Designer.ApplyToSourceCommand}"
+                          IsEnabled="{Binding Designer.CanEditTree}"
+                          Background="#A6E3A1" Foreground="#11111B" FontWeight="Bold" FontSize="12" Padding="10,4"/>
+                  <Button Content="Replace with Editable Root"
+                          Command="{Binding Designer.ReplaceWithEditableRootCommand}"
+                          IsVisible="{Binding Designer.IsDynamicOverride}"
+                          Background="#FAB387" Foreground="#11111B" FontWeight="SemiBold" FontSize="11" Padding="8,4"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+
+            <!-- Designer Context Banner -->
+            <Border DockPanel.Dock="Top" Background="#1B1B20" BorderBrush="#313244" BorderThickness="0,0,0,1" Padding="10,3">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right"
+                           Text="● Unsaved visual changes"
+                           IsVisible="{Binding Designer.IsDirty}"
+                           Foreground="#F9E2AF"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Designer.DesignerBanner}"
+                           Foreground="#A6ADC8"
+                           FontSize="11"
+                           VerticalAlignment="Center"/>
+              </DockPanel>
+            </Border>
+
+            <!-- 3-Column Visual Designer Studio -->
+            <Grid ColumnDefinitions="235, 4, *, 4, 320">
+              <!-- Left Pane: Toolbox Palette + Widget Outline -->
+              <Grid Grid.Column="0" RowDefinitions="*, 4, *">
+                <Border Grid.Row="0" Padding="8" Background="#1B1B20">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="Toolbox Palette (click to add)" FontWeight="Bold" FontSize="12" Margin="0,0,0,6"/>
+                    <ScrollViewer>
+                      <StackPanel Spacing="8">
+                        <TextBlock Text="Layouts" FontSize="11" FontWeight="SemiBold" Foreground="#89DCEB"/>
+                        <ItemsControl ItemsSource="{Binding Designer.LayoutPalette}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Button Content="{Binding Kind}"
+                                      Command="{Binding $parent[Window].DataContext.Designer.AddWidgetCommand}"
+                                      CommandParameter="{Binding Kind}"
+                                      ToolTip.Tip="{Binding Summary}"
+                                      FontSize="11"
+                                      Padding="7,3"
+                                      Margin="0,0,4,4"/>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="Controls" FontSize="11" FontWeight="SemiBold" Foreground="#A6E3A1" Margin="0,4,0,0"/>
+                        <ItemsControl ItemsSource="{Binding Designer.ControlPalette}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Button Content="{Binding Kind}"
+                                      Command="{Binding $parent[Window].DataContext.Designer.AddWidgetCommand}"
+                                      CommandParameter="{Binding Kind}"
+                                      ToolTip.Tip="{Binding Summary}"
+                                      FontSize="11"
+                                      Padding="7,3"
+                                      Margin="0,0,4,4"/>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </ScrollViewer>
+                  </DockPanel>
+                </Border>
+
+                <GridSplitter Grid.Row="1" Background="#313244" ResizeDirection="Rows"/>
+
+                <Border Grid.Row="2" Padding="8" Background="#1B1B20">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="Widget Tree Outline" FontWeight="Bold" FontSize="12" Margin="0,0,0,4"/>
+                    <WrapPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+                      <Button Content="▲" Command="{Binding Designer.MoveSelectedUpCommand}" FontSize="10" Padding="5,2" Margin="0,0,3,3" ToolTip.Tip="Move selected widget up"/>
+                      <Button Content="▼" Command="{Binding Designer.MoveSelectedDownCommand}" FontSize="10" Padding="5,2" Margin="0,0,3,3" ToolTip.Tip="Move selected widget down"/>
+                      <Button Content="+VStack" Command="{Binding Designer.WrapSelectedInCommand}" CommandParameter="VerticalStack" FontSize="10" Padding="5,2" Margin="0,0,3,3" ToolTip.Tip="Wrap selected widget in a VerticalStack"/>
+                      <Button Content="+HStack" Command="{Binding Designer.WrapSelectedInCommand}" CommandParameter="HorizontalStack" FontSize="10" Padding="5,2" Margin="0,0,3,3" ToolTip.Tip="Wrap selected widget in a HorizontalStack"/>
+                      <Button Content="+Card" Command="{Binding Designer.WrapSelectedInCommand}" CommandParameter="Card" FontSize="10" Padding="5,2" Margin="0,0,3,3" ToolTip.Tip="Wrap selected widget in a Card"/>
+                      <Button Content="Dup" Command="{Binding Designer.DuplicateSelectedCommand}" FontSize="10" Padding="5,2" Margin="0,0,3,3" ToolTip.Tip="Duplicate selected widget"/>
+                      <Button Content="Del" Command="{Binding Designer.DeleteSelectedCommand}" Background="#F38BA8" Foreground="#11111B" FontSize="10" Padding="5,2" Margin="0,0,3,3" ToolTip.Tip="Delete selected widget"/>
+                    </WrapPanel>
+                    <ListBox ItemsSource="{Binding Designer.OutlineItems}"
+                             SelectedItem="{Binding Designer.SelectedOutlineItem}">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <StackPanel Orientation="Horizontal" Margin="{Binding IndentMargin}">
+                            <TextBlock Text="{Binding TreePrefix}" Foreground="#585B70" FontFamily="Consolas, Menlo, monospace" FontSize="11"/>
+                            <TextBlock Text="{Binding DisplayText}" Foreground="{Binding LabelForeground}" FontSize="12"/>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </DockPanel>
+                </Border>
+              </Grid>
+
+              <GridSplitter Grid.Column="1" Background="#313244" ResizeDirection="Columns"/>
+
+              <!-- Center Pane: Live Design Canvas + Synced .st Preview -->
+              <Grid Grid.Column="2" RowDefinitions="*, 4, 135">
+                <DockPanel Grid.Row="0" Background="#0A0A0D">
+                  <Border DockPanel.Dock="Bottom" Background="#1B1B20" BorderBrush="#313244" BorderThickness="0,1,0,0" Padding="10,4">
+                    <TextBlock Text="{Binding Designer.PreviewStateText}"
+                               FontFamily="Consolas, Menlo, monospace"
+                               FontSize="11"
+                               Foreground="#A6ADC8"
+                               TextTrimming="CharacterEllipsis"/>
+                  </Border>
+                  <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                    <Border Name="DesignerViewportFrame"
+                            Margin="16"
+                            Padding="12"
+                            Background="#1B1B20"
+                            BorderBrush="#45475A"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Top">
+                      <Border Name="DesignerCanvasHost"/>
+                    </Border>
+                  </ScrollViewer>
+                </DockPanel>
+
+                <GridSplitter Grid.Row="1" Background="#313244" ResizeDirection="Rows"/>
+
+                <DockPanel Grid.Row="2" Background="#1B1B20">
+                  <TextBlock DockPanel.Dock="Top"
+                             Text="Generated view:dispatch: (.st) — live two-way preview"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             Foreground="#89B4FA"
+                             Margin="8,4,8,2"/>
+                  <TextBox Text="{Binding Designer.GeneratedViewSource}"
+                           IsReadOnly="True"
+                           AcceptsReturn="True"
+                           FontFamily="Consolas, Menlo, monospace"
+                           FontSize="12"
+                           BorderThickness="0"
+                           Background="#0A0A0D"/>
+                </DockPanel>
+              </Grid>
+
+              <GridSplitter Grid.Column="3" Background="#313244" ResizeDirection="Columns"/>
+
+              <!-- Right Pane: Property Inspector & MVU Binding Helpers -->
+              <Border Grid.Column="4" Background="#1B1B20" Padding="10">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Top"
+                             Text="{Binding Designer.SelectedNodeHeader}"
+                             FontWeight="Bold"
+                             FontSize="13"
+                             Foreground="#89B4FA"
+                             Margin="0,0,0,8"/>
+
+                  <!-- MVU Quick-Bind & Action Helper -->
+                  <Border DockPanel.Dock="Top"
+                          Background="#1B1B20"
+                          BorderBrush="#313244"
+                          BorderThickness="1"
+                          CornerRadius="6"
+                          Padding="8"
+                          Margin="0,0,0,8"
+                          IsVisible="{Binding Designer.HasSelectedNode}">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="MVU Bindings &amp; Actions" FontSize="11" FontWeight="Bold" Foreground="#F9E2AF"/>
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right"
+                                Content="Bind Text"
+                                Command="{Binding Designer.BindTextToSelectedModelKeyCommand}"
+                                FontSize="10" Padding="6,3" Margin="4,0,0,0"/>
+                        <ComboBox ItemsSource="{Binding Designer.ModelKeys}"
+                                  SelectedItem="{Binding Designer.SelectedModelKey}"
+                                  PlaceholderText="Model key..."/>
+                      </DockPanel>
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right"
+                                Content="Wire onTap"
+                                Command="{Binding Designer.WireOnTapToSelectedMessageCommand}"
+                                FontSize="10" Padding="6,3" Margin="4,0,0,0"/>
+                        <ComboBox ItemsSource="{Binding Designer.MessageSymbols}"
+                                  SelectedItem="{Binding Designer.SelectedMessageSymbol}"
+                                  PlaceholderText="Message #sym..."/>
+                      </DockPanel>
+                    </StackPanel>
+                  </Border>
+
+                  <ScrollViewer IsVisible="{Binding Designer.HasSelectedNode}">
+                    <StackPanel Spacing="8">
+                      <!-- Content & Typography -->
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowTextProp}">
+                        <TextBlock Text="text: (Smalltalk string or expression)" FontSize="11" Foreground="#A6ADC8"/>
+                        <TextBox Text="{Binding Designer.PropText, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowIsOnProp}">
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Content="Bind Key" Command="{Binding Designer.BindIsOnToSelectedModelKeyCommand}" FontSize="10" Padding="5,1"/>
+                          <TextBlock Text="isOn: (boolean expr)" FontSize="11" Foreground="#A6ADC8" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBox Text="{Binding Designer.PropIsOn, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowPlaceholderProp}">
+                        <TextBlock Text="placeholder:" FontSize="11" Foreground="#A6ADC8"/>
+                        <TextBox Text="{Binding Designer.PropPlaceholder, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowItemsProp}">
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Content="Bind Key" Command="{Binding Designer.BindItemsToSelectedModelKeyCommand}" FontSize="10" Padding="5,1"/>
+                          <TextBlock Text="items:" FontSize="11" Foreground="#A6ADC8" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBox Text="{Binding Designer.PropItems, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowSourceProp}">
+                        <TextBlock Text="source:" FontSize="11" Foreground="#A6ADC8"/>
+                        <TextBox Text="{Binding Designer.PropSource, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                        <CheckBox Content="aspectFit" IsChecked="{Binding Designer.PropAspectFit, Mode=TwoWay}" FontSize="12"/>
+                      </StackPanel>
+
+                      <StackPanel Spacing="6" IsVisible="{Binding Designer.ShowFontProps}">
+                        <Grid ColumnDefinitions="*, 8, *">
+                          <StackPanel Grid.Column="0" Spacing="3">
+                            <TextBlock Text="fontSize:" FontSize="11" Foreground="#A6ADC8"/>
+                            <TextBox Text="{Binding Designer.PropFontSize, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Spacing="3">
+                            <TextBlock Text="color:" FontSize="11" Foreground="#A6ADC8"/>
+                            <TextBox Text="{Binding Designer.PropColor, Mode=TwoWay}" Watermark="#blue or '#FFF'" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                          </StackPanel>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="16">
+                          <CheckBox Content="bold" IsChecked="{Binding Designer.PropBold, Mode=TwoWay}" FontSize="12"/>
+                          <CheckBox Content="italic" IsChecked="{Binding Designer.PropItalic, Mode=TwoWay}" FontSize="12"/>
+                        </StackPanel>
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowOnTapProp}">
+                        <TextBlock Text="onTap: (dispatch block)" FontSize="11" Foreground="#A6ADC8"/>
+                        <TextBox Text="{Binding Designer.PropOnTap, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowOnChangeProp}">
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Content="Wire Setter" Command="{Binding Designer.WireOnChangeToSelectedModelKeyCommand}" FontSize="10" Padding="5,1"/>
+                          <TextBlock Text="onChange: (1-arg block)" FontSize="11" Foreground="#A6ADC8" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBox Text="{Binding Designer.PropOnChange, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                      </StackPanel>
+
+                      <!-- Layout Props -->
+                      <StackPanel Spacing="6" IsVisible="{Binding Designer.ShowLayoutProps}">
+                        <TextBlock Text="Layout" FontSize="11" FontWeight="Bold" Foreground="#89DCEB" Margin="0,4,0,0"/>
+                        <Grid ColumnDefinitions="*, 8, *">
+                          <StackPanel Grid.Column="0" Spacing="3">
+                            <TextBlock Text="spacing:" FontSize="11" Foreground="#A6ADC8"/>
+                            <TextBox Text="{Binding Designer.PropSpacing, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Spacing="3">
+                            <TextBlock Text="alignment:" FontSize="11" Foreground="#A6ADC8"/>
+                            <ComboBox ItemsSource="{Binding Designer.AlignmentOptions}" SelectedItem="{Binding Designer.PropAlignment, Mode=TwoWay}"/>
+                          </StackPanel>
+                        </Grid>
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowOrientationProp}">
+                        <TextBlock Text="orientation:" FontSize="11" Foreground="#A6ADC8"/>
+                        <ComboBox ItemsSource="{Binding Designer.OrientationOptions}" SelectedItem="{Binding Designer.PropOrientation, Mode=TwoWay}"/>
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowBreakpointProp}">
+                        <TextBlock Text="breakpoint:" FontSize="11" Foreground="#A6ADC8"/>
+                        <TextBox Text="{Binding Designer.PropBreakpoint, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowElevationProp}">
+                        <TextBlock Text="elevation:" FontSize="11" Foreground="#A6ADC8"/>
+                        <TextBox Text="{Binding Designer.PropElevation, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                      </StackPanel>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding Designer.ShowMinLengthProp}">
+                        <TextBlock Text="minLength:" FontSize="11" Foreground="#A6ADC8"/>
+                        <TextBox Text="{Binding Designer.PropMinLength, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                      </StackPanel>
+
+                      <!-- Common View Box & Style Props -->
+                      <TextBlock Text="Box Style &amp; Sizing" FontSize="11" FontWeight="Bold" Foreground="#CBA6F7" Margin="0,6,0,0"/>
+                      <Grid ColumnDefinitions="*, 8, *">
+                        <StackPanel Grid.Column="0" Spacing="3">
+                          <TextBlock Text="padding:" FontSize="11" Foreground="#A6ADC8"/>
+                          <TextBox Text="{Binding Designer.PropPadding, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="3">
+                          <TextBlock Text="cornerRadius:" FontSize="11" Foreground="#A6ADC8"/>
+                          <TextBox Text="{Binding Designer.PropCornerRadius, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                        </StackPanel>
+                      </Grid>
+                      <Grid ColumnDefinitions="*, 8, *">
+                        <StackPanel Grid.Column="0" Spacing="3">
+                          <TextBlock Text="backgroundColor:" FontSize="11" Foreground="#A6ADC8"/>
+                          <TextBox Text="{Binding Designer.PropBackgroundColor, Mode=TwoWay}" Watermark="#blue / '#1E1E2E'" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="3">
+                          <TextBlock Text="foregroundColor:" FontSize="11" Foreground="#A6ADC8"/>
+                          <TextBox Text="{Binding Designer.PropForegroundColor, Mode=TwoWay}" Watermark="#white" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                        </StackPanel>
+                      </Grid>
+                      <Grid ColumnDefinitions="*, 8, *, 8, *">
+                        <StackPanel Grid.Column="0" Spacing="3">
+                          <TextBlock Text="width:" FontSize="11" Foreground="#A6ADC8"/>
+                          <TextBox Text="{Binding Designer.PropWidth, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="3">
+                          <TextBlock Text="height:" FontSize="11" Foreground="#A6ADC8"/>
+                          <TextBox Text="{Binding Designer.PropHeight, Mode=TwoWay}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="4" Spacing="3">
+                          <TextBlock Text="opacity:" FontSize="11" Foreground="#A6ADC8"/>
+                          <TextBox Text="{Binding Designer.PropOpacity, Mode=TwoWay}" Watermark="0.0-1.0" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                        </StackPanel>
+                      </Grid>
+                    </StackPanel>
+                  </ScrollViewer>
+                </DockPanel>
+              </Border>
+            </Grid>
           </DockPanel>
         </TabItem>
 
@@ -219,7 +623,7 @@
 
         <TabItem Header="Debugger">
           <DockPanel Margin="8">
-            <Border DockPanel.Dock="Top" Background="#1E1E2E" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+            <Border DockPanel.Dock="Top" Background="#1B1B20" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
                   <Button Content="▶ Continue (F5)"
@@ -271,7 +675,7 @@
               <Border Grid.Column="1" BorderBrush="#313244" BorderThickness="0,0,1,0" Padding="8,0,8,0">
                 <DockPanel>
                   <TextBlock DockPanel.Dock="Top" Text="Variables (Selected Frame)" FontWeight="Bold" Margin="0,0,0,6"/>
-                  <Border DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="6" Background="#1E1E2E" CornerRadius="4">
+                  <Border DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="6" Background="#1B1B20" CornerRadius="4">
                     <StackPanel Spacing="4">
                       <TextBlock Text="Evaluate in Paused Frame:" FontSize="11" FontWeight="SemiBold" Foreground="#CDD6F4"/>
                       <DockPanel>
@@ -306,7 +710,7 @@
               <Grid Grid.Column="2" RowDefinitions="*, 140" Margin="8,0,0,0">
                 <DockPanel Grid.Row="0" Margin="0,0,0,8">
                   <TextBlock DockPanel.Dock="Top" Text="Frame Source (▶ = next statement)" FontWeight="Bold" Margin="0,0,0,6"/>
-                  <Border Background="#181825" BorderBrush="#313244" BorderThickness="1" CornerRadius="4">
+                  <Border Background="#1B1B20" BorderBrush="#313244" BorderThickness="1" CornerRadius="4">
                     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                       <ItemsControl ItemsSource="{Binding FrameSourceLines}" Margin="4">
                         <ItemsControl.ItemTemplate>
@@ -349,6 +753,51 @@
                   <ListBox ItemsSource="{Binding ActiveBreakpoints}" SelectedItem="{Binding SelectedBreakpoint}"/>
                 </DockPanel>
               </Grid>
+            </Grid>
+          </DockPanel>
+        </TabItem>
+
+        <TabItem Header="Migration Gaps">
+          <DockPanel Margin="8">
+            <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
+              <TextBlock Text="{Binding MigrationGapsStatus}" Foreground="#A6ADC8" TextWrapping="Wrap"/>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="↻ Refresh"
+                        Command="{Binding RefreshMigrationGapsCommand}"
+                        FontSize="12" Padding="8,4"/>
+                <Button Content="Copy Smalltalk"
+                        Command="{Binding CopyMigrationGapSmalltalkCommand}"
+                        Background="#A6E3A1" Foreground="#11111B" FontWeight="SemiBold"
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Copy the suggested Smalltalk stub for the selected gap"/>
+                <Button Content="Copy agent prompt"
+                        Command="{Binding CopyMigrationGapAgentPromptCommand}"
+                        Background="#CBA6F7" Foreground="#11111B" FontWeight="SemiBold"
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Copy a Cursor agent brief for the selected gap"/>
+                <Button Content="Open gap file"
+                        Command="{Binding OpenMigrationGapFileCommand}"
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Open MigrationGaps/*.md in the default editor"/>
+              </StackPanel>
+            </StackPanel>
+            <Grid ColumnDefinitions="220, 8, *">
+              <ListBox Grid.Column="0"
+                       ItemsSource="{Binding MigrationGaps}"
+                       SelectedItem="{Binding SelectedMigrationGap}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Title}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBox Grid.Column="2"
+                       Text="{Binding SelectedMigrationGap.FullMarkdown}"
+                       IsReadOnly="True"
+                       AcceptsReturn="True"
+                       TextWrapping="Wrap"
+                       FontFamily="Consolas, Menlo, monospace"
+                       FontSize="12"/>
             </Grid>
           </DockPanel>
         </TabItem>

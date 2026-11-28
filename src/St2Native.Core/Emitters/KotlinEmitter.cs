@@ -16,8 +16,10 @@ public class KotlinEmitter
     {
         "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "items:", "placeholder:", "onChange:",
-        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:"
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "focusBorderColor:",
+        "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
+        "isOpen:", "paneWidth:", "onDismiss:",
+        "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:"
     };
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
@@ -129,6 +131,47 @@ public class KotlinEmitter
             sb.AppendLine();
         }
 
+        sb.AppendLine();
+        sb.AppendLine("""
+object SmallSharpDevInspector {
+    private var socket: java.net.http.WebSocket? = null
+    @Volatile private var resumeLatch: java.util.concurrent.CountDownLatch? = null
+
+    fun connect(hostIp: String = "10.0.2.2", port: Int = 5199) {
+        try {
+            val client = java.net.http.HttpClient.newHttpClient()
+            socket = client.newWebSocketBuilder()
+                .buildAsync(java.net.URI.create("ws://$hostIp:$port/inspector"), object : java.net.http.WebSocket.Listener {
+                    override fun onText(webSocket: java.net.http.WebSocket, data: CharSequence, last: Boolean): java.util.concurrent.CompletionStage<*> {
+                        if (data.toString().contains("resume")) resumeLatch?.countDown()
+                        webSocket.request(1)
+                        return java.util.concurrent.CompletableFuture.completedFuture(null)
+                    }
+                }).join()
+            System.err.println("SmallSharpDevInspector: connected to ws://$hostIp:$port/inspector")
+        } catch (ex: Exception) {
+            socket = null
+            System.err.println("SmallSharpDevInspector: connect failed ($hostIp:$port) — ${ex.message}")
+        }
+    }
+
+    fun halt(location: String, file: String, line: Int) {
+        val sock = socket
+        if (sock == null) {
+            System.err.println("SmallSharpDevInspector: not connected; ignoring halt at $location ($file:$line)")
+            return
+        }
+        val latch = java.util.concurrent.CountDownLatch(1)
+        resumeLatch = latch
+        sock.sendText("{\"event\":\"halt\",\"location\":\"$location\",\"file\":\"$file\",\"line\":$line}", true)
+        // Bound wait so a dead browser cannot ANR the device forever.
+        if (!latch.await(10, java.util.concurrent.TimeUnit.MINUTES)) {
+            System.err.println("SmallSharpDevInspector: resume timed out at $location ($file:$line)")
+        }
+    }
+}
+""");
+
         return sb.ToString();
     }
 
@@ -154,12 +197,28 @@ public class KotlinEmitter
                 : "open fun";
         sb.AppendLine($"{indent}{funMod} {methodName}({paramList}): Any? {{");
 
+        var sourceName = string.IsNullOrEmpty(m.FilePath) ? "unknown.st" : Path.GetFileName(m.FilePath);
+        var rawLines = m.BodySource.Replace("\r\n", "\n").Split('\n');
+        for (int i = 0; i < rawLines.Length; i++)
+        {
+            var trimmed = rawLines[i].Trim();
+            if (trimmed.Length == 0) continue;
+            var sourceLine = Math.Max(1, m.StartLine) + i + 1;
+            var comment = trimmed.Replace("*/", "* /");
+            sb.AppendLine($"{indent}    // ST ({sourceName}:{sourceLine}): {comment}");
+        }
+
         var transpiler = new MethodBodyTranspiler(
             _mapper,
             workspaceClassNames,
             isCompanion ? new HashSet<string>(StringComparer.Ordinal) : ivars,
             m.Parameters.ToHashSet(StringComparer.Ordinal),
-            m.Temporaries.ToHashSet(StringComparer.Ordinal));
+            m.Temporaries.ToHashSet(StringComparer.Ordinal),
+            cls.Name,
+            m.Selector,
+            sourceName,
+            m.StartLine,
+            m.BodySource);
 
         var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
         sb.AppendLine($"{indent}    // Smalltalk: {m.Selector}");
@@ -232,13 +291,17 @@ public class KotlinEmitter
         sb.AppendLine("import java.awt.BorderLayout");
         sb.AppendLine("import java.awt.Color");
         sb.AppendLine("import java.awt.Component");
+        sb.AppendLine("import java.awt.Cursor");
         sb.AppendLine("import java.awt.Dimension");
         sb.AppendLine("import java.awt.Font");
         sb.AppendLine("import java.awt.GraphicsEnvironment");
+        sb.AppendLine("import java.awt.event.MouseAdapter");
+        sb.AppendLine("import java.awt.event.MouseEvent");
         sb.AppendLine("import javax.swing.BorderFactory");
         sb.AppendLine("import javax.swing.Box");
         sb.AppendLine("import javax.swing.BoxLayout");
         sb.AppendLine("import javax.swing.JButton");
+        sb.AppendLine("import javax.swing.JCheckBox");
         sb.AppendLine("import javax.swing.JComboBox");
         sb.AppendLine("import javax.swing.JComponent");
         sb.AppendLine("import javax.swing.JFrame");
@@ -246,6 +309,8 @@ public class KotlinEmitter
         sb.AppendLine("import javax.swing.JPanel");
         sb.AppendLine("import javax.swing.JScrollPane");
         sb.AppendLine("import javax.swing.JTextField");
+        sb.AppendLine("import javax.swing.OverlayLayout");
+        sb.AppendLine("import javax.swing.SwingConstants");
         sb.AppendLine("import javax.swing.SwingUtilities");
         sb.AppendLine("import javax.swing.event.DocumentEvent");
         sb.AppendLine("import javax.swing.event.DocumentListener");
@@ -329,13 +394,26 @@ public class KotlinEmitter
         sb.AppendLine("            }");
         sb.AppendLine("            JScrollPane(inner)");
         sb.AppendLine("        }");
+        sb.AppendLine("        \"Flyout\" -> ssBuildFlyout(node)");
         sb.AppendLine("        \"Label\" -> JLabel(node.stringProp(\"text\", \"\")).apply {");
         sb.AppendLine("            val size = node.doubleProp(\"fontSize\", 16.0).toFloat()");
         sb.AppendLine("            val style = (if (node.boolProp(\"bold\")) Font.BOLD else 0) or (if (node.boolProp(\"italic\")) Font.ITALIC else 0)");
         sb.AppendLine("            font = font.deriveFont(style, size)");
-        sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color(0xE6, 0xE6, 0xF0)");
+        sb.AppendLine("            // MAUI / iOS label primary when color is omitted.");
+        sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color(0x1C, 0x1C, 0x1E)");
         sb.AppendLine("        }");
         sb.AppendLine("        \"Button\" -> JButton(node.stringProp(\"text\", \"Button\")).apply {");
+        sb.AppendLine("            // Mac Catalyst / default MAUI Button: system-blue text on a clear fill.");
+        sb.AppendLine("            val bg = toAwtColor(node.colorProp(\"backgroundColor\"))");
+        sb.AppendLine("            val isTransparent = bg == null || bg.alpha < 8");
+        sb.AppendLine("            val isWhiteFill = bg != null && !isTransparent && bg.red > 240 && bg.green > 240 && bg.blue > 240");
+        sb.AppendLine("            background = bg ?: Color(0, 0, 0, 0)");
+        sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color(0x00, 0x7A, 0xFF)");
+        sb.AppendLine("            isOpaque = !isTransparent");
+        sb.AppendLine("            isContentAreaFilled = !isTransparent");
+        sb.AppendLine("            isBorderPainted = isWhiteFill");
+        sb.AppendLine("            if (isWhiteFill) border = BorderFactory.createLineBorder(Color(0xC6, 0xC6, 0xC8))");
+        sb.AppendLine("            horizontalAlignment = SwingConstants.LEFT");
         sb.AppendLine("            val onTap = node.prop(\"onTap\")");
         sb.AppendLine("            if (onTap != null) addActionListener { ssCallBlock(onTap) }");
         sb.AppendLine("        }");
@@ -343,6 +421,24 @@ public class KotlinEmitter
         sb.AppendLine("            val initialText = node.stringProp(\"text\", \"\")");
         sb.AppendLine("            val placeholder = node.stringProp(\"placeholder\", \"\")");
         sb.AppendLine("            if (placeholder.isNotEmpty()) toolTipText = placeholder");
+        sb.AppendLine("            val idleBorderColor = toAwtColor(node.colorProp(\"borderColor\") ?: node.colorProp(\"stroke\"))");
+        sb.AppendLine("            val focusBorderColor = toAwtColor(node.colorProp(\"focusBorderColor\"))");
+        sb.AppendLine("            val stockBorder = border");
+        sb.AppendLine("            fun applyFieldBorder(focused: Boolean) {");
+        sb.AppendLine("                val c = if (focused) (focusBorderColor ?: idleBorderColor) else idleBorderColor");
+        sb.AppendLine("                border = when {");
+        sb.AppendLine("                    c != null && focused && focusBorderColor != null -> BorderFactory.createLineBorder(c, 3)");
+        sb.AppendLine("                    c != null -> BorderFactory.createLineBorder(c, 2)");
+        sb.AppendLine("                    else -> stockBorder");
+        sb.AppendLine("                }");
+        sb.AppendLine("            }");
+        sb.AppendLine("            if (idleBorderColor != null || focusBorderColor != null) {");
+        sb.AppendLine("                applyFieldBorder(false)");
+        sb.AppendLine("                addFocusListener(object : java.awt.event.FocusAdapter() {");
+        sb.AppendLine("                    override fun focusGained(e: java.awt.event.FocusEvent?) = applyFieldBorder(true)");
+        sb.AppendLine("                    override fun focusLost(e: java.awt.event.FocusEvent?) = applyFieldBorder(false)");
+        sb.AppendLine("                })");
+        sb.AppendLine("            }");
         sb.AppendLine("            val onChange = node.prop(\"onChange\")");
         sb.AppendLine("            if (onChange != null) {");
         sb.AppendLine("                document.addDocumentListener(object : DocumentListener {");
@@ -355,16 +451,58 @@ public class KotlinEmitter
         sb.AppendLine("                    override fun changedUpdate(e: DocumentEvent?) = notifyChange()");
         sb.AppendLine("                })");
         sb.AppendLine("            }");
+        sb.AppendLine("            val onSubmit = node.prop(\"onSubmit\")");
+        sb.AppendLine("            if (onSubmit != null) addActionListener { ssCallBlock(onSubmit) }");
+        sb.AppendLine("            if (node.boolProp(\"selectAllOnFocus\")) {");
+        sb.AppendLine("                addFocusListener(object : java.awt.event.FocusAdapter() {");
+        sb.AppendLine("                    override fun focusGained(e: java.awt.event.FocusEvent?) {");
+        sb.AppendLine("                        SwingUtilities.invokeLater { selectAll() }");
+        sb.AppendLine("                    }");
+        sb.AppendLine("                })");
+        sb.AppendLine("            }");
+        sb.AppendLine("        }");
+        sb.AppendLine("        \"Switch\" -> JCheckBox(node.stringProp(\"text\", \"\"), node.boolProp(\"isOn\")).apply {");
+        sb.AppendLine("            isOpaque = false");
+        sb.AppendLine("            foreground = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color(0xE6, 0xE6, 0xF0)");
+        sb.AppendLine("            val onChange = node.prop(\"onChange\")");
+        sb.AppendLine("            if (onChange != null) addActionListener { ssCallBlock(onChange, isSelected) }");
         sb.AppendLine("        }");
         sb.AppendLine("        \"Spacer\" -> (Box.createRigidArea(Dimension(node.doubleProp(\"minLength\", 12.0).toInt(), node.doubleProp(\"minLength\", 12.0).toInt())) as JComponent)");
         sb.AppendLine("        \"ListView\" -> JPanel().apply {");
+        sb.AppendLine("            // MAUI ListView rows with hairline separators and gray selection.");
         sb.AppendLine("            layout = BoxLayout(this, BoxLayout.Y_AXIS)");
-        sb.AppendLine("            isOpaque = false");
+        sb.AppendLine("            isOpaque = true");
+        sb.AppendLine("            background = Color.WHITE");
+        sb.AppendLine("            border = BorderFactory.createMatteBorder(1, 0, 1, 0, Color(0xC6, 0xC6, 0xC8))");
         sb.AppendLine("            val items = node.prop(\"items\") as? List<*> ?: emptyList<Any?>()");
-        sb.AppendLine("            val sp = node.doubleProp(\"spacing\", 6.0).toInt()");
+        sb.AppendLine("            val onSelect = node.prop(\"onSelect\") ?: node.prop(\"onTap\")");
+        sb.AppendLine("            val selected = ssAsString(node.prop(\"selectedItem\"))");
+        sb.AppendLine("            val itemFg = toAwtColor(node.colorProp(\"foregroundColor\") ?: node.colorProp(\"color\")) ?: Color(0x1C, 0x1C, 0x1E)");
         sb.AppendLine("            items.forEachIndexed { idx, item ->");
-        sb.AppendLine("                if (idx > 0) add(Box.createVerticalStrut(sp))");
-        sb.AppendLine("                add(JLabel(\"• ${ssAsString(item)}\").apply { foreground = Color(0xE6, 0xE6, 0xF0) })");
+        sb.AppendLine("                val label = ssAsString(item)");
+        sb.AppendLine("                val isSelected = selected.isNotEmpty() && label == selected");
+        sb.AppendLine("                val row = JPanel(BorderLayout()).apply {");
+        sb.AppendLine("                    isOpaque = true");
+        sb.AppendLine("                    background = if (isSelected) Color(0xD1, 0xD1, 0xD6) else Color.WHITE");
+        sb.AppendLine("                    border = BorderFactory.createCompoundBorder(");
+        sb.AppendLine("                        if (idx == items.lastIndex) BorderFactory.createEmptyBorder()");
+        sb.AppendLine("                        else BorderFactory.createMatteBorder(0, 0, 1, 0, Color(0xC6, 0xC6, 0xC8)),");
+        sb.AppendLine("                        BorderFactory.createEmptyBorder(12, 16, 12, 16))");
+        sb.AppendLine("                    minimumSize = Dimension(0, 44)");
+        sb.AppendLine("                    preferredSize = Dimension(Int.MAX_VALUE, 44)");
+        sb.AppendLine("                    maximumSize = Dimension(Int.MAX_VALUE, 44)");
+        sb.AppendLine("                    add(JLabel(label).apply {");
+        sb.AppendLine("                        foreground = itemFg");
+        sb.AppendLine("                        font = font.deriveFont(17f)");
+        sb.AppendLine("                    }, BorderLayout.CENTER)");
+        sb.AppendLine("                    if (onSelect != null) {");
+        sb.AppendLine("                        cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)");
+        sb.AppendLine("                        addMouseListener(object : MouseAdapter() {");
+        sb.AppendLine("                            override fun mousePressed(e: MouseEvent?) { ssCallBlock(onSelect, item) }");
+        sb.AppendLine("                        })");
+        sb.AppendLine("                    }");
+        sb.AppendLine("                }");
+        sb.AppendLine("                add(row)");
         sb.AppendLine("            }");
         sb.AppendLine("        }");
         sb.AppendLine("        else -> JLabel(\"[${node.kind}]\").apply { foreground = Color.LIGHT_GRAY }");
@@ -383,9 +521,111 @@ public class KotlinEmitter
         sb.AppendLine("    return comp");
         sb.AppendLine("}");
         sb.AppendLine();
+        sb.AppendLine("private fun ssFlyoutChild(node: SmallSharpWidget, index: Int): SmallSharpWidget? =");
+        sb.AppendLine("    node.children.getOrNull(index)?.takeIf { it.kind.isNotEmpty() }");
+        sb.AppendLine();
+        sb.AppendLine("private fun ssBuildFlyout(node: SmallSharpWidget): JComponent {");
+        sb.AppendLine("    val isOpen = node.boolProp(\"isOpen\")");
+        sb.AppendLine("    val paneWidth = node.doubleProp(\"paneWidth\", 250.0).toInt().coerceAtLeast(0)");
+        sb.AppendLine("    val pane = ssFlyoutChild(node, 0)");
+        sb.AppendLine("    val detail = ssFlyoutChild(node, 1)");
+        sb.AppendLine("    val onDismiss = node.prop(\"onDismiss\")");
+        sb.AppendLine("    val root = JPanel(BorderLayout())");
+        sb.AppendLine("    root.isOpaque = false");
+        sb.AppendLine("    val content = JPanel(BorderLayout()).apply { isOpaque = false }");
+        sb.AppendLine("    if (detail != null) content.add(buildSwingWidget(detail), BorderLayout.CENTER)");
+        sb.AppendLine("    // Overlay light-dismiss: a scrim above detail (not a mouse listener on detail itself),");
+        sb.AppendLine("    // so buttons/fields keep working when the pane is closed and only scrim clicks dismiss.");
+        sb.AppendLine("    val center: JComponent = if (isOpen && onDismiss != null) {");
+        sb.AppendLine("        val stack = JPanel().apply {");
+        sb.AppendLine("            layout = OverlayLayout(this)");
+        sb.AppendLine("            isOpaque = false");
+        sb.AppendLine("        }");
+        sb.AppendLine("        // Fill the overlay stack so an empty scrim still covers the detail region.");
+        sb.AppendLine("        fun fillOverlay(child: JComponent) {");
+        sb.AppendLine("            child.alignmentX = 0f");
+        sb.AppendLine("            child.alignmentY = 0f");
+        sb.AppendLine("            child.maximumSize = Dimension(Int.MAX_VALUE, Int.MAX_VALUE)");
+        sb.AppendLine("        }");
+        sb.AppendLine("        fillOverlay(content)");
+        sb.AppendLine("        stack.add(content)");
+        sb.AppendLine("        val scrim = JPanel().apply {");
+        sb.AppendLine("            isOpaque = true");
+        sb.AppendLine("            background = Color(0, 0, 0, 96)");
+        sb.AppendLine("            addMouseListener(object : MouseAdapter() {");
+        sb.AppendLine("                override fun mousePressed(e: MouseEvent?) { ssCallBlock(onDismiss) }");
+        sb.AppendLine("            })");
+        sb.AppendLine("        }");
+        sb.AppendLine("        fillOverlay(scrim)");
+        sb.AppendLine("        stack.add(scrim)");
+        sb.AppendLine("        stack");
+        sb.AppendLine("    } else content");
+        sb.AppendLine("    root.add(center, BorderLayout.CENTER)");
+        sb.AppendLine("    if (isOpen && pane != null) {");
+        sb.AppendLine("        val drawer = JPanel(BorderLayout())");
+        sb.AppendLine("        drawer.preferredSize = Dimension(paneWidth, 0)");
+        sb.AppendLine("        // MAUI FlyoutPage chrome (light grouped background).");
+        sb.AppendLine("        drawer.background = Color(0xF2, 0xF2, 0xF7)");
+        sb.AppendLine("        drawer.add(buildSwingWidget(pane), BorderLayout.CENTER)");
+        sb.AppendLine("        root.add(drawer, BorderLayout.WEST)");
+        sb.AppendLine("    }");
+        sb.AppendLine("    return root");
+        sb.AppendLine("}");
+        sb.AppendLine();
+        sb.AppendLine("/**");
+        sb.AppendLine(" * Jetpack Compose mapping for Flyout. Children[0] is the drawer sheet and");
+        sb.AppendLine(" * Children[1] is the detail content. isOpen drives the drawer state and");
+        sb.AppendLine(" * paneWidth sizes ModalDrawerSheet. Dismissing the drawer runs onDismiss.");
+        sb.AppendLine(" */");
+        sb.AppendLine("@Suppress(\"unused\")");
+        sb.AppendLine("private const val SmallSharpFlyoutCompose = \"\"\"");
+        sb.AppendLine("@Composable");
+        sb.AppendLine("fun SmallSharpFlyout(");
+        sb.AppendLine("    node: SmallSharpWidget,");
+        sb.AppendLine("    renderChild: @Composable (SmallSharpWidget) -> Unit");
+        sb.AppendLine(") {");
+        sb.AppendLine("    val isOpen = node.boolProp(\"isOpen\")");
+        sb.AppendLine("    val paneWidth = node.doubleProp(\"paneWidth\", 250.0).dp");
+        sb.AppendLine("    val pane = node.children.getOrNull(0)");
+        sb.AppendLine("    val detail = node.children.getOrNull(1)");
+        sb.AppendLine("    val onDismiss = node.prop(\"onDismiss\")");
+        sb.AppendLine("    val drawerState = rememberDrawerState(");
+        sb.AppendLine("        initialValue = if (isOpen) DrawerValue.Open else DrawerValue.Closed");
+        sb.AppendLine("    )");
+        sb.AppendLine("    var wasOpen by remember { mutableStateOf(false) }");
+        sb.AppendLine("    LaunchedEffect(isOpen) {");
+        sb.AppendLine("        if (isOpen && drawerState.currentValue != DrawerValue.Open) drawerState.open()");
+        sb.AppendLine("        else if (!isOpen && drawerState.currentValue != DrawerValue.Closed) drawerState.close()");
+        sb.AppendLine("    }");
+        sb.AppendLine("    LaunchedEffect(drawerState.currentValue, isOpen) {");
+        sb.AppendLine("        if (isOpen && drawerState.currentValue == DrawerValue.Open) {");
+        sb.AppendLine("            wasOpen = true");
+        sb.AppendLine("        } else if (wasOpen && isOpen && drawerState.currentValue == DrawerValue.Closed) {");
+        sb.AppendLine("            wasOpen = false");
+        sb.AppendLine("            if (onDismiss != null) ssCallBlock(onDismiss)");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
+        sb.AppendLine("    ModalNavigationDrawer(");
+        sb.AppendLine("        drawerState = drawerState,");
+        sb.AppendLine("        drawerContent = {");
+        sb.AppendLine("            ModalDrawerSheet(modifier = Modifier.width(paneWidth)) {");
+        sb.AppendLine("                if (pane != null && pane.kind.isNotEmpty()) renderChild(pane)");
+        sb.AppendLine("            }");
+        sb.AppendLine("        }");
+        sb.AppendLine("    ) {");
+        sb.AppendLine("        if (detail != null && detail.kind.isNotEmpty()) renderChild(detail)");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        sb.AppendLine("\"\"\"");
+        sb.AppendLine();
         sb.AppendLine("fun main(args: Array<String>) {");
         sb.AppendLine($"    val selectedApp = args.firstOrNull {{ !it.startsWith(\"--\") }} ?: \"{entryClass}\"");
         sb.AppendLine("    val smokeTest = args.contains(\"--smoke-test\") || args.contains(\"--headless\")");
+        sb.AppendLine("    val inspectorHost = args.firstOrNull { it.startsWith(\"--inspector-host=\") }?.substringAfter(\"=\")");
+        sb.AppendLine("    if (!smokeTest) {");
+        sb.AppendLine("        // Emulator loopback to host is 10.0.2.2; override with --inspector-host= for device/LAN.");
+        sb.AppendLine("        SmallSharpDevInspector.connect(hostIp = inspectorHost ?: \"10.0.2.2\")");
+        sb.AppendLine("    }");
         sb.AppendLine("    if (smokeTest || GraphicsEnvironment.isHeadless() || ssCreateMvuApp(selectedApp) == null) {");
         sb.AppendLine("        ssRunSmokeTest(selectedApp)");
         sb.AppendLine("        return");
@@ -395,13 +635,14 @@ public class KotlinEmitter
         sb.AppendLine($"        val frame = JFrame(\"{projectName} — Native Kotlin ($selectedApp)\")");
         sb.AppendLine("        frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE");
         sb.AppendLine("        frame.size = Dimension(720, 520)");
-        sb.AppendLine("        val root = JPanel(BorderLayout()).apply { background = Color(0x11, 0x11, 0x1B) }");
+        sb.AppendLine("        // Light content canvas so migrated MAUI pages match ContentPage chrome.");
+        sb.AppendLine("        val root = JPanel(BorderLayout()).apply { background = Color.WHITE }");
         sb.AppendLine("        val host = JPanel(BorderLayout()).apply {");
-        sb.AppendLine("            background = Color(0x11, 0x11, 0x1B)");
-        sb.AppendLine("            border = BorderFactory.createEmptyBorder(16, 16, 16, 16)");
+        sb.AppendLine("            background = Color.WHITE");
+        sb.AppendLine("            border = BorderFactory.createEmptyBorder(0, 0, 0, 0)");
         sb.AppendLine("        }");
         sb.AppendLine("        val stateBar = JLabel(\"State: ...\").apply {");
-        sb.AppendLine("            foreground = Color(0xA6, 0xAD, 0xC8)");
+        sb.AppendLine("            foreground = Color(0x3A, 0x3A, 0x3C)");
         sb.AppendLine("            border = BorderFactory.createEmptyBorder(8, 14, 8, 14)");
         sb.AppendLine("        }");
         sb.AppendLine();
@@ -431,13 +672,16 @@ public class KotlinEmitter
         sb.AppendLine("            addActionListener { (selectedItem as? String)?.let(::mount) }");
         sb.AppendLine("        }");
         sb.AppendLine("        val header = JPanel(BorderLayout()).apply {");
-        sb.AppendLine("            background = Color(0x18, 0x18, 0x25)");
-        sb.AppendLine("            border = BorderFactory.createEmptyBorder(10, 14, 10, 14)");
-        sb.AppendLine($"            add(JLabel(\"{projectName} — Native Kotlin\").apply {{ foreground = Color.WHITE }}, BorderLayout.WEST)");
+        sb.AppendLine("            background = Color(0xF2, 0xF2, 0xF7)");
+        sb.AppendLine("            border = BorderFactory.createCompoundBorder(");
+        sb.AppendLine("                BorderFactory.createMatteBorder(0, 0, 1, 0, Color(0xC6, 0xC6, 0xC8)),");
+        sb.AppendLine("                BorderFactory.createEmptyBorder(10, 14, 10, 14))");
+        sb.AppendLine($"            add(JLabel(\"{projectName} — Native Kotlin\").apply {{ foreground = Color(0x1C, 0x1C, 0x1E) }}, BorderLayout.WEST)");
         sb.AppendLine("            add(picker, BorderLayout.EAST)");
         sb.AppendLine("        }");
         sb.AppendLine("        val footer = JPanel(BorderLayout()).apply {");
-        sb.AppendLine("            background = Color(0x18, 0x18, 0x25)");
+        sb.AppendLine("            background = Color(0xF2, 0xF2, 0xF7)");
+        sb.AppendLine("            border = BorderFactory.createMatteBorder(1, 0, 0, 0, Color(0xC6, 0xC6, 0xC8))");
         sb.AppendLine("            add(stateBar, BorderLayout.WEST)");
         sb.AppendLine("        }");
         sb.AppendLine("        root.add(header, BorderLayout.NORTH)");
@@ -770,6 +1014,7 @@ sealed class SmallSharpCmd {
     data class Delay(val ms: Long, val key: String?, val msg: Any?) : SmallSharpCmd()
     data class Batch(val cmds: List<SmallSharpCmd>) : SmallSharpCmd()
     data class Cancel(val key: String) : SmallSharpCmd()
+    data class Animate(val key: String) : SmallSharpCmd()
     data class RunTask(val task: SmallSharpTask, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
     data class RunBlock(val work: Any?, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
 
@@ -784,6 +1029,7 @@ sealed class SmallSharpCmd {
             return if (cmds.isEmpty()) None else Batch(cmds)
         }
         fun cancel(key: Any?): SmallSharpCmd = Cancel(ssKeyString(key))
+        fun animate(key: Any?): SmallSharpCmd = Animate(ssKeyString(key))
     }
 }
 
@@ -938,6 +1184,7 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
             is SmallSharpCmd.OfMsg -> SmallSharpAsyncPools.workers.submit { dispatch(cmd.msg) }
             is SmallSharpCmd.Batch -> cmd.cmds.forEach { execute(it) }
             is SmallSharpCmd.Cancel -> activeCmds.remove(cmd.key)?.invoke()
+            is SmallSharpCmd.Animate -> { /* host chrome; no-op unless platform wires animationKey */ }
             is SmallSharpCmd.Delay -> {
                 val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
                 val cancelled = AtomicBoolean(false)
@@ -1054,6 +1301,17 @@ fun ssWidgetFlag(target: Any?, flag: String): Any? {
 fun ssWidgetAdd(target: Any?, child: Any?): Any? {
     if (target is SmallSharpWidget && child is SmallSharpWidget) {
         target.children.add(child)
+        return target
+    }
+    return target
+}
+
+fun ssWidgetSetChild(target: Any?, index: Int, child: Any?): Any? {
+    if (target is SmallSharpWidget && child is SmallSharpWidget) {
+        while (target.children.size <= index) {
+            target.children.add(SmallSharpWidget(""))
+        }
+        target.children[index] = child
         return target
     }
     return target
@@ -1533,6 +1791,11 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
         private readonly HashSet<string> _locals;
         private readonly Dictionary<string, int> _blockParamDepth = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _varTypes = new(StringComparer.Ordinal);
+        private readonly string _className;
+        private readonly string _selector;
+        private readonly string _sourceFile;
+        private readonly int _startLine;
+        private readonly string _body;
         private int _tempCounter;
 
         public MethodBodyTranspiler(
@@ -1540,13 +1803,33 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             HashSet<string> workspaceClasses,
             HashSet<string> ivars,
             HashSet<string> paramsSet,
-            HashSet<string> localsSet)
+            HashSet<string> localsSet,
+            string className,
+            string selector,
+            string sourceFile,
+            int startLine,
+            string body)
         {
             _mapper = mapper;
             _workspaceClasses = workspaceClasses;
             _ivars = ivars;
             _params = paramsSet;
             _locals = new HashSet<string>(localsSet, StringComparer.Ordinal);
+            _className = className;
+            _selector = selector;
+            _sourceFile = sourceFile;
+            _startLine = startLine;
+            _body = body;
+        }
+
+        private int HaltSourceLine()
+        {
+            var idx = _body.IndexOf("self halt", StringComparison.Ordinal);
+            if (idx < 0) return Math.Max(1, _startLine);
+            var lineOffset = 0;
+            for (int i = 0; i < idx; i++)
+                if (_body[i] == '\n') lineOffset++;
+            return Math.Max(1, _startLine) + lineOffset + 1;
         }
 
         public List<string> Transpile(string body, IReadOnlyList<string> headerTemps)
@@ -1998,7 +2281,12 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return "run { println(); null }";
 
             if (selector is "halt" or "inspect")
-                return kotlinReceiver;
+            {
+                var line = HaltSourceLine();
+                var location = EscapeKotlinString($"{_className}>>{_selector}");
+                var file = EscapeKotlinString(string.IsNullOrEmpty(_sourceFile) ? "unknown.st" : _sourceFile);
+                return $"run {{ SmallSharpDevInspector.halt({location}, {file}, {line}); {kotlinReceiver} }}";
+            }
 
             var mappedName = EscapeKotlinIdent(ToCamelCase(selector));
             var target = _varTypes.TryGetValue(rawReceiver, out var knownType)
@@ -2062,6 +2350,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"SmallSharpCmd.batch({kotlinArgs[0]})";
             if (recvTrim == "Cmd" && selector == "cancel:" && kotlinArgs.Count == 1)
                 return $"SmallSharpCmd.cancel({kotlinArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "animate:" && kotlinArgs.Count == 1)
+                return $"SmallSharpCmd.animate({kotlinArgs[0]})";
             if (recvTrim == "Sub" && selector == "batch:" && kotlinArgs.Count == 1)
                 return $"SmallSharpSub.batch({kotlinArgs[0]})";
             if (recvTrim == "Sub" && selector == "key:every:dispatch:" && kotlinArgs.Count == 3)
@@ -2143,6 +2433,10 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             // Widget container & property messages
             if (selector == "add:" && kotlinArgs.Count == 1)
                 return $"ssWidgetAdd({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "flyout:" && kotlinArgs.Count == 1)
+                return $"ssWidgetSetChild({recvKotlin}, 0, {kotlinArgs[0]})";
+            if (selector == "detail:" && kotlinArgs.Count == 1)
+                return $"ssWidgetSetChild({recvKotlin}, 1, {kotlinArgs[0]})";
             if (WidgetPropSelectors.Contains(selector) && kotlinArgs.Count == 1)
                 return $"ssWidgetProp({recvKotlin}, {EscapeKotlinString(selector.TrimEnd(':'))}, {kotlinArgs[0]})";
 

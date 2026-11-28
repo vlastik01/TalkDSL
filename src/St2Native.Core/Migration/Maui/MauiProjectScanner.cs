@@ -90,6 +90,9 @@ public static class MauiProjectScanner
                 DetectEntryPageFromAppCs(csFile, project);
             }
 
+            var csText = File.ReadAllText(csFile);
+            NoteRemovedMauiArtifacts(csText, rel, project);
+
             if (csFile.EndsWith(".xaml.cs", StringComparison.OrdinalIgnoreCase))
                 continue;
 
@@ -127,7 +130,9 @@ public static class MauiProjectScanner
                 InspectCodeBehind(codeBehind, Path.GetRelativePath(fullRoot, codeBehind), parsed, project.Diagnostics);
             }
 
-            parsed.AppClassName = BuildAppClassName(parsed.PageName, project.ProjectName);
+            parsed.AppClassName = parsed.IsFlyoutPage
+                ? "MigratedFlyoutApp"
+                : BuildAppClassName(parsed.PageName, project.ProjectName);
             project.Pages.Add(parsed);
         }
 
@@ -185,14 +190,36 @@ public static class MauiProjectScanner
             }
         }
 
-        // Resolve default entry page if App.xaml.cs / AppShell did not specify one.
-        if (string.IsNullOrWhiteSpace(project.EntryPageName) ||
-            !project.Pages.Any(p => p.PageName.Equals(project.EntryPageName, StringComparison.OrdinalIgnoreCase)))
+        // Resolve entry: prefer AppShell routes that have migrated XAML (code-only WelcomePage is skipped).
+        ResolveEntryPage(project);
+
+        // Visual style catalog + apply Style/StaticResource, then hoist Behaviors/Effects/VSM/Triggers to VM.
+        var catalog = MauiStyleCatalog.Load(project);
+        project.StyleCatalog = catalog;
+        foreach (var page in project.Pages)
         {
-            project.EntryPageName = project.Pages
-                .FirstOrDefault(p => p.PageName.Equals("MainPage", StringComparison.OrdinalIgnoreCase))?.PageName
-                ?? project.Pages.FirstOrDefault()?.PageName;
+            catalog.LoadXamlResources(
+                page.XamlFilePath,
+                Path.GetRelativePath(fullRoot, page.XamlFilePath),
+                project.Diagnostics);
+            catalog.ApplyToTree(page.RootContent, project.Diagnostics);
+            catalog.ApplyToTree(page.FlyoutContent, project.Diagnostics);
+            catalog.ApplyToTree(page.DetailContent, project.Diagnostics);
         }
+
+        catalog.ReportSummary(project);
+
+        foreach (var key in catalog.UnresolvedKeys)
+        {
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Warning,
+                fullRoot,
+                null,
+                $"StaticResource:{key}",
+                $"Resource '{key}' was referenced but not found in App/Resources dictionaries."));
+        }
+
+        MauiInteractionHoister.Hoist(project);
 
         return project;
     }
@@ -250,6 +277,52 @@ public static class MauiProjectScanner
         }
     }
 
+    private static void NoteRemovedMauiArtifacts(string source, string relativePath, MauiProjectInfo project)
+    {
+        if (source.Contains("ConfigureMauiHandlers", StringComparison.Ordinal))
+        {
+            var handlerPattern = new Regex(
+                @"AddHandler\s*\(\s*typeof\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*\)\s*,\s*typeof\s*\(\s*(?<handler>[A-Za-z_][A-Za-z0-9_]*)\s*\)|AddHandler<\s*[^,>]+,\s*(?<handler>[A-Za-z_][A-Za-z0-9_]*)\s*>",
+                RegexOptions.Compiled);
+            foreach (Match m in handlerPattern.Matches(source))
+            {
+                var handler = m.Groups["handler"].Value;
+                if (project.RemovedMauiHandlers.Contains(handler)) continue;
+                project.RemovedMauiHandlers.Add(handler);
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    relativePath,
+                    null,
+                    "ConfigureMauiHandlers",
+                    $"Dropped MAUI handler registration '{handler}'. The migrated module does not reference Microsoft.Maui or ConfigureMauiHandlers.",
+                    "Flyout chrome is a static SmallSharp binding (SplitView / NavigationSplitView / ModalNavigationDrawer), not a MAUI handler."));
+            }
+
+            if (project.RemovedMauiHandlers.Count == 0)
+            {
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    relativePath,
+                    null,
+                    "ConfigureMauiHandlers",
+                    "Dropped ConfigureMauiHandlers. The migrated module has no Microsoft.Maui handler registrations."));
+            }
+        }
+
+        if (source.Contains("DependencyService", StringComparison.Ordinal) ||
+            source.Contains("ApplyStatusBar", StringComparison.Ordinal) ||
+            source.Contains("IFlyoutChrome", StringComparison.Ordinal))
+        {
+            project.UsesFlyoutChrome = true;
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                relativePath,
+                null,
+                "FlyoutChrome",
+                "Moved platform status-bar calls out of DependencyService / MAUI handlers into FlyoutChrome platform extensions (.ios.st, .android.st, .macos.st, .win.st) and smallsharp.interop.json static templates."));
+        }
+    }
+
     private static void DetectEntryPageFromAppCs(string appCsPath, MauiProjectInfo project)
     {
         var text = File.ReadAllText(appCsPath);
@@ -280,20 +353,70 @@ public static class MauiProjectScanner
                     null,
                     "AppShell",
                     $"AppShell defines {shellContents.Count} ShellContent routes; multi-page Shell navigation is not automatically wired in MVP.",
-                    "Each ContentPage is emitted as its own SmalltalkMVUApp class; compose tabs/routes in a root MVU model."));
+                    "Each ContentPage is emitted as its own SmalltalkMVUApp class; compose tabs/routes in a root MVU model. Pick a Gallery page in Projects.st #entryClass."));
             }
 
-            var first = shellContents.FirstOrDefault();
-            var contentTemplate = first?.Attribute("ContentTemplate")?.Value;
-            if (!string.IsNullOrWhiteSpace(contentTemplate))
+            foreach (var shellContent in shellContents)
             {
+                var contentTemplate = shellContent.Attribute("ContentTemplate")?.Value;
+                if (string.IsNullOrWhiteSpace(contentTemplate))
+                    continue;
                 var m = Regex.Match(contentTemplate, @"DataTemplate\s+(?:[A-Za-z0-9_]+:)?(?<page>[A-Za-z_][A-Za-z0-9_]*)");
-                if (m.Success)
-                    project.EntryPageName = m.Groups["page"].Value;
+                if (!m.Success)
+                    continue;
+                var page = m.Groups["page"].Value;
+                if (!project.ShellRoutePageNames.Contains(page, StringComparer.OrdinalIgnoreCase))
+                    project.ShellRoutePageNames.Add(page);
             }
+
+            if (project.ShellRoutePageNames.Count > 0)
+                project.EntryPageName = project.ShellRoutePageNames[0];
         }
         catch
         {
+        }
+    }
+
+    private static void ResolveEntryPage(MauiProjectInfo project)
+    {
+        bool Exists(string? name) =>
+            !string.IsNullOrWhiteSpace(name) &&
+            project.Pages.Any(p => p.PageName.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        // Prefer first AppShell route that has a migrated XAML page (skip code-only WelcomePage, etc.).
+        foreach (var route in project.ShellRoutePageNames)
+        {
+            if (Exists(route))
+            {
+                project.EntryPageName = route;
+                return;
+            }
+        }
+
+        if (Exists(project.EntryPageName))
+            return;
+
+        // Shell galleries are often code-only (no XAML). Prefer a real sample page over alphabetical first.
+        project.EntryPageName = project.Pages
+            .FirstOrDefault(p => p.PageName.Equals("WelcomePage", StringComparison.OrdinalIgnoreCase))?.PageName
+            ?? project.Pages.FirstOrDefault(p => p.PageName.Equals("MainPage", StringComparison.OrdinalIgnoreCase))?.PageName
+            ?? project.Pages.FirstOrDefault(p => p.PageName.Contains("Gallery", StringComparison.OrdinalIgnoreCase))?.PageName
+            ?? project.Pages.FirstOrDefault(p =>
+                p.PageName.EndsWith("BehaviorPage", StringComparison.OrdinalIgnoreCase) &&
+                p.ViewModel is not null)?.PageName
+            ?? project.Pages.FirstOrDefault(p => p.ViewModel is not null)?.PageName
+            ?? project.Pages.FirstOrDefault()?.PageName;
+
+        if (project.ShellRoutePageNames.Count > 0 &&
+            !Exists(project.ShellRoutePageNames[0]) &&
+            !string.IsNullOrWhiteSpace(project.EntryPageName))
+        {
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                "AppShell.xaml",
+                null,
+                "EntryPage",
+                $"AppShell starts at '{project.ShellRoutePageNames[0]}' (no XAML). Entry MVU set to '{project.EntryPageName}'. Change Projects.st #entryClass to another *PageApp."));
         }
     }
 

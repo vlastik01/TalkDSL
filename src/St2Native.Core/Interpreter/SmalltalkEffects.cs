@@ -97,6 +97,11 @@ public sealed class StEffectRunner : IDisposable
     private readonly object _subLock = new();
     private volatile bool _disposed;
 
+    /// <summary>
+    /// Optional host hook for <see cref="StCmdKind.Animate"/> (Live Avalonia plays registered widget chrome).
+    /// </summary>
+    public Action<string>? AnimateKeyHandler { get; set; }
+
     public StEffectRunner(
         SmalltalkInterpreter interpreter,
         Action<object?> dispatch,
@@ -135,6 +140,11 @@ public sealed class StEffectRunner : IDisposable
             case StCmdKind.Batch:
                 foreach (var child in cmd.Commands)
                     Execute(child);
+                break;
+
+            case StCmdKind.Animate:
+                if (!string.IsNullOrEmpty(cmd.Key))
+                    AnimateKeyHandler?.Invoke(cmd.Key);
                 break;
 
             case StCmdKind.Cancel:

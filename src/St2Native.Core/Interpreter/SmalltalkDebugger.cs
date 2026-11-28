@@ -91,11 +91,31 @@ public sealed class SmalltalkDebugger
     public IDisposable BeginAsyncContext(string label, string? originSummary = null)
     {
         var previous = _execCtx.Value;
-        _execCtx.Value = new DebugExecutionContext
+        var next = new DebugExecutionContext
         {
             Label = label,
             OriginSummary = originSummary
         };
+
+        // Cmd/Task workers get a fresh frame stack; carry an active step session so
+        // Step Into/Over does not silently become Continue at the async boundary.
+        if (previous is not null)
+        {
+            lock (_lock)
+            {
+                if (previous.BreakOnNextStatement
+                    || previous.PendingMode is DebugStepAction.StepInto
+                        or DebugStepAction.StepOver
+                        or DebugStepAction.StepOut)
+                {
+                    next.PendingMode = DebugStepAction.StepInto;
+                    next.StepTargetDepth = int.MaxValue;
+                    next.BreakOnNextStatement = true;
+                }
+            }
+        }
+
+        _execCtx.Value = next;
         return new AsyncContextScope(this, previous);
     }
 
@@ -149,14 +169,14 @@ public sealed class SmalltalkDebugger
 
     public void RequestShutdown()
     {
-        ManualResetEventSlim? gate;
         lock (_lock)
         {
             _shutdownRequested = true;
             _resumeAction = DebugStepAction.Abort;
-            gate = _pauseGate;
+            // Set under the lock so Resume/Dispose cannot race on a disposed gate.
+            try { _pauseGate?.Set(); }
+            catch (ObjectDisposedException) { }
         }
-        gate?.Set();
     }
 
     private void ThrowIfCancelled()
@@ -436,39 +456,47 @@ public sealed class SmalltalkDebugger
             }
 
             DebugStepAction chosen;
+            ManualResetEventSlim? toDispose;
             lock (_lock)
             {
                 chosen = (cancelled || _shutdownRequested) ? DebugStepAction.Abort : _resumeAction;
                 IsPaused = false;
                 CurrentPause = null;
+                // Drop the public gate reference before Dispose so Resume cannot Set a disposed event.
+                toDispose = _pauseGate;
                 _pauseGate = null;
 
                 switch (chosen)
                 {
                     case DebugStepAction.Continue:
                         ctx.PendingMode = DebugStepAction.Continue;
+                        ctx.BreakOnNextStatement = false;
                         ctx.StepTargetDepth = -1;
                         break;
                     case DebugStepAction.StepInto:
                         ctx.PendingMode = DebugStepAction.StepInto;
+                        ctx.BreakOnNextStatement = false;
                         ctx.StepTargetDepth = int.MaxValue;
                         break;
                     case DebugStepAction.StepOver:
                         ctx.PendingMode = DebugStepAction.StepOver;
+                        ctx.BreakOnNextStatement = false;
                         ctx.StepTargetDepth = depthAtPause;
                         break;
                     case DebugStepAction.StepOut:
                         ctx.PendingMode = DebugStepAction.StepOut;
+                        ctx.BreakOnNextStatement = false;
                         ctx.StepTargetDepth = depthAtPause;
                         break;
                     case DebugStepAction.Abort:
                         ctx.PendingMode = DebugStepAction.Continue;
+                        ctx.BreakOnNextStatement = false;
                         ctx.StepTargetDepth = -1;
                         break;
                 }
             }
 
-            gate.Dispose();
+            toDispose?.Dispose();
             Resumed?.Invoke();
 
             if (chosen == DebugStepAction.Abort)
@@ -482,24 +510,62 @@ public sealed class SmalltalkDebugger
 
     public void Resume(DebugStepAction action)
     {
-        ManualResetEventSlim? gate;
         lock (_lock)
         {
+            // Ignore duplicate F10 / button+key after the pause already resumed.
+            if (!IsPaused || _pauseGate is null)
+                return;
+
             _resumeAction = action;
-            gate = _pauseGate;
+            try { _pauseGate.Set(); }
+            catch (ObjectDisposedException) { }
         }
-        gate?.Set();
     }
 
-    public void ResetStepState()
+    /// <summary>
+    /// Clears pending step mode for the current async execution context.
+    /// Skips while paused or while a step session is active so live MVU
+    /// update→view / queue cycles do not kill Step Into/Over mid-session.
+    /// Pass <paramref name="force"/> when starting a fresh Do It / Debug It.
+    /// </summary>
+    public void ResetStepState(bool force = false)
     {
+        if (!force && IsPaused)
+            return;
+
         var ctx = _execCtx.Value;
         if (ctx is null) return;
         lock (_lock)
         {
+            if (!force)
+            {
+                if (ctx.BreakOnNextStatement)
+                    return;
+                if (ctx.PendingMode is DebugStepAction.StepInto
+                    or DebugStepAction.StepOver
+                    or DebugStepAction.StepOut)
+                    return;
+            }
+
             ctx.PendingMode = DebugStepAction.Continue;
             ctx.StepTargetDepth = -1;
             ctx.BreakOnNextStatement = false;
+        }
+    }
+
+    public bool HasActiveStepSession
+    {
+        get
+        {
+            var ctx = _execCtx.Value;
+            if (ctx is null) return false;
+            lock (_lock)
+            {
+                return ctx.BreakOnNextStatement
+                    || ctx.PendingMode is DebugStepAction.StepInto
+                        or DebugStepAction.StepOver
+                        or DebugStepAction.StepOut;
+            }
         }
     }
 

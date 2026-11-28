@@ -1,0 +1,44 @@
+---
+description: SmallSharp Flyout (SplitView-backed) MVU architecture, deterministic vs. Flyout Migration Agent routing, and PR workflow conventions
+globs:
+  - "**/*.st"
+  - "**/*.cs"
+  - "**/*.axaml"
+  - "**/smallsharp.interop.json"
+alwaysApply: false
+---
+
+# SmallSharp `Flyout` Architecture & Migration Rules
+
+## 1. Core Architectural Invariants
+- **No MAUI or Runtime Reflection:** Never introduce `Microsoft.Maui.*` dependencies, MAUI handlers, `DependencyService`, or runtime reflection/trimmer-unsafe dynamic invocation in `Flyout` apps or emitters.
+- **MVU Lifecycle (`Shared/*.st`):**
+  - Subclass `SmalltalkMVUApp` with `init`, `update:model:`, and `view:dispatch:` (`<protocol: 'mvu-lifecycle'>`, `<protocol: 'ui-views'>`).
+  - Store `isFlyoutOpen`, active route/page, and menu/content state in an immutable dictionary returned by `init`.
+  - Use `msg match: #{ ... #_ -> [ model ] }` in `update:model:` and immutable dictionary updates (`at:putImmutable:`) for `#toggleFlyout`, `#closeFlyout`, and route selection.
+- **`Flyout` Widget DSL (`SplitView`-Backed):**
+  - Build `Flyout` in `view:dispatch:` using:
+    - `isOpen: (model at: #isFlyoutOpen)`
+    - `paneWidth: <number>` (typically `250`–`260`)
+    - `onDismiss: [ dispatch value: #closeFlyout ]`
+    - `flyout: (...)` (mapped to `Children[0]`)
+    - `detail: (...)` (mapped to `Children[1]`)
+  - End every widget cascade with `; yourself`.
+  - Keep `view:dispatch:` pure/declarative; place state transitions and side-effect orchestration in `update:model:` or platform extensions.
+
+## 2. Multi-Layer Alignment Across SmallSharp
+- **`SmalltalkParser`:** Map `flyout:` (`Children[0]`) and `detail:` (`Children[1]`) into `Children` in exact order while preserving `isOpen`, `paneWidth`, and `onDismiss` across nested blocks, arrays, dictionaries, and strings.
+- **Live Desktop Runtime (`LiveDesktopAppWindow` / `SmallSharpDesktopRuntime`):** Render `Flyout` via Avalonia `SplitView` (`OpenPaneLength`, `CompactPaneLength = 0`, `Inline` on wide viewports vs. `Overlay` on compact viewports, and `PaneClosing` wired to `onDismiss`).
+- **Native Emitters:**
+  - `SwiftEmitter`: Emit `NavigationSplitView` synced to `isOpen` and `paneWidth`.
+  - `KotlinEmitter`: Emit `ModalNavigationDrawer` + `ModalDrawerSheet` synced to `isOpen` and `paneWidth`.
+  - `CSharpDesktopEmitter` / `CSharpEmitter`: Emit `Avalonia.Controls.SplitView` / AOT-safe static bindings without reflection.
+- **Platform Partitions:** Route platform-specific logic into `Platforms/iOS/*.ios.st`, `Platforms/Android/*.android.st`, `Platforms/macOS/*.macos.st`, or `Platforms/Windows/*.win.st` and `smallsharp.interop.json`.
+
+## 3. Deterministic vs. Flyout Migration Agent Routing
+- **Use Deterministic Conversion First** when the MAUI `FlyoutPage` has standard `Flyout` + `Detail` + `IsPresented`/selection state, no custom MAUI handlers or OS/device APIs, no imperative navigation/lifecycle overrides, and only already-supported selectors/widgets.
+- **Escalate to the Flyout Migration Agent** when encountering imperative C# handlers/lifecycle overrides, platform/native interop requirements (`.ios.st`, `.android.st`, `.macos.st`, `.win.st`, `smallsharp.interop.json`), ambiguous bindings, or any failure in `SmalltalkParser`, `St2Native.Cli`, or `dotnet build`.
+
+## 4. PR & Verification Discipline
+- Do not create feature branches. Make Flyout changes directly on `develop`, with clear notes on any non-trivial MAUI-to-MVU translations.
+- Verify with `dotnet build` and `St2Native.Cli` before marking a `Flyout` migration ready for review or promotion from `develop` to `main`.

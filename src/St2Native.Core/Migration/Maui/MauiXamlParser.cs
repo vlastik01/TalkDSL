@@ -34,18 +34,22 @@ public static class MauiXamlParser
         var root = doc.Root;
         if (root is null) return null;
 
-        // Only migrate ContentPage roots in MVP; report ResourceDictionary / Shell / Views.
-        if (!root.Name.LocalName.Equals("ContentPage", StringComparison.Ordinal))
+        if (root.Name.LocalName.Equals("FlyoutPage", StringComparison.Ordinal))
+            return ParseFlyoutPage(root, xamlPath, relativePath, diagnostics);
+
+        // ContentPage and subclasses used as XAML roots (e.g. CommunityToolkit BasePage).
+        if (!IsMigratablePageRoot(root.Name.LocalName))
         {
             if (!root.Name.LocalName.Equals("ResourceDictionary", StringComparison.Ordinal) &&
-                !root.Name.LocalName.Equals("Application", StringComparison.Ordinal))
+                !root.Name.LocalName.Equals("Application", StringComparison.Ordinal) &&
+                !root.Name.LocalName.Equals("Shell", StringComparison.Ordinal))
             {
                 diagnostics.Add(new MauiMigrationDiagnostic(
                     MauiDiagnosticSeverity.Warning,
                     relativePath,
                     GetLine(root),
                     root.Name.LocalName,
-                    $"Skipping XAML root <{root.Name.LocalName}>; MVP migrates <ContentPage> roots."));
+                    $"Skipping XAML root <{root.Name.LocalName}>; migrates ContentPage / *Page roots (not Shell/ContentView)."));
             }
             return null;
         }
@@ -56,37 +60,54 @@ public static class MauiXamlParser
             ? xClass.Split('.').Last()
             : Path.GetFileNameWithoutExtension(xamlPath);
 
+        // Abstract/base page definitions (Pages/Base/BasePage) are not runnable apps.
+        if (pageName.Equals("BasePage", StringComparison.OrdinalIgnoreCase) ||
+            relativePath.Contains($"{Path.DirectorySeparatorChar}Base{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) ||
+            relativePath.Contains("/Base/", StringComparison.OrdinalIgnoreCase))
+        {
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                relativePath,
+                GetLine(root),
+                pageName,
+                $"Skipping base page definition <{root.Name.LocalName}> '{pageName}'."));
+            return null;
+        }
+
         var dataType = root.Attributes()
             .FirstOrDefault(a => a.Name.LocalName == "DataType")?.Value;
 
         string? bindingContextType = null;
         var bcElement = root.Elements()
-            .FirstOrDefault(e => e.Name.LocalName == "ContentPage.BindingContext");
+            .FirstOrDefault(e =>
+                e.Name.LocalName.Equals("ContentPage.BindingContext", StringComparison.Ordinal) ||
+                e.Name.LocalName.EndsWith(".BindingContext", StringComparison.Ordinal));
         if (bcElement is not null)
         {
             bindingContextType = bcElement.Elements().FirstOrDefault()?.Name.LocalName;
         }
 
-        // Locate visual content child (ignoring ContentPage.Resources, ContentPage.BindingContext, ToolbarItems, etc.).
+        // Locate visual content child (ignoring *.Resources, *.BindingContext, TitleView, ToolbarItems, etc.).
         XElement? contentElement = null;
+        XElement? titleViewElement = null;
         foreach (var child in root.Elements())
         {
-            if (child.Name.LocalName == "ContentPage.Content")
+            var local = child.Name.LocalName;
+            if (local.Equals("ContentPage.Content", StringComparison.Ordinal) ||
+                local.EndsWith(".Content", StringComparison.Ordinal))
             {
                 contentElement = child.Elements().FirstOrDefault();
                 break;
             }
-            if (child.Name.LocalName.Contains('.'))
+            if (local.EndsWith(".TitleView", StringComparison.Ordinal) ||
+                local.Equals("Shell.TitleView", StringComparison.Ordinal))
             {
-                if (child.Name.LocalName == "ContentPage.Resources")
-                {
-                    diagnostics.Add(new MauiMigrationDiagnostic(
-                        MauiDiagnosticSeverity.Warning,
-                        relativePath,
-                        GetLine(child),
-                        "ContentPage.Resources",
-                        "Page-level XAML Resources/Styles/Converters are not automatically converted; inline visual styles are preserved."));
-                }
+                titleViewElement = child.Elements().FirstOrDefault() ?? child;
+                continue;
+            }
+            if (local.Contains('.'))
+            {
+                // Page-level Resources / attached props are ingested elsewhere.
                 continue;
             }
             contentElement = child;
@@ -101,21 +122,244 @@ public static class MauiXamlParser
             ExplicitBindingContextType = bindingContextType
         };
 
+        MauiXamlNode? body = null;
         if (contentElement is not null)
+            body = ParseElement(contentElement, relativePath, diagnostics);
+
+        // Shell.TitleView / NavigationPage.TitleView → prepend as chrome (no Shell runtime).
+        if (titleViewElement is not null)
         {
-            page.RootContent = ParseElement(contentElement, relativePath, diagnostics);
+            var titleNode = ParseElement(titleViewElement, relativePath, diagnostics);
+            if (titleNode is not null)
+            {
+                var stack = new MauiXamlNode
+                {
+                    ElementName = "VerticalStackLayout",
+                    SourceFile = relativePath,
+                    Line = GetLine(root)
+                };
+                stack.Attributes["Spacing"] = "8";
+                stack.Children.Add(titleNode);
+                if (body is not null)
+                    stack.Children.Add(body);
+                page.RootContent = stack;
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    relativePath,
+                    GetLine(titleViewElement),
+                    pageName,
+                    "Baked Shell.TitleView / *.TitleView into the page VerticalStack (no Shell chrome)."));
+            }
+            else
+            {
+                page.RootContent = body;
+            }
         }
         else
+        {
+            page.RootContent = body;
+        }
+
+        if (page.RootContent is null)
         {
             diagnostics.Add(new MauiMigrationDiagnostic(
                 MauiDiagnosticSeverity.Warning,
                 relativePath,
                 GetLine(root),
                 pageName,
-                "ContentPage has no visual content child; emitting an empty VerticalStack."));
+                "Page has no visual content child; emitting an empty VerticalStack."));
         }
 
         return page;
+    }
+
+    /// <summary>
+    /// True for ContentPage and typical subclasses used as XAML roots (BasePage, CustomPage, …).
+    /// Shell / ContentView / ResourceDictionary stay excluded.
+    /// </summary>
+    public static bool IsMigratablePageRoot(string localName)
+    {
+        if (string.IsNullOrWhiteSpace(localName)) return false;
+        if (localName.Equals("ContentPage", StringComparison.Ordinal)) return true;
+        if (localName.Equals("Shell", StringComparison.Ordinal)) return false;
+        if (localName.Equals("ContentView", StringComparison.Ordinal)) return false;
+        if (localName.Equals("ResourceDictionary", StringComparison.Ordinal)) return false;
+        if (localName.Equals("Application", StringComparison.Ordinal)) return false;
+        // CommunityToolkit and app-specific page bases: BasePage, GalleryPage, etc.
+        return localName.EndsWith("Page", StringComparison.Ordinal);
+    }
+
+    private static MauiPageInfo ParseFlyoutPage(
+        XElement root,
+        string xamlPath,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        var xClass = root.Attributes()
+            .FirstOrDefault(a => a.Name.LocalName == "Class")?.Value;
+        var pageName = !string.IsNullOrWhiteSpace(xClass)
+            ? xClass.Split('.').Last()
+            : Path.GetFileNameWithoutExtension(xamlPath);
+
+        var dataType = root.Attributes()
+            .FirstOrDefault(a => a.Name.LocalName == "DataType")?.Value;
+
+        var page = new MauiPageInfo
+        {
+            PageName = pageName,
+            XamlFilePath = xamlPath,
+            ExplicitDataType = dataType,
+            IsFlyoutPage = true,
+            IsPresentedExpression = root.Attributes()
+                .FirstOrDefault(a => a.Name.LocalName == "IsPresented")?.Value
+        };
+
+        MauiXamlNode? flyout = null;
+        MauiXamlNode? detail = null;
+        string? flyoutTitle = null;
+        string? detailTitle = null;
+        foreach (var child in root.Elements())
+        {
+            var local = child.Name.LocalName;
+            if (local.Equals("FlyoutPage.Flyout", StringComparison.Ordinal))
+            {
+                flyoutTitle = ReadSlotPageTitle(child);
+                flyout = ParseSlot(child, relativePath, diagnostics);
+            }
+            else if (local.Equals("FlyoutPage.Detail", StringComparison.Ordinal))
+            {
+                detailTitle = ReadSlotPageTitle(child);
+                detail = ParseSlot(child, relativePath, diagnostics);
+            }
+        }
+
+        page.FlyoutContent = flyout;
+        page.DetailContent = detail;
+        page.FlyoutTitle = flyoutTitle;
+        page.DetailTitle = detailTitle;
+
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            relativePath,
+            GetLine(root),
+            pageName,
+            "MAUI FlyoutPage lowered to SmallSharp Flyout (Children[0] = flyout, Children[1] = detail). IsPresented becomes #isFlyoutOpen. No FlyoutPageHandler or Microsoft.Maui dependency is emitted."));
+
+        if (flyout is null || detail is null)
+        {
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Warning,
+                relativePath,
+                GetLine(root),
+                pageName,
+                "FlyoutPage is missing FlyoutPage.Flyout or FlyoutPage.Detail; the empty slot becomes an empty VerticalStack."));
+        }
+
+        return page;
+    }
+
+    private static MauiXamlNode? ParseSlot(
+        XElement slotElement,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        var inner = FirstContentElement(slotElement);
+        if (inner is null) return null;
+        return UnwrapShell(ParseElement(inner, relativePath, diagnostics));
+    }
+
+    /// <summary>
+    /// Reads <c>ContentPage.Title</c> (or nested NavigationPage/ContentPage Title) before shell unwrap,
+    /// so Detail can emit Mac Catalyst NavigationPage chrome ("Menu" + centered title).
+    /// </summary>
+    private static string? ReadSlotPageTitle(XElement slotElement)
+    {
+        var inner = FirstContentElement(slotElement);
+        while (inner is not null)
+        {
+            var title = inner.Attributes()
+                .FirstOrDefault(a => a.Name.LocalName.Equals("Title", StringComparison.OrdinalIgnoreCase))
+                ?.Value?.Trim();
+            if (!string.IsNullOrWhiteSpace(title))
+                return title;
+
+            if (inner.Name.LocalName is "NavigationPage" or "ContentPage" or "FlyoutPage")
+            {
+                inner = FirstContentElement(inner);
+                continue;
+            }
+            break;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Skips XAML constructor wrappers such as <c>x:Arguments</c> so NavigationPage detail
+    /// content is the real <c>ContentPage</c>, not an unsupported "Arguments" control.
+    /// </summary>
+    private static XElement? FirstContentElement(XElement parent)
+    {
+        foreach (var child in parent.Elements())
+        {
+            if (IsXamlDirectiveElement(child.Name.LocalName))
+            {
+                var nested = FirstContentElement(child);
+                if (nested is not null) return nested;
+                continue;
+            }
+            return child;
+        }
+        return null;
+    }
+
+    private static bool IsXamlDirectiveElement(string localName)
+        => localName is "Arguments" or "NameScope" or "Shared" or "Key" or "FactoryMethod";
+
+    private static MauiXamlNode UnwrapShell(MauiXamlNode node)
+    {
+        // x:Arguments was sometimes parsed as a fake child named Arguments — drop it.
+        if (IsXamlDirectiveElement(node.ElementName))
+        {
+            if (node.Children.Count == 1)
+                return UnwrapShell(node.Children[0]);
+            if (node.Children.Count > 1)
+            {
+                var stack = new MauiXamlNode
+                {
+                    ElementName = "VerticalStackLayout",
+                    SourceFile = node.SourceFile,
+                    Line = node.Line
+                };
+                foreach (var child in node.Children)
+                    stack.Children.Add(UnwrapShell(child));
+                return stack;
+            }
+            return new MauiXamlNode
+            {
+                ElementName = "VerticalStackLayout",
+                SourceFile = node.SourceFile,
+                Line = node.Line
+            };
+        }
+
+        if (node.ElementName is "ContentPage" or "NavigationPage" or "TabbedPage" or "FlyoutPage")
+        {
+            if (node.Children.Count == 1)
+                return UnwrapShell(node.Children[0]);
+            if (node.Children.Count > 1)
+            {
+                var stack = new MauiXamlNode
+                {
+                    ElementName = "VerticalStackLayout",
+                    SourceFile = node.SourceFile,
+                    Line = node.Line
+                };
+                foreach (var child in node.Children)
+                    stack.Children.Add(UnwrapShell(child));
+                return stack;
+            }
+        }
+        return node;
     }
 
     private static MauiXamlNode ParseElement(
@@ -155,22 +399,31 @@ public static class MauiXamlParser
             else if (val.StartsWith("{StaticResource", StringComparison.OrdinalIgnoreCase) ||
                      val.StartsWith("{DynamicResource", StringComparison.OrdinalIgnoreCase))
             {
-                diagnostics.Add(new MauiMigrationDiagnostic(
-                    MauiDiagnosticSeverity.Warning,
-                    relativePath,
-                    node.Line,
-                    $"{node.ElementName}.{localName}",
-                    $"Markup extension '{val}' is not resolved in MVP; attribute omitted."));
+                // Leave the markup in place; MauiStyleCatalog resolves it during ApplyToTree.
+                node.Attributes[localName] = val;
+                // Attached props (e.g. FocusBorderEffect.BorderColor) also under the leaf name.
+                StoreAttachedLeafAlias(node, localName, val);
             }
             else
             {
                 node.Attributes[localName] = val;
+                StoreAttachedLeafAlias(node, localName, val);
             }
         }
 
         foreach (var child in el.Elements())
         {
             var childName = child.Name.LocalName;
+            if (IsXamlDirectiveElement(childName))
+            {
+                foreach (var grand in child.Elements())
+                {
+                    if (IsXamlDirectiveElement(grand.Name.LocalName)) continue;
+                    node.Children.Add(ParseElement(grand, relativePath, diagnostics));
+                }
+                continue;
+            }
+
             if (childName.Contains('.'))
             {
                 var propName = childName[(childName.IndexOf('.') + 1)..];
@@ -182,7 +435,15 @@ public static class MauiXamlParser
                          propName.Equals("Children", StringComparison.OrdinalIgnoreCase))
                 {
                     foreach (var grand in child.Elements())
-                        node.Children.Add(ParseElement(grand, relativePath, diagnostics));
+                    {
+                        if (IsXamlDirectiveElement(grand.Name.LocalName))
+                        {
+                            foreach (var nested in grand.Elements())
+                                node.Children.Add(ParseElement(nested, relativePath, diagnostics));
+                        }
+                        else
+                            node.Children.Add(ParseElement(grand, relativePath, diagnostics));
+                    }
                 }
                 else if (propName.Equals("StrokeShape", StringComparison.OrdinalIgnoreCase))
                 {
@@ -190,6 +451,18 @@ public static class MauiXamlParser
                     var cr = rr?.Attribute("CornerRadius")?.Value;
                     if (!string.IsNullOrWhiteSpace(cr))
                         node.Attributes["CornerRadius"] = cr;
+                }
+                else if (IsInteractionAttachmentProperty(propName) ||
+                         propName.Equals("AnimationType", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Keep Behaviors/Effects/VSM/Triggers/gestures/AnimationType so the hoister can lower them.
+                    node.Children.Add(ParseElement(child, relativePath, diagnostics));
+                }
+                else if (propName.Equals("FormattedText", StringComparison.OrdinalIgnoreCase))
+                {
+                    var flat = FlattenFormattedText(child);
+                    if (!string.IsNullOrEmpty(flat) && !node.Attributes.ContainsKey("Text"))
+                        node.Attributes["Text"] = flat;
                 }
                 continue;
             }
@@ -286,6 +559,52 @@ public static class MauiXamlParser
         if (s.Length >= 2 && ((s[0] == '\'' && s[^1] == '\'') || (s[0] == '"' && s[^1] == '"')))
             return s[1..^1];
         return s;
+    }
+
+    private static bool IsInteractionAttachmentProperty(string propName)
+        => propName.Equals("Behaviors", StringComparison.OrdinalIgnoreCase)
+           || propName.Equals("Effects", StringComparison.OrdinalIgnoreCase)
+           || propName.Equals("Triggers", StringComparison.OrdinalIgnoreCase)
+           || propName.Equals("GestureRecognizers", StringComparison.OrdinalIgnoreCase)
+           || propName.Equals("VisualStateGroups", StringComparison.OrdinalIgnoreCase)
+           || propName.Equals("Setters", StringComparison.OrdinalIgnoreCase)
+           || propName.Contains("VisualState", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Flatten Label.FormattedText / Span trees into a single Text attribute for MVU Labels.</summary>
+    private static string FlattenFormattedText(XElement formattedTextProp)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var span in formattedTextProp.Descendants().Where(e => e.Name.LocalName == "Span"))
+        {
+            var textAttr = span.Attribute("Text") ?? span.Attributes().FirstOrDefault(a => a.Name.LocalName == "Text");
+            var val = textAttr?.Value?.Trim() ?? "";
+            if (string.IsNullOrEmpty(val)) continue;
+            if (val.Contains("NewLine", StringComparison.OrdinalIgnoreCase) ||
+                val.Contains("{x:Static", StringComparison.OrdinalIgnoreCase) &&
+                val.Contains("Environment", StringComparison.OrdinalIgnoreCase))
+            {
+                sb.Append('\n');
+                continue;
+            }
+
+            if (val.StartsWith('{', StringComparison.Ordinal)) continue;
+            sb.Append(val);
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// XAML attached properties arrive as Type.Property (e.g. FocusBorderEffect.BorderColor).
+    /// Mirror the leaf name so Behavior/Effect baking and widget emitters can find them.
+    /// </summary>
+    private static void StoreAttachedLeafAlias(MauiXamlNode node, string localName, string val)
+    {
+        var dot = localName.LastIndexOf('.');
+        if (dot < 0 || dot >= localName.Length - 1) return;
+        var leaf = localName[(dot + 1)..];
+        if (leaf.Length == 0 || node.Attributes.ContainsKey(leaf)) return;
+        node.Attributes[leaf] = val;
     }
 
     private static int GetLine(XObject obj)

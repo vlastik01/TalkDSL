@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SmalltalkBrowser.Deploy;
 using St2Native.Core.Ast;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Project;
@@ -31,10 +32,19 @@ public sealed record ClassHierarchyItem(
     ClassNode? ClassNode,
     BuiltInClassSpec? BuiltInSpec = null);
 
+public sealed record MigrationGapItem(
+    string Title,
+    string FilePath,
+    string FullMarkdown,
+    string SuggestedSmalltalk,
+    string AgentPrompt);
+
 public partial class SystemBrowserViewModel : ObservableObject
 {
-    public const int DebuggerTabIndex = 7;
-    public const int TranscriptTabIndex = 8;
+    public const int VisualDesignerTabIndex = 1;
+    public const int DebuggerTabIndex = 8;
+    public const int MigrationGapsTabIndex = 9;
+    public const int TranscriptTabIndex = 10;
     public const string AllProtocolsLabel = "-- all --";
     public const string AllPackagesLabel = "-- all --";
     private const int MaxTraceEntries = 500;
@@ -47,6 +57,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     private static readonly IBrush BuiltInUiClassFg = new SolidColorBrush(Color.Parse("#89DCEB"));
 
     public SmalltalkWorkspace Workspace { get; }
+    public VisualDesignerViewModel Designer { get; }
 
     public ObservableCollection<string> ProjectOptions { get; } = new();
     public ObservableCollection<string> Packages { get; } = new();
@@ -61,6 +72,10 @@ public partial class SystemBrowserViewModel : ObservableObject
     public ObservableCollection<DebugSourceLine> FrameSourceLines { get; } = new();
     public ObservableCollection<string> ActiveBreakpoints { get; } = new();
     public ObservableCollection<string> TraceEntries { get; } = new();
+    public ObservableCollection<MigrationGapItem> MigrationGaps { get; } = new();
+
+    /// <summary>Raised when the UI should copy text to the system clipboard.</summary>
+    public event Action<string>? CopyToClipboardRequested;
 
     [ObservableProperty] private string? selectedProjectOption;
     [ObservableProperty] private string? selectedPackage;
@@ -120,15 +135,266 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private string debugEvalResult = string.Empty;
     [ObservableProperty] private bool isTraceEnabled;
     [ObservableProperty] private string transcriptText = string.Empty;
+    [ObservableProperty] private MigrationGapItem? selectedMigrationGap;
+    [ObservableProperty] private string migrationGapsStatus = "No MigrationGaps/ folder in this workspace.";
+
+    public ObservableCollection<string> DeployOsOptions { get; } = new() { "Android", "iOS", "Mac", "Windows" };
+    public ObservableCollection<DeployDevice> DeployDevices { get; } = new();
+    private readonly Dictionary<DeployTargetOs, string> _lastDeviceByOs = new();
+    private CancellationTokenSource? _deployCts;
+
+    [ObservableProperty] private string? selectedDeployOs = "Android";
+    [ObservableProperty] private DeployDevice? selectedDeployDevice;
+    [ObservableProperty] private bool isDeployBusy;
+    [ObservableProperty] private bool canDeployControls = true;
+    [ObservableProperty] private string deployStatusText = "";
+
+    partial void OnIsDeployBusyChanged(bool value) => CanDeployControls = !value;
 
     public event Action? DebuggerActivated;
 
     public SystemBrowserViewModel(SmalltalkWorkspace workspace)
     {
         Workspace = workspace;
+        Designer = new VisualDesignerViewModel(this);
         AttachDebugger();
         RefreshProjectsAndPackages();
         RefreshPreviews();
+        Designer.SyncFromWorkspace();
+        RefreshDeployDevices();
+        LoadMigrationGaps();
+    }
+
+    public void LoadMigrationGaps()
+    {
+        MigrationGaps.Clear();
+        SelectedMigrationGap = null;
+        var root = Workspace.ProjectRoot;
+        var gapsDir = Path.Combine(root, "MigrationGaps");
+        if (!Directory.Exists(gapsDir))
+        {
+            MigrationGapsStatus = "No MigrationGaps/ folder — re-import MAUI or open a migrated workspace.";
+            return;
+        }
+
+        foreach (var path in Directory.EnumerateFiles(gapsDir, "*.md").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var md = File.ReadAllText(path);
+                MigrationGaps.Add(new MigrationGapItem(
+                    Title: Path.GetFileNameWithoutExtension(path),
+                    FilePath: path,
+                    FullMarkdown: md,
+                    SuggestedSmalltalk: ExtractMarkdownFence(md, "smalltalk") ?? ExtractSection(md, "Suggested Smalltalk"),
+                    AgentPrompt: ExtractMarkdownFenceAfterHeading(md, "Agent prompt") ?? ExtractSection(md, "Agent prompt")));
+            }
+            catch (Exception ex)
+            {
+                MigrationGapsStatus = $"Failed to read gap file: {ex.Message}";
+            }
+        }
+
+        MigrationGapsStatus = MigrationGaps.Count == 0
+            ? $"MigrationGaps/ is empty ({gapsDir})."
+            : $"{MigrationGaps.Count} gap suggestion(s) in {gapsDir}.";
+        if (MigrationGaps.Count > 0)
+            SelectedMigrationGap = MigrationGaps[0];
+    }
+
+    [RelayCommand]
+    private void RefreshMigrationGaps() => LoadMigrationGaps();
+
+    [RelayCommand]
+    private void CopyMigrationGapSmalltalk()
+    {
+        if (SelectedMigrationGap is null || string.IsNullOrWhiteSpace(SelectedMigrationGap.SuggestedSmalltalk))
+        {
+            StatusMessage = "No suggested Smalltalk to copy.";
+            return;
+        }
+        CopyToClipboardRequested?.Invoke(SelectedMigrationGap.SuggestedSmalltalk);
+        StatusMessage = $"Copied Smalltalk stub for '{SelectedMigrationGap.Title}'.";
+    }
+
+    [RelayCommand]
+    private void CopyMigrationGapAgentPrompt()
+    {
+        if (SelectedMigrationGap is null || string.IsNullOrWhiteSpace(SelectedMigrationGap.AgentPrompt))
+        {
+            StatusMessage = "No agent prompt to copy.";
+            return;
+        }
+        CopyToClipboardRequested?.Invoke(SelectedMigrationGap.AgentPrompt);
+        StatusMessage = $"Copied agent prompt for '{SelectedMigrationGap.Title}'.";
+    }
+
+    [RelayCommand]
+    private void OpenMigrationGapFile()
+    {
+        if (SelectedMigrationGap is null || !File.Exists(SelectedMigrationGap.FilePath))
+        {
+            StatusMessage = "No gap file to open.";
+            return;
+        }
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = SelectedMigrationGap.FilePath,
+                UseShellExecute = true
+            });
+            StatusMessage = $"Opened {SelectedMigrationGap.FilePath}";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not open gap file: {ex.Message}";
+        }
+    }
+
+    private static string? ExtractMarkdownFence(string md, string language)
+    {
+        var marker = "```" + language;
+        var start = md.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return null;
+        start = md.IndexOf('\n', start);
+        if (start < 0) return null;
+        start++;
+        var end = md.IndexOf("```", start, StringComparison.Ordinal);
+        if (end < 0) return null;
+        return md[start..end].Trim();
+    }
+
+    private static string? ExtractMarkdownFenceAfterHeading(string md, string headingContains)
+    {
+        var headingIdx = md.IndexOf(headingContains, StringComparison.OrdinalIgnoreCase);
+        if (headingIdx < 0) return null;
+        var fence = md.IndexOf("```", headingIdx, StringComparison.Ordinal);
+        if (fence < 0) return null;
+        var start = md.IndexOf('\n', fence);
+        if (start < 0) return null;
+        start++;
+        var end = md.IndexOf("```", start, StringComparison.Ordinal);
+        if (end < 0) return null;
+        return md[start..end].Trim();
+    }
+
+    private static string ExtractSection(string md, string headingContains)
+    {
+        var headingIdx = md.IndexOf(headingContains, StringComparison.OrdinalIgnoreCase);
+        if (headingIdx < 0) return string.Empty;
+        var start = md.IndexOf('\n', headingIdx);
+        if (start < 0) return string.Empty;
+        start++;
+        var next = md.IndexOf("\n## ", start, StringComparison.Ordinal);
+        var body = next < 0 ? md[start..] : md[start..next];
+        return body.Replace("```smalltalk", "").Replace("```", "").Trim();
+    }
+
+    partial void OnSelectedDeployOsChanged(string? value)
+    {
+        RefreshDeployDevices();
+    }
+
+    [RelayCommand]
+    public void RefreshDeployDevices()
+    {
+        var os = DeployTargetOsExtensions.ParseDisplayName(SelectedDeployOs) ?? DeployTargetOs.Android;
+        DeployDevices.Clear();
+        IReadOnlyList<DeployDevice> found;
+        try
+        {
+            found = DeviceDiscovery.ListDevices(os);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Device discovery failed: {ex.Message}";
+            SelectedDeployDevice = null;
+            return;
+        }
+
+        foreach (var d in found)
+            DeployDevices.Add(d);
+
+        DeployDevice? pick = null;
+        if (_lastDeviceByOs.TryGetValue(os, out var lastId))
+            pick = DeployDevices.FirstOrDefault(d => d.Id == lastId && d.IsOnline);
+        pick ??= DeployDevices.Count == 1 && DeployDevices[0].IsOnline ? DeployDevices[0] : null;
+        pick ??= DeployDevices.FirstOrDefault(d => d.IsOnline);
+        SelectedDeployDevice = pick;
+
+        StatusMessage = DeployDevices.Count == 0
+            ? os switch
+            {
+                DeployTargetOs.Android => "No Android devices. Enable USB debugging and connect a phone.",
+                DeployTargetOs.iOS => "No iOS devices. Pair an iPhone in Xcode / Finder.",
+                DeployTargetOs.Mac => "Mac deploy is only available when running on macOS.",
+                DeployTargetOs.Windows => "Windows deploy is only available when running on Windows.",
+                _ => "No devices found."
+            }
+            : $"Found {DeployDevices.Count} {os.ToDisplayName()} device(s).";
+    }
+
+    [RelayCommand]
+    public async Task DeployToSelectedDeviceAsync()
+    {
+        if (IsDeployBusy) return;
+        var os = DeployTargetOsExtensions.ParseDisplayName(SelectedDeployOs);
+        if (os is null)
+        {
+            StatusMessage = "Pick a target OS.";
+            return;
+        }
+
+        RefreshDeployDevices();
+        var device = SelectedDeployDevice;
+        if (device is null || !device.IsOnline)
+        {
+            StatusMessage = DeployDevices.Count == 0
+                ? $"No online {os.Value.ToDisplayName()} device. Connect one and Refresh."
+                : "Pick a connected device, then Deploy.";
+            return;
+        }
+
+        _lastDeviceByOs[os.Value] = device.Id;
+        IsDeployBusy = true;
+        DeployStatusText = "Deploying…";
+        StatusMessage = $"Deploying to {device.DisplayName} ({os.Value.ToDisplayName()})…";
+        _deployCts?.Cancel();
+        _deployCts = new CancellationTokenSource();
+        var ct = _deployCts.Token;
+        var progress = new Progress<string>(msg => PostUi(() =>
+        {
+            DeployStatusText = msg;
+            StatusMessage = msg;
+        }));
+
+        try
+        {
+            var result = await NativeDeployer.DeployAsync(Workspace, os.Value, device, progress, ct)
+                .ConfigureAwait(true);
+            PostUi(() =>
+            {
+                StatusMessage = result.Message;
+                DeployStatusText = result.Succeeded ? "Deploy succeeded." : "Deploy failed.";
+                if (!string.IsNullOrWhiteSpace(result.Log))
+                    Workspace.Interpreter.Debugger.WriteTranscript(
+                        result.Log.EndsWith('\n') ? result.Log : result.Log + "\n");
+                RefreshPreviews();
+            });
+        }
+        catch (Exception ex)
+        {
+            PostUi(() =>
+            {
+                StatusMessage = $"Deploy error: {ex.Message}";
+                DeployStatusText = "Deploy failed.";
+            });
+        }
+        finally
+        {
+            PostUi(() => IsDeployBusy = false);
+        }
     }
 
     public void NotifyExecutionIdle(string? status = null) => PostUi(() =>
@@ -445,7 +711,11 @@ public partial class SystemBrowserViewModel : ObservableObject
             RefreshProtocols();
     }
 
-    partial void OnSelectedClassChanged(ClassNode? value) => RefreshProtocols();
+    partial void OnSelectedClassChanged(ClassNode? value)
+    {
+        RefreshProtocols();
+        Designer.OnBrowserClassSelected(value);
+    }
     partial void OnIsClassSideChanged(bool value) => RefreshProtocols();
 
     private void RefreshProtocols(string? selectProtocol = null)
@@ -518,6 +788,25 @@ public partial class SystemBrowserViewModel : ObservableObject
 
         SelectedMethod = null;
         LoadClassDefinitionIntoEditor();
+    }
+
+    public void ShowHaltedMethod(string className, string selector)
+    {
+        var method = Workspace.AllMethods.FirstOrDefault(m =>
+            m.ClassName == className && m.Selector == selector);
+        if (method is null)
+        {
+            StatusMessage = $"Device halt at {className}>>{selector}";
+            return;
+        }
+
+        IsClassSide = method.IsClassSide;
+        var item = ClassHierarchy.FirstOrDefault(c => c.Name == className && c.ClassNode is not null);
+        if (item is not null)
+            SelectedClassItem = item;
+        SelectedProtocol = string.IsNullOrEmpty(method.Protocol) ? AllProtocolsLabel : method.Protocol;
+        SelectedMethod = Methods.FirstOrDefault(m => m.Selector == selector && m.IsClassSide == method.IsClassSide) ?? method;
+        StatusMessage = $"Device halt at {className}>>{selector}";
     }
 
     partial void OnSelectedMethodChanged(MethodNode? value)
@@ -867,6 +1156,12 @@ public partial class SystemBrowserViewModel : ObservableObject
     [RelayCommand]
     public void SaveMethod()
     {
+        if (SelectedTabIndex == VisualDesignerTabIndex && Designer.CanEditTree && Designer.IsDirty)
+        {
+            Designer.ApplyToSource();
+            return;
+        }
+
         if (_editorMode == SourceEditorMode.NewClass)
         {
             var pkg = _newClassTargetPackage ?? SelectedPackage ?? "App";
@@ -880,6 +1175,7 @@ public partial class SystemBrowserViewModel : ObservableObject
             ExitCreationMode();
             RefreshProjectsAndPackages(preferredClassName: createdClassName, keepClassDefinitionMode: true);
             RefreshPreviews();
+            Designer.SyncFromWorkspace(createdClassName);
             StatusMessage = $"Created class #{createdClassName} in package '{pkg}' & extracted native targets.";
             return;
         }
@@ -907,6 +1203,7 @@ public partial class SystemBrowserViewModel : ObservableObject
                 preferredProtocol: created.Protocol,
                 preferredSelector: created.Selector);
             RefreshPreviews();
+            Designer.SyncFromWorkspace(created.ClassName);
             var side = created.IsClassSide ? " class" : string.Empty;
             StatusMessage = $"Created {created.ClassName}{side}>>{created.Selector} [{created.Protocol}] & extracted native targets.";
             return;
@@ -925,6 +1222,7 @@ public partial class SystemBrowserViewModel : ObservableObject
             Workspace.SaveMethodSource(SelectedMethod, EditorText);
             RefreshProjectsAndPackages();
             RefreshPreviews();
+            Designer.SyncFromWorkspace(savedClass);
             StatusMessage = $"Saved {savedClass}>>{savedSelector} & extracted native targets.";
             return;
         }
@@ -998,21 +1296,53 @@ public partial class SystemBrowserViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public void ContinueDebug() => Workspace.Interpreter.Debugger.Resume(DebugStepAction.Continue);
+    public void ContinueDebug()
+    {
+        var dbg = Workspace.Interpreter.Debugger;
+        if (!dbg.IsPaused) return;
+        dbg.Resume(DebugStepAction.Continue);
+    }
 
     [RelayCommand]
-    public void StepOverDebug() => Workspace.Interpreter.Debugger.Resume(DebugStepAction.StepOver);
+    public void StepOverDebug()
+    {
+        var dbg = Workspace.Interpreter.Debugger;
+        if (!dbg.IsPaused) return;
+        dbg.Resume(DebugStepAction.StepOver);
+    }
 
     [RelayCommand]
-    public void StepIntoDebug() => Workspace.Interpreter.Debugger.Resume(DebugStepAction.StepInto);
+    public void StepIntoDebug()
+    {
+        var dbg = Workspace.Interpreter.Debugger;
+        if (!dbg.IsPaused) return;
+        dbg.Resume(DebugStepAction.StepInto);
+    }
 
     [RelayCommand]
-    public void StepOutDebug() => Workspace.Interpreter.Debugger.Resume(DebugStepAction.StepOut);
+    public void StepOutDebug()
+    {
+        var dbg = Workspace.Interpreter.Debugger;
+        if (!dbg.IsPaused) return;
+        dbg.Resume(DebugStepAction.StepOut);
+    }
 
     [RelayCommand]
     public void AbortDebug()
     {
-        Workspace.Interpreter.Debugger.Resume(DebugStepAction.Abort);
+        var dbg = Workspace.Interpreter.Debugger;
+        if (dbg.IsPaused)
+            dbg.Resume(DebugStepAction.Abort);
+        else
+            dbg.ResetStepState(force: true);
+
+        // Clear UI pause chrome immediately — Resumed may be a no-op if nothing was paused.
+        IsDebuggerPaused = false;
+        CurrentDebugStatement = string.Empty;
+        CallStack.Clear();
+        FrameVariables.Clear();
+        FrameSourceLines.Clear();
+        SelectedFrameSource = string.Empty;
         DebuggerStatusText = "Aborted — idle.";
         StatusMessage = "Debug session aborted.";
     }

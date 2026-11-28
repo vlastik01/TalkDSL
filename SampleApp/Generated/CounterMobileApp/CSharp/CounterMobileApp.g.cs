@@ -107,6 +107,18 @@ public static class SmallSharpRuntime
         return target;
     }
 
+    public static object? WidgetSetChild(object? target, int index, object? child)
+    {
+        if (target is SmallSharpWidget w && child is SmallSharpWidget c)
+        {
+            while (w.Children.Count <= index)
+                w.Children.Add(new SmallSharpWidget(""));
+            w.Children[index] = c;
+            return w;
+        }
+        return target;
+    }
+
     public static Dictionary<string, object?> Dict(params (object? Key, object? Value)[] pairs)
     {
         var result = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -670,7 +682,7 @@ public static class SmallSharpHttp
     }
 }
 
-public enum SmallSharpCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask, RunBlock }
+public enum SmallSharpCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask, RunBlock, Animate }
 
 public sealed class SmallSharpCmd
 {
@@ -722,6 +734,10 @@ public sealed class SmallSharpCmd
     public static SmallSharpCmd Cancel(object? key)
         => new(SmallSharpCmdKind.Cancel, key: SmallSharpRuntime.KeyString(key));
 
+    /// <summary>Host chrome animation by key (Live Avalonia); no-op on hosts without AnimateKeyHandler.</summary>
+    public static SmallSharpCmd Animate(object? animationKey)
+        => new(SmallSharpCmdKind.Animate, key: SmallSharpRuntime.KeyString(animationKey));
+
     public static SmallSharpCmd FromTask(SmallSharpTask task, string? key, object? onSuccess, object? onError)
         => new(SmallSharpCmdKind.RunTask, key: key, task: task, onSuccess: onSuccess, onError: onError);
 
@@ -737,6 +753,7 @@ public sealed class SmallSharpCmd
         SmallSharpCmdKind.Cancel => $"Cmd cancel: #{Key}",
         SmallSharpCmdKind.RunTask => Key is null ? "Cmd task" : $"Cmd task(#{Key})",
         SmallSharpCmdKind.RunBlock => Key is null ? "Cmd run" : $"Cmd run(#{Key})",
+        SmallSharpCmdKind.Animate => $"Cmd animate: #{Key}",
         _ => "Cmd"
     };
 }
@@ -830,6 +847,9 @@ public sealed class SmallSharpCmdRunner : IDisposable
 
     public SmallSharpCmdRunner(Action<object?> dispatch) => _dispatch = dispatch;
 
+    /// <summary>Optional host hook for <see cref="SmallSharpCmdKind.Animate"/> (Live Avalonia / desktop chrome).</summary>
+    public Action<string>? AnimateKeyHandler { get; set; }
+
     public int InFlightCount => Volatile.Read(ref _inFlight);
 
     public int ActiveSubscriptionCount
@@ -856,6 +876,12 @@ public sealed class SmallSharpCmdRunner : IDisposable
             case SmallSharpCmdKind.Batch:
                 foreach (var child in cmd.Commands)
                     Execute(child);
+                break;
+
+            case SmallSharpCmdKind.Animate:
+                // Desktop/native hosts may wire AnimateKeyHandler; default is a safe no-op.
+                if (!string.IsNullOrEmpty(cmd.Key))
+                    AnimateKeyHandler?.Invoke(cmd.Key);
                 break;
 
             case SmallSharpCmdKind.Cancel:
@@ -1218,6 +1244,28 @@ public class OfflineSyncEngine
         => $"QUEUED[{SmallSharpRuntime.AsString(entityId)}] -> {EndpointUrl} ({SmallSharpRuntime.AsString(payloadJson)})";
 }
 
+public static class SmallSharpFlyoutBindings
+{
+    public const double CompactPaneLength = 0;
+    public const int FlyoutSlot = 0;
+    public const int DetailSlot = 1;
+
+    public static string Describe(SmallSharpWidget node)
+    {
+        var paneWidth = node.DoubleProp("paneWidth", 250);
+        var isOpen = node.BoolProp("isOpen");
+        var hasPane = node.Children.Count > FlyoutSlot && node.Children[FlyoutSlot].Kind.Length > 0;
+        var hasDetail = node.Children.Count > DetailSlot && node.Children[DetailSlot].Kind.Length > 0;
+        return "Avalonia.Controls.SplitView"
+            + " OpenPaneLength=" + paneWidth.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " CompactPaneLength=" + CompactPaneLength.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " IsPaneOpen=" + isOpen
+            + " DisplayMode=" + (isOpen ? "Inline|Overlay" : "detail")
+            + " Pane=" + (hasPane ? "Children[0]" : "empty")
+            + " Content=" + (hasDetail ? "Children[1]" : "empty");
+    }
+}
+
 public static class PricingEngineExports
 {
     public static double CalculateTax(double amount, double taxRate)
@@ -1270,23 +1318,23 @@ public partial class CounterApp : SmallSharpMVUApp
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
-        return ((Func<object?>)(() => { object? _r1 = new SmallSharpWidget("VerticalStack"); _ = SmallSharpRuntime.WidgetProp(_r1, "spacing", 16); _ = SmallSharpRuntime.WidgetProp(_r1, "padding", 24); _ = SmallSharpRuntime.WidgetAdd(_r1, ((Func<object?>)(() => { object? _r2 = new SmallSharpWidget("Label"); _ = SmallSharpRuntime.WidgetProp(_r2, "text", SmallSharpRuntime.Concat("Count: ", SmallSharpRuntime.AsString(SmallSharpRuntime.At(model, new SmallSharpSymbol("count"))))); _ = SmallSharpRuntime.WidgetProp(_r2, "fontSize", 28); return SmallSharpRuntime.WidgetFlag(_r2, "bold"); }))()); _ = SmallSharpRuntime.WidgetAdd(_r1, ((Func<object?>)(() => { object? _r3 = new SmallSharpWidget("HorizontalStack"); _ = SmallSharpRuntime.WidgetProp(_r3, "spacing", 20); _ = SmallSharpRuntime.WidgetAdd(_r3, ((Func<object?>)(() => { object? _r4 = new SmallSharpWidget("Button"); _ = SmallSharpRuntime.WidgetProp(_r4, "text", "-"); return SmallSharpRuntime.WidgetProp(_r4, "onTap", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("decrement")); })); }))()); _ = SmallSharpRuntime.WidgetAdd(_r3, ((Func<object?>)(() => { object? _r5 = new SmallSharpWidget("Button"); _ = SmallSharpRuntime.WidgetProp(_r5, "text", "+"); return SmallSharpRuntime.WidgetProp(_r5, "onTap", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("increment")); })); }))()); return _r3; }))()); return _r1; }))();
+        return ((Func<object?>)(() => { object? _r1 = new SmallSharpWidget("VerticalStack"); _ = SmallSharpRuntime.WidgetProp(_r1, "text", SmallSharpRuntime.AsString(SmallSharpRuntime.At(model, new SmallSharpSymbol("count")))); _ = SmallSharpRuntime.WidgetProp(_r1, "spacing", 16); _ = SmallSharpRuntime.WidgetProp(_r1, "padding", 24); _ = SmallSharpRuntime.WidgetProp(_r1, "onTap", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("decrement")); })); _ = SmallSharpRuntime.WidgetAdd(_r1, ((Func<object?>)(() => { object? _r2 = new SmallSharpWidget("Label"); _ = SmallSharpRuntime.WidgetProp(_r2, "text", SmallSharpRuntime.Concat("Count: ", SmallSharpRuntime.AsString(SmallSharpRuntime.At(model, new SmallSharpSymbol("count"))))); _ = SmallSharpRuntime.WidgetProp(_r2, "fontSize", 28); _ = SmallSharpRuntime.WidgetFlag(_r2, "bold"); return _r2; }))()); _ = SmallSharpRuntime.WidgetAdd(_r1, ((Func<object?>)(() => { object? _r3 = new SmallSharpWidget("HorizontalStack"); _ = SmallSharpRuntime.WidgetProp(_r3, "spacing", 20); _ = SmallSharpRuntime.WidgetAdd(_r3, ((Func<object?>)(() => { object? _r4 = new SmallSharpWidget("Button"); _ = SmallSharpRuntime.WidgetProp(_r4, "text", "-"); _ = SmallSharpRuntime.WidgetProp(_r4, "onTap", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("decrement")); })); return _r4; }))()); _ = SmallSharpRuntime.WidgetAdd(_r3, ((Func<object?>)(() => { object? _r5 = new SmallSharpWidget("Button"); _ = SmallSharpRuntime.WidgetProp(_r5, "text", "+"); _ = SmallSharpRuntime.WidgetProp(_r5, "onTap", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("increment")); })); return _r5; }))()); return _r3; }))()); return _r1; }))();
     }
 }
 #line default
 
-#line 39 "App.st"
+#line 41 "App.st"
 public partial class TodoApp : SmallSharpMVUApp
 {
 
-    #line 43 "App.st"
+    #line 45 "App.st"
     public override object? Init()
     {
         // Smalltalk: init
         return SmallSharpRuntime.Dict((new SmallSharpSymbol("items"), new List<object?> { "Design SmallSharp AST", "Extract Native Project", "Ship Zero-Bridge App" }));
     }
 
-    #line 48 "App.st"
+    #line 50 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -1295,7 +1343,7 @@ public partial class TodoApp : SmallSharpMVUApp
         return SmallSharpRuntime.Match(msg, (new SmallSharpSymbol("addSample"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("items"), SmallSharpRuntime.AddImmutable(items, "New Task Item")); })), (new SmallSharpSymbol("removeLast"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("items"), SmallSharpRuntime.RemoveAtImmutable(items, SmallSharpRuntime.Size(items))); })), (new SmallSharpSymbol("_"), (Func<object?>)(() => { return model; })));
     }
 
-    #line 59 "App.st"
+    #line 61 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -1304,13 +1352,13 @@ public partial class TodoApp : SmallSharpMVUApp
 }
 #line default
 
-#line 74 "App.st"
+#line 76 "App.st"
 public partial class CheckoutService : SmallSharpObject
 {
     public object? lastTotal;
     public object? lastSyncReceipt;
 
-    #line 78 "App.st"
+    #line 80 "App.st"
     public virtual object? ProcessOrderAmountTaxRateUserId(object? amount, object? rate, object? uid)
     {
         // Smalltalk: processOrderAmount:taxRate:userId:
@@ -1325,11 +1373,11 @@ public partial class CheckoutService : SmallSharpObject
 }
 #line default
 
-#line 97 "App.st"
+#line 99 "App.st"
 public partial class MyCounterApp : CounterApp
 {
 
-    #line 101 "App.st"
+    #line 103 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -1338,18 +1386,18 @@ public partial class MyCounterApp : CounterApp
 }
 #line default
 
-#line 106 "App.st"
+#line 108 "App.st"
 public partial class AsyncDemoApp : SmallSharpMVUApp
 {
 
-    #line 110 "App.st"
+    #line 112 "App.st"
     public override object? Init()
     {
         // Smalltalk: init
         return SmallSharpRuntime.Dict((new SmallSharpSymbol("status"), "Idle"), (new SmallSharpSymbol("ticks"), 0), (new SmallSharpSymbol("response"), "Click Start Timer or Fetch HTTP"));
     }
 
-    #line 115 "App.st"
+    #line 117 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -1360,7 +1408,7 @@ public partial class AsyncDemoApp : SmallSharpMVUApp
         return SmallSharpRuntime.Match(msgType, (new SmallSharpSymbol("startTimer"), (Func<object?>)(() => { return SmallSharpRuntime.WithCmd(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("status"), "Timer running (800ms)..."), SmallSharpCmd.Delay(800, new SmallSharpSymbol("timerDone"), new SmallSharpSymbol("timer"))); })), (new SmallSharpSymbol("timerDone"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("status"), "Timer completed"), new SmallSharpSymbol("ticks"), SmallSharpRuntime.Add(SmallSharpRuntime.At(model, new SmallSharpSymbol("ticks")), 1)); })), (new SmallSharpSymbol("fetchHttp"), (Func<object?>)(() => { return SmallSharpRuntime.WithCmd(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("status"), "Fetching https://httpbin.org/uuid ..."), SmallSharpRuntime.TaskToCmd(SmallSharpHttp.Get("https://httpbin.org/uuid"), new SmallSharpSymbol("fetchHttp"), (Func<object?, object?>)((object? body) => { return SmallSharpRuntime.Dict((new SmallSharpSymbol("type"), new SmallSharpSymbol("httpLoaded")), (new SmallSharpSymbol("payload"), body)); }), (Func<object?, object?>)((object? err) => { return SmallSharpRuntime.Dict((new SmallSharpSymbol("type"), new SmallSharpSymbol("httpFailed")), (new SmallSharpSymbol("error"), err)); }))); })), (new SmallSharpSymbol("httpLoaded"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("status"), "HTTP Loaded"), new SmallSharpSymbol("response"), SmallSharpRuntime.At(msg, new SmallSharpSymbol("payload"))); })), (new SmallSharpSymbol("httpFailed"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("status"), "HTTP Error"), new SmallSharpSymbol("response"), SmallSharpRuntime.At(msg, new SmallSharpSymbol("error"))); })), (new SmallSharpSymbol("cancelAll"), (Func<object?>)(() => { return SmallSharpRuntime.WithCmd(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("status"), "Cancelled in-flight commands"), SmallSharpCmd.Batch(new List<object?> { SmallSharpCmd.Cancel(new SmallSharpSymbol("timer")), SmallSharpCmd.Cancel(new SmallSharpSymbol("fetchHttp")) })); })), (new SmallSharpSymbol("_"), (Func<object?>)(() => { return model; })));
     }
 
-    #line 152 "App.st"
+    #line 154 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
@@ -1369,18 +1417,18 @@ public partial class AsyncDemoApp : SmallSharpMVUApp
 }
 #line default
 
-#line 170 "App.st"
+#line 172 "App.st"
 public partial class AsyncTimerApp : SmallSharpMVUApp
 {
 
-    #line 174 "App.st"
+    #line 176 "App.st"
     public override object? Init()
     {
         // Smalltalk: init
         return SmallSharpRuntime.Dict((new SmallSharpSymbol("running"), false), (new SmallSharpSymbol("seconds"), 0), (new SmallSharpSymbol("banner"), "Ready"), (new SmallSharpSymbol("result"), "None"));
     }
 
-    #line 179 "App.st"
+    #line 181 "App.st"
     public override object? Subscriptions(object? model)
     {
         // Smalltalk: subscriptions:
@@ -1391,7 +1439,7 @@ public partial class AsyncTimerApp : SmallSharpMVUApp
         return SmallSharpSub.None;
     }
 
-    #line 187 "App.st"
+    #line 189 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
         // Smalltalk: update:model:
@@ -1402,11 +1450,38 @@ public partial class AsyncTimerApp : SmallSharpMVUApp
         return SmallSharpRuntime.Match(msgType, (new SmallSharpSymbol("toggle"), (Func<object?>)(() => { object? nextRunning = null; nextRunning = (SmallSharpRuntime.Bool(SmallSharpRuntime.At(model, new SmallSharpSymbol("running"))) ? SmallSharpRuntime.CallBlock((Func<object?>)(() => { return false; })) : SmallSharpRuntime.CallBlock((Func<object?>)(() => { return true; }))); return SmallSharpRuntime.AtPutImmutable(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("running"), nextRunning), new SmallSharpSymbol("banner"), (SmallSharpRuntime.Bool(nextRunning) ? SmallSharpRuntime.CallBlock((Func<object?>)(() => { return "Timer running"; })) : SmallSharpRuntime.CallBlock((Func<object?>)(() => { return "Timer paused"; })))); })), (new SmallSharpSymbol("tick"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("seconds"), SmallSharpRuntime.Add(SmallSharpRuntime.At(model, new SmallSharpSymbol("seconds")), 1)); })), (new SmallSharpSymbol("runJob"), (Func<object?>)(() => { return SmallSharpRuntime.WithCmd(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("banner"), "Computing in background..."), SmallSharpCmd.Run((Func<object?>)(() => { return SmallSharpRuntime.Mul(SmallSharpRuntime.Add(100, 25), 4); }), (Func<object?, object?>)((object? val) => { return SmallSharpRuntime.Dict((new SmallSharpSymbol("type"), new SmallSharpSymbol("jobDone")), (new SmallSharpSymbol("value"), val)); }), (Func<object?, object?>)((object? err) => { return SmallSharpRuntime.Dict((new SmallSharpSymbol("type"), new SmallSharpSymbol("jobFailed")), (new SmallSharpSymbol("error"), err)); }), new SmallSharpSymbol("compute"))); })), (new SmallSharpSymbol("jobDone"), (Func<object?>)(() => { return SmallSharpRuntime.WithCmd(SmallSharpRuntime.AtPutImmutable(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("result"), SmallSharpRuntime.AsString(SmallSharpRuntime.At(msg, new SmallSharpSymbol("value")))), new SmallSharpSymbol("banner"), "Background job finished"), SmallSharpCmd.Delay(1200, new SmallSharpSymbol("clearBanner"))); })), (new SmallSharpSymbol("jobFailed"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("result"), SmallSharpRuntime.AsString(SmallSharpRuntime.At(msg, new SmallSharpSymbol("error")))), new SmallSharpSymbol("banner"), "Background job failed"); })), (new SmallSharpSymbol("cancelJob"), (Func<object?>)(() => { return SmallSharpRuntime.WithCmd(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("banner"), "Cancelled background job"), SmallSharpCmd.Batch(new List<object?> { SmallSharpCmd.Cancel(new SmallSharpSymbol("compute")), SmallSharpCmd.Delay(600, new SmallSharpSymbol("clearBanner")) })); })), (new SmallSharpSymbol("clearBanner"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("banner"), "Ready"); })), (new SmallSharpSymbol("_"), (Func<object?>)(() => { return model; })));
     }
 
-    #line 230 "App.st"
+    #line 232 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
         // Smalltalk: view:dispatch:
         return ((Func<object?>)(() => { object? _r1 = new SmallSharpWidget("VerticalStack"); _ = SmallSharpRuntime.WidgetProp(_r1, "spacing", 14); _ = SmallSharpRuntime.WidgetProp(_r1, "padding", 20); _ = SmallSharpRuntime.WidgetAdd(_r1, ((Func<object?>)(() => { object? _r2 = new SmallSharpWidget("Label"); _ = SmallSharpRuntime.WidgetProp(_r2, "text", "SmallSharp Multitasking (Cmd + Sub)"); _ = SmallSharpRuntime.WidgetProp(_r2, "fontSize", 22); return SmallSharpRuntime.WidgetFlag(_r2, "bold"); }))()); _ = SmallSharpRuntime.WidgetAdd(_r1, ((Func<object?>)(() => { object? _r3 = new SmallSharpWidget("Label"); _ = SmallSharpRuntime.WidgetProp(_r3, "text", SmallSharpRuntime.Concat("Elapsed Seconds: ", SmallSharpRuntime.AsString(SmallSharpRuntime.At(model, new SmallSharpSymbol("seconds"))))); return SmallSharpRuntime.WidgetProp(_r3, "fontSize", 18); }))()); _ = SmallSharpRuntime.WidgetAdd(_r1, ((Func<object?>)(() => { object? _r4 = new SmallSharpWidget("Label"); _ = SmallSharpRuntime.WidgetProp(_r4, "text", SmallSharpRuntime.Concat("Banner: ", SmallSharpRuntime.AsString(SmallSharpRuntime.At(model, new SmallSharpSymbol("banner"))))); return SmallSharpRuntime.WidgetProp(_r4, "fontSize", 15); }))()); _ = SmallSharpRuntime.WidgetAdd(_r1, ((Func<object?>)(() => { object? _r5 = new SmallSharpWidget("Label"); _ = SmallSharpRuntime.WidgetProp(_r5, "text", SmallSharpRuntime.Concat("Last Job Result: ", SmallSharpRuntime.AsString(SmallSharpRuntime.At(model, new SmallSharpSymbol("result"))))); return SmallSharpRuntime.WidgetProp(_r5, "fontSize", 15); }))()); _ = SmallSharpRuntime.WidgetAdd(_r1, ((Func<object?>)(() => { object? _r6 = new SmallSharpWidget("HorizontalStack"); _ = SmallSharpRuntime.WidgetProp(_r6, "spacing", 10); _ = SmallSharpRuntime.WidgetAdd(_r6, ((Func<object?>)(() => { object? _r7 = new SmallSharpWidget("Button"); _ = SmallSharpRuntime.WidgetProp(_r7, "text", "Start / Pause Timer"); return SmallSharpRuntime.WidgetProp(_r7, "onTap", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("toggle")); })); }))()); _ = SmallSharpRuntime.WidgetAdd(_r6, ((Func<object?>)(() => { object? _r8 = new SmallSharpWidget("Button"); _ = SmallSharpRuntime.WidgetProp(_r8, "text", "Run Background Job"); return SmallSharpRuntime.WidgetProp(_r8, "onTap", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("runJob")); })); }))()); _ = SmallSharpRuntime.WidgetAdd(_r6, ((Func<object?>)(() => { object? _r9 = new SmallSharpWidget("Button"); _ = SmallSharpRuntime.WidgetProp(_r9, "text", "Cancel Job"); return SmallSharpRuntime.WidgetProp(_r9, "onTap", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("cancelJob")); })); }))()); return _r6; }))()); return _r1; }))();
+    }
+}
+#line default
+
+#line 250 "App.st"
+public partial class FlyoutMenuApp : SmallSharpMVUApp
+{
+
+    #line 254 "App.st"
+    public override object? Init()
+    {
+        // Smalltalk: init
+        return SmallSharpRuntime.Dict((new SmallSharpSymbol("menuOpen"), false), (new SmallSharpSymbol("page"), "Home"));
+    }
+
+    #line 259 "App.st"
+    public override object? UpdateModel(object? msg, object? model)
+    {
+        // Smalltalk: update:model:
+        return SmallSharpRuntime.Match(msg, (new SmallSharpSymbol("toggleMenu"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("menuOpen"), (SmallSharpRuntime.Bool(SmallSharpRuntime.At(model, new SmallSharpSymbol("menuOpen"))) ? SmallSharpRuntime.CallBlock((Func<object?>)(() => { return false; })) : SmallSharpRuntime.CallBlock((Func<object?>)(() => { return true; })))); })), (new SmallSharpSymbol("closeMenu"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("menuOpen"), false); })), (new SmallSharpSymbol("showHome"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("page"), "Home"), new SmallSharpSymbol("menuOpen"), false); })), (new SmallSharpSymbol("showSettings"), (Func<object?>)(() => { return SmallSharpRuntime.AtPutImmutable(SmallSharpRuntime.AtPutImmutable(model, new SmallSharpSymbol("page"), "Settings"), new SmallSharpSymbol("menuOpen"), false); })), (new SmallSharpSymbol("_"), (Func<object?>)(() => { return model; })));
+    }
+
+    #line 278 "App.st"
+    public override object? ViewDispatch(object? model, object? dispatch)
+    {
+        // Smalltalk: view:dispatch:
+        return ((Func<object?>)(() => { object? _r1 = new SmallSharpWidget("Flyout"); _ = SmallSharpRuntime.WidgetProp(_r1, "isOpen", SmallSharpRuntime.At(model, new SmallSharpSymbol("menuOpen"))); _ = SmallSharpRuntime.WidgetProp(_r1, "paneWidth", 250); _ = SmallSharpRuntime.WidgetProp(_r1, "onDismiss", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("closeMenu")); })); _ = SmallSharpRuntime.WidgetSetChild(_r1, 0, ((Func<object?>)(() => { object? _r2 = new SmallSharpWidget("VerticalStack"); _ = SmallSharpRuntime.WidgetProp(_r2, "spacing", 12); _ = SmallSharpRuntime.WidgetProp(_r2, "padding", 16); _ = SmallSharpRuntime.WidgetProp(_r2, "backgroundColor", "#1E1E2E"); _ = SmallSharpRuntime.WidgetAdd(_r2, ((Func<object?>)(() => { object? _r3 = new SmallSharpWidget("Label"); _ = SmallSharpRuntime.WidgetProp(_r3, "text", "Menu"); _ = SmallSharpRuntime.WidgetProp(_r3, "fontSize", 20); _ = SmallSharpRuntime.WidgetFlag(_r3, "bold"); return _r3; }))()); _ = SmallSharpRuntime.WidgetAdd(_r2, ((Func<object?>)(() => { object? _r4 = new SmallSharpWidget("Button"); _ = SmallSharpRuntime.WidgetProp(_r4, "text", "Home"); _ = SmallSharpRuntime.WidgetProp(_r4, "onTap", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("showHome")); })); return _r4; }))()); _ = SmallSharpRuntime.WidgetAdd(_r2, ((Func<object?>)(() => { object? _r5 = new SmallSharpWidget("Button"); _ = SmallSharpRuntime.WidgetProp(_r5, "text", "Settings"); _ = SmallSharpRuntime.WidgetProp(_r5, "onTap", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("showSettings")); })); return _r5; }))()); return _r2; }))()); _ = SmallSharpRuntime.WidgetSetChild(_r1, 1, ((Func<object?>)(() => { object? _r6 = new SmallSharpWidget("VerticalStack"); _ = SmallSharpRuntime.WidgetProp(_r6, "spacing", 14); _ = SmallSharpRuntime.WidgetProp(_r6, "padding", 20); _ = SmallSharpRuntime.WidgetAdd(_r6, ((Func<object?>)(() => { object? _r7 = new SmallSharpWidget("Button"); _ = SmallSharpRuntime.WidgetProp(_r7, "text", "Open menu"); _ = SmallSharpRuntime.WidgetProp(_r7, "onTap", (Func<object?>)(() => { return SmallSharpRuntime.CallBlock(dispatch, new SmallSharpSymbol("toggleMenu")); })); return _r7; }))()); _ = SmallSharpRuntime.WidgetAdd(_r6, ((Func<object?>)(() => { object? _r8 = new SmallSharpWidget("Label"); _ = SmallSharpRuntime.WidgetProp(_r8, "text", SmallSharpRuntime.Concat("Page: ", SmallSharpRuntime.AsString(SmallSharpRuntime.At(model, new SmallSharpSymbol("page"))))); _ = SmallSharpRuntime.WidgetProp(_r8, "fontSize", 22); _ = SmallSharpRuntime.WidgetFlag(_r8, "bold"); return _r8; }))()); return _r6; }))()); return _r1; }))();
     }
 }
 #line default

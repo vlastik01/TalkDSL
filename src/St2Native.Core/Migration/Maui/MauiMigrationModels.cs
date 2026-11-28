@@ -7,13 +7,45 @@ public enum MauiDiagnosticSeverity
     Gap
 }
 
+public enum MauiGapCategory
+{
+    Effect,
+    Behavior,
+    HandlerOrControl,
+    NuGet,
+    Platform,
+    Other
+}
+
+public enum FlyoutMigrationMode
+{
+    Deterministic,
+    FlyoutAgent
+}
+
+public sealed record FlyoutRouteReason(string Code, string Source, string Message, bool BlocksDeterministic);
+
+public sealed record FlyoutRouteDecision(
+    FlyoutMigrationMode Mode,
+    IReadOnlyList<FlyoutRouteReason> Reasons,
+    bool AppliesToFlyout);
+
+/// <summary>Copy-pasteable SmallSharp stubs for a migration gap.</summary>
+public sealed record MauiGapSuggestion(
+    MauiGapCategory Category,
+    string SuggestedSmalltalk,
+    string SuggestedHostNotes,
+    string? SuggestedInterop = null,
+    string? AgentPrompt = null);
+
 public sealed record MauiMigrationDiagnostic(
     MauiDiagnosticSeverity Severity,
     string SourceFile,
     int? Line,
     string Subject,
     string Message,
-    string? Suggestion = null);
+    string? Suggestion = null,
+    MauiGapSuggestion? GapSuggestion = null);
 
 public sealed record MauiBinding(
     string Path,
@@ -32,6 +64,55 @@ public sealed class MauiXamlNode
     public int GridRow { get; set; }
     public int GridColumn { get; set; }
     public bool HasItemTemplate { get; set; }
+
+    /// <summary>Visual-state key on the MVU model when VSM was hoisted for this control.</summary>
+    public string? VisualStateModelKey { get; set; }
+
+    /// <summary>VSM state name → visual attribute overrides (already resolved).</summary>
+    public Dictionary<string, Dictionary<string, string>> VisualStateSetters { get; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Event name on the SmallSharp widget (onTap/onChange/onSelect) → command message symbol.</summary>
+    public Dictionary<string, string> HoistedEventCommands { get; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Host chrome animations from AnimationBehavior (animateOnTap / animateOnFocus / animateOnBlur / animate).
+    /// </summary>
+    public Dictionary<string, MauiAnimationSpec> HoistedAnimations { get; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Register for <c>Cmd animate: #key</c> (AnimateCommand OneWayToSource).</summary>
+    public string? AnimationKey { get; set; }
+
+    /// <summary>When set, <c>animateOnTap:</c> is gated by this boolean model key (Switch-bound AnimateOnTap).</summary>
+    public string? AnimateOnTapGateKey { get; set; }
+}
+
+/// <summary>Declarative Live/host animation for migrated AnimationBehavior AnimationType.</summary>
+public sealed class MauiAnimationSpec
+{
+    public string Kind { get; set; } = "scalePulse"; // scalePulse | scaleTo | fadePulse
+    public double To { get; set; } = 1.2;
+    public int Ms { get; set; } = 100;
+
+    public string ToSmalltalkDict()
+        => $"#{{ #kind -> #{Kind}. #to -> {To.ToString(System.Globalization.CultureInfo.InvariantCulture)}. #ms -> {Ms} }}";
+}
+
+/// <summary>Record of a Behavior/Effect/VSM/Trigger/gesture lowered onto the ViewModel.</summary>
+public sealed class MauiHoistedInteraction
+{
+    public string Kind { get; set; } = string.Empty; // Behavior | Effect | VisualState | Trigger | Gesture
+    public string SourceType { get; set; } = string.Empty;
+    public string SourceFile { get; set; } = string.Empty;
+    public int Line { get; set; }
+    public string? ControlElement { get; set; }
+    public string? ModelKey { get; set; }
+    public string? MessageSymbol { get; set; }
+    public string Summary { get; set; } = string.Empty;
+    public bool IsStubGap { get; set; }
+    public MauiGapSuggestion? GapSuggestion { get; set; }
 }
 
 public sealed class MauiStateProperty
@@ -78,6 +159,11 @@ public sealed record HttpGetCmdOp(
 
 public sealed record UnsupportedStatementOp(string RawCSharp, string Reason, int Line) : MauiActionOp;
 
+public sealed record NativeChromeOp(string RouteExpr) : MauiActionOp;
+
+/// <summary>Host plays the widget registered under <see cref="AnimationKey"/> via <c>Cmd animate:</c>.</summary>
+public sealed record AnimateCmdOp(string AnimationKey) : MauiActionOp;
+
 public sealed class MauiCommandInfo
 {
     public string CommandName { get; set; } = string.Empty;
@@ -96,6 +182,7 @@ public sealed class MauiViewModelInfo
     public string FilePath { get; set; } = string.Empty;
     public List<MauiStateProperty> Properties { get; } = new();
     public List<MauiCommandInfo> Commands { get; } = new();
+    public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
 }
 
 public sealed class MauiPageInfo
@@ -107,6 +194,14 @@ public sealed class MauiPageInfo
     public string? ExplicitDataType { get; set; }
     public string? ExplicitBindingContextType { get; set; }
     public MauiXamlNode? RootContent { get; set; }
+    public MauiXamlNode? FlyoutContent { get; set; }
+    public MauiXamlNode? DetailContent { get; set; }
+    /// <summary>ContentPage.Title from FlyoutPage.Flyout (typically "Menu").</summary>
+    public string? FlyoutTitle { get; set; }
+    /// <summary>ContentPage.Title from FlyoutPage.Detail (typically "Detail"); drives NavigationPage chrome.</summary>
+    public string? DetailTitle { get; set; }
+    public bool IsFlyoutPage { get; set; }
+    public string? IsPresentedExpression { get; set; }
     public MauiViewModelInfo? ViewModel { get; set; }
 }
 
@@ -116,10 +211,16 @@ public sealed class MauiProjectInfo
     public string RootDirectory { get; set; } = string.Empty;
     public string? CsprojPath { get; set; }
     public string? EntryPageName { get; set; }
+    /// <summary>Ordered ShellContent / FlyoutItem page names from AppShell (first existing XAML page wins).</summary>
+    public List<string> ShellRoutePageNames { get; } = new();
     public List<MauiPageInfo> Pages { get; } = new();
     public List<MauiViewModelInfo> ViewModels { get; } = new();
     public List<string> PlatformFiles { get; } = new();
+    public List<string> RemovedMauiHandlers { get; } = new();
+    public bool UsesFlyoutChrome { get; set; }
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
+    public MauiStyleCatalog? StyleCatalog { get; set; }
+    public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
 }
 
 public sealed class MauiMigrationResult
@@ -132,9 +233,21 @@ public sealed class MauiMigrationResult
     public List<string> GeneratedFiles { get; } = new();
     public string ReportPath { get; set; } = string.Empty;
     public string ReportMarkdown { get; set; } = string.Empty;
+    public string? MigrationGapsDirectory { get; set; }
+    public List<string> GapSuggestionFiles { get; } = new();
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
     public bool ValidationSucceeded { get; set; }
     public string? ValidationError { get; set; }
+    public bool RouteApplies { get; set; }
+    public FlyoutMigrationMode RouteMode { get; set; } = FlyoutMigrationMode.Deterministic;
+    public FlyoutMigrationMode ClassifiedMode { get; set; } = FlyoutMigrationMode.Deterministic;
+    public bool Promoted { get; set; }
+    public bool EscalatedToAgent { get; set; }
+    public bool EmissionGatePassed { get; set; }
+    public bool BuildGatePassed { get; set; }
+    public string? RouteReportPath { get; set; }
+    public List<string> RouteReasons { get; } = new();
+    public List<string> GateErrors { get; } = new();
     public int PagesMigrated { get; set; }
     public int PropertiesMigrated { get; set; }
     public int CommandsMigrated { get; set; }
@@ -183,12 +296,38 @@ internal static class MauiNaming
 
     public static string CommandToMessageSymbol(string commandName)
     {
-        var baseName = commandName.Trim();
+        var baseName = NormalizeCommandPath(commandName);
         if (baseName.EndsWith("Command", StringComparison.Ordinal) && baseName.Length > "Command".Length)
             baseName = baseName[..^"Command".Length];
         if (baseName.EndsWith("Async", StringComparison.Ordinal) && baseName.Length > "Async".Length)
             baseName = baseName[..^"Async".Length];
         return ToCamelCase(baseName);
+    }
+
+    /// <summary>
+    /// Unwraps Binding paths like BindingContext.IncrementTapCommand / ThisPage.Foo.Command → IncrementTapCommand.
+    /// </summary>
+    public static string NormalizeCommandPath(string commandName)
+    {
+        var baseName = (commandName ?? "").Trim();
+        if (baseName.Length == 0) return baseName;
+        // Drop markup noise if a raw Binding string slipped through.
+        if (baseName.StartsWith("{Binding", StringComparison.OrdinalIgnoreCase))
+        {
+            var inner = baseName.Trim('{', '}');
+            const string prefix = "Binding";
+            if (inner.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                inner = inner[prefix.Length..].Trim();
+            var comma = inner.IndexOf(',');
+            if (comma >= 0) inner = inner[..comma];
+            baseName = inner.Trim();
+        }
+        if (baseName.Contains('.'))
+            baseName = baseName.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[^1];
+        if (baseName.StartsWith("BindingContext", StringComparison.OrdinalIgnoreCase) &&
+            baseName.Length == "BindingContext".Length)
+            return "Command";
+        return baseName;
     }
 
     public static string EscapeSmalltalkString(string value)
