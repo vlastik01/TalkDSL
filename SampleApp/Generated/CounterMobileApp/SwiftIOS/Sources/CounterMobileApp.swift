@@ -921,13 +921,23 @@ public func ssColor(_ value: Any?) -> Color? {
     }
 }
 
-/// TextField with optional FocusBorderEffect stroke (borderColor only while focused).
+/// TextField borders: borderColor = idle, focusBorderColor = focused.
 private struct FocusBorderTextField: View {
     let placeholder: String
     @Binding var text: String
-    let border: Color?
+    let idleBorder: Color?
+    let focusBorder: Color?
     let onSubmit: () -> Void
     @FocusState private var focused: Bool
+
+    private var activeBorder: Color? {
+        focused ? (focusBorder ?? idleBorder) : idleBorder
+    }
+
+    private var lineWidth: CGFloat {
+        guard activeBorder != nil else { return 0 }
+        return (focused && focusBorder != nil) ? 3 : 2
+    }
 
     var body: some View {
         SwiftUI.TextField(placeholder, text: $text)
@@ -936,7 +946,7 @@ private struct FocusBorderTextField: View {
             .onSubmit(onSubmit)
             .overlay(
                 RoundedRectangle(cornerRadius: 6)
-                    .stroke(border ?? Color.clear, lineWidth: (border != nil && focused) ? 3 : 0)
+                    .stroke(activeBorder ?? Color.clear, lineWidth: lineWidth)
             )
     }
 }
@@ -1014,16 +1024,17 @@ public struct SmallSharpWidgetView: View {
             let placeholder = ssAsString(node.props["placeholder"] ?? "")
             let onChange = node.props["onChange"] ?? nil
             let onSubmit = node.props["onSubmit"] ?? nil
-            let border = ssColor((node.props["borderColor"] ?? nil) ?? (node.props["stroke"] ?? nil))
+            let idleBorder = ssColor((node.props["borderColor"] ?? nil) ?? (node.props["stroke"] ?? nil))
+            let focusBorder = ssColor(node.props["focusBorderColor"] ?? nil)
             let binding = Binding<String>(
                 get: { currentText },
                 set: { newVal in _ = ssCallBlock(onChange, newVal) }
             )
-            // FocusBorderEffect bakes borderColor — stroke only while focused.
             base = AnyView(FocusBorderTextField(
                 placeholder: placeholder,
                 text: binding,
-                border: border,
+                idleBorder: idleBorder,
+                focusBorder: focusBorder,
                 onSubmit: { _ = ssCallBlock(onSubmit) }
             ))
         case "Switch":

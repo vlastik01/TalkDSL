@@ -167,13 +167,16 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
             val onChange = node.prop("onChange")
             val onSubmit = node.prop("onSubmit")
             val selectAll = node.boolProp("selectAllOnFocus")
-            val border = parseComposeColor(node.colorProp("borderColor") ?: node.colorProp("stroke"))
+            val idleBorder = parseComposeColor(node.colorProp("borderColor") ?: node.colorProp("stroke"))
+            val focusBorder = parseComposeColor(node.colorProp("focusBorderColor"))
             val focusManager = LocalFocusManager.current
             val keyboard = LocalSoftwareKeyboardController.current
             var tfv by remember {
                 mutableStateOf(TextFieldValue(modelText, TextRange(modelText.length)))
             }
             var focused by remember { mutableStateOf(false) }
+            val activeBorder = if (focused) (focusBorder ?: idleBorder) else idleBorder
+            val hideIndicator = activeBorder != null
             // Keep Compose text in sync when MVU model text changes (without clobbering selection).
             LaunchedEffect(modelText) {
                 if (modelText != tfv.text) {
@@ -228,8 +231,8 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
                     onSend = { fireSubmit() },
                     onSearch = { fireSubmit() }
                 ),
-                // FocusBorderEffect (RoutingEffect) bakes borderColor — show only while focused.
-                colors = if (border != null) {
+                // borderColor: idle; focusBorderColor: focused. Hide Material indicator under custom stroke.
+                colors = if (hideIndicator) {
                     TextFieldDefaults.colors(
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
@@ -254,8 +257,12 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
                         } else false
                     }
                     .then(
-                        if (border != null && focused)
-                            Modifier.border(3.dp, border, RoundedCornerShape(8.dp))
+                        if (activeBorder != null)
+                            Modifier.border(
+                                if (focused && focusBorder != null) 3.dp else 2.dp,
+                                activeBorder,
+                                RoundedCornerShape(8.dp)
+                            )
                         else Modifier
                     )
             )
