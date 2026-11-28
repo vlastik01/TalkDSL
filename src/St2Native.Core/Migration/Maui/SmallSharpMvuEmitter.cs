@@ -661,6 +661,10 @@ public static class SmallSharpMvuEmitter
         if (el.Equals("ActivityIndicator", StringComparison.OrdinalIgnoreCase))
             return EmitActivityIndicatorAsBusyLabel(node, ctx, diagnostics);
 
+        // AvatarView → Card + Label chrome (size / cornerRadius / border); Image/Gravatar later.
+        if (el.Equals("AvatarView", StringComparison.OrdinalIgnoreCase))
+            return EmitAvatarViewAsComposedCard(node, ctx, diagnostics);
+
         string? widgetClass = el switch
         {
             "VerticalStackLayout" => "VerticalStack",
@@ -1142,6 +1146,68 @@ public static class SmallSharpMvuEmitter
             "Keep busy state in update:model:; optional later: first-class ActivityIndicator/Progress host widget."));
 
         return "Label new " + string.Join("; ", cascades) + "; yourself";
+    }
+
+    /// <summary>
+    /// Compose MAUI <c>AvatarView</c> as a sized <c>Card</c> with a caption Label
+    /// (declarative stand-in until Image/Gravatar sources are first-class).
+    /// </summary>
+    private static string EmitAvatarViewAsComposedCard(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        ctx.WidgetsMapped++;
+        var cascades = new List<string>();
+
+        if (TryExtractFirstNumber(node, "WidthRequest", out var width))
+            cascades.Add($"width: {width}");
+        else
+            cascades.Add("width: 128");
+
+        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
+            cascades.Add($"height: {height}");
+        else
+            cascades.Add("height: 128");
+
+        if (TryExtractFirstNumber(node, "CornerRadius", out var radius))
+            cascades.Add($"cornerRadius: {radius}");
+        else
+            cascades.Add("cornerRadius: 32");
+
+        if (TryExtractColor(node, "BorderColor", out var border) ||
+            TryExtractColor(node, "Stroke", out border))
+            cascades.Add($"borderColor: {border}");
+        else
+            cascades.Add("borderColor: '#2196F3'");
+
+        cascades.Add("backgroundColor: '#E3F2FD'");
+        cascades.Add("padding: 8");
+
+        AppendCommonVisualProps(node, cascades, diagnostics);
+
+        var caption = "'Avatar'";
+        if (ctx.PropsByKey.ContainsKey("email"))
+            caption = "(model at: #email) asString";
+        else if (ctx.PropsByKey.ContainsKey("text"))
+            caption = "(model at: #text) asString";
+
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            "AvatarView",
+            "MAUI <AvatarView> composed as Card + Label (no native AvatarView widget yet).",
+            "Prefer Card/Image cornerRadius/borderColor; optional later: Image source: with Gravatar URL."));
+
+        var inner =
+            "VerticalStack new spacing: 4; " +
+            "add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); " +
+            $"add: (Label new text: {caption}; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); " +
+            "yourself";
+
+        return "Card new " + string.Join("; ", cascades) +
+               $"; add: ({inner}); yourself";
     }
 
     private static bool IsAttachmentElementName(string name)

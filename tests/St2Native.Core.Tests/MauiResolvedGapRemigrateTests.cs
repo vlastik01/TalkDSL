@@ -3,6 +3,11 @@ using Xunit;
 
 namespace St2Native.Core.Tests;
 
+/// <summary>Serializes tests that mutate <see cref="MauiResolvedGapStore.CatalogEnvVar"/>.</summary>
+[CollectionDefinition("MauiCatalogEnv", DisableParallelization = true)]
+public class MauiCatalogEnvCollection;
+
+[Collection("MauiCatalogEnv")]
 public class MauiResolvedGapRemigrateTests
 {
     [Fact]
