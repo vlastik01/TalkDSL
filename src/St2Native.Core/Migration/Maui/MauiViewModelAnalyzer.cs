@@ -1,0 +1,1142 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace St2Native.Core.Migration.Maui;
+
+public static class MauiViewModelAnalyzer
+{
+    public static List<MauiViewModelInfo> AnalyzeFile(
+        string filePath,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        var result = new List<MauiViewModelInfo>();
+        var code = File.ReadAllText(filePath);
+        var tree = CSharpSyntaxTree.ParseText(code, path: filePath);
+        var root = tree.GetCompilationUnitRoot();
+
+        foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+        {
+            if (!LooksLikeViewModel(cls))
+                continue;
+
+            var vm = AnalyzeViewModelClass(cls, filePath, relativePath, diagnostics);
+            result.Add(vm);
+        }
+
+        return result;
+    }
+
+    private static bool LooksLikeViewModel(ClassDeclarationSyntax cls)
+    {
+        var name = cls.Identifier.Text;
+        if (name.EndsWith("ViewModel", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith("VM", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var bases = cls.BaseList?.Types.Select(t => t.Type.ToString()).ToList() ?? new List<string>();
+        if (bases.Any(b =>
+                b.Contains("ObservableObject", StringComparison.Ordinal) ||
+                b.Contains("INotifyPropertyChanged", StringComparison.Ordinal) ||
+                b.Contains("BindableObject", StringComparison.Ordinal) ||
+                b.Contains("ViewModel", StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        // Check for CommunityToolkit.Mvvm attributes directly on members.
+        var hasToolkitAttrs = cls.Members.Any(m => HasAttribute(m.AttributeLists, "ObservableProperty") ||
+                                                   HasAttribute(m.AttributeLists, "RelayCommand"));
+        return hasToolkitAttrs;
+    }
+
+    private static MauiViewModelInfo AnalyzeViewModelClass(
+        ClassDeclarationSyntax cls,
+        string filePath,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        var vm = new MauiViewModelInfo
+        {
+            ClassName = cls.Identifier.Text,
+            FilePath = filePath
+        };
+
+        var propByClr = new Dictionary<string, MauiStateProperty>(StringComparer.OrdinalIgnoreCase);
+        var backingFieldToProp = new Dictionary<string, MauiStateProperty>(StringComparer.OrdinalIgnoreCase);
+
+        void RegisterProperty(MauiStateProperty prop, string? backingFieldName = null)
+        {
+            if (!propByClr.ContainsKey(prop.ClrName))
+            {
+                propByClr[prop.ClrName] = prop;
+                vm.Properties.Add(prop);
+            }
+            if (!string.IsNullOrWhiteSpace(backingFieldName))
+                backingFieldToProp[backingFieldName] = propByClr[prop.ClrName];
+        }
+
+        // 1. Collect [ObservableProperty] fields (CommunityToolkit.Mvvm).
+        var fieldInitializers = new Dictionary<string, ExpressionSyntax>(StringComparer.Ordinal);
+        foreach (var field in cls.Members.OfType<FieldDeclarationSyntax>())
+        {
+            var typeStr = field.Declaration.Type.ToString();
+            bool isObsField = HasAttribute(field.AttributeLists, "ObservableProperty");
+
+            foreach (var v in field.Declaration.Variables)
+            {
+                var fieldName = v.Identifier.Text;
+                if (v.Initializer is not null)
+                    fieldInitializers[fieldName] = v.Initializer.Value;
+
+                if (!isObsField) continue;
+
+                var clrName = DeriveObservablePropertyName(fieldName);
+                var isCol = IsCollectionType(typeStr);
+                var defaultVal = ConvertDefaultExpression(v.Initializer?.Value, typeStr, isCol);
+
+                RegisterProperty(new MauiStateProperty
+                {
+                    ClrName = clrName,
+                    Key = MauiNaming.ToCamelCase(clrName),
+                    TypeName = typeStr,
+                    IsCollection = isCol,
+                    SmallSharpDefault = defaultVal,
+                    SourceFile = relativePath,
+                    Line = GetLine(field)
+                }, fieldName);
+            }
+        }
+
+        // 2. Collect properties: [ObservableProperty] partial props, ObservableCollection<T>, or INotifyPropertyChanged props.
+        var commandProperties = new List<(PropertyDeclarationSyntax Prop, string Name)>();
+        foreach (var prop in cls.Members.OfType<PropertyDeclarationSyntax>())
+        {
+            var propName = prop.Identifier.Text;
+            var typeStr = prop.Type.ToString();
+
+            if (typeStr.Contains("ICommand", StringComparison.Ordinal) ||
+                typeStr.Contains("Command", StringComparison.Ordinal))
+            {
+                commandProperties.Add((prop, propName));
+                continue;
+            }
+
+            bool isObsPartial = HasAttribute(prop.AttributeLists, "ObservableProperty");
+            bool isCol = IsCollectionType(typeStr);
+            bool isNotifying = PropertyNotifiesChange(prop, out var backingField);
+            bool isSimpleAutoProp = prop.AccessorList is not null &&
+                                    prop.AccessorList.Accessors.Any(a => a.Kind() == SyntaxKind.GetAccessorDeclaration && a.Body is null && a.ExpressionBody is null) &&
+                                    prop.AccessorList.Accessors.Any(a => a.Kind() == SyntaxKind.SetAccessorDeclaration && a.Body is null && a.ExpressionBody is null);
+
+            if (!isObsPartial && !isCol && !isNotifying && !isSimpleAutoProp)
+                continue;
+
+            ExpressionSyntax? initExpr = prop.Initializer?.Value;
+            if (initExpr is null && backingField is not null && fieldInitializers.TryGetValue(backingField, out var fi))
+                initExpr = fi;
+
+            var defaultVal = ConvertDefaultExpression(initExpr, typeStr, isCol);
+            RegisterProperty(new MauiStateProperty
+            {
+                ClrName = propName,
+                Key = MauiNaming.ToCamelCase(propName),
+                TypeName = typeStr,
+                IsCollection = isCol,
+                SmallSharpDefault = defaultVal,
+                SourceFile = relativePath,
+                Line = GetLine(prop)
+            }, backingField);
+        }
+
+        // 3. Collect [RelayCommand] methods.
+        var methodsByName = cls.Members.OfType<MethodDeclarationSyntax>()
+            .GroupBy(m => m.Identifier.Text, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+        var seenCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var method in cls.Members.OfType<MethodDeclarationSyntax>())
+        {
+            if (!HasAttribute(method.AttributeLists, "RelayCommand"))
+                continue;
+
+            var methodName = method.Identifier.Text;
+            var rawCmdStem = methodName.EndsWith("Async", StringComparison.Ordinal) && methodName.Length > 5
+                ? methodName[..^5]
+                : methodName;
+            var cmdName = rawCmdStem + "Command";
+            var msgSymbol = MauiNaming.ToCamelCase(rawCmdStem);
+
+            var cmd = new MauiCommandInfo
+            {
+                CommandName = cmdName,
+                MessageSymbol = msgSymbol,
+                MethodName = methodName,
+                IsAsync = method.Modifiers.Any(m => m.IsKind(SyntaxKind.AsyncKeyword)) ||
+                          method.ReturnType.ToString().Contains("Task", StringComparison.Ordinal),
+                ParameterName = method.ParameterList.Parameters.FirstOrDefault()?.Identifier.Text,
+                SourceFile = relativePath,
+                Line = GetLine(method)
+            };
+
+            AnalyzeMethodBody(method, cmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+            vm.Commands.Add(cmd);
+            seenCommands.Add(cmdName);
+        }
+
+        // 4. Collect classic ICommand / new Command(...) assignments in constructors or property initializers.
+        var ctorAssignments = new Dictionary<string, ObjectCreationExpressionSyntax>(StringComparer.Ordinal);
+        foreach (var ctor in cls.Members.OfType<ConstructorDeclarationSyntax>())
+        {
+            foreach (var assign in ctor.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+            {
+                var leftName = assign.Left.ToString().TrimStart('_');
+                if (assign.Right is ObjectCreationExpressionSyntax objCreate &&
+                    objCreate.Type.ToString().Contains("Command", StringComparison.Ordinal))
+                {
+                    ctorAssignments[leftName] = objCreate;
+                }
+            }
+        }
+
+        foreach (var (prop, propName) in commandProperties)
+        {
+            if (seenCommands.Contains(propName)) continue;
+
+            ObjectCreationExpressionSyntax? creation =
+                prop.Initializer?.Value as ObjectCreationExpressionSyntax
+                ?? prop.ExpressionBody?.Expression as ObjectCreationExpressionSyntax
+                ?? (ctorAssignments.TryGetValue(propName, out var ca) ? ca : null);
+
+            if (creation is null) continue;
+
+            var firstArg = creation.ArgumentList?.Arguments.FirstOrDefault()?.Expression;
+            var msgSymbol = MauiNaming.CommandToMessageSymbol(propName);
+
+            var cmd = new MauiCommandInfo
+            {
+                CommandName = propName,
+                MessageSymbol = msgSymbol,
+                MethodName = propName,
+                SourceFile = relativePath,
+                Line = GetLine(prop)
+            };
+
+            if (firstArg is IdentifierNameSyntax targetId &&
+                methodsByName.TryGetValue(targetId.Identifier.Text, out var targetMethod))
+            {
+                cmd.MethodName = targetMethod.Identifier.Text;
+                cmd.IsAsync = targetMethod.Modifiers.Any(m => m.IsKind(SyntaxKind.AsyncKeyword));
+                cmd.ParameterName = targetMethod.ParameterList.Parameters.FirstOrDefault()?.Identifier.Text;
+                AnalyzeMethodBody(targetMethod, cmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+            }
+            else if (firstArg is LambdaExpressionSyntax lambda)
+            {
+                cmd.IsAsync = lambda.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
+                if (lambda is SimpleLambdaExpressionSyntax simpleLambda)
+                    cmd.ParameterName = simpleLambda.Parameter.Identifier.Text;
+                else if (lambda is ParenthesizedLambdaExpressionSyntax parenLambda)
+                    cmd.ParameterName = parenLambda.ParameterList.Parameters.FirstOrDefault()?.Identifier.Text;
+
+                AnalyzeStatements(ExtractLambdaStatements(lambda), cmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+            }
+
+            vm.Commands.Add(cmd);
+            seenCommands.Add(propName);
+        }
+
+        return vm;
+    }
+
+    private static IEnumerable<StatementSyntax> ExtractLambdaStatements(LambdaExpressionSyntax lambda)
+    {
+        if (lambda.Block is not null)
+            return lambda.Block.Statements;
+        if (lambda.ExpressionBody is not null)
+            return new[] { SyntaxFactory.ExpressionStatement(lambda.ExpressionBody) };
+        return Array.Empty<StatementSyntax>();
+    }
+
+    private static void AnalyzeMethodBody(
+        MethodDeclarationSyntax method,
+        MauiCommandInfo cmd,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        IEnumerable<StatementSyntax> statements;
+        if (method.Body is not null)
+            statements = method.Body.Statements;
+        else if (method.ExpressionBody is not null)
+            statements = new[] { SyntaxFactory.ExpressionStatement(method.ExpressionBody.Expression) };
+        else
+            return;
+
+        AnalyzeStatements(statements, cmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+    }
+
+    private static void AnalyzeStatements(
+        IEnumerable<StatementSyntax> statements,
+        MauiCommandInfo cmd,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        var stmtList = statements.ToList();
+        var locals = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        for (int i = 0; i < stmtList.Count; i++)
+        {
+            var stmt = stmtList[i];
+            int line = GetLine(stmt);
+
+            // Handle try { ... } catch { ... } commonly wrapping HttpClient calls.
+            if (stmt is TryStatementSyntax tryStmt)
+            {
+                if (TryLowerAsyncHttpTryCatch(tryStmt, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics))
+                    continue;
+
+                // Otherwise analyze the try block statements directly and note catch.
+                AnalyzeStatements(tryStmt.Block.Statements, cmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+                continue;
+            }
+
+            // Handle simple guard: if (string.IsNullOrWhiteSpace(Prop)) return;
+            if (stmt is IfStatementSyntax ifStmt)
+            {
+                if (TryLowerGuardIf(ifStmt, cmd, propByClr, backingFieldToProp, out var guardOp))
+                {
+                    cmd.Operations.Add(guardOp);
+                    continue;
+                }
+
+                // Handle simple conditional mutation on collection count: if (Items.Count > 0) Items.RemoveAt(...)
+                if (TryLowerCollectionCountGuard(ifStmt, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics))
+                    continue;
+
+                RecordUnsupported(stmt, cmd, "Complex conditional statement", relativePath, diagnostics);
+                continue;
+            }
+
+            // Handle local variable declarations (e.g., var body = await _http.GetStringAsync(url);)
+            if (stmt is LocalDeclarationStatementSyntax localDecl)
+            {
+                bool handled = false;
+                foreach (var v in localDecl.Declaration.Variables)
+                {
+                    if (v.Initializer?.Value is AwaitExpressionSyntax awaitExpr &&
+                        TryExtractHttpGetUrl(awaitExpr.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var urlExpr))
+                    {
+                        var localName = v.Identifier.Text;
+                        // Peek ahead to see which property receives this local variable.
+                        string? resultTarget = FindAssignedPropertyForLocal(stmtList, i + 1, localName, propByClr, backingFieldToProp, out int consumedIdx);
+                        if (consumedIdx > i) i = consumedIdx;
+
+                        var statusProp = FindStatusProperty(propByClr);
+                        cmd.Operations.Add(new HttpGetCmdOp(
+                            UrlExpr: urlExpr,
+                            KeySymbol: cmd.MessageSymbol,
+                            ResultTargetKey: resultTarget,
+                            ErrorTargetKey: resultTarget,
+                            StatusTargetKey: statusProp?.Key,
+                            LoadedMsgSymbol: cmd.MessageSymbol + "Loaded",
+                            FailedMsgSymbol: cmd.MessageSymbol + "Failed"));
+                        handled = true;
+                        break;
+                    }
+
+                    if (v.Initializer is not null &&
+                        TryTranslateExpr(v.Initializer.Value, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var stExpr))
+                    {
+                        locals[v.Identifier.Text] = stExpr;
+                        handled = true;
+                    }
+                }
+
+                if (!handled)
+                    RecordUnsupported(stmt, cmd, "Local declaration uses unsupported C# expression", relativePath, diagnostics);
+                continue;
+            }
+
+            if (stmt is ExpressionStatementSyntax exprStmt)
+            {
+                // Check await Task.Delay(ms)
+                if (exprStmt.Expression is AwaitExpressionSyntax awaitStmt)
+                {
+                    if (TryExtractTaskDelayMs(awaitStmt.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var msExpr))
+                    {
+                        var remaining = stmtList.Skip(i + 1).ToList();
+                        var followCmd = new MauiCommandInfo
+                        {
+                            CommandName = cmd.CommandName,
+                            MessageSymbol = cmd.MessageSymbol + "Done",
+                            MethodName = cmd.MethodName,
+                            ParameterName = cmd.ParameterName,
+                            SourceFile = relativePath,
+                            Line = line
+                        };
+                        if (remaining.Count > 0)
+                            AnalyzeStatements(remaining, followCmd, propByClr, backingFieldToProp, relativePath, diagnostics);
+
+                        cmd.Operations.Add(new DelayCmdOp(
+                            DelayMsExpr: msExpr,
+                            KeySymbol: cmd.MessageSymbol,
+                            CompletionMsgSymbol: cmd.MessageSymbol + "Done",
+                            FollowUpOps: followCmd.Operations));
+                        break;
+                    }
+
+                    RecordUnsupported(stmt, cmd, "Unsupported await expression", relativePath, diagnostics);
+                    continue;
+                }
+
+                if (TryLowerExpressionStatement(exprStmt.Expression, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics))
+                    continue;
+
+                RecordUnsupported(stmt, cmd, "Unsupported C# statement", relativePath, diagnostics);
+                continue;
+            }
+
+            if (stmt is ReturnStatementSyntax { Expression: null })
+                continue;
+
+            RecordUnsupported(stmt, cmd, $"Unsupported C# statement kind '{stmt.Kind()}'", relativePath, diagnostics);
+        }
+    }
+
+    private static bool TryLowerAsyncHttpTryCatch(
+        TryStatementSyntax tryStmt,
+        MauiCommandInfo cmd,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        Dictionary<string, string> locals,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        var stmts = tryStmt.Block.Statements;
+        string? urlExpr = null;
+        string? resultLocal = null;
+        string? resultTarget = null;
+        string? statusTarget = null;
+        string? errorTarget = null;
+        var preOps = new List<MauiActionOp>();
+
+        foreach (var s in stmts)
+        {
+            if (s is LocalDeclarationStatementSyntax ld)
+            {
+                foreach (var v in ld.Declaration.Variables)
+                {
+                    if (v.Initializer?.Value is AwaitExpressionSyntax aw &&
+                        TryExtractHttpGetUrl(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var u))
+                    {
+                        urlExpr = u;
+                        resultLocal = v.Identifier.Text;
+                    }
+                }
+                continue;
+            }
+
+            if (s is ExpressionStatementSyntax es && es.Expression is AssignmentExpressionSyntax assign)
+            {
+                var target = ResolveProperty(assign.Left, propByClr, backingFieldToProp);
+                if (target is null) continue;
+
+                if (assign.Right is AwaitExpressionSyntax aw &&
+                    TryExtractHttpGetUrl(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var u))
+                {
+                    urlExpr = u;
+                    resultTarget = target.Key;
+                    continue;
+                }
+
+                if (resultLocal is not null && assign.Right.ToString().Trim() == resultLocal)
+                {
+                    resultTarget = target.Key;
+                    continue;
+                }
+
+                if (urlExpr is null)
+                {
+                    // Pre-request state update (e.g., Status = "Loading...")
+                    if (TryTranslateExpr(assign.Right, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var expr))
+                    {
+                        preOps.Add(new SetPropertyOp(target.Key, expr));
+                        if (target.Key.Contains("status", StringComparison.OrdinalIgnoreCase))
+                            statusTarget = target.Key;
+                    }
+                }
+                else
+                {
+                    if (target.Key.Contains("status", StringComparison.OrdinalIgnoreCase))
+                        statusTarget = target.Key;
+                }
+            }
+        }
+
+        if (urlExpr is null)
+            return false;
+
+        // Inspect catch block for error target property.
+        var catchClause = tryStmt.Catches.FirstOrDefault();
+        if (catchClause is not null)
+        {
+            foreach (var s in catchClause.Block.Statements.OfType<ExpressionStatementSyntax>())
+            {
+                if (s.Expression is AssignmentExpressionSyntax assign)
+                {
+                    var target = ResolveProperty(assign.Left, propByClr, backingFieldToProp);
+                    if (target is not null && !target.Key.Equals(statusTarget, StringComparison.OrdinalIgnoreCase))
+                        errorTarget ??= target.Key;
+                }
+            }
+        }
+
+        errorTarget ??= resultTarget;
+        statusTarget ??= FindStatusProperty(propByClr)?.Key;
+
+        cmd.Operations.AddRange(preOps);
+        cmd.Operations.Add(new HttpGetCmdOp(
+            UrlExpr: urlExpr,
+            KeySymbol: cmd.MessageSymbol,
+            ResultTargetKey: resultTarget,
+            ErrorTargetKey: errorTarget,
+            StatusTargetKey: statusTarget,
+            LoadedMsgSymbol: cmd.MessageSymbol + "Loaded",
+            FailedMsgSymbol: cmd.MessageSymbol + "Failed"));
+        return true;
+    }
+
+    private static bool TryLowerGuardIf(
+        IfStatementSyntax ifStmt,
+        MauiCommandInfo cmd,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        out MauiActionOp guardOp)
+    {
+        guardOp = null!;
+        bool returnsEarly = ifStmt.Statement is ReturnStatementSyntax ||
+                            (ifStmt.Statement is BlockSyntax b && b.Statements.Count == 1 && b.Statements[0] is ReturnStatementSyntax);
+        if (!returnsEarly) return false;
+
+        if (ifStmt.Condition is InvocationExpressionSyntax inv)
+        {
+            var invStr = inv.Expression.ToString();
+            if (invStr.EndsWith("IsNullOrWhiteSpace", StringComparison.Ordinal) ||
+                invStr.EndsWith("IsNullOrEmpty", StringComparison.Ordinal))
+            {
+                var arg = inv.ArgumentList.Arguments.FirstOrDefault()?.Expression;
+                var prop = arg is not null ? ResolveProperty(arg, propByClr, backingFieldToProp) : null;
+                if (prop is not null)
+                {
+                    guardOp = new GuardReturnIfEmptyOp(prop.Key);
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryLowerCollectionCountGuard(
+        IfStatementSyntax ifStmt,
+        MauiCommandInfo cmd,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        Dictionary<string, string> locals,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        // Pattern: if (Items.Count > 0) { Items.RemoveAt(Items.Count - 1); }
+        if (ifStmt.Condition is BinaryExpressionSyntax bin &&
+            bin.IsKind(SyntaxKind.GreaterThanExpression) &&
+            bin.Left is MemberAccessExpressionSyntax ma &&
+            ma.Name.Identifier.Text == "Count" &&
+            bin.Right.ToString().Trim() == "0")
+        {
+            var innerStmts = ifStmt.Statement is BlockSyntax blk
+                ? blk.Statements.ToList()
+                : new List<StatementSyntax> { ifStmt.Statement };
+
+            if (innerStmts.Count == 1 &&
+                innerStmts[0] is ExpressionStatementSyntax es &&
+                TryLowerExpressionStatement(es.Expression, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryLowerExpressionStatement(
+        ExpressionSyntax expr,
+        MauiCommandInfo cmd,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        Dictionary<string, string> locals,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        // Postfix / prefix ++ / --
+        if (expr is PostfixUnaryExpressionSyntax post)
+        {
+            var target = ResolveProperty(post.Operand, propByClr, backingFieldToProp);
+            if (target is not null)
+            {
+                if (post.IsKind(SyntaxKind.PostIncrementExpression))
+                {
+                    cmd.Operations.Add(new IncrementPropertyOp(target.Key, "1", Subtract: false));
+                    return true;
+                }
+                if (post.IsKind(SyntaxKind.PostDecrementExpression))
+                {
+                    cmd.Operations.Add(new IncrementPropertyOp(target.Key, "1", Subtract: true));
+                    return true;
+                }
+            }
+        }
+
+        if (expr is PrefixUnaryExpressionSyntax pre)
+        {
+            var target = ResolveProperty(pre.Operand, propByClr, backingFieldToProp);
+            if (target is not null)
+            {
+                if (pre.IsKind(SyntaxKind.PreIncrementExpression))
+                {
+                    cmd.Operations.Add(new IncrementPropertyOp(target.Key, "1", Subtract: false));
+                    return true;
+                }
+                if (pre.IsKind(SyntaxKind.PreDecrementExpression))
+                {
+                    cmd.Operations.Add(new IncrementPropertyOp(target.Key, "1", Subtract: true));
+                    return true;
+                }
+            }
+        }
+
+        // Assignments: =, +=, -=
+        if (expr is AssignmentExpressionSyntax assign)
+        {
+            var target = ResolveProperty(assign.Left, propByClr, backingFieldToProp);
+            if (target is null) return false;
+
+            // Async Http assignment directly: Response = await _http.GetStringAsync(...)
+            if (assign.Right is AwaitExpressionSyntax aw &&
+                TryExtractHttpGetUrl(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var urlExpr))
+            {
+                var statusProp = FindStatusProperty(propByClr);
+                cmd.Operations.Add(new HttpGetCmdOp(
+                    UrlExpr: urlExpr,
+                    KeySymbol: cmd.MessageSymbol,
+                    ResultTargetKey: target.Key,
+                    ErrorTargetKey: target.Key,
+                    StatusTargetKey: statusProp?.Key,
+                    LoadedMsgSymbol: cmd.MessageSymbol + "Loaded",
+                    FailedMsgSymbol: cmd.MessageSymbol + "Failed"));
+                return true;
+            }
+
+            if (assign.IsKind(SyntaxKind.AddAssignmentExpression) &&
+                TryTranslateExpr(assign.Right, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var addDelta))
+            {
+                cmd.Operations.Add(new IncrementPropertyOp(target.Key, addDelta, Subtract: false));
+                return true;
+            }
+
+            if (assign.IsKind(SyntaxKind.SubtractAssignmentExpression) &&
+                TryTranslateExpr(assign.Right, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var subDelta))
+            {
+                cmd.Operations.Add(new IncrementPropertyOp(target.Key, subDelta, Subtract: true));
+                return true;
+            }
+
+            if (assign.IsKind(SyntaxKind.SimpleAssignmentExpression))
+            {
+                // Toggle bool: Flag = !Flag
+                if (assign.Right is PrefixUnaryExpressionSyntax neg &&
+                    neg.IsKind(SyntaxKind.LogicalNotExpression))
+                {
+                    var negProp = ResolveProperty(neg.Operand, propByClr, backingFieldToProp);
+                    if (negProp is not null && negProp.Key == target.Key)
+                    {
+                        cmd.Operations.Add(new ToggleBoolOp(target.Key));
+                        return true;
+                    }
+                }
+
+                if (TryTranslateExpr(assign.Right, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var rhs))
+                {
+                    cmd.Operations.Add(new SetPropertyOp(target.Key, rhs));
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Collection invocations: Items.Add(...), Items.RemoveAt(...), Items.Clear()
+        if (expr is InvocationExpressionSyntax inv &&
+            inv.Expression is MemberAccessExpressionSyntax ma)
+        {
+            var colProp = ResolveProperty(ma.Expression, propByClr, backingFieldToProp);
+            if (colProp is not null)
+            {
+                var methodName = ma.Name.Identifier.Text;
+                if (methodName == "Add" && inv.ArgumentList.Arguments.Count == 1)
+                {
+                    var argExpr = inv.ArgumentList.Arguments[0].Expression;
+                    if (TryTranslateExpr(argExpr, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var itemExpr))
+                    {
+                        cmd.Operations.Add(new CollectionAddOp(colProp.Key, itemExpr));
+                        return true;
+                    }
+                }
+                else if (methodName == "RemoveAt" && inv.ArgumentList.Arguments.Count == 1)
+                {
+                    var argText = inv.ArgumentList.Arguments[0].Expression.ToString().Replace(" ", "");
+                    bool isLast = argText.Contains(".Count-1", StringComparison.Ordinal);
+                    if (isLast)
+                    {
+                        cmd.Operations.Add(new CollectionRemoveAtOp(colProp.Key, $"((model at: #{colProp.Key}) size)", IsLast: true));
+                        return true;
+                    }
+                    if (TryTranslateExpr(inv.ArgumentList.Arguments[0].Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var idxExpr))
+                    {
+                        // SmallSharp removeAtImmutable: is 1-based.
+                        cmd.Operations.Add(new CollectionRemoveAtOp(colProp.Key, $"(({idxExpr}) + 1)", IsLast: false));
+                        return true;
+                    }
+                }
+                else if (methodName == "Clear" && inv.ArgumentList.Arguments.Count == 0)
+                {
+                    cmd.Operations.Add(new CollectionClearOp(colProp.Key));
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryExtractHttpGetUrl(
+        ExpressionSyntax expr,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        Dictionary<string, string> locals,
+        string? paramName,
+        out string urlStExpr)
+    {
+        urlStExpr = string.Empty;
+        if (expr is InvocationExpressionSyntax inv &&
+            inv.Expression is MemberAccessExpressionSyntax ma &&
+            (ma.Name.Identifier.Text == "GetStringAsync" || ma.Name.Identifier.Text == "GetAsync") &&
+            inv.ArgumentList.Arguments.Count >= 1)
+        {
+            return TryTranslateExpr(inv.ArgumentList.Arguments[0].Expression, propByClr, backingFieldToProp, locals, paramName, out urlStExpr);
+        }
+        return false;
+    }
+
+    private static bool TryExtractTaskDelayMs(
+        ExpressionSyntax expr,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        Dictionary<string, string> locals,
+        string? paramName,
+        out string msExpr)
+    {
+        msExpr = string.Empty;
+        if (expr is InvocationExpressionSyntax inv &&
+            inv.Expression is MemberAccessExpressionSyntax ma &&
+            ma.Name.Identifier.Text == "Delay" &&
+            ma.Expression.ToString().EndsWith("Task", StringComparison.Ordinal) &&
+            inv.ArgumentList.Arguments.Count >= 1)
+        {
+            return TryTranslateExpr(inv.ArgumentList.Arguments[0].Expression, propByClr, backingFieldToProp, locals, paramName, out msExpr);
+        }
+        return false;
+    }
+
+    private static string? FindAssignedPropertyForLocal(
+        List<StatementSyntax> stmts,
+        int startIndex,
+        string localName,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        out int consumedIndex)
+    {
+        consumedIndex = -1;
+        for (int j = startIndex; j < stmts.Count; j++)
+        {
+            if (stmts[j] is ExpressionStatementSyntax es &&
+                es.Expression is AssignmentExpressionSyntax assign &&
+                assign.Right.ToString().Trim() == localName)
+            {
+                var target = ResolveProperty(assign.Left, propByClr, backingFieldToProp);
+                if (target is not null)
+                {
+                    consumedIndex = j;
+                    return target.Key;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static MauiStateProperty? FindStatusProperty(Dictionary<string, MauiStateProperty> propByClr)
+        => propByClr.Values.FirstOrDefault(p => p.Key.Contains("status", StringComparison.OrdinalIgnoreCase));
+
+    private static bool TryTranslateExpr(
+        ExpressionSyntax expr,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        Dictionary<string, string> locals,
+        string? paramName,
+        out string smallSharpExpr)
+    {
+        smallSharpExpr = string.Empty;
+
+        switch (expr)
+        {
+            case ParenthesizedExpressionSyntax paren:
+                if (TryTranslateExpr(paren.Expression, propByClr, backingFieldToProp, locals, paramName, out var inner))
+                {
+                    smallSharpExpr = $"({inner})";
+                    return true;
+                }
+                return false;
+
+            case LiteralExpressionSyntax lit:
+                if (lit.IsKind(SyntaxKind.StringLiteralExpression))
+                {
+                    smallSharpExpr = MauiNaming.EscapeSmalltalkString(lit.Token.ValueText);
+                    return true;
+                }
+                if (lit.IsKind(SyntaxKind.NumericLiteralExpression))
+                {
+                    smallSharpExpr = lit.Token.Text.TrimEnd('m', 'M', 'f', 'F', 'd', 'D', 'l', 'L');
+                    return true;
+                }
+                if (lit.IsKind(SyntaxKind.TrueLiteralExpression)) { smallSharpExpr = "true"; return true; }
+                if (lit.IsKind(SyntaxKind.FalseLiteralExpression)) { smallSharpExpr = "false"; return true; }
+                if (lit.IsKind(SyntaxKind.NullLiteralExpression)) { smallSharpExpr = "nil"; return true; }
+                return false;
+
+            case InterpolatedStringExpressionSyntax interp:
+            {
+                var parts = new List<string>();
+                foreach (var content in interp.Contents)
+                {
+                    if (content is InterpolatedStringTextSyntax txt)
+                    {
+                        var val = txt.TextToken.ValueText;
+                        if (val.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(val));
+                    }
+                    else if (content is InterpolationSyntax hole)
+                    {
+                        if (!TryTranslateExpr(hole.Expression, propByClr, backingFieldToProp, locals, paramName, out var holeExpr))
+                            return false;
+                        parts.Add($"({holeExpr}) asString");
+                    }
+                }
+                smallSharpExpr = parts.Count == 0 ? "''" : "(" + string.Join(", ", parts) + ")";
+                return true;
+            }
+
+            case IdentifierNameSyntax id:
+            {
+                var name = id.Identifier.Text;
+                if (paramName is not null && name == paramName)
+                {
+                    smallSharpExpr = "(msg at: #value)";
+                    return true;
+                }
+                if (locals.TryGetValue(name, out var localExpr))
+                {
+                    smallSharpExpr = localExpr;
+                    return true;
+                }
+                var prop = ResolveProperty(id, propByClr, backingFieldToProp);
+                if (prop is not null)
+                {
+                    smallSharpExpr = $"(model at: #{prop.Key})";
+                    return true;
+                }
+                return false;
+            }
+
+            case MemberAccessExpressionSyntax ma:
+            {
+                if (ma.ToString() == "string.Empty")
+                {
+                    smallSharpExpr = "''";
+                    return true;
+                }
+                if (ma.Expression is ThisExpressionSyntax)
+                {
+                    var prop = ResolveProperty(ma.Name, propByClr, backingFieldToProp);
+                    if (prop is not null)
+                    {
+                        smallSharpExpr = $"(model at: #{prop.Key})";
+                        return true;
+                    }
+                }
+                if (ma.Name.Identifier.Text == "Count" || ma.Name.Identifier.Text == "Length")
+                {
+                    var prop = ResolveProperty(ma.Expression, propByClr, backingFieldToProp);
+                    if (prop is not null)
+                    {
+                        smallSharpExpr = $"((model at: #{prop.Key}) size)";
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            case InvocationExpressionSyntax inv when inv.Expression is MemberAccessExpressionSyntax ma:
+            {
+                var methodName = ma.Name.Identifier.Text;
+                if (methodName == "Trim" && inv.ArgumentList.Arguments.Count == 0)
+                {
+                    return TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out smallSharpExpr);
+                }
+                if (methodName == "ToString" && inv.ArgumentList.Arguments.Count == 0)
+                {
+                    if (TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out var toStrInner))
+                    {
+                        smallSharpExpr = $"({toStrInner}) asString";
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            case BinaryExpressionSyntax bin:
+            {
+                if (!TryTranslateExpr(bin.Left, propByClr, backingFieldToProp, locals, paramName, out var lhs) ||
+                    !TryTranslateExpr(bin.Right, propByClr, backingFieldToProp, locals, paramName, out var rhs))
+                    return false;
+
+                var op = bin.Kind() switch
+                {
+                    SyntaxKind.AddExpression => lhs.StartsWith('\'') || rhs.StartsWith('\'') ? "," : "+",
+                    SyntaxKind.SubtractExpression => "-",
+                    SyntaxKind.MultiplyExpression => "*",
+                    SyntaxKind.DivideExpression => "/",
+                    SyntaxKind.EqualsExpression => "==",
+                    SyntaxKind.NotEqualsExpression => "~=",
+                    SyntaxKind.GreaterThanExpression => ">",
+                    SyntaxKind.LessThanExpression => "<",
+                    SyntaxKind.GreaterThanOrEqualExpression => ">=",
+                    SyntaxKind.LessThanOrEqualExpression => "<=",
+                    _ => null
+                };
+                if (op is null) return false;
+
+                smallSharpExpr = $"({lhs} {op} {rhs})";
+                return true;
+            }
+
+            case ConditionalExpressionSyntax cond:
+            {
+                if (!TryTranslateExpr(cond.Condition, propByClr, backingFieldToProp, locals, paramName, out var c) ||
+                    !TryTranslateExpr(cond.WhenTrue, propByClr, backingFieldToProp, locals, paramName, out var t) ||
+                    !TryTranslateExpr(cond.WhenFalse, propByClr, backingFieldToProp, locals, paramName, out var f))
+                    return false;
+
+                smallSharpExpr = $"({c} ifTrue: [ {t} ] ifFalse: [ {f} ])";
+                return true;
+            }
+
+            default:
+                return false;
+        }
+    }
+
+    private static MauiStateProperty? ResolveProperty(
+        ExpressionSyntax expr,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp)
+    {
+        var raw = expr switch
+        {
+            IdentifierNameSyntax id => id.Identifier.Text,
+            MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } ma => ma.Name.Identifier.Text,
+            _ => null
+        };
+
+        if (raw is null) return null;
+        if (propByClr.TryGetValue(raw, out var p)) return p;
+        if (backingFieldToProp.TryGetValue(raw, out var bp)) return bp;
+        return null;
+    }
+
+    private static void RecordUnsupported(
+        StatementSyntax stmt,
+        MauiCommandInfo cmd,
+        string reason,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        var raw = stmt.ToString().Trim().Replace("\r\n", " ").Replace("\n", " ");
+        if (raw.Length > 100) raw = raw[..97] + "...";
+        var line = GetLine(stmt);
+        cmd.Operations.Add(new UnsupportedStatementOp(raw, reason, line));
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Gap,
+            relativePath,
+            line,
+            $"{cmd.MethodName}",
+            $"{reason}: `{raw}`",
+            "Implement this transition manually in update:model: or wire a native service via smallsharp.interop.json."));
+    }
+
+    private static bool HasAttribute(SyntaxList<AttributeListSyntax> lists, string shortName)
+    {
+        foreach (var list in lists)
+        {
+            foreach (var attr in list.Attributes)
+            {
+                var name = attr.Name.ToString();
+                var dot = name.LastIndexOf('.');
+                if (dot >= 0) name = name[(dot + 1)..];
+                if (name.Equals(shortName, StringComparison.Ordinal) ||
+                    name.Equals(shortName + "Attribute", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static string DeriveObservablePropertyName(string fieldName)
+    {
+        var trimmed = fieldName.TrimStart('_');
+        if (trimmed.StartsWith("m_", StringComparison.Ordinal) && trimmed.Length > 2)
+            trimmed = trimmed[2..];
+        if (trimmed.Length == 0) return "Value";
+        return char.ToUpperInvariant(trimmed[0]) + (trimmed.Length > 1 ? trimmed[1..] : string.Empty);
+    }
+
+    private static bool PropertyNotifiesChange(PropertyDeclarationSyntax prop, out string? backingField)
+    {
+        backingField = null;
+        var text = prop.ToString();
+        bool notifies = text.Contains("SetProperty", StringComparison.Ordinal) ||
+                        text.Contains("OnPropertyChanged", StringComparison.Ordinal) ||
+                        text.Contains("RaisePropertyChanged", StringComparison.Ordinal) ||
+                        text.Contains("PropertyChanged", StringComparison.Ordinal);
+
+        if (!notifies) return false;
+
+        var setter = prop.AccessorList?.Accessors.FirstOrDefault(a => a.Kind() == SyntaxKind.SetAccessorDeclaration);
+        if (setter is not null)
+        {
+            var refArg = setter.DescendantNodes().OfType<ArgumentSyntax>()
+                .FirstOrDefault(a => a.RefKindKeyword.IsKind(SyntaxKind.RefKeyword));
+            if (refArg is not null)
+                backingField = refArg.Expression.ToString().Trim();
+        }
+
+        if (backingField is null)
+        {
+            var getter = prop.AccessorList?.Accessors.FirstOrDefault(a => a.Kind() == SyntaxKind.GetAccessorDeclaration);
+            if (getter?.ExpressionBody?.Expression is IdentifierNameSyntax id)
+                backingField = id.Identifier.Text;
+            else if (getter?.Body?.Statements.FirstOrDefault() is ReturnStatementSyntax { Expression: IdentifierNameSyntax rid })
+                backingField = rid.Identifier.Text;
+        }
+
+        return true;
+    }
+
+    private static bool IsCollectionType(string typeStr)
+        => typeStr.Contains("ObservableCollection<", StringComparison.Ordinal) ||
+           typeStr.Contains("List<", StringComparison.Ordinal) ||
+           typeStr.Contains("IList<", StringComparison.Ordinal) ||
+           typeStr.Contains("IEnumerable<", StringComparison.Ordinal) ||
+           typeStr.EndsWith("[]", StringComparison.Ordinal);
+
+    private static string ConvertDefaultExpression(ExpressionSyntax? expr, string typeStr, bool isCollection)
+    {
+        if (isCollection)
+        {
+            if (expr is ObjectCreationExpressionSyntax { Initializer: not null } oc)
+            {
+                var items = oc.Initializer.Expressions
+                    .Select(ConvertSimpleLiteral)
+                    .Where(s => s is not null)
+                    .Cast<string>()
+                    .ToList();
+                return items.Count == 0 ? "#( )" : "#( " + string.Join(" ", items) + " )";
+            }
+            if (expr is ImplicitObjectCreationExpressionSyntax { Initializer: not null } ioc)
+            {
+                var items = ioc.Initializer.Expressions
+                    .Select(ConvertSimpleLiteral)
+                    .Where(s => s is not null)
+                    .Cast<string>()
+                    .ToList();
+                return items.Count == 0 ? "#( )" : "#( " + string.Join(" ", items) + " )";
+            }
+            if (expr is CollectionExpressionSyntax ce)
+            {
+                var items = ce.Elements.OfType<ExpressionElementSyntax>()
+                    .Select(e => ConvertSimpleLiteral(e.Expression))
+                    .Where(s => s is not null)
+                    .Cast<string>()
+                    .ToList();
+                return items.Count == 0 ? "#( )" : "#( " + string.Join(" ", items) + " )";
+            }
+            return "#( )";
+        }
+
+        if (expr is not null)
+        {
+            var lit = ConvertSimpleLiteral(expr);
+            if (lit is not null) return lit;
+        }
+
+        var lower = typeStr.TrimEnd('?').ToLowerInvariant();
+        return lower switch
+        {
+            "int" or "int32" or "long" or "int64" or "short" => "0",
+            "double" or "float" or "decimal" => "0.0",
+            "bool" or "boolean" => "false",
+            _ => "''"
+        };
+    }
+
+    private static string? ConvertSimpleLiteral(ExpressionSyntax expr)
+    {
+        if (expr is LiteralExpressionSyntax lit)
+        {
+            if (lit.IsKind(SyntaxKind.StringLiteralExpression))
+                return MauiNaming.EscapeSmalltalkString(lit.Token.ValueText);
+            if (lit.IsKind(SyntaxKind.NumericLiteralExpression))
+                return lit.Token.Text.TrimEnd('m', 'M', 'f', 'F', 'd', 'D', 'l', 'L');
+            if (lit.IsKind(SyntaxKind.TrueLiteralExpression)) return "true";
+            if (lit.IsKind(SyntaxKind.FalseLiteralExpression)) return "false";
+            if (lit.IsKind(SyntaxKind.NullLiteralExpression)) return "nil";
+        }
+        if (expr is MemberAccessExpressionSyntax ma && ma.ToString() == "string.Empty")
+            return "''";
+        if (expr is PrefixUnaryExpressionSyntax pre && pre.IsKind(SyntaxKind.UnaryMinusExpression) &&
+            pre.Operand is LiteralExpressionSyntax numLit && numLit.IsKind(SyntaxKind.NumericLiteralExpression))
+        {
+            return "-" + numLit.Token.Text.TrimEnd('m', 'M', 'f', 'F', 'd', 'D', 'l', 'L');
+        }
+        return null;
+    }
+
+    private static int GetLine(SyntaxNode node)
+        => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+}
