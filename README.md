@@ -32,13 +32,17 @@ CounterApp >> view: model dispatch: dispatch [
 
 ## Documentation
 
+Static site sources live in [`docs/`](docs/) (landing page: [`docs/index.html`](docs/index.html)).
+
 | Doc | Description |
 |-----|-------------|
-| [Project site](https://vlastik01.github.io/TalkDSL/) | Overview and quick links |
+| [Landing page](docs/index.html) | TalkDSL overview and quick links |
 | [User guide](docs/user_guide.html) | Language, widgets, Live workflow |
 | [Architecture](docs/architecture.html) | Interpreter, emitters, MVU runtime |
 | [Smalltalk on C#](docs/smalltalk_on_csharp.html) | How the hosted Smalltalk model maps onto .NET |
 | [Roslyn source generator](docs/roslyn_source_generator.html) | Codegen / generator notes |
+
+To publish as **GitHub Pages** at `https://vlastik01.github.io/TalkDSL/`, the repository must be **public** (or on a plan that includes Pages for private repos). Then enable **Settings → Pages → Deploy from branch** with branch `main` (or `develop`) and folder `/docs`.
 
 ## Repository layout
 
@@ -71,7 +75,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui /path/to/MauiApp ./Out-Ta
 ## Links
 
 - **GitHub:** [vlastik01/TalkDSL](https://github.com/vlastik01/TalkDSL)
-- **Docs site:** [vlastik01.github.io/TalkDSL](https://vlastik01.github.io/TalkDSL/)
+- **Docs (in repo):** [docs/index.html](docs/index.html)
 - **Issue tracker:** [github.com/vlastik01/TalkDSL/issues](https://github.com/vlastik01/TalkDSL/issues)
 
 ## License
