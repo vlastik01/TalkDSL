@@ -190,14 +190,8 @@ public static class MauiProjectScanner
             }
         }
 
-        // Resolve default entry page if App.xaml.cs / AppShell did not specify one.
-        if (string.IsNullOrWhiteSpace(project.EntryPageName) ||
-            !project.Pages.Any(p => p.PageName.Equals(project.EntryPageName, StringComparison.OrdinalIgnoreCase)))
-        {
-            project.EntryPageName = project.Pages
-                .FirstOrDefault(p => p.PageName.Equals("MainPage", StringComparison.OrdinalIgnoreCase))?.PageName
-                ?? project.Pages.FirstOrDefault()?.PageName;
-        }
+        // Resolve entry: prefer AppShell routes that have migrated XAML (code-only WelcomePage is skipped).
+        ResolveEntryPage(project);
 
         // Visual style catalog + apply Style/StaticResource, then hoist Behaviors/Effects/VSM/Triggers to VM.
         var catalog = MauiStyleCatalog.Load(project);
@@ -359,20 +353,70 @@ public static class MauiProjectScanner
                     null,
                     "AppShell",
                     $"AppShell defines {shellContents.Count} ShellContent routes; multi-page Shell navigation is not automatically wired in MVP.",
-                    "Each ContentPage is emitted as its own SmalltalkMVUApp class; compose tabs/routes in a root MVU model."));
+                    "Each ContentPage is emitted as its own SmalltalkMVUApp class; compose tabs/routes in a root MVU model. Pick a Gallery page in Projects.st #entryClass."));
             }
 
-            var first = shellContents.FirstOrDefault();
-            var contentTemplate = first?.Attribute("ContentTemplate")?.Value;
-            if (!string.IsNullOrWhiteSpace(contentTemplate))
+            foreach (var shellContent in shellContents)
             {
+                var contentTemplate = shellContent.Attribute("ContentTemplate")?.Value;
+                if (string.IsNullOrWhiteSpace(contentTemplate))
+                    continue;
                 var m = Regex.Match(contentTemplate, @"DataTemplate\s+(?:[A-Za-z0-9_]+:)?(?<page>[A-Za-z_][A-Za-z0-9_]*)");
-                if (m.Success)
-                    project.EntryPageName = m.Groups["page"].Value;
+                if (!m.Success)
+                    continue;
+                var page = m.Groups["page"].Value;
+                if (!project.ShellRoutePageNames.Contains(page, StringComparer.OrdinalIgnoreCase))
+                    project.ShellRoutePageNames.Add(page);
             }
+
+            if (project.ShellRoutePageNames.Count > 0)
+                project.EntryPageName = project.ShellRoutePageNames[0];
         }
         catch
         {
+        }
+    }
+
+    private static void ResolveEntryPage(MauiProjectInfo project)
+    {
+        bool Exists(string? name) =>
+            !string.IsNullOrWhiteSpace(name) &&
+            project.Pages.Any(p => p.PageName.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        // Prefer first AppShell route that has a migrated XAML page (skip code-only WelcomePage, etc.).
+        foreach (var route in project.ShellRoutePageNames)
+        {
+            if (Exists(route))
+            {
+                project.EntryPageName = route;
+                return;
+            }
+        }
+
+        if (Exists(project.EntryPageName))
+            return;
+
+        // Shell galleries are often code-only (no XAML). Prefer a real sample page over alphabetical first.
+        project.EntryPageName = project.Pages
+            .FirstOrDefault(p => p.PageName.Equals("WelcomePage", StringComparison.OrdinalIgnoreCase))?.PageName
+            ?? project.Pages.FirstOrDefault(p => p.PageName.Equals("MainPage", StringComparison.OrdinalIgnoreCase))?.PageName
+            ?? project.Pages.FirstOrDefault(p => p.PageName.Contains("Gallery", StringComparison.OrdinalIgnoreCase))?.PageName
+            ?? project.Pages.FirstOrDefault(p =>
+                p.PageName.EndsWith("BehaviorPage", StringComparison.OrdinalIgnoreCase) &&
+                p.ViewModel is not null)?.PageName
+            ?? project.Pages.FirstOrDefault(p => p.ViewModel is not null)?.PageName
+            ?? project.Pages.FirstOrDefault()?.PageName;
+
+        if (project.ShellRoutePageNames.Count > 0 &&
+            !Exists(project.ShellRoutePageNames[0]) &&
+            !string.IsNullOrWhiteSpace(project.EntryPageName))
+        {
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                "AppShell.xaml",
+                null,
+                "EntryPage",
+                $"AppShell starts at '{project.ShellRoutePageNames[0]}' (no XAML). Entry MVU set to '{project.EntryPageName}'. Change Projects.st #entryClass to another *PageApp."));
         }
     }
 

@@ -37,18 +37,19 @@ public static class MauiXamlParser
         if (root.Name.LocalName.Equals("FlyoutPage", StringComparison.Ordinal))
             return ParseFlyoutPage(root, xamlPath, relativePath, diagnostics);
 
-        // Only migrate ContentPage roots in MVP; report ResourceDictionary / Shell / Views.
-        if (!root.Name.LocalName.Equals("ContentPage", StringComparison.Ordinal))
+        // ContentPage and subclasses used as XAML roots (e.g. CommunityToolkit BasePage).
+        if (!IsMigratablePageRoot(root.Name.LocalName))
         {
             if (!root.Name.LocalName.Equals("ResourceDictionary", StringComparison.Ordinal) &&
-                !root.Name.LocalName.Equals("Application", StringComparison.Ordinal))
+                !root.Name.LocalName.Equals("Application", StringComparison.Ordinal) &&
+                !root.Name.LocalName.Equals("Shell", StringComparison.Ordinal))
             {
                 diagnostics.Add(new MauiMigrationDiagnostic(
                     MauiDiagnosticSeverity.Warning,
                     relativePath,
                     GetLine(root),
                     root.Name.LocalName,
-                    $"Skipping XAML root <{root.Name.LocalName}>; MVP migrates <ContentPage> roots."));
+                    $"Skipping XAML root <{root.Name.LocalName}>; migrates ContentPage / *Page roots (not Shell/ContentView)."));
             }
             return null;
         }
@@ -59,29 +60,54 @@ public static class MauiXamlParser
             ? xClass.Split('.').Last()
             : Path.GetFileNameWithoutExtension(xamlPath);
 
+        // Abstract/base page definitions (Pages/Base/BasePage) are not runnable apps.
+        if (pageName.Equals("BasePage", StringComparison.OrdinalIgnoreCase) ||
+            relativePath.Contains($"{Path.DirectorySeparatorChar}Base{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) ||
+            relativePath.Contains("/Base/", StringComparison.OrdinalIgnoreCase))
+        {
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                relativePath,
+                GetLine(root),
+                pageName,
+                $"Skipping base page definition <{root.Name.LocalName}> '{pageName}'."));
+            return null;
+        }
+
         var dataType = root.Attributes()
             .FirstOrDefault(a => a.Name.LocalName == "DataType")?.Value;
 
         string? bindingContextType = null;
         var bcElement = root.Elements()
-            .FirstOrDefault(e => e.Name.LocalName == "ContentPage.BindingContext");
+            .FirstOrDefault(e =>
+                e.Name.LocalName.Equals("ContentPage.BindingContext", StringComparison.Ordinal) ||
+                e.Name.LocalName.EndsWith(".BindingContext", StringComparison.Ordinal));
         if (bcElement is not null)
         {
             bindingContextType = bcElement.Elements().FirstOrDefault()?.Name.LocalName;
         }
 
-        // Locate visual content child (ignoring ContentPage.Resources, ContentPage.BindingContext, ToolbarItems, etc.).
+        // Locate visual content child (ignoring *.Resources, *.BindingContext, TitleView, ToolbarItems, etc.).
         XElement? contentElement = null;
+        XElement? titleViewElement = null;
         foreach (var child in root.Elements())
         {
-            if (child.Name.LocalName == "ContentPage.Content")
+            var local = child.Name.LocalName;
+            if (local.Equals("ContentPage.Content", StringComparison.Ordinal) ||
+                local.EndsWith(".Content", StringComparison.Ordinal))
             {
                 contentElement = child.Elements().FirstOrDefault();
                 break;
             }
-            if (child.Name.LocalName.Contains('.'))
+            if (local.EndsWith(".TitleView", StringComparison.Ordinal) ||
+                local.Equals("Shell.TitleView", StringComparison.Ordinal))
             {
-                // Page-level Resources are ingested by MauiStyleCatalog after scan.
+                titleViewElement = child.Elements().FirstOrDefault() ?? child;
+                continue;
+            }
+            if (local.Contains('.'))
+            {
+                // Page-level Resources / attached props are ingested elsewhere.
                 continue;
             }
             contentElement = child;
@@ -96,21 +122,71 @@ public static class MauiXamlParser
             ExplicitBindingContextType = bindingContextType
         };
 
+        MauiXamlNode? body = null;
         if (contentElement is not null)
+            body = ParseElement(contentElement, relativePath, diagnostics);
+
+        // Shell.TitleView / NavigationPage.TitleView → prepend as chrome (no Shell runtime).
+        if (titleViewElement is not null)
         {
-            page.RootContent = ParseElement(contentElement, relativePath, diagnostics);
+            var titleNode = ParseElement(titleViewElement, relativePath, diagnostics);
+            if (titleNode is not null)
+            {
+                var stack = new MauiXamlNode
+                {
+                    ElementName = "VerticalStackLayout",
+                    SourceFile = relativePath,
+                    Line = GetLine(root)
+                };
+                stack.Attributes["Spacing"] = "8";
+                stack.Children.Add(titleNode);
+                if (body is not null)
+                    stack.Children.Add(body);
+                page.RootContent = stack;
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    relativePath,
+                    GetLine(titleViewElement),
+                    pageName,
+                    "Baked Shell.TitleView / *.TitleView into the page VerticalStack (no Shell chrome)."));
+            }
+            else
+            {
+                page.RootContent = body;
+            }
         }
         else
+        {
+            page.RootContent = body;
+        }
+
+        if (page.RootContent is null)
         {
             diagnostics.Add(new MauiMigrationDiagnostic(
                 MauiDiagnosticSeverity.Warning,
                 relativePath,
                 GetLine(root),
                 pageName,
-                "ContentPage has no visual content child; emitting an empty VerticalStack."));
+                "Page has no visual content child; emitting an empty VerticalStack."));
         }
 
         return page;
+    }
+
+    /// <summary>
+    /// True for ContentPage and typical subclasses used as XAML roots (BasePage, CustomPage, …).
+    /// Shell / ContentView / ResourceDictionary stay excluded.
+    /// </summary>
+    public static bool IsMigratablePageRoot(string localName)
+    {
+        if (string.IsNullOrWhiteSpace(localName)) return false;
+        if (localName.Equals("ContentPage", StringComparison.Ordinal)) return true;
+        if (localName.Equals("Shell", StringComparison.Ordinal)) return false;
+        if (localName.Equals("ContentView", StringComparison.Ordinal)) return false;
+        if (localName.Equals("ResourceDictionary", StringComparison.Ordinal)) return false;
+        if (localName.Equals("Application", StringComparison.Ordinal)) return false;
+        // CommunityToolkit and app-specific page bases: BasePage, GalleryPage, etc.
+        return localName.EndsWith("Page", StringComparison.Ordinal);
     }
 
     private static MauiPageInfo ParseFlyoutPage(

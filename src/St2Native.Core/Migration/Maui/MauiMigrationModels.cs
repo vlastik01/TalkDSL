@@ -185,6 +185,8 @@ public sealed class MauiProjectInfo
     public string RootDirectory { get; set; } = string.Empty;
     public string? CsprojPath { get; set; }
     public string? EntryPageName { get; set; }
+    /// <summary>Ordered ShellContent / FlyoutItem page names from AppShell (first existing XAML page wins).</summary>
+    public List<string> ShellRoutePageNames { get; } = new();
     public List<MauiPageInfo> Pages { get; } = new();
     public List<MauiViewModelInfo> ViewModels { get; } = new();
     public List<string> PlatformFiles { get; } = new();

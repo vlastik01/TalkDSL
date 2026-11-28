@@ -3,6 +3,19 @@ using Xunit;
 
 namespace St2Native.Core.Tests;
 
+public class MauiXamlParserPageRootTests
+{
+    [Theory]
+    [InlineData("ContentPage", true)]
+    [InlineData("BasePage", true)]
+    [InlineData("WelcomePage", true)]
+    [InlineData("Shell", false)]
+    [InlineData("ContentView", false)]
+    [InlineData("ResourceDictionary", false)]
+    public void IsMigratablePageRoot_matches_toolkit_bases(string name, bool expected)
+        => Assert.Equal(expected, MauiXamlParser.IsMigratablePageRoot(name));
+}
+
 public class MauiGapSuggestionBuilderTests
 {
     [Fact]
