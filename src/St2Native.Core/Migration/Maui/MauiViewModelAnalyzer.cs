@@ -733,6 +733,15 @@ public static class MauiViewModelAnalyzer
                         cmd.Operations.Add(new CollectionAddOp(colProp.Key, itemExpr));
                         return true;
                     }
+
+                    // Path.GetRandomFileName() → unique rnd{n}.tmp from list size (no System.IO).
+                    if (IsPathGetRandomFileName(argExpr))
+                    {
+                        itemExpr =
+                            $"('rnd', (((model at: #{colProp.Key}) size) + 1) asString, '.tmp')";
+                        cmd.Operations.Add(new CollectionAddOp(colProp.Key, itemExpr));
+                        return true;
+                    }
                 }
                 else if (methodName == "RemoveAt" && inv.ArgumentList.Arguments.Count == 1)
                 {
@@ -1024,6 +1033,19 @@ public static class MauiViewModelAnalyzer
         if (propByClr.TryGetValue(raw, out var p)) return p;
         if (backingFieldToProp.TryGetValue(raw, out var bp)) return bp;
         return null;
+    }
+
+    /// <summary>True for <c>Path.GetRandomFileName()</c> / <c>System.IO.Path.GetRandomFileName()</c>.</summary>
+    private static bool IsPathGetRandomFileName(ExpressionSyntax expr)
+    {
+        if (expr is not InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0 } inv)
+            return false;
+        if (inv.Expression is not MemberAccessExpressionSyntax ma)
+            return false;
+        if (!ma.Name.Identifier.Text.Equals("GetRandomFileName", StringComparison.Ordinal))
+            return false;
+        var left = ma.Expression.ToString().Replace(" ", "");
+        return left is "Path" or "System.IO.Path";
     }
 
     private static void RecordUnsupported(

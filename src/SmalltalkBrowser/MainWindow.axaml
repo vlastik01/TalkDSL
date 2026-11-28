@@ -765,6 +765,11 @@
                 <Button Content="↻ Refresh"
                         Command="{Binding RefreshMigrationGapsCommand}"
                         FontSize="12" Padding="8,4"/>
+                <CheckBox Content="Show resolved"
+                          IsChecked="{Binding ShowResolvedMigrationGaps}"
+                          VerticalAlignment="Center"
+                          FontSize="12"
+                          ToolTip.Tip="Include MigrationGaps/*.md whose Status line starts with Resolved"/>
                 <Button Content="Copy Smalltalk"
                         Command="{Binding CopyMigrationGapSmalltalkCommand}"
                         Background="#A6E3A1" Foreground="#11111B" FontWeight="SemiBold"

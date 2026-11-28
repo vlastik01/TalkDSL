@@ -656,6 +656,11 @@ public static class SmallSharpMvuEmitter
             return EmitGridAsStacks(node, ctx, diagnostics, indentLevel);
         }
 
+        // ActivityIndicator → declarative busy Label (opacity from IsRunning / IsVisible).
+        // Prefer composition over a custom host widget until Progress/ActivityIndicator exists.
+        if (el.Equals("ActivityIndicator", StringComparison.OrdinalIgnoreCase))
+            return EmitActivityIndicatorAsBusyLabel(node, ctx, diagnostics);
+
         string? widgetClass = el switch
         {
             "VerticalStackLayout" => "VerticalStack",
@@ -1080,6 +1085,63 @@ public static class SmallSharpMvuEmitter
             _ => "start"
         };
         return true;
+    }
+
+    /// <summary>
+    /// Compose MAUI <c>ActivityIndicator</c> as a busy <c>Label</c> whose <c>opacity:</c>
+    /// tracks <c>IsRunning</c> / <c>IsVisible</c> (declarative; no Platforms/*.st).
+    /// </summary>
+    private static string EmitActivityIndicatorAsBusyLabel(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        ctx.WidgetsMapped++;
+        var cascades = new List<string>
+        {
+            "text: 'Downloading…'",
+            "alignment: #center",
+            "fontSize: 14"
+        };
+
+        if (TryExtractColor(node, "Color", out var color))
+            cascades.Add($"color: {color}");
+        else
+            cascades.Add("color: '#1976D2'");
+
+        string? busyPropKey = null;
+        if (node.Bindings.TryGetValue("IsRunning", out var running) && running.Path != ".")
+            busyPropKey = ctx.EnsureProperty(running.Path, isBoolean: true).Key;
+        else if (node.Bindings.TryGetValue("IsVisible", out var visible) && visible.Path != ".")
+            busyPropKey = ctx.EnsureProperty(visible.Path, isBoolean: true).Key;
+
+        if (busyPropKey is not null)
+        {
+            cascades.Add(
+                $"opacity: (((model at: #{busyPropKey}) == true) ifTrue: [ 1 ] ifFalse: [ 0 ])");
+        }
+        else if (node.Attributes.TryGetValue("IsRunning", out var litRun) &&
+                 litRun.Equals("False", StringComparison.OrdinalIgnoreCase))
+        {
+            cascades.Add("opacity: 0");
+        }
+        else if (node.Attributes.TryGetValue("IsVisible", out var litVis) &&
+                 litVis.Equals("False", StringComparison.OrdinalIgnoreCase))
+        {
+            cascades.Add("opacity: 0");
+        }
+
+        AppendCommonVisualProps(node, cascades, diagnostics);
+
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            "ActivityIndicator",
+            "MAUI <ActivityIndicator> composed as Label + opacity from IsRunning/IsVisible (no native spinner widget yet).",
+            "Keep busy state in update:model:; optional later: first-class ActivityIndicator/Progress host widget."));
+
+        return "Label new " + string.Join("; ", cascades) + "; yourself";
     }
 
     private static bool IsAttachmentElementName(string name)

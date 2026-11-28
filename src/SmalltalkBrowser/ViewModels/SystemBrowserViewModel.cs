@@ -137,6 +137,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private string transcriptText = string.Empty;
     [ObservableProperty] private MigrationGapItem? selectedMigrationGap;
     [ObservableProperty] private string migrationGapsStatus = "No MigrationGaps/ folder in this workspace.";
+    [ObservableProperty] private bool showResolvedMigrationGaps;
 
     public ObservableCollection<string> DeployOsOptions { get; } = new() { "Android", "iOS", "Mac", "Windows" };
     public ObservableCollection<DeployDevice> DeployDevices { get; } = new();
@@ -177,13 +178,27 @@ public partial class SystemBrowserViewModel : ObservableObject
             return;
         }
 
+        var total = 0;
+        var hiddenResolved = 0;
         foreach (var path in Directory.EnumerateFiles(gapsDir, "*.md").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
             try
             {
                 var md = File.ReadAllText(path);
+                total++;
+                var resolved = IsMigrationGapResolved(md);
+                if (resolved && !ShowResolvedMigrationGaps)
+                {
+                    hiddenResolved++;
+                    continue;
+                }
+
+                var title = Path.GetFileNameWithoutExtension(path);
+                if (resolved)
+                    title += " (resolved)";
+
                 MigrationGaps.Add(new MigrationGapItem(
-                    Title: Path.GetFileNameWithoutExtension(path),
+                    Title: title,
                     FilePath: path,
                     FullMarkdown: md,
                     SuggestedSmalltalk: ExtractMarkdownFence(md, "smalltalk") ?? ExtractSection(md, "Suggested Smalltalk"),
@@ -195,12 +210,45 @@ public partial class SystemBrowserViewModel : ObservableObject
             }
         }
 
-        MigrationGapsStatus = MigrationGaps.Count == 0
-            ? $"MigrationGaps/ is empty ({gapsDir})."
-            : $"{MigrationGaps.Count} gap suggestion(s) in {gapsDir}.";
+        if (total == 0)
+            MigrationGapsStatus = $"MigrationGaps/ is empty ({gapsDir}).";
+        else if (MigrationGaps.Count == 0 && hiddenResolved > 0)
+            MigrationGapsStatus = $"All {hiddenResolved} gap(s) resolved — enable “Show resolved” to list them ({gapsDir}).";
+        else if (hiddenResolved > 0)
+            MigrationGapsStatus = $"{MigrationGaps.Count} open gap(s), {hiddenResolved} resolved hidden ({gapsDir}).";
+        else
+            MigrationGapsStatus = $"{MigrationGaps.Count} gap suggestion(s) in {gapsDir}.";
+
         if (MigrationGaps.Count > 0)
             SelectedMigrationGap = MigrationGaps[0];
     }
+
+    /// <summary>
+    /// True when the gap markdown has a Status line starting with Resolved
+    /// (e.g. <c>- **Status:** Resolved in Shared/…</c>).
+    /// </summary>
+    internal static bool IsMigrationGapResolved(string markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown)) return false;
+        foreach (var rawLine in markdown.Split('\n'))
+        {
+            var line = rawLine.Trim();
+            // Strip leading list markers: "- **Status:** Resolved…"
+            if (line.StartsWith("- ", StringComparison.Ordinal))
+                line = line[2..].TrimStart();
+            if (!line.StartsWith("**Status:**", StringComparison.OrdinalIgnoreCase) &&
+                !line.StartsWith("Status:", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var colon = line.IndexOf(':');
+            if (colon < 0) continue;
+            var value = line[(colon + 1)..].Trim();
+            if (value.StartsWith("Resolved", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    partial void OnShowResolvedMigrationGapsChanged(bool value) => LoadMigrationGaps();
 
     [RelayCommand]
     private void RefreshMigrationGaps() => LoadMigrationGaps();
