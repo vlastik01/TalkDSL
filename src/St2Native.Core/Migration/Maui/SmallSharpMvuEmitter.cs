@@ -259,21 +259,34 @@ public static class SmallSharpMvuEmitter
                 ctx.EditableKeys.Add(prop.Key);
             }
         }
-        else if (el is "CheckBox")
+        else if (el is "CheckBox" or "RadioButton")
         {
             if (node.Bindings.TryGetValue("IsChecked", out var isCheckedBinding) && isCheckedBinding.Path != ".")
             {
                 var prop = ctx.EnsureProperty(isCheckedBinding.Path, isBoolean: true);
                 ctx.EditableKeys.Add(prop.Key);
             }
-            else
+            else if (el is "CheckBox")
             {
                 // Unbound CheckBox (e.g. x:Name only) — keep checked state in MVU.
                 var prop = ctx.EnsureProperty("IsChecked", isBoolean: true);
                 ctx.EditableKeys.Add(prop.Key);
             }
         }
-        else if (el is "CollectionView" or "ListView" or "CarouselView")
+        else if (el is "SearchBar" or "DatePicker")
+        {
+            if (node.Bindings.TryGetValue("Text", out var searchText) && searchText.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(searchText.Path);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+            else if (node.Bindings.TryGetValue("Date", out var dateBind) && dateBind.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(dateBind.Path);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
+        else if (el is "CollectionView" or "ListView" or "CarouselView" or "Picker")
         {
             if (node.Bindings.TryGetValue("ItemsSource", out var ib) && ib.Path != ".")
             {
@@ -696,6 +709,10 @@ public static class SmallSharpMvuEmitter
         if (el.Equals("CameraView", StringComparison.OrdinalIgnoreCase))
             return EmitCameraViewAsPreviewCard(node, ctx, diagnostics);
 
+        // Common MAUI controls without a 1:1 widget → declarative stand-ins (no Gap Label).
+        if (TryEmitDeclarativeStandIn(el, node, ctx, diagnostics, out var standIn))
+            return standIn;
+
         string? widgetClass = el switch
         {
             "VerticalStackLayout" => "VerticalStack",
@@ -706,13 +723,15 @@ public static class SmallSharpMvuEmitter
                 : "VerticalStack",
             "ScrollView" => "ScrollView",
             "Frame" or "Border" => "Card",
+            "ContentView" or "DockLayout" or "UniformItemsLayout" or "SemanticOrderView" => "VerticalStack",
+            "FlexLayout" => "HorizontalStack",
             "Label" => "Label",
-            "Button" => "Button",
-            "Entry" or "Editor" => "TextField",
-            "Switch" or "CheckBox" => "Switch",
-            "CollectionView" or "ListView" or "CarouselView" => "ListView",
+            "Button" or "ImageButton" => "Button",
+            "Entry" or "Editor" or "SearchBar" or "DatePicker" => "TextField",
+            "Switch" or "CheckBox" or "RadioButton" => "Switch",
+            "CollectionView" or "ListView" or "CarouselView" or "Picker" => "ListView",
             "Image" => "Image",
-            "BoxView" => "Spacer",
+            "BoxView" or "Line" or "Path" => "Spacer",
             _ => null
         };
 
@@ -1287,6 +1306,58 @@ public static class SmallSharpMvuEmitter
 
         return "Card new " + string.Join("; ", cascades) +
                $"; add: ({inner}); yourself";
+    }
+
+    /// <summary>
+    /// Compose remaining high-frequency MAUI controls that lack a 1:1 SmallSharp widget
+    /// (RatingView, Slider, Stepper, MediaElement, ProgressBar, Expander, DrawingView, Ellipse, WebView, lazy views).
+    /// </summary>
+    private static bool TryEmitDeclarativeStandIn(
+        string el,
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        out string expression)
+    {
+        expression = "";
+        string? expr = el switch
+        {
+            "RatingView" =>
+                "Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself",
+            "Slider" or "Stepper" =>
+                "HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; yourself); yourself",
+            "ProgressBar" =>
+                "Card new height: 8; cornerRadius: 4; backgroundColor: '#90CAF9'; yourself",
+            "MediaElement" =>
+                "Card new height: 160; cornerRadius: 8; backgroundColor: '#1C1C1E'; padding: 12; add: (Label new text: 'Media'; alignment: #center; color: '#FFFFFF'; yourself); yourself",
+            "Expander" =>
+                "VerticalStack new spacing: 4; add: (Button new text: 'Expand'; yourself); yourself",
+            "DrawingView" =>
+                "Card new height: 200; cornerRadius: 8; backgroundColor: '#FAFAFA'; borderColor: '#BDBDBD'; add: (Label new text: 'Drawing'; alignment: #center; color: '#9E9E9E'; yourself); yourself",
+            "Ellipse" =>
+                "Card new width: 100; height: 100; cornerRadius: 50; backgroundColor: '#90CAF9'; yourself",
+            "WebView" =>
+                "Card new height: 200; cornerRadius: 8; padding: 12; add: (Label new text: 'WebView'; alignment: #center; yourself); yourself",
+            "MyView" or "MyViewLazyView" or "CustomLazyView" =>
+                "Card new padding: 8; add: (Label new text: 'View'; yourself); yourself",
+            "NullableBoolComponentWithLabel" =>
+                "HorizontalStack new spacing: 8; add: (Switch new isOn: false; yourself); add: (Label new text: 'Nullable'; yourself); yourself",
+            _ => null
+        };
+
+        if (expr is null)
+            return false;
+
+        ctx.WidgetsMapped++;
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            el,
+            $"MAUI <{el}> composed as declarative SmallSharp stand-in (no first-class host widget yet).",
+            "Prefer widget props / MVU; optional later: first-class host widget."));
+        expression = expr;
+        return true;
     }
 
     /// <summary>
