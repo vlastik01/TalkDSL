@@ -273,14 +273,22 @@ public static class SmallSharpMvuEmitter
 
         if (node.Bindings.TryGetValue("Command", out var cb) && cb.Path != ".")
         {
-            if (!ctx.CommandsByName.ContainsKey(cb.Path))
+            if (!TryResolveExistingCommand(ctx, cb.Path, out _))
             {
-                ctx.CommandsByName[cb.Path] = new MauiCommandInfo
+                var msg = MauiNaming.CommandToMessageSymbol(cb.Path);
+                var stub = new MauiCommandInfo
                 {
                     CommandName = cb.Path,
-                    MessageSymbol = MauiNaming.CommandToMessageSymbol(cb.Path),
+                    MessageSymbol = msg,
                     MethodName = cb.Path
                 };
+                // Silent empty arms feel broken in Live; surface a status write.
+                if (!ctx.PropsByKey.ContainsKey("status"))
+                    ctx.EnsureProperty("Status");
+                stub.Operations.Add(new SetPropertyOp(
+                    "status",
+                    MauiNaming.EscapeSmalltalkString($"{msg} fired")));
+                ctx.CommandsByName[cb.Path] = stub;
             }
         }
 
@@ -397,6 +405,13 @@ public static class SmallSharpMvuEmitter
                 case UnsupportedStatementOp unsup:
                     var safeComment = unsup.RawCSharp.Replace("\"", "'");
                     lines.Add($"\"TODO (MAUI line {unsup.Line}): {safeComment}\"");
+                    // Keep the page interactive when VM bodies are Snackbar/native-only.
+                    if (!stateOps.OfType<SetPropertyOp>().Any(o => o.TargetKey.Equals("status", StringComparison.OrdinalIgnoreCase)))
+                        stateOps.Add(new SetPropertyOp("status", MauiNaming.EscapeSmalltalkString($"Triggered (line {unsup.Line})")));
+                    break;
+
+                case AnimateCmdOp animOp:
+                    attachedCmdExpr = $"(Cmd animate: #{animOp.AnimationKey})";
                     break;
 
                 case DelayCmdOp delayOp:
@@ -545,7 +560,25 @@ public static class SmallSharpMvuEmitter
         }
 
         var expr = EmitWidgetExpression(page.RootContent, ctx, diagnostics, indentLevel: 1);
-        sb.AppendLine($"    ^ {expr}");
+        // When interactions write #status (AnimationBehavior / empty commands), show it in-view.
+        if (ctx.PropsByKey.ContainsKey("status"))
+        {
+            sb.AppendLine("    ^ VerticalStack new");
+            sb.AppendLine("        spacing: 8;");
+            sb.AppendLine("        padding: 0;");
+            sb.AppendLine("        add: (Label new");
+            sb.AppendLine("            text: ('Status: ' , (model at: #status) asString);");
+            sb.AppendLine("            fontSize: 13;");
+            sb.AppendLine("            color: '#3C3C43';");
+            sb.AppendLine("            padding: 12;");
+            sb.AppendLine("            yourself);");
+            sb.AppendLine($"        add: ({expr});");
+            sb.AppendLine("        yourself");
+        }
+        else
+        {
+            sb.AppendLine($"    ^ {expr}");
+        }
         sb.AppendLine("]");
     }
 
@@ -692,6 +725,7 @@ public static class SmallSharpMvuEmitter
                 else
                     cascades.Add("color: '#1C1C1E'"); // MAUI / iOS label primary
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
+                AppendHoistedAnimations(node, cascades);
                 break;
             }
 
@@ -744,6 +778,7 @@ public static class SmallSharpMvuEmitter
                 {
                     AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                 }
+                AppendHoistedAnimations(node, cascades);
                 break;
             }
 
@@ -777,6 +812,7 @@ public static class SmallSharpMvuEmitter
                     saof.Equals("true", StringComparison.OrdinalIgnoreCase))
                     cascades.Add("selectAllOnFocus: true");
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
+                AppendHoistedAnimations(node, cascades);
                 break;
             }
 
@@ -895,6 +931,8 @@ public static class SmallSharpMvuEmitter
                     else if (node.Attributes.ContainsKey("Shadow") ||
                              node.Children.Any(c => c.ElementName.Contains("Shadow", StringComparison.OrdinalIgnoreCase)))
                         cascades.Add("elevation: 4");
+                    AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
+                    AppendHoistedAnimations(node, cascades);
                 }
 
                 foreach (var child in node.Children)
@@ -1003,6 +1041,31 @@ public static class SmallSharpMvuEmitter
                     : evt is "onSubmit" or "onFocus" or "onTap"
                         ? $"{evt}: [ dispatch value: #{msg} ]"
                         : $"{evt}: [ dispatch value: #{msg} ]");
+        }
+    }
+
+    private static void AppendHoistedAnimations(MauiXamlNode node, List<string> cascades)
+    {
+        if (!string.IsNullOrWhiteSpace(node.AnimationKey) &&
+            !cascades.Any(c => c.StartsWith("animationKey:", StringComparison.Ordinal)))
+            cascades.Add($"animationKey: #{node.AnimationKey}");
+
+        foreach (var kv in node.HoistedAnimations)
+        {
+            var prop = kv.Key;
+            if (cascades.Any(c => c.StartsWith(prop + ":", StringComparison.Ordinal)))
+                continue;
+            var dict = kv.Value.ToSmalltalkDict();
+            if (prop.Equals("animateOnTap", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(node.AnimateOnTapGateKey))
+            {
+                cascades.Add(
+                    $"{prop}: (((model at: #{node.AnimateOnTapGateKey}) == true) ifTrue: [ {dict} ] ifFalse: [ nil ])");
+            }
+            else
+            {
+                cascades.Add($"{prop}: {dict}");
+            }
         }
     }
 
@@ -1266,15 +1329,37 @@ public static class SmallSharpMvuEmitter
         return "(" + string.Join(", ", parts) + ")";
     }
 
-    private static string ResolveCommandSymbol(string bindingPath, PageEmitContext ctx)
+    private static bool TryResolveExistingCommand(
+        PageEmitContext ctx,
+        string bindingPath,
+        out MauiCommandInfo cmd)
     {
         var leaf = MauiNaming.NormalizeCommandPath(bindingPath);
-        if (ctx.CommandsByName.TryGetValue(bindingPath, out var cmd) ||
-            ctx.CommandsByName.TryGetValue(leaf, out cmd) ||
-            ctx.CommandsByName.TryGetValue(leaf + "Command", out cmd) ||
-            ctx.CommandsByName.TryGetValue(MauiNaming.CommandToMessageSymbol(leaf), out cmd))
+        var stem = leaf.EndsWith("Command", StringComparison.OrdinalIgnoreCase) && leaf.Length > "Command".Length
+            ? leaf[..^"Command".Length]
+            : leaf;
+        var msg = MauiNaming.CommandToMessageSymbol(leaf);
+
+        if (ctx.CommandsByName.TryGetValue(bindingPath, out cmd!) ||
+            ctx.CommandsByName.TryGetValue(leaf, out cmd!) ||
+            ctx.CommandsByName.TryGetValue(leaf + "Command", out cmd!) ||
+            ctx.CommandsByName.TryGetValue(stem + "Command", out cmd!) ||
+            ctx.CommandsByName.TryGetValue("On" + stem + "Command", out cmd!) ||
+            ctx.CommandsByName.TryGetValue(msg, out cmd!))
+            return true;
+
+        // Match by message symbol (RelayCommand OnFoo → foo after On-strip).
+        cmd = ctx.CommandsByName.Values.FirstOrDefault(c =>
+            c.MessageSymbol.Equals(msg, StringComparison.OrdinalIgnoreCase) ||
+            c.MessageSymbol.Equals(MauiNaming.ToCamelCase("On" + stem), StringComparison.OrdinalIgnoreCase))!;
+        return cmd is not null;
+    }
+
+    private static string ResolveCommandSymbol(string bindingPath, PageEmitContext ctx)
+    {
+        if (TryResolveExistingCommand(ctx, bindingPath, out var cmd))
             return cmd.MessageSymbol;
-        return MauiNaming.CommandToMessageSymbol(leaf);
+        return MauiNaming.CommandToMessageSymbol(MauiNaming.NormalizeCommandPath(bindingPath));
     }
 
     private static bool TryExtractFirstNumber(MauiXamlNode node, string attrName, out string numText)

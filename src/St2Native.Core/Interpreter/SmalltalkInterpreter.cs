@@ -1024,6 +1024,7 @@ public class SmalltalkInterpreter
                     Debugger.CaptureOriginSummary()),
                 "batch:" when args.ElementAtOrDefault(0) is IEnumerable<object?> seq => StCmd.Batch(seq),
                 "cancel:" => StCmd.Cancel(ToKeyString(args.ElementAtOrDefault(0)) ?? string.Empty),
+                "animate:" => StCmd.Animate(ToKeyString(args.ElementAtOrDefault(0)) ?? string.Empty),
                 _ => null
             };
         }

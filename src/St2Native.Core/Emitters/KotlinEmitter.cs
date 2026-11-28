@@ -18,7 +18,8 @@ public class KotlinEmitter
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
         "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "focusBorderColor:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
-        "isOpen:", "paneWidth:", "onDismiss:"
+        "isOpen:", "paneWidth:", "onDismiss:",
+        "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:"
     };
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
@@ -1013,6 +1014,7 @@ sealed class SmallSharpCmd {
     data class Delay(val ms: Long, val key: String?, val msg: Any?) : SmallSharpCmd()
     data class Batch(val cmds: List<SmallSharpCmd>) : SmallSharpCmd()
     data class Cancel(val key: String) : SmallSharpCmd()
+    data class Animate(val key: String) : SmallSharpCmd()
     data class RunTask(val task: SmallSharpTask, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
     data class RunBlock(val work: Any?, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
 
@@ -1027,6 +1029,7 @@ sealed class SmallSharpCmd {
             return if (cmds.isEmpty()) None else Batch(cmds)
         }
         fun cancel(key: Any?): SmallSharpCmd = Cancel(ssKeyString(key))
+        fun animate(key: Any?): SmallSharpCmd = Animate(ssKeyString(key))
     }
 }
 
@@ -1181,6 +1184,7 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
             is SmallSharpCmd.OfMsg -> SmallSharpAsyncPools.workers.submit { dispatch(cmd.msg) }
             is SmallSharpCmd.Batch -> cmd.cmds.forEach { execute(it) }
             is SmallSharpCmd.Cancel -> activeCmds.remove(cmd.key)?.invoke()
+            is SmallSharpCmd.Animate -> { /* host chrome; no-op unless platform wires animationKey */ }
             is SmallSharpCmd.Delay -> {
                 val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
                 val cancelled = AtomicBoolean(false)
@@ -2346,6 +2350,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"SmallSharpCmd.batch({kotlinArgs[0]})";
             if (recvTrim == "Cmd" && selector == "cancel:" && kotlinArgs.Count == 1)
                 return $"SmallSharpCmd.cancel({kotlinArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "animate:" && kotlinArgs.Count == 1)
+                return $"SmallSharpCmd.animate({kotlinArgs[0]})";
             if (recvTrim == "Sub" && selector == "batch:" && kotlinArgs.Count == 1)
                 return $"SmallSharpSub.batch({kotlinArgs[0]})";
             if (recvTrim == "Sub" && selector == "key:every:dispatch:" && kotlinArgs.Count == 3)

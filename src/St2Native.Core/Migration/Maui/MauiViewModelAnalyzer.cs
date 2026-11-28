@@ -168,6 +168,13 @@ public static class MauiViewModelAnalyzer
             var rawCmdStem = methodName.EndsWith("Async", StringComparison.Ordinal) && methodName.Length > 5
                 ? methodName[..^5]
                 : methodName;
+            // CommunityToolkit.Mvvm RelayCommand: OnFoo → FooCommand (strip leading "On").
+            if (rawCmdStem.Length > 2 &&
+                rawCmdStem.StartsWith("On", StringComparison.Ordinal) &&
+                char.IsUpper(rawCmdStem[2]))
+            {
+                rawCmdStem = rawCmdStem[2..];
+            }
             var cmdName = rawCmdStem + "Command";
             var msgSymbol = MauiNaming.ToCamelCase(rawCmdStem);
 

@@ -490,6 +490,10 @@ public class LiveDesktopAppWindow : Window
     /// <summary>True while applying model isOpen to IsPaneOpen so PaneClosing must not cancel or re-dispatch.</summary>
     private bool _flyoutApplyingModel;
 
+    /// <summary>Widgets with animationKey: — Cmd animate: looks them up after each render.</summary>
+    private readonly Dictionary<string, (Control Control, object? Spec)> _animationTargets =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public LiveDesktopAppWindow(
         St2Native.Core.Workspace.SmalltalkWorkspace workspace,
         St2Native.Core.Ast.ClassNode appClass,
@@ -508,6 +512,15 @@ public class LiveDesktopAppWindow : Window
             msg => EnqueueMvuWork(() => DispatchMessage(msg)),
             _lifetimeCts.Token);
         _effectRunner.StateChanged += RefreshStateBar;
+        _effectRunner.AnimateKeyHandler = key =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed) return;
+                if (_animationTargets.TryGetValue(key, out var entry))
+                    PlayWidgetAnimation(entry.Control, entry.Spec);
+            });
+        };
 
         // Light content canvas so migrated MAUI Flyout pages match system ContentPage chrome.
         Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
@@ -707,6 +720,7 @@ public class LiveDesktopAppWindow : Window
                     _flyoutOnDismiss = null;
                     _flyoutWasOpen = false;
                     _flyoutDismissArmed = false;
+                    _animationTargets.Clear();
                     _host.Child = BuildControl(w);
                 }
             }
@@ -922,6 +936,18 @@ public class LiveDesktopAppWindow : Window
                     BorderThickness = new Avalonia.Thickness(1),
                     Child = sp
                 };
+                var cardTap = GetProp(node, "onTap") ?? node.OnTap;
+                var cardAnim = GetProp(node, "animateOnTap");
+                if (cardTap is not null || cardAnim is not null)
+                {
+                    card.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+                    WireMvuSelectableChrome(
+                        card,
+                        idleBackground: card.Background ?? Brushes.White,
+                        hoverBackground: new SolidColorBrush(Color.Parse("#E8F1FF")),
+                        onTap: cardTap,
+                        animateOnTap: cardAnim);
+                }
                 control = card;
                 handlesOwnBoxStyles = true;
                 break;
@@ -960,7 +986,30 @@ public class LiveDesktopAppWindow : Window
                     Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
-                control = tb;
+                var labelTap = GetProp(node, "onTap") ?? node.OnTap;
+                var labelAnim = GetProp(node, "animateOnTap");
+                if (labelTap is not null || labelAnim is not null)
+                {
+                    // TextBlock alone is not a good hit target; wrap for PointerPressed.
+                    var hit = new Border
+                    {
+                        Background = Brushes.Transparent,
+                        Child = tb,
+                        Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+                    };
+                    WireMvuSelectableChrome(
+                        hit,
+                        idleBackground: Brushes.Transparent,
+                        hoverBackground: new SolidColorBrush(Color.Parse("#F2F2F7")),
+                        onTap: labelTap,
+                        animateOnTap: labelAnim);
+                    control = hit;
+                    handlesOwnBoxStyles = true;
+                }
+                else
+                {
+                    control = tb;
+                }
                 break;
             }
             case "Button":
@@ -1007,7 +1056,8 @@ public class LiveDesktopAppWindow : Window
                     hoverBackground: isTransparent || isWhiteFill
                         ? new SolidColorBrush(Color.Parse("#F2F2F7"))
                         : DarkenBrush(bgBrush, 0.12),
-                    onTap: GetProp(node, "onTap") ?? node.OnTap);
+                    onTap: GetProp(node, "onTap") ?? node.OnTap,
+                    animateOnTap: GetProp(node, "animateOnTap"));
                 control = btn;
                 handlesOwnBoxStyles = true;
                 break;
@@ -1055,6 +1105,39 @@ public class LiveDesktopAppWindow : Window
                             e.Handled = true;
                             EnqueueMvuWork(() => submitBlock.Value());
                         }
+                    };
+                }
+                var focusAnim = GetProp(node, "animateOnFocus");
+                var blurAnim = GetProp(node, "animateOnBlur");
+                var tapAnim = GetProp(node, "animateOnTap");
+                // AnimationBehavior EventName=Focused/Unfocused → onFocus:/onBlur: (+ optional chrome anim).
+                if (GetProp(node, "onFocus") is StBlock focusBlock || focusAnim is not null)
+                {
+                    tb.GotFocus += (_, _) =>
+                    {
+                        if (focusAnim is not null) PlayWidgetAnimation(tb, focusAnim);
+                        if (GetProp(node, "onFocus") is StBlock fb)
+                            EnqueueMvuWork(() => fb.Value());
+                    };
+                }
+                if (GetProp(node, "onBlur") is StBlock || blurAnim is not null)
+                {
+                    tb.LostFocus += (_, _) =>
+                    {
+                        if (blurAnim is not null) PlayWidgetAnimation(tb, blurAnim);
+                        if (GetProp(node, "onBlur") is StBlock bb)
+                            EnqueueMvuWork(() => bb.Value());
+                    };
+                }
+                // AnimateOnTap on Entry → onTap: (+ optional chrome anim).
+                if (GetProp(node, "onTap") is StBlock || tapAnim is not null)
+                {
+                    tb.PointerPressed += (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(tb).Properties.IsLeftButtonPressed) return;
+                        if (tapAnim is not null) PlayWidgetAnimation(tb, tapAnim);
+                        if (GetProp(node, "onTap") is StBlock fieldTap)
+                            EnqueueMvuWork(() => fieldTap.Value());
                     };
                 }
                 // Migrated SelectAllOnFocusBehavior → selectAllOnFocus: true.
@@ -1183,7 +1266,146 @@ public class LiveDesktopAppWindow : Window
         if (TryGetDoubleProp(node, "height", out var height)) result.Height = height;
         if (TryGetDoubleProp(node, "opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
 
+        RegisterAnimationTarget(node, result);
         return result;
+    }
+
+    private void RegisterAnimationTarget(StWidgetNode node, Control control)
+    {
+        var keyRaw = GetProp(node, "animationKey");
+        if (keyRaw is null) return;
+        var key = keyRaw is StSymbol sym ? sym.Name : keyRaw.ToString();
+        if (string.IsNullOrWhiteSpace(key)) return;
+        var spec = GetProp(node, "animate") ?? GetProp(node, "animateOnTap");
+        _animationTargets[key] = (control, spec);
+    }
+
+    /// <summary>
+    /// Host chrome for AnimationBehavior: scalePulse / scaleTo / fadePulse from a ST dict
+    /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>.
+    /// </summary>
+    private void PlayWidgetAnimation(Control control, object? spec)
+    {
+        if (!TryParseAnimationSpec(spec, out var kind, out var to, out var ms))
+            return;
+        _ = RunWidgetAnimationAsync(control, kind, to, ms);
+    }
+
+    private static bool TryParseAnimationSpec(object? raw, out string kind, out double to, out int ms)
+    {
+        kind = "scalePulse";
+        to = 1.2;
+        ms = 100;
+        if (raw is null || raw is false) return false;
+        if (raw is not Dictionary<object, object?> dict) return false;
+
+        object? Get(string name)
+        {
+            foreach (var kv in dict)
+            {
+                var k = kv.Key is StSymbol s ? s.Name : kv.Key?.ToString();
+                if (string.Equals(k, name, StringComparison.OrdinalIgnoreCase))
+                    return kv.Value;
+            }
+            return null;
+        }
+
+        var kindRaw = Get("kind");
+        if (kindRaw is not null)
+            kind = (kindRaw is StSymbol ks ? ks.Name : kindRaw.ToString()) ?? kind;
+
+        var toRaw = Get("to");
+        if (toRaw is not null)
+            to = Convert.ToDouble(toRaw);
+
+        var msRaw = Get("ms") ?? Get("length");
+        if (msRaw is not null)
+            ms = Math.Max(1, Convert.ToInt32(msRaw));
+
+        return true;
+    }
+
+    private async Task RunWidgetAnimationAsync(Control control, string kind, double to, int ms)
+    {
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                if (_isClosed) return;
+                var normalized = kind.TrimStart('#').ToLowerInvariant();
+                switch (normalized)
+                {
+                    case "scalepulse":
+                        await AnimateScaleAsync(control, 1.0, to, ms).ConfigureAwait(true);
+                        await AnimateScaleAsync(control, to, 1.0, ms).ConfigureAwait(true);
+                        break;
+                    case "scaleto":
+                        await AnimateScaleAsync(control, GetCurrentScale(control), to, ms).ConfigureAwait(true);
+                        break;
+                    case "fadepulse":
+                    {
+                        var original = control.Opacity;
+                        await AnimateOpacityAsync(control, original, to, ms).ConfigureAwait(true);
+                        await AnimateOpacityAsync(control, to, original, ms).ConfigureAwait(true);
+                        break;
+                    }
+                }
+            }).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Animation is chrome; never break MVU for a missed frame.
+        }
+    }
+
+    private static double GetCurrentScale(Control control)
+        => control.RenderTransform is ScaleTransform st ? st.ScaleX : 1.0;
+
+    private static ScaleTransform EnsureScaleTransform(Control control)
+    {
+        if (control.RenderTransform is ScaleTransform existing)
+            return existing;
+        var st = new ScaleTransform(1, 1);
+        control.RenderTransform = st;
+        control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+        return st;
+    }
+
+    private static async Task AnimateScaleAsync(Control control, double from, double to, int ms)
+    {
+        var st = EnsureScaleTransform(control);
+        await AnimateDoubleAsync(ms, t =>
+        {
+            var v = from + (to - from) * t;
+            st.ScaleX = v;
+            st.ScaleY = v;
+        }).ConfigureAwait(true);
+    }
+
+    private static async Task AnimateOpacityAsync(Control control, double from, double to, int ms)
+    {
+        await AnimateDoubleAsync(ms, t =>
+        {
+            control.Opacity = from + (to - from) * t;
+        }).ConfigureAwait(true);
+    }
+
+    private static async Task AnimateDoubleAsync(int ms, Action<double> apply)
+    {
+        if (ms <= 0)
+        {
+            apply(1);
+            return;
+        }
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < ms)
+        {
+            var t = Math.Clamp(sw.ElapsedMilliseconds / (double)ms, 0, 1);
+            apply(t);
+            await Task.Delay(16).ConfigureAwait(true);
+        }
+        apply(1);
     }
 
     private static object? GetProp(StWidgetNode node, string key)
@@ -1255,7 +1477,8 @@ public class LiveDesktopAppWindow : Window
         Border target,
         IBrush idleBackground,
         IBrush hoverBackground,
-        object? onTap)
+        object? onTap,
+        object? animateOnTap = null)
     {
         var pressedBackground = DarkenBrush(hoverBackground, 0.08);
         target.PointerEntered += (_, _) => target.Background = hoverBackground;
@@ -1276,6 +1499,9 @@ public class LiveDesktopAppWindow : Window
                 e.Handled = true;
                 return;
             }
+
+            if (animateOnTap is not null)
+                PlayWidgetAnimation(target, animateOnTap);
 
             if (onTap is StBlock tapBlock)
                 EnqueueMvuWork(() => tapBlock.Value());

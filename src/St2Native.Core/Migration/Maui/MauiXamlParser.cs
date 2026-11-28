@@ -452,10 +452,17 @@ public static class MauiXamlParser
                     if (!string.IsNullOrWhiteSpace(cr))
                         node.Attributes["CornerRadius"] = cr;
                 }
-                else if (IsInteractionAttachmentProperty(propName))
+                else if (IsInteractionAttachmentProperty(propName) ||
+                         propName.Equals("AnimationType", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Keep Behaviors/Effects/VSM/Triggers/gestures as children so the hoister can lower them to VM.
+                    // Keep Behaviors/Effects/VSM/Triggers/gestures/AnimationType so the hoister can lower them.
                     node.Children.Add(ParseElement(child, relativePath, diagnostics));
+                }
+                else if (propName.Equals("FormattedText", StringComparison.OrdinalIgnoreCase))
+                {
+                    var flat = FlattenFormattedText(child);
+                    if (!string.IsNullOrEmpty(flat) && !node.Attributes.ContainsKey("Text"))
+                        node.Attributes["Text"] = flat;
                 }
                 continue;
             }
@@ -562,6 +569,30 @@ public static class MauiXamlParser
            || propName.Equals("VisualStateGroups", StringComparison.OrdinalIgnoreCase)
            || propName.Equals("Setters", StringComparison.OrdinalIgnoreCase)
            || propName.Contains("VisualState", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Flatten Label.FormattedText / Span trees into a single Text attribute for MVU Labels.</summary>
+    private static string FlattenFormattedText(XElement formattedTextProp)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var span in formattedTextProp.Descendants().Where(e => e.Name.LocalName == "Span"))
+        {
+            var textAttr = span.Attribute("Text") ?? span.Attributes().FirstOrDefault(a => a.Name.LocalName == "Text");
+            var val = textAttr?.Value?.Trim() ?? "";
+            if (string.IsNullOrEmpty(val)) continue;
+            if (val.Contains("NewLine", StringComparison.OrdinalIgnoreCase) ||
+                val.Contains("{x:Static", StringComparison.OrdinalIgnoreCase) &&
+                val.Contains("Environment", StringComparison.OrdinalIgnoreCase))
+            {
+                sb.Append('\n');
+                continue;
+            }
+
+            if (val.StartsWith('{', StringComparison.Ordinal)) continue;
+            sb.Append(val);
+        }
+
+        return sb.ToString();
+    }
 
     /// <summary>
     /// XAML attached properties arrive as Type.Property (e.g. FocusBorderEffect.BorderColor).

@@ -319,7 +319,9 @@ public enum StCmdKind
     Batch,
     Cancel,
     RunTask,
-    RunBlock
+    RunBlock,
+    /// <summary>Host chrome: play a registered widget animation by key (AnimationBehavior AnimateCommand).</summary>
+    Animate
 }
 
 /// <summary>
@@ -383,6 +385,10 @@ public sealed class StCmd
     public static StCmd Run(StBlock workBlock, string? key, StBlock? onSuccess, StBlock? onError, string? originSummary = null)
         => new(StCmdKind.RunBlock, key: key, workBlock: workBlock, originSummary: originSummary, onSuccess: onSuccess, onError: onError);
 
+    /// <summary>Ask the Live/native host to play the animation registered under <paramref name="animationKey"/>.</summary>
+    public static StCmd Animate(string animationKey)
+        => new(StCmdKind.Animate, key: string.IsNullOrWhiteSpace(animationKey) ? null : animationKey);
+
     public override string ToString() => Kind switch
     {
         StCmdKind.None => "Cmd none",
@@ -394,6 +400,7 @@ public sealed class StCmd
         StCmdKind.Cancel => $"Cmd cancel: #{Key}",
         StCmdKind.RunTask => Key is null ? "Cmd task" : $"Cmd task(#{Key})",
         StCmdKind.RunBlock => Key is null ? "Cmd run" : $"Cmd run(#{Key})",
+        StCmdKind.Animate => $"Cmd animate: #{Key}",
         _ => "Cmd"
     };
 }

@@ -32,6 +32,12 @@ public static class MauiInteractionHoister
             StripAttachmentSubtrees(page.DetailContent);
         }
 
+        foreach (var page in project.Pages)
+        {
+            if (page.ViewModel is not null)
+                EnsureEmptyCommandsHaveStatusFeedback(page.ViewModel);
+        }
+
         if (project.HoistedInteractions.Count > 0)
         {
             project.Diagnostics.Add(new MauiMigrationDiagnostic(
@@ -40,6 +46,29 @@ public static class MauiInteractionHoister
                 null,
                 "MauiInteractionHoister",
                 $"Hoisted {project.HoistedInteractions.Count} Behavior/Effect/VSM/Trigger/gesture attachment(s) into ViewModel state/commands."));
+        }
+    }
+
+    /// <summary>
+    /// XAML Command bindings and unparsed method bodies can leave empty update arms;
+    /// give them a #status write so Live shows feedback instead of a silent no-op.
+    /// </summary>
+    private static void EnsureEmptyCommandsHaveStatusFeedback(MauiViewModelInfo vm)
+    {
+        foreach (var cmd in vm.Commands)
+        {
+            if (cmd.Operations.Count > 0 &&
+                !cmd.Operations.All(o => o is UnsupportedStatementOp))
+                continue;
+
+            EnsureStatusProperty(vm);
+            if (cmd.Operations.OfType<SetPropertyOp>().Any(o =>
+                    o.TargetKey.Equals("status", StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            cmd.Operations.Insert(0, new SetPropertyOp(
+                "status",
+                MauiNaming.EscapeSmalltalkString($"{cmd.MessageSymbol} fired")));
         }
     }
 
@@ -98,6 +127,9 @@ public static class MauiInteractionHoister
                     continue;
 
                 if (TryHoistSelectAllOnFocus(node, attachment, vm, project, page))
+                    continue;
+
+                if (TryHoistAnimationBehavior(node, attachment, vm, project, page))
                     continue;
 
                 // Pull attached Effect.* visual props from the host (e.g. FocusBorderEffect.BorderColor).
@@ -198,6 +230,321 @@ public static class MauiInteractionHoister
             Summary = $"{type} → TextField selectAllOnFocus: true (platform selection APIs optional)."
         });
         return true;
+    }
+
+    /// <summary>
+    /// CommunityToolkit AnimationBehavior → declarative host chrome
+    /// (<c>animateOnTap:</c> / <c>animateOnFocus:</c> / <c>animationKey:</c> + <c>Cmd animate:</c>).
+    /// </summary>
+    private static bool TryHoistAnimationBehavior(
+        MauiXamlNode host,
+        MauiXamlNode attachment,
+        MauiViewModelInfo vm,
+        MauiProjectInfo project,
+        MauiPageInfo page)
+    {
+        var type = attachment.ElementName;
+        if (!type.Contains("AnimationBehavior", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        attachment.Attributes.TryGetValue("EventName", out var eventName);
+        eventName ??= "";
+        var animateOnTapLiteral = attachment.Attributes.TryGetValue("AnimateOnTap", out var aot) &&
+                                  (aot.Equals("True", StringComparison.OrdinalIgnoreCase) ||
+                                   aot.Equals("true", StringComparison.OrdinalIgnoreCase));
+        var animateOnTapBound = attachment.Bindings.TryGetValue("AnimateOnTap", out var aotBinding);
+
+        string? commandPath = null;
+        if (attachment.Bindings.TryGetValue("AnimateCommand", out var animCmd))
+            commandPath = animCmd.Path;
+        else if (attachment.Attributes.TryGetValue("AnimateCommand", out var animAttr))
+            commandPath = animAttr;
+
+        var wantsTap =
+            animateOnTapLiteral ||
+            animateOnTapBound ||
+            eventName.Equals("Clicked", StringComparison.OrdinalIgnoreCase) ||
+            eventName.Equals("Tapped", StringComparison.OrdinalIgnoreCase);
+        var wantsFocus = eventName.Equals("Focused", StringComparison.OrdinalIgnoreCase);
+        var wantsBlur = eventName.Equals("Unfocused", StringComparison.OrdinalIgnoreCase);
+
+        if (!wantsTap && !wantsFocus && !wantsBlur && string.IsNullOrWhiteSpace(commandPath))
+            return false;
+
+        var spec = ParseAnimationType(attachment) ?? new MauiAnimationSpec();
+        var summaryParts = new List<string>();
+
+        if (animateOnTapBound)
+        {
+            EnsureBoolProperty(vm, "animateOnTapEnabled", "false");
+            host.AnimateOnTapGateKey = "animateOnTapEnabled";
+            host.HoistedAnimations["animateOnTap"] = spec;
+            var switchName = ExtractReferenceName(aotBinding!.RawExpression) ?? "AnimateOnTapToggle";
+            WireNamedSwitchToBool(page.RootContent, switchName, "animateOnTapEnabled");
+            summaryParts.Add($"animateOnTap gated by #animateOnTapEnabled (Switch {switchName})");
+        }
+        else if (wantsTap)
+        {
+            host.HoistedAnimations["animateOnTap"] = spec;
+            summaryParts.Add($"animateOnTap: {spec.Kind}");
+        }
+
+        if (wantsFocus)
+        {
+            host.HoistedAnimations["animateOnFocus"] = spec;
+            summaryParts.Add($"animateOnFocus: {spec.Kind}");
+        }
+
+        if (wantsBlur)
+        {
+            host.HoistedAnimations["animateOnBlur"] = spec;
+            summaryParts.Add($"animateOnBlur: {spec.Kind}");
+        }
+
+        string? animKey = null;
+        if (!string.IsNullOrWhiteSpace(commandPath))
+        {
+            animKey = TryGetXamlName(host, out var xName)
+                ? MauiNaming.ToCamelCase(xName)
+                : MauiNaming.ToCamelCase($"anim_{host.ElementName}_{attachment.Line}");
+            host.AnimationKey = animKey;
+            host.HoistedAnimations["animate"] = spec;
+            if (wantsTap && !host.HoistedAnimations.ContainsKey("animateOnTap"))
+                host.HoistedAnimations["animateOnTap"] = spec;
+            WireTriggerCommandsToAnimate(vm, commandPath, animKey);
+            summaryParts.Add($"animationKey: #{animKey} / Cmd animate:");
+        }
+
+        if (spec.Kind is "scalePulse" or "scaleTo" or "fadePulse")
+        {
+            // Known chrome — no status-only stub command.
+        }
+        else
+        {
+            EnsureStatusProperty(vm);
+            var msg = MauiNaming.ToCamelCase($"animate_{host.ElementName}_{attachment.Line}");
+            EnsureAnimationFeedbackCommand(vm, msg, host.ElementName, type, page.XamlFilePath, attachment.Line);
+            if (wantsTap && !host.HoistedEventCommands.ContainsKey("onTap"))
+                host.HoistedEventCommands["onTap"] = msg;
+        }
+
+        Record(project, vm, new MauiHoistedInteraction
+        {
+            Kind = "Behavior",
+            SourceType = type,
+            SourceFile = page.XamlFilePath,
+            Line = attachment.Line,
+            ControlElement = host.ElementName,
+            MessageSymbol = animKey,
+            Summary = $"{type} → {string.Join("; ", summaryParts)}"
+        });
+
+        project.Diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            Path.GetRelativePath(project.RootDirectory, page.XamlFilePath),
+            attachment.Line,
+            type,
+            $"AnimationBehavior on <{host.ElementName}> → host chrome ({string.Join(", ", summaryParts)}).",
+            "Live Avalonia plays scale/fade; Snackbar side-effects stay as #status when present."));
+        return true;
+    }
+
+    private static MauiAnimationSpec? ParseAnimationType(MauiXamlNode attachment)
+    {
+        MauiXamlNode? animNode = null;
+        foreach (var child in attachment.Children)
+        {
+            if (child.ElementName.EndsWith("AnimationType", StringComparison.OrdinalIgnoreCase) ||
+                child.ElementName.Equals("AnimationType", StringComparison.OrdinalIgnoreCase))
+            {
+                animNode = child.Children.FirstOrDefault();
+                break;
+            }
+
+            if (child.ElementName.Contains("Animation", StringComparison.OrdinalIgnoreCase) ||
+                child.ElementName.Contains("Scale", StringComparison.OrdinalIgnoreCase) ||
+                child.ElementName.Contains("Fade", StringComparison.OrdinalIgnoreCase))
+            {
+                animNode = child;
+                break;
+            }
+        }
+
+        if (animNode is null) return null;
+
+        var name = animNode.ElementName;
+        var ms = 100;
+        if (animNode.Attributes.TryGetValue("Length", out var lenRaw) &&
+            int.TryParse(lenRaw, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsedLen))
+            ms = parsedLen;
+
+        if (name.Contains("Fade", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!animNode.Attributes.ContainsKey("Length"))
+                ms = 300;
+            var opacity = 0.3;
+            if (animNode.Attributes.TryGetValue("Opacity", out var opRaw) &&
+                double.TryParse(opRaw, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var op))
+                opacity = op;
+            return new MauiAnimationSpec { Kind = "fadePulse", To = opacity, Ms = ms };
+        }
+
+        if (name.Contains("ScaleTo", StringComparison.OrdinalIgnoreCase))
+        {
+            var scale = 1.05;
+            if (animNode.Attributes.TryGetValue("Scale", out var scRaw) &&
+                double.TryParse(scRaw, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var sc))
+                scale = sc;
+            return new MauiAnimationSpec { Kind = "scaleTo", To = scale, Ms = ms };
+        }
+
+        if (name.Contains("Scale", StringComparison.OrdinalIgnoreCase))
+        {
+            // SampleScaleAnimation hardcodes 1.2 ↔ 1.
+            return new MauiAnimationSpec { Kind = "scalePulse", To = 1.2, Ms = ms };
+        }
+
+        return null;
+    }
+
+    private static void EnsureBoolProperty(MauiViewModelInfo vm, string key, string defaultExpr)
+    {
+        if (vm.Properties.Any(p => p.Key.Equals(key, StringComparison.OrdinalIgnoreCase)))
+            return;
+        vm.Properties.Add(new MauiStateProperty
+        {
+            ClrName = char.ToUpperInvariant(key[0]) + key[1..],
+            Key = key,
+            TypeName = "bool",
+            SmallSharpDefault = defaultExpr,
+            SourceFile = vm.FilePath,
+            Line = 0
+        });
+    }
+
+    private static string? ExtractReferenceName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        // {Binding Source={x:Reference AnimateOnTapToggle}, Path=IsToggled, ...}
+        var marker = "x:Reference";
+        var idx = raw.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return null;
+        var after = raw[(idx + marker.Length)..].Trim();
+        after = after.TrimStart('{', ' ', '\t');
+        var end = after.IndexOfAny(new[] { '}', ',', ' ' });
+        return end < 0 ? after.Trim() : after[..end].Trim();
+    }
+
+    private static void WireNamedSwitchToBool(MauiXamlNode? root, string switchName, string propKey)
+    {
+        var sw = FindNodeByXName(root, switchName);
+        if (sw is null) return;
+        if (!sw.ElementName.Equals("Switch", StringComparison.OrdinalIgnoreCase) &&
+            !sw.ElementName.Contains("Switch", StringComparison.OrdinalIgnoreCase))
+            return;
+        sw.Bindings["IsToggled"] = new MauiBinding(propKey, null, null, propKey);
+    }
+
+    private static bool TryGetXamlName(MauiXamlNode node, out string name)
+    {
+        // MauiXamlParser stores x:Name under LocalName "Name".
+        if (node.Attributes.TryGetValue("x:Name", out name!) && !string.IsNullOrWhiteSpace(name))
+            return true;
+        if (node.Attributes.TryGetValue("Name", out name!) && !string.IsNullOrWhiteSpace(name))
+            return true;
+        name = "";
+        return false;
+    }
+
+    private static MauiXamlNode? FindNodeByXName(MauiXamlNode? node, string name)
+    {
+        if (node is null) return null;
+        if (TryGetXamlName(node, out var n) &&
+            n.Equals(name, StringComparison.OrdinalIgnoreCase))
+            return node;
+        foreach (var child in node.Children)
+        {
+            var found = FindNodeByXName(child, name);
+            if (found is not null) return found;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// MAUI TriggerAnimationCommand executes the Behavior's AnimateCommand — map to Cmd animate: #key.
+    /// </summary>
+    private static void WireTriggerCommandsToAnimate(MauiViewModelInfo vm, string animateCommandPath, string animationKey)
+    {
+        var leaf = MauiNaming.NormalizeCommandPath(animateCommandPath);
+        foreach (var cmd in vm.Commands.ToList())
+        {
+            var mentions = cmd.Operations.OfType<UnsupportedStatementOp>()
+                .Any(u => u.RawCSharp.Contains(leaf, StringComparison.OrdinalIgnoreCase) ||
+                          u.RawCSharp.Contains("AnimateFromViewModel", StringComparison.OrdinalIgnoreCase));
+            var isTrigger = cmd.MessageSymbol.Equals("triggerAnimation", StringComparison.OrdinalIgnoreCase) ||
+                            cmd.CommandName.Contains("TriggerAnimation", StringComparison.OrdinalIgnoreCase);
+            if (!mentions && !isTrigger) continue;
+
+            EnsureStatusProperty(vm);
+            cmd.Operations.Clear();
+            cmd.Operations.Add(new SetPropertyOp(
+                "status",
+                MauiNaming.EscapeSmalltalkString("Border animation triggered")));
+            cmd.Operations.Add(new AnimateCmdOp(animationKey));
+        }
+    }
+
+    private static void EnsureStatusProperty(MauiViewModelInfo vm)
+    {
+        if (vm.Properties.Any(p => p.Key.Equals("status", StringComparison.OrdinalIgnoreCase)))
+            return;
+        vm.Properties.Add(new MauiStateProperty
+        {
+            ClrName = "Status",
+            Key = "status",
+            TypeName = "string",
+            SmallSharpDefault = "''",
+            SourceFile = vm.FilePath,
+            Line = 0
+        });
+    }
+
+    private static void EnsureAnimationFeedbackCommand(
+        MauiViewModelInfo vm,
+        string messageSymbol,
+        string controlElement,
+        string sourceType,
+        string sourceFile,
+        int line)
+    {
+        var existing = vm.Commands.FirstOrDefault(c =>
+            c.MessageSymbol.Equals(messageSymbol, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            if (!existing.Operations.OfType<SetPropertyOp>().Any(o => o.TargetKey.Equals("status", StringComparison.OrdinalIgnoreCase)))
+            {
+                existing.Operations.Insert(0, new SetPropertyOp(
+                    "status",
+                    MauiNaming.EscapeSmalltalkString($"{sourceType} on {controlElement}")));
+            }
+            return;
+        }
+
+        var cmd = new MauiCommandInfo
+        {
+            CommandName = messageSymbol + "Command",
+            MessageSymbol = messageSymbol,
+            MethodName = messageSymbol,
+            SourceFile = sourceFile,
+            Line = line
+        };
+        cmd.Operations.Add(new SetPropertyOp(
+            "status",
+            MauiNaming.EscapeSmalltalkString($"{sourceType} on {controlElement}")));
+        vm.Commands.Add(cmd);
     }
 
     private static void BakeAttachedVisualPropsFromHost(MauiXamlNode host, MauiStyleCatalog? catalog)
@@ -655,7 +1002,12 @@ public static class MauiInteractionHoister
                     var msg = commandPath is not null
                         ? ResolveOrCreateCommand(vm, commandPath, page.XamlFilePath, gesture.Line)
                         : ResolveOrCreateCommand(vm, "TappedCommand", page.XamlFilePath, gesture.Line);
-                    node.HoistedEventCommands["onTap"] = msg;
+                    EnsureStatusProperty(vm);
+                    EnsureAnimationFeedbackCommand(
+                        vm, msg, node.ElementName, type, page.XamlFilePath, gesture.Line);
+                    // Keep an earlier Behavior onTap (e.g. AnimationBehavior) if already wired.
+                    if (!node.HoistedEventCommands.ContainsKey("onTap"))
+                        node.HoistedEventCommands["onTap"] = msg;
                     if (!node.Bindings.ContainsKey("Command"))
                         node.Bindings["Command"] = new MauiBinding(
                             commandPath ?? "TappedCommand", null, null, "{Binding TappedCommand}");
@@ -838,8 +1190,23 @@ public static class MauiInteractionHoister
             c.CommandName.Equals(leaf.EndsWith("Command", StringComparison.OrdinalIgnoreCase) ? leaf : leaf + "Command", StringComparison.OrdinalIgnoreCase) ||
             c.MessageSymbol.Equals(msg, StringComparison.OrdinalIgnoreCase));
         if (existing is not null)
+        {
+            if (existing.Operations.Count == 0 ||
+                existing.Operations.All(o => o is UnsupportedStatementOp))
+            {
+                EnsureStatusProperty(vm);
+                if (!existing.Operations.OfType<SetPropertyOp>().Any(o =>
+                        o.TargetKey.Equals("status", StringComparison.OrdinalIgnoreCase)))
+                {
+                    existing.Operations.Insert(0, new SetPropertyOp(
+                        "status",
+                        MauiNaming.EscapeSmalltalkString($"{msg} fired")));
+                }
+            }
             return existing.MessageSymbol;
+        }
 
+        EnsureStatusProperty(vm);
         var cmd = new MauiCommandInfo
         {
             CommandName = leaf.EndsWith("Command", StringComparison.OrdinalIgnoreCase) ? leaf : leaf + "Command",
@@ -848,6 +1215,9 @@ public static class MauiInteractionHoister
             SourceFile = sourceFile,
             Line = line
         };
+        cmd.Operations.Add(new SetPropertyOp(
+            "status",
+            MauiNaming.EscapeSmalltalkString($"{msg} fired")));
         vm.Commands.Add(cmd);
         return msg;
     }

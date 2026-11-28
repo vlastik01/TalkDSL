@@ -215,7 +215,10 @@ public static class BuiltInClassCatalog
                     "cmdArray"),
                 M("Cmd", "cancel:", "control", isClassSide: true,
                     "\"Cancel any in-flight keyed command matching key.\"\n    <primitive: #cmdCancel>\n    ^ self",
-                    "key")
+                    "key"),
+                M("Cmd", "animate:", "chrome", isClassSide: true,
+                    "\"Ask the host to play the widget animation registered under animationKey (AnimationBehavior AnimateCommand).\"\n    <primitive: #cmdAnimate>\n    ^ self",
+                    "animationKey")
             }),
 
         new(
@@ -476,7 +479,22 @@ public static class BuiltInClassCatalog
                     "radius"),
                 M("View", "opacity:", "styling", false,
                     "\"Set view opacity between 0.0 and 1.0 and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "alpha")
+                    "alpha"),
+                M("View", "animateOnTap:", "animation", false,
+                    "\"Host chrome: play animation spec dict on tap (#kind #scalePulse|#scaleTo|#fadePulse, #to, #ms).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "specDict"),
+                M("View", "animateOnFocus:", "animation", false,
+                    "\"Host chrome: play animation spec when the control gains focus.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "specDict"),
+                M("View", "animateOnBlur:", "animation", false,
+                    "\"Host chrome: play animation spec when the control loses focus.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "specDict"),
+                M("View", "animate:", "animation", false,
+                    "\"Default animation spec for animationKey: / Cmd animate: (same dict shape as animateOnTap:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "specDict"),
+                M("View", "animationKey:", "animation", false,
+                    "\"Register this widget under a key so Cmd animate: key can trigger its animate: spec.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "keySymbol")
             }),
 
         new(

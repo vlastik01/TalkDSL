@@ -75,6 +75,29 @@ public sealed class MauiXamlNode
     /// <summary>Event name on the SmallSharp widget (onTap/onChange/onSelect) → command message symbol.</summary>
     public Dictionary<string, string> HoistedEventCommands { get; } =
         new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Host chrome animations from AnimationBehavior (animateOnTap / animateOnFocus / animateOnBlur / animate).
+    /// </summary>
+    public Dictionary<string, MauiAnimationSpec> HoistedAnimations { get; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Register for <c>Cmd animate: #key</c> (AnimateCommand OneWayToSource).</summary>
+    public string? AnimationKey { get; set; }
+
+    /// <summary>When set, <c>animateOnTap:</c> is gated by this boolean model key (Switch-bound AnimateOnTap).</summary>
+    public string? AnimateOnTapGateKey { get; set; }
+}
+
+/// <summary>Declarative Live/host animation for migrated AnimationBehavior AnimationType.</summary>
+public sealed class MauiAnimationSpec
+{
+    public string Kind { get; set; } = "scalePulse"; // scalePulse | scaleTo | fadePulse
+    public double To { get; set; } = 1.2;
+    public int Ms { get; set; } = 100;
+
+    public string ToSmalltalkDict()
+        => $"#{{ #kind -> #{Kind}. #to -> {To.ToString(System.Globalization.CultureInfo.InvariantCulture)}. #ms -> {Ms} }}";
 }
 
 /// <summary>Record of a Behavior/Effect/VSM/Trigger/gesture lowered onto the ViewModel.</summary>
@@ -137,6 +160,9 @@ public sealed record HttpGetCmdOp(
 public sealed record UnsupportedStatementOp(string RawCSharp, string Reason, int Line) : MauiActionOp;
 
 public sealed record NativeChromeOp(string RouteExpr) : MauiActionOp;
+
+/// <summary>Host plays the widget registered under <see cref="AnimationKey"/> via <c>Cmd animate:</c>.</summary>
+public sealed record AnimateCmdOp(string AnimationKey) : MauiActionOp;
 
 public sealed class MauiCommandInfo
 {
