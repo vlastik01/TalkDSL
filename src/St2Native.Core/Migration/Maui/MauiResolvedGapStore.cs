@@ -290,14 +290,27 @@ public static class MauiResolvedGapStore
 
         var depth = 0;
         var inStr = false;
+        var inComment = false;
         for (var i = bracket; i < source.Length; i++)
         {
             var c = source[i];
-            if (c == '\'' && !inStr)
+
+            // Smalltalk "..." comments — must skip so apostrophes inside TODO text
+            // (e.g. Toast.Make('...')) do not toggle string mode and blow past ].
+            if (inComment)
             {
-                inStr = true;
+                if (c == '"')
+                {
+                    if (i + 1 < source.Length && source[i + 1] == '"')
+                    {
+                        i++;
+                        continue;
+                    }
+                    inComment = false;
+                }
                 continue;
             }
+
             if (inStr)
             {
                 if (c == '\'')
@@ -309,6 +322,18 @@ public static class MauiResolvedGapStore
                     }
                     inStr = false;
                 }
+                continue;
+            }
+
+            if (c == '"')
+            {
+                inComment = true;
+                continue;
+            }
+
+            if (c == '\'')
+            {
+                inStr = true;
                 continue;
             }
 
@@ -382,6 +407,13 @@ public static class MauiResolvedGapStore
 
     private static bool IsHollowTodoBranch(string branch)
     {
+        // Emit stubs keep the original C# as "TODO (MAUI…)" comments next to a
+        // putImmutable: '…fired' / 'Triggered (line N)' placeholder — treat those as hollow
+        // even though they contain putImmutable: (otherwise catalog never applies).
+        if (branch.Contains("TODO (MAUI", StringComparison.Ordinal) ||
+            branch.Contains("TODO:", StringComparison.OrdinalIgnoreCase))
+            return true;
+
         var trimmed = Regex.Replace(branch, "\"[^\"]*\"", " ");
         var meaningful = Regex.Replace(trimmed, @"#\w+\s*->\s*\[|\]\.?|\|\s*\w+(\s+\w+)*\s*\||\s+", " ");
         if (meaningful.Contains("addImmutable:", StringComparison.Ordinal) ||
@@ -389,6 +421,8 @@ public static class MauiResolvedGapStore
             meaningful.Contains("removeAtImmutable:", StringComparison.Ordinal))
             return false;
         if (Regex.IsMatch(meaningful, @"putImmutable:\s*'[^']*fired", RegexOptions.IgnoreCase))
+            return true;
+        if (Regex.IsMatch(meaningful, @"putImmutable:\s*'Triggered \(line", RegexOptions.IgnoreCase))
             return true;
         return !meaningful.Contains("putImmutable:", StringComparison.Ordinal) &&
                !meaningful.Contains("addImmutable:", StringComparison.Ordinal);

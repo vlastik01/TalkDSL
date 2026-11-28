@@ -22,8 +22,7 @@
     summary := (opt asString = 'Lines')
         ifTrue: [ 'Save: JustLines' ]
         ifFalse: [ 'Save: All' ].
-    log := summary, ' — save requested', '
-', (model at: #logs) asString.
+    log := summary, ' — save requested', String crlf, (model at: #logs) asString.
     next := model at: #logs putImmutable: log.
     next at: #status putImmutable: summary
 ].

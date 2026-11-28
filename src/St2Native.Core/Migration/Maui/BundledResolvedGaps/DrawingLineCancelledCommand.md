@@ -11,9 +11,7 @@
 "In update:model:"
 #drawingLineCancelled -> [
     | log next |
-    log := 'DrawingLineCancelledCommand executed.', '
-', '
-', (model at: #logs) asString.
+    log := 'DrawingLineCancelledCommand executed.', String crlf, '', String crlf, '', (model at: #logs) asString.
     next := model at: #logs putImmutable: log.
     next at: #status putImmutable: 'Drawing line cancelled'
 ].

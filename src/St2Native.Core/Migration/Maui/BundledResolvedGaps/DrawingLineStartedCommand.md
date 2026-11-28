@@ -17,8 +17,7 @@
         x := ((msg at: #value) at: #x) ifNil: [ 0 ].
         y := ((msg at: #value) at: #y) ifNil: [ 0 ]
     ].
-    line := 'DrawingLineStartedCommand executed.', '
-Point: ', x asString, ':', y asString.
+    line := 'DrawingLineStartedCommand executed.', String crlf, 'Point: ', x asString, ':', y asString.
     log := line, '
 ', (model at: #logs) asString.
     next := model at: #logs putImmutable: log.
