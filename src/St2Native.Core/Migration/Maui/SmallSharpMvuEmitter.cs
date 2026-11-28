@@ -665,6 +665,10 @@ public static class SmallSharpMvuEmitter
         if (el.Equals("AvatarView", StringComparison.OrdinalIgnoreCase))
             return EmitAvatarViewAsComposedCard(node, ctx, diagnostics);
 
+        // CameraView → dark Card preview chrome (no native camera host in MVP).
+        if (el.Equals("CameraView", StringComparison.OrdinalIgnoreCase))
+            return EmitCameraViewAsPreviewCard(node, ctx, diagnostics);
+
         string? widgetClass = el switch
         {
             "VerticalStackLayout" => "VerticalStack",
@@ -1204,6 +1208,77 @@ public static class SmallSharpMvuEmitter
             "VerticalStack new spacing: 4; " +
             "add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); " +
             $"add: (Label new text: {caption}; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); " +
+            "yourself";
+
+        return "Card new " + string.Join("; ", cascades) +
+               $"; add: ({inner}); yourself";
+    }
+
+    /// <summary>
+    /// Compose MAUI <c>CameraView</c> as a dark preview <c>Card</c> with status Labels
+    /// (declarative stand-in until a native camera host exists). Preview/torch/zoom stay in MVU.
+    /// </summary>
+    private static string EmitCameraViewAsPreviewCard(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        ctx.WidgetsMapped++;
+        var cascades = new List<string>
+        {
+            "backgroundColor: '#1C1C1E'",
+            "cornerRadius: 12",
+            "padding: 16"
+        };
+
+        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
+            cascades.Add($"height: {height}");
+        else
+            cascades.Add("height: 220");
+
+        if (TryExtractFirstNumber(node, "WidthRequest", out var width))
+            cascades.Add($"width: {width}");
+
+        AppendCommonVisualProps(node, cascades, diagnostics);
+
+        // Ensure common CameraView binding keys exist on the model when present on the node.
+        if (node.Bindings.TryGetValue("IsTorchOn", out var torch) && torch.Path != ".")
+            ctx.EnsureProperty(torch.Path, isBoolean: true);
+        if (node.Bindings.TryGetValue("ZoomFactor", out var zoom) && zoom.Path != ".")
+            ctx.EnsureProperty(zoom.Path, isBoolean: false);
+        if (node.Bindings.TryGetValue("SelectedCamera", out var cam) && cam.Path != ".")
+            ctx.EnsureProperty(cam.Path, isBoolean: false);
+        if (node.Bindings.TryGetValue("CameraFlashMode", out var flash) && flash.Path != ".")
+            ctx.EnsureProperty(flash.Path, isBoolean: false);
+
+        ctx.EnsureProperty("isPreviewing", isBoolean: true);
+
+        var zoomExpr = ctx.PropsByKey.ContainsKey("currentZoom")
+            ? "(model at: #currentZoom) asString"
+            : ctx.PropsByKey.ContainsKey("zoomFactor")
+                ? "(model at: #zoomFactor) asString"
+                : "'1'";
+
+        var cameraExpr = ctx.PropsByKey.ContainsKey("cameraNameText")
+            ? "(model at: #cameraNameText) asString"
+            : ctx.PropsByKey.ContainsKey("selectedCamera")
+                ? "(model at: #selectedCamera) asString"
+                : "'Camera'";
+
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            "CameraView",
+            "MAUI <CameraView> composed as Card preview chrome (no native camera host yet).",
+            "Drive #isPreviewing / zoom / torch in update:model:; optional later: platform camera interop."));
+
+        var inner =
+            "VerticalStack new spacing: 8; " +
+            "add: (Label new text: 'Camera'; alignment: #center; fontSize: 18; bold; color: '#FFFFFF'; yourself); " +
+            $"add: (Label new text: {cameraExpr}; alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself); " +
+            "add: (Label new text: (((model at: #isPreviewing) == true) ifTrue: [ 'Preview on' ] ifFalse: [ 'Preview off' ]); alignment: #center; fontSize: 14; color: '#90CAF9'; yourself); " +
+            $"add: (Label new text: ('Zoom: ' , {zoomExpr}); alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself); " +
             "yourself";
 
         return "Card new " + string.Join("; ", cascades) +
