@@ -27,8 +27,7 @@ MAUI reads `DrawingView` size (fallback 200), generates points, appends a `Drawi
 #clearLines -> [
     | next |
     next := model at: #lines putImmutable: #( ).
-    next := next at: #logs putImmutable: ('ClearLinesCommand executed.
-', (model at: #logs) asString).
+    next := next at: #logs putImmutable: ('ClearLinesCommand executed.', String crlf, (model at: #logs) asString).
     next at: #status putImmutable: 'Cleared lines'
 ].
 ```

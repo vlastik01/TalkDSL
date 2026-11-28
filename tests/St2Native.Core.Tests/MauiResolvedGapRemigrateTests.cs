@@ -11,6 +11,30 @@ public class MauiCatalogEnvCollection;
 public class MauiResolvedGapRemigrateTests
 {
     [Fact]
+    public void TryExtractMatchBranch_ignores_apostrophes_inside_double_quoted_comments()
+    {
+        var shared = """
+            FooApp >> update: msg model: model [
+                ^ msg match: #{
+                    #saveFileInstance -> [
+                        "TODO (MAUI): await Toast.Make('File is saved: {path}').Show();"
+                        model at: #status putImmutable: 'saveFileInstance fired'
+                    ].
+                    #_ -> [ model ]
+                }
+            ]
+
+            FooApp >> view: model dispatch: dispatch [
+                ^ Label new text: 'ok'; yourself
+            ]
+            """;
+        Assert.True(MauiResolvedGapStore.TryExtractMatchBranch(shared, "saveFileInstance", out var branch));
+        Assert.Contains("saveFileInstance fired", branch);
+        Assert.DoesNotContain("FooApp >> view", branch);
+        Assert.True(branch.Length < 400, $"branch too long ({branch.Length}) — comment apostrophe leak?");
+    }
+
+    [Fact]
     public void Catalog_publishes_and_applies_to_other_project()
     {
         var catalogDir = Path.Combine(Path.GetTempPath(), "ss-cat-" + Guid.NewGuid().ToString("N"));
