@@ -9,7 +9,7 @@ alwaysApply: false
 
 ## 1. Branch Topology & Flow
 - **No feature branches:** Do feature, UI/MVU, parser, runtime, emitter, and migration work directly on `develop`. Do not create `feat/*` branches, and do not commit directly to `main`.
-- **`develop` → `main`:** Promote a reviewed, verified `develop` batch with a pull request into `main`.
+- **`develop` → `main`:** Promote a reviewed, verified `develop` batch with a pull request into `main` — **only when the user explicitly asks**. Until then, do not create/update PRs or suggest Create PR (see `no-create-pr.mdc`).
 
 ## 2. PR Scope & Review Discipline
 - Keep each `develop` → `main` promotion focused on a cohesive batch (for example: a `Flyout` MVU screen, a `SmalltalkParser` slot fix, a `SplitView` / native emitter update, or a migration router/agent change).
