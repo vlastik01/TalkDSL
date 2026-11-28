@@ -6,13 +6,20 @@ namespace St2Native.Core.Migration.Maui;
 /// Resolved-gap memory for remigrate <b>and</b> cross-project reuse.
 /// <list type="bullet">
 /// <item>Per-output <c>MigrationGaps/*.md</c> with <c>Status: Resolved</c></item>
+/// <item>Bundled catalog embedded in St2Native.Core
+/// (<c>Migration/Maui/BundledResolvedGaps/*.md</c>) — ships with the repo</item>
 /// <item>User catalog <c>~/.smallsharp/maui-resolved-gaps/</c> (override with
-/// <c>SMALLSHARP_MAUI_RESOLVED_GAPS</c>) so other MAUI imports inherit solutions</item>
+/// <c>SMALLSHARP_MAUI_RESOLVED_GAPS</c>) so machine-local publish still wins</item>
 /// </list>
+/// When <c>SMALLSHARP_MAUI_RESOLVED_GAPS</c> is set, only that directory is loaded
+/// (tests / CI isolation). Otherwise: bundled ∪ user home (user overrides bundled).
 /// </summary>
 public static class MauiResolvedGapStore
 {
     public const string CatalogEnvVar = "SMALLSHARP_MAUI_RESOLVED_GAPS";
+
+    /// <summary>Manifest resource name fragment for bundled gap markdown.</summary>
+    public const string BundledResourceMarker = "BundledResolvedGaps";
 
     public sealed record ResolvedGap(
         string Subject,
@@ -62,8 +69,60 @@ public static class MauiResolvedGapStore
     public static IReadOnlyList<ResolvedGap> LoadResolved(string outputDir)
         => LoadResolvedFromDirectory(Path.Combine(outputDir, "MigrationGaps"));
 
+    /// <summary>
+    /// Cross-project catalog: bundled repo resolutions plus (when env unset) user home.
+    /// Setting <see cref="CatalogEnvVar"/> isolates to that directory only.
+    /// </summary>
     public static IReadOnlyList<ResolvedGap> LoadCatalog()
-        => LoadResolvedFromDirectory(GetCatalogDirectory());
+    {
+        var userOrIsolated = LoadResolvedFromDirectory(GetCatalogDirectory());
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(CatalogEnvVar)))
+            return userOrIsolated;
+
+        var bundled = LoadBundledCatalog();
+        // User home wins over bundled for the same subject.
+        return MergeLocalAndCatalog(userOrIsolated, bundled);
+    }
+
+    /// <summary>Load Status: Resolved markdown embedded in this assembly.</summary>
+    public static IReadOnlyList<ResolvedGap> LoadBundledCatalog()
+    {
+        var asm = typeof(MauiResolvedGapStore).Assembly;
+        var list = new List<ResolvedGap>();
+        foreach (var name in asm.GetManifestResourceNames())
+        {
+            if (!name.Contains(BundledResourceMarker, StringComparison.Ordinal) ||
+                !name.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                continue;
+            string md;
+            try
+            {
+                using var stream = asm.GetManifestResourceStream(name);
+                if (stream is null) continue;
+                using var reader = new StreamReader(stream);
+                md = reader.ReadToEnd();
+            }
+            catch
+            {
+                continue;
+            }
+            if (!IsResolvedMarkdown(md)) continue;
+
+            var fileName = name;
+            var markerIdx = name.LastIndexOf(BundledResourceMarker, StringComparison.Ordinal);
+            if (markerIdx >= 0)
+            {
+                fileName = name[(markerIdx + BundledResourceMarker.Length)..].TrimStart('.', '/');
+                if (string.IsNullOrWhiteSpace(fileName))
+                    fileName = Path.GetFileName(name);
+            }
+
+            var subject = ExtractSubject(md) ?? Path.GetFileNameWithoutExtension(fileName);
+            var source = ExtractBullet(md, "Source") ?? "";
+            list.Add(new ResolvedGap(subject, source, md, fileName));
+        }
+        return list;
+    }
 
     /// <summary>
     /// Local project resolutions win over the catalog for the same subject.
@@ -136,7 +195,7 @@ public static class MauiResolvedGapStore
             {
                 Severity = MauiDiagnosticSeverity.Info,
                 Suggestion =
-                    "Previously resolved (local MigrationGaps and/or ~/.smallsharp/maui-resolved-gaps catalog).",
+                    "Previously resolved (local MigrationGaps, bundled repo catalog, and/or ~/.smallsharp/maui-resolved-gaps).",
                 GapSuggestion = null
             };
         }

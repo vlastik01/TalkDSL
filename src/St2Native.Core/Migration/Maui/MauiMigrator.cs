@@ -24,7 +24,7 @@ public static class MauiMigrator
         var projectsStPath = Path.Combine(projectsDir, "Projects.st");
         var reportPath = Path.Combine(fullOut, "MIGRATION_REPORT.md");
 
-        // Remigration memory + cross-project catalog (~/.smallsharp/maui-resolved-gaps).
+        // Remigration memory + cross-project catalog (bundled BundledResolvedGaps + ~/.smallsharp).
         var localResolved = MauiResolvedGapStore.LoadResolved(fullOut);
         var catalogResolved = MauiResolvedGapStore.LoadCatalog();
         var preservedResolved = MauiResolvedGapStore.MergeLocalAndCatalog(localResolved, catalogResolved);
@@ -33,7 +33,7 @@ public static class MauiMigrator
             previousShared ?? "",
             emitted.AppStSource,
             localResolved);
-        // New projects: apply Implemented Smalltalk from the global catalog onto hollow stubs.
+        // New projects: apply Implemented Smalltalk from bundled/user catalog onto hollow stubs.
         appSource = MauiResolvedGapStore.ApplyCatalogImplementations(appSource, catalogResolved);
 
         File.WriteAllText(appStPath, appSource);
@@ -457,7 +457,7 @@ public static class MauiMigrator
         sb.AppendLine("## Next Steps");
         sb.AppendLine();
         sb.AppendLine($"1. Open `{result.OutputDirectory}` in `SmalltalkBrowser` or run `dotnet run --project src/St2Native.Cli -- \"{result.OutputDirectory}\"` to emit Swift, Kotlin, C#, and C# Desktop targets.");
-        sb.AppendLine("2. Review **Migration Gaps** (and `MigrationGaps/*.md`) — implement Suggested Smalltalk in `Shared/*.st`, then set `- **Status:** Resolved …` in the gap file. Remigrate keeps those fixes; they are also published to `~/.smallsharp/maui-resolved-gaps/` so **other** MAUI imports reuse them (override path with `SMALLSHARP_MAUI_RESOLVED_GAPS`).");
+        sb.AppendLine("2. Review **Migration Gaps** (and `MigrationGaps/*.md`) — implement Suggested Smalltalk in `Shared/*.st`, then set `- **Status:** Resolved …` in the gap file. Remigrate keeps those fixes. Resolutions ship in `src/St2Native.Core/Migration/Maui/BundledResolvedGaps/` (repo) and are also published to `~/.smallsharp/maui-resolved-gaps/` (machine). Override the user catalog with `SMALLSHARP_MAUI_RESOLVED_GAPS`.");
         sb.AppendLine("3. Wire native NuGet or platform services through `smallsharp.interop.json` if needed.");
 
         return sb.ToString();

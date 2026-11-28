@@ -141,6 +141,34 @@ public class MauiResolvedGapRemigrateTests
     }
 
     [Fact]
+    public void LoadBundledCatalog_includes_shipped_gap_resolutions()
+    {
+        var bundled = MauiResolvedGapStore.LoadBundledCatalog();
+        Assert.Contains(bundled, r => r.Subject.Equals("AddNewLineCommand", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(bundled, r => r.Subject.Equals("AvatarView", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(bundled, r => r.Subject.Equals("AppShell", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(bundled, r => r.Subject.Equals("ActivityIndicator", StringComparison.OrdinalIgnoreCase));
+        var addNew = bundled.First(r => r.Subject.Equals("AddNewLineCommand", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("addImmutable:", MauiResolvedGapStore.ExtractImplementationSmalltalk(addNew.Markdown));
+    }
+
+    [Fact]
+    public void LoadCatalog_without_env_merges_bundled()
+    {
+        var prev = Environment.GetEnvironmentVariable(MauiResolvedGapStore.CatalogEnvVar);
+        Environment.SetEnvironmentVariable(MauiResolvedGapStore.CatalogEnvVar, null);
+        try
+        {
+            var catalog = MauiResolvedGapStore.LoadCatalog();
+            Assert.Contains(catalog, r => r.Subject.Equals("AppShell", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(MauiResolvedGapStore.CatalogEnvVar, prev);
+        }
+    }
+
+    [Fact]
     public void Remigrate_preserves_Status_Resolved_gap_and_Shared_branch()
     {
         var dir = Path.Combine(Path.GetTempPath(), "ss-resgap-" + Guid.NewGuid().ToString("N"));
