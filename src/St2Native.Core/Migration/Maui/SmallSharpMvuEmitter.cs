@@ -259,11 +259,24 @@ public static class SmallSharpMvuEmitter
                 ctx.EditableKeys.Add(prop.Key);
             }
         }
-        else if (el is "CollectionView" or "ListView")
+        else if (el is "CollectionView" or "ListView" or "CarouselView")
         {
             if (node.Bindings.TryGetValue("ItemsSource", out var ib) && ib.Path != ".")
             {
                 ctx.EnsureProperty(ib.Path, isCollection: true);
+            }
+
+            if (el is "CarouselView")
+            {
+                ctx.EnsureProperty("SelectedItem");
+                if (!ctx.PropsByKey.ContainsKey("status"))
+                    ctx.EnsureProperty("Status");
+                EnsureFlyoutCommand(
+                    ctx,
+                    "SelectCarouselItemCommand",
+                    "selectCarouselItem",
+                    new SetPropertyOp("selectedItem", "(msg at: #value) asString"),
+                    new SetPropertyOp("status", "('Selected ' , (msg at: #value) asString)"));
             }
         }
         else if (node.Bindings.TryGetValue("Text", out var lb) && lb.Path != ".")
@@ -683,7 +696,7 @@ public static class SmallSharpMvuEmitter
             "Button" => "Button",
             "Entry" or "Editor" => "TextField",
             "Switch" => "Switch",
-            "CollectionView" or "ListView" => "ListView",
+            "CollectionView" or "ListView" or "CarouselView" => "ListView",
             "Image" => "Image",
             "BoxView" => "Spacer",
             _ => null
@@ -862,6 +875,11 @@ public static class SmallSharpMvuEmitter
                 // Highlight the active route like MAUI ListView selection.
                 if (ctx.PropsByKey.ContainsKey("route"))
                     cascades.Add("selectedItem: (model at: #route)");
+                else if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
+                {
+                    ctx.EnsureProperty("SelectedItem");
+                    cascades.Add("selectedItem: (model at: #selectedItem)");
+                }
 
                 // Make rows tappable in the live desktop host / emitters that honor onSelect:.
                 if (ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
@@ -869,9 +887,25 @@ public static class SmallSharpMvuEmitter
                     cascades.Add(
                         "onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]");
                 }
+                else if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
+                {
+                    cascades.Add(
+                        "onSelect: [ :item | dispatch value: #{ #type -> #selectCarouselItem. #value -> item asString } ]");
+                }
                 else
                 {
                     AppendHoistedEvents(node, cascades, ctx, prefer: "onSelect");
+                }
+
+                if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
+                {
+                    diagnostics.Add(new MauiMigrationDiagnostic(
+                        MauiDiagnosticSeverity.Info,
+                        node.SourceFile,
+                        node.Line,
+                        "CarouselView",
+                        "MAUI <CarouselView> composed as ListView (peek/snap approximated; MediaElement rows are titles until a media host exists).",
+                        "Seed #itemSource strings in init; optional later: horizontal pager host or rich row widgets."));
                 }
 
                 if (node.HasItemTemplate)
