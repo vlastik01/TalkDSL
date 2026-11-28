@@ -52,7 +52,7 @@ To publish as **GitHub Pages** at `https://vlastik01.github.io/TalkDSL/`, the re
 | `src/St2Native.Cli` | CLI (`migrate-maui`, emit, project tools) |
 | `src/SmalltalkBrowser` | Live Avalonia host / browser |
 | `docs/` | HTML documentation and GitHub Pages site |
-| `MauiSamples/` | Sample MAUI → TalkDSL migrations |
+| `MauiSamples/` | Sample MAUI → TalkDSL migrations (incl. `SampleMAUI/` Community Toolkit golden sample) |
 | `SampleApp/` | Example TalkDSL apps |
 
 ## Quick start

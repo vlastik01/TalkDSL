@@ -11,3 +11,18 @@ obj/
 build/
 xcuserdata/
 *.xcuserstate
+
+# Rebuildable SmallSharp emit output (do not push)
+**/Generated/
+
+# Regenerable migrate report (large; remigrate recreates it)
+**/MIGRATION_REPORT.md
+
+# Numbered MigrationGaps siblings — base Foo.md is enough (catalog covers remigrate)
+**/MigrationGaps/*_[0-9]*.md
+
+# Large upstream CommunityToolkit.Maui clone — keep local for remigrate only
+MauiSamples/SampleMAUI/Maui/
+
+# Nested git metadata if an upstream clone is present under samples
+MauiSamples/**/.git/
