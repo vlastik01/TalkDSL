@@ -150,6 +150,7 @@ public class MauiResolvedGapRemigrateTests
         Assert.Contains(bundled, r => r.Subject.Equals("ActivityIndicator", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(bundled, r => r.Subject.Equals("CameraView", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(bundled, r => r.Subject.Equals("CarouselView", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(bundled, r => r.Subject.Equals("ChangeColor", StringComparison.OrdinalIgnoreCase));
         var addNew = bundled.First(r => r.Subject.Equals("AddNewLineCommand", StringComparison.OrdinalIgnoreCase));
         Assert.Contains("addImmutable:", MauiResolvedGapStore.ExtractImplementationSmalltalk(addNew.Markdown));
     }
