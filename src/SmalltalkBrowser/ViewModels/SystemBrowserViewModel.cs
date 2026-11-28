@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using SmalltalkBrowser.Deploy;
 using St2Native.Core.Ast;
 using St2Native.Core.Interpreter;
+using St2Native.Core.Migration.Maui;
 using St2Native.Core.Project;
 using St2Native.Core.Workspace;
 
@@ -186,7 +187,8 @@ public partial class SystemBrowserViewModel : ObservableObject
             {
                 var md = File.ReadAllText(path);
                 total++;
-                var resolved = IsMigrationGapResolved(md);
+                // Shared with remigrate: MigrationGaps Status: Resolved (see MauiResolvedGapStore).
+                var resolved = MauiResolvedGapStore.IsResolvedMarkdown(md);
                 if (resolved && !ShowResolvedMigrationGaps)
                 {
                     hiddenResolved++;
@@ -221,31 +223,6 @@ public partial class SystemBrowserViewModel : ObservableObject
 
         if (MigrationGaps.Count > 0)
             SelectedMigrationGap = MigrationGaps[0];
-    }
-
-    /// <summary>
-    /// True when the gap markdown has a Status line starting with Resolved
-    /// (e.g. <c>- **Status:** Resolved in Shared/…</c>).
-    /// </summary>
-    internal static bool IsMigrationGapResolved(string markdown)
-    {
-        if (string.IsNullOrWhiteSpace(markdown)) return false;
-        foreach (var rawLine in markdown.Split('\n'))
-        {
-            var line = rawLine.Trim();
-            // Strip leading list markers: "- **Status:** Resolved…"
-            if (line.StartsWith("- ", StringComparison.Ordinal))
-                line = line[2..].TrimStart();
-            if (!line.StartsWith("**Status:**", StringComparison.OrdinalIgnoreCase) &&
-                !line.StartsWith("Status:", StringComparison.OrdinalIgnoreCase))
-                continue;
-            var colon = line.IndexOf(':');
-            if (colon < 0) continue;
-            var value = line[(colon + 1)..].Trim();
-            if (value.StartsWith("Resolved", StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
     }
 
     partial void OnShowResolvedMigrationGapsChanged(bool value) => LoadMigrationGaps();

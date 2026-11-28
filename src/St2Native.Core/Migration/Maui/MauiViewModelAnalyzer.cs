@@ -364,6 +364,13 @@ public static class MauiViewModelAnalyzer
                         locals[v.Identifier.Text] = stExpr;
                         handled = true;
                     }
+                    else if (v.Initializer is not null &&
+                             TryLowerDrawingViewSizeLocal(v.Initializer.Value, propByClr, out stExpr))
+                    {
+                        // drawingView.Width/Height NaN/<=1 → canvasWidth/canvasHeight with 200 fallback.
+                        locals[v.Identifier.Text] = stExpr;
+                        handled = true;
+                    }
                 }
 
                 if (!handled)
@@ -742,6 +749,17 @@ public static class MauiViewModelAnalyzer
                         cmd.Operations.Add(new CollectionAddOp(colProp.Key, itemExpr));
                         return true;
                     }
+
+                    // new DrawingLine { … GeneratePoints … } → line summary string (no DrawingView host yet).
+                    if (IsDrawingLineObjectCreation(argExpr))
+                    {
+                        var w = locals.TryGetValue("width", out var wExpr) ? wExpr : "200";
+                        var h = locals.TryGetValue("height", out var hExpr) ? hExpr : "200";
+                        itemExpr =
+                            $"('Line ', (((model at: #{colProp.Key}) size) + 1) asString, ': 10 pts, width 10 @ ', ({w}) asString, 'x', ({h}) asString)";
+                        cmd.Operations.Add(new CollectionAddOp(colProp.Key, itemExpr));
+                        return true;
+                    }
                 }
                 else if (methodName == "RemoveAt" && inv.ArgumentList.Arguments.Count == 1)
                 {
@@ -1046,6 +1064,46 @@ public static class MauiViewModelAnalyzer
             return false;
         var left = ma.Expression.ToString().Replace(" ", "");
         return left is "Path" or "System.IO.Path";
+    }
+
+    /// <summary>
+    /// <c>drawingView.Width</c> / <c>Height</c> with NaN or &lt;= 1 fallback → model canvas size.
+    /// </summary>
+    private static bool TryLowerDrawingViewSizeLocal(
+        ExpressionSyntax expr,
+        Dictionary<string, MauiStateProperty> propByClr,
+        out string smallSharpExpr)
+    {
+        smallSharpExpr = "";
+        var text = expr.ToString().Replace(" ", "");
+        var isWidth = text.Contains(".Width", StringComparison.Ordinal) &&
+                      (text.Contains("IsNaN", StringComparison.Ordinal) || text.Contains("<=1", StringComparison.Ordinal));
+        var isHeight = text.Contains(".Height", StringComparison.Ordinal) &&
+                       (text.Contains("IsNaN", StringComparison.Ordinal) || text.Contains("<=1", StringComparison.Ordinal));
+        if (!isWidth && !isHeight) return false;
+
+        var canvasKey = isWidth ? "canvasWidth" : "canvasHeight";
+        // Prefer real model keys when present.
+        if (isWidth && propByClr.Values.Any(p => p.Key.Equals("canvasWidth", StringComparison.OrdinalIgnoreCase)))
+            canvasKey = "canvasWidth";
+        else if (isHeight && propByClr.Values.Any(p => p.Key.Equals("canvasHeight", StringComparison.OrdinalIgnoreCase)))
+            canvasKey = "canvasHeight";
+        else if (isWidth)
+            canvasKey = "canvasWidth";
+        else
+            canvasKey = "canvasHeight";
+
+        smallSharpExpr =
+            $"(((model at: #{canvasKey}) > 1) ifTrue: [ model at: #{canvasKey} ] ifFalse: [ 200 ])";
+        return true;
+    }
+
+    private static bool IsDrawingLineObjectCreation(ExpressionSyntax expr)
+    {
+        if (expr is not ObjectCreationExpressionSyntax oc)
+            return false;
+        var typeName = oc.Type.ToString();
+        return typeName.Contains("DrawingLine", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void RecordUnsupported(

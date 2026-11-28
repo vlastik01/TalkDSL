@@ -24,7 +24,19 @@ public static class MauiMigrator
         var projectsStPath = Path.Combine(projectsDir, "Projects.st");
         var reportPath = Path.Combine(fullOut, "MIGRATION_REPORT.md");
 
-        File.WriteAllText(appStPath, emitted.AppStSource);
+        // Remigration memory + cross-project catalog (~/.smallsharp/maui-resolved-gaps).
+        var localResolved = MauiResolvedGapStore.LoadResolved(fullOut);
+        var catalogResolved = MauiResolvedGapStore.LoadCatalog();
+        var preservedResolved = MauiResolvedGapStore.MergeLocalAndCatalog(localResolved, catalogResolved);
+        var previousShared = File.Exists(appStPath) ? File.ReadAllText(appStPath) : null;
+        var appSource = MauiResolvedGapStore.MergePreservedUpdateBranches(
+            previousShared ?? "",
+            emitted.AppStSource,
+            localResolved);
+        // New projects: apply Implemented Smalltalk from the global catalog onto hollow stubs.
+        appSource = MauiResolvedGapStore.ApplyCatalogImplementations(appSource, catalogResolved);
+
+        File.WriteAllText(appStPath, appSource);
         File.WriteAllText(projectsStPath, emitted.ProjectsStSource);
 
         var result = new MauiMigrationResult
@@ -79,7 +91,9 @@ public static class MauiMigrator
         }
 
         MauiGapSuggestionBuilder.EnrichResultGaps(result, project);
-        MauiGapSuggestionBuilder.WriteGapFiles(fullOut, result);
+        MauiGapSuggestionBuilder.WriteGapFiles(fullOut, result, preservedResolved);
+        // Publish any Status: Resolved gaps from this output into the user catalog for other projects.
+        MauiResolvedGapStore.PublishOutputToCatalog(fullOut);
 
         result.ReportMarkdown = BuildMarkdownReport(project, result);
         File.WriteAllText(reportPath, result.ReportMarkdown);
@@ -443,7 +457,7 @@ public static class MauiMigrator
         sb.AppendLine("## Next Steps");
         sb.AppendLine();
         sb.AppendLine($"1. Open `{result.OutputDirectory}` in `SmalltalkBrowser` or run `dotnet run --project src/St2Native.Cli -- \"{result.OutputDirectory}\"` to emit Swift, Kotlin, C#, and C# Desktop targets.");
-        sb.AppendLine("2. Review **Migration Gaps** (and `MigrationGaps/*.md`) — copy Suggested Smalltalk into `Shared/*.st`, or paste the Agent prompt into Cursor.");
+        sb.AppendLine("2. Review **Migration Gaps** (and `MigrationGaps/*.md`) — implement Suggested Smalltalk in `Shared/*.st`, then set `- **Status:** Resolved …` in the gap file. Remigrate keeps those fixes; they are also published to `~/.smallsharp/maui-resolved-gaps/` so **other** MAUI imports reuse them (override path with `SMALLSHARP_MAUI_RESOLVED_GAPS`).");
         sb.AppendLine("3. Wire native NuGet or platform services through `smallsharp.interop.json` if needed.");
 
         return sb.ToString();

@@ -48,15 +48,39 @@ public static class MauiGapSuggestionBuilder
         }
     }
 
-    public static IReadOnlyList<string> WriteGapFiles(string outputDir, MauiMigrationResult result)
+    public static IReadOnlyList<string> WriteGapFiles(
+        string outputDir,
+        MauiMigrationResult result,
+        IReadOnlyList<MauiResolvedGapStore.ResolvedGap>? preservedResolved = null)
     {
+        preservedResolved ??= MauiResolvedGapStore.MergeLocalAndCatalog(
+            MauiResolvedGapStore.LoadResolved(outputDir),
+            MauiResolvedGapStore.LoadCatalog());
+        MauiResolvedGapStore.DemoteResolvedDiagnostics(result, preservedResolved);
+
         var gaps = result.Diagnostics
             .Where(d => d.Severity == MauiDiagnosticSeverity.Gap && d.GapSuggestion is not null)
             .ToList();
-        if (gaps.Count == 0)
-            return Array.Empty<string>();
 
         var dir = Path.Combine(outputDir, "MigrationGaps");
+        // Only materialize resolved docs that belong to this project (local remigrate or
+        // catalog hits that matched a diagnostic subject) — not the entire user catalog.
+        var localSubjects = new HashSet<string>(
+            MauiResolvedGapStore.LoadResolved(outputDir).Select(r => r.Subject),
+            StringComparer.OrdinalIgnoreCase);
+        var diagnosticSubjects = new HashSet<string>(
+            result.Diagnostics.Select(d => d.Subject),
+            StringComparer.OrdinalIgnoreCase);
+        var toWriteResolved = preservedResolved
+            .Where(r => localSubjects.Contains(r.Subject) || diagnosticSubjects.Contains(r.Subject))
+            .GroupBy(x => x.Subject, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+
+        var preservedSubjects = new HashSet<string>(
+            toWriteResolved.Select(r => r.Subject),
+            StringComparer.OrdinalIgnoreCase);
+
         if (Directory.Exists(dir))
         {
             foreach (var old in Directory.EnumerateFiles(dir, "*.md"))
@@ -68,8 +92,27 @@ public static class MauiGapSuggestionBuilder
 
         var written = new List<string>();
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var r in toWriteResolved)
+        {
+            var preferredStem = Path.GetFileNameWithoutExtension(r.PreferredFileName ?? "");
+            string fileName;
+            if (!string.IsNullOrWhiteSpace(preferredStem) && usedNames.Add(preferredStem))
+                fileName = preferredStem + ".md";
+            else
+                fileName = UniqueFileName(SanitizeFileName(r.Subject), usedNames) + ".md";
+            var path = Path.Combine(dir, fileName);
+            File.WriteAllText(path, r.Markdown);
+            written.Add(path);
+            result.GapSuggestionFiles.Add(path);
+            result.GeneratedFiles.Add(path);
+        }
+
         foreach (var d in gaps)
         {
+            if (preservedSubjects.Contains(d.Subject))
+                continue; // resolved via local or catalog — do not emit a fresh open TODO stub
+
             var fileName = UniqueFileName(SanitizeFileName(d.Subject), usedNames) + ".md";
             var path = Path.Combine(dir, fileName);
             File.WriteAllText(path, FormatGapMarkdown(d));
