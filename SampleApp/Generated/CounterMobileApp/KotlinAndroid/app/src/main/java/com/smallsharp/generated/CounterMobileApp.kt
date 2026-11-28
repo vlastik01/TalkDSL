@@ -241,6 +241,7 @@ sealed class SmallSharpCmd {
     data class Delay(val ms: Long, val key: String?, val msg: Any?) : SmallSharpCmd()
     data class Batch(val cmds: List<SmallSharpCmd>) : SmallSharpCmd()
     data class Cancel(val key: String) : SmallSharpCmd()
+    data class Animate(val key: String) : SmallSharpCmd()
     data class RunTask(val task: SmallSharpTask, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
     data class RunBlock(val work: Any?, val key: String?, val onSuccess: Any?, val onError: Any?) : SmallSharpCmd()
 
@@ -255,6 +256,7 @@ sealed class SmallSharpCmd {
             return if (cmds.isEmpty()) None else Batch(cmds)
         }
         fun cancel(key: Any?): SmallSharpCmd = Cancel(ssKeyString(key))
+        fun animate(key: Any?): SmallSharpCmd = Animate(ssKeyString(key))
     }
 }
 
@@ -409,6 +411,7 @@ class SmallSharpMVUStore(private val app: SmallSharpMVUApp) {
             is SmallSharpCmd.OfMsg -> SmallSharpAsyncPools.workers.submit { dispatch(cmd.msg) }
             is SmallSharpCmd.Batch -> cmd.cmds.forEach { execute(it) }
             is SmallSharpCmd.Cancel -> activeCmds.remove(cmd.key)?.invoke()
+            is SmallSharpCmd.Animate -> { /* host chrome; no-op unless platform wires animationKey */ }
             is SmallSharpCmd.Delay -> {
                 val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
                 val cancelled = AtomicBoolean(false)

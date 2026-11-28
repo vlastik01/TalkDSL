@@ -705,6 +705,7 @@ public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible
     case delay(ms: Int, key: String?, msg: Any?)
     case batch([SmallSharpCmd])
     case cancel(String)
+    case animate(String)
     case runTask(task: SmallSharpTask, key: String?, onSuccess: Any?, onError: Any?)
     case runBlock(work: Any?, key: String?, onSuccess: Any?, onError: Any?)
 
@@ -727,6 +728,10 @@ public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible
         return .cancel(ssKeyString(key))
     }
 
+    public static func fromAnimate(_ key: Any?) -> SmallSharpCmd {
+        return .animate(ssKeyString(key))
+    }
+
     public var description: String {
         switch self {
         case .none: return "Cmd none"
@@ -734,6 +739,7 @@ public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible
         case .delay(let ms, _, _): return "Cmd delay: \(ms)"
         case .batch(let c): return "Cmd batch: (\(c.count))"
         case .cancel(let k): return "Cmd cancel: #\(k)"
+        case .animate(let k): return "Cmd animate: #\(k)"
         case .runTask(_, let k, _, _): return k == nil ? "Cmd task" : "Cmd task(#\(k!))"
         case .runBlock(_, let k, _, _): return k == nil ? "Cmd run" : "Cmd run(#\(k!))"
         }
@@ -1188,6 +1194,9 @@ public final class SmallSharpMVUStore: ObservableObject {
             for c in cmds { execute(c) }
         case .cancel(let key):
             activeCmds.removeValue(forKey: key)?.cancel()
+        case .animate:
+            // Host chrome; no-op unless platform wires animationKey playback.
+            break
         case .delay(let ms, let key, let msg):
             let trackKey = key ?? "__anon_\(UUID().uuidString)"
             if let k = key { activeCmds.removeValue(forKey: k)?.cancel() }
