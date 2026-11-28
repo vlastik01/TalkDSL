@@ -560,25 +560,8 @@ public static class SmallSharpMvuEmitter
         }
 
         var expr = EmitWidgetExpression(page.RootContent, ctx, diagnostics, indentLevel: 1);
-        // When interactions write #status (AnimationBehavior / empty commands), show it in-view.
-        if (ctx.PropsByKey.ContainsKey("status"))
-        {
-            sb.AppendLine("    ^ VerticalStack new");
-            sb.AppendLine("        spacing: 8;");
-            sb.AppendLine("        padding: 0;");
-            sb.AppendLine("        add: (Label new");
-            sb.AppendLine("            text: ('Status: ' , (model at: #status) asString);");
-            sb.AppendLine("            fontSize: 13;");
-            sb.AppendLine("            color: '#3C3C43';");
-            sb.AppendLine("            padding: 12;");
-            sb.AppendLine("            yourself);");
-            sb.AppendLine($"        add: ({expr});");
-            sb.AppendLine("        yourself");
-        }
-        else
-        {
-            sb.AppendLine($"    ^ {expr}");
-        }
+        // Keep #status in the model/footer only — an in-view Status label breaks visual parity with MAUI.
+        sb.AppendLine($"    ^ {expr}");
         sb.AppendLine("]");
     }
 
@@ -751,6 +734,8 @@ public static class SmallSharpMvuEmitter
                     cascades.Add("cornerRadius: 0");
                 if (!cascades.Any(c => c.StartsWith("padding:", StringComparison.Ordinal)))
                     cascades.Add("padding: 8");
+                if (!cascades.Any(c => c.StartsWith("alignment:", StringComparison.Ordinal)))
+                    cascades.Add("alignment: #stretch");
 
                 if (node.Bindings.TryGetValue("Command", out var cmdBinding))
                 {

@@ -931,9 +931,10 @@ public class LiveDesktopAppWindow : Window
                     Background = ParseBrush(GetProp(node, "backgroundColor"))
                         ?? new SolidColorBrush(Color.Parse("#FFFFFF")),
                     Padding = new Avalonia.Thickness(GetDoubleProp(node, "padding", 16)),
-                    CornerRadius = new Avalonia.CornerRadius(GetDoubleProp(node, "cornerRadius", 10)),
+                    CornerRadius = new Avalonia.CornerRadius(GetDoubleProp(node, "cornerRadius", 4)),
                     BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
                     BorderThickness = new Avalonia.Thickness(1),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
                     Child = sp
                 };
                 var cardTap = GetProp(node, "onTap") ?? node.OnTap;
@@ -1040,13 +1041,15 @@ public class LiveDesktopAppWindow : Window
                     BorderThickness = isWhiteFill
                         ? new Avalonia.Thickness(1)
                         : new Avalonia.Thickness(0),
+                    // Filled MAUI/Material buttons are nearly square; keep rounding for link/clear buttons.
                     CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
-                        ? new Avalonia.CornerRadius(cr)
+                        ? new Avalonia.CornerRadius(isTransparent || isWhiteFill ? cr : Math.Min(cr, 4))
                         : new Avalonia.CornerRadius(isWhiteFill || isTransparent ? 8 : 0),
                     Padding = TryGetDoubleProp(node, "padding", out var pad)
-                        ? new Avalonia.Thickness(pad)
-                        : new Avalonia.Thickness(8, 6),
-                    HorizontalAlignment = HorizontalAlignment.Left,
+                        ? new Avalonia.Thickness(Math.Max(pad, 12), 12)
+                        : new Avalonia.Thickness(12, 12),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    MinHeight = 44,
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                     Child = label
                 };
@@ -1067,32 +1070,37 @@ public class LiveDesktopAppWindow : Window
                 var tb = new TextBox
                 {
                     Text = GetProp(node, "text")?.ToString() ?? "",
-                    Watermark = GetProp(node, "placeholder")?.ToString() ?? ""
+                    Watermark = GetProp(node, "placeholder")?.ToString() ?? "",
+                    MinHeight = 40,
+                    HorizontalAlignment = HorizontalAlignment.Stretch
                 };
+                if (TryGetDoubleProp(node, "padding", out var fieldPad))
+                    tb.Padding = new Avalonia.Thickness(fieldPad);
+                else
+                    tb.Padding = new Avalonia.Thickness(12, 10);
                 var bg = ParseBrush(GetProp(node, "backgroundColor"));
-                if (bg is not null) tb.Background = bg;
+                // Transparent Entry on white Live canvas is invisible — use MAUI-like field surface.
+                if (bg is null || IsTransparentBrush(bg))
+                    tb.Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
+                else
+                    tb.Background = bg;
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
                 if (fg is not null) tb.Foreground = fg;
+                else
+                    tb.Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"));
                 // borderColor: = idle/unfocused; focusBorderColor: = focused (FocusBorderEffect bake).
-                var idleBorder = ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"));
-                var focusBorder = ParseBrush(GetProp(node, "focusBorderColor"));
+                var idleBorder = ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"))
+                    ?? new SolidColorBrush(Color.Parse("#C6C6C8"));
+                var focusBorder = ParseBrush(GetProp(node, "focusBorderColor"))
+                    ?? new SolidColorBrush(Color.Parse("#007AFF"));
                 void ApplyTextFieldBorder(bool focused)
                 {
-                    var brush = focused ? (focusBorder ?? idleBorder) : idleBorder;
-                    if (brush is null)
-                    {
-                        tb.BorderThickness = new Avalonia.Thickness(0);
-                        return;
-                    }
-                    tb.BorderBrush = brush;
-                    tb.BorderThickness = new Avalonia.Thickness(focused && focusBorder is not null ? 3 : 2);
+                    tb.BorderBrush = focused ? focusBorder : idleBorder;
+                    tb.BorderThickness = new Avalonia.Thickness(focused ? 2 : 1);
                 }
-                if (idleBorder is not null || focusBorder is not null)
-                {
-                    ApplyTextFieldBorder(false);
-                    tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
-                    tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
-                }
+                ApplyTextFieldBorder(false);
+                tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
+                tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
                 if (GetProp(node, "onChange") is StBlock changeBlock)
                     tb.TextChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(tb.Text ?? ""));
                 // Migrated Entry.Completed / EventToCommandBehavior → onSubmit (Return / Enter).
@@ -1157,9 +1165,20 @@ public class LiveDesktopAppWindow : Window
             }
             case "Switch":
             {
+                var isOnProp = GetProp(node, "isOn");
+                var isOn = isOnProp is true ||
+                           (isOnProp is not null && !Equals(isOnProp, false) && HasFlag(node, "isOn"));
+                // Explicit false from model must stay off (HasFlag alone is fine; keep clear).
+                if (Equals(isOnProp, false)) isOn = false;
                 var ts = new ToggleSwitch
                 {
-                    IsChecked = HasFlag(node, "isOn")
+                    IsChecked = isOn,
+                    MinWidth = 64,
+                    MinHeight = 32,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    // Empty content keeps the track visible; null content can collapse width in Fluent.
+                    OnContent = "",
+                    OffContent = ""
                 };
                 var label = GetProp(node, "text")?.ToString();
                 if (!string.IsNullOrEmpty(label))
@@ -1452,10 +1471,22 @@ public class LiveDesktopAppWindow : Window
         if (value is null) return null;
         var raw = value is StSymbol sym ? sym.Name : value.ToString();
         if (string.IsNullOrWhiteSpace(raw)) return null;
-        raw = raw.Trim();
+        raw = raw.Trim().Trim('\'', '"');
+        // Unresolved MAUI markup is not a color — ignore so callers can use defaults.
+        if (raw.Contains("AppThemeBinding", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("StaticResource", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("DynamicResource", StringComparison.OrdinalIgnoreCase))
+            return null;
         if (string.Equals(raw, "transparent", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(raw, "clear", StringComparison.OrdinalIgnoreCase))
             return Brushes.Transparent;
+        // Named MAUI / X11 colors used by Toolkit samples.
+        if (string.Equals(raw, "LightGreen", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#90EE90"));
+        if (string.Equals(raw, "Black", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#000000"));
+        if (string.Equals(raw, "White", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#FFFFFF"));
         if (Color.TryParse(raw, out var color))
             return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color))
