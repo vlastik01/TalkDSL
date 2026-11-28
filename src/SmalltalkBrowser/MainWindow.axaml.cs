@@ -92,6 +92,8 @@ public partial class MainWindow : Window
         DataContextChanged += (_, _) => BindViewModel(DataContext as SystemBrowserViewModel);
     }
 
+    private Action<string>? _vmCopyHandler;
+
     private void BindViewModel(SystemBrowserViewModel? vm)
     {
         if (_boundVm is not null)
@@ -100,6 +102,8 @@ public partial class MainWindow : Window
                 _boundVm.PropertyChanged -= _vmPropChangedHandler;
             if (_vmDebuggerActivatedHandler is not null)
                 _boundVm.DebuggerActivated -= _vmDebuggerActivatedHandler;
+            if (_vmCopyHandler is not null)
+                _boundVm.CopyToClipboardRequested -= _vmCopyHandler;
         }
 
         _boundVm = vm;
@@ -137,6 +141,17 @@ public partial class MainWindow : Window
                 Activate();
         };
         vm.DebuggerActivated += _vmDebuggerActivatedHandler;
+
+        _vmCopyHandler = text =>
+        {
+            _ = Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+                if (clipboard is not null)
+                    await clipboard.SetTextAsync(text);
+            });
+        };
+        vm.CopyToClipboardRequested += _vmCopyHandler;
     }
 
     private async Task ImportMauiProjectAsync()
@@ -170,8 +185,10 @@ public partial class MainWindow : Window
                     $"Imported MAUI '{result.ProjectName}' -> {result.EntryClassName} " +
                     $"({result.WidgetsMapped} widgets, {result.CommandsMigrated} commands, {result.GapCount} gaps, {result.WarningCount} warnings). Report: {result.ReportPath}"
             };
-
+            newVm.LoadMigrationGaps();
             DataContext = newVm;
+            if (result.GapCount > 0)
+                newVm.SelectedTabIndex = SystemBrowserViewModel.MigrationGapsTabIndex;
         }
         catch (Exception ex)
         {

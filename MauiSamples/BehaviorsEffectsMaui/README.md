@@ -24,3 +24,5 @@ Open `BehaviorsEffectsMaui-SmallSharp` in Smalltalk Browser → **Run Desktop Ap
 - `selectAllOnFocus: true` (SelectAllOnFocusBehavior)
 - tint `backgroundColor` (TintBackgroundBehavior bake)
 - `focusBorderColor:` (FocusBorderEffect bake; `borderColor:` = unfocused)
+
+Unmigrated Behaviors/Effects/NuGet/Platform pieces emit **Migration Gaps** with copy-paste Smalltalk under `MigrationGaps/*.md` (also in `MIGRATION_REPORT.md`). In SmalltalkBrowser open the **Migration Gaps** tab to Copy Smalltalk / Copy agent prompt.

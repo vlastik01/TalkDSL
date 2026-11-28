@@ -7,6 +7,16 @@ public enum MauiDiagnosticSeverity
     Gap
 }
 
+public enum MauiGapCategory
+{
+    Effect,
+    Behavior,
+    HandlerOrControl,
+    NuGet,
+    Platform,
+    Other
+}
+
 public enum FlyoutMigrationMode
 {
     Deterministic,
@@ -20,13 +30,22 @@ public sealed record FlyoutRouteDecision(
     IReadOnlyList<FlyoutRouteReason> Reasons,
     bool AppliesToFlyout);
 
+/// <summary>Copy-pasteable SmallSharp stubs for a migration gap.</summary>
+public sealed record MauiGapSuggestion(
+    MauiGapCategory Category,
+    string SuggestedSmalltalk,
+    string SuggestedHostNotes,
+    string? SuggestedInterop = null,
+    string? AgentPrompt = null);
+
 public sealed record MauiMigrationDiagnostic(
     MauiDiagnosticSeverity Severity,
     string SourceFile,
     int? Line,
     string Subject,
     string Message,
-    string? Suggestion = null);
+    string? Suggestion = null,
+    MauiGapSuggestion? GapSuggestion = null);
 
 public sealed record MauiBinding(
     string Path,
@@ -70,6 +89,7 @@ public sealed class MauiHoistedInteraction
     public string? MessageSymbol { get; set; }
     public string Summary { get; set; } = string.Empty;
     public bool IsStubGap { get; set; }
+    public MauiGapSuggestion? GapSuggestion { get; set; }
 }
 
 public sealed class MauiStateProperty
@@ -185,6 +205,8 @@ public sealed class MauiMigrationResult
     public List<string> GeneratedFiles { get; } = new();
     public string ReportPath { get; set; } = string.Empty;
     public string ReportMarkdown { get; set; } = string.Empty;
+    public string? MigrationGapsDirectory { get; set; }
+    public List<string> GapSuggestionFiles { get; } = new();
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
     public bool ValidationSucceeded { get; set; }
     public string? ValidationError { get; set; }

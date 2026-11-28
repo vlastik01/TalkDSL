@@ -32,11 +32,19 @@ public sealed record ClassHierarchyItem(
     ClassNode? ClassNode,
     BuiltInClassSpec? BuiltInSpec = null);
 
+public sealed record MigrationGapItem(
+    string Title,
+    string FilePath,
+    string FullMarkdown,
+    string SuggestedSmalltalk,
+    string AgentPrompt);
+
 public partial class SystemBrowserViewModel : ObservableObject
 {
     public const int VisualDesignerTabIndex = 1;
     public const int DebuggerTabIndex = 8;
-    public const int TranscriptTabIndex = 9;
+    public const int MigrationGapsTabIndex = 9;
+    public const int TranscriptTabIndex = 10;
     public const string AllProtocolsLabel = "-- all --";
     public const string AllPackagesLabel = "-- all --";
     private const int MaxTraceEntries = 500;
@@ -64,6 +72,10 @@ public partial class SystemBrowserViewModel : ObservableObject
     public ObservableCollection<DebugSourceLine> FrameSourceLines { get; } = new();
     public ObservableCollection<string> ActiveBreakpoints { get; } = new();
     public ObservableCollection<string> TraceEntries { get; } = new();
+    public ObservableCollection<MigrationGapItem> MigrationGaps { get; } = new();
+
+    /// <summary>Raised when the UI should copy text to the system clipboard.</summary>
+    public event Action<string>? CopyToClipboardRequested;
 
     [ObservableProperty] private string? selectedProjectOption;
     [ObservableProperty] private string? selectedPackage;
@@ -123,6 +135,8 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private string debugEvalResult = string.Empty;
     [ObservableProperty] private bool isTraceEnabled;
     [ObservableProperty] private string transcriptText = string.Empty;
+    [ObservableProperty] private MigrationGapItem? selectedMigrationGap;
+    [ObservableProperty] private string migrationGapsStatus = "No MigrationGaps/ folder in this workspace.";
 
     public ObservableCollection<string> DeployOsOptions { get; } = new() { "Android", "iOS", "Mac", "Windows" };
     public ObservableCollection<DeployDevice> DeployDevices { get; } = new();
@@ -148,6 +162,133 @@ public partial class SystemBrowserViewModel : ObservableObject
         RefreshPreviews();
         Designer.SyncFromWorkspace();
         RefreshDeployDevices();
+        LoadMigrationGaps();
+    }
+
+    public void LoadMigrationGaps()
+    {
+        MigrationGaps.Clear();
+        SelectedMigrationGap = null;
+        var root = Workspace.ProjectRoot;
+        var gapsDir = Path.Combine(root, "MigrationGaps");
+        if (!Directory.Exists(gapsDir))
+        {
+            MigrationGapsStatus = "No MigrationGaps/ folder — re-import MAUI or open a migrated workspace.";
+            return;
+        }
+
+        foreach (var path in Directory.EnumerateFiles(gapsDir, "*.md").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var md = File.ReadAllText(path);
+                MigrationGaps.Add(new MigrationGapItem(
+                    Title: Path.GetFileNameWithoutExtension(path),
+                    FilePath: path,
+                    FullMarkdown: md,
+                    SuggestedSmalltalk: ExtractMarkdownFence(md, "smalltalk") ?? ExtractSection(md, "Suggested Smalltalk"),
+                    AgentPrompt: ExtractMarkdownFenceAfterHeading(md, "Agent prompt") ?? ExtractSection(md, "Agent prompt")));
+            }
+            catch (Exception ex)
+            {
+                MigrationGapsStatus = $"Failed to read gap file: {ex.Message}";
+            }
+        }
+
+        MigrationGapsStatus = MigrationGaps.Count == 0
+            ? $"MigrationGaps/ is empty ({gapsDir})."
+            : $"{MigrationGaps.Count} gap suggestion(s) in {gapsDir}.";
+        if (MigrationGaps.Count > 0)
+            SelectedMigrationGap = MigrationGaps[0];
+    }
+
+    [RelayCommand]
+    private void RefreshMigrationGaps() => LoadMigrationGaps();
+
+    [RelayCommand]
+    private void CopyMigrationGapSmalltalk()
+    {
+        if (SelectedMigrationGap is null || string.IsNullOrWhiteSpace(SelectedMigrationGap.SuggestedSmalltalk))
+        {
+            StatusMessage = "No suggested Smalltalk to copy.";
+            return;
+        }
+        CopyToClipboardRequested?.Invoke(SelectedMigrationGap.SuggestedSmalltalk);
+        StatusMessage = $"Copied Smalltalk stub for '{SelectedMigrationGap.Title}'.";
+    }
+
+    [RelayCommand]
+    private void CopyMigrationGapAgentPrompt()
+    {
+        if (SelectedMigrationGap is null || string.IsNullOrWhiteSpace(SelectedMigrationGap.AgentPrompt))
+        {
+            StatusMessage = "No agent prompt to copy.";
+            return;
+        }
+        CopyToClipboardRequested?.Invoke(SelectedMigrationGap.AgentPrompt);
+        StatusMessage = $"Copied agent prompt for '{SelectedMigrationGap.Title}'.";
+    }
+
+    [RelayCommand]
+    private void OpenMigrationGapFile()
+    {
+        if (SelectedMigrationGap is null || !File.Exists(SelectedMigrationGap.FilePath))
+        {
+            StatusMessage = "No gap file to open.";
+            return;
+        }
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = SelectedMigrationGap.FilePath,
+                UseShellExecute = true
+            });
+            StatusMessage = $"Opened {SelectedMigrationGap.FilePath}";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not open gap file: {ex.Message}";
+        }
+    }
+
+    private static string? ExtractMarkdownFence(string md, string language)
+    {
+        var marker = "```" + language;
+        var start = md.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return null;
+        start = md.IndexOf('\n', start);
+        if (start < 0) return null;
+        start++;
+        var end = md.IndexOf("```", start, StringComparison.Ordinal);
+        if (end < 0) return null;
+        return md[start..end].Trim();
+    }
+
+    private static string? ExtractMarkdownFenceAfterHeading(string md, string headingContains)
+    {
+        var headingIdx = md.IndexOf(headingContains, StringComparison.OrdinalIgnoreCase);
+        if (headingIdx < 0) return null;
+        var fence = md.IndexOf("```", headingIdx, StringComparison.Ordinal);
+        if (fence < 0) return null;
+        var start = md.IndexOf('\n', fence);
+        if (start < 0) return null;
+        start++;
+        var end = md.IndexOf("```", start, StringComparison.Ordinal);
+        if (end < 0) return null;
+        return md[start..end].Trim();
+    }
+
+    private static string ExtractSection(string md, string headingContains)
+    {
+        var headingIdx = md.IndexOf(headingContains, StringComparison.OrdinalIgnoreCase);
+        if (headingIdx < 0) return string.Empty;
+        var start = md.IndexOf('\n', headingIdx);
+        if (start < 0) return string.Empty;
+        start++;
+        var next = md.IndexOf("\n## ", start, StringComparison.Ordinal);
+        var body = next < 0 ? md[start..] : md[start..next];
+        return body.Replace("```smalltalk", "").Replace("```", "").Trim();
     }
 
     partial void OnSelectedDeployOsChanged(string? value)

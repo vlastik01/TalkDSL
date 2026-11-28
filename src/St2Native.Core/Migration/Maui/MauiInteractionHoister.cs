@@ -161,6 +161,7 @@ public static class MauiInteractionHoister
                     Summary = $"Custom {typeName} lowered to stub message #{stubMsg}; native platform code needs .ios.st/.android.st or interop.",
                     IsStubGap = true
                 };
+                gap.GapSuggestion = MauiGapSuggestionBuilder.FromStubInteraction(gap);
                 Record(project, vm, gap);
                 project.Diagnostics.Add(new MauiMigrationDiagnostic(
                     MauiDiagnosticSeverity.Gap,
@@ -168,7 +169,8 @@ public static class MauiInteractionHoister
                     attachment.Line,
                     typeName,
                     $"Custom {(isEffect ? "Effect" : "Behavior")} '{typeName}' on <{node.ElementName}> was hoisted to ViewModel stub #{stubMsg}.",
-                    "Port platform drawing/handlers into Platforms/*.st or smallsharp.interop.json."));
+                    "Port platform drawing/handlers into Platforms/*.st or smallsharp.interop.json.",
+                    gap.GapSuggestion));
             }
         }
     }
@@ -602,7 +604,7 @@ public static class MauiInteractionHoister
     {
         var msg = MauiNaming.ToCamelCase("trigger_" + SanitizeTypeName(kind));
         EnsureStubCommand(vm, msg, kind, page.XamlFilePath, trigger.Line);
-        Record(project, vm, new MauiHoistedInteraction
+        var gap = new MauiHoistedInteraction
         {
             Kind = "Trigger",
             SourceType = kind,
@@ -612,14 +614,17 @@ public static class MauiInteractionHoister
             MessageSymbol = msg,
             Summary = $"{kind} stubbed as #{msg}.",
             IsStubGap = true
-        });
+        };
+        gap.GapSuggestion = MauiGapSuggestionBuilder.FromStubInteraction(gap);
+        Record(project, vm, gap);
         project.Diagnostics.Add(new MauiMigrationDiagnostic(
             MauiDiagnosticSeverity.Gap,
             Path.GetRelativePath(project.RootDirectory, page.XamlFilePath),
             trigger.Line,
             kind,
             $"{kind} on <{host.ElementName}> was hoisted to stub #{msg}.",
-            "Express the trigger condition as model state and style branches in view:dispatch:."));
+            "Express the trigger condition as model state and style branches in view:dispatch:.",
+            gap.GapSuggestion));
     }
 
     private static void HoistGestures(
@@ -669,7 +674,7 @@ public static class MauiInteractionHoister
                 {
                     var msg = MauiNaming.ToCamelCase("gesture_" + SanitizeTypeName(type));
                     EnsureStubCommand(vm, msg, type, page.XamlFilePath, gesture.Line);
-                    Record(project, vm, new MauiHoistedInteraction
+                    var gap = new MauiHoistedInteraction
                     {
                         Kind = "Gesture",
                         SourceType = type,
@@ -679,14 +684,17 @@ public static class MauiInteractionHoister
                         MessageSymbol = msg,
                         Summary = $"{type} stubbed as #{msg}.",
                         IsStubGap = true
-                    });
+                    };
+                    gap.GapSuggestion = MauiGapSuggestionBuilder.FromStubInteraction(gap);
+                    Record(project, vm, gap);
                     project.Diagnostics.Add(new MauiMigrationDiagnostic(
                         MauiDiagnosticSeverity.Gap,
                         Path.GetRelativePath(project.RootDirectory, page.XamlFilePath),
                         gesture.Line,
                         type,
                         $"Gesture '{type}' on <{node.ElementName}> was hoisted to stub #{msg}.",
-                        "Map swipe/pan gestures to explicit MVU messages if needed."));
+                        "Map swipe/pan gestures to explicit MVU messages if needed.",
+                        gap.GapSuggestion));
                 }
             }
         }

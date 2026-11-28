@@ -78,6 +78,9 @@ public static class MauiMigrator
             result.GeneratedFiles.Add(routePath);
         }
 
+        MauiGapSuggestionBuilder.EnrichResultGaps(result, project);
+        MauiGapSuggestionBuilder.WriteGapFiles(fullOut, result);
+
         result.ReportMarkdown = BuildMarkdownReport(project, result);
         File.WriteAllText(reportPath, result.ReportMarkdown);
         result.GeneratedFiles.Add(reportPath);
@@ -433,17 +436,79 @@ public static class MauiMigrator
             sb.AppendLine();
         }
 
-        AppendDiagnosticSection(sb, "Migration Gaps (Manual Follow-up Required)", result.Diagnostics.Where(d => d.Severity == MauiDiagnosticSeverity.Gap).ToList());
+        AppendGapSection(sb, result.Diagnostics.Where(d => d.Severity == MauiDiagnosticSeverity.Gap).ToList(), result);
         AppendDiagnosticSection(sb, "Warnings (Simplified / Best-Effort Mappings)", result.Diagnostics.Where(d => d.Severity == MauiDiagnosticSeverity.Warning).ToList());
         AppendDiagnosticSection(sb, "Info", result.Diagnostics.Where(d => d.Severity == MauiDiagnosticSeverity.Info).ToList());
 
         sb.AppendLine("## Next Steps");
         sb.AppendLine();
         sb.AppendLine($"1. Open `{result.OutputDirectory}` in `SmalltalkBrowser` or run `dotnet run --project src/St2Native.Cli -- \"{result.OutputDirectory}\"` to emit Swift, Kotlin, C#, and C# Desktop targets.");
-        sb.AppendLine("2. Review any **Migration Gaps** above and refine `update:model:` or `view:dispatch:` in `Shared/*.st`.");
+        sb.AppendLine("2. Review **Migration Gaps** (and `MigrationGaps/*.md`) — copy Suggested Smalltalk into `Shared/*.st`, or paste the Agent prompt into Cursor.");
         sb.AppendLine("3. Wire native NuGet or platform services through `smallsharp.interop.json` if needed.");
 
         return sb.ToString();
+    }
+
+    private static void AppendGapSection(
+        StringBuilder sb,
+        List<MauiMigrationDiagnostic> items,
+        MauiMigrationResult result)
+    {
+        sb.AppendLine("## Migration Gaps (Manual Follow-up Required)");
+        sb.AppendLine();
+        if (items.Count == 0)
+        {
+            sb.AppendLine("_None._");
+            sb.AppendLine();
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.MigrationGapsDirectory))
+            sb.AppendLine($"Per-gap files: `{result.MigrationGapsDirectory}`");
+        sb.AppendLine();
+
+        foreach (var d in items)
+        {
+            var loc = d.Line is > 0 ? $"{d.SourceFile}:{d.Line}" : d.SourceFile;
+            sb.AppendLine($"### [{d.Subject}] (`{loc}`)");
+            sb.AppendLine();
+            sb.AppendLine(d.Message);
+            if (!string.IsNullOrWhiteSpace(d.Suggestion))
+                sb.AppendLine($"_{d.Suggestion}_");
+            sb.AppendLine();
+
+            var suggestion = d.GapSuggestion ?? MauiGapSuggestionBuilder.FromDiagnostic(d);
+            sb.AppendLine($"**Category:** `{suggestion.Category}`");
+            sb.AppendLine();
+            sb.AppendLine("**Suggested Smalltalk**");
+            sb.AppendLine();
+            sb.AppendLine("```smalltalk");
+            sb.AppendLine(suggestion.SuggestedSmalltalk.TrimEnd());
+            sb.AppendLine("```");
+            sb.AppendLine();
+            sb.AppendLine("**Host / emitter notes**");
+            sb.AppendLine();
+            sb.AppendLine(suggestion.SuggestedHostNotes.TrimEnd());
+            sb.AppendLine();
+            if (!string.IsNullOrWhiteSpace(suggestion.SuggestedInterop))
+            {
+                sb.AppendLine("**Interop / Platforms sketch**");
+                sb.AppendLine();
+                sb.AppendLine("```");
+                sb.AppendLine(suggestion.SuggestedInterop.TrimEnd());
+                sb.AppendLine("```");
+                sb.AppendLine();
+            }
+            if (!string.IsNullOrWhiteSpace(suggestion.AgentPrompt))
+            {
+                sb.AppendLine("**Agent prompt**");
+                sb.AppendLine();
+                sb.AppendLine("```");
+                sb.AppendLine(suggestion.AgentPrompt.TrimEnd());
+                sb.AppendLine("```");
+                sb.AppendLine();
+            }
+        }
     }
 
     private static void AppendDiagnosticSection(

@@ -757,6 +757,51 @@
           </DockPanel>
         </TabItem>
 
+        <TabItem Header="Migration Gaps">
+          <DockPanel Margin="8">
+            <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
+              <TextBlock Text="{Binding MigrationGapsStatus}" Foreground="#A6ADC8" TextWrapping="Wrap"/>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="↻ Refresh"
+                        Command="{Binding RefreshMigrationGapsCommand}"
+                        FontSize="12" Padding="8,4"/>
+                <Button Content="Copy Smalltalk"
+                        Command="{Binding CopyMigrationGapSmalltalkCommand}"
+                        Background="#A6E3A1" Foreground="#11111B" FontWeight="SemiBold"
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Copy the suggested Smalltalk stub for the selected gap"/>
+                <Button Content="Copy agent prompt"
+                        Command="{Binding CopyMigrationGapAgentPromptCommand}"
+                        Background="#CBA6F7" Foreground="#11111B" FontWeight="SemiBold"
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Copy a Cursor agent brief for the selected gap"/>
+                <Button Content="Open gap file"
+                        Command="{Binding OpenMigrationGapFileCommand}"
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Open MigrationGaps/*.md in the default editor"/>
+              </StackPanel>
+            </StackPanel>
+            <Grid ColumnDefinitions="220, 8, *">
+              <ListBox Grid.Column="0"
+                       ItemsSource="{Binding MigrationGaps}"
+                       SelectedItem="{Binding SelectedMigrationGap}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Title}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBox Grid.Column="2"
+                       Text="{Binding SelectedMigrationGap.FullMarkdown}"
+                       IsReadOnly="True"
+                       AcceptsReturn="True"
+                       TextWrapping="Wrap"
+                       FontFamily="Consolas, Menlo, monospace"
+                       FontSize="12"/>
+            </Grid>
+          </DockPanel>
+        </TabItem>
+
         <TabItem Header="Transcript &amp; Trace">
           <DockPanel Margin="8">
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,8">
