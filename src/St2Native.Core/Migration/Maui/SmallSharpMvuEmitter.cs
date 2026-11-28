@@ -261,9 +261,9 @@ public static class SmallSharpMvuEmitter
         }
         else if (el is "CheckBox")
         {
-            if (node.Bindings.TryGetValue("IsChecked", out var cb) && cb.Path != ".")
+            if (node.Bindings.TryGetValue("IsChecked", out var isCheckedBinding) && isCheckedBinding.Path != ".")
             {
-                var prop = ctx.EnsureProperty(cb.Path, isBoolean: true);
+                var prop = ctx.EnsureProperty(isCheckedBinding.Path, isBoolean: true);
                 ctx.EditableKeys.Add(prop.Key);
             }
             else
