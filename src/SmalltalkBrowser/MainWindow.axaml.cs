@@ -1472,17 +1472,25 @@ public class LiveDesktopAppWindow : Window
                     case "slideup":
                     {
                         var fromOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
-                        control.Opacity = 0;
-                        await AnimateTranslateYAsync(control, fromOffset, 0, ms).ConfigureAwait(true);
-                        await AnimateOpacityAsync(control, 0, 1, ms).ConfigureAwait(true);
+                        await AnimateSlideAsync(
+                            control,
+                            fromY: fromOffset,
+                            toY: 0,
+                            fromOpacity: 0,
+                            toOpacity: 1,
+                            ms).ConfigureAwait(true);
                         break;
                     }
                     case "slidedown":
                     {
                         var toOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
-                        var startOpacity = control.Opacity;
-                        await AnimateTranslateYAsync(control, GetCurrentTranslateY(control), toOffset, ms).ConfigureAwait(true);
-                        await AnimateOpacityAsync(control, startOpacity, 0, ms).ConfigureAwait(true);
+                        await AnimateSlideAsync(
+                            control,
+                            fromY: GetCurrentTranslateY(control),
+                            toY: toOffset,
+                            fromOpacity: control.Opacity,
+                            toOpacity: 0,
+                            ms).ConfigureAwait(true);
                         break;
                     }
                 }
@@ -1589,6 +1597,22 @@ public class LiveDesktopAppWindow : Window
         await AnimateDoubleAsync(ms, t =>
         {
             tt.Y = from + (to - from) * t;
+        }).ConfigureAwait(true);
+    }
+
+    private static async Task AnimateSlideAsync(
+        Control control,
+        double fromY,
+        double toY,
+        double fromOpacity,
+        double toOpacity,
+        int ms)
+    {
+        var tt = EnsureTranslateTransform(control);
+        await AnimateDoubleAsync(ms, t =>
+        {
+            tt.Y = fromY + (toY - fromY) * t;
+            control.Opacity = fromOpacity + (toOpacity - fromOpacity) * t;
         }).ConfigureAwait(true);
     }
 
