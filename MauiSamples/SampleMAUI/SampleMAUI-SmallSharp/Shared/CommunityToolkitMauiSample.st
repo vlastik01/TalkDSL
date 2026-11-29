@@ -3933,6 +3933,7 @@ DockLayoutPageApp >> multiTopDockDemo [
 
 DockLayoutPageApp >> multiCenterDockDemo [
     <protocol: 'ui-views'>
+    "MAUI stacks undocked center children; last one expands (ShouldExpandLastChild)."
     ^ Card new
         height: 400;
         padding: 20;
@@ -3946,10 +3947,11 @@ DockLayoutPageApp >> multiCenterDockDemo [
             add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
             add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
             add: ((self dockChip: 'Right') dock: #right; width: 90; yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                add: (self dockChip: 'Center1');
-                add: (self dockChip: 'Center2');
+            add: (DockPanel new
+                lastChildFill: true;
+                verticalSpacing: 10;
+                add: ((self dockChip: 'Center1') dock: #top; yourself);
+                add: ((self dockChip: 'Center2') dock: #top; yourself);
                 add: (self dockChip: 'Center3');
                 yourself);
             yourself);
