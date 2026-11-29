@@ -3960,7 +3960,7 @@ DockLayoutPageApp >> multiCenterDockDemo [
 
 DockLayoutPageApp >> noExpandDockDemo [
     <protocol: 'ui-views'>
-    "ShouldExpandLastChild=false — center stays intrinsic rather than filling."
+    "ShouldExpandLastChild=false — center keeps intrinsic height but sits under Top (full center width)."
     ^ Card new
         height: 400;
         padding: 20;
@@ -3974,7 +3974,7 @@ DockLayoutPageApp >> noExpandDockDemo [
             add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
             add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
             add: ((self dockChip: 'Right') dock: #right; width: 90; yourself);
-            add: ((self dockChip: 'Center') height: 50; width: 120; yourself);
+            add: ((self dockChip: 'Center') dock: #top; height: 50; yourself);
             yourself);
         yourself
 ]
