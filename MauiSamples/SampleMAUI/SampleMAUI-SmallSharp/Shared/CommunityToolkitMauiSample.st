@@ -1,29 +1,113 @@
-"Migrated from MAUI SnackbarPage.xaml + SnackbarViewModel"
+"Migrated from MAUI SnackbarPage.xaml + SnackbarPage.xaml.cs (code-behind Show/Dismiss)"
 SmalltalkMVUApp subclass: #SnackbarPageApp
     instanceVariableNames: ''
     classVariableNames: ''.
 
 SnackbarPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #status -> ''.
+        #snackbarShown -> false.
+        #snackbarText -> ''.
+        #snackbarKind -> #none.
+        #customButtonText -> 'Display Custom Snackbar'.
+        #isModalOpen -> false
+    }
+]
+
+SnackbarPageApp >> sampleDelay: ms key: key msg: inner [
+    <protocol: 'mvu-lifecycle'>
+    "Wrap so AppShellApp can forward the timed msg into this sample."
+    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
 ]
 
 SnackbarPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #displayDefaultSnackbarButtonClicked -> [
+            next := model.
+            next := next at: #snackbarShown putImmutable: true.
+            next := next at: #snackbarKind putImmutable: #default.
+            next := next at: #snackbarText putImmutable: 'This is a Snackbar.\nIt will disappear in 3 seconds.\nOr click OK to dismiss immediately'.
+            next := next at: #status putImmutable: 'Snackbar shown. Snackbar.IsShown=True'.
+            next withCmd: (self sampleDelay: 3000 key: #snackbarAuto msg: #snackbarTimedOut)
+        ].
+        #displayCustomSnackbarAnchoredToButtonClicked -> [
+            ((model at: #customButtonText) asString = 'Display Custom Snackbar') ifTrue: [
+                next := model.
+                next := next at: #snackbarShown putImmutable: true.
+                next := next at: #snackbarKind putImmutable: #custom.
+                next := next at: #snackbarText putImmutable: 'This is a customized Snackbar'.
+                next := next at: #customButtonText putImmutable: 'Dismiss Custom Snackbar'.
+                next := next at: #status putImmutable: 'Snackbar shown. Snackbar.IsShown=True'.
+                ^ next withCmd: (self sampleDelay: 5000 key: #snackbarAuto msg: #snackbarTimedOut)
+            ].
+            next := model.
+            next := next at: #snackbarShown putImmutable: false.
+            next := next at: #snackbarKind putImmutable: #none.
+            next := next at: #snackbarText putImmutable: ''.
+            next := next at: #customButtonText putImmutable: 'Display Custom Snackbar'.
+            next := next at: #status putImmutable: 'Snackbar dismissed. Snackbar.IsShown=False'.
+            next withCmd: (Cmd cancel: #snackbarAuto)
+        ].
+        #displaySnackbarInModalButtonClicked -> [
+            model at: #isModalOpen putImmutable: true
+        ].
+        #closeModal -> [
+            next := model at: #isModalOpen putImmutable: false.
+            next at: #snackbarShown putImmutable: false
+        ].
+        #displayModalSnackbar -> [
+            next := model.
+            next := next at: #snackbarShown putImmutable: true.
+            next := next at: #snackbarKind putImmutable: #modal.
+            next := next at: #snackbarText putImmutable: 'On Android, iOS and Mac Catalyst, this Snackbar is anchored to the Display Snackbar button at the bottom of the Page to avoid clipping it at the top of the Page.'.
+            next := next at: #status putImmutable: 'Snackbar shown. Snackbar.IsShown=True'.
+            next withCmd: (self sampleDelay: 5000 key: #snackbarAuto msg: #snackbarTimedOut)
+        ].
+        #dismissSnackbar -> [
+            next := model.
+            next := next at: #snackbarShown putImmutable: false.
+            next := next at: #snackbarKind putImmutable: #none.
+            next := next at: #snackbarText putImmutable: ''.
+            (((model at: #customButtonText) asString = 'Dismiss Custom Snackbar') ifTrue: [
+                next := next at: #customButtonText putImmutable: 'Display Custom Snackbar'
+            ]).
+            next := next at: #status putImmutable: 'Snackbar dismissed. Snackbar.IsShown=False'.
+            next withCmd: (Cmd cancel: #snackbarAuto)
+        ].
+        #snackbarTimedOut -> [
+            next := model.
+            next := next at: #snackbarShown putImmutable: false.
+            next := next at: #snackbarKind putImmutable: #none.
+            next := next at: #snackbarText putImmutable: ''.
+            (((model at: #customButtonText) asString = 'Dismiss Custom Snackbar') ifTrue: [
+                next := next at: #customButtonText putImmutable: 'Display Custom Snackbar'
+            ]).
+            next at: #status putImmutable: 'Snackbar dismissed. Snackbar.IsShown=False'
+        ].
         #_ -> [ model ]
     }
 ]
 
 SnackbarPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ VerticalStack new
+    | stack snackBg snackFg |
+    snackBg := ((model at: #snackbarKind) == #custom) ifTrue: [ '#E53935' ] ifFalse: [ '#323232' ].
+    snackFg := ((model at: #snackbarKind) == #custom) ifTrue: [ '#4CAF50' ] ifFalse: [ '#FFFFFF' ].
+    stack := VerticalStack new
         spacing: 12;
-        add: (Label new text: 'The Snackbar is a timed alert that appears at the bottom of the screen by default. It is dismissed after a configurable duration of time. Snackbar is fully customizable and can be anchored to any IView.'; alignment: #start; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-        add: (Label new text: 'NOTE: Windows uses toast notifications to display snackbar, so the SnackbarOptions (colors, fonts, corner radius) and the anchor are not applied. Be sure you''ve switched off Focus Assist.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+        padding: 12;
+        backgroundColor: '#FFFFFF';
+        add: (Label new
+            text: 'The Snackbar is a timed alert that appears at the bottom of the screen by default. It is dismissed after a configurable duration of time. Snackbar is fully customizable and can be anchored to any IView.';
+            alignment: #start;
+            fontSize: 14;
+            color: '#1C1C1E';
+            yourself);
         add: (Button new
             text: 'Display Default Snackbar';
             padding: 14;
@@ -35,12 +119,12 @@ SnackbarPageApp >> view: model dispatch: dispatch [
             onTap: [ dispatch value: #displayDefaultSnackbarButtonClicked ];
             yourself);
         add: (Button new
-            text: '{x:Static alertPages:SnackbarPage.DisplayCustomSnackbarText}';
+            text: (model at: #customButtonText) asString;
             padding: 14;
             cornerRadius: 8;
             backgroundColor: '#1976D2';
             fontSize: 14;
-            foregroundColor: '#007AFF';
+            foregroundColor: '#FFFFFF';
             alignment: #stretch;
             onTap: [ dispatch value: #displayCustomSnackbarAnchoredToButtonClicked ];
             yourself);
@@ -54,8 +138,64 @@ SnackbarPageApp >> view: model dispatch: dispatch [
             alignment: #stretch;
             onTap: [ dispatch value: #displaySnackbarInModalButtonClicked ];
             yourself);
-        add: (Label new text: ''; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-        yourself
+        add: (Label new
+            text: (model at: #status) asString;
+            fontSize: 14;
+            color: '#1C1C1E';
+            yourself);
+        yourself.
+    ((model at: #isModalOpen) == true) ifTrue: [
+        stack add: (Card new
+            padding: 16;
+            cornerRadius: 12;
+            backgroundColor: '#F2F2F7';
+            add: (VerticalStack new
+                spacing: 12;
+                alignment: #center;
+                add: (Label new text: 'Modal page'; bold; fontSize: 16; color: '#1C1C1E'; yourself);
+                add: (Button new
+                    text: 'Display Snackbar';
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #displayModalSnackbar ];
+                    yourself);
+                add: (Button new
+                    text: 'Back to Snackbar Page';
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: '#E5E5EA';
+                    foregroundColor: '#1C1C1E';
+                    onTap: [ dispatch value: #closeModal ];
+                    yourself);
+                yourself);
+            yourself)
+    ].
+    ((model at: #snackbarShown) == true) ifTrue: [
+        stack add: (Card new
+            padding: 12;
+            cornerRadius: 10;
+            backgroundColor: snackBg;
+            add: (HorizontalStack new
+                spacing: 12;
+                add: (Label new
+                    text: (model at: #snackbarText) asString;
+                    fontSize: 14;
+                    color: snackFg;
+                    yourself);
+                add: (Button new
+                    text: (((model at: #snackbarKind) == #custom) ifTrue: [ 'Change Color' ] ifFalse: [ 'OK' ]);
+                    padding: 8;
+                    cornerRadius: 6;
+                    backgroundColor: '#00000000';
+                    foregroundColor: (((model at: #snackbarKind) == #custom) ifTrue: [ '#FFEB3B' ] ifFalse: [ '#90CAF9' ]);
+                    onTap: [ dispatch value: #dismissSnackbar ];
+                    yourself);
+                yourself);
+            yourself)
+    ].
+    ^ stack
 ]
 
 "Migrated from MAUI ToastPage.xaml + ToastViewModel"
