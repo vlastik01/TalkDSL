@@ -551,11 +551,12 @@ SmalltalkMVUApp subclass: #CharactersValidationBehaviorPageApp
 
 CharactersValidationBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    "MAUI CharacterType enum order; screenshot sample uses Digit."
+    "MAUI CharacterType enum order; Picker sheet uses #isPickerOpen / #pickerDraft."
     ^ #{
         #characterTypes -> #( 'LowercaseLetter' 'UppercaseLetter' 'Letter' 'Digit' 'Alphanumeric' 'Whitespace' 'NonAlphanumericSymbol' 'LowercaseLatinLetter' 'UppercaseLatinLetter' 'LatinLetter' 'Any' ).
-        #characterTypeIndex -> 4.
         #characterType -> 'Digit'.
+        #pickerDraft -> 'Digit'.
+        #isPickerOpen -> false.
         #minCount -> '2'.
         #maxCount -> '20'.
         #inputText -> ''.
@@ -619,17 +620,26 @@ CharactersValidationBehaviorPageApp >> applyValidation: model [
 
 CharactersValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType next idx types |
+    | rawType msgType next draft |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #cycleCharacterType -> [
-            types := model at: #characterTypes.
-            idx := (model at: #characterTypeIndex) + 1.
-            (idx > (types size)) ifTrue: [ idx := 1 ].
-            next := model at: #characterTypeIndex putImmutable: idx.
-            next := next at: #characterType putImmutable: (types at: idx).
+        #openCharacterTypePicker -> [
+            next := model at: #pickerDraft putImmutable: (model at: #characterType).
+            next at: #isPickerOpen putImmutable: true
+        ].
+        #selectPickerDraft -> [
+            draft := (msg at: #value) asString.
+            (draft = ((model at: #pickerDraft) asString)) ifTrue: [ ^ model ].
+            model at: #pickerDraft putImmutable: draft
+        ].
+        #confirmCharacterType -> [
+            next := model at: #characterType putImmutable: (model at: #pickerDraft).
+            next := next at: #isPickerOpen putImmutable: false.
             self applyValidation: next
+        ].
+        #closeCharacterTypePicker -> [
+            model at: #isPickerOpen putImmutable: false
         ].
         #setMinCount -> [
             (((msg at: #value) asString) = ((model at: #minCount) asString)) ifTrue: [ ^ model ].
@@ -670,7 +680,44 @@ CharactersValidationBehaviorPageApp >> tintForState: state [
     }
 ]
 
-CharactersValidationBehaviorPageApp >> view: model dispatch: dispatch [
+CharactersValidationBehaviorPageApp >> characterTypePicker: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    "MAUI Picker sheet: dimmed backdrop, white card, scrollable list, Done."
+    ^ Card new
+        backgroundColor: '#80000000';
+        padding: 36;
+        cornerRadius: 0;
+        add: (Card new
+            backgroundColor: '#FFFFFF';
+            cornerRadius: 14;
+            padding: 8;
+            add: (VerticalStack new
+                spacing: 8;
+                alignment: #stretch;
+                add: (ScrollView new
+                    height: 280;
+                    add: (ListView new
+                        items: (model at: #characterTypes);
+                        selectedItem: (model at: #pickerDraft);
+                        spacing: 0;
+                        onSelect: [ :item | dispatch value: #{ #type -> #selectPickerDraft. #value -> item asString } ];
+                        yourself);
+                    yourself);
+                add: (Button new
+                    text: 'Done';
+                    padding: 14;
+                    cornerRadius: 10;
+                    backgroundColor: '#E5E5EA';
+                    foregroundColor: '#1C1C1E';
+                    alignment: #stretch;
+                    onTap: [ dispatch value: #confirmCharacterType ];
+                    yourself);
+                yourself);
+            yourself);
+        yourself
+]
+
+CharactersValidationBehaviorPageApp >> formBody: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | entryTint vsmTint |
     entryTint := self tintForState: (model at: #entryState).
@@ -690,14 +737,16 @@ CharactersValidationBehaviorPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 add: (self
                     settingsRow: 'CharacterType'
-                    field: (Button new
-                        text: (model at: #characterType) asString;
-                        padding: 10;
+                    field: (Card new
+                        padding: 12;
                         cornerRadius: 8;
                         backgroundColor: '#FFFFFF';
-                        foregroundColor: '#1C1C1E';
-                        alignment: #stretch;
-                        onTap: [ dispatch value: #cycleCharacterType ];
+                        onTap: [ dispatch value: #openCharacterTypePicker ];
+                        add: (Label new
+                            text: (model at: #characterType) asString;
+                            fontSize: 14;
+                            color: '#1C1C1E';
+                            yourself);
                         yourself));
                 add: (self
                     settingsRow: 'MinimumCharacterTypeCount'
@@ -747,6 +796,14 @@ CharactersValidationBehaviorPageApp >> view: model dispatch: dispatch [
                 yourself);
             yourself);
         yourself
+]
+
+CharactersValidationBehaviorPageApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ((model at: #isPickerOpen) == true) ifTrue: [
+        ^ self characterTypePicker: model dispatch: dispatch
+    ].
+    ^ self formBody: model dispatch: dispatch
 ]
 
 "Migrated from MAUI EmailValidationBehaviorPage.xaml + EmailValidationBehaviorViewModel"
