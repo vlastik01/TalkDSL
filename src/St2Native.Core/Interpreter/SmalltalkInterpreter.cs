@@ -831,7 +831,8 @@ public class SmalltalkInterpreter
             return EvalSingleMessageChain(recVal, expr[topKeywords[0].Start..].Trim(), env);
         }
 
-        foreach (var op in new[] { "==", "~=", "!=", ">=", "<=", ">", "<", "+", "-", "*", "/", "," })
+        // "=" after "==" / "~=" / "!=" so those are matched first (same as emitters).
+        foreach (var op in new[] { "==", "~=", "!=", ">=", "<=", "=", ">", "<", "+", "-", "*", "/", "," })
         {
             var opIdx = FindTopLevelBinaryOp(expr, op);
             if (opIdx > 0)
@@ -903,7 +904,7 @@ public class SmalltalkInterpreter
         left = UnwrapSuper(left);
         right = UnwrapSuper(right);
         if (op == ",") return $"{left}{right}";
-        if (op == "==") return Equals(left, right);
+        if (op is "==" or "=") return Equals(left, right);
         if (op is "~=" or "!=") return !Equals(left, right);
         double l = Convert.ToDouble(left ?? 0);
         double r = Convert.ToDouble(right ?? 0);

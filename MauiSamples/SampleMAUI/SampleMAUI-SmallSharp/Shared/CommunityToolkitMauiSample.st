@@ -7924,20 +7924,24 @@ AppShellApp >> detailBody: model dispatch: dispatch [
             view: (model at: #sampleModel)
             dispatch: [ :m | dispatch value: #{ #type -> #sampleMsg. #msg -> m } ]
     ].
-    (route = 'Welcome') ifTrue: [ ^ self welcomeBody ].
-    ^ VerticalStack new
-        padding: 20;
-        spacing: 12;
-        backgroundColor: '#FFFFFF';
-        add: (Label new text: route; fontSize: 24; bold; color: '#1C1C1E'; yourself);
-        add: (Label new text: (self blurbForTitle: route); fontSize: 16; color: '#1C1C1E'; yourself);
-        add: (Label new text: 'Samples'; bold; fontSize: 15; color: '#1C1C1E'; yourself);
-        add: (ListView new
-            items: (self samplesForSection: route);
-            spacing: 8;
-            onSelect: [ :item | dispatch value: #{ #type -> #selectSample. #value -> item asString } ];
-            yourself);
-        yourself
+    ^ route match: #{
+        'Welcome' -> [ self welcomeBody ].
+        #_ -> [
+            VerticalStack new
+                padding: 20;
+                spacing: 12;
+                backgroundColor: '#FFFFFF';
+                add: (Label new text: route; fontSize: 24; bold; color: '#1C1C1E'; yourself);
+                add: (Label new text: (self blurbForTitle: route); fontSize: 16; color: '#1C1C1E'; yourself);
+                add: (Label new text: 'Samples'; bold; fontSize: 15; color: '#1C1C1E'; yourself);
+                add: (ListView new
+                    items: (self samplesForSection: route);
+                    spacing: 8;
+                    onSelect: [ :item | dispatch value: #{ #type -> #selectSample. #value -> item asString } ];
+                    yourself);
+                yourself
+        ]
+    }
 ]
 
 AppShellApp >> view: model dispatch: dispatch [
