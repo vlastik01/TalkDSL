@@ -182,7 +182,10 @@ SnackbarPageApp >> modalBody: model dispatch: dispatch [
 SnackbarPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | stack snack |
-    (((model at: #isModalOpen) == true) or: [ (model at: #isClosingModal) == true ]) ifTrue: [
+    ((model at: #isModalOpen) == true) ifTrue: [
+        ^ self modalBody: model dispatch: dispatch
+    ].
+    ((model at: #isClosingModal) == true) ifTrue: [
         ^ self modalBody: model dispatch: dispatch
     ].
     stack := VerticalStack new
@@ -379,7 +382,10 @@ ToastPageApp >> modalBody: model dispatch: dispatch [
 ToastPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | stack toast |
-    (((model at: #isModalOpen) == true) or: [ (model at: #isClosingModal) == true ]) ifTrue: [
+    ((model at: #isModalOpen) == true) ifTrue: [
+        ^ self modalBody: model dispatch: dispatch
+    ].
+    ((model at: #isClosingModal) == true) ifTrue: [
         ^ self modalBody: model dispatch: dispatch
     ].
     stack := VerticalStack new
