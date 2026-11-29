@@ -578,7 +578,51 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Foreground = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
-                control = tb;
+                var labelTap = node.GetProp("onTap");
+                var labelAnim = node.GetProp("animateOnTap");
+                if (labelAnim is not null)
+                {
+                    // Animate-only label: pulse on tap, no list-style gray chrome.
+                    var hit = new Border
+                    {
+                        Background = Brushes.Transparent,
+                        Child = tb,
+                        Cursor = new Cursor(StandardCursorType.Hand)
+                    };
+                    hit.PointerPressed += (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(hit).Properties.IsLeftButtonPressed) return;
+                        PlayWidgetAnimation(hit, labelAnim);
+                        if (labelTap is not null) SmallSharpRuntime.CallBlock(labelTap);
+                        e.Handled = true;
+                    };
+                    control = hit;
+                    handlesOwnBoxStyles = true;
+                }
+                else if (labelTap is not null)
+                {
+                    var hit = new Border
+                    {
+                        Background = Brushes.Transparent,
+                        Child = tb,
+                        Cursor = new Cursor(StandardCursorType.Hand)
+                    };
+                    var hoverBg = new SolidColorBrush(Color.Parse("#F2F2F7"));
+                    hit.PointerEntered += (_, _) => hit.Background = hoverBg;
+                    hit.PointerExited += (_, _) => hit.Background = Brushes.Transparent;
+                    hit.PointerPressed += (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(hit).Properties.IsLeftButtonPressed) return;
+                        if (labelTap is not null) SmallSharpRuntime.CallBlock(labelTap);
+                        e.Handled = true;
+                    };
+                    control = hit;
+                    handlesOwnBoxStyles = true;
+                }
+                else
+                {
+                    control = tb;
+                }
                 break;
             }
             case "Button":

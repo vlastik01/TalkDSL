@@ -1002,7 +1002,28 @@ public class LiveDesktopAppWindow : Window
                 }
                 var labelTap = GetProp(node, "onTap") ?? node.OnTap;
                 var labelAnim = GetProp(node, "animateOnTap");
-                if (labelTap is not null || labelAnim is not null)
+                if (labelAnim is not null)
+                {
+                    // Animate-only label (e.g. AnimationBehavior "Click this Label"): scale/fade,
+                    // never list-style gray hover/press chrome.
+                    var hit = new Border
+                    {
+                        Background = Brushes.Transparent,
+                        Child = tb,
+                        Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+                    };
+                    hit.PointerPressed += (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(hit).Properties.IsLeftButtonPressed) return;
+                        PlayWidgetAnimation(hit, labelAnim);
+                        if (labelTap is StBlock tapBlock)
+                            EnqueueMvuWork(() => tapBlock.Value());
+                        e.Handled = true;
+                    };
+                    control = hit;
+                    handlesOwnBoxStyles = true;
+                }
+                else if (labelTap is not null)
                 {
                     // TextBlock alone is not a good hit target; wrap for PointerPressed.
                     var hit = new Border
@@ -1015,8 +1036,7 @@ public class LiveDesktopAppWindow : Window
                         hit,
                         idleBackground: Brushes.Transparent,
                         hoverBackground: new SolidColorBrush(Color.Parse("#F2F2F7")),
-                        onTap: labelTap,
-                        animateOnTap: labelAnim);
+                        onTap: labelTap);
                     control = hit;
                     handlesOwnBoxStyles = true;
                 }
