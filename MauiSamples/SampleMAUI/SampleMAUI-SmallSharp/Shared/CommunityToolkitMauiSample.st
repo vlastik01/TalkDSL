@@ -11,7 +11,8 @@ SnackbarPageApp >> init [
         #snackbarText -> ''.
         #snackbarKind -> #none.
         #customButtonText -> 'Display Custom Snackbar'.
-        #isModalOpen -> false
+        #isModalOpen -> false.
+        #isClosingModal -> false
     }
 ]
 
@@ -56,21 +57,27 @@ SnackbarPageApp >> update: msg model: model [
         #displaySnackbarInModalButtonClicked -> [
             next := model.
             next := next at: #isModalOpen putImmutable: true.
+            next := next at: #isClosingModal putImmutable: false.
             next := next at: #snackbarShown putImmutable: false.
             next := next at: #snackbarKind putImmutable: #none.
             next := next at: #snackbarText putImmutable: ''.
             next := next at: #customButtonText putImmutable: 'Display Custom Snackbar'.
             next := next at: #status putImmutable: ''.
-            next withCmd: (Cmd cancel: #snackbarAuto)
+            next withCmd: (Cmd batch: #( (Cmd cancel: #snackbarAuto) (Cmd animate: #snackbarModalSheet) ))
         ].
         #closeModal -> [
             next := model.
+            next := next at: #isClosingModal putImmutable: true.
+            next withCmd: (Cmd batch: #( (Cmd cancel: #snackbarAuto) (Cmd animate: #snackbarModalSheet) (self sampleDelay: 220 key: #snackbarClose msg: #finishCloseModal) ))
+        ].
+        #finishCloseModal -> [
+            next := model.
             next := next at: #isModalOpen putImmutable: false.
+            next := next at: #isClosingModal putImmutable: false.
             next := next at: #snackbarShown putImmutable: false.
             next := next at: #snackbarKind putImmutable: #none.
             next := next at: #snackbarText putImmutable: ''.
-            next := next at: #status putImmutable: ''.
-            next withCmd: (Cmd cancel: #snackbarAuto)
+            next at: #status putImmutable: ''
         ].
         #displayModalSnackbar -> [
             next := model.
@@ -143,6 +150,10 @@ SnackbarPageApp >> modalBody: model dispatch: dispatch [
         spacing: 12;
         padding: 12;
         backgroundColor: '#FFFFFF';
+        animationKey: #snackbarModalSheet;
+        animate: (((model at: #isClosingModal) == true)
+            ifTrue: [ #{ #kind -> #slideDown. #to -> 140. #ms -> 220 } ]
+            ifFalse: [ #{ #kind -> #slideUp. #to -> 140. #ms -> 220 } ]);
         add: (Card new height: 220; backgroundColor: '#FFFFFF'; yourself);
         yourself.
     snack := self snackbarChrome: model dispatch: dispatch.
@@ -171,7 +182,7 @@ SnackbarPageApp >> modalBody: model dispatch: dispatch [
 SnackbarPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | stack snack |
-    (model at: #isModalOpen) ifTrue: [
+    (((model at: #isModalOpen) == true) or: [ (model at: #isClosingModal) == true ]) ifTrue: [
         ^ self modalBody: model dispatch: dispatch
     ].
     stack := VerticalStack new
@@ -237,6 +248,7 @@ ToastPageApp >> init [
         #toastText -> ''.
         #toastFontSize -> 14.
         #isModalOpen -> false.
+        #isClosingModal -> false.
         #status -> ''
     }
 ]
@@ -271,18 +283,24 @@ ToastPageApp >> update: msg model: model [
         #displayToastInModalButtonClicked -> [
             next := model.
             next := next at: #isModalOpen putImmutable: true.
+            next := next at: #isClosingModal putImmutable: false.
             next := next at: #toastShown putImmutable: false.
             next := next at: #toastText putImmutable: ''.
             next := next at: #status putImmutable: ''.
-            next withCmd: (Cmd cancel: #toastAuto)
+            next withCmd: (Cmd batch: #( (Cmd cancel: #toastAuto) (Cmd animate: #toastModalSheet) ))
         ].
         #closeModal -> [
             next := model.
+            next := next at: #isClosingModal putImmutable: true.
+            next withCmd: (Cmd batch: #( (Cmd cancel: #toastAuto) (Cmd animate: #toastModalSheet) (self sampleDelay: 220 key: #toastClose msg: #finishCloseModal) ))
+        ].
+        #finishCloseModal -> [
+            next := model.
             next := next at: #isModalOpen putImmutable: false.
+            next := next at: #isClosingModal putImmutable: false.
             next := next at: #toastShown putImmutable: false.
             next := next at: #toastText putImmutable: ''.
-            next := next at: #status putImmutable: ''.
-            next withCmd: (Cmd cancel: #toastAuto)
+            next at: #status putImmutable: ''
         ].
         #displayModalToast -> [
             next := model.
@@ -325,6 +343,10 @@ ToastPageApp >> modalBody: model dispatch: dispatch [
         padding: 12;
         backgroundColor: '#FFFFFF';
         alignment: #center;
+        animationKey: #toastModalSheet;
+        animate: (((model at: #isClosingModal) == true)
+            ifTrue: [ #{ #kind -> #slideDown. #to -> 140. #ms -> 220 } ]
+            ifFalse: [ #{ #kind -> #slideUp. #to -> 140. #ms -> 220 } ]);
         add: (Button new
             text: 'Display Toast';
             padding: 14;
@@ -357,7 +379,7 @@ ToastPageApp >> modalBody: model dispatch: dispatch [
 ToastPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | stack toast |
-    (model at: #isModalOpen) ifTrue: [
+    (((model at: #isModalOpen) == true) or: [ (model at: #isClosingModal) == true ]) ifTrue: [
         ^ self modalBody: model dispatch: dispatch
     ].
     stack := VerticalStack new

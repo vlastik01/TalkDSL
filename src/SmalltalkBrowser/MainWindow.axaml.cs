@@ -1400,7 +1400,8 @@ public class LiveDesktopAppWindow : Window
     }
 
     /// <summary>
-    /// Host chrome for AnimationBehavior: scalePulse / scaleTo / fadePulse from a ST dict
+    /// Host chrome for AnimationBehavior and MVU chrome animations:
+    /// scalePulse / scaleTo / fadePulse / slideUp / slideDown from a ST dict
     /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>.
     /// </summary>
     private void PlayWidgetAnimation(Control control, object? spec)
@@ -1468,6 +1469,22 @@ public class LiveDesktopAppWindow : Window
                         await AnimateOpacityAsync(control, to, original, ms).ConfigureAwait(true);
                         break;
                     }
+                    case "slideup":
+                    {
+                        var fromOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
+                        control.Opacity = 0;
+                        await AnimateTranslateYAsync(control, fromOffset, 0, ms).ConfigureAwait(true);
+                        await AnimateOpacityAsync(control, 0, 1, ms).ConfigureAwait(true);
+                        break;
+                    }
+                    case "slidedown":
+                    {
+                        var toOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
+                        var startOpacity = control.Opacity;
+                        await AnimateTranslateYAsync(control, GetCurrentTranslateY(control), toOffset, ms).ConfigureAwait(true);
+                        await AnimateOpacityAsync(control, startOpacity, 0, ms).ConfigureAwait(true);
+                        break;
+                    }
                 }
             }).ConfigureAwait(false);
         }
@@ -1478,16 +1495,73 @@ public class LiveDesktopAppWindow : Window
     }
 
     private static double GetCurrentScale(Control control)
-        => control.RenderTransform is ScaleTransform st ? st.ScaleX : 1.0;
+        => control.RenderTransform switch
+        {
+            ScaleTransform st => st.ScaleX,
+            TransformGroup tg => tg.Children.OfType<ScaleTransform>().FirstOrDefault()?.ScaleX ?? 1.0,
+            _ => 1.0
+        };
+
+    private static double GetCurrentTranslateY(Control control)
+        => control.RenderTransform switch
+        {
+            TranslateTransform tt => tt.Y,
+            TransformGroup tg => tg.Children.OfType<TranslateTransform>().FirstOrDefault()?.Y ?? 0.0,
+            _ => 0.0
+        };
+
+    private static TransformGroup EnsureTransformGroup(Control control)
+    {
+        if (control.RenderTransform is TransformGroup existing)
+            return existing;
+
+        var group = new TransformGroup();
+        switch (control.RenderTransform)
+        {
+            case ScaleTransform st:
+                group.Children.Add(st);
+                break;
+            case TranslateTransform tt:
+                group.Children.Add(tt);
+                break;
+            case Transform other:
+                group.Children.Add(other);
+                break;
+        }
+
+        control.RenderTransform = group;
+        control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+        return group;
+    }
 
     private static ScaleTransform EnsureScaleTransform(Control control)
     {
         if (control.RenderTransform is ScaleTransform existing)
             return existing;
-        var st = new ScaleTransform(1, 1);
-        control.RenderTransform = st;
-        control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
-        return st;
+
+        var group = EnsureTransformGroup(control);
+        var scale = group.Children.OfType<ScaleTransform>().FirstOrDefault();
+        if (scale is not null)
+            return scale;
+
+        scale = new ScaleTransform(1, 1);
+        group.Children.Insert(0, scale);
+        return scale;
+    }
+
+    private static TranslateTransform EnsureTranslateTransform(Control control)
+    {
+        if (control.RenderTransform is TranslateTransform existing)
+            return existing;
+
+        var group = EnsureTransformGroup(control);
+        var translate = group.Children.OfType<TranslateTransform>().FirstOrDefault();
+        if (translate is not null)
+            return translate;
+
+        translate = new TranslateTransform(0, 0);
+        group.Children.Add(translate);
+        return translate;
     }
 
     private static async Task AnimateScaleAsync(Control control, double from, double to, int ms)
@@ -1506,6 +1580,15 @@ public class LiveDesktopAppWindow : Window
         await AnimateDoubleAsync(ms, t =>
         {
             control.Opacity = from + (to - from) * t;
+        }).ConfigureAwait(true);
+    }
+
+    private static async Task AnimateTranslateYAsync(Control control, double from, double to, int ms)
+    {
+        var tt = EnsureTranslateTransform(control);
+        await AnimateDoubleAsync(ms, t =>
+        {
+            tt.Y = from + (to - from) * t;
         }).ConfigureAwait(true);
     }
 
