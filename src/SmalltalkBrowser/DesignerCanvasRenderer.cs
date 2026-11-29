@@ -364,7 +364,17 @@ public static class DesignerCanvasRenderer
                 if (fg is not null) tb.Foreground = fg;
 
                 if (interactive && Eval("onChange") is StBlock changeBlock)
-                    tb.TextChanged += (_, _) => changeBlock.Value(tb.Text ?? "");
+                {
+                    var lastDispatched = tb.Text ?? "";
+                    tb.TextChanged += (_, _) =>
+                    {
+                        var now = tb.Text ?? "";
+                        if (string.Equals(now, lastDispatched, StringComparison.Ordinal))
+                            return;
+                        lastDispatched = now;
+                        changeBlock.Value(now);
+                    };
+                }
 
                 control = tb;
                 handlesOwnBoxStyles = true;

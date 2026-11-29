@@ -1147,8 +1147,20 @@ public class LiveDesktopAppWindow : Window
                 ApplyTextFieldBorder(false);
                 tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
                 tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
+                // Avalonia may raise TextChanged when the control is realized; that would
+                // re-dispatch the same bound text, rebuild the tree, and freeze the Live window.
                 if (GetProp(node, "onChange") is StBlock changeBlock)
-                    tb.TextChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(tb.Text ?? ""));
+                {
+                    var lastDispatched = tb.Text ?? "";
+                    tb.TextChanged += (_, _) =>
+                    {
+                        var now = tb.Text ?? "";
+                        if (string.Equals(now, lastDispatched, StringComparison.Ordinal))
+                            return;
+                        lastDispatched = now;
+                        EnqueueMvuWork(() => changeBlock.Value(now));
+                    };
+                }
                 // Migrated Entry.Completed / EventToCommandBehavior → onSubmit (Return / Enter).
                 if (GetProp(node, "onSubmit") is StBlock submitBlock)
                 {

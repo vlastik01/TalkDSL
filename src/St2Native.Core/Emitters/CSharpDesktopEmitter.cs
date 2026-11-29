@@ -540,7 +540,13 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Orientation = Orientation.Vertical,
                     Spacing = node.DoubleProp("spacing", 8)
                 };
-                foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
+                foreach (var c in node.Children)
+                {
+                    var built = BuildControl(c);
+                    if (c.TryGetDoubleProp("width", out _))
+                        built.HorizontalAlignment = HorizontalAlignment.Left;
+                    sp.Children.Add(built);
+                }
                 control = new Border
                 {
                     Background = ParseBrush(node.GetProp("backgroundColor"))
@@ -575,6 +581,8 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     FontSize = node.DoubleProp("fontSize", 16),
                     FontWeight = node.BoolProp("bold") ? FontWeight.Bold : FontWeight.Normal,
                     FontStyle = node.BoolProp("italic") ? FontStyle.Italic : FontStyle.Normal,
+                    TextWrapping = TextWrapping.Wrap,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
                     Foreground = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
@@ -719,7 +727,19 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
                 var onChange = node.GetProp("onChange");
                 if (onChange is not null)
-                    tb.TextChanged += (_, _) => SmallSharpRuntime.CallBlock(onChange, tb.Text ?? "");
+                {
+                    // Skip duplicate TextChanged (realization / rebuild) so bound text: + onChange:
+                    // cannot flood the MVU queue and freeze the window.
+                    var lastDispatched = tb.Text ?? "";
+                    tb.TextChanged += (_, _) =>
+                    {
+                        var now = tb.Text ?? "";
+                        if (string.Equals(now, lastDispatched, StringComparison.Ordinal))
+                            return;
+                        lastDispatched = now;
+                        SmallSharpRuntime.CallBlock(onChange, now);
+                    };
+                }
                 var onSubmit = node.GetProp("onSubmit");
                 if (onSubmit is not null)
                 {

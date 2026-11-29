@@ -442,6 +442,14 @@ public class SmalltalkInterpreter
             if (selector == "size") return str.Length;
             if (selector == "isEmpty") return str.Length == 0;
             if (selector == "notEmpty") return str.Length > 0;
+            if (selector == "asInteger")
+                return int.TryParse(str, out var n) ? n : 0;
+        }
+
+        if (receiver is int or long or double or float or decimal)
+        {
+            if (selector == "asInteger") return Convert.ToInt32(receiver);
+            if (selector == "asString") return Convert.ToString(receiver);
         }
 
         if (receiver is List<object?> list)
@@ -449,6 +457,11 @@ public class SmalltalkInterpreter
             if (selector == "size") return list.Count;
             if (selector == "isEmpty") return list.Count == 0;
             if (selector == "notEmpty") return list.Count > 0;
+            if (selector == "at:" && args.Length > 0)
+            {
+                var idx = Convert.ToInt32(args[0]) - 1;
+                return (idx >= 0 && idx < list.Count) ? list[idx] : null;
+            }
             if (selector == "addImmutable:" && args.Length > 0)
             {
                 var copy = new List<object?>(list) { args[0] };

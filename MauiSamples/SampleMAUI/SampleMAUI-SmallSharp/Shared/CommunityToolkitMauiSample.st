@@ -632,25 +632,29 @@ CharactersValidationBehaviorPageApp >> update: msg model: model [
             self applyValidation: next
         ].
         #setMinCount -> [
+            (((msg at: #value) asString) = ((model at: #minCount) asString)) ifTrue: [ ^ model ].
             next := model at: #minCount putImmutable: (msg at: #value) asString.
             self applyValidation: next
         ].
         #setMaxCount -> [
+            (((msg at: #value) asString) = ((model at: #maxCount) asString)) ifTrue: [ ^ model ].
             next := model at: #maxCount putImmutable: (msg at: #value) asString.
             self applyValidation: next
         ].
         #setInputText -> [
+            (((msg at: #value) asString) = ((model at: #inputText) asString)) ifTrue: [ ^ model ].
             next := model at: #inputText putImmutable: (msg at: #value) asString.
             self applyValidation: next
         ].
         #setVisualStateInput -> [
+            (((msg at: #value) asString) = ((model at: #visualStateInput) asString)) ifTrue: [ ^ model ].
             next := model at: #visualStateInput putImmutable: (msg at: #value) asString.
             self applyValidation: next
         ].
         #behavior_CharactersValidationBehavior -> [
-            next := ((msg at: #value) == nil)
-                ifTrue: [ model ]
-                ifFalse: [ model at: #inputText putImmutable: (msg at: #value) asString ].
+            ((msg at: #value) == nil) ifTrue: [ ^ model ].
+            (((msg at: #value) asString) = ((model at: #inputText) asString)) ifTrue: [ ^ model ].
+            next := model at: #inputText putImmutable: (msg at: #value) asString.
             self applyValidation: next
         ].
         #_ -> [ model ]
