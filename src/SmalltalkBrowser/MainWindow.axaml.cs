@@ -1154,13 +1154,13 @@ public class LiveDesktopAppWindow : Window
                 // AnimateOnTap on Entry → onTap: (+ optional chrome anim).
                 if (GetProp(node, "onTap") is StBlock || tapAnim is not null)
                 {
-                    tb.PointerPressed += (_, e) =>
+                    tb.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
                     {
                         if (!e.GetCurrentPoint(tb).Properties.IsLeftButtonPressed) return;
                         if (tapAnim is not null) PlayWidgetAnimation(tb, tapAnim);
                         if (GetProp(node, "onTap") is StBlock fieldTap)
                             EnqueueMvuWork(() => fieldTap.Value());
-                    };
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
                 // Migrated SelectAllOnFocusBehavior → selectAllOnFocus: true.
                 if (HasFlag(node, "selectAllOnFocus") ||

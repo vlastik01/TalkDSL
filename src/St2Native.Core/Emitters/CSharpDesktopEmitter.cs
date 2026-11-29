@@ -688,6 +688,17 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         }
                     };
                 }
+                var tapAnim = node.GetProp("animateOnTap");
+                var onTap = node.GetProp("onTap");
+                if (onTap is not null || tapAnim is not null)
+                {
+                    tb.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(tb).Properties.IsLeftButtonPressed) return;
+                        if (tapAnim is not null) PlayWidgetAnimation(tb, tapAnim);
+                        if (onTap is not null) SmallSharpRuntime.CallBlock(onTap);
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                }
                 if (node.BoolProp("selectAllOnFocus"))
                 {
                     tb.GotFocus += (_, _) =>
