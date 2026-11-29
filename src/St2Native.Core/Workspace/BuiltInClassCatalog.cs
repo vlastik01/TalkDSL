@@ -494,7 +494,10 @@ public static class BuiltInClassCatalog
                     "specDict"),
                 M("View", "animationKey:", "animation", false,
                     "\"Register this widget under a key so Cmd animate: key can trigger its animate: spec.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "keySymbol")
+                    "keySymbol"),
+                M("View", "dock:", "layout", false,
+                    "\"When inside a DockPanel, dock to #top, #bottom, #left, or #right. Omit or use #fill/#center for the fill child.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "edgeSymbol")
             }),
 
         new(
@@ -556,6 +559,26 @@ public static class BuiltInClassCatalog
                 M("HorizontalStack", "alignment:", "layout", false,
                     "\"Set vertical alignment of children (#top, #center, #bottom, #stretch).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "alignSymbol")
+            }),
+
+        new(
+            Name: "DockPanel",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "lastChildFill",
+            Comment: "Docks children to Top/Bottom/Left/Right edges; the last undocked child fills remaining space (Avalonia DockPanel / MAUI DockLayout).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("DockPanel", "add:", "children", false,
+                    "\"Append a child. Set dock: #top/#bottom/#left/#right on the child; omit dock: (or #fill) on the center/fill child and add it last.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView"),
+                M("DockPanel", "lastChildFill:", "layout", false,
+                    "\"When true (default), the last child without a dock: edge fills the remaining space.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("DockPanel", "spacing:", "layout", false,
+                    "\"Optional gap hint between docked regions (host may approximate).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels")
             }),
 
         new(

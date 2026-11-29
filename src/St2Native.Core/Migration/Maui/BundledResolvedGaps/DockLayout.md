@@ -7,32 +7,24 @@
 
 ## Implemented Smalltalk
 
-There is no first-class `DockLayout` widget yet. Approximate MAUI
-`DockPosition` Top/Bottom/Left/Right/Center with nested `VerticalStack` /
-`HorizontalStack` and stretch `Button` chips (see sample `DockLayoutPageApp`).
+Use built-in `DockPanel` with `dock: #top/#bottom/#left/#right` on children.
+Add the fill/center child **last** (no `dock:`, or `dock: #fill`).
 
 ```smalltalk
-"In view:dispatch: — simple Top / Left-Center-Right / Bottom frame"
-add: (Card new
+add: (DockPanel new
+    lastChildFill: true;
     height: 400;
-    padding: 16;
-    backgroundColor: '#F5F5F5';
-    add: (VerticalStack new
-        spacing: 10;
-        add: (Button new text: 'Top'; height: 50; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; yourself);
-        add: (HorizontalStack new
-            spacing: 15;
-            add: (Button new text: 'Left'; width: 80; height: 180; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; yourself);
-            add: (Button new text: 'Center'; height: 180; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; yourself);
-            add: (Button new text: 'Right'; width: 90; height: 180; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; yourself);
-            yourself);
-        add: (Button new text: 'Bottom'; height: 70; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; yourself);
-        yourself);
+    add: (Button new text: 'Top'; dock: #top; height: 50; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; yourself);
+    add: (Button new text: 'Bottom'; dock: #bottom; height: 70; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; yourself);
+    add: (Button new text: 'Left'; dock: #left; width: 80; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; yourself);
+    add: (Button new text: 'Right'; dock: #right; width: 90; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; yourself);
+    add: (Button new text: 'Center'; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; yourself);
     yourself);
 ```
 
 ## Host / emitter notes
 
-- Prefer declarative MVU in `DockLayoutPageApp` over Platforms/*.st.
-- Emitter maps `<DockLayout>` → `VerticalStack` stand-in; hand-compose regions for demos.
+- Live / C# Desktop hosts map `DockPanel` → Avalonia `DockPanel`.
+- `lastChildFill: false` matches MAUI `ShouldExpandLastChild=false`.
+- See sample `DockLayoutPageApp`.
 - Catalog symbol: `#todoGap` (also ` #todoGap` when subject matches).

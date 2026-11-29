@@ -3876,30 +3876,16 @@ DockLayoutPageApp >> update: msg model: model [
     }
 ]
 
-"MAUI DockLayout is not a first-class SmallSharp widget — approximate with stacks + chips."
-DockLayoutPageApp >> dockChip: text height: h [
+"MAUI DockLayout → SmallSharp DockPanel (dock: edges; last child fills)."
+DockLayoutPageApp >> dockChip: text [
     <protocol: 'ui-views'>
     ^ Button new
         text: text;
-        height: h;
         padding: 10;
         cornerRadius: 8;
         backgroundColor: '#512BD4';
         foregroundColor: '#FFFFFF';
         alignment: #stretch;
-        yourself
-]
-
-DockLayoutPageApp >> dockChip: text width: w height: h [
-    <protocol: 'ui-views'>
-    ^ Button new
-        text: text;
-        width: w;
-        height: h;
-        padding: 10;
-        cornerRadius: 8;
-        backgroundColor: '#512BD4';
-        foregroundColor: '#FFFFFF';
         yourself
 ]
 
@@ -3910,16 +3896,13 @@ DockLayoutPageApp >> simpleDockDemo [
         padding: 16;
         backgroundColor: '#F5F5F5';
         cornerRadius: 8;
-        add: (VerticalStack new
-            spacing: 10;
-            add: (self dockChip: 'Top' height: 50);
-            add: (HorizontalStack new
-                spacing: 15;
-                add: (self dockChip: 'Left' width: 80 height: 180);
-                add: (self dockChip: 'Center' height: 180);
-                add: (self dockChip: 'Right' width: 90 height: 180);
-                yourself);
-            add: (self dockChip: 'Bottom' height: 70);
+        add: (DockPanel new
+            lastChildFill: true;
+            add: ((self dockChip: 'Top') dock: #top; height: 50; yourself);
+            add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
+            add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
+            add: ((self dockChip: 'Right') dock: #right; width: 90; yourself);
+            add: (self dockChip: 'Center');
             yourself);
         yourself
 ]
@@ -3931,18 +3914,15 @@ DockLayoutPageApp >> multiTopDockDemo [
         padding: 16;
         backgroundColor: '#F5F5F5';
         cornerRadius: 8;
-        add: (VerticalStack new
-            spacing: 10;
-            add: (self dockChip: 'Top1' height: 50);
-            add: (self dockChip: 'Top2' height: 50);
-            add: (self dockChip: 'Top3' height: 50);
-            add: (HorizontalStack new
-                spacing: 15;
-                add: (self dockChip: 'Left' width: 80 height: 120);
-                add: (self dockChip: 'Center' height: 120);
-                add: (self dockChip: 'Right' width: 90 height: 120);
-                yourself);
-            add: (self dockChip: 'Bottom' height: 70);
+        add: (DockPanel new
+            lastChildFill: true;
+            add: ((self dockChip: 'Top1') dock: #top; height: 50; yourself);
+            add: ((self dockChip: 'Top2') dock: #top; height: 50; yourself);
+            add: ((self dockChip: 'Top3') dock: #top; height: 50; yourself);
+            add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
+            add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
+            add: ((self dockChip: 'Right') dock: #right; width: 90; yourself);
+            add: (self dockChip: 'Center');
             yourself);
         yourself
 ]
@@ -3954,21 +3934,18 @@ DockLayoutPageApp >> multiCenterDockDemo [
         padding: 16;
         backgroundColor: '#F5F5F5';
         cornerRadius: 8;
-        add: (VerticalStack new
-            spacing: 10;
-            add: (self dockChip: 'Top' height: 50);
-            add: (HorizontalStack new
-                spacing: 15;
-                add: (self dockChip: 'Left' width: 80 height: 200);
-                add: (VerticalStack new
-                    spacing: 8;
-                    add: (self dockChip: 'Center1' height: 60);
-                    add: (self dockChip: 'Center2' height: 60);
-                    add: (self dockChip: 'Center3' height: 60);
-                    yourself);
-                add: (self dockChip: 'Right' width: 90 height: 200);
+        add: (DockPanel new
+            lastChildFill: true;
+            add: ((self dockChip: 'Top') dock: #top; height: 50; yourself);
+            add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
+            add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
+            add: ((self dockChip: 'Right') dock: #right; width: 90; yourself);
+            add: (VerticalStack new
+                spacing: 8;
+                add: (self dockChip: 'Center1');
+                add: (self dockChip: 'Center2');
+                add: (self dockChip: 'Center3');
                 yourself);
-            add: (self dockChip: 'Bottom' height: 70);
             yourself);
         yourself
 ]
@@ -3981,16 +3958,13 @@ DockLayoutPageApp >> noExpandDockDemo [
         padding: 16;
         backgroundColor: '#F5F5F5';
         cornerRadius: 8;
-        add: (VerticalStack new
-            spacing: 10;
-            add: (self dockChip: 'Top' height: 50);
-            add: (HorizontalStack new
-                spacing: 15;
-                add: (self dockChip: 'Left' width: 80 height: 100);
-                add: (self dockChip: 'Center' height: 50);
-                add: (self dockChip: 'Right' width: 90 height: 100);
-                yourself);
-            add: (self dockChip: 'Bottom' height: 70);
+        add: (DockPanel new
+            lastChildFill: false;
+            add: ((self dockChip: 'Top') dock: #top; height: 50; yourself);
+            add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
+            add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
+            add: ((self dockChip: 'Right') dock: #right; width: 90; yourself);
+            add: ((self dockChip: 'Center') height: 50; width: 120; yourself);
             yourself);
         yourself
 ]

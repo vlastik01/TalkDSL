@@ -1258,6 +1258,44 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "DockPanel":
+            {
+                // MAUI DockLayout stand-in: dock: #top/#bottom/#left/#right on children;
+                // last undocked (or dock: #fill/#center) child fills the remainder.
+                var lastFill = GetProp(node, "lastChildFill") is not false;
+                var panel = new DockPanel { LastChildFill = lastFill };
+                foreach (var c in node.Children)
+                {
+                    var child = BuildControl(c);
+                    var dockRaw = GetProp(c, "dock");
+                    var dockName = dockRaw is StSymbol sym
+                        ? sym.Name
+                        : dockRaw?.ToString()?.TrimStart('#');
+                    if (!string.IsNullOrWhiteSpace(dockName) &&
+                        !dockName.Equals("fill", StringComparison.OrdinalIgnoreCase) &&
+                        !dockName.Equals("center", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var edge = dockName.ToLowerInvariant() switch
+                        {
+                            "top" => Dock.Top,
+                            "bottom" => Dock.Bottom,
+                            "left" => Dock.Left,
+                            "right" => Dock.Right,
+                            _ => (Dock?)null
+                        };
+                        if (edge is { } d)
+                            DockPanel.SetDock(child, d);
+                    }
+                    else
+                    {
+                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                    }
+                    panel.Children.Add(child);
+                }
+                control = panel;
+                break;
+            }
             case "Spacer":
             {
                 var minLen = GetDoubleProp(node, "minLength", 12);

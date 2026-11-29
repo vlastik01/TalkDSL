@@ -876,6 +876,42 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "DockPanel":
+            {
+                var lastFill = node.GetProp("lastChildFill") is not false;
+                var panel = new DockPanel { LastChildFill = lastFill };
+                foreach (var c in node.Children)
+                {
+                    var child = BuildControl(c);
+                    var dockRaw = c.GetProp("dock");
+                    var dockName = dockRaw is SmallSharpSymbol sym
+                        ? sym.Name
+                        : dockRaw?.ToString()?.TrimStart('#');
+                    if (!string.IsNullOrWhiteSpace(dockName) &&
+                        !dockName.Equals("fill", StringComparison.OrdinalIgnoreCase) &&
+                        !dockName.Equals("center", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var edge = dockName.ToLowerInvariant() switch
+                        {
+                            "top" => Dock.Top,
+                            "bottom" => Dock.Bottom,
+                            "left" => Dock.Left,
+                            "right" => Dock.Right,
+                            _ => (Dock?)null
+                        };
+                        if (edge is { } d)
+                            DockPanel.SetDock(child, d);
+                    }
+                    else
+                    {
+                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                    }
+                    panel.Children.Add(child);
+                }
+                control = panel;
+                break;
+            }
             case "Spacer":
             {
                 var minLen = node.DoubleProp("minLength", 12);
