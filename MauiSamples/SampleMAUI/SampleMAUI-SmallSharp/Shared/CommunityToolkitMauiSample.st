@@ -7662,7 +7662,7 @@ AppShellApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
         #isFlyoutOpen -> false.
-        #route -> 'Layouts'.
+        #route -> 'Welcome'.
         #sample -> ''.
         #sampleModel -> nil.
         #menuItems -> #( 'Welcome' 'Alerts' 'Behaviors' 'Converters' 'Essentials' 'Extensions' 'ImageSources' 'Layouts' 'Platform-Specific' 'Views' )
@@ -7886,6 +7886,30 @@ AppShellApp >> blurbForTitle: title [
     }
 ]
 
+AppShellApp >> welcomeBody [
+    <protocol: 'ui-views'>
+    "Mirrors CommunityToolkit.Maui.Sample WelcomePage.cs"
+    ^ VerticalStack new
+        padding: 12;
+        spacing: 12;
+        alignment: #center;
+        backgroundColor: '#FFFFFF';
+        add: (Label new
+            text: 'Welcome to the .NET MAUI Community Toolkit';
+            fontSize: 32;
+            bold;
+            alignment: #center;
+            color: '#1C1C1E';
+            yourself);
+        add: (Label new
+            text: 'Explore features using the flyout menu in the top left';
+            fontSize: 16;
+            alignment: #center;
+            color: '#1C1C1E';
+            yourself);
+        yourself
+]
+
 AppShellApp >> detailBody: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | route sample page |
@@ -7900,12 +7924,12 @@ AppShellApp >> detailBody: model dispatch: dispatch [
             view: (model at: #sampleModel)
             dispatch: [ :m | dispatch value: #{ #type -> #sampleMsg. #msg -> m } ]
     ].
+    (route = 'Welcome') ifTrue: [ ^ self welcomeBody ].
     ^ VerticalStack new
         padding: 20;
         spacing: 12;
         backgroundColor: '#FFFFFF';
         add: (Label new text: route; fontSize: 24; bold; color: '#1C1C1E'; yourself);
-        add: (Label new text: ('Shell route: ' , (self shellRouteForTitle: route)); fontSize: 14; color: '#666666'; yourself);
         add: (Label new text: (self blurbForTitle: route); fontSize: 16; color: '#1C1C1E'; yourself);
         add: (Label new text: 'Samples'; bold; fontSize: 15; color: '#1C1C1E'; yourself);
         add: (ListView new

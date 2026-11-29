@@ -1005,6 +1005,30 @@ public class LiveDesktopAppWindow : Window
                     Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
+                var alignRaw = GetProp(node, "alignment") is StSymbol asym
+                    ? asym.Name
+                    : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
+                if (!string.IsNullOrWhiteSpace(alignRaw))
+                {
+                    switch (alignRaw.ToLowerInvariant())
+                    {
+                        case "center":
+                            tb.TextAlignment = TextAlignment.Center;
+                            tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            break;
+                        case "end":
+                        case "right":
+                        case "trailing":
+                            tb.TextAlignment = TextAlignment.Right;
+                            tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            break;
+                        case "start":
+                        case "left":
+                        case "leading":
+                            tb.TextAlignment = TextAlignment.Left;
+                            break;
+                    }
+                }
                 var labelTap = GetProp(node, "onTap") ?? node.OnTap;
                 var labelAnim = GetProp(node, "animateOnTap");
                 if (labelTap is not null || labelAnim is not null)
