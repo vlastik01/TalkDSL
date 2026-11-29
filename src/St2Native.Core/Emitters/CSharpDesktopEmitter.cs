@@ -533,6 +533,46 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 control = sp;
                 break;
             }
+            case "Overlay":
+            {
+                var grid = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                foreach (var c in node.Children)
+                {
+                    var layer = BuildControl(c);
+                    layer.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    layer.VerticalAlignment = VerticalAlignment.Stretch;
+                    grid.Children.Add(layer);
+                }
+                control = grid;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ModalLayer":
+            {
+                var scrim = ParseBrush(node.GetProp("backgroundColor"))
+                    ?? new SolidColorBrush(Color.Parse("#66000000"));
+                var dim = new Border
+                {
+                    Background = scrim,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    IsHitTestVisible = true
+                };
+                if (node.Children.Count > 0)
+                {
+                    var sheet = BuildControl(node.Children[0]);
+                    sheet.HorizontalAlignment = HorizontalAlignment.Center;
+                    sheet.VerticalAlignment = VerticalAlignment.Center;
+                    dim.Child = sheet;
+                }
+                control = dim;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Card":
             {
                 var sp = new StackPanel

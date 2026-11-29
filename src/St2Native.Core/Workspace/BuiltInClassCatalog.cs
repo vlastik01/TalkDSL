@@ -625,6 +625,34 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "Overlay",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "",
+            Comment: "Stacks children in z-order (first = bottom). Use with ModalLayer for dimmed modal sheets over live content.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Overlay", "add:", "children", false,
+                    "\"Append a layer. Later layers paint above earlier ones.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView")
+            }),
+
+        new(
+            Name: "ModalLayer",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "",
+            Comment: "Full-bleed dimming scrim that centers its single child. Blocks hits to content below; does not auto-dismiss.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("ModalLayer", "add:", "children", false,
+                    "\"Install the centered modal sheet (typically one Card).\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "sheetView")
+            }),
+
+        new(
             Name: "ScrollView",
             SuperclassName: "Layout",
             PackageName: UiPackage,

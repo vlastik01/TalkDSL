@@ -680,38 +680,34 @@ CharactersValidationBehaviorPageApp >> tintForState: state [
     }
 ]
 
-CharactersValidationBehaviorPageApp >> characterTypePicker: model dispatch: dispatch [
+CharactersValidationBehaviorPageApp >> characterTypeSheet: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    "MAUI Picker sheet: dimmed backdrop, white card, scrollable list, Done."
+    "Centered white picker card (hosted inside ModalLayer)."
     ^ Card new
-        backgroundColor: '#80000000';
-        padding: 36;
-        cornerRadius: 0;
-        add: (Card new
-            backgroundColor: '#FFFFFF';
-            cornerRadius: 14;
-            padding: 8;
-            add: (VerticalStack new
-                spacing: 8;
+        width: 300;
+        backgroundColor: '#FFFFFF';
+        cornerRadius: 14;
+        padding: 8;
+        add: (VerticalStack new
+            spacing: 8;
+            alignment: #stretch;
+            add: (ScrollView new
+                height: 280;
+                add: (ListView new
+                    items: (model at: #characterTypes);
+                    selectedItem: (model at: #pickerDraft);
+                    spacing: 0;
+                    onSelect: [ :item | dispatch value: #{ #type -> #selectPickerDraft. #value -> item asString } ];
+                    yourself);
+                yourself);
+            add: (Button new
+                text: 'Done';
+                padding: 14;
+                cornerRadius: 10;
+                backgroundColor: '#E5E5EA';
+                foregroundColor: '#1C1C1E';
                 alignment: #stretch;
-                add: (ScrollView new
-                    height: 280;
-                    add: (ListView new
-                        items: (model at: #characterTypes);
-                        selectedItem: (model at: #pickerDraft);
-                        spacing: 0;
-                        onSelect: [ :item | dispatch value: #{ #type -> #selectPickerDraft. #value -> item asString } ];
-                        yourself);
-                    yourself);
-                add: (Button new
-                    text: 'Done';
-                    padding: 14;
-                    cornerRadius: 10;
-                    backgroundColor: '#E5E5EA';
-                    foregroundColor: '#1C1C1E';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #confirmCharacterType ];
-                    yourself);
+                onTap: [ dispatch value: #confirmCharacterType ];
                 yourself);
             yourself);
         yourself
@@ -800,10 +796,17 @@ CharactersValidationBehaviorPageApp >> formBody: model dispatch: dispatch [
 
 CharactersValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ((model at: #isPickerOpen) == true) ifTrue: [
-        ^ self characterTypePicker: model dispatch: dispatch
-    ].
-    ^ self formBody: model dispatch: dispatch
+    | page |
+    page := self formBody: model dispatch: dispatch.
+    ((model at: #isPickerOpen) == true) ifFalse: [ ^ page ].
+    "Real modal: page stays visible under a gray scrim; outside taps do not dismiss."
+    ^ Overlay new
+        add: page;
+        add: (ModalLayer new
+            backgroundColor: '#66000000';
+            add: (self characterTypeSheet: model dispatch: dispatch);
+            yourself);
+        yourself
 ]
 
 "Migrated from MAUI EmailValidationBehaviorPage.xaml + EmailValidationBehaviorViewModel"

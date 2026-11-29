@@ -496,6 +496,18 @@ public class LiveDesktopAppWindow : Window
     private readonly Dictionary<string, (Control Control, object? Spec)> _animationTargets =
         new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// MVU rebuilds replace the tree each keystroke. Remember which TextField had focus
+    /// (and caret) so typing does not lose the insertion point.
+    /// </summary>
+    private readonly Dictionary<string, TextBox> _textFieldsByFocusKey =
+        new(StringComparer.Ordinal);
+    private int _textFieldFocusSeq;
+    private string? _retainTextFocusKey;
+    private int _retainTextCaret;
+    private int _retainTextSelStart;
+    private int _retainTextSelEnd;
+
     public LiveDesktopAppWindow(
         St2Native.Core.Workspace.SmalltalkWorkspace workspace,
         St2Native.Core.Ast.ClassNode appClass,
@@ -710,6 +722,9 @@ public class LiveDesktopAppWindow : Window
         void Apply()
         {
             if (_isClosed) return;
+            CaptureFocusedTextField();
+            _textFieldsByFocusKey.Clear();
+            _textFieldFocusSeq = 0;
             if (rootWidget is StWidgetNode w)
             {
                 // Keep the same SplitView instance across MVU renders so open/close animates.
@@ -729,6 +744,7 @@ public class LiveDesktopAppWindow : Window
                 }
             }
             _stateBar.Text = stateText;
+            RestoreFocusedTextField();
         }
 
         if (Dispatcher.UIThread.CheckAccess())
@@ -891,6 +907,49 @@ public class LiveDesktopAppWindow : Window
                 };
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
                 control = sp;
+                break;
+            }
+            case "Overlay":
+            {
+                // Z-order stack: Children[0] is the page; later layers (ModalLayer) sit on top.
+                var grid = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                foreach (var c in node.Children)
+                {
+                    var layer = BuildControl(c);
+                    layer.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    layer.VerticalAlignment = VerticalAlignment.Stretch;
+                    grid.Children.Add(layer);
+                }
+                control = grid;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ModalLayer":
+            {
+                // Full-bleed scrim: page underneath stays visible through alpha fill.
+                // No onTap — outside clicks are absorbed and do not dismiss the sheet.
+                var scrim = ParseBrush(GetProp(node, "backgroundColor"))
+                    ?? new SolidColorBrush(Color.Parse("#66000000"));
+                var dim = new Border
+                {
+                    Background = scrim,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    IsHitTestVisible = true
+                };
+                if (node.Children.Count > 0)
+                {
+                    var sheet = BuildControl(node.Children[0]);
+                    sheet.HorizontalAlignment = HorizontalAlignment.Center;
+                    sheet.VerticalAlignment = VerticalAlignment.Center;
+                    dim.Child = sheet;
+                }
+                control = dim;
+                handlesOwnBoxStyles = true;
                 break;
             }
             case "Card":
@@ -1147,6 +1206,7 @@ public class LiveDesktopAppWindow : Window
                 ApplyTextFieldBorder(false);
                 tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
                 tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
+                RegisterTextFieldFocusKey(tb, node);
                 // Avalonia may raise TextChanged when the control is realized; that would
                 // re-dispatch the same bound text, rebuild the tree, and freeze the Live window.
                 if (GetProp(node, "onChange") is StBlock changeBlock)
@@ -1747,6 +1807,64 @@ public class LiveDesktopAppWindow : Window
         tb.PointerExited += Reassert;
         tb.GotFocus += Reassert;
         tb.LostFocus += Reassert;
+    }
+
+    private void CaptureFocusedTextField()
+    {
+        _retainTextFocusKey = null;
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        if (focused is not TextBox tb || tb.Tag is not string key || string.IsNullOrEmpty(key))
+            return;
+        _retainTextFocusKey = key;
+        _retainTextCaret = tb.CaretIndex;
+        _retainTextSelStart = tb.SelectionStart;
+        _retainTextSelEnd = tb.SelectionEnd;
+    }
+
+    private void RegisterTextFieldFocusKey(TextBox tb, StWidgetNode node)
+    {
+        var key = ResolveTextFieldFocusKey(node);
+        if (key is null) return;
+        tb.Tag = key;
+        _textFieldsByFocusKey[key] = tb;
+    }
+
+    private string? ResolveTextFieldFocusKey(StWidgetNode node)
+    {
+        var raw = GetProp(node, "focusKey");
+        if (raw is StSymbol sym && !string.IsNullOrWhiteSpace(sym.Name))
+            return sym.Name;
+        if (raw is not null)
+        {
+            var s = raw.ToString()?.Trim().TrimStart('#');
+            if (!string.IsNullOrWhiteSpace(s))
+                return s;
+        }
+
+        // Stable across rebuilds while the TextField order in the tree stays the same.
+        if (GetProp(node, "onChange") is null && GetProp(node, "text") is null)
+            return null;
+        var ph = GetProp(node, "placeholder")?.ToString() ?? "field";
+        return $"auto:{ph}:{_textFieldFocusSeq++}";
+    }
+
+    private void RestoreFocusedTextField()
+    {
+        var key = _retainTextFocusKey;
+        if (key is null) return;
+        if (!_textFieldsByFocusKey.TryGetValue(key, out var tb)) return;
+        var caret = _retainTextCaret;
+        var selStart = _retainTextSelStart;
+        var selEnd = _retainTextSelEnd;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            tb.Focus();
+            var len = tb.Text?.Length ?? 0;
+            tb.CaretIndex = Math.Clamp(caret, 0, len);
+            tb.SelectionStart = Math.Clamp(selStart, 0, len);
+            tb.SelectionEnd = Math.Clamp(selEnd, 0, len);
+        }, Avalonia.Threading.DispatcherPriority.Input);
     }
 
     /// <summary>
