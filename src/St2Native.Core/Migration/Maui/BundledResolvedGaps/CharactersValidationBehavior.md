@@ -7,35 +7,14 @@
 
 ## Implemented Smalltalk
 
-MAUI page is a 2-column settings `Grid` plus two validating `Entry`s. TalkDSL stand-in:
+MAUI page is a 2-column settings `Grid` plus two validating `Entry`s. TalkDSL:
 
-- Settings rows: `DockPanel` with label `dock: #left; width: 220` and a stretching field (MAUI `*` / `*` columns).
-- `Picker` → white `Button` showing `#characterType`; tap cycles the enum list.
-- Validate on change: compare text `size` to `#minCount` / `#maxCount` (Any semantics), tint `foregroundColor:` green / IndianRed.
+- Settings rows: `DockPanel` with label `dock: #left; width: 220` and a stretching field.
+- `Picker` → modal `Overlay` / `ModalLayer` sheet with `ListView` + Done.
+- Validate on change: `text countCharacterType: characterType` then min/max (MAUI flag predicates). Tint Valid/Invalid.
 
 ```smalltalk
-settingsRow: labelText field: field [
-    ^ DockPanel new
-        height: 44;
-        horizontalSpacing: 8;
-        add: (Label new text: labelText; dock: #left; width: 220; alignment: #center; yourself);
-        add: field;
-        yourself
-]
-
-"CharacterType Picker stand-in"
-add: (self
-    settingsRow: 'CharacterType'
-    field: (Button new
-        text: (model at: #characterType) asString;
-        backgroundColor: '#FFFFFF';
-        foregroundColor: '#1C1C1E';
-        alignment: #stretch;
-        onTap: [ dispatch value: #cycleCharacterType ];
-        yourself)).
-
-"Validate (Any semantics)"
-count := text asString size.
+count := text asString countCharacterType: (model at: #characterType).
 min := minStr asString asInteger.
 max := maxStr asString asInteger.
 valid := (count >= min) ifTrue: [ count <= max ] ifFalse: [ false ].
@@ -43,5 +22,5 @@ valid := (count >= min) ifTrue: [ count <= max ] ifFalse: [ false ].
 
 ## Host / emitter notes
 
-- Prefer declarative tint + DockPanel rows over Platforms/*.st.
-- Optional later: per-`CharacterType` char predicates (Digit / Letter / …).
+- Prefer declarative tint + DockPanel / Overlay over Platforms/*.st.
+- Interpreter `String>>countCharacterType:` mirrors CommunityToolkit `CharacterType` flags (UppercaseLetter, Digit, …).

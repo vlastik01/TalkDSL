@@ -444,6 +444,12 @@ public class SmalltalkInterpreter
             if (selector == "notEmpty") return str.Length > 0;
             if (selector == "asInteger")
                 return int.TryParse(str, out var n) ? n : 0;
+            // MAUI CharactersValidationBehavior: count chars matching CharacterType flags.
+            if (selector == "countCharacterType:" && args.Length > 0)
+            {
+                var typeName = args[0] is StSymbol ts ? ts.Name : args[0]?.ToString() ?? "Any";
+                return CountMatchingCharacterType(str, typeName);
+            }
         }
 
         if (receiver is int or long or double or float or decimal)
@@ -1096,6 +1102,75 @@ public class SmalltalkInterpreter
         var existing = dict.Keys.FirstOrDefault(k => (k is StSymbol ks ? ks.Name : k.ToString()) == keyStr);
         if (existing is not null) dict[existing] = val;
         else dict[key] = val;
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>CharactersValidationBehavior</c> / <c>CharacterType</c> flags.
+    /// Counts characters that match any predicate enabled by the named type.
+    /// </summary>
+    private static int CountMatchingCharacterType(string text, string typeName)
+    {
+        var flags = ParseCharacterTypeFlags(typeName);
+        if (flags == CharacterTypeFlags.None)
+            flags = CharacterTypeFlags.Any;
+
+        var count = 0;
+        foreach (var c in text)
+        {
+            if (CharacterMatchesType(c, flags))
+                count++;
+        }
+        return count;
+    }
+
+    [Flags]
+    private enum CharacterTypeFlags
+    {
+        None = 0,
+        LowercaseLetter = 1,
+        UppercaseLetter = 2,
+        Letter = LowercaseLetter | UppercaseLetter,
+        Digit = 4,
+        Alphanumeric = Letter | Digit,
+        Whitespace = 8,
+        NonAlphanumericSymbol = 16,
+        LowercaseLatinLetter = 32,
+        UppercaseLatinLetter = 64,
+        LatinLetter = LowercaseLatinLetter | UppercaseLatinLetter,
+        Any = Alphanumeric | NonAlphanumericSymbol | Whitespace
+    }
+
+    private static CharacterTypeFlags ParseCharacterTypeFlags(string typeName)
+    {
+        var name = (typeName ?? "Any").Trim().TrimStart('#');
+        return name.ToLowerInvariant() switch
+        {
+            "lowercaseletter" => CharacterTypeFlags.LowercaseLetter,
+            "uppercaseletter" => CharacterTypeFlags.UppercaseLetter,
+            "letter" => CharacterTypeFlags.Letter,
+            "digit" => CharacterTypeFlags.Digit,
+            "alphanumeric" => CharacterTypeFlags.Alphanumeric,
+            "whitespace" => CharacterTypeFlags.Whitespace,
+            "nonalphanumericsymbol" => CharacterTypeFlags.NonAlphanumericSymbol,
+            "lowercaselatinletter" => CharacterTypeFlags.LowercaseLatinLetter,
+            "uppercaselatinletter" => CharacterTypeFlags.UppercaseLatinLetter,
+            "latinletter" => CharacterTypeFlags.LatinLetter,
+            "any" => CharacterTypeFlags.Any,
+            _ => CharacterTypeFlags.Any
+        };
+    }
+
+    private static bool CharacterMatchesType(char c, CharacterTypeFlags flags)
+    {
+        if (flags.HasFlag(CharacterTypeFlags.LowercaseLetter) && char.IsLower(c)) return true;
+        if (flags.HasFlag(CharacterTypeFlags.UppercaseLetter) && char.IsUpper(c)) return true;
+        if (flags.HasFlag(CharacterTypeFlags.Digit) && char.IsDigit(c)) return true;
+        if (flags.HasFlag(CharacterTypeFlags.Whitespace) && char.IsWhiteSpace(c)) return true;
+        if (flags.HasFlag(CharacterTypeFlags.NonAlphanumericSymbol) &&
+            !char.IsLetterOrDigit(c) && !char.IsWhiteSpace(c)) return true;
+        if (flags.HasFlag(CharacterTypeFlags.LowercaseLatinLetter) && c is >= 'a' and <= 'z') return true;
+        if (flags.HasFlag(CharacterTypeFlags.UppercaseLatinLetter) && c is >= 'A' and <= 'Z') return true;
+        return false;
     }
 
     private static (string Receiver, string Message) SplitReceiverAndMessage(string expr)

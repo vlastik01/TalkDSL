@@ -585,11 +585,11 @@ CharactersValidationBehaviorPageApp >> settingsRow: labelText field: field [
         yourself
 ]
 
-CharactersValidationBehaviorPageApp >> validateText: text min: minStr max: maxStr [
+CharactersValidationBehaviorPageApp >> validateText: text min: minStr max: maxStr type: typeName [
     <protocol: 'mvu-lifecycle'>
-    "Any-semantics stand-in: count = text size (Digit/Letter filters need host char predicates)."
+    "MAUI CharactersValidationBehavior: count chars matching CharacterType, then min/max."
     | count min max |
-    count := text asString size.
+    count := text asString countCharacterType: typeName.
     min := minStr asString asInteger.
     max := maxStr asString asInteger.
     (max = 0) ifTrue: [ max := 2147483647 ].
@@ -603,7 +603,8 @@ CharactersValidationBehaviorPageApp >> stateFor: text model: model [
     valid := self
         validateText: text
         min: (model at: #minCount)
-        max: (model at: #maxCount).
+        max: (model at: #maxCount)
+        type: (model at: #characterType).
     ^ valid ifTrue: [ 'Valid' ] ifFalse: [ 'Invalid' ]
 ]
 
