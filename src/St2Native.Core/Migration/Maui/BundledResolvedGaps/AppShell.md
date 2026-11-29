@@ -57,3 +57,22 @@ MAUI `Shell` / `FlyoutItem` → root `*App` with `#isFlyoutOpen`, `#route`, `#me
 - Prefer declarative `Flyout` over MAUI `Shell` handlers / `DependencyService`.
 - Deep pages stay separate `*PageApp` classes — switch `#entryClass` to drill in.
 - Menu titles ≈ `FlyoutItem Title`; keep MAUI `Route` strings in a helper or model if needed.
+- When an inner sample/gallery page has buttons that drill into sibling `*PageApp` pages, store `#navigateTo` on the sample model and let the root shell consume it after `update:model:`:
+
+```smalltalk
+"In the inner sample update:model:"
+#handleFooButtonClicked -> [
+    | next |
+    next := model at: #status putImmutable: 'Open FooPage'.
+    next at: #navigateTo putImmutable: 'FooPage'
+].
+
+"In the shell/root app after forwarding sample msg:"
+nav := sampleModel at: #navigateTo.
+((nav == nil) ifTrue: [ '' ] ifFalse: [ nav asString ]) size > 0 ifTrue: [
+    page := self classForSample: nav.
+    next := model at: #sample putImmutable: nav.
+    next := next at: #sampleModel putImmutable: page new init.
+    ^ next
+].
+```
