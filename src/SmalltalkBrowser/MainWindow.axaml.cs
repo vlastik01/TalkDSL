@@ -7,7 +7,6 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -1682,19 +1681,16 @@ public class LiveDesktopAppWindow : Window
 
     /// <summary>
     /// Fluent TextBox ControlTheme swaps Background on :pointerover/:focus (Dark → near-black).
-    /// Re-assert the TalkDSL surface only — no hover tint unless the app declared one.
+    /// Re-assert the TalkDSL surface only — no Nesting() styles (those throw without a parent selector).
     /// </summary>
     private static void PinTextFieldSurface(TextBox tb, IBrush surface)
     {
         tb.Background = surface;
-        void Pin(string pseudo) =>
-            tb.Styles.Add(new Style(x => x.Nesting().Class(pseudo))
-            {
-                Setters = { new Setter(TemplatedControl.BackgroundProperty, surface) }
-            });
-        Pin(":pointerover");
-        Pin(":focus");
-        Pin(":focus-within");
+        void Reassert(object? _, EventArgs __) => tb.Background = surface;
+        tb.PointerEntered += Reassert;
+        tb.PointerExited += Reassert;
+        tb.GotFocus += Reassert;
+        tb.LostFocus += Reassert;
     }
 
     /// <summary>

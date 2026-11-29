@@ -195,7 +195,6 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using Avalonia;");
         sb.AppendLine("using Avalonia.Controls;");
         sb.AppendLine("using Avalonia.Controls.ApplicationLifetimes;");
-        sb.AppendLine("using Avalonia.Controls.Primitives;");
         sb.AppendLine("using Avalonia.Input;");
         sb.AppendLine("using Avalonia.Layout;");
         sb.AppendLine("using Avalonia.Media;");
@@ -942,18 +941,16 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
 
     /// <summary>
     /// Fluent TextBox swaps Background on :pointerover/:focus. Keep the TalkDSL surface only.
+    /// Do not use Nesting() styles here — they throw without a parent selector and break MVU.
     /// </summary>
     private static void PinTextFieldSurface(TextBox tb, IBrush surface)
     {
         tb.Background = surface;
-        void Pin(string pseudo) =>
-            tb.Styles.Add(new Style(x => x.Nesting().Class(pseudo))
-            {
-                Setters = { new Setter(TemplatedControl.BackgroundProperty, surface) }
-            });
-        Pin(":pointerover");
-        Pin(":focus");
-        Pin(":focus-within");
+        void Reassert(object? _, EventArgs __) => tb.Background = surface;
+        tb.PointerEntered += Reassert;
+        tb.PointerExited += Reassert;
+        tb.GotFocus += Reassert;
+        tb.LostFocus += Reassert;
     }
 
     private static IBrush DarkenBrush(IBrush brush, double amount)
