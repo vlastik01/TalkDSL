@@ -3876,19 +3876,139 @@ DockLayoutPageApp >> update: msg model: model [
     }
 ]
 
+"MAUI DockLayout is not a first-class SmallSharp widget — approximate with stacks + chips."
+DockLayoutPageApp >> dockChip: text height: h [
+    <protocol: 'ui-views'>
+    ^ Button new
+        text: text;
+        height: h;
+        padding: 10;
+        cornerRadius: 8;
+        backgroundColor: '#512BD4';
+        foregroundColor: '#FFFFFF';
+        alignment: #stretch;
+        yourself
+]
+
+DockLayoutPageApp >> dockChip: text width: w height: h [
+    <protocol: 'ui-views'>
+    ^ Button new
+        text: text;
+        width: w;
+        height: h;
+        padding: 10;
+        cornerRadius: 8;
+        backgroundColor: '#512BD4';
+        foregroundColor: '#FFFFFF';
+        yourself
+]
+
+DockLayoutPageApp >> simpleDockDemo [
+    <protocol: 'ui-views'>
+    ^ Card new
+        height: 400;
+        padding: 16;
+        backgroundColor: '#F5F5F5';
+        cornerRadius: 8;
+        add: (VerticalStack new
+            spacing: 10;
+            add: (self dockChip: 'Top' height: 50);
+            add: (HorizontalStack new
+                spacing: 15;
+                add: (self dockChip: 'Left' width: 80 height: 180);
+                add: (self dockChip: 'Center' height: 180);
+                add: (self dockChip: 'Right' width: 90 height: 180);
+                yourself);
+            add: (self dockChip: 'Bottom' height: 70);
+            yourself);
+        yourself
+]
+
+DockLayoutPageApp >> multiTopDockDemo [
+    <protocol: 'ui-views'>
+    ^ Card new
+        height: 400;
+        padding: 16;
+        backgroundColor: '#F5F5F5';
+        cornerRadius: 8;
+        add: (VerticalStack new
+            spacing: 10;
+            add: (self dockChip: 'Top1' height: 50);
+            add: (self dockChip: 'Top2' height: 50);
+            add: (self dockChip: 'Top3' height: 50);
+            add: (HorizontalStack new
+                spacing: 15;
+                add: (self dockChip: 'Left' width: 80 height: 120);
+                add: (self dockChip: 'Center' height: 120);
+                add: (self dockChip: 'Right' width: 90 height: 120);
+                yourself);
+            add: (self dockChip: 'Bottom' height: 70);
+            yourself);
+        yourself
+]
+
+DockLayoutPageApp >> multiCenterDockDemo [
+    <protocol: 'ui-views'>
+    ^ Card new
+        height: 400;
+        padding: 16;
+        backgroundColor: '#F5F5F5';
+        cornerRadius: 8;
+        add: (VerticalStack new
+            spacing: 10;
+            add: (self dockChip: 'Top' height: 50);
+            add: (HorizontalStack new
+                spacing: 15;
+                add: (self dockChip: 'Left' width: 80 height: 200);
+                add: (VerticalStack new
+                    spacing: 8;
+                    add: (self dockChip: 'Center1' height: 60);
+                    add: (self dockChip: 'Center2' height: 60);
+                    add: (self dockChip: 'Center3' height: 60);
+                    yourself);
+                add: (self dockChip: 'Right' width: 90 height: 200);
+                yourself);
+            add: (self dockChip: 'Bottom' height: 70);
+            yourself);
+        yourself
+]
+
+DockLayoutPageApp >> noExpandDockDemo [
+    <protocol: 'ui-views'>
+    "ShouldExpandLastChild=false — center stays intrinsic rather than filling."
+    ^ Card new
+        height: 400;
+        padding: 16;
+        backgroundColor: '#F5F5F5';
+        cornerRadius: 8;
+        add: (VerticalStack new
+            spacing: 10;
+            add: (self dockChip: 'Top' height: 50);
+            add: (HorizontalStack new
+                spacing: 15;
+                add: (self dockChip: 'Left' width: 80 height: 100);
+                add: (self dockChip: 'Center' height: 50);
+                add: (self dockChip: 'Right' width: 90 height: 100);
+                yourself);
+            add: (self dockChip: 'Bottom' height: 70);
+            yourself);
+        yourself
+]
+
 DockLayoutPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
-            spacing: 0;
-            add: (Label new text: 'Simple DockLayout'; padding: 0; color: #black; yourself);
-            add: (VerticalStack new spacing: 8; yourself);
-            add: (Label new text: 'DockLayout with multiple items docked at the top'; padding: 0; color: #black; yourself);
-            add: (VerticalStack new spacing: 8; yourself);
-            add: (Label new text: 'DockLayout with multiple items at the center'; padding: 0; color: #black; yourself);
-            add: (VerticalStack new spacing: 8; yourself);
-            add: (Label new text: 'DockLayout where the last child does not fill the remaining space (ShouldExpandLastChild=false)'; padding: 0; color: #black; yourself);
-            add: (VerticalStack new spacing: 8; yourself);
+            spacing: 16;
+            padding: 12;
+            add: (Label new text: 'Simple DockLayout'; bold; color: #black; yourself);
+            add: self simpleDockDemo;
+            add: (Label new text: 'DockLayout with multiple items docked at the top'; bold; color: #black; yourself);
+            add: self multiTopDockDemo;
+            add: (Label new text: 'DockLayout with multiple items at the center'; bold; color: #black; yourself);
+            add: self multiCenterDockDemo;
+            add: (Label new text: 'DockLayout where the last child does not fill the remaining space (ShouldExpandLastChild=false)'; bold; color: #black; yourself);
+            add: self noExpandDockDemo;
             yourself);
         yourself
 ]
