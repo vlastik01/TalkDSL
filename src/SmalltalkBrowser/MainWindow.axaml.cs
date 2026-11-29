@@ -900,9 +900,16 @@ public class LiveDesktopAppWindow : Window
                 Control cardContent;
                 if (node.Children.Count == 1)
                 {
-                    cardContent = BuildControl(node.Children[0]);
-                    cardContent.HorizontalAlignment = HorizontalAlignment.Stretch;
-                    cardContent.VerticalAlignment = VerticalAlignment.Stretch;
+                    var only = node.Children[0];
+                    cardContent = BuildControl(only);
+                    // An explicit width (progress fill) must stay left-aligned inside the track.
+                    // Other single children still stretch so DockPanel fill keeps working.
+                    if (TryGetDoubleProp(only, "width", out _))
+                        cardContent.HorizontalAlignment = HorizontalAlignment.Left;
+                    else
+                        cardContent.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    if (!TryGetDoubleProp(only, "height", out _))
+                        cardContent.VerticalAlignment = VerticalAlignment.Stretch;
                 }
                 else
                 {
@@ -972,6 +979,8 @@ public class LiveDesktopAppWindow : Window
                     FontSize = GetDoubleProp(node, "fontSize", 16),
                     FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
                     FontStyle = HasFlag(node, "italic") ? FontStyle.Italic : FontStyle.Normal,
+                    TextWrapping = TextWrapping.Wrap,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
                     // MAUI / iOS primary label color when unspecified.
                     Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
@@ -1005,21 +1014,24 @@ public class LiveDesktopAppWindow : Window
                 if (labelAnim is not null)
                 {
                     // Animate-only label (e.g. AnimationBehavior "Click this Label"): scale/fade,
-                    // never list-style gray hover/press chrome.
+                    // never list-style gray hover/press chrome. Dispatch after the pulse so
+                    // MVU rebuild does not tear down the control mid-animation.
                     var hit = new Border
                     {
                         Background = Brushes.Transparent,
                         Child = tb,
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
                         Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
                     };
-                    hit.PointerPressed += (_, e) =>
+                    if (TryGetDoubleProp(node, "padding", out var labelPad))
+                        hit.Padding = new Avalonia.Thickness(labelPad);
+                    hit.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
                     {
                         if (!e.GetCurrentPoint(hit).Properties.IsLeftButtonPressed) return;
-                        PlayWidgetAnimation(hit, labelAnim);
-                        if (labelTap is StBlock tapBlock)
-                            EnqueueMvuWork(() => tapBlock.Value());
                         e.Handled = true;
-                    };
+                        var tap = labelTap as StBlock;
+                        _ = PlayThenDispatchAsync(hit, labelAnim, tap);
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
                     control = hit;
                     handlesOwnBoxStyles = true;
                 }
@@ -1323,7 +1335,12 @@ public class LiveDesktopAppWindow : Window
                             _ => null
                         };
                         if (edge is { } d)
+                        {
                             DockPanel.SetDock(child, d);
+                            // Form rows (label | field): center the docked label on the field height.
+                            if (d is Dock.Left or Dock.Right)
+                                child.VerticalAlignment = VerticalAlignment.Center;
+                        }
                     }
                     else
                     {
@@ -1396,11 +1413,18 @@ public class LiveDesktopAppWindow : Window
     /// scalePulse / scaleTo / fadePulse / slideUp / slideDown from a ST dict
     /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>.
     /// </summary>
-    private void PlayWidgetAnimation(Control control, object? spec)
+    private Task PlayWidgetAnimation(Control control, object? spec)
     {
         if (!TryParseAnimationSpec(spec, out var kind, out var to, out var ms))
-            return;
-        _ = RunWidgetAnimationAsync(control, kind, to, ms);
+            return Task.CompletedTask;
+        return RunWidgetAnimationAsync(control, kind, to, ms);
+    }
+
+    private async Task PlayThenDispatchAsync(Control control, object? spec, StBlock? tap)
+    {
+        await PlayWidgetAnimation(control, spec);
+        if (_isClosed || tap is null) return;
+        EnqueueMvuWork(() => tap.Value());
     }
 
     private static bool TryParseAnimationSpec(object? raw, out string kind, out double to, out int ms)
@@ -1745,7 +1769,7 @@ public class LiveDesktopAppWindow : Window
             }
 
             if (animateOnTap is not null)
-                PlayWidgetAnimation(target, animateOnTap);
+                _ = PlayWidgetAnimation(target, animateOnTap);
 
             if (onTap is StBlock tapBlock)
                 EnqueueMvuWork(() => tapBlock.Value());

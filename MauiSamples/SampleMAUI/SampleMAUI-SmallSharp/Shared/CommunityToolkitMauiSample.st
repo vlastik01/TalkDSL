@@ -488,7 +488,7 @@ AnimationBehaviorPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
-                animateOnTap: #{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 };
+                animateOnTap: Anim scalePulse;
                 yourself);
             add: (TextField new
                 padding: 16;
@@ -496,8 +496,8 @@ AnimationBehaviorPageApp >> view: model dispatch: dispatch [
                 placeholder: 'Animate on Focused and Unfocused';
                 fontSize: 14;
                 foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}';
-                animateOnFocus: #{ #kind -> #scaleTo. #to -> 1.05. #ms -> 100 };
-                animateOnBlur: #{ #kind -> #scaleTo. #to -> 1. #ms -> 100 };
+                animateOnFocus: (Anim scaleTo: 1.05 ms: 100);
+                animateOnBlur: (Anim scaleTo: 1.0 ms: 100);
                 yourself);
             add: (TextField new
                 padding: 16;
@@ -505,7 +505,7 @@ AnimationBehaviorPageApp >> view: model dispatch: dispatch [
                 placeholder: 'Animate on tap';
                 fontSize: 14;
                 foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}';
-                animateOnTap: (((model at: #animateOnTapEnabled) == true) ifTrue: [ #{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 } ] ifFalse: [ nil ]);
+                animateOnTap: (((model at: #animateOnTapEnabled) == true) ifTrue: [ Anim scalePulse ] ifFalse: [ nil ]);
                 yourself);
             add: (HorizontalStack new
                 padding: 16;
@@ -520,14 +520,14 @@ AnimationBehaviorPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
                 onTap: [ dispatch value: #animation ];
-                animateOnTap: #{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 };
+                animateOnTap: Anim scalePulse;
                 yourself);
             add: (Card new
                 padding: 16;
                 backgroundColor: 'LightGreen';
                 animationKey: #animatedBorder;
-                animateOnTap: #{ #kind -> #fadePulse. #to -> 0.2. #ms -> 300 };
-                animate: #{ #kind -> #fadePulse. #to -> 0.2. #ms -> 300 };
+                animateOnTap: Anim fadePulse;
+                animate: Anim fadePulse;
                 add: (Label new text: 'Click Inside This Border'; alignment: #center; fontSize: 14; color: #black; yourself);
                 yourself);
             add: (Button new
@@ -551,94 +551,196 @@ SmalltalkMVUApp subclass: #CharactersValidationBehaviorPageApp
 
 CharactersValidationBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    "MAUI CharacterType enum order; screenshot sample uses Digit."
     ^ #{
-        #characterTypes -> #( ).
+        #characterTypes -> #( 'LowercaseLetter' 'UppercaseLetter' 'Letter' 'Digit' 'Alphanumeric' 'Whitespace' 'NonAlphanumericSymbol' 'LowercaseLatinLetter' 'UppercaseLatinLetter' 'LatinLetter' 'Any' ).
+        #characterTypeIndex -> 4.
+        #characterType -> 'Digit'.
+        #minCount -> '2'.
+        #maxCount -> '20'.
+        #inputText -> ''.
+        #visualStateInput -> ''.
+        #entryState -> 'Normal'.
         #visualStateEntryState -> 'Normal'.
         #status -> ''
     }
 ]
 
+CharactersValidationBehaviorPageApp >> settingsRow: labelText field: field [
+    <protocol: 'ui-views'>
+    "MAUI 2-column Grid row: label | control (equal columns via fixed label width)."
+    ^ DockPanel new
+        height: 44;
+        horizontalSpacing: 8;
+        add: (Label new
+            text: labelText;
+            dock: #left;
+            width: 220;
+            alignment: #center;
+            fontSize: 14;
+            color: '#1C1C1E';
+            yourself);
+        add: field;
+        yourself
+]
+
+CharactersValidationBehaviorPageApp >> validateText: text min: minStr max: maxStr [
+    <protocol: 'mvu-lifecycle'>
+    "Any-semantics stand-in: count = text size (Digit/Letter filters need host char predicates)."
+    | count min max |
+    count := text asString size.
+    min := minStr asString asInteger.
+    max := maxStr asString asInteger.
+    (max = 0) ifTrue: [ max := 2147483647 ].
+    ^ (count >= min) ifTrue: [ count <= max ] ifFalse: [ false ]
+]
+
+CharactersValidationBehaviorPageApp >> stateFor: text model: model [
+    <protocol: 'mvu-lifecycle'>
+    | valid |
+    (((text asString) size) = 0) ifTrue: [ ^ 'Normal' ].
+    valid := self
+        validateText: text
+        min: (model at: #minCount)
+        max: (model at: #maxCount).
+    ^ valid ifTrue: [ 'Valid' ] ifFalse: [ 'Invalid' ]
+]
+
+CharactersValidationBehaviorPageApp >> applyValidation: model [
+    <protocol: 'mvu-lifecycle'>
+    | next |
+    next := model
+        at: #entryState
+        putImmutable: (self stateFor: (model at: #inputText) model: model).
+    ^ next
+        at: #visualStateEntryState
+        putImmutable: (self stateFor: (model at: #visualStateInput) model: model)
+]
+
 CharactersValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next idx types |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #cycleCharacterType -> [
+            types := model at: #characterTypes.
+            idx := (model at: #characterTypeIndex) + 1.
+            (idx > (types size)) ifTrue: [ idx := 1 ].
+            next := model at: #characterTypeIndex putImmutable: idx.
+            next := next at: #characterType putImmutable: (types at: idx).
+            self applyValidation: next
+        ].
+        #setMinCount -> [
+            next := model at: #minCount putImmutable: (msg at: #value) asString.
+            self applyValidation: next
+        ].
+        #setMaxCount -> [
+            next := model at: #maxCount putImmutable: (msg at: #value) asString.
+            self applyValidation: next
+        ].
+        #setInputText -> [
+            next := model at: #inputText putImmutable: (msg at: #value) asString.
+            self applyValidation: next
+        ].
+        #setVisualStateInput -> [
+            next := model at: #visualStateInput putImmutable: (msg at: #value) asString.
+            self applyValidation: next
+        ].
         #behavior_CharactersValidationBehavior -> [
-| next |
-next := model at: #status putImmutable: 'CharactersValidationBehavior validated'.
-next at: #isValid putImmutable: true
-].
-        #setVisualStateEntryState -> [
-            model at: #visualStateEntryState putImmutable: (msg at: #value)
+            next := ((msg at: #value) == nil)
+                ifTrue: [ model ]
+                ifFalse: [ model at: #inputText putImmutable: (msg at: #value) asString ].
+            self applyValidation: next
         ].
         #_ -> [ model ]
     }
 ]
 
+CharactersValidationBehaviorPageApp >> tintForState: state [
+    <protocol: 'ui-views'>
+    ^ state match: #{
+        'Valid' -> [ '#008000' ].
+        'Invalid' -> [ '#CD5C5C' ].
+        #_ -> [ '#1C1C1E' ]
+    }
+]
+
 CharactersValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | entryTint vsmTint |
+    entryTint := self tintForState: (model at: #entryState).
+    vsmTint := self tintForState: (model at: #visualStateEntryState).
     ^ ScrollView new
         add: (VerticalStack new
+            padding: 20;
             spacing: 25;
-            alignment: #start;
-            add: (Label new text: 'Text color will change accordingly to the style that is configured when an invalid string is entered.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            alignment: #stretch;
+            add: (Label new
+                text: 'Text color will change accordingly to the style that is configured when an invalid string is entered.';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
             add: (VerticalStack new
                 spacing: 8;
-                add: (HorizontalStack new
-                    spacing: 8;
-                    add: (Label new text: 'CharacterType'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                    add: (ListView new items: #( ); spacing: 4; yourself);
-                    yourself);
-                add: (HorizontalStack new
-                    spacing: 8;
-                    add: (Label new text: 'MinimumCharacterTypeCount'; alignment: #stretch; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                    add: (TextField new
-                        text: '2';
-                        backgroundColor: #transparent;
+                alignment: #stretch;
+                add: (self
+                    settingsRow: 'CharacterType'
+                    field: (Button new
+                        text: (model at: #characterType) asString;
+                        padding: 10;
+                        cornerRadius: 8;
+                        backgroundColor: '#FFFFFF';
+                        foregroundColor: '#1C1C1E';
                         alignment: #stretch;
+                        onTap: [ dispatch value: #cycleCharacterType ];
+                        yourself));
+                add: (self
+                    settingsRow: 'MinimumCharacterTypeCount'
+                    field: (TextField new
+                        text: (model at: #minCount) asString;
+                        backgroundColor: '#FFFFFF';
                         fontSize: 14;
-                        foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}';
-                        yourself);
-                    yourself);
-                add: (HorizontalStack new
-                    spacing: 8;
-                    add: (Label new text: 'MaximumCharacterTypeCount'; alignment: #stretch; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                    add: (TextField new
-                        text: '20';
-                        backgroundColor: #transparent;
-                        alignment: #stretch;
+                        foregroundColor: '#1C1C1E';
+                        onChange: [ :val | dispatch value: #{ #type -> #setMinCount. #value -> val } ];
+                        yourself));
+                add: (self
+                    settingsRow: 'MaximumCharacterTypeCount'
+                    field: (TextField new
+                        text: (model at: #maxCount) asString;
+                        backgroundColor: '#FFFFFF';
                         fontSize: 14;
-                        foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}';
-                        yourself);
-                    yourself);
+                        foregroundColor: '#1C1C1E';
+                        onChange: [ :val | dispatch value: #{ #type -> #setMaxCount. #value -> val } ];
+                        yourself));
                 yourself);
-            add: (Label new text: 'Type characters for validation behavior according to the settings you set upon.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; placeholder: 'Type characters...'; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'The same but styling handled by visual state manager.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: ((model at: #visualStateEntryState) match: #{
-                    #Invalid -> [
-                        TextField new
-                            backgroundColor: #transparent;
-                            placeholder: 'Type characters...';
-                            fontSize: 14;
-                            foregroundColor: 'IndianRed';
-                            color: 'IndianRed';
-                            yourself
-                    ].
-                    #Valid -> [
-                        TextField new
-                            backgroundColor: #transparent;
-                            placeholder: 'Type characters...';
-                            fontSize: 14;
-                            foregroundColor: #green;
-                            color: #green;
-                            yourself
-                    ].
-                    #_ -> [
-                        TextField new backgroundColor: #transparent; placeholder: 'Type characters...'; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself
-                    ]
-                });
+            add: (Label new
+                text: 'Type characters for validation behavior according to the settings you set upon.';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
+            add: (TextField new
+                text: (model at: #inputText) asString;
+                backgroundColor: '#FFFFFF';
+                placeholder: 'Type characters...';
+                fontSize: 14;
+                foregroundColor: entryTint;
+                onChange: [ :val | dispatch value: #{ #type -> #setInputText. #value -> val } ];
+                yourself);
+            add: (Label new
+                text: 'The same but styling handled by visual state manager.';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
+            add: (TextField new
+                text: (model at: #visualStateInput) asString;
+                backgroundColor: '#FFFFFF';
+                placeholder: 'Type characters...';
+                fontSize: 14;
+                foregroundColor: vsmTint;
+                color: vsmTint;
+                onChange: [ :val | dispatch value: #{ #type -> #setVisualStateInput. #value -> val } ];
+                yourself);
             yourself);
         yourself
 ]
@@ -1195,33 +1297,60 @@ ProgressBarAnimationBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
         #progress -> 0.0.
+        #progressFrom -> 0.0.
+        #progressTarget -> 0.0.
+        #progressStep -> 0.
         #status -> ''
     }
 ]
 
+ProgressBarAnimationBehaviorPageApp >> sampleDelay: ms key: key msg: inner [
+    <protocol: 'mvu-lifecycle'>
+    "AppShell forwards timed msgs through #sampleMsg."
+    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+]
+
+ProgressBarAnimationBehaviorPageApp >> beginProgress: target model: model status: statusText [
+    <protocol: 'mvu-lifecycle'>
+    | next |
+    next := model at: #progressFrom putImmutable: (model at: #progress).
+    next := next at: #progressTarget putImmutable: target.
+    next := next at: #progressStep putImmutable: 0.
+    next := next at: #status putImmutable: statusText.
+    ^ next withCmd: (self sampleDelay: 16 key: #progressAnim msg: #tickProgress)
+]
+
 ProgressBarAnimationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType step from target shown next |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setTo0 -> [
-  (model at: #progress putImmutable: 0.0)
-    at: #status putImmutable: 'Progress set to 0'
-].
+            self beginProgress: 0.0 model: model status: 'Progress set to 0'
+        ].
         #setTo50 -> [
-    model at: #progress putImmutable: 0.5
-].
+            self beginProgress: 0.5 model: model status: 'Progress set to 50'
+        ].
         #setTo100 -> [
-    | next |
-    next := model at: #progress putImmutable: 1.0.
-    next at: #status putImmutable: 'Progress 100%'
-].
+            self beginProgress: 1.0 model: model status: 'Progress set to 100'
+        ].
+        #tickProgress -> [
+            step := (model at: #progressStep) + 1.
+            from := model at: #progressFrom.
+            target := model at: #progressTarget.
+            shown := (step >= 16)
+                ifTrue: [ target ]
+                ifFalse: [ from + ((target - from) * (step / 16.0)) ].
+            next := model at: #progress putImmutable: shown.
+            next := next at: #progressStep putImmutable: step.
+            (step >= 16)
+                ifTrue: [ next ]
+                ifFalse: [ next withCmd: (self sampleDelay: 16 key: #progressAnim msg: #tickProgress) ]
+        ].
         #behavior_ProgressBarAnimationBehavior -> [
-| next |
-next := model at: #status putImmutable: 'ProgressBarAnimationBehavior validated'.
-next at: #isValid putImmutable: true
-].
+            model at: #status putImmutable: 'ProgressBarAnimationBehavior validated'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -1233,7 +1362,19 @@ ProgressBarAnimationBehaviorPageApp >> view: model dispatch: dispatch [
             padding: 20;
             spacing: 50;
             add: (Label new text: 'The ProgressBarAnimationBehavior is a behavior that behavior that animates a ProgressBar'; fontSize: 14; color: '#888888'; yourself);
-            add: (Card new height: 8; cornerRadius: 4; backgroundColor: '#90CAF9'; yourself);
+            add: (Card new
+                width: 360;
+                padding: 0;
+                cornerRadius: 4;
+                backgroundColor: '#FFFFFF';
+                add: (Card new
+                    width: ((model at: #progress) * 360);
+                    height: 12;
+                    padding: 0;
+                    cornerRadius: 4;
+                    backgroundColor: '#90CAF9';
+                    yourself);
+                yourself);
             add: (Button new
                 text: 'Set to 0';
                 padding: 14;

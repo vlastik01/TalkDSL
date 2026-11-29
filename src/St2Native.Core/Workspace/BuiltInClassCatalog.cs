@@ -481,7 +481,7 @@ public static class BuiltInClassCatalog
                     "\"Set view opacity between 0.0 and 1.0 and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "alpha"),
                 M("View", "animateOnTap:", "animation", false,
-                    "\"Host chrome: play animation spec dict on tap (#kind #scalePulse|#scaleTo|#fadePulse|#slideUp|#slideDown, #to, #ms).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "\"Host chrome: play Anim spec (or dict) on tap. Prefer Anim scalePulse / scaleTo:ms: / fadePulse.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "specDict"),
                 M("View", "animateOnFocus:", "animation", false,
                     "\"Host chrome: play animation spec when the control gains focus.\"\n    <primitive: #widgetProp>\n    ^ self",
