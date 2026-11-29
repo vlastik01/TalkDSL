@@ -7662,7 +7662,9 @@ AppShellApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
         #isFlyoutOpen -> false.
-        #route -> 'Welcome'.
+        #route -> 'Layouts'.
+        #sample -> ''.
+        #sampleModel -> nil.
         #menuItems -> #( 'Welcome' 'Alerts' 'Behaviors' 'Converters' 'Essentials' 'Extensions' 'ImageSources' 'Layouts' 'Platform-Specific' 'Views' )
     }
 ]
@@ -7686,10 +7688,167 @@ AppShellApp >> update: msg model: model [
             FlyoutChrome applyStatusBarForRoute: route.
             next := model.
             next := next at: #route putImmutable: route.
+            next := next at: #sample putImmutable: ''.
+            next := next at: #sampleModel putImmutable: nil.
             next := next at: #isFlyoutOpen putImmutable: false.
             next
         ].
+        #selectSample -> [
+            | next name page initModel |
+            name := (msg at: #value) asString.
+            page := self classForSample: name.
+            (page == nil) ifTrue: [ ^ model ].
+            initModel := page new init.
+            next := model.
+            next := next at: #sample putImmutable: name.
+            next := next at: #sampleModel putImmutable: initModel.
+            next
+        ].
+        #backToSection -> [
+            | next |
+            next := model at: #sample putImmutable: ''.
+            next at: #sampleModel putImmutable: nil
+        ].
+        #sampleMsg -> [
+            self forwardSampleMsg: (msg at: #msg) model: model
+        ].
         #_ -> [ model ]
+    }
+]
+
+AppShellApp >> forwardSampleMsg: inner model: model [
+    <protocol: 'mvu-lifecycle'>
+    | page res sampleModel cmd next |
+    page := self classForSample: (model at: #sample).
+    (page == nil) ifTrue: [ ^ model ].
+    res := page new update: inner model: (model at: #sampleModel).
+    cmd := res cmd.
+    sampleModel := (cmd == nil) ifTrue: [ res ] ifFalse: [ res model ].
+    next := model at: #sampleModel putImmutable: sampleModel.
+    (cmd == nil) ifTrue: [ ^ next ].
+    ^ next withCmd: cmd
+]
+
+AppShellApp >> samplesForSection: section [
+    <protocol: 'ui-views'>
+    ^ section asString match: #{
+        'Welcome' -> [ #( ) ].
+        'Alerts' -> [ #( 'Snackbar' 'Toast' ) ].
+        'Behaviors' -> [ #( 'AnimationBehavior' 'CharactersValidationBehavior' 'EmailValidationBehavior' 'EventToCommandBehavior' 'EventToCommandBehaviorCulture' 'IconTintColorBehavior' 'MaskedBehavior' 'MaxLengthReachedBehavior' 'MultiValidationBehavior' 'NumericValidationBehavior' 'ProgressBarAnimationBehavior' 'RequiredStringValidationBehavior' 'SelectAllTextBehavior' 'SetFocusOnEntryCompletedBehavior' 'StatusBarBehavior' 'TextValidationBehavior' 'TouchBehavior' 'UriValidationBehavior' 'UserStoppedTypingBehavior' ) ].
+        'Converters' -> [ #( 'BoolToObjectConverter' 'ByteArrayToImageSourceConverter' 'ColorsConverter' 'CompareConverter' 'DateTimeOffsetConverter' 'DoubleToIntConverter' 'EnumToBoolConverter' 'EnumToIntConverter' 'ImageResourceConverter' 'IndexToArrayItemConverter' 'IntToBoolConverter' 'InvertedBoolConverter' 'IsEqualConverter' 'IsListNotNullOrEmptyConverter' 'IsListNullOrEmptyConverter' 'IsNotEqualConverter' 'IsNotNullConverter' 'IsNullConverter' 'IsStringNotNullOrEmptyConverter' 'IsStringNotNullOrWhiteSpaceConverter' 'IsStringNullOrEmptyConverter' 'IsStringNullOrWhiteSpaceConverter' 'ItemTappedEventArgsConverter' 'ListToStringConverter' 'MathExpressionConverter' 'MultiConverter' 'MultiMathExpressionConverter' 'SelectedItemEventArgsConverter' 'StateToBooleanConverter' 'StringToListConverter' 'TextCaseConverter' 'VariableMultiValueConverter' ) ].
+        'Essentials' -> [ #( 'FileSaver' 'FolderPicker' 'OfflineSpeechToText' 'SpeechToText' ) ].
+        'Extensions' -> [ #( 'ColorAnimationExtensions' 'KeyboardExtensions' ) ].
+        'ImageSources' -> [ #( 'GravatarImageSource' ) ].
+        'Layouts' -> [ #( 'DockLayout' 'StateContainer' 'UniformItemsLayout' 'Expander' 'LazyView' 'SemanticOrderView' ) ].
+        'Platform-Specific' -> [ #( 'AppTheme' 'Badge' 'NavigationBar' 'OverflowingTitleView' ) ].
+        'Views' -> [ #( 'AvatarViews' 'AvatarViewBindableProperties' 'AvatarViewBorders' 'AvatarViewColors' 'AvatarViewDayOfWeek' 'AvatarViewGestures' 'AvatarViewImages' 'AvatarViewKeyboard' 'AvatarViewRating' 'AvatarViewShadows' 'AvatarViewShapes' 'AvatarViewSizes' 'CameraView' 'DrawingView' 'ImageView' 'MediaElement' 'MediaElementCarouselView' 'MediaElementCollectionView' 'MediaElementFromStream' 'MediaElements' 'RatingViews' 'RatingViewShowcase' 'RatingViewXaml' 'Popups' 'PopupLayoutAlignment' 'PopupPosition' 'PopupSizingIssues' 'ShowPopupInOnAppearing' 'StylePopup' ) ].
+        #_ -> [ #( ) ]
+    }
+]
+
+AppShellApp >> classForSample: sample [
+    <protocol: 'ui-views'>
+    ^ sample asString match: #{
+        'Snackbar' -> [ SnackbarPageApp ].
+        'Toast' -> [ ToastPageApp ].
+        'AnimationBehavior' -> [ AnimationBehaviorPageApp ].
+        'CharactersValidationBehavior' -> [ CharactersValidationBehaviorPageApp ].
+        'EmailValidationBehavior' -> [ EmailValidationBehaviorPageApp ].
+        'EventToCommandBehavior' -> [ EventToCommandBehaviorPageApp ].
+        'EventToCommandBehaviorCulture' -> [ EventToCommandBehaviorCulturePageApp ].
+        'IconTintColorBehavior' -> [ IconTintColorBehaviorPageApp ].
+        'MaskedBehavior' -> [ MaskedBehaviorPageApp ].
+        'MaxLengthReachedBehavior' -> [ MaxLengthReachedBehaviorPageApp ].
+        'MultiValidationBehavior' -> [ MultiValidationBehaviorPageApp ].
+        'NumericValidationBehavior' -> [ NumericValidationBehaviorPageApp ].
+        'ProgressBarAnimationBehavior' -> [ ProgressBarAnimationBehaviorPageApp ].
+        'RequiredStringValidationBehavior' -> [ RequiredStringValidationBehaviorPageApp ].
+        'SelectAllTextBehavior' -> [ SelectAllTextBehaviorPageApp ].
+        'SetFocusOnEntryCompletedBehavior' -> [ SetFocusOnEntryCompletedBehaviorPageApp ].
+        'StatusBarBehavior' -> [ StatusBarBehaviorPageApp ].
+        'TextValidationBehavior' -> [ TextValidationBehaviorPageApp ].
+        'TouchBehavior' -> [ TouchBehaviorPageApp ].
+        'UriValidationBehavior' -> [ UriValidationBehaviorPageApp ].
+        'UserStoppedTypingBehavior' -> [ UserStoppedTypingBehaviorPageApp ].
+        'BoolToObjectConverter' -> [ BoolToObjectConverterPageApp ].
+        'ByteArrayToImageSourceConverter' -> [ ByteArrayToImageSourceConverterPageApp ].
+        'ColorsConverter' -> [ ColorsConverterPageApp ].
+        'CompareConverter' -> [ CompareConverterPageApp ].
+        'DateTimeOffsetConverter' -> [ DateTimeOffsetConverterPageApp ].
+        'DoubleToIntConverter' -> [ DoubleToIntConverterPageApp ].
+        'EnumToBoolConverter' -> [ EnumToBoolConverterPageApp ].
+        'EnumToIntConverter' -> [ EnumToIntConverterPageApp ].
+        'ImageResourceConverter' -> [ ImageResourceConverterPageApp ].
+        'IndexToArrayItemConverter' -> [ IndexToArrayItemConverterPageApp ].
+        'IntToBoolConverter' -> [ IntToBoolConverterPageApp ].
+        'InvertedBoolConverter' -> [ InvertedBoolConverterPageApp ].
+        'IsEqualConverter' -> [ IsEqualConverterPageApp ].
+        'IsListNotNullOrEmptyConverter' -> [ IsListNotNullOrEmptyConverterPageApp ].
+        'IsListNullOrEmptyConverter' -> [ IsListNullOrEmptyConverterPageApp ].
+        'IsNotEqualConverter' -> [ IsNotEqualConverterPageApp ].
+        'IsNotNullConverter' -> [ IsNotNullConverterPageApp ].
+        'IsNullConverter' -> [ IsNullConverterPageApp ].
+        'IsStringNotNullOrEmptyConverter' -> [ IsStringNotNullOrEmptyConverterPageApp ].
+        'IsStringNotNullOrWhiteSpaceConverter' -> [ IsStringNotNullOrWhiteSpaceConverterPageApp ].
+        'IsStringNullOrEmptyConverter' -> [ IsStringNullOrEmptyConverterPageApp ].
+        'IsStringNullOrWhiteSpaceConverter' -> [ IsStringNullOrWhiteSpaceConverterPageApp ].
+        'ItemTappedEventArgsConverter' -> [ ItemTappedEventArgsConverterPageApp ].
+        'ListToStringConverter' -> [ ListToStringConverterPageApp ].
+        'MathExpressionConverter' -> [ MathExpressionConverterPageApp ].
+        'MultiConverter' -> [ MultiConverterPageApp ].
+        'MultiMathExpressionConverter' -> [ MultiMathExpressionConverterPageApp ].
+        'SelectedItemEventArgsConverter' -> [ SelectedItemEventArgsConverterPageApp ].
+        'StateToBooleanConverter' -> [ StateToBooleanConverterPageApp ].
+        'StringToListConverter' -> [ StringToListConverterPageApp ].
+        'TextCaseConverter' -> [ TextCaseConverterPageApp ].
+        'VariableMultiValueConverter' -> [ VariableMultiValueConverterPageApp ].
+        'FileSaver' -> [ FileSaverPageApp ].
+        'FolderPicker' -> [ FolderPickerPageApp ].
+        'OfflineSpeechToText' -> [ OfflineSpeechToTextPageApp ].
+        'SpeechToText' -> [ SpeechToTextPageApp ].
+        'ColorAnimationExtensions' -> [ ColorAnimationExtensionsPageApp ].
+        'KeyboardExtensions' -> [ KeyboardExtensionsPageApp ].
+        'GravatarImageSource' -> [ GravatarImageSourcePageApp ].
+        'DockLayout' -> [ DockLayoutPageApp ].
+        'StateContainer' -> [ StateContainerPageApp ].
+        'UniformItemsLayout' -> [ UniformItemsLayoutPageApp ].
+        'Expander' -> [ ExpanderPageApp ].
+        'LazyView' -> [ LazyViewPageApp ].
+        'SemanticOrderView' -> [ SemanticOrderViewPageApp ].
+        'AppTheme' -> [ AppThemePageApp ].
+        'Badge' -> [ BadgePageApp ].
+        'NavigationBar' -> [ NavigationBarPageApp ].
+        'OverflowingTitleView' -> [ OverflowingTitleViewPageApp ].
+        'AvatarViews' -> [ AvatarViewsPageApp ].
+        'AvatarViewBindableProperties' -> [ AvatarViewBindablePropertiesPageApp ].
+        'AvatarViewBorders' -> [ AvatarViewBordersPageApp ].
+        'AvatarViewColors' -> [ AvatarViewColorsPageApp ].
+        'AvatarViewDayOfWeek' -> [ AvatarViewDayOfWeekPageApp ].
+        'AvatarViewGestures' -> [ AvatarViewGesturesPageApp ].
+        'AvatarViewImages' -> [ AvatarViewImagesPageApp ].
+        'AvatarViewKeyboard' -> [ AvatarViewKeyboardPageApp ].
+        'AvatarViewRating' -> [ AvatarViewRatingPageApp ].
+        'AvatarViewShadows' -> [ AvatarViewShadowsPageApp ].
+        'AvatarViewShapes' -> [ AvatarViewShapesPageApp ].
+        'AvatarViewSizes' -> [ AvatarViewSizesPageApp ].
+        'CameraView' -> [ CameraViewPageApp ].
+        'DrawingView' -> [ DrawingViewPageApp ].
+        'ImageView' -> [ ImageViewPageApp ].
+        'MediaElement' -> [ MediaElementPageApp ].
+        'MediaElementCarouselView' -> [ MediaElementCarouselViewPageApp ].
+        'MediaElementCollectionView' -> [ MediaElementCollectionViewPageApp ].
+        'MediaElementFromStream' -> [ MediaElementFromStreamPageApp ].
+        'MediaElements' -> [ MediaElementsPageApp ].
+        'RatingViews' -> [ RatingViewsPageApp ].
+        'RatingViewShowcase' -> [ RatingViewShowcasePageApp ].
+        'RatingViewXaml' -> [ RatingViewXamlPageApp ].
+        'Popups' -> [ PopupsPageApp ].
+        'PopupLayoutAlignment' -> [ PopupLayoutAlignmentPageApp ].
+        'PopupPosition' -> [ PopupPositionPageApp ].
+        'PopupSizingIssues' -> [ PopupSizingIssuesPageApp ].
+        'ShowPopupInOnAppearing' -> [ ShowPopupInOnAppearingPageApp ].
+        'StylePopup' -> [ StylePopupPageApp ].
+        #_ -> [ nil ]
     }
 ]
 
@@ -7713,7 +7872,7 @@ AppShellApp >> shellRouteForTitle: title [
 AppShellApp >> blurbForTitle: title [
     <protocol: 'ui-views'>
     ^ title asString match: #{
-        'Welcome' -> [ 'Community Toolkit sample home.' ].
+        'Welcome' -> [ 'Community Toolkit sample home. Pick a section, then a sample page to compare with MAUI.' ].
         'Alerts' -> [ 'Snackbar, Toast, and alert samples.' ].
         'Behaviors' -> [ 'Attached behaviors (animation, event-to-command, status bar, …).' ].
         'Converters' -> [ 'IValueConverter gallery pages.' ].
@@ -7727,11 +7886,42 @@ AppShellApp >> blurbForTitle: title [
     }
 ]
 
+AppShellApp >> detailBody: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | route sample page |
+    route := (model at: #route) asString.
+    sample := (model at: #sample) asString.
+    (sample size > 0) ifTrue: [
+        page := self classForSample: sample.
+        (page == nil) ifTrue: [
+            ^ Label new text: ('No PageApp mapped for ' , sample); color: '#B00020'; yourself
+        ].
+        ^ page new
+            view: (model at: #sampleModel)
+            dispatch: [ :m | dispatch value: #{ #type -> #sampleMsg. #msg -> m } ]
+    ].
+    ^ VerticalStack new
+        padding: 20;
+        spacing: 12;
+        backgroundColor: '#FFFFFF';
+        add: (Label new text: route; fontSize: 24; bold; color: '#1C1C1E'; yourself);
+        add: (Label new text: ('Shell route: ' , (self shellRouteForTitle: route)); fontSize: 14; color: '#666666'; yourself);
+        add: (Label new text: (self blurbForTitle: route); fontSize: 16; color: '#1C1C1E'; yourself);
+        add: (Label new text: 'Samples'; bold; fontSize: 15; color: '#1C1C1E'; yourself);
+        add: (ListView new
+            items: (self samplesForSection: route);
+            spacing: 8;
+            onSelect: [ :item | dispatch value: #{ #type -> #selectSample. #value -> item asString } ];
+            yourself);
+        yourself
+]
+
 AppShellApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | route shellRoute |
+    | route sample title |
     route := (model at: #route) asString.
-    shellRoute := self shellRouteForTitle: route.
+    sample := (model at: #sample) asString.
+    title := (sample size > 0) ifTrue: [ sample ] ifFalse: [ route ].
     ^ Flyout new
         isOpen: (model at: #isFlyoutOpen);
         paneWidth: 280;
@@ -7764,21 +7954,23 @@ AppShellApp >> view: model dispatch: dispatch [
                     foregroundColor: '#1C1C1E';
                     onTap: [ dispatch value: #toggleFlyout ];
                     yourself);
-                add: (Label new text: route; alignment: #center; fontSize: 17; bold; color: '#1C1C1E'; yourself);
+                add: (((sample size > 0)
+                    ifTrue: [
+                        Button new
+                            text: 'Back';
+                            padding: 8;
+                            cornerRadius: 8;
+                            backgroundColor: '#F2F2F7';
+                            foregroundColor: '#1C1C1E';
+                            onTap: [ dispatch value: #backToSection ];
+                            yourself
+                    ]
+                    ifFalse: [
+                        Label new text: ''; width: 1; yourself
+                    ]));
+                add: (Label new text: title; alignment: #center; fontSize: 17; bold; color: '#1C1C1E'; yourself);
                 yourself);
-            add: (VerticalStack new
-                padding: 20;
-                spacing: 12;
-                backgroundColor: '#FFFFFF';
-                add: (Label new text: route; fontSize: 24; bold; color: '#1C1C1E'; yourself);
-                add: (Label new text: ('Shell route: ' , shellRoute); fontSize: 14; color: '#666666'; yourself);
-                add: (Label new text: (self blurbForTitle: route); fontSize: 16; color: '#1C1C1E'; yourself);
-                add: (Label new
-                    text: 'Deep sample pages are separate *PageApp classes — set Projects.st #entryClass to open one.';
-                    fontSize: 13;
-                    color: '#666666';
-                    yourself);
-                yourself);
+            add: (self detailBody: model dispatch: dispatch);
             yourself);
         yourself
 ]
