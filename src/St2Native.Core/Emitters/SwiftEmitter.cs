@@ -19,6 +19,7 @@ public class SwiftEmitter
         "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "focusBorderColor:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
+        "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:"
     };
 

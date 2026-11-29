@@ -16,6 +16,7 @@ internal static class CSharpCodegenHelpers
         "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
+        "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:"
     };
 
