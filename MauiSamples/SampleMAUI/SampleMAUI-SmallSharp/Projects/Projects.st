@@ -6,7 +6,7 @@ CommunityToolkitMauiSampleProject class >> spec [
     <protocol: 'project-spec'>
     ^ #{
         #name -> 'CommunityToolkitMauiSample'.
-        #entryClass -> #AppThemePageApp.
+        #entryClass -> #AppShellApp.
         #packages -> #( ).
         #targets -> #( #swift #kotlin #csharp #csharpDesktop ).
         #excludeProtocols -> #( 'tests' 'dev-playground' 'project-spec' ).
