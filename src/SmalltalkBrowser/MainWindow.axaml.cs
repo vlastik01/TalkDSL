@@ -5,12 +5,15 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using SmalltalkBrowser.ViewModels;
 using St2Native.Core.Interpreter;
@@ -523,6 +526,8 @@ public class LiveDesktopAppWindow : Window
         };
 
         // Light content canvas so migrated MAUI Flyout pages match system ContentPage chrome.
+        // App shell is Dark Fluent; without this, TextField :pointerover/:focus use near-black fills.
+        RequestedThemeVariant = ThemeVariant.Light;
         Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
         _host.Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
         _host.Padding = new Avalonia.Thickness(0);
@@ -1089,10 +1094,11 @@ public class LiveDesktopAppWindow : Window
                     tb.Padding = new Avalonia.Thickness(12, 10);
                 var bg = ParseBrush(GetProp(node, "backgroundColor"));
                 // Transparent Entry on white Live canvas is invisible — use MAUI-like field surface.
-                if (bg is null || IsTransparentBrush(bg))
-                    tb.Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
-                else
-                    tb.Background = bg;
+                IBrush surface = bg is null || IsTransparentBrush(bg)
+                    ? new SolidColorBrush(Color.Parse("#FFFFFF"))
+                    : bg;
+                // Keep declared fill on hover/focus — do not invent shade colors.
+                PinTextFieldSurface(tb, surface);
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
                 if (fg is not null) tb.Foreground = fg;
                 else
@@ -1673,6 +1679,23 @@ public class LiveDesktopAppWindow : Window
 
     private static bool IsNearWhite(Color color)
         => color.A > 200 && color.R > 240 && color.G > 240 && color.B > 240;
+
+    /// <summary>
+    /// Fluent TextBox ControlTheme swaps Background on :pointerover/:focus (Dark → near-black).
+    /// Re-assert the TalkDSL surface only — no hover tint unless the app declared one.
+    /// </summary>
+    private static void PinTextFieldSurface(TextBox tb, IBrush surface)
+    {
+        tb.Background = surface;
+        void Pin(string pseudo) =>
+            tb.Styles.Add(new Style(x => x.Nesting().Class(pseudo))
+            {
+                Setters = { new Setter(TemplatedControl.BackgroundProperty, surface) }
+            });
+        Pin(":pointerover");
+        Pin(":focus");
+        Pin(":focus-within");
+    }
 
     /// <summary>
     /// Hover fill feedback without Opacity fades (those wash out transparent/link buttons).

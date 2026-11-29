@@ -195,6 +195,7 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using Avalonia;");
         sb.AppendLine("using Avalonia.Controls;");
         sb.AppendLine("using Avalonia.Controls.ApplicationLifetimes;");
+        sb.AppendLine("using Avalonia.Controls.Primitives;");
         sb.AppendLine("using Avalonia.Input;");
         sb.AppendLine("using Avalonia.Layout;");
         sb.AppendLine("using Avalonia.Media;");
@@ -647,28 +648,32 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 var tb = new TextBox
                 {
                     Text = node.StringProp("text", ""),
-                    Watermark = node.StringProp("placeholder", "")
+                    Watermark = node.StringProp("placeholder", ""),
+                    MinHeight = 40,
+                    HorizontalAlignment = HorizontalAlignment.Stretch
                 };
+                var bg = ParseBrush(node.GetProp("backgroundColor"));
+                IBrush surface = bg is null || IsTransparentBrush(bg)
+                    ? new SolidColorBrush(Color.Parse("#FFFFFF"))
+                    : bg;
+                // Keep declared fill on hover/focus — do not invent shade colors.
+                PinTextFieldSurface(tb, surface);
+                var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
+                if (fg is not null) tb.Foreground = fg;
+                else tb.Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"));
                 // borderColor: = idle; focusBorderColor: = focused (FocusBorderEffect bake).
-                var idleBorder = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"));
-                var focusBorder = ParseBrush(node.GetProp("focusBorderColor"));
+                var idleBorder = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"))
+                    ?? new SolidColorBrush(Color.Parse("#C6C6C8"));
+                var focusBorder = ParseBrush(node.GetProp("focusBorderColor"))
+                    ?? new SolidColorBrush(Color.Parse("#007AFF"));
                 void ApplyTextFieldBorder(bool focused)
                 {
-                    var brush = focused ? (focusBorder ?? idleBorder) : idleBorder;
-                    if (brush is null)
-                    {
-                        tb.BorderThickness = new Avalonia.Thickness(0);
-                        return;
-                    }
-                    tb.BorderBrush = brush;
-                    tb.BorderThickness = new Avalonia.Thickness(focused && focusBorder is not null ? 3 : 2);
+                    tb.BorderBrush = focused ? focusBorder : idleBorder;
+                    tb.BorderThickness = new Avalonia.Thickness(focused && focusBorder is not null ? 2 : 1);
                 }
-                if (idleBorder is not null || focusBorder is not null)
-                {
-                    ApplyTextFieldBorder(false);
-                    tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
-                    tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
-                }
+                ApplyTextFieldBorder(false);
+                tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
+                tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
                 var onChange = node.GetProp("onChange");
                 if (onChange is not null)
                     tb.TextChanged += (_, _) => SmallSharpRuntime.CallBlock(onChange, tb.Text ?? "");
@@ -930,6 +935,25 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         if (Color.TryParse(raw, out var color)) return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color)) return new SolidColorBrush(color);
         return null;
+    }
+
+    private static bool IsTransparentBrush(IBrush brush)
+        => brush is SolidColorBrush scb && scb.Color.A < 8;
+
+    /// <summary>
+    /// Fluent TextBox swaps Background on :pointerover/:focus. Keep the TalkDSL surface only.
+    /// </summary>
+    private static void PinTextFieldSurface(TextBox tb, IBrush surface)
+    {
+        tb.Background = surface;
+        void Pin(string pseudo) =>
+            tb.Styles.Add(new Style(x => x.Nesting().Class(pseudo))
+            {
+                Setters = { new Setter(TemplatedControl.BackgroundProperty, surface) }
+            });
+        Pin(":pointerover");
+        Pin(":focus");
+        Pin(":focus-within");
     }
 
     private static IBrush DarkenBrush(IBrush brush, double amount)
