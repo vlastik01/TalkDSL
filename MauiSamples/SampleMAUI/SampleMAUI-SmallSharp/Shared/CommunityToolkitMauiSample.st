@@ -225,32 +225,150 @@ SnackbarPageApp >> view: model dispatch: dispatch [
     ^ stack
 ]
 
-"Migrated from MAUI ToastPage.xaml + ToastViewModel"
+"Migrated from MAUI ToastPage.xaml + ToastPage.xaml.cs (code-behind Show)"
 SmalltalkMVUApp subclass: #ToastPageApp
     instanceVariableNames: ''
     classVariableNames: ''.
 
 ToastPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #toastShown -> false.
+        #toastText -> ''.
+        #toastFontSize -> 14.
+        #isModalOpen -> false.
+        #status -> ''
+    }
+]
+
+ToastPageApp >> sampleDelay: ms key: key msg: inner [
+    <protocol: 'mvu-lifecycle'>
+    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
 ]
 
 ToastPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #showToastButtonClicked -> [
+            next := model.
+            next := next at: #toastShown putImmutable: true.
+            next := next at: #toastText putImmutable: 'This is a default Toast.'.
+            next := next at: #toastFontSize putImmutable: 14.
+            next := next at: #status putImmutable: 'Toast shown'.
+            next withCmd: (self sampleDelay: 2000 key: #toastAuto msg: #toastTimedOut)
+        ].
+        #showCustomToastButtonClicked -> [
+            next := model.
+            next := next at: #toastShown putImmutable: true.
+            next := next at: #toastText putImmutable: 'This is a big Toast.'.
+            next := next at: #toastFontSize putImmutable: 30.
+            next := next at: #status putImmutable: 'Custom toast shown'.
+            next withCmd: (self sampleDelay: 3500 key: #toastAuto msg: #toastTimedOut)
+        ].
+        #displayToastInModalButtonClicked -> [
+            next := model.
+            next := next at: #isModalOpen putImmutable: true.
+            next := next at: #toastShown putImmutable: false.
+            next := next at: #toastText putImmutable: ''.
+            next := next at: #status putImmutable: ''.
+            next withCmd: (Cmd cancel: #toastAuto)
+        ].
+        #closeModal -> [
+            next := model.
+            next := next at: #isModalOpen putImmutable: false.
+            next := next at: #toastShown putImmutable: false.
+            next := next at: #toastText putImmutable: ''.
+            next := next at: #status putImmutable: ''.
+            next withCmd: (Cmd cancel: #toastAuto)
+        ].
+        #displayModalToast -> [
+            next := model.
+            next := next at: #toastShown putImmutable: true.
+            next := next at: #toastText putImmutable: 'Toast in a Modal Page'.
+            next := next at: #toastFontSize putImmutable: 14.
+            next := next at: #status putImmutable: 'Modal toast shown'.
+            next withCmd: (self sampleDelay: 2000 key: #toastAuto msg: #toastTimedOut)
+        ].
+        #toastTimedOut -> [
+            next := model at: #toastShown putImmutable: false.
+            next := next at: #toastText putImmutable: ''.
+            next at: #status putImmutable: 'Toast dismissed'
+        ].
         #_ -> [ model ]
     }
 ]
 
+ToastPageApp >> toastChrome: model [
+    <protocol: 'ui-views'>
+    (model at: #toastShown) ifFalse: [ ^ nil ].
+    ^ Card new
+        padding: 14;
+        cornerRadius: 24;
+        backgroundColor: '#323232';
+        add: (Label new
+            text: (model at: #toastText) asString;
+            fontSize: (model at: #toastFontSize);
+            alignment: #center;
+            color: '#FFFFFF';
+            yourself);
+        yourself
+]
+
+ToastPageApp >> modalBody: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | stack toast |
+    stack := VerticalStack new
+        spacing: 12;
+        padding: 12;
+        backgroundColor: '#FFFFFF';
+        alignment: #center;
+        add: (Button new
+            text: 'Display Toast';
+            padding: 14;
+            cornerRadius: 8;
+            backgroundColor: '#1976D2';
+            foregroundColor: '#FFFFFF';
+            onTap: [ dispatch value: #displayModalToast ];
+            yourself);
+        add: (Label new
+            text: 'This is a Modal Page';
+            fontSize: 16;
+            alignment: #center;
+            color: '#1C1C1E';
+            yourself);
+        add: (Card new height: 180; backgroundColor: '#FFFFFF'; yourself);
+        yourself.
+    toast := self toastChrome: model.
+    (toast == nil) ifFalse: [ stack add: toast ].
+    stack add: (Button new
+        text: 'Back to Toast Page';
+        padding: 14;
+        cornerRadius: 8;
+        backgroundColor: '#1976D2';
+        foregroundColor: '#FFFFFF';
+        onTap: [ dispatch value: #closeModal ];
+        yourself).
+    ^ stack
+]
+
 ToastPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ VerticalStack new
+    | stack toast |
+    (model at: #isModalOpen) ifTrue: [
+        ^ self modalBody: model dispatch: dispatch
+    ].
+    stack := VerticalStack new
         spacing: 12;
-        add: (Label new text: 'The Toast is a timed alert that appears at the bottom of the screen by default. It is dismissed after a configurable duration of time.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-        add: (Label new text: 'Windows uses toast notifications to display toast, so the text size of the custom Toast is not applied. Make sure you switched off Focus Assist.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+        padding: 12;
+        backgroundColor: '#FFFFFF';
+        add: (Label new
+            text: 'The Toast is a timed alert that appears at the bottom of the screen by default. It is dismissed after a configurable duration of time.';
+            fontSize: 14;
+            color: '#1C1C1E';
+            yourself);
         add: (Button new
             text: 'Display Toast';
             padding: 14;
@@ -281,7 +399,10 @@ ToastPageApp >> view: model dispatch: dispatch [
             alignment: #stretch;
             onTap: [ dispatch value: #displayToastInModalButtonClicked ];
             yourself);
-        yourself
+        yourself.
+    toast := self toastChrome: model.
+    (toast == nil) ifFalse: [ stack add: toast ].
+    ^ stack
 ]
 
 "Migrated from MAUI AnimationBehaviorPage.xaml + AnimationBehaviorViewModel"
@@ -638,6 +759,9 @@ IconTintColorBehaviorPageApp >> update: msg model: model [
         '#008000' -> [ '' ].
         'Red' -> [ '#008000' ].
         'Green' -> [ '' ].
+        #handleButtonClicked -> [
+            model at: #status putImmutable: 'handleButtonClicked'
+        ].
         #_ -> [ '#FF0000' ]
     }.
     label := (color == '') ifTrue: [ 'Tint cleared' ] ifFalse: [ 'Tint ' , color ].
@@ -865,6 +989,9 @@ MaxLengthReachedBehaviorPageApp >> update: msg model: model [
 next := model at: #status putImmutable: 'MaxLengthReachedBehavior validated'.
 next at: #isValid putImmutable: true
 ].
+        #todoGap -> [
+            model at: #status putImmutable: 'todo Gap'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -997,6 +1124,9 @@ NumericValidationBehaviorPageApp >> update: msg model: model [
 next := model at: #status putImmutable: 'NumericValidationBehavior validated'.
 next at: #isValid putImmutable: true
 ].
+        #setSafeEntryValue -> [
+            model at: #status putImmutable: 'Safe Entry Value'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -1255,8 +1385,9 @@ SmalltalkMVUApp subclass: #OverflowingTitleViewPageApp
     classVariableNames: ''.
 
 OverflowingTitleViewPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #status -> ''
+    }
 ]
 
 OverflowingTitleViewPageApp >> update: msg model: model [
@@ -1265,6 +1396,9 @@ OverflowingTitleViewPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #backButtonClicked -> [
+            model at: #status putImmutable: 'back'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -1313,7 +1447,6 @@ SmalltalkMVUApp subclass: #StatusBarBehaviorPageApp
     classVariableNames: ''.
 
 StatusBarBehaviorPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
         #redSliderValue -> 0.5.
         #greenSliderValue -> 0.5.
@@ -1321,7 +1454,8 @@ StatusBarBehaviorPageApp >> init [
         #alphaSliderValue -> 1.
         #isLightContentChecked -> false.
         #isDarkContentChecked -> false.
-        #isDefaultChecked -> true
+        #isDefaultChecked -> true.
+        #status -> ''.
     }
 ]
 
@@ -1331,6 +1465,12 @@ StatusBarBehaviorPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #titleViewShellButtonClicked -> [
+            model at: #status putImmutable: 'title View Shell'
+        ].
+        #todoGap -> [
+            model at: #status putImmutable: 'todo Gap'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -1767,8 +1907,9 @@ SmalltalkMVUApp subclass: #BoolToObjectConverterPageApp
     classVariableNames: ''.
 
 BoolToObjectConverterPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #status -> ''
+    }
 ]
 
 BoolToObjectConverterPageApp >> update: msg model: model [
@@ -1777,6 +1918,9 @@ BoolToObjectConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #buttonClicked -> [
+            model at: #status putImmutable: 'button'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -1936,9 +2080,9 @@ SmalltalkMVUApp subclass: #CompareConverterPageApp
     classVariableNames: ''.
 
 CompareConverterPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
-        #sliderValue -> 0.5
+        #sliderValue -> 0.5.
+        #status -> ''.
     }
 ]
 
@@ -1948,6 +2092,9 @@ CompareConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #todoGap -> [
+            model at: #status putImmutable: 'todo Gap'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -2163,10 +2310,10 @@ SmalltalkMVUApp subclass: #IndexToArrayItemConverterPageApp
     classVariableNames: ''.
 
 IndexToArrayItemConverterPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
         #selectedIndex -> 0.
-        #value -> ''
+        #value -> ''.
+        #status -> ''.
     }
 ]
 
@@ -2176,6 +2323,9 @@ IndexToArrayItemConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #todoGap -> [
+            model at: #status putImmutable: 'todo Gap'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -2888,9 +3038,9 @@ SmalltalkMVUApp subclass: #MathExpressionConverterPageApp
     classVariableNames: ''.
 
 MathExpressionConverterPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
-        #sliderValue -> 50
+        #sliderValue -> 50.
+        #status -> ''.
     }
 ]
 
@@ -2900,6 +3050,9 @@ MathExpressionConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #todoGap -> [
+            model at: #status putImmutable: 'todo Gap'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -3608,13 +3761,13 @@ SmalltalkMVUApp subclass: #OfflineSpeechToTextPageApp
     classVariableNames: ''.
 
 OfflineSpeechToTextPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
         #isWaitingForSpeech -> false.
         #recognitionText -> 'Welcome to .NET MAUI Community Toolkit!'.
         #canStartListenExecute -> true.
         #canStopListenExecute -> false.
-        #state -> ''
+        #state -> ''.
+        #status -> ''.
     }
 ]
 
@@ -3641,6 +3794,12 @@ OfflineSpeechToTextPageApp >> update: msg model: model [
     next := next at: #canStartListenExecute putImmutable: true.
     next at: #status putImmutable: 'Listen stopped (MVP noop)'
 ].
+        #play -> [
+            model at: #status putImmutable: 'play'
+        ].
+        #stopListenWithCanceledToken -> [
+            model at: #status putImmutable: 'stop Listen With Canceled Token'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -3829,8 +3988,9 @@ SmalltalkMVUApp subclass: #ColorAnimationExtensionsPageApp
     classVariableNames: ''.
 
 ColorAnimationExtensionsPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #status -> ''
+    }
 ]
 
 ColorAnimationExtensionsPageApp >> update: msg model: model [
@@ -3839,6 +3999,9 @@ ColorAnimationExtensionsPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #button_Clicked -> [
+            model at: #status putImmutable: 'button'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -3962,13 +4125,13 @@ SmalltalkMVUApp subclass: #GravatarImageSourcePageApp
     classVariableNames: ''.
 
 GravatarImageSourcePageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
         #cacheValidityInDays -> 1.
         #defaultGravatarSelected -> ''.
         #email -> 'dsiegel@avantipoint.com'.
         #enableCache -> true.
-        #defaultGravatarItems -> #( )
+        #defaultGravatarItems -> #( ).
+        #status -> ''.
     }
 ]
 
@@ -3983,6 +4146,9 @@ GravatarImageSourcePageApp >> update: msg model: model [
         ].
         #setEnableCache -> [
             model at: #enableCache putImmutable: (msg at: #value)
+        ].
+        #todoGap -> [
+            model at: #status putImmutable: 'todo Gap'
         ].
         #_ -> [ model ]
     }
@@ -4200,6 +4366,12 @@ StateContainerPageApp >> update: msg model: model [
         'Loading' -> [ 'Success' ].
         'Success' -> [ 'Anything' ].
         'Anything' -> [ 'Loading' ].
+        #changeStateWithCustomAnimation -> [
+            model at: #status putImmutable: 'change State With Custom Animation'
+        ].
+        #changeStateWithFadeAnimation -> [
+            model at: #status putImmutable: 'change State With Fade Animation'
+        ].
         #_ -> [ 'Loading' ]
     }.
     next := model at: #currentState putImmutable: state.
@@ -4446,9 +4618,9 @@ SmalltalkMVUApp subclass: #UniformItemsLayoutPageApp
     classVariableNames: ''.
 
 UniformItemsLayoutPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
-        #items -> #( )
+        #items -> #( ).
+        #status -> ''.
     }
 ]
 
@@ -4463,6 +4635,9 @@ UniformItemsLayoutPageApp >> update: msg model: model [
         ].
         #clearItem -> [
             model at: #items putImmutable: #( )
+        ].
+        #handleAddButtonClicked -> [
+            model at: #status putImmutable: 'Add'
         ].
         #_ -> [ model ]
     }
@@ -4529,14 +4704,14 @@ SmalltalkMVUApp subclass: #NavigationBarPageApp
     classVariableNames: ''.
 
 NavigationBarPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
         #redSliderValue -> 0.
         #greenSliderValue -> 0.
         #blueSliderValue -> 0.
         #isLightContentChecked -> false.
         #isDarkContentChecked -> false.
-        #isDefaultChecked -> true
+        #isDefaultChecked -> true.
+        #status -> ''.
     }
 ]
 
@@ -4546,6 +4721,9 @@ NavigationBarPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #todoGap -> [
+            model at: #status putImmutable: 'todo Gap'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -4773,8 +4951,9 @@ SmalltalkMVUApp subclass: #AvatarViewImagesPageApp
     classVariableNames: ''.
 
 AvatarViewImagesPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #status -> ''
+    }
 ]
 
 AvatarViewImagesPageApp >> update: msg model: model [
@@ -4783,6 +4962,9 @@ AvatarViewImagesPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #setImageSourceButtonClicked -> [
+            model at: #status putImmutable: 'Image Source'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -5107,8 +5289,10 @@ SmalltalkMVUApp subclass: #AvatarViewsPageApp
     classVariableNames: ''.
 
 AvatarViewsPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #status -> ''.
+        #navigateTo -> ''
+    }
 ]
 
 AvatarViewsPageApp >> update: msg model: model [
@@ -5117,6 +5301,61 @@ AvatarViewsPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #handleAvatarViewBindablePropertiesButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open AvatarViewBindableProperties'.
+            next at: #navigateTo putImmutable: 'AvatarViewBindableProperties'
+        ].
+        #handleAvatarViewBordersButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open AvatarViewBorders'.
+            next at: #navigateTo putImmutable: 'AvatarViewBorders'
+        ].
+        #handleAvatarViewColorsButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open AvatarViewColors'.
+            next at: #navigateTo putImmutable: 'AvatarViewColors'
+        ].
+        #handleAvatarViewDayOfWeekButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open AvatarViewDayOfWeek'.
+            next at: #navigateTo putImmutable: 'AvatarViewDayOfWeek'
+        ].
+        #handleAvatarViewGesturesButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open AvatarViewGestures'.
+            next at: #navigateTo putImmutable: 'AvatarViewGestures'
+        ].
+        #handleAvatarViewImagesButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open AvatarViewImages'.
+            next at: #navigateTo putImmutable: 'AvatarViewImages'
+        ].
+        #handleAvatarViewKeyboardButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open AvatarViewKeyboard'.
+            next at: #navigateTo putImmutable: 'AvatarViewKeyboard'
+        ].
+        #handleAvatarViewRatingButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open AvatarViewRating'.
+            next at: #navigateTo putImmutable: 'AvatarViewRating'
+        ].
+        #handleAvatarViewShadowsButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open AvatarViewShadows'.
+            next at: #navigateTo putImmutable: 'AvatarViewShadows'
+        ].
+        #handleAvatarViewShapesButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open AvatarViewShapes'.
+            next at: #navigateTo putImmutable: 'AvatarViewShapes'
+        ].
+        #handleAvatarViewSizesButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open AvatarViewSizes'.
+            next at: #navigateTo putImmutable: 'AvatarViewSizes'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -5489,6 +5728,15 @@ next at: #status putImmutable: 'Cleared lines'
         #addNewLine -> [
             model at: #lines putImmutable: ((model at: #lines) addImmutable: ('Line ', (((model at: #lines) size) + 1) asString, ': 10 pts, width 10 @ ', ((((model at: #canvasWidth) > 1) ifTrue: [ model at: #canvasWidth ] ifFalse: [ 200 ])) asString, 'x', ((((model at: #canvasHeight) > 1) ifTrue: [ model at: #canvasHeight ] ifFalse: [ 200 ])) asString))
         ].
+        #generateImageButtonClicked -> [
+            model at: #status putImmutable: 'generate Image'
+        ].
+        #getCurrentDrawingViewImageClicked -> [
+            model at: #status putImmutable: 'get Current Drawing View Image'
+        ].
+        #loadPointsButtonClicked -> [
+            model at: #status putImmutable: 'load Points'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -5587,9 +5835,9 @@ SmalltalkMVUApp subclass: #ExpanderPageApp
     classVariableNames: ''.
 
 ExpanderPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
-        #contentCreators -> #( )
+        #contentCreators -> #( ).
+        #status -> ''.
     }
 ]
 
@@ -5599,6 +5847,12 @@ ExpanderPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #goToCSharpSampleClicked -> [
+            model at: #status putImmutable: 'CSharp Sample'
+        ].
+        #todoGap -> [
+            model at: #status putImmutable: 'todo Gap'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -5636,9 +5890,9 @@ SmalltalkMVUApp subclass: #LazyViewPageApp
     classVariableNames: ''.
 
 LazyViewPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
-        #hasLazyViewLoaded -> ''
+        #hasLazyViewLoaded -> ''.
+        #status -> ''.
     }
 ]
 
@@ -5648,6 +5902,9 @@ LazyViewPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #loadLazyView_Clicked -> [
+            model at: #status putImmutable: 'load Lazy View'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -5793,7 +6050,6 @@ SmalltalkMVUApp subclass: #MediaElementFromStreamPageApp
     classVariableNames: ''.
 
 MediaElementFromStreamPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
         #shouldMute -> false.
         #shouldMuteTrigger -> false.
@@ -5801,7 +6057,8 @@ MediaElementFromStreamPageApp >> init [
         #duration -> ''.
         #shouldShowPlaybackControls -> false.
         #shouldLoopPlayback -> false.
-        #shouldKeepScreenOn -> false
+        #shouldKeepScreenOn -> false.
+        #status -> ''.
     }
 ]
 
@@ -5819,6 +6076,42 @@ MediaElementFromStreamPageApp >> update: msg model: model [
         ].
         #setShouldShowPlaybackControls -> [
             model at: #shouldShowPlaybackControls putImmutable: (msg at: #value)
+        ].
+        #changeAspectClicked -> [
+            model at: #status putImmutable: 'change Aspect'
+        ].
+        #muteClicked -> [
+            model at: #status putImmutable: 'mute'
+        ].
+        #openVideoClicked -> [
+            model at: #status putImmutable: 'open Video'
+        ].
+        #pauseClicked -> [
+            model at: #status putImmutable: 'pause'
+        ].
+        #playClicked -> [
+            model at: #status putImmutable: 'play'
+        ].
+        #recordVideoClicked -> [
+            model at: #status putImmutable: 'record Video'
+        ].
+        #speedMinusClicked -> [
+            model at: #status putImmutable: 'speed Minus'
+        ].
+        #speedPlusClicked -> [
+            model at: #status putImmutable: 'speed Plus'
+        ].
+        #stopClicked -> [
+            model at: #status putImmutable: 'stop'
+        ].
+        #todoGap -> [
+            model at: #status putImmutable: 'todo Gap'
+        ].
+        #volumeMinusClicked -> [
+            model at: #status putImmutable: 'volume Minus'
+        ].
+        #volumePlusClicked -> [
+            model at: #status putImmutable: 'volume Plus'
         ].
         #_ -> [ model ]
     }
@@ -6033,7 +6326,6 @@ SmalltalkMVUApp subclass: #MediaElementPageApp
     classVariableNames: ''.
 
 MediaElementPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
         #shouldMute -> false.
         #shouldMuteTrigger -> false.
@@ -6041,7 +6333,8 @@ MediaElementPageApp >> init [
         #duration -> ''.
         #shouldShowPlaybackControls -> false.
         #shouldLoopPlayback -> false.
-        #shouldKeepScreenOn -> false
+        #shouldKeepScreenOn -> false.
+        #status -> ''.
     }
 ]
 
@@ -6059,6 +6352,51 @@ MediaElementPageApp >> update: msg model: model [
         ].
         #setShouldShowPlaybackControls -> [
             model at: #shouldShowPlaybackControls putImmutable: (msg at: #value)
+        ].
+        #addHeaderClicked -> [
+            model at: #status putImmutable: 'add Header'
+        ].
+        #changeAspectClicked -> [
+            model at: #status putImmutable: 'change Aspect'
+        ].
+        #changeSourceClicked -> [
+            model at: #status putImmutable: 'change Source'
+        ].
+        #clearHeadersClicked -> [
+            model at: #status putImmutable: 'clear Headers'
+        ].
+        #customUrlLoadButtonClicked -> [
+            model at: #status putImmutable: 'custom Url Load'
+        ].
+        #displayPopup -> [
+            model at: #status putImmutable: 'Popup'
+        ].
+        #muteClicked -> [
+            model at: #status putImmutable: 'mute'
+        ].
+        #pauseClicked -> [
+            model at: #status putImmutable: 'pause'
+        ].
+        #playClicked -> [
+            model at: #status putImmutable: 'play'
+        ].
+        #speedMinusClicked -> [
+            model at: #status putImmutable: 'speed Minus'
+        ].
+        #speedPlusClicked -> [
+            model at: #status putImmutable: 'speed Plus'
+        ].
+        #stopClicked -> [
+            model at: #status putImmutable: 'stop'
+        ].
+        #todoGap -> [
+            model at: #status putImmutable: 'todo Gap'
+        ].
+        #volumeMinusClicked -> [
+            model at: #status putImmutable: 'volume Minus'
+        ].
+        #volumePlusClicked -> [
+            model at: #status putImmutable: 'volume Plus'
         ].
         #_ -> [ model ]
     }
@@ -6325,8 +6663,10 @@ SmalltalkMVUApp subclass: #MediaElementsPageApp
     classVariableNames: ''.
 
 MediaElementsPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #status -> ''.
+        #navigateTo -> ''
+    }
 ]
 
 MediaElementsPageApp >> update: msg model: model [
@@ -6335,6 +6675,29 @@ MediaElementsPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #handleMediaElementButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open MediaElement'.
+            next at: #navigateTo putImmutable: 'MediaElement'
+        ].
+        #handleMediaElementCarouselViewButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open MediaElementCarouselView'.
+            next at: #navigateTo putImmutable: 'MediaElementCarouselView'
+        ].
+        #handleMediaElementCollectionViewButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open MediaElementCollectionView'.
+            next at: #navigateTo putImmutable: 'MediaElementCollectionView'
+        ].
+        #handleMediaElementFromStreamButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open MediaElementFromStream'.
+            next at: #navigateTo putImmutable: 'MediaElementFromStream'
+        ].
+        #handleMediaElementMultipleWindowsButtonClicked -> [
+            model at: #status putImmutable: 'Media Element Multiple Windows'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -6404,8 +6767,9 @@ SmalltalkMVUApp subclass: #PopupLayoutAlignmentPageApp
     classVariableNames: ''.
 
 PopupLayoutAlignmentPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #status -> ''
+    }
 ]
 
 PopupLayoutAlignmentPageApp >> update: msg model: model [
@@ -6414,6 +6778,9 @@ PopupLayoutAlignmentPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #showPopupButtonClicked -> [
+            model at: #status putImmutable: 'Popup'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -6683,10 +7050,10 @@ SmalltalkMVUApp subclass: #PopupsPageApp
     classVariableNames: ''.
 
 PopupsPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
     ^ #{
         #pageOverlayBackgroundColor -> ''.
-        #status -> ''
+        #status -> ''.
+        #navigateTo -> ''.
     }
 ]
 
@@ -6716,6 +7083,79 @@ next at: #status putImmutable: 'showPopupContent'
 next := model at: #isPopupOpen putImmutable: true.
 next at: #status putImmutable: 'complexPopupOpened'
 ].
+        #handleButtonPopupButtonClicked -> [
+            model at: #status putImmutable: 'Button Popup'
+        ].
+        #handleCollectionViewPopupClicked -> [
+            model at: #status putImmutable: 'Collection View Popup'
+        ].
+        #handleComplexPopupClicked -> [
+            model at: #status putImmutable: 'Complex Popup'
+        ].
+        #handleDisappearingPopupClicked -> [
+            model at: #status putImmutable: 'Disappearing Popup'
+        ].
+        #handleModalPopupInCustomNavigationPage -> [
+            model at: #status putImmutable: 'Modal Popup In Custom Navigation Page'
+        ].
+        #handleMultipleButtonPopupButtonClicked -> [
+            model at: #status putImmutable: 'Multiple Button Popup'
+        ].
+        #handleNoOutsideTapDismissPopupClicked -> [
+            model at: #status putImmutable: 'No Outside Tap Dismiss Popup'
+        ].
+        #handleOpenedEventSimplePopupButtonClicked -> [
+            model at: #status putImmutable: 'Opened Event Simple Popup'
+        ].
+        #handlePopupAppThemeButtonClicked -> [
+            model at: #status putImmutable: 'Popup App Theme'
+        ].
+        #handlePopupLayoutAlignmentButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open PopupLayoutAlignment'.
+            next at: #navigateTo putImmutable: 'PopupLayoutAlignment'
+        ].
+        #handlePopupPositionButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open PopupPosition'.
+            next at: #navigateTo putImmutable: 'PopupPosition'
+        ].
+        #handlePopupSizingIssuesButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open PopupSizingIssues'.
+            next at: #navigateTo putImmutable: 'PopupSizingIssues'
+        ].
+        #handleReturnResultPopupButtonClicked -> [
+            model at: #status putImmutable: 'Return Result Popup'
+        ].
+        #handleSelfClosingPopupButtonClicked -> [
+            model at: #status putImmutable: 'Self Closing Popup'
+        ].
+        #handleShowPopupInAppearingButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open ShowPopupInOnAppearing'.
+            next at: #navigateTo putImmutable: 'ShowPopupInOnAppearing'
+        ].
+        #handleSimplePopupButtonClicked -> [
+            model at: #status putImmutable: 'Simple Popup'
+        ].
+        #handleSoftInputKeyboardPopupClicked -> [
+            model at: #status putImmutable: 'Soft Input Keyboard Popup'
+        ].
+        #handleStylePopupButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open StylePopup'.
+            next at: #navigateTo putImmutable: 'StylePopup'
+        ].
+        #handleToggleSizePopupButtonClicked -> [
+            model at: #status putImmutable: 'Toggle Size Popup'
+        ].
+        #handleTransparentPopupButtonClicked -> [
+            model at: #status putImmutable: 'Transparent Popup'
+        ].
+        #handleXamlBindingPopupPopupButtonClicked -> [
+            model at: #status putImmutable: 'Xaml Binding Popup Popup'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -7242,8 +7682,10 @@ SmalltalkMVUApp subclass: #RatingViewsPageApp
     classVariableNames: ''.
 
 RatingViewsPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #status -> ''.
+        #navigateTo -> ''
+    }
 ]
 
 RatingViewsPageApp >> update: msg model: model [
@@ -7252,6 +7694,19 @@ RatingViewsPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #handleRatingViewCsharpButtonClicked -> [
+            model at: #status putImmutable: 'Rating View Csharp'
+        ].
+        #handleRatingViewShowcaseButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open RatingViewShowcase'.
+            next at: #navigateTo putImmutable: 'RatingViewShowcase'
+        ].
+        #handleRatingViewXamlButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open RatingViewXaml'.
+            next at: #navigateTo putImmutable: 'RatingViewXaml'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -7302,8 +7757,9 @@ SmalltalkMVUApp subclass: #RatingViewXamlPageApp
     classVariableNames: ''.
 
 RatingViewXamlPageApp >> init [
-    <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #status -> ''
+    }
 ]
 
 RatingViewXamlPageApp >> update: msg model: model [
@@ -7312,6 +7768,9 @@ RatingViewXamlPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #todoGap -> [
+            model at: #status putImmutable: 'todo Gap'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -7885,12 +8344,27 @@ AppShellApp >> update: msg model: model [
 
 AppShellApp >> forwardSampleMsg: inner model: model [
     <protocol: 'mvu-lifecycle'>
-    | page res sampleModel cmd next |
+    | page res sampleModel cmd next nav dest initModel |
     page := self classForSample: (model at: #sample).
     (page == nil) ifTrue: [ ^ model ].
     res := page new update: inner model: (model at: #sampleModel).
     cmd := res cmd.
     sampleModel := (cmd == nil) ifTrue: [ res ] ifFalse: [ res model ].
+    nav := sampleModel at: #navigateTo.
+    (((nav == nil) ifTrue: [ '' ] ifFalse: [ nav asString ]) size > 0) ifTrue: [
+        dest := nav asString.
+        page := self classForSample: dest.
+        (page == nil) ifTrue: [
+            next := model at: #sampleModel putImmutable: (sampleModel at: #navigateTo putImmutable: '').
+            (cmd == nil) ifTrue: [ ^ next ].
+            ^ next withCmd: cmd
+        ].
+        initModel := page new init.
+        next := model.
+        next := next at: #sample putImmutable: dest.
+        next := next at: #sampleModel putImmutable: initModel.
+        ^ next
+    ].
     next := model at: #sampleModel putImmutable: sampleModel.
     (cmd == nil) ifTrue: [ ^ next ].
     ^ next withCmd: cmd
@@ -8077,9 +8551,18 @@ AppShellApp >> welcomeBody [
         yourself
 ]
 
+AppShellApp >> sampleStatusText: sampleModel [
+    <protocol: 'ui-views'>
+    | status |
+    (sampleModel == nil) ifTrue: [ ^ '' ].
+    status := sampleModel at: #status.
+    (status == nil) ifTrue: [ ^ '' ].
+    ^ status asString
+]
+
 AppShellApp >> detailBody: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | route sample page |
+    | route sample page status body |
     route := (model at: #route) asString.
     sample := (model at: #sample) asString.
     (sample size > 0) ifTrue: [
@@ -8087,9 +8570,22 @@ AppShellApp >> detailBody: model dispatch: dispatch [
         (page == nil) ifTrue: [
             ^ Label new text: ('No PageApp mapped for ' , sample); color: '#B00020'; yourself
         ].
-        ^ page new
+        body := page new
             view: (model at: #sampleModel)
-            dispatch: [ :m | dispatch value: #{ #type -> #sampleMsg. #msg -> m } ]
+            dispatch: [ :m | dispatch value: #{ #type -> #sampleMsg. #msg -> m } ].
+        status := self sampleStatusText: (model at: #sampleModel).
+        (status size = 0) ifTrue: [ ^ body ].
+        ^ VerticalStack new
+            spacing: 8;
+            backgroundColor: '#FFFFFF';
+            add: body;
+            add: (Label new
+                text: status;
+                padding: 12;
+                fontSize: 13;
+                color: '#3C3C43';
+                yourself);
+            yourself
     ].
     ^ route match: #{
         'Welcome' -> [ self welcomeBody ].
