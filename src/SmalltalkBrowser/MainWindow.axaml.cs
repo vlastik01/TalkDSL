@@ -606,44 +606,40 @@ public class LiveDesktopAppWindow : Window
         {
             await foreach (var work in _mvuQueue.Reader.ReadAllAsync(ct))
             {
-                using (_workspace.Interpreter.Debugger.BindCancellation(ct))
+                // Avalonia controls (Flyout/SplitView, brushes, Cursor, …) must mutate on the UI
+                // thread. Running the whole MVU cycle there avoids "Call from invalid thread"
+                // when onTap/onSelect blocks call dispatch → view rebuild.
+                await Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    try
-                    {
-                        work();
-                    }
-                    catch (DebugAbortedException)
-                    {
-                        if (ct.IsCancellationRequested || _isClosed)
-                            break;
+                    if (ct.IsCancellationRequested || _isClosed)
+                        return;
 
-                        var stateText = "State: " + SmalltalkInterpreter.FormatValue(_model) + " (debug aborted)";
-                        Dispatcher.UIThread.Post(() =>
+                    using (_workspace.Interpreter.Debugger.BindCancellation(ct))
+                    {
+                        try
+                        {
+                            work();
+                        }
+                        catch (DebugAbortedException)
                         {
                             if (_isClosed) return;
-                            _stateBar.Text = stateText;
-                        });
-                    }
-                    catch (Exception ex)
-                    {
-                        if (ct.IsCancellationRequested || _isClosed)
-                            break;
-
-                        Dispatcher.UIThread.Post(() =>
+                            _stateBar.Text = "State: " + SmalltalkInterpreter.FormatValue(_model) + " (debug aborted)";
+                        }
+                        catch (Exception ex)
                         {
                             if (_isClosed) return;
                             _stateBar.Text = $"Runtime error: {ex.Message}";
-                        });
+                        }
+                        finally
+                        {
+                            // Preserve an active Step Into/Over session across queued MVU work;
+                            // only clears when idle (Continue) so the next message is not sticky-stepping.
+                            _workspace.Interpreter.Debugger.ResetStepState();
+                            Interlocked.Decrement(ref _pendingCount);
+                            _onCycleFinished?.Invoke();
+                        }
                     }
-                    finally
-                    {
-                        // Preserve an active Step Into/Over session across queued MVU work;
-                        // only clears when idle (Continue) so the next message is not sticky-stepping.
-                        _workspace.Interpreter.Debugger.ResetStepState();
-                        Interlocked.Decrement(ref _pendingCount);
-                        _onCycleFinished?.Invoke();
-                    }
-                }
+                });
             }
         }
         catch (OperationCanceledException)
@@ -698,12 +694,16 @@ public class LiveDesktopAppWindow : Window
 
     private void RenderCurrentModel()
     {
-        var dispatchBlock = new NativeDispatchBlock(_workspace.Interpreter, DispatchMessage);
+        // Always serialize dispatch through the MVU queue (never call DispatchMessage
+        // inline from a widget callback — that raced the UI thread with Flyout rebuilds).
+        var dispatchBlock = new NativeDispatchBlock(
+            _workspace.Interpreter,
+            msg => EnqueueMvuWork(() => DispatchMessage(msg)));
 
         var rootWidget = _workspace.Interpreter.SendMessage(_instance, "view:dispatch:", _model, dispatchBlock);
         var stateText = FormatStateBarText();
 
-        Dispatcher.UIThread.Post(() =>
+        void Apply()
         {
             if (_isClosed) return;
             if (rootWidget is StWidgetNode w)
@@ -725,7 +725,12 @@ public class LiveDesktopAppWindow : Window
                 }
             }
             _stateBar.Text = stateText;
-        });
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            Apply();
+        else
+            Dispatcher.UIThread.Post(Apply);
     }
 
     private Control BuildOrUpdateFlyout(StWidgetNode node)
