@@ -763,6 +763,8 @@ public class LiveDesktopAppWindow : Window
         }
 
         split.OpenPaneLength = paneWidth;
+        // Locked: Flyout must always overlay + shade the detail — never Inline (that pushes content).
+        split.DisplayMode = SplitViewDisplayMode.Overlay;
         split.UseLightDismissOverlayMode = true;
         split.PaneBackground = new SolidColorBrush(Color.Parse("#FFFFFF"));
         split.Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null;
@@ -779,35 +781,9 @@ public class LiveDesktopAppWindow : Window
             Child = detail
         };
 
-        // Mac Catalyst MAUI FlyoutPage: Inline split on wide viewports, Overlay (popover) when compact.
-        const double wideBreakpoint = 720;
-        void SyncFlyoutChrome()
-        {
-            if (split.Bounds.Width <= 0) return;
-            var wide = split.Bounds.Width >= wideBreakpoint;
-            var mode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
-            if (split.DisplayMode == mode) return;
-            _flyoutApplyingModel = true;
-            try
-            {
-                var reopen = split.IsPaneOpen;
-                if (reopen)
-                    split.IsPaneOpen = false;
-                split.DisplayMode = mode;
-                if (reopen)
-                    split.IsPaneOpen = true;
-            }
-            finally
-            {
-                _flyoutApplyingModel = false;
-            }
-        }
-
         if (!_flyoutHandlersWired)
         {
             _flyoutHandlersWired = true;
-            split.AttachedToVisualTree += (_, _) => SyncFlyoutChrome();
-            split.SizeChanged += (_, _) => SyncFlyoutChrome();
             // Arm only after the opening click's pointer release has been processed; otherwise
             // Overlay light-dismiss on the detail "Open menu" button closes the pane immediately.
             split.PaneOpened += (_, _) =>
@@ -821,11 +797,6 @@ public class LiveDesktopAppWindow : Window
                 // Allow MVU-driven IsPaneOpen=false to proceed (otherwise the pane sticks open forever).
                 if (_flyoutApplyingModel)
                     return;
-                // Inline (Mac-wide) never light-dismisses; only Overlay does.
-                var overlay = split.DisplayMode is SplitViewDisplayMode.Overlay
-                    or SplitViewDisplayMode.CompactOverlay;
-                if (!overlay)
-                    return;
                 // Ignore the light-dismiss that rides the same gesture that opened the pane.
                 if (!_flyoutDismissArmed)
                 {
@@ -837,10 +808,6 @@ public class LiveDesktopAppWindow : Window
                 if (_flyoutOnDismiss is StBlock dismissBlock)
                     EnqueueMvuWork(() => dismissBlock.Value());
             };
-        }
-        else
-        {
-            SyncFlyoutChrome();
         }
 
         if (!isOpen)

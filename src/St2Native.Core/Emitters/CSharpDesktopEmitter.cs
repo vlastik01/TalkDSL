@@ -792,7 +792,6 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
             }
             case "Flyout":
             {
-                const double wideBreakpoint = 720;
                 var paneWidth = node.DoubleProp("paneWidth", 250);
                 var isOpen = node.BoolProp("isOpen");
                 var paneNode = node.Children.ElementAtOrDefault(0);
@@ -802,6 +801,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 {
                     OpenPaneLength = paneWidth,
                     CompactPaneLength = 0,
+                    // Locked: always Overlay + shade. Never Inline (that pushes the detail).
                     DisplayMode = SplitViewDisplayMode.Overlay,
                     IsPaneOpen = isOpen,
                     UseLightDismissOverlayMode = true,
@@ -819,7 +819,6 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 };
                 // Light-dismiss can fire on the same pointer release that opened the pane.
                 // Arm once on closed→open; keep the flag across MVU rebuilds while still open.
-                var adjusting = false;
                 if (!isOpen)
                 {
                     _flyoutWasOpen = false;
@@ -831,39 +830,12 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Dispatcher.UIThread.Post(() => _flyoutDismissArmed = true);
                 }
                 _flyoutWasOpen = isOpen;
-                void SyncChrome()
-                {
-                    if (split.Bounds.Width <= 0) return;
-                    var wide = split.Bounds.Width >= wideBreakpoint;
-                    var mode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
-                    if (split.DisplayMode == mode) return;
-                    // Close before changing mode. Avalonia keeps the overlay light-dismiss
-                    // subscription if the pane is already open when DisplayMode becomes Inline.
-                    adjusting = true;
-                    try
-                    {
-                        var reopen = split.IsPaneOpen;
-                        if (reopen)
-                            split.IsPaneOpen = false;
-                        split.DisplayMode = mode;
-                        if (reopen)
-                            split.IsPaneOpen = true;
-                    }
-                    finally
-                    {
-                        adjusting = false;
-                    }
-                }
-                split.AttachedToVisualTree += (_, _) => SyncChrome();
-                split.SizeChanged += (_, _) => SyncChrome();
                 var onDismiss = node.GetProp("onDismiss");
                 if (onDismiss is not null)
                 {
                     split.PaneClosing += (_, e) =>
                     {
-                        var overlay = split.DisplayMode is SplitViewDisplayMode.Overlay
-                            or SplitViewDisplayMode.CompactOverlay;
-                        if (adjusting || !overlay || !isOpen) return;
+                        if (!isOpen) return;
                         if (!_flyoutDismissArmed)
                         {
                             e.Cancel = true;
