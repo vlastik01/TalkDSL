@@ -3893,11 +3893,13 @@ DockLayoutPageApp >> simpleDockDemo [
     <protocol: 'ui-views'>
     ^ Card new
         height: 400;
-        padding: 16;
+        padding: 20;
         backgroundColor: '#F5F5F5';
         cornerRadius: 8;
         add: (DockPanel new
             lastChildFill: true;
+            horizontalSpacing: 15;
+            verticalSpacing: 10;
             add: ((self dockChip: 'Top') dock: #top; height: 50; yourself);
             add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
             add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
@@ -3911,11 +3913,13 @@ DockLayoutPageApp >> multiTopDockDemo [
     <protocol: 'ui-views'>
     ^ Card new
         height: 400;
-        padding: 16;
+        padding: 20;
         backgroundColor: '#F5F5F5';
         cornerRadius: 8;
         add: (DockPanel new
             lastChildFill: true;
+            horizontalSpacing: 15;
+            verticalSpacing: 10;
             add: ((self dockChip: 'Top1') dock: #top; height: 50; yourself);
             add: ((self dockChip: 'Top2') dock: #top; height: 50; yourself);
             add: ((self dockChip: 'Top3') dock: #top; height: 50; yourself);
@@ -3931,11 +3935,13 @@ DockLayoutPageApp >> multiCenterDockDemo [
     <protocol: 'ui-views'>
     ^ Card new
         height: 400;
-        padding: 16;
+        padding: 20;
         backgroundColor: '#F5F5F5';
         cornerRadius: 8;
         add: (DockPanel new
             lastChildFill: true;
+            horizontalSpacing: 15;
+            verticalSpacing: 10;
             add: ((self dockChip: 'Top') dock: #top; height: 50; yourself);
             add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
             add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);
@@ -3955,11 +3961,13 @@ DockLayoutPageApp >> noExpandDockDemo [
     "ShouldExpandLastChild=false — center stays intrinsic rather than filling."
     ^ Card new
         height: 400;
-        padding: 16;
+        padding: 20;
         backgroundColor: '#F5F5F5';
         cornerRadius: 8;
         add: (DockPanel new
             lastChildFill: false;
+            horizontalSpacing: 15;
+            verticalSpacing: 10;
             add: ((self dockChip: 'Top') dock: #top; height: 50; yourself);
             add: ((self dockChip: 'Bottom') dock: #bottom; height: 70; yourself);
             add: ((self dockChip: 'Left') dock: #left; width: 80; yourself);

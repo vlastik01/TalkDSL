@@ -577,7 +577,13 @@ public static class BuiltInClassCatalog
                     "\"When true (default), the last child without a dock: edge fills the remaining space.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aBoolean"),
                 M("DockPanel", "spacing:", "layout", false,
-                    "\"Optional gap hint between docked regions (host may approximate).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "\"Uniform gap between docked regions (sets both horizontal and vertical when host supports it).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("DockPanel", "horizontalSpacing:", "layout", false,
+                    "\"Gap between left/right docked children and the fill region (MAUI HorizontalSpacing).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("DockPanel", "verticalSpacing:", "layout", false,
+                    "\"Gap between top/bottom docked children and the fill region (MAUI VerticalSpacing).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "pixels")
             }),
 

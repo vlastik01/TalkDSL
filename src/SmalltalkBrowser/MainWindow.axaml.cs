@@ -924,12 +924,25 @@ public class LiveDesktopAppWindow : Window
             }
             case "Card":
             {
-                var sp = new StackPanel
+                // Single child (e.g. DockPanel) must stretch into the card — a StackPanel
+                // would only give it its desired size and break LastChildFill docking.
+                Control cardContent;
+                if (node.Children.Count == 1)
                 {
-                    Orientation = Orientation.Vertical,
-                    Spacing = GetDoubleProp(node, "spacing", 8)
-                };
-                foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
+                    cardContent = BuildControl(node.Children[0]);
+                    cardContent.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    cardContent.VerticalAlignment = VerticalAlignment.Stretch;
+                }
+                else
+                {
+                    var sp = new StackPanel
+                    {
+                        Orientation = Orientation.Vertical,
+                        Spacing = GetDoubleProp(node, "spacing", 8)
+                    };
+                    foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
+                    cardContent = sp;
+                }
                 var card = new Border
                 {
                     // MAUI ContentView / frame: white surface, light hairline.
@@ -940,7 +953,7 @@ public class LiveDesktopAppWindow : Window
                     BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
                     BorderThickness = new Avalonia.Thickness(1),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Child = sp
+                    Child = cardContent
                 };
                 var cardTap = GetProp(node, "onTap") ?? node.OnTap;
                 var cardAnim = GetProp(node, "animateOnTap");
@@ -1262,8 +1275,17 @@ public class LiveDesktopAppWindow : Window
             {
                 // MAUI DockLayout stand-in: dock: #top/#bottom/#left/#right on children;
                 // last undocked (or dock: #fill/#center) child fills the remainder.
+                // Spacing mirrors MAUI HorizontalSpacing / VerticalSpacing (gaps between chips).
                 var lastFill = GetProp(node, "lastChildFill") is not false;
-                var panel = new DockPanel { LastChildFill = lastFill };
+                var gap = GetDoubleProp(node, "spacing", 0);
+                var hGap = GetDoubleProp(node, "horizontalSpacing", gap > 0 ? gap : 15);
+                var vGap = GetDoubleProp(node, "verticalSpacing", gap > 0 ? gap : 10);
+                var panel = new DockPanel
+                {
+                    LastChildFill = lastFill,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
                 foreach (var c in node.Children)
                 {
                     var child = BuildControl(c);
@@ -1271,17 +1293,18 @@ public class LiveDesktopAppWindow : Window
                     var dockName = dockRaw is StSymbol sym
                         ? sym.Name
                         : dockRaw?.ToString()?.TrimStart('#');
+                    Dock? edge = null;
                     if (!string.IsNullOrWhiteSpace(dockName) &&
                         !dockName.Equals("fill", StringComparison.OrdinalIgnoreCase) &&
                         !dockName.Equals("center", StringComparison.OrdinalIgnoreCase))
                     {
-                        var edge = dockName.ToLowerInvariant() switch
+                        edge = dockName.ToLowerInvariant() switch
                         {
                             "top" => Dock.Top,
                             "bottom" => Dock.Bottom,
                             "left" => Dock.Left,
                             "right" => Dock.Right,
-                            _ => (Dock?)null
+                            _ => null
                         };
                         if (edge is { } d)
                             DockPanel.SetDock(child, d);
@@ -1291,6 +1314,16 @@ public class LiveDesktopAppWindow : Window
                         child.HorizontalAlignment = HorizontalAlignment.Stretch;
                         child.VerticalAlignment = VerticalAlignment.Stretch;
                     }
+
+                    // Leave visible canvas between chips (otherwise purple regions fuse).
+                    child.Margin = edge switch
+                    {
+                        Dock.Top => new Avalonia.Thickness(0, 0, 0, vGap),
+                        Dock.Bottom => new Avalonia.Thickness(0, vGap, 0, 0),
+                        Dock.Left => new Avalonia.Thickness(0, 0, hGap, 0),
+                        Dock.Right => new Avalonia.Thickness(hGap, 0, 0, 0),
+                        _ => new Avalonia.Thickness(0)
+                    };
                     panel.Children.Add(child);
                 }
                 control = panel;
