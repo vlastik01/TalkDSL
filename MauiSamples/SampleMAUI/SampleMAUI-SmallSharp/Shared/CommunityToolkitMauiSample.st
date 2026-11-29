@@ -54,11 +54,23 @@ SnackbarPageApp >> update: msg model: model [
             next withCmd: (Cmd cancel: #snackbarAuto)
         ].
         #displaySnackbarInModalButtonClicked -> [
-            model at: #isModalOpen putImmutable: true
+            next := model.
+            next := next at: #isModalOpen putImmutable: true.
+            next := next at: #snackbarShown putImmutable: false.
+            next := next at: #snackbarKind putImmutable: #none.
+            next := next at: #snackbarText putImmutable: ''.
+            next := next at: #customButtonText putImmutable: 'Display Custom Snackbar'.
+            next := next at: #status putImmutable: ''.
+            next withCmd: (Cmd cancel: #snackbarAuto)
         ].
         #closeModal -> [
-            next := model at: #isModalOpen putImmutable: false.
-            next at: #snackbarShown putImmutable: false
+            next := model.
+            next := next at: #isModalOpen putImmutable: false.
+            next := next at: #snackbarShown putImmutable: false.
+            next := next at: #snackbarKind putImmutable: #none.
+            next := next at: #snackbarText putImmutable: ''.
+            next := next at: #status putImmutable: ''.
+            next withCmd: (Cmd cancel: #snackbarAuto)
         ].
         #displayModalSnackbar -> [
             next := model.
@@ -93,11 +105,75 @@ SnackbarPageApp >> update: msg model: model [
     }
 ]
 
-SnackbarPageApp >> view: model dispatch: dispatch [
+SnackbarPageApp >> snackbarChrome: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | stack snackBg snackFg |
+    | snackBg snackFg action |
+    (model at: #snackbarShown) ifFalse: [ ^ nil ].
     snackBg := ((model at: #snackbarKind) == #custom) ifTrue: [ '#E53935' ] ifFalse: [ '#323232' ].
     snackFg := ((model at: #snackbarKind) == #custom) ifTrue: [ '#4CAF50' ] ifFalse: [ '#FFFFFF' ].
+    action := ((model at: #snackbarKind) == #custom) ifTrue: [ 'Change Color' ] ifFalse: [ 'OK' ].
+    ^ Card new
+        padding: 12;
+        cornerRadius: 10;
+        backgroundColor: snackBg;
+        add: (HorizontalStack new
+            spacing: 12;
+            add: (Label new
+                text: (model at: #snackbarText) asString;
+                fontSize: 14;
+                color: snackFg;
+                yourself);
+            add: (Button new
+                text: action;
+                padding: 8;
+                cornerRadius: 6;
+                backgroundColor: '#424242';
+                foregroundColor: (((model at: #snackbarKind) == #custom) ifTrue: [ '#FFEB3B' ] ifFalse: [ '#90CAF9' ]);
+                onTap: [ dispatch value: #dismissSnackbar ];
+                yourself);
+            yourself);
+        yourself
+]
+
+SnackbarPageApp >> modalBody: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    "MAUI PushModalAsync stand-in: replaces the page; buttons near bottom; snackbar above them."
+    | stack snack |
+    stack := VerticalStack new
+        spacing: 12;
+        padding: 12;
+        backgroundColor: '#FFFFFF';
+        add: (Card new height: 220; backgroundColor: '#FFFFFF'; yourself);
+        yourself.
+    snack := self snackbarChrome: model dispatch: dispatch.
+    (snack == nil) ifFalse: [ stack add: snack ].
+    stack add: (Button new
+        text: 'Display Snackbar';
+        padding: 14;
+        cornerRadius: 8;
+        backgroundColor: '#1976D2';
+        foregroundColor: '#FFFFFF';
+        alignment: #center;
+        onTap: [ dispatch value: #displayModalSnackbar ];
+        yourself).
+    stack add: (Button new
+        text: 'Back to Snackbar Page';
+        padding: 14;
+        cornerRadius: 8;
+        backgroundColor: '#1976D2';
+        foregroundColor: '#FFFFFF';
+        alignment: #center;
+        onTap: [ dispatch value: #closeModal ];
+        yourself).
+    ^ stack
+]
+
+SnackbarPageApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | stack snack |
+    (model at: #isModalOpen) ifTrue: [
+        ^ self modalBody: model dispatch: dispatch
+    ].
     stack := VerticalStack new
         spacing: 12;
         padding: 12;
@@ -144,57 +220,8 @@ SnackbarPageApp >> view: model dispatch: dispatch [
             color: '#1C1C1E';
             yourself);
         yourself.
-    ((model at: #isModalOpen) == true) ifTrue: [
-        stack add: (Card new
-            padding: 16;
-            cornerRadius: 12;
-            backgroundColor: '#F2F2F7';
-            add: (VerticalStack new
-                spacing: 12;
-                alignment: #center;
-                add: (Label new text: 'Modal page'; bold; fontSize: 16; color: '#1C1C1E'; yourself);
-                add: (Button new
-                    text: 'Display Snackbar';
-                    padding: 12;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    foregroundColor: '#FFFFFF';
-                    onTap: [ dispatch value: #displayModalSnackbar ];
-                    yourself);
-                add: (Button new
-                    text: 'Back to Snackbar Page';
-                    padding: 12;
-                    cornerRadius: 8;
-                    backgroundColor: '#E5E5EA';
-                    foregroundColor: '#1C1C1E';
-                    onTap: [ dispatch value: #closeModal ];
-                    yourself);
-                yourself);
-            yourself)
-    ].
-    ((model at: #snackbarShown) == true) ifTrue: [
-        stack add: (Card new
-            padding: 12;
-            cornerRadius: 10;
-            backgroundColor: snackBg;
-            add: (HorizontalStack new
-                spacing: 12;
-                add: (Label new
-                    text: (model at: #snackbarText) asString;
-                    fontSize: 14;
-                    color: snackFg;
-                    yourself);
-                add: (Button new
-                    text: (((model at: #snackbarKind) == #custom) ifTrue: [ 'Change Color' ] ifFalse: [ 'OK' ]);
-                    padding: 8;
-                    cornerRadius: 6;
-                    backgroundColor: '#00000000';
-                    foregroundColor: (((model at: #snackbarKind) == #custom) ifTrue: [ '#FFEB3B' ] ifFalse: [ '#90CAF9' ]);
-                    onTap: [ dispatch value: #dismissSnackbar ];
-                    yourself);
-                yourself);
-            yourself)
-    ].
+    snack := self snackbarChrome: model dispatch: dispatch.
+    (snack == nil) ifFalse: [ stack add: snack ].
     ^ stack
 ]
 
