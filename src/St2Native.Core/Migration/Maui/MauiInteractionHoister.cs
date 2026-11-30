@@ -1091,6 +1091,96 @@ public static class MauiInteractionHoister
                 Summary = $"IsEnabled binding → model #{key}."
             });
         }
+
+        // Attached property (not Entry.Behaviors child): mct:SetFocusOnEntryCompletedBehavior.NextElement.
+        TryHoistSetFocusOnEntryCompleted(node, page, vm, project);
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>SetFocusOnEntryCompletedBehavior.NextElement</c> →
+    /// <c>focusKey:</c> / <c>nextFocusKey:</c> on TextField (Live Enter advances focus).
+    /// </summary>
+    private static bool TryHoistSetFocusOnEntryCompleted(
+        MauiXamlNode node,
+        MauiPageInfo page,
+        MauiViewModelInfo vm,
+        MauiProjectInfo project)
+    {
+        if (!TryGetNextElementRaw(node, out var nextRaw))
+            return false;
+
+        var nextXamlName = ResolveXamlReferenceName(nextRaw);
+        if (string.IsNullOrWhiteSpace(nextXamlName))
+            return false;
+
+        if (!TryGetXamlName(node, out var selfName) || string.IsNullOrWhiteSpace(selfName))
+            selfName = node.ElementName + node.Line;
+
+        var selfKey = MauiNaming.ToCamelCase(selfName);
+        var nextKey = MauiNaming.ToCamelCase(nextXamlName);
+        node.Attributes["focusKey"] = selfKey;
+        node.Attributes["nextFocusKey"] = nextKey;
+
+        var target = FindNodeByXName(page.RootContent, nextXamlName)
+            ?? FindNodeByXName(page.FlyoutContent, nextXamlName)
+            ?? FindNodeByXName(page.DetailContent, nextXamlName);
+        if (target is not null)
+            target.Attributes["focusKey"] = nextKey;
+
+        Record(project, vm, new MauiHoistedInteraction
+        {
+            Kind = "Behavior",
+            SourceType = "SetFocusOnEntryCompletedBehavior",
+            SourceFile = page.XamlFilePath,
+            Line = node.Line,
+            ControlElement = node.ElementName,
+            Summary = $"SetFocusOnEntryCompleted.NextElement → focusKey: #{selfKey}; nextFocusKey: #{nextKey}."
+        });
+        return true;
+    }
+
+    private static bool TryGetNextElementRaw(MauiXamlNode node, out string raw)
+    {
+        foreach (var key in new[]
+                 {
+                     "SetFocusOnEntryCompletedBehavior.NextElement",
+                     "NextElement"
+                 })
+        {
+            if (node.Attributes.TryGetValue(key, out raw!) && !string.IsNullOrWhiteSpace(raw))
+                return true;
+        }
+
+        foreach (var kv in node.Attributes)
+        {
+            if (kv.Key.Contains("SetFocusOnEntryCompleted", StringComparison.OrdinalIgnoreCase) &&
+                kv.Key.EndsWith("NextElement", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(kv.Value))
+            {
+                raw = kv.Value;
+                return true;
+            }
+        }
+
+        raw = "";
+        return false;
+    }
+
+    private static string? ResolveXamlReferenceName(string raw)
+    {
+        var fromMarkup = ExtractReferenceName(raw);
+        if (!string.IsNullOrWhiteSpace(fromMarkup))
+            return fromMarkup;
+
+        var cleaned = raw.Trim().Trim('{', '}').Trim();
+        if (cleaned.StartsWith("x:Reference", StringComparison.OrdinalIgnoreCase))
+            return ExtractReferenceName("{" + cleaned + "}");
+
+        if (cleaned.Length > 0 &&
+            cleaned.IndexOfAny(new[] { ' ', '{', '}', '=', ',' }) < 0)
+            return cleaned;
+
+        return null;
     }
 
     private static IEnumerable<MauiXamlNode> EnumerateSetters(MauiXamlNode parent)

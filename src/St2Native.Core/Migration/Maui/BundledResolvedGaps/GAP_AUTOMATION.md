@@ -15,3 +15,16 @@
 
 ## Prefer
 Declarative widget props / MVU over Platforms/*.st and `smallsharp.interop.json`.
+
+## Generic first (reuse on other MAUI apps)
+Do **not** treat Sample Shared `.st` as the only deliverable. Every parity fix should land in reusable layers when possible:
+
+1. Live host + desktop emitter (widget props / events)
+2. Interpreter helpers (shared string/number/mask logic)
+3. `BuiltInClassCatalog` (new props)
+4. `MauiInteractionHoister` (XAML Behavior / attached prop → attributes)
+5. `SmallSharpMvuEmitter` (attributes → TalkDSL cascades)
+6. `BundledResolvedGaps/<Name>.md` (Resolved + `#msg -> [ … ]` for remigrate stub fill)
+7. Cheap migrate test in `tests/St2Native.Core.Tests/`
+
+Hand-tune Sample Shared for Live demos, then ensure remigrate of a *new* MAUI app would get the same pattern without copy-paste.

@@ -855,6 +855,13 @@ public static class SmallSharpMvuEmitter
                 if (node.Attributes.TryGetValue("selectAllOnFocus", out var saof) &&
                     saof.Equals("true", StringComparison.OrdinalIgnoreCase))
                     cascades.Add("selectAllOnFocus: true");
+                // SetFocusOnEntryCompletedBehavior.NextElement → focusKey: / nextFocusKey:.
+                if (node.Attributes.TryGetValue("focusKey", out var focusKey) &&
+                    !string.IsNullOrWhiteSpace(focusKey))
+                    cascades.Add($"focusKey: #{MauiNaming.ToCamelCase(focusKey)}");
+                if (node.Attributes.TryGetValue("nextFocusKey", out var nextFocusKey) &&
+                    !string.IsNullOrWhiteSpace(nextFocusKey))
+                    cascades.Add($"nextFocusKey: #{MauiNaming.ToCamelCase(nextFocusKey)}");
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
                 AppendHoistedAnimations(node, cascades);
                 break;

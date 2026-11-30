@@ -1,0 +1,32 @@
+---
+description: MAUI→TalkDSL parity fixes must be reusable for future app migrations (host/hoister/emitter/catalog first).
+alwaysApply: true
+---
+
+# MAUI migration — generic fixes first
+
+When fixing SampleMAUI / Live parity (behaviors, validation, focus, images, widgets):
+
+## Prefer reusable layers (in order)
+1. **Live host** (`MainWindow.axaml.cs`) + **desktop emitter** parity for widget props/events.
+2. **Interpreter helpers** when many pages need the same string/number/mask logic (`isValidEmail`, `applyInputMask:`, `tryParseFloat`, …).
+3. **BuiltInClassCatalog** — declare new widget props (`selectAllOnFocus:`, `nextFocusKey:`, …).
+4. **MauiInteractionHoister** — bake XAML Behaviors / attached props into node attributes (do not leave stub gaps if a declarative prop exists).
+5. **SmallSharpMvuEmitter** — emit those attributes as TalkDSL cascades.
+6. **BundledResolvedGaps/`<Name>.md`** — Status Resolved + Implemented Smalltalk `#msg -> [ … ]` so `ApplyCatalogImplementations` fills hollow update stubs on remigrate.
+7. **Migrate test** under `tests/St2Native.Core.Tests/` when the mapping is mechanical (cheap).
+
+## Sample Shared `.st`
+- Hand-tune `SampleMAUI-SmallSharp/Shared/*.st` for Live demos, but **do not stop there**.
+- If a fix only lives in Shared `.st`, future MAUI apps will not get it on remigrate.
+
+## Do not
+- Resolve a Behavior by only stubbing `#behavior_Foo` status text in one page.
+- Rely on Platforms/*.st / interop when a declarative MVU prop + host handler works.
+- Skip catalog/hoister/emitter because “this sample is already hand-tuned.”
+
+## Checklist before done
+- [ ] Host understands the prop/event
+- [ ] Fresh migrate would emit or catalog-fill the pattern
+- [ ] BundledResolvedGaps updated (or hoister already encodes it)
+- [ ] Test when the XAML→attribute→cascade path is clear
