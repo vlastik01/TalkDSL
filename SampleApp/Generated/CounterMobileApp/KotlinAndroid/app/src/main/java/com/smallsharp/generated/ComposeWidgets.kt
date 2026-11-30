@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -39,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -51,6 +54,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,6 +88,7 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(node.boxSize())
                     .alpha(opacity)
                     .then(
                         if (border != null) Modifier.border(
@@ -139,27 +145,49 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
             val onTap = node.prop("onTap")
             val shape = RoundedCornerShape(node.doubleProp("cornerRadius", if (transparent) 0.0 else 8.0).dp)
             val pad = node.doubleProp("padding", 8.0).dp
+            val stretch = node.stringProp("alignment").contains("stretch")
+            val edge = node.dockEdge()
+            // Dock slots and stretch alignment fill the space the panel measured.
+            // Material's default 24dp content padding wraps "Left" inside an 80dp chip.
+            val buttonMod = when (edge) {
+                "left", "right" -> Modifier.fillMaxHeight().then(node.boxSize())
+                "top", "bottom" -> Modifier.fillMaxWidth().then(node.boxSize())
+                else -> (if (stretch) Modifier.fillMaxSize() else Modifier).then(node.boxSize())
+            }
+            val label = @Composable {
+                Text(
+                    text = text,
+                    color = fg,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             if (transparent) {
-                TextButton(onClick = {
-                    if (onTap != null) ssCallBlock(onTap)
-                    onChanged()
-                }) {
-                    Text(text = text, color = fg, modifier = Modifier.padding(pad))
-                }
+                TextButton(
+                    onClick = {
+                        if (onTap != null) ssCallBlock(onTap)
+                        onChanged()
+                    },
+                    modifier = buttonMod,
+                    contentPadding = PaddingValues(pad)
+                ) { label() }
             } else {
                 Button(
                     onClick = {
                         if (onTap != null) ssCallBlock(onTap)
                         onChanged()
                     },
+                    modifier = buttonMod,
+                    contentPadding = PaddingValues(pad),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = bg ?: Color(0xFF512BD4),
                         contentColor = fg
                     ),
                     shape = shape
-                ) {
-                    Text(text = text, modifier = Modifier.padding(pad))
-                }
+                ) { label() }
             }
         }
         "TextField" -> {
@@ -333,6 +361,7 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
                 }
             }
         }
+        "DockPanel" -> SmallSharpDock(node, onChanged)
         "Flyout" -> SmallSharpFlyout(node, onChanged)
         else -> {
             // Unknown widgets still paint children so pages aren't blank (e.g. future containers).
@@ -406,6 +435,128 @@ fun SmallSharpFlyout(node: SmallSharpWidget, onChanged: () -> Unit) {
             if (detail != null && detail.kind.isNotEmpty()) RenderWidget(detail, onChanged)
         }
     }
+}
+
+private fun SmallSharpWidget.boxSize(): Modifier {
+    var m: Modifier = Modifier
+    if (prop("width") != null) m = m.width(doubleProp("width").dp)
+    if (prop("height") != null) m = m.height(doubleProp("height").dp)
+    return m
+}
+
+private fun SmallSharpWidget.dockEdge(): String? {
+    val raw = prop("dock") ?: return null
+    val name = when (raw) {
+        is SmallSharpSymbol -> raw.name
+        else -> ssAsString(raw).removePrefix("#")
+    }.lowercase()
+    return when (name) {
+        "top", "bottom", "left", "right" -> name
+        else -> null
+    }
+}
+
+@Composable
+fun SmallSharpDock(node: SmallSharpWidget, onChanged: () -> Unit) {
+    val lastFill = node.prop("lastChildFill")?.let { ssBool(it) } ?: true
+    val gap = node.doubleProp("spacing", 0.0)
+    val hGap = node.doubleProp("horizontalSpacing", if (gap > 0.0) gap else 15.0).dp
+    val vGap = node.doubleProp("verticalSpacing", if (gap > 0.0) gap else 10.0).dp
+    Layout(
+        modifier = Modifier.fillMaxWidth().fillMaxHeight().then(node.boxSize()),
+        content = {
+            node.children.forEach { child -> RenderWidget(child, onChanged) }
+        }
+    ) { measurables, constraints ->
+        val hGapPx = hGap.roundToPx()
+        val vGapPx = vGap.roundToPx()
+        val maxW = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
+        val maxH = if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.minHeight
+        var left = 0
+        var top = 0
+        var right = maxW.coerceAtLeast(0)
+        var bottom = maxH.coerceAtLeast(0)
+        val positions = ArrayList<Triple<androidx.compose.ui.layout.Placeable, Int, Int>>(measurables.size)
+        measurables.forEachIndexed { index, measurable ->
+            val child = node.children.getOrNull(index)
+            val edge = child?.dockEdge()
+            val remainW = (right - left).coerceAtLeast(0)
+            val remainH = (bottom - top).coerceAtLeast(0)
+            val isLast = index == measurables.lastIndex
+            val childConstraints = when (edge) {
+                "top", "bottom" -> {
+                    // An explicit height wins. Otherwise wrap the content; do not
+                    // hand the whole remainder to the first top or bottom chip.
+                    val fixedH = child?.prop("height")?.let { it.dpSizePx(this) }
+                    if (fixedH != null) {
+                        Constraints(
+                            minWidth = remainW,
+                            maxWidth = remainW,
+                            minHeight = fixedH,
+                            maxHeight = fixedH
+                        )
+                    } else {
+                        Constraints(
+                            minWidth = remainW,
+                            maxWidth = remainW,
+                            minHeight = 0,
+                            maxHeight = remainH
+                        )
+                    }
+                }
+                "left", "right" -> {
+                    val fixedW = child?.prop("width")?.let { it.dpSizePx(this) }
+                    val w = fixedW ?: remainW
+                    Constraints(
+                        minWidth = w,
+                        maxWidth = w,
+                        minHeight = remainH,
+                        maxHeight = remainH
+                    )
+                }
+                else -> if (isLast && lastFill) {
+                    Constraints.fixed(remainW, remainH)
+                } else {
+                    Constraints(maxWidth = remainW, maxHeight = remainH)
+                }
+            }
+            val placeable = measurable.measure(childConstraints)
+            when (edge) {
+                "top" -> {
+                    positions.add(Triple(placeable, left, top))
+                    top += placeable.height + vGapPx
+                }
+                "bottom" -> {
+                    // Gap sits above the bar, matching Avalonia's bottom margin.
+                    bottom -= placeable.height
+                    positions.add(Triple(placeable, left, bottom.coerceAtLeast(top)))
+                    bottom -= vGapPx
+                }
+                "left" -> {
+                    positions.add(Triple(placeable, left, top))
+                    left += placeable.width + hGapPx
+                }
+                "right" -> {
+                    // Gap sits to the left of the bar, between it and the center.
+                    right -= placeable.width
+                    positions.add(Triple(placeable, right.coerceAtLeast(left), top))
+                    right -= hGapPx
+                }
+                else -> {
+                    positions.add(Triple(placeable, left, top))
+                    if (!isLast || !lastFill) top += placeable.height + vGapPx
+                }
+            }
+        }
+        layout(maxW.coerceAtLeast(0), maxH.coerceAtLeast(0)) {
+            positions.forEach { (placeable, x, y) -> placeable.placeRelative(x, y) }
+        }
+    }
+}
+
+private fun Any?.dpSizePx(scope: androidx.compose.ui.layout.MeasureScope): Int {
+    val dp = ssDouble(this).dp
+    return with(scope) { dp.roundToPx() }
 }
 
 private fun parseComposeColor(color: SmallSharpColor?): Color? {

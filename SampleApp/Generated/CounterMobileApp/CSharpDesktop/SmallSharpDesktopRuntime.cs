@@ -1557,6 +1557,46 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 control = sp;
                 break;
             }
+            case "Overlay":
+            {
+                var grid = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                foreach (var c in node.Children)
+                {
+                    var layer = BuildControl(c);
+                    layer.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    layer.VerticalAlignment = VerticalAlignment.Stretch;
+                    grid.Children.Add(layer);
+                }
+                control = grid;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ModalLayer":
+            {
+                var scrim = ParseBrush(node.GetProp("backgroundColor"))
+                    ?? new SolidColorBrush(Color.Parse("#66000000"));
+                var dim = new Border
+                {
+                    Background = scrim,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    IsHitTestVisible = true
+                };
+                if (node.Children.Count > 0)
+                {
+                    var sheet = BuildControl(node.Children[0]);
+                    sheet.HorizontalAlignment = HorizontalAlignment.Center;
+                    sheet.VerticalAlignment = VerticalAlignment.Center;
+                    dim.Child = sheet;
+                }
+                control = dim;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Card":
             {
                 var sp = new StackPanel
@@ -1564,7 +1604,13 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Orientation = Orientation.Vertical,
                     Spacing = node.DoubleProp("spacing", 8)
                 };
-                foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
+                foreach (var c in node.Children)
+                {
+                    var built = BuildControl(c);
+                    if (c.TryGetDoubleProp("width", out _))
+                        built.HorizontalAlignment = HorizontalAlignment.Left;
+                    sp.Children.Add(built);
+                }
                 control = new Border
                 {
                     Background = ParseBrush(node.GetProp("backgroundColor"))
@@ -1599,10 +1645,56 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     FontSize = node.DoubleProp("fontSize", 16),
                     FontWeight = node.BoolProp("bold") ? FontWeight.Bold : FontWeight.Normal,
                     FontStyle = node.BoolProp("italic") ? FontStyle.Italic : FontStyle.Normal,
+                    TextWrapping = TextWrapping.Wrap,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
                     Foreground = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
-                control = tb;
+                var labelTap = node.GetProp("onTap");
+                var labelAnim = node.GetProp("animateOnTap");
+                if (labelAnim is not null)
+                {
+                    // Animate-only label: pulse on tap, no list-style gray chrome.
+                    var hit = new Border
+                    {
+                        Background = Brushes.Transparent,
+                        Child = tb,
+                        Cursor = new Cursor(StandardCursorType.Hand)
+                    };
+                    hit.PointerPressed += (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(hit).Properties.IsLeftButtonPressed) return;
+                        PlayWidgetAnimation(hit, labelAnim);
+                        if (labelTap is not null) SmallSharpRuntime.CallBlock(labelTap);
+                        e.Handled = true;
+                    };
+                    control = hit;
+                    handlesOwnBoxStyles = true;
+                }
+                else if (labelTap is not null)
+                {
+                    var hit = new Border
+                    {
+                        Background = Brushes.Transparent,
+                        Child = tb,
+                        Cursor = new Cursor(StandardCursorType.Hand)
+                    };
+                    var hoverBg = new SolidColorBrush(Color.Parse("#F2F2F7"));
+                    hit.PointerEntered += (_, _) => hit.Background = hoverBg;
+                    hit.PointerExited += (_, _) => hit.Background = Brushes.Transparent;
+                    hit.PointerPressed += (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(hit).Properties.IsLeftButtonPressed) return;
+                        if (labelTap is not null) SmallSharpRuntime.CallBlock(labelTap);
+                        e.Handled = true;
+                    };
+                    control = hit;
+                    handlesOwnBoxStyles = true;
+                }
+                else
+                {
+                    control = tb;
+                }
                 break;
             }
             case "Button":
@@ -1671,31 +1763,47 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 var tb = new TextBox
                 {
                     Text = node.StringProp("text", ""),
-                    Watermark = node.StringProp("placeholder", "")
+                    Watermark = node.StringProp("placeholder", ""),
+                    MinHeight = 40,
+                    HorizontalAlignment = HorizontalAlignment.Stretch
                 };
+                var bg = ParseBrush(node.GetProp("backgroundColor"));
+                IBrush surface = bg is null || IsTransparentBrush(bg)
+                    ? new SolidColorBrush(Color.Parse("#FFFFFF"))
+                    : bg;
+                // Keep declared fill on hover/focus — do not invent shade colors.
+                PinTextFieldSurface(tb, surface);
+                var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
+                if (fg is not null) tb.Foreground = fg;
+                else tb.Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"));
                 // borderColor: = idle; focusBorderColor: = focused (FocusBorderEffect bake).
-                var idleBorder = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"));
-                var focusBorder = ParseBrush(node.GetProp("focusBorderColor"));
+                var idleBorder = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"))
+                    ?? new SolidColorBrush(Color.Parse("#C6C6C8"));
+                var focusBorder = ParseBrush(node.GetProp("focusBorderColor"))
+                    ?? new SolidColorBrush(Color.Parse("#007AFF"));
                 void ApplyTextFieldBorder(bool focused)
                 {
-                    var brush = focused ? (focusBorder ?? idleBorder) : idleBorder;
-                    if (brush is null)
-                    {
-                        tb.BorderThickness = new Avalonia.Thickness(0);
-                        return;
-                    }
-                    tb.BorderBrush = brush;
-                    tb.BorderThickness = new Avalonia.Thickness(focused && focusBorder is not null ? 3 : 2);
+                    tb.BorderBrush = focused ? focusBorder : idleBorder;
+                    tb.BorderThickness = new Avalonia.Thickness(focused && focusBorder is not null ? 2 : 1);
                 }
-                if (idleBorder is not null || focusBorder is not null)
-                {
-                    ApplyTextFieldBorder(false);
-                    tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
-                    tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
-                }
+                ApplyTextFieldBorder(false);
+                tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
+                tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
                 var onChange = node.GetProp("onChange");
                 if (onChange is not null)
-                    tb.TextChanged += (_, _) => SmallSharpRuntime.CallBlock(onChange, tb.Text ?? "");
+                {
+                    // Skip duplicate TextChanged (realization / rebuild) so bound text: + onChange:
+                    // cannot flood the MVU queue and freeze the window.
+                    var lastDispatched = tb.Text ?? "";
+                    tb.TextChanged += (_, _) =>
+                    {
+                        var now = tb.Text ?? "";
+                        if (string.Equals(now, lastDispatched, StringComparison.Ordinal))
+                            return;
+                        lastDispatched = now;
+                        SmallSharpRuntime.CallBlock(onChange, now);
+                    };
+                }
                 var onSubmit = node.GetProp("onSubmit");
                 if (onSubmit is not null)
                 {
@@ -1707,6 +1815,17 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                             SmallSharpRuntime.CallBlock(onSubmit);
                         }
                     };
+                }
+                var tapAnim = node.GetProp("animateOnTap");
+                var onTap = node.GetProp("onTap");
+                if (onTap is not null || tapAnim is not null)
+                {
+                    tb.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(tb).Properties.IsLeftButtonPressed) return;
+                        if (tapAnim is not null) PlayWidgetAnimation(tb, tapAnim);
+                        if (onTap is not null) SmallSharpRuntime.CallBlock(onTap);
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
                 if (node.BoolProp("selectAllOnFocus"))
                 {
@@ -1816,7 +1935,6 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
             }
             case "Flyout":
             {
-                const double wideBreakpoint = 720;
                 var paneWidth = node.DoubleProp("paneWidth", 250);
                 var isOpen = node.BoolProp("isOpen");
                 var paneNode = node.Children.ElementAtOrDefault(0);
@@ -1826,6 +1944,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 {
                     OpenPaneLength = paneWidth,
                     CompactPaneLength = 0,
+                    // Locked: always Overlay + shade. Never Inline (that pushes the detail).
                     DisplayMode = SplitViewDisplayMode.Overlay,
                     IsPaneOpen = isOpen,
                     UseLightDismissOverlayMode = true,
@@ -1843,7 +1962,6 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 };
                 // Light-dismiss can fire on the same pointer release that opened the pane.
                 // Arm once on closed→open; keep the flag across MVU rebuilds while still open.
-                var adjusting = false;
                 if (!isOpen)
                 {
                     _flyoutWasOpen = false;
@@ -1855,39 +1973,12 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Dispatcher.UIThread.Post(() => _flyoutDismissArmed = true);
                 }
                 _flyoutWasOpen = isOpen;
-                void SyncChrome()
-                {
-                    if (split.Bounds.Width <= 0) return;
-                    var wide = split.Bounds.Width >= wideBreakpoint;
-                    var mode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
-                    if (split.DisplayMode == mode) return;
-                    // Close before changing mode. Avalonia keeps the overlay light-dismiss
-                    // subscription if the pane is already open when DisplayMode becomes Inline.
-                    adjusting = true;
-                    try
-                    {
-                        var reopen = split.IsPaneOpen;
-                        if (reopen)
-                            split.IsPaneOpen = false;
-                        split.DisplayMode = mode;
-                        if (reopen)
-                            split.IsPaneOpen = true;
-                    }
-                    finally
-                    {
-                        adjusting = false;
-                    }
-                }
-                split.AttachedToVisualTree += (_, _) => SyncChrome();
-                split.SizeChanged += (_, _) => SyncChrome();
                 var onDismiss = node.GetProp("onDismiss");
                 if (onDismiss is not null)
                 {
                     split.PaneClosing += (_, e) =>
                     {
-                        var overlay = split.DisplayMode is SplitViewDisplayMode.Overlay
-                            or SplitViewDisplayMode.CompactOverlay;
-                        if (adjusting || !overlay || !isOpen) return;
+                        if (!isOpen) return;
                         if (!_flyoutDismissArmed)
                         {
                             e.Cancel = true;
@@ -1898,6 +1989,42 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 }
                 control = split;
                 handlesOwnBoxStyles = true;
+                break;
+            }
+            case "DockPanel":
+            {
+                var lastFill = node.GetProp("lastChildFill") is not false;
+                var panel = new DockPanel { LastChildFill = lastFill };
+                foreach (var c in node.Children)
+                {
+                    var child = BuildControl(c);
+                    var dockRaw = c.GetProp("dock");
+                    var dockName = dockRaw is SmallSharpSymbol sym
+                        ? sym.Name
+                        : dockRaw?.ToString()?.TrimStart('#');
+                    if (!string.IsNullOrWhiteSpace(dockName) &&
+                        !dockName.Equals("fill", StringComparison.OrdinalIgnoreCase) &&
+                        !dockName.Equals("center", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var edge = dockName.ToLowerInvariant() switch
+                        {
+                            "top" => Dock.Top,
+                            "bottom" => Dock.Bottom,
+                            "left" => Dock.Left,
+                            "right" => Dock.Right,
+                            _ => (Dock?)null
+                        };
+                        if (edge is { } d)
+                            DockPanel.SetDock(child, d);
+                    }
+                    else
+                    {
+                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                    }
+                    panel.Children.Add(child);
+                }
+                control = panel;
                 break;
             }
             case "Spacer":
@@ -1946,6 +2073,23 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         if (Color.TryParse(raw, out var color)) return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color)) return new SolidColorBrush(color);
         return null;
+    }
+
+    private static bool IsTransparentBrush(IBrush brush)
+        => brush is SolidColorBrush scb && scb.Color.A < 8;
+
+    /// <summary>
+    /// Fluent TextBox swaps Background on :pointerover/:focus. Keep the TalkDSL surface only.
+    /// Do not use Nesting() styles here — they throw without a parent selector and break MVU.
+    /// </summary>
+    private static void PinTextFieldSurface(TextBox tb, IBrush surface)
+    {
+        tb.Background = surface;
+        void Reassert(object? _, EventArgs __) => tb.Background = surface;
+        tb.PointerEntered += Reassert;
+        tb.PointerExited += Reassert;
+        tb.GotFocus += Reassert;
+        tb.LostFocus += Reassert;
     }
 
     private static IBrush DarkenBrush(IBrush brush, double amount)
