@@ -415,6 +415,19 @@ public class SmalltalkInterpreter
             if (selector == "ifFalse:" && args[0] is StBlock fb) return !b ? fb.Value() : null;
             if (selector == "ifTrue:ifFalse:" && args[0] is StBlock tb2 && args[1] is StBlock fb2)
                 return b ? tb2.Value() : fb2.Value();
+            // Short-circuit and:/or: — argument is a zero-arg block.
+            if (selector == "and:" && args.Length > 0)
+            {
+                if (!b) return false;
+                return args[0] is StBlock ab ? Equals(ab.Value(), true) : Equals(args[0], true);
+            }
+            if (selector == "or:" && args.Length > 0)
+            {
+                if (b) return true;
+                return args[0] is StBlock ob ? Equals(ob.Value(), true) : Equals(args[0], true);
+            }
+            if (selector == "not") return !b;
+            if (selector == "asString") return b ? "True" : "False";
         }
 
         if (receiver is Dictionary<object, object?> dict)
@@ -444,11 +457,47 @@ public class SmalltalkInterpreter
             if (selector == "notEmpty") return str.Length > 0;
             if (selector == "asInteger")
                 return int.TryParse(str, out var n) ? n : 0;
+            // MAUI NumericValidationBehavior — nil when not a number (NaN path).
+            if (selector == "tryParseFloat")
+            {
+                if (double.TryParse(
+                        str.Trim(),
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var d))
+                    return d;
+                return null;
+            }
+            if (selector == "decimalPlaceCount")
+            {
+                var t = str.Trim();
+                var idx = t.IndexOf('.');
+                if (idx < 0) idx = t.IndexOf(',');
+                return idx < 0 ? 0 : t.Length - idx - 1;
+            }
             // MAUI CharactersValidationBehavior: count chars matching CharacterType flags.
             if (selector == "countCharacterType:" && args.Length > 0)
             {
                 var typeName = args[0] is StSymbol ts ? ts.Name : args[0]?.ToString() ?? "Any";
                 return CountMatchingCharacterType(str, typeName);
+            }
+            // MAUI EmailValidationBehavior: ^[^@\s]+@[^@\s]+\.[^@\s]+$ (IgnoreCase) after Trim.
+            if (selector == "isValidEmail")
+                return IsValidEmailAddress(str);
+            if (selector == "trimmed")
+                return str.Trim();
+            // MAUI MaskedBehavior: insert literal mask chars; unmasked slots default to 'X'.
+            if (selector == "applyInputMask:" && args.Length > 0)
+            {
+                var mask = args[0]?.ToString() ?? "";
+                return ApplyInputMask(str, mask, 'X');
+            }
+            if (selector == "applyInputMask:unmaskedCharacter:" && args.Length > 1)
+            {
+                var mask = args[0]?.ToString() ?? "";
+                var chRaw = args[1] is StSymbol us ? us.Name : args[1]?.ToString() ?? "X";
+                var unmasked = string.IsNullOrEmpty(chRaw) ? 'X' : chRaw[0];
+                return ApplyInputMask(str, mask, unmasked);
             }
         }
 
@@ -456,6 +505,9 @@ public class SmalltalkInterpreter
         {
             if (selector == "asInteger") return Convert.ToInt32(receiver);
             if (selector == "asString") return Convert.ToString(receiver);
+            // MAUI NumericValidationBehavior.Interval — IEEERemainder with relative tolerance.
+            if (selector == "isMultipleOf:" && args.Length > 0)
+                return IsNumericMultipleOf(Convert.ToDouble(receiver), Convert.ToDouble(args[0] ?? 0));
         }
 
         if (receiver is List<object?> list)
@@ -1102,6 +1154,80 @@ public class SmalltalkInterpreter
         var existing = dict.Keys.FirstOrDefault(k => (k is StSymbol ks ? ks.Name : k.ToString()) == keyStr);
         if (existing is not null) dict[existing] = val;
         else dict[key] = val;
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>NumericValidationBehavior.IsMultipleOf</c>.
+    /// </summary>
+    private static bool IsNumericMultipleOf(double value, double interval)
+    {
+        if (!double.IsFinite(value))
+            return false;
+        if (interval == 0)
+            return value == 0;
+        const double relativeTolerance = 4.440892098500626E-16; // 2^-51
+        return Math.Abs(Math.IEEERemainder(value, interval)) <= Math.Abs(value) * relativeTolerance;
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>MaskedBehavior.ApplyMask</c> / <c>RemoveMask</c>.
+    /// Literal mask characters (anything other than <paramref name="unmaskedCharacter"/>) are inserted
+    /// at fixed positions as the user types.
+    /// </summary>
+    private static string ApplyInputMask(string text, string mask, char unmaskedCharacter)
+    {
+        if (string.IsNullOrEmpty(mask))
+            return text;
+        if (string.IsNullOrWhiteSpace(text))
+            return text;
+
+        var maskPositions = new Dictionary<int, char>();
+        for (var i = 0; i < mask.Length; i++)
+        {
+            if (mask[i] != unmaskedCharacter)
+                maskPositions[i] = mask[i];
+        }
+
+        if (text.Length > mask.Length)
+            text = text.Remove(text.Length - 1);
+
+        var maskChars = maskPositions.Values.Distinct().ToArray();
+        if (maskChars.Length > 0)
+            text = string.Join(string.Empty, text.Split(maskChars));
+
+        foreach (var position in maskPositions)
+        {
+            if (text.Length < position.Key + 1)
+                continue;
+            var value = position.Value.ToString();
+            if (text.Substring(position.Key, 1) != value)
+                text = text.Insert(position.Key, value);
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>EmailValidationBehavior</c> primary regex
+    /// (<c>^[^@\s]+@[^@\s]+\.[^@\s]+$</c>, IgnoreCase) after trim — sample uses DecorationsFlags.Trim.
+    /// </summary>
+    private static bool IsValidEmailAddress(string text)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.Length == 0)
+            return false;
+        try
+        {
+            return Regex.IsMatch(
+                trimmed,
+                @"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+                RegexOptions.IgnoreCase,
+                TimeSpan.FromMilliseconds(250));
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

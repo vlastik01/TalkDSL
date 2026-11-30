@@ -2,25 +2,23 @@
 
 - **Category:** `Behavior`
 - **Source:** MAUI `MaskedBehavior` on `Entry`
-- **Message:** Custom Behavior 'MaskedBehavior' on <Entry> was hoisted to ViewModel stub #behavior_MaskedBehavior.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Message:** Hoisted stub `#behavior_MaskedBehavior`.
+- **Status:** Resolved — Live applies masks via `String>>applyInputMask:` / `applyInputMask:unmaskedCharacter:`.
 
 ## Implemented Smalltalk
 
-Stores masked `#entryText` from `onChange:` payload.
-
 ```smalltalk
-"In update:model:"
-#behavior_MaskedBehavior -> [
-    | raw masked next |
-    raw := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
-    masked := raw copyReplaceAll: '-' with: 'X'.
-    next := model at: #entryText putImmutable: masked.
-    next at: #status putImmutable: ('Masked: ' , masked)
+masked := raw applyInputMask: 'XX-XX-XX'.
+masked := raw applyInputMask: 'AA-AA-AA' unmaskedCharacter: 'A'.
+
+#setSortXx -> [
+    self setMasked: #sortXx mask: 'XX-XX-XX' unmasked: 'X' msg: msg model: model
 ].
 ```
 
+Sample fields: sort `XX-XX-XX` / `AA-AA-AA`, card, date, time, SSN, phone — each with `onChange:` + hint label.
+
 ## Host / emitter notes
 
-- Prefer declarative MVU in `MaskedBehaviorPageApp` over Platforms/*.st.
-- Catalog symbol: `#behavior_MaskedBehavior` (also ` #todoGap` when subject matches).
+- Interpreter mirrors CommunityToolkit `ApplyMask` / `RemoveMask` (literal chars inserted; `X` or custom unmasked slots).
+- Prefer MVU bound `TextField text:` over Platforms/*.st.

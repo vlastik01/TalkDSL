@@ -197,10 +197,13 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using Avalonia.Controls.ApplicationLifetimes;");
         sb.AppendLine("using Avalonia.Input;");
         sb.AppendLine("using Avalonia.Layout;");
+        sb.AppendLine("using Avalonia.Controls.Shapes;");
         sb.AppendLine("using Avalonia.Media;");
+        sb.AppendLine("using Avalonia.Media.Imaging;");
         sb.AppendLine("using Avalonia.Styling;");
         sb.AppendLine("using Avalonia.Themes.Fluent;");
         sb.AppendLine("using Avalonia.Threading;");
+        sb.AppendLine("using System.IO;");
         sb.AppendLine();
         sb.AppendLine("namespace SmallSharp.Desktop;");
         sb.AppendLine();
@@ -1001,6 +1004,63 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     panel.Children.Add(child);
                 }
                 control = panel;
+                break;
+            }
+            case "Image":
+            {
+                var src = node.StringProp("source", "");
+                var w = node.DoubleProp("width", 56);
+                var h = node.DoubleProp("height", 56);
+                var tint = ParseBrush(node.GetProp("tintColor") ?? node.GetProp("color"));
+                Bitmap? bmp = null;
+                try
+                {
+                    if (Uri.TryCreate(src, UriKind.Absolute, out var uri) &&
+                        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+                        !src.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var bytes = new HttpClient { Timeout = TimeSpan.FromSeconds(8) }.GetByteArrayAsync(uri).GetAwaiter().GetResult();
+                        using var ms = new MemoryStream(bytes);
+                        bmp = new Bitmap(ms);
+                    }
+                    else
+                    {
+                        var name = System.IO.Path.GetFileName(src);
+                        var candidates = new[]
+                        {
+                            System.IO.Path.Combine(AppContext.BaseDirectory, "Resources", name),
+                            System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", name),
+                            System.IO.Path.Combine(Directory.GetCurrentDirectory(), "Assets", name),
+                            src
+                        };
+                        var path = candidates.FirstOrDefault(File.Exists);
+                        if (path is not null) bmp = new Bitmap(path);
+                    }
+                }
+                catch { /* keep placeholder */ }
+
+                if (bmp is null)
+                {
+                    control = new Border
+                    {
+                        Width = w, Height = h,
+                        Background = new SolidColorBrush(Color.Parse("#E5E5EA")),
+                        Child = new TextBlock { Text = "[Image]", FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                    };
+                }
+                else if (tint is null)
+                {
+                    control = new Avalonia.Controls.Image { Source = bmp, Width = w, Height = h, Stretch = Stretch.Uniform };
+                }
+                else
+                {
+                    control = new Avalonia.Controls.Shapes.Rectangle
+                    {
+                        Width = w, Height = h, Fill = tint,
+                        OpacityMask = new ImageBrush(bmp) { Stretch = Stretch.Uniform }
+                    };
+                }
+                handlesOwnBoxStyles = true;
                 break;
             }
             case "Spacer":

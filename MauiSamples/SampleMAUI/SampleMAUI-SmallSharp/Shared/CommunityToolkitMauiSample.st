@@ -817,43 +817,62 @@ SmalltalkMVUApp subclass: #EmailValidationBehaviorPageApp
 
 EmailValidationBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    "MAUI EmailValidationBehavior Flags=ValidateOnValueChanged DecorationsFlags=Trim."
     ^ #{
+        #emailText -> ''.
+        #isValid -> false.
         #status -> ''
     }
 ]
 
+EmailValidationBehaviorPageApp >> applyEmailValidation: model [
+    <protocol: 'mvu-lifecycle'>
+    | text valid next |
+    text := ((model at: #emailText) asString) trimmed.
+    valid := text isValidEmail.
+    next := model at: #isValid putImmutable: valid.
+    ^ next at: #status putImmutable: (valid ifTrue: [ 'Valid email' ] ifFalse: [ 'Invalid Email' ])
+]
+
 EmailValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #behavior_EmailValidationBehavior -> [
-| next |
-next := model at: #status putImmutable: 'EmailValidationBehavior validated'.
-next at: #isValid putImmutable: true
-].
+            (((msg at: #value) asString) = ((model at: #emailText) asString)) ifTrue: [ ^ model ].
+            next := model at: #emailText putImmutable: (msg at: #value) asString.
+            self applyEmailValidation: next
+        ].
         #_ -> [ model ]
     }
 ]
 
 EmailValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | tint errLabel |
+    tint := ((model at: #isValid) == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ].
+    errLabel := ((model at: #isValid) == true)
+        ifTrue: [ Label new text: ''; fontSize: 25; yourself ]
+        ifFalse: [ Label new text: 'Invalid Email'; alignment: #start; fontSize: 25; color: #red; yourself ].
     ^ ScrollView new
         add: (VerticalStack new
             padding: 20;
             spacing: 24;
             alignment: #start;
             add: (Label new text: 'The EmailValidationBehavior is a behavior that allows users to determine whether or not text input is a valid e-mail address.'; fontSize: 14; color: '#888888'; yourself);
-            add: (Label new text: 'Text color will change accordingly to the style that is configured when a invalid value (email address) is entered.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new text: 'Text color will change accordingly to the style that is configured when a invalid value (email address) is entered.'; fontSize: 14; color: '#1C1C1E'; yourself);
             add: (TextField new
+                text: (model at: #emailText) asString;
                 backgroundColor: #transparent;
                 alignment: #stretch;
                 placeholder: 'Email';
                 fontSize: 14;
-                foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}';
+                foregroundColor: tint;
+                onChange: [ :val | dispatch value: #{ #type -> #behavior_EmailValidationBehavior. #value -> val } ];
                 yourself);
-            add: (Label new text: 'Invalid Email'; alignment: #start; fontSize: 25; color: #red; yourself);
+            add: errLabel;
             yourself);
         yourself
 ]
@@ -925,176 +944,139 @@ SmalltalkMVUApp subclass: #IconTintColorBehaviorPageApp
 
 IconTintColorBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    "MAUI IconTintColorBehaviorViewModel defaults."
     ^ #{
-        #toggleableImageSource -> ''.
+        #toggleableImageSource -> 'shield.png'.
         #toggleableIconTintColor -> ''.
+        #buttonTintOn -> false.
         #status -> ''
     }
 ]
 
 IconTintColorBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next src current color label |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #toggleImageButton -> [
-    | next src |
-    src := (model at: #toggleableImageSource) asString.
-    src := (src == 'dotnet_bot.png') ifTrue: [ 'shield.png' ] ifFalse: [ 'dotnet_bot.png' ].
-    next := model at: #toggleableImageSource putImmutable: src.
-    next at: #status putImmutable: ('Image ' , src)
-].
-        #changeColor -> [
-    | next current color label |
-    current := (model at: #toggleableIconTintColor) asString.
-    color := current match: #{
-        '' -> [ '#FF0000' ].
-        '#FF0000' -> [ '#008000' ].
-        '#008000' -> [ '' ].
-        'Red' -> [ '#008000' ].
-        'Green' -> [ '' ].
-        #handleButtonClicked -> [
-            model at: #status putImmutable: 'handleButtonClicked'
+            src := (model at: #toggleableImageSource) asString.
+            src := (src = 'dotnet_bot.png') ifTrue: [ 'shield.png' ] ifFalse: [ 'dotnet_bot.png' ].
+            next := model at: #toggleableImageSource putImmutable: src.
+            next at: #status putImmutable: ('Image ' , src)
         ].
-        #_ -> [ '#FF0000' ]
-    }.
-    label := (color == '') ifTrue: [ 'Tint cleared' ] ifFalse: [ 'Tint ' , color ].
-    next := model at: #toggleableIconTintColor putImmutable: color.
-    next at: #status putImmutable: label
-].
-        #behavior_IconTintColorBehavior -> [
-| next |
-next := model at: #status putImmutable: 'IconTintColorBehavior validated'.
-next at: #isValid putImmutable: true
-].
+        #changeColor -> [
+            current := (model at: #toggleableIconTintColor) asString.
+            color := current match: #{
+                '' -> [ '#FF0000' ].
+                '#FF0000' -> [ '#008000' ].
+                '#008000' -> [ '' ].
+                'Red' -> [ '#008000' ].
+                'Green' -> [ '' ].
+                #_ -> [ '#FF0000' ]
+            }.
+            label := (color = '') ifTrue: [ 'Tint cleared' ] ifFalse: [ 'Tint ' , color ].
+            next := model at: #toggleableIconTintColor putImmutable: color.
+            next at: #status putImmutable: label
+        ].
+        #handleButtonClicked -> [
+            next := model at: #buttonTintOn putImmutable: ((model at: #buttonTintOn) == true) not.
+            next at: #status putImmutable: (((next at: #buttonTintOn) == true) ifTrue: [ 'Button tint on' ] ifFalse: [ 'Button tint off' ])
+        ].
         #_ -> [ model ]
     }
 ]
 
 IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | tint src btnTint |
+    tint := (model at: #toggleableIconTintColor) asString.
+    src := (model at: #toggleableImageSource) asString.
+    btnTint := ((model at: #buttonTintOn) == true) ifTrue: [ '#FF0000' ] ifFalse: [ '' ].
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 20;
             padding: 20;
+            alignment: #stretch;
             add: (Label new
                 text: 'With the IconTintColorBehavior you set the tint color of an image. This behavior works on the Image and ImageButton controls and is implemented for the Android, iOS, maccatalyst and Windows platforms.';
-                padding: 0;
                 alignment: #center;
                 fontSize: 14;
-                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                color: '#1C1C1E';
                 yourself);
-            add: (Label new
-                text: 'Image control';
+            add: (Label new text: 'Image control'; alignment: #center; fontSize: 18; bold; color: '#1C1C1E'; yourself);
+            add: (HorizontalStack new
+                spacing: 16;
                 alignment: #center;
-                fontSize: 18;
-                bold;
-                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                add: (Image new source: 'shield.png'; width: 56; height: 56; yourself);
+                add: (Image new source: 'shield.png'; width: 56; height: 56; tintColor: '#FF0000'; yourself);
+                add: (Image new source: 'shield.png'; width: 56; height: 56; tintColor: '#008000'; yourself);
                 yourself);
+            add: (Label new text: 'ImageButton control'; alignment: #center; fontSize: 18; bold; color: '#1C1C1E'; yourself);
             add: (HorizontalStack new
-                spacing: 8;
-                add: (Card new
-                    padding: 6;
-                    backgroundColor: '{AppThemeBinding Light=Transparent, Dark={StaticResource Gray100}}';
-                    alignment: #center;
-                    add: (Image new source: 'shield.png'; yourself);
-                    yourself);
-                add: (Card new
-                    padding: 6;
-                    backgroundColor: '{AppThemeBinding Light=Transparent, Dark={StaticResource Gray100}}';
-                    alignment: #center;
-                    add: (Image new source: 'shield.png'; yourself);
-                    yourself);
-                add: (Card new
-                    padding: 6;
-                    backgroundColor: '{AppThemeBinding Light=Transparent, Dark={StaticResource Gray100}}';
-                    alignment: #center;
-                    add: (Image new source: 'shield.png'; yourself);
-                    yourself);
-                yourself);
-            add: (Label new
-                text: 'ImageButton control';
-                padding: 0;
+                spacing: 16;
                 alignment: #center;
-                fontSize: 18;
-                bold;
-                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Card new
-                    padding: 6;
-                    backgroundColor: '{AppThemeBinding Light=Transparent, Dark={StaticResource Gray100}}';
-                    alignment: #center;
-                    add: (Button new text: 'Image'; padding: 10; cornerRadius: 8; yourself);
+                add: (Image new source: 'shield.png'; width: 56; height: 56; yourself);
+                add: (Image new
+                    source: src;
+                    width: 56; height: 56;
+                    tintColor: tint;
+                    onTap: [ dispatch value: #toggleImageButton ];
                     yourself);
-                add: (Card new
-                    padding: 6;
-                    backgroundColor: '{AppThemeBinding Light=Transparent, Dark={StaticResource Gray100}}';
-                    alignment: #center;
-                    add: (Button new text: 'Image'; padding: 10; cornerRadius: 8; yourself);
-                    yourself);
-                add: (Card new
-                    padding: 6;
-                    backgroundColor: '{AppThemeBinding Light=Transparent, Dark={StaticResource Gray100}}';
-                    alignment: #center;
-                    add: (Button new text: 'Image'; padding: 10; cornerRadius: 8; yourself);
+                add: (Image new
+                    source: 'shield.png';
+                    width: 56; height: 56;
+                    tintColor: tint;
+                    onTap: [ dispatch value: #changeColor ];
                     yourself);
                 yourself);
             add: (HorizontalStack new
                 spacing: 8;
-                add: (Label new text: 'This ImageButton uses Bindings to change the ImageSource. Click it!'; fontSize: 6; italic; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                add: (Label new text: 'This ImageButton uses Bindings to change the TintColor. Click it!'; fontSize: 6; italic; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+                add: (Label new text: 'This ImageButton uses Bindings to change the ImageSource. Click it!'; fontSize: 10; italic; color: '#1C1C1E'; yourself);
+                add: (Label new text: 'This ImageButton uses Bindings to change the TintColor. Click it!'; fontSize: 10; italic; color: '#1C1C1E'; yourself);
                 yourself);
-            add: (Label new
-                text: 'Image control with UriImageSource';
-                padding: 0;
+            add: (Label new text: 'Image control with UriImageSource'; alignment: #center; fontSize: 18; bold; color: '#1C1C1E'; yourself);
+            add: (HorizontalStack new
+                spacing: 8;
                 alignment: #center;
-                fontSize: 18;
-                bold;
-                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Image new source: 'https://api.nuget.org/v3-flatcontainer/communitytoolkit.maui/9.0.1/icon'; alignment: #center; yourself);
-                add: (Image new source: 'https://user-images.githubusercontent.com/13558917/137551073-ac8958bf-83e3-4ae3-8623-4db6dce49d02.png'; alignment: #center; yourself);
-                add: (Image new source: 'https://raw.githubusercontent.com/dotnet-foundation/swag/master/logo/dotnetfoundation_v4.svg'; alignment: #center; yourself);
+                add: (Image new
+                    source: 'https://api.nuget.org/v3-flatcontainer/communitytoolkit.maui/9.0.1/icon';
+                    width: 60; height: 60;
+                    tintColor: '#FF0000';
+                    yourself);
+                add: (Image new
+                    source: 'https://user-images.githubusercontent.com/13558917/137551073-ac8958bf-83e3-4ae3-8623-4db6dce49d02.png';
+                    width: 60; height: 60;
+                    tintColor: '#008000';
+                    yourself);
                 add: (Label new
                     text: '.NET MAUI cannot show an SVG from a URL here yet (dotnet/maui#10050)';
                     alignment: #center;
                     fontSize: 10;
                     italic;
-                    color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                    color: '#1C1C1E';
                     yourself);
                 yourself);
-            add: (Label new
-                text: 'Button with Image';
-                padding: 0;
-                alignment: #center;
-                fontSize: 18;
-                bold;
-                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
-                yourself);
+            add: (Label new text: 'Button with Image'; alignment: #center; fontSize: 18; bold; color: '#1C1C1E'; yourself);
             add: (Button new
                 text: 'Button with Image';
+                imageSource: 'https://api.nuget.org/v3-flatcontainer/communitytoolkit.maui/9.0.1/icon';
+                tintColor: btnTint;
                 padding: 14;
                 cornerRadius: 8;
                 width: 350;
                 height: 110;
                 backgroundColor: '#1976D2';
-                alignment: #center;
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 onTap: [ dispatch value: #handleButtonClicked ];
                 yourself);
             add: (Label new
                 text: 'Clicking this Button adds/removes the TintColorBehavior for its icon. Click it!';
-                padding: 0;
                 alignment: #center;
-                fontSize: 6;
+                fontSize: 10;
                 italic;
-                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                color: '#1C1C1E';
                 yourself);
             yourself);
         yourself
@@ -1107,9 +1089,29 @@ SmalltalkMVUApp subclass: #MaskedBehaviorPageApp
 
 MaskedBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    "MAUI MaskedBehaviorPage — one Entry per mask pattern."
     ^ #{
+        #sortXx -> ''.
+        #sortAa -> ''.
+        #card -> ''.
+        #date -> ''.
+        #time -> ''.
+        #ssn -> ''.
+        #phone -> ''.
         #status -> ''
     }
+]
+
+MaskedBehaviorPageApp >> setMasked: key mask: maskString unmasked: ch msg: msg model: model [
+    <protocol: 'mvu-lifecycle'>
+    | raw masked |
+    raw := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
+    masked := (ch asString size = 0)
+        ifTrue: [ raw applyInputMask: maskString ]
+        ifFalse: [ raw applyInputMask: maskString unmaskedCharacter: ch ].
+    (masked = ((model at: key) asString)) ifTrue: [ ^ model ].
+    ^ (model at: key putImmutable: masked)
+        at: #status putImmutable: ('Masked: ' , masked)
 ]
 
 MaskedBehaviorPageApp >> update: msg model: model [
@@ -1118,13 +1120,41 @@ MaskedBehaviorPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #setSortXx -> [ self setMasked: #sortXx mask: 'XX-XX-XX' unmasked: 'X' msg: msg model: model ].
+        #setSortAa -> [ self setMasked: #sortAa mask: 'AA-AA-AA' unmasked: 'A' msg: msg model: model ].
+        #setCard -> [ self setMasked: #card mask: 'XXXX XXXX XXXX XXXX' unmasked: 'X' msg: msg model: model ].
+        #setDate -> [ self setMasked: #date mask: 'XX/XX/XXXX' unmasked: 'X' msg: msg model: model ].
+        #setTime -> [ self setMasked: #time mask: 'XX:XX' unmasked: 'X' msg: msg model: model ].
+        #setSsn -> [ self setMasked: #ssn mask: 'XXX-XX-XXXX' unmasked: 'X' msg: msg model: model ].
+        #setPhone -> [ self setMasked: #phone mask: '(XXX) XXX-XXXX' unmasked: 'X' msg: msg model: model ].
         #behavior_MaskedBehavior -> [
-| next |
-next := model at: #status putImmutable: 'MaskedBehavior validated'.
-next at: #isValid putImmutable: true
-].
+            self setMasked: #sortXx mask: 'XX-XX-XX' unmasked: 'X' msg: msg model: model
+        ].
         #_ -> [ model ]
     }
+]
+
+MaskedBehaviorPageApp >> exampleLabel: text [
+    <protocol: 'ui-views'>
+    "MAUI hint under each Entry (Padding 10,0,10,50 FontSize 8)."
+    ^ Label new
+        text: text;
+        padding: 10;
+        fontSize: 12;
+        color: '#6C6C70';
+        yourself
+]
+
+MaskedBehaviorPageApp >> maskedEntry: textKey placeholder: ph model: model dispatch: dispatch msg: msgType [
+    <protocol: 'ui-views'>
+    ^ TextField new
+        text: (model at: textKey) asString;
+        placeholder: ph;
+        backgroundColor: '#FFFFFF';
+        fontSize: 14;
+        foregroundColor: '#1C1C1E';
+        onChange: [ :val | dispatch value: #{ #type -> msgType. #value -> val } ];
+        yourself
 ]
 
 MaskedBehaviorPageApp >> view: model dispatch: dispatch [
@@ -1132,22 +1162,27 @@ MaskedBehaviorPageApp >> view: model dispatch: dispatch [
     ^ ScrollView new
         add: (VerticalStack new
             padding: 20;
-            spacing: 5;
-            add: (Label new text: 'The MaskedBehavior is a behavior that allows the user to define an input mask for data entry. Adding this behavior to an InputView (i.e. Entry) control will force the user to only input values matching a given mask. Examples of its usage include input of a credit card number or a phone number.'; fontSize: 14; color: '#888888'; yourself);
-            add: (TextField new backgroundColor: #transparent; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'e.g. Sort code ''XX-XX-XX'''; padding: 10; fontSize: 8; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'e.g. Sort code ''AA-AA-AA'''; padding: 10; fontSize: 8; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'e.g. Credit Card Number ''XXXX XXXX XXXX XXXX'''; padding: 10; fontSize: 8; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; placeholder: 'dd/mm/yyyy'; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'e.g. Date ''XX/XX/XXXX'''; padding: 10; fontSize: 8; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; placeholder: 'hh:mm'; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'e.g. Time ''XX:XX'''; padding: 10; fontSize: 8; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'e.g. Social Security Number ''XXX-XX-XXXX'''; padding: 10; fontSize: 8; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'e.g. Phone Number ''(XXX) XXX-XXXX'''; padding: 10; fontSize: 8; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            spacing: 8;
+            alignment: #stretch;
+            add: (Label new
+                text: 'The MaskedBehavior is a behavior that allows the user to define an input mask for data entry. Adding this behavior to an InputView (i.e. Entry) control will force the user to only input values matching a given mask. Examples of its usage include input of a credit card number or a phone number.';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
+            add: (self maskedEntry: #sortXx placeholder: 'XX-XX-XX' model: model dispatch: dispatch msg: #setSortXx);
+            add: (self exampleLabel: 'e.g. Sort code ''XX-XX-XX''');
+            add: (self maskedEntry: #sortAa placeholder: 'AA-AA-AA' model: model dispatch: dispatch msg: #setSortAa);
+            add: (self exampleLabel: 'e.g. Sort code ''AA-AA-AA''');
+            add: (self maskedEntry: #card placeholder: 'XXXX XXXX XXXX XXXX' model: model dispatch: dispatch msg: #setCard);
+            add: (self exampleLabel: 'e.g. Credit Card Number ''XXXX XXXX XXXX XXXX''');
+            add: (self maskedEntry: #date placeholder: 'dd/mm/yyyy' model: model dispatch: dispatch msg: #setDate);
+            add: (self exampleLabel: 'e.g. Date ''XX/XX/XXXX''');
+            add: (self maskedEntry: #time placeholder: 'hh:mm' model: model dispatch: dispatch msg: #setTime);
+            add: (self exampleLabel: 'e.g. Time ''XX:XX''');
+            add: (self maskedEntry: #ssn placeholder: 'XXX-XX-XXXX' model: model dispatch: dispatch msg: #setSsn);
+            add: (self exampleLabel: 'e.g. Social Security Number ''XXX-XX-XXXX''');
+            add: (self maskedEntry: #phone placeholder: '(XXX) XXX-XXXX' model: model dispatch: dispatch msg: #setPhone);
+            add: (self exampleLabel: 'e.g. Phone Number ''(XXX) XXX-XXXX''');
             yourself);
         yourself
 ]
@@ -1249,47 +1284,146 @@ SmalltalkMVUApp subclass: #MultiValidationBehaviorPageApp
 
 MultiValidationBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    "MAUI MultiValidationBehaviorPage — number (−10…5) + password rules."
     ^ #{
-        #status -> ''.
+        #numberText -> ''.
+        #passwordText -> ''.
         #errors0 -> ''.
-        #isValid -> ''
+        #digitOk -> false.
+        #upperOk -> false.
+        #symbolOk -> false.
+        #lengthOk -> false.
+        #numberValid -> false.
+        #passwordValid -> false.
+        #status -> ''
     }
+]
+
+MultiValidationBehaviorPageApp >> numberError: text [
+    <protocol: 'mvu-lifecycle'>
+    "MAUI Errors[0]: NaN, then Min: -10, then Max: 5."
+    | n |
+    (((text asString) size) = 0) ifTrue: [ ^ '' ].
+    n := (text asString) tryParseFloat.
+    (n == nil) ifTrue: [ ^ 'NaN' ].
+    (n < -10) ifTrue: [ ^ 'Min: -10' ].
+    (n > 5) ifTrue: [ ^ 'Max: 5' ].
+    ^ ''
+]
+
+MultiValidationBehaviorPageApp >> applyNumber: model [
+    <protocol: 'mvu-lifecycle'>
+    | text err next |
+    text := (model at: #numberText) asString.
+    err := self numberError: text.
+    next := model at: #errors0 putImmutable: err.
+    ^ next at: #numberValid putImmutable: ((text size = 0) ifTrue: [ false ] ifFalse: [ err = '' ])
+]
+
+MultiValidationBehaviorPageApp >> applyPassword: model [
+    <protocol: 'mvu-lifecycle'>
+    | text next digitOk upperOk symbolOk lengthOk allOk |
+    text := (model at: #passwordText) asString.
+    digitOk := (text countCharacterType: 'Digit') >= 1.
+    upperOk := (text countCharacterType: 'UppercaseLetter') >= 1.
+    symbolOk := (text countCharacterType: 'NonAlphanumericSymbol') >= 1.
+    lengthOk := (text countCharacterType: 'Any') >= 8.
+    allOk := digitOk and: [ upperOk and: [ symbolOk and: [ lengthOk ] ] ].
+    next := model at: #digitOk putImmutable: digitOk.
+    next := next at: #upperOk putImmutable: upperOk.
+    next := next at: #symbolOk putImmutable: symbolOk.
+    next := next at: #lengthOk putImmutable: lengthOk.
+    ^ next at: #passwordValid putImmutable: allOk
 ]
 
 MultiValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #setNumberText -> [
+            (((msg at: #value) asString) = ((model at: #numberText) asString)) ifTrue: [ ^ model ].
+            next := model at: #numberText putImmutable: (msg at: #value) asString.
+            next := self applyNumber: next.
+            next at: #status putImmutable: (((next at: #errors0) asString size = 0) ifTrue: [ 'Number ok' ] ifFalse: [ (next at: #errors0) asString ])
+        ].
+        #setPasswordText -> [
+            (((msg at: #value) asString) = ((model at: #passwordText) asString)) ifTrue: [ ^ model ].
+            next := model at: #passwordText putImmutable: (msg at: #value) asString.
+            next := self applyPassword: next.
+            next at: #status putImmutable: (((next at: #passwordValid) == true) ifTrue: [ 'Password valid' ] ifFalse: [ 'Password invalid' ])
+        ].
         #behavior_MultiValidationBehavior -> [
-| next |
-next := model at: #status putImmutable: 'MultiValidationBehavior validated'.
-next at: #isValid putImmutable: true
-].
+            next := model at: #numberText putImmutable: (((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ]).
+            self applyNumber: next
+        ].
         #_ -> [ model ]
     }
 ]
 
+MultiValidationBehaviorPageApp >> boolLabel: flag text: suffix [
+    <protocol: 'ui-views'>
+    | ok color |
+    ok := flag == true.
+    color := ok ifTrue: [ '#1C1C1E' ] ifFalse: [ '#CD5C5C' ].
+    ^ Label new
+        text: ((ok ifTrue: [ 'True' ] ifFalse: [ 'False' ]) , ' : ' , suffix);
+        fontSize: 14;
+        color: color;
+        yourself
+]
+
 MultiValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | numTint pwdTint |
+    numTint := ((model at: #numberText) asString size = 0)
+        ifTrue: [ '#1C1C1E' ]
+        ifFalse: [ (((model at: #numberValid) == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ]) ].
+    pwdTint := ((model at: #passwordText) asString size = 0)
+        ifTrue: [ '#1C1C1E' ]
+        ifFalse: [ (((model at: #passwordValid) == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ]) ].
     ^ ScrollView new
         add: (VerticalStack new
             padding: 20;
             spacing: 50;
-            alignment: #start;
-            add: (Label new text: 'The MultiValidationBehavior is a behavior that allows the user to combine multiple validators to validate text input depending on specified parameters. For example, an Entry control can be styled differently depending on whether a valid or an invalid text input is provided. By allowing the user to chain multiple existing validators together, it offers a high degree of customizability when it comes to validation. Additional properties handling validation are inherited from ValidationBehavior'; fontSize: 14; color: '#888888'; yourself);
+            alignment: #stretch;
+            add: (Label new
+                text: 'The MultiValidationBehavior is a behavior that allows the user to combine multiple validators to validate text input depending on specified parameters. For example, an Entry control can be styled differently depending on whether a valid or an invalid text input is provided. By allowing the user to chain multiple existing validators together, it offers a high degree of customizability when it comes to validation. Additional properties handling validation are inherited from ValidationBehavior';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
             add: (Label new text: 'Number validation : -10 to 5'; fontSize: 14; color: '#888888'; yourself);
-            add: (TextField new backgroundColor: #transparent; placeholder: 'Number'; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: (model at: #errors0) asString; height: 30; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'Password validation'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; placeholder: 'Password'; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
+            add: (TextField new
+                text: (model at: #numberText) asString;
+                placeholder: 'Number';
+                backgroundColor: '#FFFFFF';
+                fontSize: 14;
+                foregroundColor: numTint;
+                onChange: [ :val | dispatch value: #{ #type -> #setNumberText. #value -> val } ];
+                yourself);
+            add: (Label new
+                text: (model at: #errors0) asString;
+                height: 30;
+                fontSize: 14;
+                color: '#CD5C5C';
+                yourself);
+            add: (Label new text: 'Password validation'; fontSize: 14; color: '#1C1C1E'; yourself);
+            add: (TextField new
+                text: (model at: #passwordText) asString;
+                placeholder: 'Password';
+                isPassword: true;
+                backgroundColor: '#FFFFFF';
+                fontSize: 14;
+                foregroundColor: pwdTint;
+                onChange: [ :val | dispatch value: #{ #type -> #setPasswordText. #value -> val } ];
+                yourself);
             add: (VerticalStack new
                 spacing: 0;
-                add: (Label new text: ('{}', (model at: #isValid) asString, ' : at least 1 digit'); fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                add: (Label new text: ('{}', (model at: #isValid) asString, ' : at least 1 upper'); fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                add: (Label new text: ('{}', (model at: #isValid) asString, ' : at least 1 symbol'); fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                add: (Label new text: ('{}', (model at: #isValid) asString, ' : at least 8 char'); fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+                add: (self boolLabel: (model at: #digitOk) text: 'at least 1 digit');
+                add: (self boolLabel: (model at: #upperOk) text: 'at least 1 upper');
+                add: (self boolLabel: (model at: #symbolOk) text: 'at least 1 symbol');
+                add: (self boolLabel: (model at: #lengthOk) text: 'at least 8 char');
                 yourself);
             yourself);
         yourself
@@ -1302,25 +1436,84 @@ SmalltalkMVUApp subclass: #NumericValidationBehaviorPageApp
 
 NumericValidationBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    "MAUI NumericValidationBehaviorPage — SafeEntry + IntervalEntry."
     ^ #{
-        #text -> true.
+        #numberText -> ''.
+        #intervalText -> ''.
+        #numberValid -> false.
+        #intervalValid -> false.
         #status -> ''
     }
 ]
 
+NumericValidationBehaviorPageApp >> isValidNumber: text min: min max: max maxDecimals: maxDec interval: intervalOrNil [
+    <protocol: 'mvu-lifecycle'>
+    "Mirrors NumericValidationBehavior ValidateAsync (trim, parse, range, decimals, interval)."
+    | n places |
+    (((text asString) size) = 0) ifTrue: [ ^ false ].
+    n := (text asString) tryParseFloat.
+    (n == nil) ifTrue: [ ^ false ].
+    (n < min) ifTrue: [ ^ false ].
+    (n > max) ifTrue: [ ^ false ].
+    (maxDec >= 0) ifTrue: [
+        places := (text asString) decimalPlaceCount.
+        (places > maxDec) ifTrue: [ ^ false ]
+    ].
+    (intervalOrNil == nil) ifFalse: [
+        ((n isMultipleOf: intervalOrNil) == true) ifFalse: [ ^ false ]
+    ].
+    ^ true
+]
+
+NumericValidationBehaviorPageApp >> applyNumber: model [
+    <protocol: 'mvu-lifecycle'>
+    | text valid |
+    text := (model at: #numberText) asString.
+    valid := self isValidNumber: text min: 1.0 max: 100.0 maxDecimals: 2 interval: nil.
+    ^ model at: #numberValid putImmutable: valid
+]
+
+NumericValidationBehaviorPageApp >> applyInterval: model [
+    <protocol: 'mvu-lifecycle'>
+    | text valid |
+    text := (model at: #intervalText) asString.
+    valid := self isValidNumber: text min: 0.0 max: 100.0 maxDecimals: -1 interval: 5.0.
+    ^ model at: #intervalValid putImmutable: valid
+]
+
+NumericValidationBehaviorPageApp >> tintFor: text valid: validFlag [
+    <protocol: 'ui-views'>
+    (((text asString) size) = 0) ifTrue: [ ^ '#1C1C1E' ].
+    ^ ((validFlag == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ])
+]
+
 NumericValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #behavior_NumericValidationBehavior -> [
-| next |
-next := model at: #status putImmutable: 'NumericValidationBehavior validated'.
-next at: #isValid putImmutable: true
-].
+        #setNumberText -> [
+            (((msg at: #value) asString) = ((model at: #numberText) asString)) ifTrue: [ ^ model ].
+            next := model at: #numberText putImmutable: (msg at: #value) asString.
+            next := self applyNumber: next.
+            next at: #status putImmutable: (((next at: #numberValid) == true) ifTrue: [ 'Valid number' ] ifFalse: [ 'Invalid number' ])
+        ].
+        #setIntervalText -> [
+            (((msg at: #value) asString) = ((model at: #intervalText) asString)) ifTrue: [ ^ model ].
+            next := model at: #intervalText putImmutable: (msg at: #value) asString.
+            next := self applyInterval: next.
+            next at: #status putImmutable: (((next at: #intervalValid) == true) ifTrue: [ 'Valid multiple of 5' ] ifFalse: [ 'Invalid multiple' ])
+        ].
         #setSafeEntryValue -> [
-            model at: #status putImmutable: 'Safe Entry Value'
+            "MAUI SafeEntry.Text := null — empty is invalid."
+            next := model at: #numberText putImmutable: ''.
+            next := self applyNumber: next.
+            next at: #status putImmutable: 'Text set to null: invalid for NumericValidationBehavior'
+        ].
+        #behavior_NumericValidationBehavior -> [
+            next := model at: #numberText putImmutable: (((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ]).
+            self applyNumber: next
         ].
         #_ -> [ model ]
     }
@@ -1328,14 +1521,32 @@ next at: #isValid putImmutable: true
 
 NumericValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | numTint intTint |
+    numTint := self tintFor: (model at: #numberText) valid: (model at: #numberValid).
+    intTint := self tintFor: (model at: #intervalText) valid: (model at: #intervalValid).
     ^ ScrollView new
         add: (VerticalStack new
             padding: 20;
             spacing: 24;
-            alignment: #start;
-            add: (Label new text: 'The NumericValidationBehavior is a behavior that allows the user to determine if text input is a valid numeric value. For example, an Entry control can be styled differently depending on whether a valid or an invalid numeric input is provided. Additional properties handling validation are inherited from ValidationBehavior'; fontSize: 14; color: '#888888'; yourself);
-            add: (Label new text: 'Text color will be changed according to the configured style in case of an invalid numeric format or when the numeric value is outside of the configured boundaries (min: 1.0, max: 100.0). Maximum decimal places value equals 2.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; placeholder: 'Number'; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
+            alignment: #stretch;
+            add: (Label new
+                text: 'The NumericValidationBehavior is a behavior that allows the user to determine if text input is a valid numeric value. For example, an Entry control can be styled differently depending on whether a valid or an invalid numeric input is provided. Additional properties handling validation are inherited from ValidationBehavior';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'Text color will be changed according to the configured style in case of an invalid numeric format or when the numeric value is outside of the configured boundaries (min: 1.0, max: 100.0). Maximum decimal places value equals 2.';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
+            add: (TextField new
+                text: (model at: #numberText) asString;
+                placeholder: 'Number';
+                backgroundColor: '#FFFFFF';
+                fontSize: 14;
+                foregroundColor: numTint;
+                onChange: [ :val | dispatch value: #{ #type -> #setNumberText. #value -> val } ];
+                yourself);
             add: (Button new
                 text: 'Set Entry Value To Null';
                 padding: 14;
@@ -1346,9 +1557,24 @@ NumericValidationBehaviorPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 onTap: [ dispatch value: #setSafeEntryValue ];
                 yourself);
-            add: (Label new text: 'After entering text, the above button sets the Entry value to null and shows a Toast that says so. NumericValidationBehavior treats null as an invalid value instead of throwing an exception.'; fontSize: 14; color: '#888888'; yourself);
-            add: (Label new text: 'The Interval property restricts input to multiples of a given value. Below, only multiples of 5 within the range (min: 0.0, max: 100.0) are considered valid - e.g. 0, 5, 10 ... 100.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; placeholder: 'Multiple of 5'; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
+            add: (Label new
+                text: 'After entering text, the above button sets the Entry value to null and shows a Toast that says so. NumericValidationBehavior treats null as an invalid value instead of throwing an exception.';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'The Interval property restricts input to multiples of a given value. Below, only multiples of 5 within the range (min: 0.0, max: 100.0) are considered valid - e.g. 0, 5, 10 ... 100.';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
+            add: (TextField new
+                text: (model at: #intervalText) asString;
+                placeholder: 'Multiple of 5';
+                backgroundColor: '#FFFFFF';
+                fontSize: 14;
+                foregroundColor: intTint;
+                onChange: [ :val | dispatch value: #{ #type -> #setIntervalText. #value -> val } ];
+                yourself);
             yourself);
         yourself
 ]

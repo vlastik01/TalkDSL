@@ -1,26 +1,21 @@
 # Migration gap — IconTintColorBehavior
 
 - **Category:** `Behavior`
-- **Source:** MAUI `IconTintColorBehavior` on `Image`
-- **Message:** Custom Behavior 'IconTintColorBehavior' on <Image> was hoisted to ViewModel stub #behavior_IconTintColorBehavior.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Source:** MAUI `IconTintColorBehavior` on `Image` / `ImageButton`
+- **Message:** Hoisted stub `#behavior_IconTintColorBehavior`.
+- **Status:** Resolved — Live host renders `Image` assets + `tintColor:`; sample uses declarative MVU.
 
 ## Implemented Smalltalk
 
-Declarative tint via `#toggleableIconTintColor` (pairs with `ChangeColor` catalog).
-
 ```smalltalk
-"In update:model:"
-#behavior_IconTintColorBehavior -> [
-    | tint next |
-    tint := (model at: #toggleableIconTintColor) asString.
-    tint := (tint == '') ifTrue: [ '#FF0000' ] ifFalse: [ tint ].
-    next := model at: #toggleableIconTintColor putImmutable: tint.
-    next at: #status putImmutable: ('IconTint applied: ' , tint)
-].
+Image new source: 'shield.png'; width: 56; height: 56; tintColor: '#FF0000'; yourself.
+Image new source: src; tintColor: tint; onTap: [ dispatch value: #toggleImageButton ]; yourself.
+Button new text: 'Button with Image'; imageSource: url; tintColor: btnTint; yourself.
 ```
+
+Assets live under project `Assets/` (`shield.png`, `dotnet_bot.png`) and are listed in `#assets`.
 
 ## Host / emitter notes
 
-- Prefer declarative MVU in `IconTintColorBehaviorPageApp` over Platforms/*.st.
-- Catalog symbol: `#behavior_IconTintColorBehavior` (also ` #todoGap` when subject matches).
+- Live Avalonia resolves `Assets/`, `Resources/Images/`, then http(s) (cached). Remote SVG skipped (MAUI Mac parity).
+- `tintColor:` uses OpacityMask fill (monochrome icon tint).

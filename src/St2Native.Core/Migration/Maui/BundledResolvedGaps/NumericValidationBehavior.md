@@ -2,29 +2,19 @@
 
 - **Category:** `Behavior`
 - **Source:** MAUI `NumericValidationBehavior` on `Entry`
-- **Message:** Custom Behavior 'NumericValidationBehavior' on <Entry> was hoisted to ViewModel stub #behavior_NumericValidationBehavior.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Message:** Hoisted stub `#behavior_NumericValidationBehavior`.
+- **Status:** Resolved — Live MVU mirrors SafeEntry (1…100, ≤2 decimals) + IntervalEntry (0…100, multiples of 5).
 
 ## Implemented Smalltalk
 
-Parses numeric text; sets `#isValid` (min 1, max 100).
-
 ```smalltalk
-"In update:model:"
-#behavior_NumericValidationBehavior -> [
-    | text val valid next |
-    text := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
-    val := (text asNumber) ifNil: [ nil ].
-    valid := (val == nil) ifFalse: [
-        (val >= 1) ifTrue: [ val <= 100 ] ifFalse: [ false ]
-    ] ifTrue: [ false ].
-    next := model at: #inputText putImmutable: text.
-    next := next at: #isValid putImmutable: valid.
-    next at: #status putImmutable: (valid ifTrue: [ 'Valid number' ] ifFalse: [ 'Invalid number' ])
-].
+valid := self isValidNumber: text min: 1.0 max: 100.0 maxDecimals: 2 interval: nil.
+valid := self isValidNumber: text min: 0.0 max: 100.0 maxDecimals: -1 interval: 5.0.
+"Set Entry Value To Null → #numberText '' (invalid)."
 ```
+
+Tint Valid green / Invalid red. Helpers: `tryParseFloat`, `decimalPlaceCount`, `isMultipleOf:`.
 
 ## Host / emitter notes
 
-- Prefer declarative MVU in `NumericValidationBehaviorPageApp` over Platforms/*.st.
-- Catalog symbol: `#behavior_NumericValidationBehavior` (also ` #todoGap` when subject matches).
+- Prefer declarative MVU over Platforms/*.st.

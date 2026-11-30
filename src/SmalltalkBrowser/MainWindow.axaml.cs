@@ -11,6 +11,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -495,6 +496,12 @@ public class LiveDesktopAppWindow : Window
     /// <summary>Widgets with animationKey: — Cmd animate: looks them up after each render.</summary>
     private readonly Dictionary<string, (Control Control, object? Spec)> _animationTargets =
         new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Local + remote bitmaps keyed by source string (asset name or URL).</summary>
+    private static readonly ConcurrentDictionary<string, Bitmap?> ImageCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HttpClient ImageHttp = new() { Timeout = TimeSpan.FromSeconds(8) };
+    private static int _imageReloadQueued;
 
     /// <summary>
     /// MVU rebuilds replace the tree each keystroke. Remember which TextField had focus
@@ -1138,6 +1145,26 @@ public class LiveDesktopAppWindow : Window
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 };
+                Control btnContent = label;
+                var imageSource = PropAsString(GetProp(node, "imageSource"));
+                if (!string.IsNullOrWhiteSpace(imageSource))
+                {
+                    var icon = BuildImageVisual(
+                        imageSource!,
+                        width: TryGetDoubleProp(node, "imageWidth", out var iw) ? iw : 28,
+                        height: TryGetDoubleProp(node, "imageHeight", out var ih) ? ih : 28,
+                        tint: ParseBrush(GetProp(node, "tintColor")));
+                    var row = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 10,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    row.Children.Add(icon);
+                    row.Children.Add(label);
+                    btnContent = row;
+                }
                 var btn = new Border
                 {
                     Background = bgBrush,
@@ -1155,7 +1182,7 @@ public class LiveDesktopAppWindow : Window
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     MinHeight = 44,
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
-                    Child = label
+                    Child = btnContent
                 };
                 WireMvuSelectableChrome(
                     btn,
@@ -1178,6 +1205,8 @@ public class LiveDesktopAppWindow : Window
                     MinHeight = 40,
                     HorizontalAlignment = HorizontalAlignment.Stretch
                 };
+                if (HasFlag(node, "isPassword"))
+                    tb.PasswordChar = '•';
                 if (TryGetDoubleProp(node, "padding", out var fieldPad))
                     tb.Padding = new Avalonia.Thickness(fieldPad);
                 else
@@ -1432,6 +1461,12 @@ public class LiveDesktopAppWindow : Window
                     panel.Children.Add(child);
                 }
                 control = panel;
+                break;
+            }
+            case "Image":
+            {
+                control = BuildImageControl(node);
+                handlesOwnBoxStyles = true;
                 break;
             }
             case "Spacer":
@@ -1761,6 +1796,176 @@ public class LiveDesktopAppWindow : Window
         return false;
     }
 
+    private Control BuildImageControl(StWidgetNode node)
+    {
+        var src = PropAsString(GetProp(node, "source")) ?? "";
+        var w = TryGetDoubleProp(node, "width", out var width) ? width : 56;
+        var h = TryGetDoubleProp(node, "height", out var height) ? height : 56;
+        var tint = ParseBrush(GetProp(node, "tintColor") ?? GetProp(node, "color"));
+        var visual = BuildImageVisual(src, w, h, tint);
+        var tap = GetProp(node, "onTap") ?? node.OnTap;
+        if (tap is null)
+            return visual;
+
+        var hit = new Border
+        {
+            Background = Brushes.Transparent,
+            Child = visual,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        WireMvuSelectableChrome(
+            hit,
+            idleBackground: Brushes.Transparent,
+            hoverBackground: new SolidColorBrush(Color.Parse("#F2F2F7")),
+            onTap: tap,
+            animateOnTap: GetProp(node, "animateOnTap"));
+        return hit;
+    }
+
+    private Control BuildImageVisual(string source, double width, double height, IBrush? tint)
+    {
+        var bmp = TryResolveBitmap(source);
+        if (bmp is null)
+        {
+            return new Border
+            {
+                Width = width,
+                Height = height,
+                Background = new SolidColorBrush(Color.Parse("#E5E5EA")),
+                CornerRadius = new Avalonia.CornerRadius(6),
+                Child = new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(source) ? "[Image]" : Path.GetFileName(source),
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.Parse("#8E8E93")),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center
+                }
+            };
+        }
+
+        if (tint is null || IsTransparentBrush(tint))
+        {
+            return new Avalonia.Controls.Image
+            {
+                Source = bmp,
+                Width = width,
+                Height = height,
+                Stretch = Stretch.Uniform
+            };
+        }
+
+        // Solid tint via OpacityMask — matches IconTintColorBehavior for monochrome icons.
+        return new Avalonia.Controls.Shapes.Rectangle
+        {
+            Width = width,
+            Height = height,
+            Fill = tint,
+            OpacityMask = new ImageBrush(bmp)
+            {
+                Stretch = Stretch.Uniform,
+                AlignmentX = Avalonia.Media.AlignmentX.Center,
+                AlignmentY = Avalonia.Media.AlignmentY.Center
+            }
+        };
+    }
+
+    private Bitmap? TryResolveBitmap(string source)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+            return null;
+        source = source.Trim().Trim('\'', '"');
+        if (source.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) &&
+            source.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            return null; // MAUI also skips remote SVG on Mac Catalyst.
+
+        if (ImageCache.TryGetValue(source, out var cached))
+            return cached;
+
+        try
+        {
+            if (Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                _ = PrefetchRemoteImageAsync(source, uri);
+                return null;
+            }
+
+            var path = ResolveLocalImagePath(source);
+            if (path is null || !File.Exists(path))
+            {
+                ImageCache[source] = null;
+                return null;
+            }
+
+            var bmp = new Bitmap(path);
+            ImageCache[source] = bmp;
+            return bmp;
+        }
+        catch
+        {
+            ImageCache[source] = null;
+            return null;
+        }
+    }
+
+    private string? ResolveLocalImagePath(string source)
+    {
+        if (Path.IsPathRooted(source) && File.Exists(source))
+            return source;
+
+        var root = _workspace.ProjectRoot;
+        var name = Path.GetFileName(source);
+        var candidates = new[]
+        {
+            Path.Combine(root, "Assets", name),
+            Path.Combine(root, "Assets", source),
+            Path.Combine(root, "Resources", "Images", name),
+            Path.Combine(root, "Resources", name),
+            Path.Combine(root, name),
+            Path.Combine(root, source)
+        };
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private async Task PrefetchRemoteImageAsync(string key, Uri uri)
+    {
+        if (!ImageCache.TryAdd(key, null))
+            return; // already loading or cached
+        try
+        {
+            var bytes = await ImageHttp.GetByteArrayAsync(uri).ConfigureAwait(false);
+            await using var ms = new MemoryStream(bytes);
+            var bmp = new Bitmap(ms);
+            ImageCache[key] = bmp;
+            if (Interlocked.Exchange(ref _imageReloadQueued, 1) == 0)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    Interlocked.Exchange(ref _imageReloadQueued, 0);
+                    if (!_isClosed)
+                        RenderCurrentModel();
+                });
+            }
+        }
+        catch
+        {
+            ImageCache[key] = null;
+        }
+    }
+
+    private static string? PropAsString(object? value)
+    {
+        if (value is null) return null;
+        if (value is StSymbol sym) return sym.Name;
+        var s = value.ToString();
+        return string.IsNullOrWhiteSpace(s) ? null : s.Trim().Trim('\'', '"');
+    }
+
     private static IBrush? ParseBrush(object? value)
     {
         if (value is null) return null;
@@ -1782,6 +1987,12 @@ public class LiveDesktopAppWindow : Window
             return new SolidColorBrush(Color.Parse("#000000"));
         if (string.Equals(raw, "White", StringComparison.OrdinalIgnoreCase))
             return new SolidColorBrush(Color.Parse("#FFFFFF"));
+        if (string.Equals(raw, "Red", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#FF0000"));
+        if (string.Equals(raw, "Green", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#008000"));
+        if (string.Equals(raw, "Purple", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#800080"));
         if (Color.TryParse(raw, out var color))
             return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color))

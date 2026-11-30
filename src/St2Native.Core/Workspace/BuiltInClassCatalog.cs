@@ -747,7 +747,7 @@ public static class BuiltInClassCatalog
             Name: "Button",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text onTap",
+            InstanceVariableNames: "text onTap imageSource",
             Comment: "Interactive button that invokes an MVU dispatch block on tap/click.",
             IsWidget: true,
             Methods: new[]
@@ -755,6 +755,9 @@ public static class BuiltInClassCatalog
                 M("Button", "text:", "content", false,
                     "\"Set the button caption text.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aString"),
+                M("Button", "imageSource:", "content", false,
+                    "\"Optional leading image asset name or URI (MAUI Button.ImageSource).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "assetOrUrl"),
                 M("Button", "onTap:", "events", false,
                     "\"Attach a zero-argument block invoked when clicked (e.g. [ dispatch value: #increment ]).\"\n    <primitive: #widgetOnTap>\n    ^ self",
                     "actionBlock")
@@ -764,7 +767,7 @@ public static class BuiltInClassCatalog
             Name: "TextField",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text placeholder onChange",
+            InstanceVariableNames: "text placeholder onChange isPassword",
             Comment: "Single-line editable text input view.",
             IsWidget: true,
             Methods: new[]
@@ -775,6 +778,9 @@ public static class BuiltInClassCatalog
                 M("TextField", "placeholder:", "content", false,
                     "\"Set hint text shown when empty.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "hintString"),
+                M("TextField", "isPassword:", "content", false,
+                    "\"When true, mask characters (MAUI Entry.IsPassword).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
                 M("TextField", "onChange:", "events", false,
                     "\"Attach a one-argument block called when the text changes.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "changeBlock")
@@ -804,14 +810,20 @@ public static class BuiltInClassCatalog
             Name: "Image",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "source aspectFit",
-            Comment: "Displays a local asset or remote image.",
+            InstanceVariableNames: "source aspectFit tintColor onTap",
+            Comment: "Displays a local asset or remote image. tintColor: mirrors MAUI IconTintColorBehavior.",
             IsWidget: true,
             Methods: new[]
             {
                 M("Image", "source:", "content", false,
                     "\"Set asset name or URI of the image.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "assetOrUrl"),
+                M("Image", "tintColor:", "styling", false,
+                    "\"Optional solid tint (MAUI IconTintColorBehavior). Empty/nil keeps original colors.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Image", "onTap:", "events", false,
+                    "\"Optional tap handler (ImageButton parity).\"\n    <primitive: #widgetOnTap>\n    ^ self",
+                    "actionBlock"),
                 M("Image", "aspectFit", "layout", false,
                     "\"Scale the image uniformly to fit within its bounds.\"\n    <primitive: #widgetFlag>\n    ^ self")
             }),
