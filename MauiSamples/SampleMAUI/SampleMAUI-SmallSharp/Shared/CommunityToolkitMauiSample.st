@@ -1707,37 +1707,91 @@ SmalltalkMVUApp subclass: #RequiredStringValidationBehaviorPageApp
 
 RequiredStringValidationBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    "MAUI RequiredStringValidationBehaviorPage — exact '123' + substring '123'."
     ^ #{
+        #exactText -> ''.
+        #substringText -> ''.
+        #exactValid -> false.
+        #substringValid -> false.
         #status -> ''
     }
 ]
 
+RequiredStringValidationBehaviorPageApp >> tintFor: text valid: validFlag [
+    <protocol: 'ui-views'>
+    (((text asString) size) = 0) ifTrue: [ ^ '#1C1C1E' ].
+    ^ ((validFlag == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ])
+]
+
 RequiredStringValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next text ok |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #setExactText -> [
+            text := (msg at: #value) asString.
+            (text = ((model at: #exactText) asString)) ifTrue: [ ^ model ].
+            ok := text = '123'.
+            next := model at: #exactText putImmutable: text.
+            next := next at: #exactValid putImmutable: ok.
+            next at: #status putImmutable: (ok ifTrue: [ 'Exact match' ] ifFalse: [ 'Exact mismatch' ])
+        ].
+        #setSubstringText -> [
+            text := (msg at: #value) asString.
+            (text = ((model at: #substringText) asString)) ifTrue: [ ^ model ].
+            ok := text includesSubstring: '123'.
+            next := model at: #substringText putImmutable: text.
+            next := next at: #substringValid putImmutable: ok.
+            next at: #status putImmutable: (ok ifTrue: [ 'Substring OK' ] ifFalse: [ 'Substring missing 123' ])
+        ].
         #behavior_RequiredStringValidationBehavior -> [
-| next |
-next := model at: #status putImmutable: 'RequiredStringValidationBehavior validated'.
-next at: #isValid putImmutable: true
-].
+            text := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
+            ok := text = '123'.
+            next := model at: #exactText putImmutable: text.
+            next := next at: #exactValid putImmutable: ok.
+            next at: #status putImmutable: (ok ifTrue: [ 'Exact match' ] ifFalse: [ 'Exact mismatch' ])
+        ].
         #_ -> [ model ]
     }
 ]
 
 RequiredStringValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | exactTint subTint |
+    exactTint := self tintFor: (model at: #exactText) valid: (model at: #exactValid).
+    subTint := self tintFor: (model at: #substringText) valid: (model at: #substringValid).
     ^ ScrollView new
         add: (VerticalStack new
             padding: 20;
             spacing: 50;
-            alignment: #start;
-            add: (Label new text: 'The RequiredStringValidationBehavior is a behavior that allows the user to determine if text input is equal to specific text. For example, an Entry control can be styled differently depending on whether a valid or an invalid text input is provided. Additional properties handling validation are inherited from ValidationBehavior'; fontSize: 14; color: '#888888'; yourself);
-            add: (Label new text: 'Text color will change accordingly to the style that is configured when a required string is not entered.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; placeholder: 'Required String: 123. Exact match'; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: #transparent; placeholder: 'Required substring: 123'; fontSize: 14; foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}'; yourself);
+            alignment: #stretch;
+            add: (Label new
+                text: 'The RequiredStringValidationBehavior is a behavior that allows the user to determine if text input is equal to specific text. For example, an Entry control can be styled differently depending on whether a valid or an invalid text input is provided. Additional properties handling validation are inherited from ValidationBehavior';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'Text color will change accordingly to the style that is configured when a required string is not entered.';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
+            add: (TextField new
+                text: (model at: #exactText) asString;
+                placeholder: 'Required String: 123. Exact match';
+                backgroundColor: '#FFFFFF';
+                fontSize: 14;
+                foregroundColor: exactTint;
+                onChange: [ :val | dispatch value: #{ #type -> #setExactText. #value -> val } ];
+                yourself);
+            add: (TextField new
+                text: (model at: #substringText) asString;
+                placeholder: 'Required substring: 123';
+                backgroundColor: '#FFFFFF';
+                fontSize: 14;
+                foregroundColor: subTint;
+                onChange: [ :val | dispatch value: #{ #type -> #setSubstringText. #value -> val } ];
+                yourself);
             yourself);
         yourself
 ]

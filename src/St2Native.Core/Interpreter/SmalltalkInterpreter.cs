@@ -486,6 +486,11 @@ public class SmalltalkInterpreter
                 return IsValidEmailAddress(str);
             if (selector == "trimmed")
                 return str.Trim();
+            if (selector == "includesSubstring:" && args.Length > 0)
+            {
+                var needle = args[0]?.ToString() ?? "";
+                return str.Contains(needle, StringComparison.CurrentCulture);
+            }
             // MAUI MaskedBehavior: insert literal mask chars; unmasked slots default to 'X'.
             if (selector == "applyInputMask:" && args.Length > 0)
             {
