@@ -767,8 +767,8 @@ public static class BuiltInClassCatalog
             Name: "TextField",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text placeholder onChange isPassword",
-            Comment: "Single-line editable text input view.",
+            InstanceVariableNames: "text placeholder onChange isPassword selectAllOnFocus multiline",
+            Comment: "Single-line editable text input view (multiline: for MAUI Editor).",
             IsWidget: true,
             Methods: new[]
             {
@@ -780,6 +780,12 @@ public static class BuiltInClassCatalog
                     "hintString"),
                 M("TextField", "isPassword:", "content", false,
                     "\"When true, mask characters (MAUI Entry.IsPassword).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("TextField", "selectAllOnFocus:", "events", false,
+                    "\"When true, select all text on focus (MAUI SelectAllTextBehavior).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("TextField", "multiline:", "content", false,
+                    "\"When true, accept returns and wrap (MAUI Editor parity).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aBoolean"),
                 M("TextField", "onChange:", "events", false,
                     "\"Attach a one-argument block called when the text changes.\"\n    <primitive: #widgetProp>\n    ^ self",

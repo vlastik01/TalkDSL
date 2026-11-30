@@ -806,13 +806,23 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         if (onTap is not null) SmallSharpRuntime.CallBlock(onTap);
                     }, RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
+                if (node.BoolProp("multiline") || node.BoolProp("acceptsReturn"))
+                {
+                    tb.AcceptsReturn = true;
+                    tb.TextWrapping = TextWrapping.Wrap;
+                    if (!node.TryGetDoubleProp("height", out _))
+                        tb.MinHeight = 120;
+                }
                 if (node.BoolProp("selectAllOnFocus"))
                 {
                     tb.GotFocus += (_, _) =>
                     {
-                        if (string.IsNullOrEmpty(tb.Text)) return;
-                        tb.SelectionStart = 0;
-                        tb.SelectionEnd = tb.Text.Length;
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (!tb.IsFocused) return;
+                            if (string.IsNullOrEmpty(tb.Text)) return;
+                            tb.SelectAll();
+                        }, DispatcherPriority.Input);
                     };
                 }
                 control = tb;

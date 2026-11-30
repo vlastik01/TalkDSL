@@ -1295,15 +1295,27 @@ public class LiveDesktopAppWindow : Window
                             EnqueueMvuWork(() => fieldTap.Value());
                     }, RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
-                // Migrated SelectAllOnFocusBehavior → selectAllOnFocus: true.
+                // MAUI Editor parity — AcceptsReturn + wrap (SelectAllTextBehavior sample).
+                if (HasFlag(node, "multiline") || HasFlag(node, "acceptsReturn"))
+                {
+                    tb.AcceptsReturn = true;
+                    tb.TextWrapping = TextWrapping.Wrap;
+                    if (!TryGetDoubleProp(node, "height", out _))
+                        tb.MinHeight = 120;
+                }
+                // Migrated SelectAllTextBehavior → selectAllOnFocus: true.
+                // Defer past click caret placement so selection is not cleared immediately.
                 if (HasFlag(node, "selectAllOnFocus") ||
                     string.Equals(GetProp(node, "selectAllOnFocus")?.ToString(), "true", StringComparison.OrdinalIgnoreCase))
                 {
                     tb.GotFocus += (_, _) =>
                     {
-                        if (string.IsNullOrEmpty(tb.Text)) return;
-                        tb.SelectionStart = 0;
-                        tb.SelectionEnd = tb.Text.Length;
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (_isClosed || !tb.IsFocused) return;
+                            if (string.IsNullOrEmpty(tb.Text)) return;
+                            tb.SelectAll();
+                        }, Avalonia.Threading.DispatcherPriority.Input);
                     };
                 }
                 control = tb;

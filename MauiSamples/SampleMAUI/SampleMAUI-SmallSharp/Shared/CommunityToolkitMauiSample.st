@@ -1803,56 +1803,86 @@ SmalltalkMVUApp subclass: #SelectAllTextBehaviorPageApp
 
 SelectAllTextBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #status -> ''
+    }
 ]
 
 SelectAllTextBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
-    rawType := msg at: #type.
-    msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ model
+]
+
+SelectAllTextBehaviorPageApp >> lorem [
+    <protocol: 'ui-views'>
+    ^ 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.'
 ]
 
 SelectAllTextBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | url |
+    url := 'https://github.com/CommunityToolkit/Maui/'.
     ^ ScrollView new
         add: (VerticalStack new
             padding: 10;
             spacing: 20;
             alignment: #stretch;
-            add: (Label new text: 'The SelectAllTextBehavior is a behavior that selects all text in an Entry / Editor when it becomes focused. Useful applications for this behavior would be custom url address bars, a copy paste button etc.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'Entry without the Behavior'; fontSize: 14; bold; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'When focused no text will be selected'; fontSize: 14; italic; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (Card new
-                backgroundColor: '#ecf0f9';
-                add: (TextField new text: 'https://github.com/CommunityToolkit/Maui/'; backgroundColor: '#FAFAFA'; fontSize: 14; foregroundColor: '#000000'; yourself);
+            add: (Label new
+                text: 'The SelectAllTextBehavior is a behavior that selects all text in an Entry / Editor when it becomes focused. Useful applications for this behavior would be custom url address bars, a copy paste button etc.';
+                fontSize: 14;
+                color: '#1C1C1E';
                 yourself);
-            add: (Label new text: 'Entry with the Behavior'; fontSize: 14; bold; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'When focused all text will be selected'; fontSize: 14; italic; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new text: 'Entry without the Behavior'; fontSize: 14; bold; color: '#1C1C1E'; yourself);
+            add: (Label new text: 'When focused no text will be selected'; fontSize: 14; italic; color: '#1C1C1E'; yourself);
             add: (Card new
                 backgroundColor: '#ecf0f9';
+                padding: 8;
                 add: (TextField new
-                    text: 'https://github.com/CommunityToolkit/Maui/';
+                    text: url;
+                    backgroundColor: '#FAFAFA';
+                    fontSize: 14;
+                    foregroundColor: '#000000';
+                    yourself);
+                yourself);
+            add: (Label new text: 'Entry with the Behavior'; fontSize: 14; bold; color: '#1C1C1E'; yourself);
+            add: (Label new text: 'When focused all text will be selected'; fontSize: 14; italic; color: '#1C1C1E'; yourself);
+            add: (Card new
+                backgroundColor: '#ecf0f9';
+                padding: 8;
+                add: (TextField new
+                    text: url;
                     backgroundColor: '#FAFAFA';
                     fontSize: 14;
                     foregroundColor: '#000000';
                     selectAllOnFocus: true;
                     yourself);
                 yourself);
-            add: (Label new text: 'Editor without the Behavior'; fontSize: 14; bold; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'When focused no text will be selected'; fontSize: 14; italic; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new text: 'Editor without the Behavior'; fontSize: 14; bold; color: '#1C1C1E'; yourself);
+            add: (Label new text: 'When focused no text will be selected'; fontSize: 14; italic; color: '#1C1C1E'; yourself);
             add: (Card new
                 backgroundColor: '#ecf0f9';
-                add: (TextField new backgroundColor: '#FAFAFA'; fontSize: 14; foregroundColor: '#000000'; yourself);
+                padding: 8;
+                add: (TextField new
+                    text: self lorem;
+                    multiline: true;
+                    backgroundColor: '#FAFAFA';
+                    fontSize: 14;
+                    foregroundColor: '#000000';
+                    yourself);
                 yourself);
-            add: (Label new text: 'Editor with the Behavior'; fontSize: 14; bold; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'When focused all text will be selected'; fontSize: 14; italic; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new text: 'Editor with the Behavior'; fontSize: 14; bold; color: '#1C1C1E'; yourself);
+            add: (Label new text: 'When focused all text will be selected'; fontSize: 14; italic; color: '#1C1C1E'; yourself);
             add: (Card new
                 backgroundColor: '#ecf0f9';
-                add: (TextField new backgroundColor: '#FAFAFA'; fontSize: 14; foregroundColor: '#000000'; selectAllOnFocus: true; yourself);
+                padding: 8;
+                add: (TextField new
+                    text: self lorem;
+                    multiline: true;
+                    selectAllOnFocus: true;
+                    backgroundColor: '#FAFAFA';
+                    fontSize: 14;
+                    foregroundColor: '#000000';
+                    yourself);
                 yourself);
             yourself);
         yourself
