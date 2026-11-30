@@ -1895,30 +1895,56 @@ SmalltalkMVUApp subclass: #SetFocusOnEntryCompletedBehaviorPageApp
 
 SetFocusOnEntryCompletedBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    "MAUI SetFocusOnEntryCompleted — Entry1→2→3→4 via Completed / Return."
+    ^ #{
+        #status -> ''
+    }
 ]
 
 SetFocusOnEntryCompletedBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
-    rawType := msg at: #type.
-    msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
-    ^ msgType match: #{
-        #_ -> [ model ]
-    }
+    ^ model
 ]
 
 SetFocusOnEntryCompletedBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
+            padding: 20;
             spacing: 12;
-            alignment: #start;
-            add: (Label new text: 'The SetFocusOnEntryCompletedBehavior is an attached property for entries that allows the user to specify which VisualElement should gain focus after the user completes that entry.'; padding: 0; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: '#FAFAFA'; placeholder: 'Entry 1 (Tap `Next` or `Enter` or `Return` when finished)'; foregroundColor: '#000000'; yourself);
-            add: (TextField new backgroundColor: '#FAFAFA'; placeholder: 'Entry 2 (Tap `Next` or `Enter` or `Return` on the keyboard when finished)'; foregroundColor: '#000000'; yourself);
-            add: (TextField new backgroundColor: '#FAFAFA'; placeholder: 'Entry 3 (Tap `Next` or `Enter` or `Return` on the keyboard when finished)'; foregroundColor: '#000000'; yourself);
-            add: (TextField new backgroundColor: '#FAFAFA'; placeholder: 'Entry 4 (no next entry this time)'; foregroundColor: '#000000'; yourself);
+            alignment: #stretch;
+            add: (Label new
+                text: 'The SetFocusOnEntryCompletedBehavior is an attached property for entries that allows the user to specify which VisualElement should gain focus after the user completes that entry.';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
+            add: (TextField new
+                focusKey: #entry1;
+                nextFocusKey: #entry2;
+                backgroundColor: '#FAFAFA';
+                placeholder: 'Entry 1 (Tap `Next` or `Enter` or `Return` when finished)';
+                foregroundColor: '#000000';
+                yourself);
+            add: (TextField new
+                focusKey: #entry2;
+                nextFocusKey: #entry3;
+                backgroundColor: '#FAFAFA';
+                placeholder: 'Entry 2 (Tap `Next` or `Enter` or `Return` on the keyboard when finished)';
+                foregroundColor: '#000000';
+                yourself);
+            add: (TextField new
+                focusKey: #entry3;
+                nextFocusKey: #entry4;
+                backgroundColor: '#FAFAFA';
+                placeholder: 'Entry 3 (Tap `Next` or `Enter` or `Return` on the keyboard when finished)';
+                foregroundColor: '#000000';
+                yourself);
+            add: (TextField new
+                focusKey: #entry4;
+                backgroundColor: '#FAFAFA';
+                placeholder: 'Entry 4 (no next entry this time)';
+                foregroundColor: '#000000';
+                yourself);
             yourself);
         yourself
 ]

@@ -1250,16 +1250,34 @@ public class LiveDesktopAppWindow : Window
                         EnqueueMvuWork(() => changeBlock.Value(now));
                     };
                 }
-                // Migrated Entry.Completed / EventToCommandBehavior → onSubmit (Return / Enter).
-                if (GetProp(node, "onSubmit") is StBlock submitBlock)
+                // Migrated Entry.Completed / SetFocusOnEntryCompletedBehavior.NextElement →
+                // onSubmit: and/or nextFocusKey: (Return / Enter advances focus).
+                var nextFocusKey = PropAsString(GetProp(node, "nextFocusKey"));
+                if (nextFocusKey is not null)
+                    nextFocusKey = nextFocusKey.TrimStart('#');
+                if (GetProp(node, "onSubmit") is StBlock || !string.IsNullOrWhiteSpace(nextFocusKey))
                 {
                     tb.KeyDown += (_, e) =>
                     {
-                        if (e.Key == Avalonia.Input.Key.Enter || e.Key == Avalonia.Input.Key.Return)
-                        {
-                            e.Handled = true;
+                        if (e.Key != Avalonia.Input.Key.Enter && e.Key != Avalonia.Input.Key.Return)
+                            return;
+                        e.Handled = true;
+                        if (GetProp(node, "onSubmit") is StBlock submitBlock)
                             EnqueueMvuWork(() => submitBlock.Value());
-                        }
+                        if (string.IsNullOrWhiteSpace(nextFocusKey))
+                            return;
+                        var targetKey = nextFocusKey;
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (_isClosed) return;
+                            if (!_textFieldsByFocusKey.TryGetValue(targetKey!, out var nextTb))
+                                return;
+                            nextTb.Focus();
+                            var len = nextTb.Text?.Length ?? 0;
+                            nextTb.CaretIndex = len;
+                            nextTb.SelectionStart = len;
+                            nextTb.SelectionEnd = len;
+                        }, Avalonia.Threading.DispatcherPriority.Input);
                     };
                 }
                 var focusAnim = GetProp(node, "animateOnFocus");
