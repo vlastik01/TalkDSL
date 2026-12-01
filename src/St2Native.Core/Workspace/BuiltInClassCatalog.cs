@@ -747,7 +747,7 @@ public static class BuiltInClassCatalog
             Name: "Button",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text onTap imageSource",
+            InstanceVariableNames: "text onTap imageSource tintColor",
             Comment: "Interactive button that invokes an MVU dispatch block on tap/click.",
             IsWidget: true,
             Methods: new[]
@@ -758,6 +758,9 @@ public static class BuiltInClassCatalog
                 M("Button", "imageSource:", "content", false,
                     "\"Optional leading image asset name or URI (MAUI Button.ImageSource).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "assetOrUrl"),
+                M("Button", "tintColor:", "styling", false,
+                    "\"Optional image tint (MAUI IconTintColorBehavior on ImageButton).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
                 M("Button", "onTap:", "events", false,
                     "\"Attach a zero-argument block invoked when clicked (e.g. [ dispatch value: #increment ]).\"\n    <primitive: #widgetOnTap>\n    ^ self",
                     "actionBlock")

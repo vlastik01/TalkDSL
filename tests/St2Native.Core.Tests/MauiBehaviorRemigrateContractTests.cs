@@ -1,0 +1,215 @@
+using St2Native.Core.Migration.Maui;
+using Xunit;
+
+namespace St2Native.Core.Tests;
+
+/// <summary>
+/// CI gate: batch-1 Live parity behaviors remigrate to non-hollow / prop-correct Shared ST.
+/// Uses bundled catalog (seeded into an isolated env dir) via <see cref="MauiMigrator.Migrate"/>.
+/// </summary>
+[Collection("MauiCatalogEnv")]
+public class MauiBehaviorRemigrateContractTests
+{
+    public static IEnumerable<object[]> Batch1Contracts()
+        => MauiBehaviorRemigrateContracts.Batch1.Select(c => new object[] { c.Subject });
+
+    [Theory]
+    [MemberData(nameof(Batch1Contracts))]
+    public void Remigrate_satisfies_batch1_contract(string subject)
+    {
+        var contract = MauiBehaviorRemigrateContracts.Batch1
+            .First(c => c.Subject.Equals(subject, StringComparison.Ordinal));
+
+        var root = Path.Combine(Path.GetTempPath(), "ss-beh-contract-" + Guid.NewGuid().ToString("N"));
+        var mauiDir = Path.Combine(root, "maui");
+        var outDir = Path.Combine(root, "out");
+        var catalogDir = Path.Combine(root, "catalog");
+        Directory.CreateDirectory(mauiDir);
+        Directory.CreateDirectory(catalogDir);
+
+        var prev = Environment.GetEnvironmentVariable(MauiResolvedGapStore.CatalogEnvVar);
+        Environment.SetEnvironmentVariable(MauiResolvedGapStore.CatalogEnvVar, catalogDir);
+        try
+        {
+            SeedCatalogFromBundled(catalogDir);
+            WriteMinimalFixture(mauiDir, subject);
+
+            var result = MauiMigrator.Migrate(mauiDir, outDir);
+            var sharedPath = Directory.EnumerateFiles(Path.Combine(outDir, "Shared"), "*.st")
+                .FirstOrDefault();
+            Assert.NotNull(sharedPath);
+            var shared = File.ReadAllText(sharedPath!);
+
+            foreach (var needle in contract.RequiredSubstrings)
+            {
+                Assert.True(
+                    shared.Contains(needle, StringComparison.Ordinal),
+                    $"Contract '{subject}' missing substring '{needle}' in Shared.");
+            }
+
+            foreach (var symbol in contract.RequiredNonHollowSymbols)
+            {
+                Assert.True(
+                    MauiResolvedGapStore.TryExtractMatchBranch(shared, symbol, out var branch),
+                    $"Contract '{subject}' missing match branch #{symbol}.");
+                Assert.False(
+                    MauiResolvedGapStore.IsHollowTodoBranch(branch),
+                    $"Contract '{subject}' still has hollow #{symbol} after ApplyCatalogImplementations.");
+            }
+
+            // Migrate should still complete even if unrelated gaps remain.
+            Assert.True(result.GeneratedFiles.Count > 0);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(MauiResolvedGapStore.CatalogEnvVar, prev);
+            try { Directory.Delete(root, recursive: true); } catch { /* best-effort */ }
+        }
+    }
+
+    [Fact]
+    public void Registry_batch1_covers_expected_subjects()
+    {
+        var subjects = MauiBehaviorRemigrateContracts.Batch1
+            .Select(c => c.Subject)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("SelectAllOnFocusBehavior", subjects);
+        Assert.Contains("SetFocusOnEntryCompletedBehavior", subjects);
+        Assert.Contains("IconTintColorBehavior", subjects);
+        Assert.Contains("EmailValidationBehavior", subjects);
+        Assert.Contains("MaskedBehavior", subjects);
+        Assert.Contains("NumericValidationBehavior", subjects);
+        Assert.Contains("MultiValidationBehavior", subjects);
+        Assert.Contains("RequiredStringValidationBehavior", subjects);
+    }
+
+    private static void SeedCatalogFromBundled(string catalogDir)
+    {
+        foreach (var gap in MauiResolvedGapStore.LoadBundledCatalog())
+        {
+            var name = string.IsNullOrWhiteSpace(gap.PreferredFileName)
+                ? gap.Subject + ".md"
+                : Path.GetFileName(gap.PreferredFileName);
+            if (!name.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                name += ".md";
+            File.WriteAllText(Path.Combine(catalogDir, name), gap.Markdown);
+        }
+    }
+
+    private static void WriteMinimalFixture(string mauiDir, string subject)
+    {
+        File.WriteAllText(Path.Combine(mauiDir, "App.csproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+
+        var (pageName, xaml, vm) = subject switch
+        {
+            "SelectAllOnFocusBehavior" => (
+                "SelectAllOnFocusBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SelectAllOnFocusBehaviorPage"
+                             x:DataType="local:SelectAllOnFocusBehaviorViewModel">
+                    <Entry Placeholder="Select all">
+                        <Entry.Behaviors>
+                            <mct:SelectAllOnFocusBehavior />
+                        </Entry.Behaviors>
+                    </Entry>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class SelectAllOnFocusBehaviorViewModel { }\n"),
+
+            "SetFocusOnEntryCompletedBehavior" => (
+                "SetFocusOnEntryCompletedBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SetFocusOnEntryCompletedBehaviorPage"
+                             x:DataType="local:SetFocusOnEntryCompletedBehaviorViewModel">
+                    <VerticalStackLayout>
+                        <Entry x:Name="Entry1"
+                               mct:SetFocusOnEntryCompletedBehavior.NextElement="{x:Reference Entry2}"
+                               Placeholder="Entry 1"
+                               ReturnType="Next" />
+                        <Entry x:Name="Entry2" Placeholder="Entry 2" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class SetFocusOnEntryCompletedBehaviorViewModel { }\n"),
+
+            "IconTintColorBehavior" => (
+                "IconTintColorBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IconTintColorBehaviorPage"
+                             x:DataType="local:IconTintColorBehaviorViewModel">
+                    <Image Source="shield.png" WidthRequest="56" HeightRequest="56">
+                        <Image.Behaviors>
+                            <mct:IconTintColorBehavior TintColor="Red" />
+                        </Image.Behaviors>
+                    </Image>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class IconTintColorBehaviorViewModel { }\n"),
+
+            "EmailValidationBehavior" => BehaviorEntryPage(
+                "EmailValidationBehavior", "EmailValidationBehavior"),
+
+            "MaskedBehavior" => BehaviorEntryPage(
+                "MaskedBehavior", "MaskedBehavior"),
+
+            "NumericValidationBehavior" => BehaviorEntryPage(
+                "NumericValidationBehavior", "NumericValidationBehavior"),
+
+            "MultiValidationBehavior" => BehaviorEntryPage(
+                "MultiValidationBehavior", "MultiValidationBehavior"),
+
+            "RequiredStringValidationBehavior" => BehaviorEntryPage(
+                "RequiredStringValidationBehavior", "RequiredStringValidationBehavior"),
+
+            _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
+        };
+
+        File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml"), xaml);
+        File.WriteAllText(Path.Combine(mauiDir, pageName.Replace("Page", "ViewModel") + ".cs"), vm);
+    }
+
+    private static (string PageName, string Xaml, string Vm) BehaviorEntryPage(
+        string pageStem,
+        string behaviorType)
+    {
+        var pageName = pageStem + "Page";
+        var vmName = pageStem + "ViewModel";
+        var xaml = $$"""
+            <?xml version="1.0" encoding="utf-8" ?>
+            <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                         xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                         xmlns:local="clr-namespace:Test"
+                         x:Class="Test.{{pageName}}"
+                         x:DataType="local:{{vmName}}">
+                <Entry Placeholder="{{behaviorType}}">
+                    <Entry.Behaviors>
+                        <mct:{{behaviorType}} />
+                    </Entry.Behaviors>
+                </Entry>
+            </ContentPage>
+            """;
+        var vm = $"namespace Test;\npublic partial class {vmName} {{ }}\n";
+        return (pageName, xaml, vm);
+    }
+}

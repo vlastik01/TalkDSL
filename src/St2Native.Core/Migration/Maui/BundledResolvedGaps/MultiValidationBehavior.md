@@ -7,12 +7,17 @@
 
 ## Implemented Smalltalk
 
+Default remigrate fill checks at least one digit (password character rule). Number-range siblings refine Shared further.
+
 ```smalltalk
-err := self numberError: text.  "NaN | Min: -10 | Max: 5 | ''"
-digitOk := (text countCharacterType: 'Digit') >= 1.
-"…"
-TextField new isPassword: true; yourself.
-Label shows 'True : at least 1 digit' / 'False : …' (not MAUI '{}{0}' literal).
+#behavior_MultiValidationBehavior -> [
+    | text next digitOk |
+    text := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
+    next := model at: #passwordText putImmutable: text.
+    digitOk := (text countCharacterType: 'Digit') >= 1.
+    next := next at: #isValid putImmutable: digitOk.
+    next at: #status putImmutable: (digitOk ifTrue: [ 'True : at least 1 digit' ] ifFalse: [ 'False : at least 1 digit' ])
+].
 ```
 
 ## Host / emitter notes

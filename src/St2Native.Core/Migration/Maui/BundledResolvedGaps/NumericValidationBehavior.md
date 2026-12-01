@@ -7,10 +7,20 @@
 
 ## Implemented Smalltalk
 
+Default remigrate fill mirrors SafeEntry (1…100, ≤2 decimals). Interval / null-clear pages refine Shared further.
+
 ```smalltalk
-valid := self isValidNumber: text min: 1.0 max: 100.0 maxDecimals: 2 interval: nil.
-valid := self isValidNumber: text min: 0.0 max: 100.0 maxDecimals: -1 interval: 5.0.
-"Set Entry Value To Null → #numberText '' (invalid)."
+#behavior_NumericValidationBehavior -> [
+    | text next n valid |
+    text := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
+    next := model at: #numberText putImmutable: text.
+    n := text tryParseFloat.
+    valid := (n == nil)
+        ifTrue: [ false ]
+        ifFalse: [ ((n >= 1.0) and: [ n <= 100.0 ]) and: [ (text decimalPlaceCount) <= 2 ] ].
+    next := next at: #isValid putImmutable: valid.
+    next at: #status putImmutable: (valid ifTrue: [ 'Valid' ] ifFalse: [ 'Invalid' ])
+].
 ```
 
 Tint Valid green / Invalid red. Helpers: `tryParseFloat`, `decimalPlaceCount`, `isMultipleOf:`.

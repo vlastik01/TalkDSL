@@ -7,9 +7,17 @@
 
 ## Implemented Smalltalk
 
+Default remigrate fill uses substring match (`ExactMatch=false`). Exact-match siblings refine Shared further.
+
 ```smalltalk
-ok := text = '123'.                    "ExactMatch=true"
-ok := text includesSubstring: '123'.  "ExactMatch=false"
+#behavior_RequiredStringValidationBehavior -> [
+    | text next ok |
+    text := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
+    next := model at: #requiredText putImmutable: text.
+    ok := text includesSubstring: '123'.
+    next := next at: #isValid putImmutable: ok.
+    next at: #status putImmutable: (ok ifTrue: [ 'Valid' ] ifFalse: [ 'Invalid' ])
+].
 ```
 
 ## Host / emitter notes

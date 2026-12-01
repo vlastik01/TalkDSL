@@ -25,6 +25,11 @@ Do **not** treat Sample Shared `.st` as the only deliverable. Every parity fix s
 4. `MauiInteractionHoister` (XAML Behavior / attached prop → attributes)
 5. `SmallSharpMvuEmitter` (attributes → TalkDSL cascades)
 6. `BundledResolvedGaps/<Name>.md` (Resolved + `#msg -> [ … ]` for remigrate stub fill)
-7. Cheap migrate test in `tests/St2Native.Core.Tests/`
+7. `MauiBehaviorRemigrateContracts` + `MauiBehaviorRemigrateContractTests` (CI remigrate gate)
 
 Hand-tune Sample Shared for Live demos, then ensure remigrate of a *new* MAUI app would get the same pattern without copy-paste.
+
+## Remigrate contracts
+- Registry: `MauiBehaviorRemigrateContracts.cs` (required substrings / non-hollow `#msg` symbols).
+- Tests: `MauiBehaviorRemigrateContractTests` — fresh migrate of mini-XAML must satisfy the contract.
+- Catalog fences that participate must ship real `#msg -> [ putImmutable:… ]` branches (see `BundledResolvedGaps/README.md`). Cursor rules only point here; they do not enforce remigrate.

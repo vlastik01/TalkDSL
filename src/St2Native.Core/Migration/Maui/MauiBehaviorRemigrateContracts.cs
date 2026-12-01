@@ -1,0 +1,57 @@
+namespace St2Native.Core.Migration.Maui;
+
+/// <summary>
+/// Remigrate contracts for MAUI CommunityToolkit behaviors already fixed in Live.
+/// CI asserts that a fresh <see cref="MauiMigrator.Migrate"/> of a minimal XAML fixture
+/// produces the required Shared markers / non-hollow match branches.
+/// </summary>
+public sealed record MauiBehaviorRemigrateContract(
+    string Subject,
+    IReadOnlyList<string> RequiredSubstrings,
+    IReadOnlyList<string> RequiredNonHollowSymbols);
+
+/// <summary>
+/// Source of truth for batch-1 deterministic remigrate expectations.
+/// Prefer hoister/emitter/catalog C# over agent rules — agents only author new mappings.
+/// </summary>
+public static class MauiBehaviorRemigrateContracts
+{
+    /// <summary>
+    /// Behaviors with Live parity that must survive remigrate without Shared copy-paste.
+    /// </summary>
+    public static IReadOnlyList<MauiBehaviorRemigrateContract> Batch1 { get; } =
+    [
+        new(
+            "SelectAllOnFocusBehavior",
+            ["selectAllOnFocus: true"],
+            []),
+        new(
+            "SetFocusOnEntryCompletedBehavior",
+            ["focusKey:", "nextFocusKey:"],
+            []),
+        new(
+            "IconTintColorBehavior",
+            ["tintColor:"],
+            []),
+        new(
+            "EmailValidationBehavior",
+            [],
+            ["behavior_EmailValidationBehavior"]),
+        new(
+            "MaskedBehavior",
+            [],
+            ["behavior_MaskedBehavior"]),
+        new(
+            "NumericValidationBehavior",
+            [],
+            ["behavior_NumericValidationBehavior"]),
+        new(
+            "MultiValidationBehavior",
+            [],
+            ["behavior_MultiValidationBehavior"]),
+        new(
+            "RequiredStringValidationBehavior",
+            [],
+            ["behavior_RequiredStringValidationBehavior"]),
+    ];
+}

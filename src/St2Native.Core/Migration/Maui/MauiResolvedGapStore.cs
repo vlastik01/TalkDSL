@@ -398,14 +398,37 @@ public static class MauiResolvedGapStore
         var symbols = new HashSet<string>(StringComparer.Ordinal);
         foreach (var r in resolved)
         {
-            symbols.Add(MauiNaming.CommandToMessageSymbol(r.Subject));
-            symbols.Add(MauiNaming.ToCamelCase(r.Subject));
+            var subject = r.Subject ?? "";
+            if (subject.Length > 0)
+            {
+                symbols.Add(MauiNaming.CommandToMessageSymbol(subject));
+                symbols.Add(MauiNaming.ToCamelCase(subject));
+            }
+            var leaf = Regex.Replace(subject, @"[^A-Za-z0-9_]", "");
+            if (leaf.Length > 0)
+            {
+                // Hoisted Behaviors/Effects use behavior_*/effect_* stubs (see MauiInteractionHoister).
+                symbols.Add(MauiNaming.ToCamelCase("behavior_" + leaf));
+                symbols.Add(MauiNaming.ToCamelCase("effect_" + leaf));
+            }
             symbols.Add("todoGap");
+
+            // Also accept every `#symbol ->` in the Implemented Smalltalk fence so Masked
+            // `#setSortXx` (etc.) apply without relying on subject→symbol heuristics alone.
+            var fence = ExtractImplementationSmalltalk(r.Markdown);
+            if (!string.IsNullOrWhiteSpace(fence))
+            {
+                foreach (Match m in Regex.Matches(fence, @"#([A-Za-z_][A-Za-z0-9_]*)\s*->"))
+                    symbols.Add(m.Groups[1].Value);
+            }
         }
         return symbols;
     }
 
-    private static bool IsHollowTodoBranch(string branch)
+    /// <summary>
+    /// True when a match branch is a hollow TODO stub (catalog may replace it).
+    /// </summary>
+    public static bool IsHollowTodoBranch(string branch)
     {
         // Emit stubs keep the original C# as "TODO (MAUI…)" comments next to a
         // putImmutable: '…fired' / 'Triggered (line N)' placeholder — treat those as hollow

@@ -8,11 +8,25 @@
 ## Implemented Smalltalk
 
 ```smalltalk
-masked := raw applyInputMask: 'XX-XX-XX'.
-masked := raw applyInputMask: 'AA-AA-AA' unmaskedCharacter: 'A'.
+#behavior_MaskedBehavior -> [
+    | raw masked |
+    raw := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
+    masked := raw applyInputMask: 'XX-XX-XX'.
+    model at: #maskedText putImmutable: masked
+].
 
 #setSortXx -> [
-    self setMasked: #sortXx mask: 'XX-XX-XX' unmasked: 'X' msg: msg model: model
+    | raw masked |
+    raw := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
+    masked := raw applyInputMask: 'XX-XX-XX'.
+    model at: #sortXx putImmutable: masked
+].
+
+#setSortAa -> [
+    | raw masked |
+    raw := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
+    masked := raw applyInputMask: 'AA-AA-AA' unmaskedCharacter: 'A'.
+    model at: #sortAa putImmutable: masked
 ].
 ```
 

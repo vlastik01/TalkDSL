@@ -796,6 +796,13 @@ public static class SmallSharpMvuEmitter
                 if (!cascades.Any(c => c.StartsWith("alignment:", StringComparison.Ordinal)))
                     cascades.Add("alignment: #stretch");
 
+                if (node.Attributes.TryGetValue("Source", out var btnImgSrc) ||
+                    node.Attributes.TryGetValue("ImageSource", out btnImgSrc))
+                    cascades.Add($"imageSource: {MauiNaming.EscapeSmalltalkString(btnImgSrc)}");
+                if (TryExtractColor(node, "tintColor", out var btnTint) ||
+                    TryExtractColor(node, "TintColor", out btnTint))
+                    cascades.Add($"tintColor: {btnTint}");
+
                 if (node.Bindings.TryGetValue("Command", out var cmdBinding))
                 {
                     var msgSym = ResolveCommandSymbol(cmdBinding.Path, ctx);
@@ -995,6 +1002,10 @@ public static class SmallSharpMvuEmitter
                 if (node.Attributes.TryGetValue("Aspect", out var aspect) &&
                     aspect.Contains("Fit", StringComparison.OrdinalIgnoreCase))
                     cascades.Add("aspectFit");
+                if (TryExtractColor(node, "tintColor", out var imgTint) ||
+                    TryExtractColor(node, "TintColor", out imgTint))
+                    cascades.Add($"tintColor: {imgTint}");
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                 break;
             }
 

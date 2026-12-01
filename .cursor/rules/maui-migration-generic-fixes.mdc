@@ -14,7 +14,13 @@ When fixing SampleMAUI / Live parity (behaviors, validation, focus, images, widg
 4. **MauiInteractionHoister** — bake XAML Behaviors / attached props into node attributes (do not leave stub gaps if a declarative prop exists).
 5. **SmallSharpMvuEmitter** — emit those attributes as TalkDSL cascades.
 6. **BundledResolvedGaps/`<Name>.md`** — Status Resolved + Implemented Smalltalk `#msg -> [ … ]` so `ApplyCatalogImplementations` fills hollow update stubs on remigrate.
-7. **Migrate test** under `tests/St2Native.Core.Tests/` when the mapping is mechanical (cheap).
+7. **Remigrate contract** — add an entry to `MauiBehaviorRemigrateContracts` + assert in `MauiBehaviorRemigrateContractTests` (CI). Agent rules are not the distribution channel.
+
+## Deterministic contracts (source of truth)
+- Registry: `src/St2Native.Core/Migration/Maui/MauiBehaviorRemigrateContracts.cs`
+- Tests: `tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs`
+- Catalog fence rules: `BundledResolvedGaps/README.md`
+- When you fix a Behavior for Live, **also** land hoister/emitter/catalog + a contract test so remigrate stays green without agent luck.
 
 ## Sample Shared `.st`
 - Hand-tune `SampleMAUI-SmallSharp/Shared/*.st` for Live demos, but **do not stop there**.
@@ -29,4 +35,4 @@ When fixing SampleMAUI / Live parity (behaviors, validation, focus, images, widg
 - [ ] Host understands the prop/event
 - [ ] Fresh migrate would emit or catalog-fill the pattern
 - [ ] BundledResolvedGaps updated (or hoister already encodes it)
-- [ ] Test when the XAML→attribute→cascade path is clear
+- [ ] Contract registry + `MauiBehaviorRemigrateContractTests` updated for the behavior

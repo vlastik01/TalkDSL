@@ -129,6 +129,9 @@ public static class MauiInteractionHoister
                 if (TryHoistSelectAllOnFocus(node, attachment, vm, project, page))
                     continue;
 
+                if (TryHoistIconTintColorBehavior(node, attachment, vm, project, page))
+                    continue;
+
                 if (TryHoistAnimationBehavior(node, attachment, vm, project, page))
                     continue;
 
@@ -230,6 +233,61 @@ public static class MauiInteractionHoister
             Summary = $"{type} → TextField selectAllOnFocus: true (platform selection APIs optional)."
         });
         return true;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>IconTintColorBehavior</c> → declarative <c>tintColor:</c> on Image / ImageButton.
+    /// Literal TintColor only; bound TintColor still falls through to a stub gap.
+    /// </summary>
+    private static bool TryHoistIconTintColorBehavior(
+        MauiXamlNode host,
+        MauiXamlNode attachment,
+        MauiViewModelInfo vm,
+        MauiProjectInfo project,
+        MauiPageInfo page)
+    {
+        var type = attachment.ElementName;
+        if (!type.Contains("IconTintColor", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // Binding TintColor needs model wiring — leave as stub for catalog/hand-tune.
+        if (attachment.Bindings.ContainsKey("TintColor"))
+            return false;
+
+        if (!attachment.Attributes.TryGetValue("TintColor", out var tintRaw) ||
+            string.IsNullOrWhiteSpace(tintRaw))
+            return false;
+
+        host.Attributes["tintColor"] = NormalizeIconTintColor(tintRaw.Trim());
+        Record(project, vm, new MauiHoistedInteraction
+        {
+            Kind = "Behavior",
+            SourceType = type,
+            SourceFile = page.XamlFilePath,
+            Line = attachment.Line,
+            ControlElement = host.ElementName,
+            Summary = $"{type} → tintColor: {host.Attributes["tintColor"]} (Image OpacityMask)."
+        });
+        return true;
+    }
+
+    private static string NormalizeIconTintColor(string raw)
+    {
+        if (raw.StartsWith('#'))
+            return raw;
+        // Common MAUI named colors → hex so Live Color.Parse always works.
+        if (raw.Equals("Red", StringComparison.OrdinalIgnoreCase)) return "#FF0000";
+        if (raw.Equals("Green", StringComparison.OrdinalIgnoreCase)) return "#008000";
+        if (raw.Equals("Blue", StringComparison.OrdinalIgnoreCase)) return "#0000FF";
+        if (raw.Equals("Black", StringComparison.OrdinalIgnoreCase)) return "#000000";
+        if (raw.Equals("White", StringComparison.OrdinalIgnoreCase)) return "#FFFFFF";
+        if (raw.Equals("Purple", StringComparison.OrdinalIgnoreCase)) return "#800080";
+        if (raw.Equals("LightGreen", StringComparison.OrdinalIgnoreCase)) return "#90EE90";
+        if (raw.Equals("Orange", StringComparison.OrdinalIgnoreCase)) return "#FFA500";
+        if (raw.Equals("Yellow", StringComparison.OrdinalIgnoreCase)) return "#FFFF00";
+        if (raw.Equals("Gray", StringComparison.OrdinalIgnoreCase) ||
+            raw.Equals("Grey", StringComparison.OrdinalIgnoreCase)) return "#808080";
+        return raw;
     }
 
     /// <summary>
