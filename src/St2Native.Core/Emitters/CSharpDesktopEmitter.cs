@@ -203,6 +203,7 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using Avalonia.Styling;");
         sb.AppendLine("using Avalonia.Themes.Fluent;");
         sb.AppendLine("using Avalonia.Threading;");
+        sb.AppendLine("using Avalonia.VisualTree;");
         sb.AppendLine("using System.IO;");
         sb.AppendLine();
         sb.AppendLine("namespace SmallSharp.Desktop;");
@@ -353,6 +354,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
     private bool _flyoutWasOpen;
     private readonly Dictionary<string, TextBox> _textFieldsByFocusKey = new(StringComparer.OrdinalIgnoreCase);
     private string? _forceFocusKey;
+    private readonly List<Vector> _retainScrollOffsets = new();
 
     public SmallSharpMvuWindow(string projectName, string initialApp)
     {
@@ -500,11 +502,37 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         };
 
         var view = _app.ViewDispatch(_model, dispatch);
+        CaptureScrollOffsets();
         _textFieldsByFocusKey.Clear();
         _host.Child = view is SmallSharpWidget widget
             ? BuildControl(widget)
             : new TextBlock { Text = SmallSharpRuntime.FormatValue(view) };
         _stateBar.Text = FormatStateBarText();
+        RestoreScrollOffsets();
+    }
+
+    private void CaptureScrollOffsets()
+    {
+        _retainScrollOffsets.Clear();
+        if (_host.Child is null) return;
+        foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+            _retainScrollOffsets.Add(sv.Offset);
+    }
+
+    private void RestoreScrollOffsets()
+    {
+        if (_retainScrollOffsets.Count == 0) return;
+        var offsets = _retainScrollOffsets.ToArray();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed || _host.Child is null) return;
+            var i = 0;
+            foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+            {
+                if (i >= offsets.Length) break;
+                sv.Offset = offsets[i++];
+            }
+        }, DispatcherPriority.Loaded);
     }
 
     private Control BuildControl(SmallSharpWidget node)

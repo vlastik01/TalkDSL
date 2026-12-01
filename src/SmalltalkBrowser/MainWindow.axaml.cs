@@ -15,6 +15,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using SmalltalkBrowser.ViewModels;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Migration.Maui;
@@ -516,6 +517,11 @@ public class LiveDesktopAppWindow : Window
     private int _retainTextCaret;
     private int _retainTextSelStart;
     private int _retainTextSelEnd;
+    /// <summary>
+    /// MVU rebuilds replace ScrollViewers; keep document-order offsets so animated taps
+    /// do not jump the page back to the top.
+    /// </summary>
+    private readonly List<Vector> _retainScrollOffsets = new();
 
     public LiveDesktopAppWindow(
         St2Native.Core.Workspace.SmalltalkWorkspace workspace,
@@ -732,6 +738,7 @@ public class LiveDesktopAppWindow : Window
         {
             if (_isClosed) return;
             CaptureFocusedTextField();
+            CaptureScrollOffsets();
             _textFieldsByFocusKey.Clear();
             _textFieldFocusSeq = 0;
             if (rootWidget is StWidgetNode w)
@@ -754,6 +761,7 @@ public class LiveDesktopAppWindow : Window
             }
             _stateBar.Text = stateText;
             RestoreFocusedTextField();
+            RestoreScrollOffsets();
         }
 
         if (Dispatcher.UIThread.CheckAccess())
@@ -2551,6 +2559,31 @@ public class LiveDesktopAppWindow : Window
             if (clearForce)
                 _forceFocusKey = null;
         }, Avalonia.Threading.DispatcherPriority.Input);
+    }
+
+    private void CaptureScrollOffsets()
+    {
+        _retainScrollOffsets.Clear();
+        if (_host.Child is null) return;
+        foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+            _retainScrollOffsets.Add(sv.Offset);
+    }
+
+    private void RestoreScrollOffsets()
+    {
+        if (_retainScrollOffsets.Count == 0) return;
+        var offsets = _retainScrollOffsets.ToArray();
+        // Offset sticks only after layout measures the new tree.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed || _host.Child is null) return;
+            var i = 0;
+            foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+            {
+                if (i >= offsets.Length) break;
+                sv.Offset = offsets[i++];
+            }
+        }, DispatcherPriority.Loaded);
     }
 
     /// <summary>
