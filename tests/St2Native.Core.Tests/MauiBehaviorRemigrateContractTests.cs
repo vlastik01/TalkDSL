@@ -85,6 +85,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("StatusBarBehavior", subjects);
         Assert.Contains("Slider", subjects);
         Assert.Contains("Stepper", subjects);
+        Assert.Contains("TouchBehavior", subjects);
+        Assert.Contains("ImageTouchBehavior", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -242,6 +244,63 @@ public class MauiBehaviorRemigrateContractTests
                 </ContentPage>
                 """,
                 "namespace Test;\npublic partial class StepperViewModel { public double Alpha { get; set; } = 1; }\n"),
+
+            "TouchBehavior" => (
+                "TouchBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.TouchBehaviorPage"
+                             x:DataType="local:TouchBehaviorViewModel">
+                    <HorizontalStackLayout Padding="20" BackgroundColor="Black">
+                        <HorizontalStackLayout.Behaviors>
+                            <mct:TouchBehavior
+                                Command="{Binding IncreaseTouchCountCommand}"
+                                LongPressCommand="{Binding IncreaseLongPressCountCommand}"
+                                PressedScale="0.8"
+                                DefaultAnimationDuration="250" />
+                        </HorizontalStackLayout.Behaviors>
+                        <Label Text="TITLE" TextColor="White" />
+                    </HorizontalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class TouchBehaviorViewModel {
+                    public int TouchCount { get; set; }
+                    public int LongPressCount { get; set; }
+                }
+                """),
+
+            "ImageTouchBehavior" => (
+                "ImageTouchBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ImageTouchBehaviorPage"
+                             x:DataType="local:ImageTouchBehaviorViewModel">
+                    <Image HeightRequest="100" WidthRequest="100">
+                        <Image.Behaviors>
+                            <mct:ImageTouchBehavior
+                                Command="{Binding IncreaseTouchCountCommand}"
+                                DefaultImageSource="button.png"
+                                PressedImageSource="button_pressed.png" />
+                        </Image.Behaviors>
+                    </Image>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class ImageTouchBehaviorViewModel {
+                    public int TouchCount { get; set; }
+                }
+                """),
 
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };

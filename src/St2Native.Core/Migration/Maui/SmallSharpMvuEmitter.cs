@@ -1043,6 +1043,9 @@ public static class SmallSharpMvuEmitter
             {
                 if (node.Attributes.TryGetValue("Source", out var src))
                     cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(src)}");
+                if (node.Attributes.TryGetValue("pressedSource", out var pressed) ||
+                    node.Attributes.TryGetValue("PressedImageSource", out pressed))
+                    cascades.Add($"pressedSource: {MauiNaming.EscapeSmalltalkString(pressed)}");
                 if (node.Attributes.TryGetValue("Aspect", out var aspect) &&
                     aspect.Contains("Fit", StringComparison.OrdinalIgnoreCase))
                     cascades.Add("aspectFit");
@@ -1050,6 +1053,7 @@ public static class SmallSharpMvuEmitter
                     TryExtractColor(node, "TintColor", out imgTint))
                     cascades.Add($"tintColor: {imgTint}");
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
+                AppendHoistedAnimations(node, cascades);
                 break;
             }
 
@@ -1077,14 +1081,19 @@ public static class SmallSharpMvuEmitter
             case "Card":
             case "__layoutChildren":
             {
-                if (widgetClass == "Card")
+                if (widgetClass is "Card" or "VerticalStack" or "HorizontalStack")
                 {
-                    if (TryExtractFirstNumber(node, "Shadow", out var elev) ||
-                        TryExtractFirstNumber(node, "Elevation", out elev))
-                        cascades.Add($"elevation: {elev}");
-                    else if (node.Attributes.ContainsKey("Shadow") ||
-                             node.Children.Any(c => c.ElementName.Contains("Shadow", StringComparison.OrdinalIgnoreCase)))
-                        cascades.Add("elevation: 4");
+                    if (widgetClass == "Card")
+                    {
+                        if (TryExtractFirstNumber(node, "Shadow", out var elev) ||
+                            TryExtractFirstNumber(node, "Elevation", out elev))
+                            cascades.Add($"elevation: {elev}");
+                        else if (node.Attributes.ContainsKey("Shadow") ||
+                                 node.Children.Any(c => c.ElementName.Contains("Shadow", StringComparison.OrdinalIgnoreCase)))
+                            cascades.Add("elevation: 4");
+                    }
+
+                    // TouchBehavior / ImageTouchBehavior hoist onto layouts and cards.
                     AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                     AppendHoistedAnimations(node, cascades);
                 }
@@ -1186,17 +1195,26 @@ public static class SmallSharpMvuEmitter
             var msg = kv.Value;
             if (cascades.Any(c => c.StartsWith(evt + ":", StringComparison.Ordinal)))
                 continue;
-            if (!string.IsNullOrEmpty(prefer) && evt != prefer && node.HoistedEventCommands.ContainsKey(prefer))
+            // Prefer filters alternate event names (e.g. skip onChange when onTap wins),
+            // but keep companion gestures like onLongPress alongside onTap.
+            if (!string.IsNullOrEmpty(prefer) &&
+                evt != prefer &&
+                !IsCompanionHoistedEvent(prefer, evt) &&
+                node.HoistedEventCommands.ContainsKey(prefer))
                 continue;
             cascades.Add(evt == "onSelect"
                 ? $"{evt}: [ :item | dispatch value: #{{ #type -> #{msg}. #value -> item asString }} ]"
                 : evt is "onChange"
                     ? $"{evt}: [ :val | dispatch value: #{{ #type -> #{msg}. #value -> val }} ]"
-                    : evt is "onSubmit" or "onFocus" or "onTap"
+                    : evt is "onSubmit" or "onFocus" or "onTap" or "onLongPress"
                         ? $"{evt}: [ dispatch value: #{msg} ]"
                         : $"{evt}: [ dispatch value: #{msg} ]");
         }
     }
+
+    private static bool IsCompanionHoistedEvent(string preferred, string other)
+        => preferred.Equals("onTap", StringComparison.OrdinalIgnoreCase) &&
+           other.Equals("onLongPress", StringComparison.OrdinalIgnoreCase);
 
     private static void AppendHoistedAnimations(MauiXamlNode node, List<string> cascades)
     {

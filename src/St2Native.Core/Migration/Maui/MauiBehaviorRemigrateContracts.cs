@@ -69,5 +69,13 @@ public static class MauiBehaviorRemigrateContracts
             "Stepper",
             ["Stepper new", "increment:", "value:"],
             []),
+        new(
+            "TouchBehavior",
+            ["onTap:", "onLongPress:", "animateOnTap:"],
+            ["increaseTouchCount", "increaseLongPressCount"]),
+        new(
+            "ImageTouchBehavior",
+            ["pressedSource:", "onTap:", "source:"],
+            ["increaseTouchCount"]),
     ];
 }

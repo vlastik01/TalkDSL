@@ -892,7 +892,9 @@ public class LiveDesktopAppWindow : Window
                 };
                 ApplyStackAlignment(sp, node, isVertical: true);
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
-                control = sp;
+                control = MaybeWrapStackWithTouchChrome(node, sp, isVertical: true);
+                if (!ReferenceEquals(control, sp))
+                    handlesOwnBoxStyles = true;
                 break;
             }
             case "HorizontalStack":
@@ -904,7 +906,9 @@ public class LiveDesktopAppWindow : Window
                 };
                 ApplyStackAlignment(sp, node, isVertical: false);
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
-                control = sp;
+                control = MaybeWrapStackWithTouchChrome(node, sp, isVertical: false);
+                if (!ReferenceEquals(control, sp))
+                    handlesOwnBoxStyles = true;
                 break;
             }
             case "ResponsiveStack":
@@ -989,29 +993,57 @@ public class LiveDesktopAppWindow : Window
                     foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
                     cardContent = sp;
                 }
+                var cardBg = ParseBrush(GetProp(node, "backgroundColor"))
+                    ?? new SolidColorBrush(Color.Parse("#FFFFFF"));
+                var cardBorderBrush = GetProp(node, "borderColor") is null &&
+                                      (GetProp(node, "borderThickness") is null)
+                    ? new SolidColorBrush(Color.Parse("#C6C6C8"))
+                    : ParseBrush(GetProp(node, "borderColor")) ?? Brushes.Transparent;
+                var cardBorderThickness = TryGetDoubleProp(node, "borderThickness", out var bt)
+                    ? bt
+                    : (GetProp(node, "borderColor") is null ? 1 : 0);
+                // Transparent / colored touch targets (TouchBehavior) skip the hairline frame.
+                if (cardBg is SolidColorBrush scb && scb.Color.A < 8)
+                {
+                    cardBorderBrush = Brushes.Transparent;
+                    cardBorderThickness = 0;
+                }
+                else if (GetProp(node, "onTap") is not null || GetProp(node, "onLongPress") is not null)
+                {
+                    // MAUI TouchBehavior layouts rarely show a ContentView hairline.
+                    if (GetProp(node, "borderThickness") is null && GetProp(node, "borderColor") is null)
+                    {
+                        cardBorderBrush = Brushes.Transparent;
+                        cardBorderThickness = 0;
+                    }
+                }
+
                 var card = new Border
                 {
-                    // MAUI ContentView / frame: white surface, light hairline.
-                    Background = ParseBrush(GetProp(node, "backgroundColor"))
-                        ?? new SolidColorBrush(Color.Parse("#FFFFFF")),
+                    // MAUI ContentView / frame: white surface, light hairline (unless touch chrome).
+                    Background = cardBg,
                     Padding = new Avalonia.Thickness(GetDoubleProp(node, "padding", 16)),
                     CornerRadius = new Avalonia.CornerRadius(GetDoubleProp(node, "cornerRadius", 4)),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
-                    BorderThickness = new Avalonia.Thickness(1),
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    BorderBrush = cardBorderBrush,
+                    BorderThickness = new Avalonia.Thickness(cardBorderThickness),
+                    HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
                     Child = cardContent
                 };
                 var cardTap = GetProp(node, "onTap") ?? node.OnTap;
+                var cardLongPress = GetProp(node, "onLongPress");
                 var cardAnim = GetProp(node, "animateOnTap");
-                if (cardTap is not null || cardAnim is not null)
+                if (cardTap is not null || cardLongPress is not null || cardAnim is not null)
                 {
                     card.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+                    var idle = card.Background ?? Brushes.White;
+                    // Keep declared fill on hover (talkdsl-host-chrome) — do not invent blue hover.
                     WireMvuSelectableChrome(
                         card,
-                        idleBackground: card.Background ?? Brushes.White,
-                        hoverBackground: new SolidColorBrush(Color.Parse("#E8F1FF")),
+                        idleBackground: idle,
+                        hoverBackground: idle,
                         onTap: cardTap,
-                        animateOnTap: cardAnim);
+                        animateOnTap: cardAnim,
+                        onLongPress: cardLongPress);
                 }
                 control = card;
                 handlesOwnBoxStyles = true;
@@ -1949,12 +1981,14 @@ public class LiveDesktopAppWindow : Window
     private Control BuildImageControl(StWidgetNode node)
     {
         var src = PropAsString(GetProp(node, "source")) ?? "";
+        var pressedSrc = PropAsString(GetProp(node, "pressedSource"));
         var w = TryGetDoubleProp(node, "width", out var width) ? width : 56;
         var h = TryGetDoubleProp(node, "height", out var height) ? height : 56;
         var tint = ParseBrush(GetProp(node, "tintColor") ?? GetProp(node, "color"));
         var visual = BuildImageVisual(src, w, h, tint);
         var tap = GetProp(node, "onTap") ?? node.OnTap;
-        if (tap is null)
+        var longPress = GetProp(node, "onLongPress");
+        if (tap is null && longPress is null && string.IsNullOrWhiteSpace(pressedSrc))
             return visual;
 
         var hit = new Border
@@ -1965,13 +1999,97 @@ public class LiveDesktopAppWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
+
+        if (!string.IsNullOrWhiteSpace(pressedSrc))
+        {
+            var idleVisual = visual;
+            var pressedVisual = BuildImageVisual(pressedSrc!, w, h, tint);
+            hit.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(hit).Properties.IsLeftButtonPressed &&
+                    e.Pointer.Type != PointerType.Touch &&
+                    e.Pointer.Type != PointerType.Pen)
+                    return;
+                hit.Child = pressedVisual;
+            };
+            hit.PointerReleased += (_, _) => hit.Child = idleVisual;
+            hit.PointerCaptureLost += (_, _) => hit.Child = idleVisual;
+            hit.PointerExited += (_, _) =>
+            {
+                if (!hit.IsPointerOver)
+                    hit.Child = idleVisual;
+            };
+        }
+
+        // Image touch targets keep a transparent fill (no list-row gray hover).
         WireMvuSelectableChrome(
             hit,
             idleBackground: Brushes.Transparent,
-            hoverBackground: new SolidColorBrush(Color.Parse("#F2F2F7")),
+            hoverBackground: Brushes.Transparent,
             onTap: tap,
-            animateOnTap: GetProp(node, "animateOnTap"));
+            animateOnTap: GetProp(node, "animateOnTap"),
+            onLongPress: longPress);
         return hit;
+    }
+
+    /// <summary>
+    /// Wrap a stack in a Border when TouchBehavior-style props are present so the entire
+    /// layout receives taps / long-press / animateOnTap (MAUI HorizontalStackLayout.Behaviors).
+    /// </summary>
+    private Control MaybeWrapStackWithTouchChrome(StWidgetNode node, StackPanel sp, bool isVertical)
+    {
+        var tap = GetProp(node, "onTap") ?? node.OnTap;
+        var longPress = GetProp(node, "onLongPress");
+        var anim = GetProp(node, "animateOnTap");
+        var bg = ParseBrush(GetProp(node, "backgroundColor"));
+        var hasPadding = TryGetDoubleProp(node, "padding", out var padding);
+        if (tap is null && longPress is null && anim is null && bg is null && !hasPadding)
+            return sp;
+
+        if (tap is null && longPress is null && anim is null)
+            return sp; // plain bg/padding still handled by post-switch box wrap
+
+        var idle = bg ?? Brushes.Transparent;
+        var border = new Border
+        {
+            Background = idle,
+            Child = sp,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            HorizontalAlignment = isVertical
+                ? ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch)
+                : ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (hasPadding)
+            border.Padding = new Avalonia.Thickness(padding);
+
+        WireMvuSelectableChrome(
+            border,
+            idleBackground: idle,
+            hoverBackground: idle,
+            onTap: tap,
+            animateOnTap: anim,
+            onLongPress: longPress);
+        return border;
+    }
+
+    private static HorizontalAlignment ResolveHorizontalAlignment(
+        StWidgetNode node,
+        HorizontalAlignment fallback)
+    {
+        var raw = GetProp(node, "alignment") is StSymbol sym
+            ? sym.Name
+            : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(raw))
+            return fallback;
+        return raw.ToLowerInvariant() switch
+        {
+            "leading" or "start" or "left" => HorizontalAlignment.Left,
+            "center" => HorizontalAlignment.Center,
+            "trailing" or "end" or "right" => HorizontalAlignment.Right,
+            "stretch" or "fill" => HorizontalAlignment.Stretch,
+            _ => fallback
+        };
     }
 
     private Control BuildImageVisual(string source, double width, double height, IBrush? tint)
@@ -2278,37 +2396,130 @@ public class LiveDesktopAppWindow : Window
         IBrush idleBackground,
         IBrush hoverBackground,
         object? onTap,
-        object? animateOnTap = null)
+        object? animateOnTap = null,
+        object? onLongPress = null)
     {
         var pressedBackground = DarkenBrush(hoverBackground, 0.08);
-        target.PointerEntered += (_, _) => target.Background = hoverBackground;
-        target.PointerExited += (_, _) => target.Background = idleBackground;
+        CancellationTokenSource? longPressCts = null;
+        var longPressFired = false;
+        const int longPressMs = 500;
+
+        target.PointerEntered += (_, _) =>
+        {
+            if (!longPressFired)
+                target.Background = hoverBackground;
+        };
+        target.PointerExited += (_, _) =>
+        {
+            if (longPressCts is null)
+                target.Background = idleBackground;
+        };
         target.PointerPressed += (_, e) =>
         {
-            if (e.GetCurrentPoint(target).Properties.IsLeftButtonPressed)
+            var pt = e.GetCurrentPoint(target);
+            if (!pt.Properties.IsLeftButtonPressed &&
+                e.Pointer.Type != PointerType.Touch &&
+                e.Pointer.Type != PointerType.Pen)
+                return;
+
+            target.Background = pressedBackground;
+            e.Handled = true;
+            longPressFired = false;
+            longPressCts?.Cancel();
+            longPressCts?.Dispose();
+            longPressCts = null;
+            if (onLongPress is null)
+                return;
+
+            var cts = new CancellationTokenSource();
+            longPressCts = cts;
+            _ = Task.Run(async () =>
             {
-                target.Background = pressedBackground;
-                e.Handled = true;
-            }
+                try
+                {
+                    await Task.Delay(longPressMs, cts.Token).ConfigureAwait(false);
+                    if (cts.IsCancellationRequested || _isClosed) return;
+                    longPressFired = true;
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (_isClosed) return;
+                        if (onLongPress is StBlock lpBlock)
+                            EnqueueMvuWork(() => lpBlock.Value());
+                        else if (onLongPress is Action lpAction)
+                            EnqueueMvuWork(lpAction);
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            });
         };
+        void CancelLongPress()
+        {
+            longPressCts?.Cancel();
+            longPressCts?.Dispose();
+            longPressCts = null;
+        }
+
         target.PointerReleased += (_, e) =>
         {
+            CancelLongPress();
             target.Background = target.IsPointerOver ? hoverBackground : idleBackground;
-            if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Left)
+            if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Left &&
+                e.Pointer.Type != PointerType.Touch &&
+                e.Pointer.Type != PointerType.Pen)
             {
                 e.Handled = true;
                 return;
             }
 
-            if (animateOnTap is not null)
-                _ = PlayWidgetAnimation(target, animateOnTap);
+            // Long-press already consumed this gesture — skip the normal tap.
+            if (longPressFired)
+            {
+                longPressFired = false;
+                e.Handled = true;
+                return;
+            }
 
-            if (onTap is StBlock tapBlock)
-                EnqueueMvuWork(() => tapBlock.Value());
-            else if (onTap is Action action)
-                EnqueueMvuWork(action);
+            void DispatchTap()
+            {
+                if (onTap is StBlock tapBlock)
+                    EnqueueMvuWork(() => tapBlock.Value());
+                else if (onTap is Action action)
+                    EnqueueMvuWork(action);
+            }
+
+            if (animateOnTap is not null)
+            {
+                // Finish pulse before MVU rebuild (talkdsl-mvu-animation).
+                _ = PlayWidgetAnimationThen(target, animateOnTap, DispatchTap);
+            }
+            else
+            {
+                DispatchTap();
+            }
             e.Handled = true;
         };
+        target.PointerCaptureLost += (_, _) =>
+        {
+            CancelLongPress();
+            target.Background = idleBackground;
+        };
+    }
+
+    private async Task PlayWidgetAnimationThen(Control target, object? spec, Action then)
+    {
+        try
+        {
+            await PlayWidgetAnimation(target, spec).ConfigureAwait(true);
+        }
+        catch
+        {
+            // Still dispatch so taps are not lost if animation fails.
+        }
+
+        if (!_isClosed)
+            then();
     }
 
     private static IBrush DarkenBrush(IBrush brush, double amount)

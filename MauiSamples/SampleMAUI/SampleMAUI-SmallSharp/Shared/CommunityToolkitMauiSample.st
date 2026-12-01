@@ -2314,6 +2314,8 @@ TouchBehaviorPageApp >> init [
         #touchCount -> 0.
         #longPressCount -> 0.
         #imageTouchCount -> 0.
+        #selectedMonkey -> 'Baboon'.
+        #monkeys -> #( 'Baboon' 'Capuchin Monkey' 'Blue Monkey' 'Squirrel Monkey' 'Golden Lion Tamarin' 'Howler Monkey' 'Japanese Macaque' ).
         #status -> ''
     }
 ]
@@ -2325,19 +2327,24 @@ TouchBehaviorPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #parentClicked -> [
-    model at: #status putImmutable: 'Parent Clicked'
-].
+            model at: #status putImmutable: 'Parent Clicked'
+        ].
         #childClicked -> [
-    model at: #status putImmutable: 'Child Clicked'
-].
+            model at: #status putImmutable: 'Child Clicked'
+        ].
+        #selectMonkey -> [
+            | monkey |
+            monkey := (msg at: #value) asString.
+            model at: #selectedMonkey putImmutable: monkey
+        ].
         #monkeySelected -> [
-    | monkey |
-    monkey := (msg at: #value) asString.
-    monkey := (monkey == nil) ifTrue: [ '' ] ifFalse: [ monkey ].
-    (monkey == '')
-        ifTrue: [ model at: #status putImmutable: 'No monkey selected' ]
-        ifFalse: [ model at: #status putImmutable: ('Selected monkey: ' , monkey) ]
-].
+            | monkey |
+            monkey := (msg at: #value) asString.
+            monkey := (monkey == nil) ifTrue: [ '' ] ifFalse: [ monkey ].
+            (monkey == '')
+                ifTrue: [ model at: #status putImmutable: 'No monkey selected' ]
+                ifFalse: [ model at: #status putImmutable: ('Selected monkey: ' , monkey) ]
+        ].
         #increaseTouchCount -> [
             model at: #touchCount putImmutable: ((model at: #touchCount) + 1)
         ].
@@ -2352,15 +2359,11 @@ TouchBehaviorPageApp >> update: msg model: model [
             next
         ].
         #behavior_ImageTouchBehavior -> [
-| next |
-next := model at: #status putImmutable: 'ImageTouchBehavior validated'.
-next at: #isValid putImmutable: true
-].
+            model at: #touchCount putImmutable: ((model at: #touchCount) + 1)
+        ].
         #behavior_TouchBehavior -> [
-| next |
-next := model at: #status putImmutable: 'TouchBehavior validated'.
-next at: #isValid putImmutable: true
-].
+            model at: #touchCount putImmutable: ((model at: #touchCount) + 1)
+        ].
         #_ -> [ model ]
     }
 ]
@@ -2370,155 +2373,202 @@ TouchBehaviorPageApp >> view: model dispatch: dispatch [
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 20;
-            add: (VerticalStack new
-                spacing: 10;
-                add: (Label new text: ('Touches: ', (model at: #touchCount) asString); alignment: #center; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                add: (Label new
-                    text: 'Image | Pressed Image';
-                    padding: 0;
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Image new width: 100; height: 100; yourself);
-                add: (Label new
-                    text: 'Scale | Fade | Animated';
-                    padding: 0;
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (HorizontalStack new
-                    alignment: #center;
-                    add: (VerticalStack new spacing: 4; yourself);
-                    add: (Label new text: 'The entire layout receives touches'; alignment: #center; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                    add: (VerticalStack new spacing: 4; yourself);
-                    yourself);
+            alignment: #center;
+            padding: 16;
+            add: (Label new
+                text: ('Touches: ' , (model at: #touchCount) asString);
+                alignment: #center;
+                fontSize: 14;
+                color: '#1C1C1E';
                 yourself);
-            add: (VerticalStack new
-                spacing: 10;
-                add: (Label new
-                    text: 'Long Press | Hover';
-                    padding: 0;
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Label new
-                    text: ('Long press count: ', (model at: #longPressCount) asString);
-                    padding: 0;
-                    alignment: #center;
-                    fontSize: 12;
-                    color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
-                    yourself);
-                add: (HorizontalStack new
-                    padding: 20;
-                    backgroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource Gray600}}';
-                    alignment: #center;
-                    add: (Label new text: 'TITLE'; alignment: #start; fontSize: 24; color: #white; yourself);
-                    yourself);
+            add: (Label new
+                text: (model at: #status);
+                alignment: #center;
+                fontSize: 12;
+                color: '#8E8E93';
                 yourself);
-            add: (VerticalStack new
-                spacing: 10;
-                add: (Label new
-                    text: 'Color | Rotation | Animated';
-                    padding: 0;
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (HorizontalStack new
-                    padding: 20;
-                    backgroundColor: 'Gold';
-                    alignment: #center;
-                    add: (Label new text: 'TITLE'; fontSize: 24; color: #white; yourself);
-                    yourself);
+            add: (Label new
+                text: 'Image | Pressed Image';
+                alignment: #center;
+                fontSize: 24;
+                bold;
+                color: '#1C1C1E';
                 yourself);
-            add: (VerticalStack new
-                spacing: 10;
-                add: (Label new
-                    text: 'Image | Translation | Spring';
-                    padding: 0;
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Label new
-                    text: ('Image touches: ', (model at: #imageTouchCount) asString);
-                    padding: 0;
-                    alignment: #center;
-                    fontSize: 12;
-                    color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
-                    yourself);
-                add: (Image new source: 'button.png'; width: 100; height: 100; yourself);
+            add: (Image new
+                source: 'button.png';
+                pressedSource: 'button_pressed.png';
+                width: 100;
+                height: 100;
+                onTap: [ dispatch value: #increaseTouchCount ];
                 yourself);
-            add: (VerticalStack new
-                spacing: 10;
-                add: (Label new
-                    text: 'Nested TouchBehaviors';
-                    padding: 0;
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (VerticalStack new spacing: 4; yourself);
+            add: (Label new
+                text: 'Scale | Fade | Animated';
+                alignment: #center;
+                fontSize: 24;
+                bold;
+                color: '#1C1C1E';
                 yourself);
-            add: (VerticalStack new
-                spacing: 10;
-                add: (Label new
-                    text: 'Command with parameter example';
-                    padding: 0;
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (ListView new items: #( ); spacing: 4; yourself);
+            add: (HorizontalStack new
+                alignment: #center;
+                spacing: 8;
+                animateOnTap: (Anim scalePulseTo: 0.8 ms: 250);
+                onTap: [ dispatch value: #increaseTouchCount ];
                 add: (Card new
-                    padding: 20;
-                    height: 200;
-                    backgroundColor: #orange;
-                    alignment: #stretch;
-                    add: (Label new
-                        text: 'Press me to announce the selected monkey!';
-                        alignment: #center;
-                        fontSize: 18;
-                        bold;
-                        color: #white;
+                    width: 10;
+                    height: 100;
+                    padding: 0;
+                    backgroundColor: '#FFD700';
+                    yourself);
+                add: (Label new
+                    text: 'The entire layout receives touches';
+                    alignment: #center;
+                    fontSize: 14;
+                    color: '#1C1C1E';
+                    yourself);
+                add: (Card new
+                    width: 10;
+                    height: 100;
+                    padding: 0;
+                    backgroundColor: '#FFD700';
+                    yourself);
+                yourself);
+            add: (Label new
+                text: 'Long Press | Hover';
+                alignment: #center;
+                fontSize: 24;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: ('Long press count: ' , (model at: #longPressCount) asString);
+                alignment: #center;
+                fontSize: 12;
+                color: '#1C1C1E';
+                yourself);
+            add: (Card new
+                padding: 20;
+                backgroundColor: '#000000';
+                alignment: #center;
+                onTap: [ dispatch value: #increaseTouchCount ];
+                onLongPress: [ dispatch value: #increaseLongPressCount ];
+                add: (Label new text: 'TITLE'; fontSize: 24; color: #white; yourself);
+                yourself);
+            add: (Label new
+                text: 'Color | Rotation | Animated';
+                alignment: #center;
+                fontSize: 24;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (Card new
+                padding: 20;
+                backgroundColor: '#FFD700';
+                alignment: #center;
+                animateOnTap: (Anim scalePulseTo: 1.05 ms: 250);
+                onTap: [ dispatch value: #increaseTouchCount ];
+                add: (Label new text: 'TITLE'; fontSize: 24; color: #white; yourself);
+                yourself);
+            add: (Label new
+                text: 'Image | Translation | Spring';
+                alignment: #center;
+                fontSize: 24;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: ('Image touches: ' , (model at: #imageTouchCount) asString);
+                alignment: #center;
+                fontSize: 12;
+                color: '#1C1C1E';
+                yourself);
+            add: (Image new
+                source: 'button.png';
+                width: 100;
+                height: 100;
+                animateOnTap: (Anim scalePulseTo: 0.92 ms: 100);
+                onTap: [ dispatch value: #increaseImageTouchCount ];
+                yourself);
+            add: (Label new
+                text: 'Nested TouchBehaviors';
+                alignment: #center;
+                fontSize: 24;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (Card new
+                width: 200;
+                height: 200;
+                padding: 50;
+                backgroundColor: '#FFFF00';
+                alignment: #center;
+                onTap: [ dispatch value: #parentClicked ];
+                add: (Card new
+                    width: 100;
+                    height: 100;
+                    padding: 0;
+                    backgroundColor: '#FF0000';
+                    onTap: [ dispatch value: #childClicked ];
+                    yourself);
+                yourself);
+            add: (Label new
+                text: 'Command with parameter example';
+                alignment: #center;
+                fontSize: 24;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (Label new
+                text: ('Selected: ' , (model at: #selectedMonkey) asString);
+                alignment: #center;
+                fontSize: 12;
+                color: '#8E8E93';
+                yourself);
+            add: (ListView new
+                items: (model at: #monkeys);
+                spacing: 4;
+                onSelect: [ :item | dispatch value: #{ #type -> #selectMonkey. #value -> item asString } ];
+                yourself);
+            add: (Card new
+                padding: 20;
+                height: 200;
+                backgroundColor: '#FFA500';
+                cornerRadius: 20;
+                alignment: #stretch;
+                onTap: [ dispatch value: #{ #type -> #monkeySelected. #value -> (model at: #selectedMonkey) } ];
+                add: (Label new
+                    text: 'Press me to announce the selected monkey!';
+                    alignment: #center;
+                    fontSize: 18;
+                    bold;
+                    color: #white;
+                    yourself);
+                yourself);
+            add: (Label new
+                text: 'Input transparency for nested layouts';
+                alignment: #center;
+                fontSize: 24;
+                bold;
+                color: '#1C1C1E';
+                yourself);
+            add: (Card new
+                padding: 20;
+                backgroundColor: '#00000000';
+                animateOnTap: (Anim scalePulseTo: 0.9 ms: 150);
+                onTap: [ dispatch value: #increaseTouchCount ];
+                add: (HorizontalStack new
+                    spacing: 10;
+                    add: (Card new
+                        width: 40;
+                        height: 40;
+                        padding: 0;
+                        cornerRadius: 20;
+                        backgroundColor: '#A4CF5B';
                         yourself);
-                    yourself);
-                yourself);
-            add: (VerticalStack new
-                spacing: 10;
-                add: (Label new
-                    text: 'Input transparency for nested layouts';
-                    padding: 0;
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Card new
-                    padding: 20;
-                    backgroundColor: #transparent;
                     add: (VerticalStack new
-                        spacing: 8;
-                        add: (HorizontalStack new
-                            spacing: 10;
-                            add: (Card new width: 100; height: 100; cornerRadius: 50; backgroundColor: '#90CAF9'; yourself);
-                            add: (VerticalStack new
-                                spacing: 0;
-                                alignment: #center;
-                                add: (Label new text: 'Lorem Ipsum'; fontSize: 20; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                                add: (Label new text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nam gravida, sapien in volutpat ornare, magna dui condimentum dui, quis egestas tellus leo non nulla. Quisque sit amet neque dapibus, congue justo non, dapibus dolor.'; fontSize: 12; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                                yourself);
-                            yourself);
+                        spacing: 0;
+                        alignment: #center;
+                        add: (Label new text: 'Lorem Ipsum'; fontSize: 20; color: '#1C1C1E'; yourself);
+                        add: (Label new text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nam gravida, sapien in volutpat ornare, magna dui condimentum dui, quis egestas tellus leo non nulla. Quisque sit amet neque dapibus, congue justo non, dapibus dolor.'; fontSize: 12; color: '#1C1C1E'; yourself);
                         yourself);
                     yourself);
                 yourself);

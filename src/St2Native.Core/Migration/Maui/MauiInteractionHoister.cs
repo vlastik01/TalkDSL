@@ -132,6 +132,12 @@ public static class MauiInteractionHoister
                 if (TryHoistIconTintColorBehavior(node, attachment, vm, project, page))
                     continue;
 
+                if (TryHoistImageTouchBehavior(node, attachment, vm, project, page))
+                    continue;
+
+                if (TryHoistTouchBehavior(node, attachment, vm, project, page))
+                    continue;
+
                 if (TryHoistAnimationBehavior(node, attachment, vm, project, page))
                     continue;
 
@@ -288,6 +294,168 @@ public static class MauiInteractionHoister
         if (raw.Equals("Gray", StringComparison.OrdinalIgnoreCase) ||
             raw.Equals("Grey", StringComparison.OrdinalIgnoreCase)) return "#808080";
         return raw;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>ImageTouchBehavior</c> → <c>source:</c> / <c>pressedSource:</c> / <c>onTap:</c>.
+    /// </summary>
+    private static bool TryHoistImageTouchBehavior(
+        MauiXamlNode host,
+        MauiXamlNode attachment,
+        MauiViewModelInfo vm,
+        MauiProjectInfo project,
+        MauiPageInfo page)
+    {
+        var type = attachment.ElementName;
+        if (!type.Contains("ImageTouchBehavior", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (attachment.Attributes.TryGetValue("DefaultImageSource", out var defSrc) &&
+            !string.IsNullOrWhiteSpace(defSrc) &&
+            !host.Attributes.ContainsKey("Source") &&
+            !host.Bindings.ContainsKey("Source"))
+        {
+            host.Attributes["Source"] = defSrc.Trim();
+        }
+
+        if (attachment.Attributes.TryGetValue("PressedImageSource", out var pressed) &&
+            !string.IsNullOrWhiteSpace(pressed))
+        {
+            host.Attributes["pressedSource"] = pressed.Trim();
+        }
+
+        string? commandPath = null;
+        if (attachment.Bindings.TryGetValue("Command", out var cmdBind))
+            commandPath = cmdBind.Path;
+        else if (attachment.Attributes.TryGetValue("Command", out var cmdAttr))
+            commandPath = cmdAttr;
+
+        string? msg = null;
+        if (!string.IsNullOrWhiteSpace(commandPath))
+        {
+            msg = ResolveOrCreateCommand(vm, commandPath, page.XamlFilePath, attachment.Line);
+            host.HoistedEventCommands["onTap"] = msg;
+            var leafPath = MauiNaming.NormalizeCommandPath(commandPath);
+            host.Bindings["Command"] = new MauiBinding(leafPath, null, null, $"{{Binding {leafPath}}}");
+        }
+
+        Record(project, vm, new MauiHoistedInteraction
+        {
+            Kind = "Behavior",
+            SourceType = type,
+            SourceFile = page.XamlFilePath,
+            Line = attachment.Line,
+            ControlElement = host.ElementName,
+            MessageSymbol = msg,
+            Summary = $"{type} → source:/pressedSource:/onTap: (ImageTouchBehavior)."
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>TouchBehavior</c> → <c>onTap:</c> / <c>onLongPress:</c> / <c>animateOnTap:</c>.
+    /// </summary>
+    private static bool TryHoistTouchBehavior(
+        MauiXamlNode host,
+        MauiXamlNode attachment,
+        MauiViewModelInfo vm,
+        MauiProjectInfo project,
+        MauiPageInfo page)
+    {
+        var type = attachment.ElementName;
+        // ImageTouchBehavior is handled separately.
+        if (!type.Contains("TouchBehavior", StringComparison.OrdinalIgnoreCase) ||
+            type.Contains("ImageTouchBehavior", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        string? commandPath = null;
+        if (attachment.Bindings.TryGetValue("Command", out var cmdBind))
+            commandPath = cmdBind.Path;
+        else if (attachment.Attributes.TryGetValue("Command", out var cmdAttr))
+            commandPath = cmdAttr;
+
+        string? longPressPath = null;
+        if (attachment.Bindings.TryGetValue("LongPressCommand", out var lpBind))
+            longPressPath = lpBind.Path;
+        else if (attachment.Attributes.TryGetValue("LongPressCommand", out var lpAttr))
+            longPressPath = lpAttr;
+
+        string? msg = null;
+        if (!string.IsNullOrWhiteSpace(commandPath))
+        {
+            msg = ResolveOrCreateCommand(vm, commandPath, page.XamlFilePath, attachment.Line);
+            host.HoistedEventCommands["onTap"] = msg;
+            var leafPath = MauiNaming.NormalizeCommandPath(commandPath);
+            host.Bindings["Command"] = new MauiBinding(leafPath, null, null, $"{{Binding {leafPath}}}");
+        }
+
+        string? longMsg = null;
+        if (!string.IsNullOrWhiteSpace(longPressPath))
+        {
+            longMsg = ResolveOrCreateCommand(vm, longPressPath, page.XamlFilePath, attachment.Line);
+            host.HoistedEventCommands["onLongPress"] = longMsg;
+        }
+
+        var anim = BuildTouchBehaviorAnimationSpec(attachment);
+        if (anim is not null)
+            host.HoistedAnimations["animateOnTap"] = anim;
+
+        var summaryParts = new List<string>();
+        if (msg is not null) summaryParts.Add($"onTap: #{msg}");
+        if (longMsg is not null) summaryParts.Add($"onLongPress: #{longMsg}");
+        if (anim is not null) summaryParts.Add($"animateOnTap: {anim.Kind}");
+
+        Record(project, vm, new MauiHoistedInteraction
+        {
+            Kind = "Behavior",
+            SourceType = type,
+            SourceFile = page.XamlFilePath,
+            Line = attachment.Line,
+            ControlElement = host.ElementName,
+            MessageSymbol = msg ?? longMsg,
+            Summary = summaryParts.Count == 0
+                ? $"{type} → declarative touch chrome"
+                : $"{type} → {string.Join("; ", summaryParts)}"
+        });
+        return true;
+    }
+
+    private static MauiAnimationSpec? BuildTouchBehaviorAnimationSpec(MauiXamlNode attachment)
+    {
+        var ms = 250;
+        if (attachment.Attributes.TryGetValue("DefaultAnimationDuration", out var durRaw) &&
+            int.TryParse(durRaw, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsedDur))
+            ms = Math.Max(1, parsedDur);
+        else if (attachment.Attributes.TryGetValue("PressedAnimationDuration", out var pressDurRaw) &&
+                 int.TryParse(pressDurRaw, System.Globalization.NumberStyles.Integer,
+                     System.Globalization.CultureInfo.InvariantCulture, out var parsedPress))
+            ms = Math.Max(1, parsedPress);
+
+        if (attachment.Attributes.TryGetValue("PressedScale", out var scaleRaw) &&
+            double.TryParse(scaleRaw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var scale) &&
+            Math.Abs(scale - 1.0) > 0.001)
+        {
+            return new MauiAnimationSpec { Kind = "scalePulse", To = scale, Ms = ms };
+        }
+
+        if (attachment.Attributes.TryGetValue("PressedOpacity", out var opacityRaw) &&
+            double.TryParse(opacityRaw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var opacity) &&
+            opacity is > 0 and < 1)
+        {
+            return new MauiAnimationSpec { Kind = "fadePulse", To = opacity, Ms = ms };
+        }
+
+        // PressedTranslationY / PressedRotation approximated as a light scale pulse.
+        if (attachment.Attributes.ContainsKey("PressedTranslationY") ||
+            attachment.Attributes.ContainsKey("PressedRotation"))
+        {
+            return new MauiAnimationSpec { Kind = "scalePulse", To = 0.92, Ms = Math.Min(ms, 150) };
+        }
+
+        return null;
     }
 
     /// <summary>

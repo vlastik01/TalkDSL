@@ -7,25 +7,33 @@
 
 ## Implemented Smalltalk
 
-`Image` `onTap:` dispatches behavior message; increment `#imageTouchCount` in `TouchBehaviorPageApp`.
+`Image` uses `source:` / `pressedSource:` / `onTap:` (hoisted from DefaultImageSource / PressedImageSource / Command).
 
 ```smalltalk
 "In update:model:"
+#increaseTouchCount -> [
+    model at: #touchCount putImmutable: ((model at: #touchCount) + 1)
+].
 #increaseImageTouchCount -> [
     | next |
     next := model at: #imageTouchCount putImmutable: ((model at: #imageTouchCount) + 1).
-    next at: #status putImmutable: 'image touched'
+    next at: #touchCount putImmutable: ((next at: #touchCount) + 1)
 ].
 #behavior_ImageTouchBehavior -> [
-    model at: #status putImmutable: 'behavior_ImageTouchBehavior fired'
+    model at: #touchCount putImmutable: ((model at: #touchCount) + 1)
 ].
 
 "In view:dispatch:"
-add: (Image new source: 'button.png'; width: 100; height: 100;
-    onTap: [ dispatch value: #increaseImageTouchCount ];
+add: (Image new
+    source: 'button.png';
+    pressedSource: 'button_pressed.png';
+    width: 100; height: 100;
+    onTap: [ dispatch value: #increaseTouchCount ];
     yourself);
 ```
 
 ## Host / emitter notes
 
-- Wire `Image` `onTap:` in view; keep counts in `update:model:`.
+- `MauiInteractionHoister.TryHoistImageTouchBehavior` copies Default/Pressed image sources onto the Image node.
+- Live host swaps `pressedSource:` while pressed; dispatch `onTap:` on release.
+- Remigrate contract: Shared must contain `pressedSource:` and `onTap:`.
