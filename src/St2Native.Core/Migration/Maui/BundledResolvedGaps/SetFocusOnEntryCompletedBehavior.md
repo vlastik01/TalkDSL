@@ -25,5 +25,6 @@ TextField new focusKey: #entry4; yourself.
 
 ## Host / emitter notes
 
-- Host: `focusKey:` registry + Enter → focus `nextFocusKey:` target.
+- Live + desktop host: register `focusKey:`; on Enter/Return (tunnel `KeyDown`, not multiline) focus `nextFocusKey:` target.
 - Prefer declarative props over Platforms/*.st.
+

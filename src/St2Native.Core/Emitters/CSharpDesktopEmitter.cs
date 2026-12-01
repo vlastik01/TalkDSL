@@ -351,6 +351,8 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
     /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
     private bool _flyoutDismissArmed;
     private bool _flyoutWasOpen;
+    private readonly Dictionary<string, TextBox> _textFieldsByFocusKey = new(StringComparer.OrdinalIgnoreCase);
+    private string? _forceFocusKey;
 
     public SmallSharpMvuWindow(string projectName, string initialApp)
     {
@@ -498,6 +500,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         };
 
         var view = _app.ViewDispatch(_model, dispatch);
+        _textFieldsByFocusKey.Clear();
         _host.Child = view is SmallSharpWidget widget
             ? BuildControl(widget)
             : new TextBlock { Text = SmallSharpRuntime.FormatValue(view) };
@@ -783,17 +786,24 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         SmallSharpRuntime.CallBlock(onChange, now);
                     };
                 }
+                RegisterTextFieldFocusKey(tb, node);
                 var onSubmit = node.GetProp("onSubmit");
-                if (onSubmit is not null)
+                var nextFocusKey = node.StringProp("nextFocusKey", "").Trim().TrimStart('#');
+                if (onSubmit is not null || nextFocusKey.Length > 0)
                 {
-                    tb.KeyDown += (_, e) =>
+                    void OnSubmitKey(object? _, KeyEventArgs e)
                     {
-                        if (e.Key == Avalonia.Input.Key.Enter || e.Key == Avalonia.Input.Key.Return)
-                        {
-                            e.Handled = true;
+                        if (e.Key != Avalonia.Input.Key.Enter && e.Key != Avalonia.Input.Key.Return)
+                            return;
+                        if (tb.AcceptsReturn) return;
+                        e.Handled = true;
+                        if (onSubmit is not null)
                             SmallSharpRuntime.CallBlock(onSubmit);
-                        }
-                    };
+                        if (nextFocusKey.Length > 0)
+                            FocusTextFieldByKey(nextFocusKey);
+                    }
+                    tb.AddHandler(InputElement.KeyDownEvent, OnSubmitKey,
+                        RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
                 var tapAnim = node.GetProp("animateOnTap");
                 var onTap = node.GetProp("onTap");
@@ -1136,6 +1146,33 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         tb.PointerExited += Reassert;
         tb.GotFocus += Reassert;
         tb.LostFocus += Reassert;
+    }
+
+    private void RegisterTextFieldFocusKey(TextBox tb, SmallSharpWidget node)
+    {
+        var key = node.StringProp("focusKey", "").Trim().TrimStart('#');
+        if (key.Length == 0) return;
+        tb.Tag = key;
+        _textFieldsByFocusKey[key] = tb;
+    }
+
+    private void FocusTextFieldByKey(string key)
+    {
+        key = key.Trim().TrimStart('#');
+        if (key.Length == 0) return;
+        _forceFocusKey = key;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            if (!_textFieldsByFocusKey.TryGetValue(key, out var nextTb))
+                return;
+            nextTb.Focus();
+            var len = nextTb.Text?.Length ?? 0;
+            nextTb.CaretIndex = len;
+            nextTb.SelectionStart = len;
+            nextTb.SelectionEnd = len;
+            _forceFocusKey = null;
+        }, DispatcherPriority.Input);
     }
 
     private static IBrush DarkenBrush(IBrush brush, double amount)

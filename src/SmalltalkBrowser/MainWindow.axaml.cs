@@ -508,9 +508,11 @@ public class LiveDesktopAppWindow : Window
     /// (and caret) so typing does not lose the insertion point.
     /// </summary>
     private readonly Dictionary<string, TextBox> _textFieldsByFocusKey =
-        new(StringComparer.Ordinal);
+        new(StringComparer.OrdinalIgnoreCase);
     private int _textFieldFocusSeq;
     private string? _retainTextFocusKey;
+    /// <summary>SetFocusOnEntryCompleted: wins over capture during the Enter→next hop.</summary>
+    private string? _forceFocusKey;
     private int _retainTextCaret;
     private int _retainTextSelStart;
     private int _retainTextSelEnd;
@@ -1252,33 +1254,29 @@ public class LiveDesktopAppWindow : Window
                 }
                 // Migrated Entry.Completed / SetFocusOnEntryCompletedBehavior.NextElement →
                 // onSubmit: and/or nextFocusKey: (Return / Enter advances focus).
+                // Tunnel + handledEventsToo: TextBox/IME can swallow bubble KeyDown on macOS.
                 var nextFocusKey = PropAsString(GetProp(node, "nextFocusKey"));
                 if (nextFocusKey is not null)
                     nextFocusKey = nextFocusKey.TrimStart('#');
                 if (GetProp(node, "onSubmit") is StBlock || !string.IsNullOrWhiteSpace(nextFocusKey))
                 {
-                    tb.KeyDown += (_, e) =>
+                    void OnSubmitKey(object? _, KeyEventArgs e)
                     {
                         if (e.Key != Avalonia.Input.Key.Enter && e.Key != Avalonia.Input.Key.Return)
+                            return;
+                        // Multiline Editor keeps Enter as newline.
+                        if (tb.AcceptsReturn)
                             return;
                         e.Handled = true;
                         if (GetProp(node, "onSubmit") is StBlock submitBlock)
                             EnqueueMvuWork(() => submitBlock.Value());
                         if (string.IsNullOrWhiteSpace(nextFocusKey))
                             return;
-                        var targetKey = nextFocusKey;
-                        Dispatcher.UIThread.Post(() =>
-                        {
-                            if (_isClosed) return;
-                            if (!_textFieldsByFocusKey.TryGetValue(targetKey!, out var nextTb))
-                                return;
-                            nextTb.Focus();
-                            var len = nextTb.Text?.Length ?? 0;
-                            nextTb.CaretIndex = len;
-                            nextTb.SelectionStart = len;
-                            nextTb.SelectionEnd = len;
-                        }, Avalonia.Threading.DispatcherPriority.Input);
-                    };
+                        FocusTextFieldByKey(nextFocusKey!);
+                    }
+
+                    tb.AddHandler(InputElement.KeyDownEvent, OnSubmitKey,
+                        RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
                 var focusAnim = GetProp(node, "animateOnFocus");
                 var blurAnim = GetProp(node, "animateOnBlur");
@@ -2052,6 +2050,9 @@ public class LiveDesktopAppWindow : Window
 
     private void CaptureFocusedTextField()
     {
+        // Keep a pending SetFocus hop across an MVU rebuild.
+        if (_forceFocusKey is not null)
+            return;
         _retainTextFocusKey = null;
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
         if (focused is not TextBox tb || tb.Tag is not string key || string.IsNullOrEmpty(key))
@@ -2083,20 +2084,49 @@ public class LiveDesktopAppWindow : Window
         }
 
         // Stable across rebuilds while the TextField order in the tree stays the same.
-        if (GetProp(node, "onChange") is null && GetProp(node, "text") is null)
+        // Always register when nextFocusKey: is present (SetFocus chain).
+        if (GetProp(node, "onChange") is null &&
+            GetProp(node, "text") is null &&
+            GetProp(node, "nextFocusKey") is null &&
+            GetProp(node, "focusKey") is null)
             return null;
         var ph = GetProp(node, "placeholder")?.ToString() ?? "field";
         return $"auto:{ph}:{_textFieldFocusSeq++}";
     }
 
+    /// <summary>MAUI SetFocusOnEntryCompleted — focus the TextField registered under <paramref name="key"/>.</summary>
+    private void FocusTextFieldByKey(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return;
+        key = key.Trim().TrimStart('#');
+        _forceFocusKey = key;
+        _retainTextFocusKey = key;
+        _retainTextCaret = 0;
+        _retainTextSelStart = 0;
+        _retainTextSelEnd = 0;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            if (!_textFieldsByFocusKey.TryGetValue(key, out var nextTb))
+                return;
+            nextTb.Focus();
+            var len = nextTb.Text?.Length ?? 0;
+            nextTb.CaretIndex = len;
+            nextTb.SelectionStart = len;
+            nextTb.SelectionEnd = len;
+            _forceFocusKey = null;
+        }, Avalonia.Threading.DispatcherPriority.Input);
+    }
+
     private void RestoreFocusedTextField()
     {
-        var key = _retainTextFocusKey;
+        var key = _forceFocusKey ?? _retainTextFocusKey;
         if (key is null) return;
         if (!_textFieldsByFocusKey.TryGetValue(key, out var tb)) return;
-        var caret = _retainTextCaret;
-        var selStart = _retainTextSelStart;
-        var selEnd = _retainTextSelEnd;
+        var caret = _forceFocusKey is not null ? (tb.Text?.Length ?? 0) : _retainTextCaret;
+        var selStart = _forceFocusKey is not null ? caret : _retainTextSelStart;
+        var selEnd = _forceFocusKey is not null ? caret : _retainTextSelEnd;
+        var clearForce = _forceFocusKey is not null;
         Dispatcher.UIThread.Post(() =>
         {
             if (_isClosed) return;
@@ -2105,6 +2135,8 @@ public class LiveDesktopAppWindow : Window
             tb.CaretIndex = Math.Clamp(caret, 0, len);
             tb.SelectionStart = Math.Clamp(selStart, 0, len);
             tb.SelectionEnd = Math.Clamp(selEnd, 0, len);
+            if (clearForce)
+                _forceFocusKey = null;
         }, Avalonia.Threading.DispatcherPriority.Input);
     }
 
