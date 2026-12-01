@@ -1172,6 +1172,21 @@ public static class SmallSharpMvuEmitter
             TryExtractColor(node, "Background", out bg))
             cascades.Add($"backgroundColor: {bg}");
 
+        if (TryExtractColor(node, "hoveredBackgroundColor", out var hoverBg) ||
+            TryExtractColor(node, "HoveredBackgroundColor", out hoverBg))
+            cascades.Add($"hoveredBackgroundColor: {hoverBg}");
+
+        if (node.Attributes.TryGetValue("hoveredScale", out var hoverScale) ||
+            node.Attributes.TryGetValue("HoveredScale", out hoverScale))
+        {
+            if (double.TryParse(hoverScale, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var hs) &&
+                Math.Abs(hs - 1.0) > 0.001)
+            {
+                cascades.Add($"hoveredScale: {hs.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+            }
+        }
+
         if (TryMapAlignment(node, out var align))
             cascades.Add($"alignment: #{align}");
     }

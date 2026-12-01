@@ -2445,9 +2445,11 @@ TouchBehaviorPageApp >> view: model dispatch: dispatch [
                 fontSize: 12;
                 color: '#1C1C1E';
                 yourself);
-            add: (Card new
+            add: (HorizontalStack new
                 padding: 20;
                 backgroundColor: '#000000';
+                hoveredBackgroundColor: '#6E6E73';
+                hoveredScale: 1.2;
                 alignment: #center;
                 onTap: [ dispatch value: #increaseTouchCount ];
                 onLongPress: [ dispatch value: #increaseLongPressCount ];

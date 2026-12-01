@@ -71,7 +71,7 @@ public static class MauiBehaviorRemigrateContracts
             []),
         new(
             "TouchBehavior",
-            ["onTap:", "onLongPress:", "animateOnTap:"],
+            ["onTap:", "onLongPress:", "animateOnTap:", "hoveredScale:", "hoveredBackgroundColor:"],
             ["increaseTouchCount", "increaseLongPressCount"]),
         new(
             "ImageTouchBehavior",

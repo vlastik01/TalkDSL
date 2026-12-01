@@ -260,6 +260,8 @@ public class MauiBehaviorRemigrateContractTests
                             <mct:TouchBehavior
                                 Command="{Binding IncreaseTouchCountCommand}"
                                 LongPressCommand="{Binding IncreaseLongPressCountCommand}"
+                                HoveredBackgroundColor="Gray"
+                                HoveredScale="1.2"
                                 PressedScale="0.8"
                                 DefaultAnimationDuration="250" />
                         </HorizontalStackLayout.Behaviors>

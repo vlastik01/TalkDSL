@@ -20,10 +20,12 @@
 ].
 
 "In view:dispatch: — MauiInteractionHoister bakes Command → onTap:, LongPressCommand → onLongPress:,
-PressedScale/Opacity → animateOnTap: dict on the host HorizontalStack / Card."
-add: (Card new
+PressedScale/Opacity → animateOnTap:, HoveredScale/HoveredBackgroundColor → hoveredScale:/hoveredBackgroundColor:."
+add: (HorizontalStack new
     padding: 20;
     backgroundColor: '#000000';
+    hoveredBackgroundColor: '#6E6E73';
+    hoveredScale: 1.2;
     alignment: #center;
     onTap: [ dispatch value: #increaseTouchCount ];
     onLongPress: [ dispatch value: #increaseLongPressCount ];
@@ -33,6 +35,6 @@ add: (Card new
 
 ## Host / emitter notes
 
-- `MauiInteractionHoister.TryHoistTouchBehavior` → `onTap:` / `onLongPress:` / `animateOnTap:`.
-- Live Avalonia wraps stacks/cards for touch chrome; finish `animateOnTap:` before dispatch.
-- Remigrate contract: Shared must contain `onTap:` (and `onLongPress:` when LongPressCommand is present).
+- `MauiInteractionHoister.TryHoistTouchBehavior` → `onTap:` / `onLongPress:` / `animateOnTap:` / hover props.
+- Live Avalonia: hover scale+fill while over/pressed; long-press (~500ms) increments without requiring a tap.
+- Remigrate contract: Shared must contain `onTap:`, `onLongPress:`, `hoveredScale:`, `hoveredBackgroundColor:` when present in XAML.

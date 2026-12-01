@@ -1036,14 +1036,17 @@ public class LiveDesktopAppWindow : Window
                 {
                     card.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
                     var idle = card.Background ?? Brushes.White;
-                    // Keep declared fill on hover (talkdsl-host-chrome) — do not invent blue hover.
+                    // Only use an alternate hover fill when hoveredBackgroundColor: is declared
+                    // (MAUI TouchBehavior HoveredBackgroundColor) — never invent blue chrome.
+                    var hover = ParseBrush(GetProp(node, "hoveredBackgroundColor")) ?? idle;
                     WireMvuSelectableChrome(
                         card,
                         idleBackground: idle,
-                        hoverBackground: idle,
+                        hoverBackground: hover,
                         onTap: cardTap,
                         animateOnTap: cardAnim,
-                        onLongPress: cardLongPress);
+                        onLongPress: cardLongPress,
+                        hoveredScale: GetDoubleProp(node, "hoveredScale", 1.0));
                 }
                 control = card;
                 handlesOwnBoxStyles = true;
@@ -2163,14 +2166,18 @@ public class LiveDesktopAppWindow : Window
         var longPress = GetProp(node, "onLongPress");
         var anim = GetProp(node, "animateOnTap");
         var bg = ParseBrush(GetProp(node, "backgroundColor"));
+        var hoveredBg = ParseBrush(GetProp(node, "hoveredBackgroundColor"));
+        var hoveredScale = GetDoubleProp(node, "hoveredScale", 1.0);
+        var hasHoverChrome = hoveredBg is not null || Math.Abs(hoveredScale - 1.0) > 0.001;
         var hasPadding = TryGetDoubleProp(node, "padding", out var padding);
-        if (tap is null && longPress is null && anim is null && bg is null && !hasPadding)
+        if (tap is null && longPress is null && anim is null && bg is null && !hasPadding && !hasHoverChrome)
             return sp;
 
-        if (tap is null && longPress is null && anim is null)
+        if (tap is null && longPress is null && anim is null && !hasHoverChrome)
             return sp; // plain bg/padding still handled by post-switch box wrap
 
         var idle = bg ?? Brushes.Transparent;
+        var hover = hoveredBg ?? idle;
         var border = new Border
         {
             Background = idle,
@@ -2187,10 +2194,11 @@ public class LiveDesktopAppWindow : Window
         WireMvuSelectableChrome(
             border,
             idleBackground: idle,
-            hoverBackground: idle,
+            hoverBackground: hover,
             onTap: tap,
             animateOnTap: anim,
-            onLongPress: longPress);
+            onLongPress: longPress,
+            hoveredScale: hoveredScale);
         return border;
     }
 
@@ -2518,9 +2526,14 @@ public class LiveDesktopAppWindow : Window
         IBrush hoverBackground,
         object? onTap,
         object? animateOnTap = null,
-        object? onLongPress = null)
+        object? onLongPress = null,
+        double hoveredScale = 1.0)
     {
-        var pressedBackground = DarkenBrush(hoverBackground, 0.08);
+        var hasHoverScale = Math.Abs(hoveredScale - 1.0) > 0.001;
+        // Prefer declared hover fill; only darken when hover == idle (no HoveredBackgroundColor).
+        var pressedBackground = ReferenceEquals(hoverBackground, idleBackground)
+            ? DarkenBrush(hoverBackground, 0.08)
+            : hoverBackground;
         CancellationTokenSource? longPressCts = null;
         var longPressFired = false;
         const int longPressMs = 500;
@@ -2532,17 +2545,30 @@ public class LiveDesktopAppWindow : Window
         var idleOpacity = target.Opacity;
         var isHoldingPress = false;
 
+        void ApplyHoverChrome(bool on)
+        {
+            target.Background = on ? hoverBackground : idleBackground;
+            if (!hasHoverScale || holdWhilePressed && isHoldingPress)
+                return;
+            target.RenderTransformOrigin =
+                new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+            var st = EnsureScaleTransform(target);
+            st.ScaleX = on ? hoveredScale : 1.0;
+            st.ScaleY = on ? hoveredScale : 1.0;
+        }
+
         target.PointerEntered += (_, _) =>
         {
             if (!longPressFired && !isHoldingPress)
-                target.Background = hoverBackground;
+                ApplyHoverChrome(true);
         };
         target.PointerExited += (_, _) =>
         {
             if (longPressCts is null && !isHoldingPress)
-                target.Background = idleBackground;
+                ApplyHoverChrome(false);
         };
-        target.PointerPressed += (_, e) =>
+
+        void OnPressed(object? _, PointerPressedEventArgs e)
         {
             var pt = e.GetCurrentPoint(target);
             if (!pt.Properties.IsLeftButtonPressed &&
@@ -2551,6 +2577,15 @@ public class LiveDesktopAppWindow : Window
                 return;
 
             target.Background = pressedBackground;
+            // Touch has no hover — still show HoveredScale while pressed (MAUI TouchBehavior).
+            if (hasHoverScale && !holdWhilePressed)
+            {
+                target.RenderTransformOrigin =
+                    new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+                var st = EnsureScaleTransform(target);
+                st.ScaleX = hoveredScale;
+                st.ScaleY = hoveredScale;
+            }
             e.Handled = true;
             e.Pointer.Capture(target);
             longPressFired = false;
@@ -2570,27 +2605,24 @@ public class LiveDesktopAppWindow : Window
 
             var cts = new CancellationTokenSource();
             longPressCts = cts;
-            _ = Task.Run(async () =>
+            _ = Dispatcher.UIThread.InvokeAsync(async () =>
             {
                 try
                 {
-                    await Task.Delay(longPressMs, cts.Token).ConfigureAwait(false);
+                    await Task.Delay(longPressMs, cts.Token).ConfigureAwait(true);
                     if (cts.IsCancellationRequested || _isClosed) return;
                     longPressFired = true;
-                    await Dispatcher.UIThread.InvokeAsync(() =>
-                    {
-                        if (_isClosed) return;
-                        if (onLongPress is StBlock lpBlock)
-                            EnqueueMvuWork(() => lpBlock.Value());
-                        else if (onLongPress is Action lpAction)
-                            EnqueueMvuWork(lpAction);
-                    });
+                    if (onLongPress is StBlock lpBlock)
+                        EnqueueMvuWork(() => lpBlock.Value());
+                    else if (onLongPress is Action lpAction)
+                        EnqueueMvuWork(lpAction);
                 }
                 catch (OperationCanceledException)
                 {
                 }
             });
-        };
+        }
+
         void CancelLongPress()
         {
             longPressCts?.Cancel();
@@ -2598,10 +2630,9 @@ public class LiveDesktopAppWindow : Window
             longPressCts = null;
         }
 
-        target.PointerReleased += (_, e) =>
+        void OnReleased(object? _, PointerReleasedEventArgs e)
         {
             CancelLongPress();
-            target.Background = target.IsPointerOver ? hoverBackground : idleBackground;
             if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Left &&
                 e.Pointer.Type != PointerType.Touch &&
                 e.Pointer.Type != PointerType.Pen)
@@ -2616,11 +2647,8 @@ public class LiveDesktopAppWindow : Window
             if (longPressFired)
             {
                 longPressFired = false;
-                if (isHoldingPress)
-                {
-                    isHoldingPress = false;
-                    _ = RestoreIdleVisualAsync(target, holdKind, holdMs, idleOpacity);
-                }
+                isHoldingPress = false;
+                ApplyHoverChrome(target.IsPointerOver);
                 e.Handled = true;
                 return;
             }
@@ -2642,29 +2670,39 @@ public class LiveDesktopAppWindow : Window
                     await RestoreIdleVisualAsync(target, holdKind, holdMs, idleOpacity)
                         .ConfigureAwait(true);
                     if (!_isClosed)
+                    {
+                        ApplyHoverChrome(target.IsPointerOver);
                         DispatchTap();
+                    }
                 });
             }
             else if (animateOnTap is not null && !holdWhilePressed)
             {
+                ApplyHoverChrome(target.IsPointerOver);
                 // Non-hold kinds (slideUp/slideDown): finish pulse before MVU rebuild.
                 _ = PlayWidgetAnimationThen(target, animateOnTap, DispatchTap);
             }
             else
             {
+                ApplyHoverChrome(target.IsPointerOver);
                 DispatchTap();
             }
             e.Handled = true;
-        };
+        }
+
+        // Tunnel + handledEventsToo so Label/text children cannot swallow the press
+        // (needed for LongPressCommand on layout wrappers).
+        target.AddHandler(InputElement.PointerPressedEvent, OnPressed,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        target.AddHandler(InputElement.PointerReleasedEvent, OnReleased,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
         target.PointerCaptureLost += (_, _) =>
         {
             CancelLongPress();
-            target.Background = idleBackground;
-            if (isHoldingPress)
-            {
-                isHoldingPress = false;
+            isHoldingPress = false;
+            ApplyHoverChrome(false);
+            if (holdWhilePressed)
                 _ = RestoreIdleVisualAsync(target, holdKind, holdMs, idleOpacity);
-            }
         };
     }
 

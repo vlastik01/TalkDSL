@@ -400,10 +400,33 @@ public static class MauiInteractionHoister
         if (anim is not null)
             host.HoistedAnimations["animateOnTap"] = anim;
 
+        if (attachment.Attributes.TryGetValue("HoveredBackgroundColor", out var hoverBg) &&
+            !string.IsNullOrWhiteSpace(hoverBg))
+        {
+            var resolved = hoverBg.Trim();
+            if (project.StyleCatalog is not null &&
+                project.StyleCatalog.TryResolveResource(resolved, out var hoverResolved))
+                resolved = hoverResolved;
+            host.Attributes["hoveredBackgroundColor"] = NormalizeIconTintColor(resolved);
+        }
+
+        if (attachment.Attributes.TryGetValue("HoveredScale", out var hoverScaleRaw) &&
+            double.TryParse(hoverScaleRaw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var hoverScale) &&
+            Math.Abs(hoverScale - 1.0) > 0.001)
+        {
+            host.Attributes["hoveredScale"] = hoverScale.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         var summaryParts = new List<string>();
         if (msg is not null) summaryParts.Add($"onTap: #{msg}");
         if (longMsg is not null) summaryParts.Add($"onLongPress: #{longMsg}");
         if (anim is not null) summaryParts.Add($"animateOnTap: {anim.Kind}");
+        if (host.Attributes.ContainsKey("hoveredBackgroundColor"))
+            summaryParts.Add("hoveredBackgroundColor:");
+        if (host.Attributes.ContainsKey("hoveredScale"))
+            summaryParts.Add($"hoveredScale: {host.Attributes["hoveredScale"]}");
 
         Record(project, vm, new MauiHoistedInteraction
         {
