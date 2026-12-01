@@ -2794,34 +2794,24 @@ TouchBehaviorCollectionViewMultipleSelectionPageApp >> creatorRowAt: index model
     resource := (model at: #creatorResources) at: index.
     image := (model at: #creatorImages) at: index.
     selected := self isSelected: name in: model.
-    ^ Card new
-        padding: 12;
-        cornerRadius: 12;
-        backgroundColor: (selected ifTrue: [ '#D6EAF8' ] ifFalse: [ '#FFFFFF' ]);
-        borderColor: (selected ifTrue: [ '#1976D2' ] ifFalse: [ '#E5E5EA' ]);
+    "Match MAUI CreatorsDataTemplate: Resource label + 100x100 image, no gaps."
+    ^ VerticalStack new
+        spacing: 0;
+        padding: 0;
         alignment: #center;
+        backgroundColor: (selected ifTrue: [ '#D0D0D0' ] ifFalse: [ '#FFFFFF' ]);
         animateOnTap: (Anim scaleFadePulseTo: 0.96 opacity: 0.85 ms: 120);
         onTap: [ dispatch value: #{ #type -> #onRowTapped. #value -> name } ];
-        add: (VerticalStack new
-            spacing: 8;
+        add: (Label new
+            text: (resource asString);
             alignment: #center;
-            add: (Label new
-                text: (resource asString);
-                alignment: #center;
-                fontSize: 13;
-                color: '#1C1C1E';
-                yourself);
-            add: (Image new
-                source: (image asString);
-                width: 100;
-                height: 100;
-                yourself);
-            add: (Label new
-                text: (name asString);
-                alignment: #center;
-                fontSize: 12;
-                color: '#8E8E93';
-                yourself);
+            fontSize: 14;
+            color: '#1C1C1E';
+            yourself);
+        add: (Image new
+            source: (image asString);
+            width: 100;
+            height: 100;
             yourself);
         yourself
 ]
@@ -2844,40 +2834,45 @@ TouchBehaviorCollectionViewMultipleSelectionPageApp >> toastChrome: model [
 
 TouchBehaviorCollectionViewMultipleSelectionPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | stack toast |
-    stack := VerticalStack new
-        spacing: 12;
-        padding: 16;
+    | page toast |
+    page := DockPanel new
         backgroundColor: '#FFFFFF';
         add: (Label new
+            dock: #top;
             text: 'This page demonstrates how to use the TouchBehavior inside of a CollectionView when SelectionMode.Multiple is in use';
             alignment: #center;
+            padding: 12;
             fontSize: 14;
             color: '#1C1C1E';
             yourself);
-        add: (Label new
-            text: ('Selected: ' , ((model at: #selectedItems) size asString));
-            alignment: #center;
-            fontSize: 13;
-            color: '#8E8E93';
+        add: (ScrollView new
+            add: (VerticalStack new
+                spacing: 0;
+                padding: 0;
+                backgroundColor: '#FFFFFF';
+                alignment: #center;
+                add: (self creatorRowAt: 1 model: model dispatch: dispatch);
+                add: (self creatorRowAt: 2 model: model dispatch: dispatch);
+                add: (self creatorRowAt: 3 model: model dispatch: dispatch);
+                add: (self creatorRowAt: 4 model: model dispatch: dispatch);
+                add: (self creatorRowAt: 5 model: model dispatch: dispatch);
+                add: (self creatorRowAt: 6 model: model dispatch: dispatch);
+                add: (self creatorRowAt: 7 model: model dispatch: dispatch);
+                add: (self creatorRowAt: 8 model: model dispatch: dispatch);
+                add: (self creatorRowAt: 9 model: model dispatch: dispatch);
+                add: (self creatorRowAt: 10 model: model dispatch: dispatch);
+                yourself);
             yourself);
         yourself.
     toast := self toastChrome: model.
-    (toast == nil) ifFalse: [ stack add: toast ].
-    stack
-        add: (self creatorRowAt: 1 model: model dispatch: dispatch);
-        add: (self creatorRowAt: 2 model: model dispatch: dispatch);
-        add: (self creatorRowAt: 3 model: model dispatch: dispatch);
-        add: (self creatorRowAt: 4 model: model dispatch: dispatch);
-        add: (self creatorRowAt: 5 model: model dispatch: dispatch);
-        add: (self creatorRowAt: 6 model: model dispatch: dispatch);
-        add: (self creatorRowAt: 7 model: model dispatch: dispatch);
-        add: (self creatorRowAt: 8 model: model dispatch: dispatch);
-        add: (self creatorRowAt: 9 model: model dispatch: dispatch);
-        add: (self creatorRowAt: 10 model: model dispatch: dispatch);
-        yourself.
-    ^ ScrollView new
-        add: stack;
+    (toast == nil) ifTrue: [ ^ page ].
+    ^ Overlay new
+        add: page;
+        add: (VerticalStack new
+            alignment: #end;
+            padding: 16;
+            add: toast;
+            yourself);
         yourself
 ]
 
