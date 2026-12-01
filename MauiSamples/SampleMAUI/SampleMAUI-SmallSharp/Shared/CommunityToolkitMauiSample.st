@@ -9312,28 +9312,34 @@ AppShellApp >> detailBody: model dispatch: dispatch [
             dispatch: [ :m | dispatch value: #{ #type -> #sampleMsg. #msg -> m } ].
         status := self sampleStatusText: (model at: #sampleModel).
         (status size = 0) ifTrue: [ ^ body ].
-        ^ VerticalStack new
-            spacing: 8;
+        "Keep sample body as DockPanel fill so ScrollView / ListView still scroll."
+        ^ DockPanel new
             backgroundColor: '#FFFFFF';
-            add: body;
             add: (Label new
+                dock: #bottom;
                 text: status;
                 padding: 12;
                 fontSize: 13;
                 color: '#3C3C43';
                 yourself);
+            add: body;
             yourself
     ].
     ^ route match: #{
         'Welcome' -> [ self welcomeBody ].
         #_ -> [
-            VerticalStack new
-                padding: 20;
-                spacing: 12;
+            "Header + scrollable sample list (Behaviors, Converters, Views, …)."
+            DockPanel new
                 backgroundColor: '#FFFFFF';
-                add: (Label new text: route; fontSize: 24; bold; color: '#1C1C1E'; yourself);
-                add: (Label new text: (self blurbForTitle: route); fontSize: 16; color: '#1C1C1E'; yourself);
-                add: (Label new text: 'Samples'; bold; fontSize: 15; color: '#1C1C1E'; yourself);
+                add: (VerticalStack new
+                    dock: #top;
+                    padding: 20;
+                    spacing: 12;
+                    backgroundColor: '#FFFFFF';
+                    add: (Label new text: route; fontSize: 24; bold; color: '#1C1C1E'; yourself);
+                    add: (Label new text: (self blurbForTitle: route); fontSize: 16; color: '#1C1C1E'; yourself);
+                    add: (Label new text: 'Samples'; bold; fontSize: 15; color: '#1C1C1E'; yourself);
+                    yourself);
                 add: (ListView new
                     items: (self samplesForSection: route);
                     spacing: 8;
@@ -9354,11 +9360,16 @@ AppShellApp >> view: model dispatch: dispatch [
         isOpen: (model at: #isFlyoutOpen);
         paneWidth: 280;
         onDismiss: [ dispatch value: #closeFlyout ];
-        flyout: (VerticalStack new
-            padding: 16;
-            spacing: 12;
+        flyout: (DockPanel new
             backgroundColor: '#FFFFFF';
-            add: (Label new text: 'Toolkit Features'; fontSize: 24; bold; color: '#1C1C1E'; yourself);
+            add: (Label new
+                dock: #top;
+                text: 'Toolkit Features';
+                fontSize: 24;
+                bold;
+                padding: 16;
+                color: '#1C1C1E';
+                yourself);
             add: (ListView new
                 items: (model at: #menuItems);
                 spacing: 8;
@@ -9366,10 +9377,10 @@ AppShellApp >> view: model dispatch: dispatch [
                 onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ];
                 yourself);
             yourself);
-        detail: (VerticalStack new
-            spacing: 0;
+        detail: (DockPanel new
             backgroundColor: '#FFFFFF';
             add: (HorizontalStack new
+                dock: #top;
                 padding: 10;
                 spacing: 12;
                 backgroundColor: '#FFFFFF';

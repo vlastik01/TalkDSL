@@ -616,7 +616,18 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Spacing = node.DoubleProp("spacing", 8)
                 };
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
-                control = new ScrollViewer { Content = sp };
+                control = new ScrollViewer
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    HorizontalScrollBarVisibility = isHoriz
+                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = isHoriz
+                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    Content = sp
+                };
                 break;
             }
             case "Label":
@@ -1014,14 +1025,21 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         sp.Children.Add(row);
                     }
                 }
-                control = new Border
+                control = new ScrollViewer
                 {
-                    Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
-                    BorderThickness = new Thickness(0, 1, 0, 1),
-                    CornerRadius = new CornerRadius(0),
-                    ClipToBounds = true,
-                    Child = sp
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    Content = new Border
+                    {
+                        Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                        BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                        BorderThickness = new Thickness(0, 1, 0, 1),
+                        CornerRadius = new CornerRadius(0),
+                        ClipToBounds = true,
+                        Child = sp
+                    }
                 };
                 handlesOwnBoxStyles = true;
                 break;
