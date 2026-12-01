@@ -484,6 +484,25 @@ public class SmalltalkInterpreter
             // MAUI EmailValidationBehavior: ^[^@\s]+@[^@\s]+\.[^@\s]+$ (IgnoreCase) after Trim.
             if (selector == "isValidEmail")
                 return IsValidEmailAddress(str);
+            // MAUI TextValidationBehavior — digits-only sample / RegexPattern parity.
+            if (selector == "isAllDigits")
+                return str.Length > 0 && str.All(char.IsDigit);
+            if (selector == "matchesRegex:" && args.Length > 0)
+            {
+                var pattern = args[0]?.ToString() ?? "";
+                try
+                {
+                    return Regex.IsMatch(str, pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+                }
+                catch (ArgumentException)
+                {
+                    return false;
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    return false;
+                }
+            }
             if (selector == "trimmed")
                 return str.Trim();
             if (selector == "includesSubstring:" && args.Length > 0)

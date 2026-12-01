@@ -2234,6 +2234,7 @@ StatusBarBehaviorPageApp >> view: model dispatch: dispatch [
 ]
 
 "Migrated from MAUI TextValidationBehaviorPage.xaml + TextValidationBehaviorViewModel"
+"MAUI: RegexPattern=^[0-9]*$ DecorationsFlags=Trim ValidStyle=Green InvalidStyle=Red Flags=ValidateOnValueChanged."
 SmalltalkMVUApp subclass: #TextValidationBehaviorPageApp
     instanceVariableNames: ''
     classVariableNames: ''.
@@ -2241,35 +2242,63 @@ SmalltalkMVUApp subclass: #TextValidationBehaviorPageApp
 TextValidationBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #status -> ''
+        #inputText -> ''.
+        #isValid -> true.
+        #status -> ''.
     }
+]
+
+TextValidationBehaviorPageApp >> applyTextValidation: model [
+    <protocol: 'mvu-lifecycle'>
+    | text valid next |
+    text := ((model at: #inputText) asString) trimmed.
+    "Empty matches ^[0-9]*$ → valid (green)."
+    valid := text matchesRegex: '^[0-9]*$'.
+    next := model at: #isValid putImmutable: valid.
+    ^ next at: #status putImmutable: (valid ifTrue: [ '' ] ifFalse: [ 'Invalid' ])
 ]
 
 TextValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #behavior_TextValidationBehavior -> [
-| next |
-next := model at: #status putImmutable: 'TextValidationBehavior validated'.
-next at: #isValid putImmutable: true
-].
+            (((msg at: #value) asString) = ((model at: #inputText) asString)) ifTrue: [ ^ model ].
+            next := model at: #inputText putImmutable: (msg at: #value) asString.
+            self applyTextValidation: next
+        ].
         #_ -> [ model ]
     }
 ]
 
 TextValidationBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | tint |
+    tint := ((model at: #isValid) == true) ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ].
     ^ ScrollView new
         add: (VerticalStack new
             padding: 20;
             spacing: 50;
             alignment: #start;
-            add: (Label new text: 'The TextValidationBehavior is a behavior that allows the user to validate a given text depending on specified parameters. By adding this behavior to an InputView inherited control (i.e. Entry) it can be styled differently depending on whether a valid or an invalid text value is provided. It offers various built-in checks such as checking for a certain length or whether or not the input value matches a specific regular expression. Additional properties handling validation are inherited from ValidationBehavior'; fontSize: 14; color: '#888888'; yourself);
-            add: (Label new text: 'Text color will change accordingly to the style that is configured when a text validation is failed.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: '#FAFAFA'; placeholder: 'Only numbers allowed'; foregroundColor: '#000000'; yourself);
+            add: (Label new
+                text: 'The TextValidationBehavior is a behavior that allows the user to validate a given text depending on specified parameters. By adding this behavior to an InputView inherited control (i.e. Entry) it can be styled differently depending on whether a valid or an invalid text value is provided. It offers various built-in checks such as checking for a certain length or whether or not the input value matches a specific regular expression. Additional properties handling validation are inherited from ValidationBehavior';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'Text color will change accordingly to the style that is configured when a text validation is failed.';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
+            add: (TextField new
+                text: (model at: #inputText) asString;
+                backgroundColor: '#FAFAFA';
+                placeholder: 'Only numbers allowed';
+                foregroundColor: tint;
+                onChange: [ :val | dispatch value: #{ #type -> #behavior_TextValidationBehavior. #value -> val } ];
+                yourself);
             yourself);
         yourself
 ]

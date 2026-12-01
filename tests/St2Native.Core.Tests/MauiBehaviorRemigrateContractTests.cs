@@ -81,6 +81,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("NumericValidationBehavior", subjects);
         Assert.Contains("MultiValidationBehavior", subjects);
         Assert.Contains("RequiredStringValidationBehavior", subjects);
+        Assert.Contains("TextValidationBehavior", subjects);
         Assert.Contains("StatusBarBehavior", subjects);
         Assert.Contains("Slider", subjects);
         Assert.Contains("Stepper", subjects);
@@ -183,6 +184,9 @@ public class MauiBehaviorRemigrateContractTests
 
             "RequiredStringValidationBehavior" => BehaviorEntryPage(
                 "RequiredStringValidationBehavior", "RequiredStringValidationBehavior"),
+
+            "TextValidationBehavior" => BehaviorEntryPage(
+                "TextValidationBehavior", "TextValidationBehavior"),
 
             "StatusBarBehavior" => (
                 "StatusBarBehaviorPage",
