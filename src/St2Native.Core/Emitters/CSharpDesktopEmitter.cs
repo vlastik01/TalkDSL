@@ -355,6 +355,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
     private readonly Dictionary<string, TextBox> _textFieldsByFocusKey = new(StringComparer.OrdinalIgnoreCase);
     private string? _forceFocusKey;
     private readonly List<Vector> _retainScrollOffsets = new();
+    private string? _scrollNavKey;
 
     public SmallSharpMvuWindow(string projectName, string initialApp)
     {
@@ -514,6 +515,13 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
     private void CaptureScrollOffsets()
     {
         _retainScrollOffsets.Clear();
+        var navKey = GetScrollNavigationKey(_model);
+        if (!string.Equals(navKey, _scrollNavKey, StringComparison.Ordinal))
+        {
+            _scrollNavKey = navKey;
+            return;
+        }
+
         if (_host.Child is null) return;
         foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
             _retainScrollOffsets.Add(sv.Offset);
@@ -533,6 +541,25 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 sv.Offset = offsets[i++];
             }
         }, DispatcherPriority.Loaded);
+    }
+
+    private static string GetScrollNavigationKey(object? model)
+    {
+        if (model is not Dictionary<object, object?> dict)
+            return model?.GetType().Name ?? "";
+
+        static string Lookup(Dictionary<object, object?> d, string name)
+        {
+            foreach (var kv in d)
+            {
+                var k = kv.Key?.ToString()?.TrimStart('#') ?? "";
+                if (string.Equals(k, name, StringComparison.OrdinalIgnoreCase))
+                    return kv.Value?.ToString() ?? "";
+            }
+            return "";
+        }
+
+        return Lookup(dict, "route") + "|" + Lookup(dict, "sample");
     }
 
     private Control BuildControl(SmallSharpWidget node)

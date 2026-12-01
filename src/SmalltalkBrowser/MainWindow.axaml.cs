@@ -519,9 +519,10 @@ public class LiveDesktopAppWindow : Window
     private int _retainTextSelEnd;
     /// <summary>
     /// MVU rebuilds replace ScrollViewers; keep document-order offsets so animated taps
-    /// do not jump the page back to the top.
+    /// do not jump the page back to the top. Cleared when #route / #sample changes.
     /// </summary>
     private readonly List<Vector> _retainScrollOffsets = new();
+    private string? _scrollNavKey;
 
     public LiveDesktopAppWindow(
         St2Native.Core.Workspace.SmalltalkWorkspace workspace,
@@ -2564,6 +2565,14 @@ public class LiveDesktopAppWindow : Window
     private void CaptureScrollOffsets()
     {
         _retainScrollOffsets.Clear();
+        var navKey = GetScrollNavigationKey(_model);
+        // New route/sample must open at the top — do not reuse the previous page's offset.
+        if (!string.Equals(navKey, _scrollNavKey, StringComparison.Ordinal))
+        {
+            _scrollNavKey = navKey;
+            return;
+        }
+
         if (_host.Child is null) return;
         foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
             _retainScrollOffsets.Add(sv.Offset);
@@ -2584,6 +2593,26 @@ public class LiveDesktopAppWindow : Window
                 sv.Offset = offsets[i++];
             }
         }, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Shell navigation identity used to decide whether scroll may be retained.</summary>
+    private static string GetScrollNavigationKey(object? model)
+    {
+        if (model is not Dictionary<object, object?> dict)
+            return model?.GetType().Name ?? "";
+
+        static string Lookup(Dictionary<object, object?> d, string name)
+        {
+            foreach (var kv in d)
+            {
+                var k = kv.Key is StSymbol s ? s.Name : kv.Key?.ToString()?.TrimStart('#');
+                if (string.Equals(k, name, StringComparison.OrdinalIgnoreCase))
+                    return kv.Value?.ToString() ?? "";
+            }
+            return "";
+        }
+
+        return Lookup(dict, "route") + "|" + Lookup(dict, "sample");
     }
 
     /// <summary>
