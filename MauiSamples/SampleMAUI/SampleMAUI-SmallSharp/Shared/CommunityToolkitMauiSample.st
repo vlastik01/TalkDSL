@@ -2462,11 +2462,13 @@ TouchBehaviorPageApp >> view: model dispatch: dispatch [
                 bold;
                 color: '#1C1C1E';
                 yourself);
-            add: (Card new
+            add: (HorizontalStack new
                 padding: 20;
                 backgroundColor: '#FFD700';
+                pressedBackgroundColor: '#FFA500';
+                pressedRotation: 15;
+                pressAnimationMs: 500;
                 alignment: #center;
-                animateOnTap: (Anim scalePulseTo: 1.05 ms: 250);
                 onTap: [ dispatch value: #increaseTouchCount ];
                 add: (Label new text: 'TITLE'; fontSize: 24; color: #white; yourself);
                 yourself);

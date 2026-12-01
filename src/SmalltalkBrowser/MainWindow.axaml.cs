@@ -1046,7 +1046,10 @@ public class LiveDesktopAppWindow : Window
                         onTap: cardTap,
                         animateOnTap: cardAnim,
                         onLongPress: cardLongPress,
-                        hoveredScale: GetDoubleProp(node, "hoveredScale", 1.0));
+                        hoveredScale: GetDoubleProp(node, "hoveredScale", 1.0),
+                        pressedBackground: ParseBrush(GetProp(node, "pressedBackgroundColor")),
+                        pressedRotation: GetDoubleProp(node, "pressedRotation", 0),
+                        pressAnimationMs: (int)GetDoubleProp(node, "pressAnimationMs", 250));
                 }
                 control = card;
                 handlesOwnBoxStyles = true;
@@ -1943,6 +1946,21 @@ public class LiveDesktopAppWindow : Window
         return scale;
     }
 
+    private static RotateTransform EnsureRotateTransform(Control control)
+    {
+        if (control.RenderTransform is RotateTransform existing)
+            return existing;
+
+        var group = EnsureTransformGroup(control);
+        var rotate = group.Children.OfType<RotateTransform>().FirstOrDefault();
+        if (rotate is not null)
+            return rotate;
+
+        rotate = new RotateTransform(0);
+        group.Children.Add(rotate);
+        return rotate;
+    }
+
     private static TranslateTransform EnsureTranslateTransform(Control control)
     {
         if (control.RenderTransform is TranslateTransform existing)
@@ -1956,6 +1974,15 @@ public class LiveDesktopAppWindow : Window
         translate = new TranslateTransform(0, 0);
         group.Children.Add(translate);
         return translate;
+    }
+
+    private static async Task AnimateRotationAsync(Control control, double from, double to, int ms)
+    {
+        var rt = EnsureRotateTransform(control);
+        await AnimateDoubleAsync(ms, t =>
+        {
+            rt.Angle = from + (to - from) * t;
+        }).ConfigureAwait(true);
     }
 
     private static async Task AnimateScaleAsync(Control control, double from, double to, int ms)
@@ -2168,12 +2195,15 @@ public class LiveDesktopAppWindow : Window
         var bg = ParseBrush(GetProp(node, "backgroundColor"));
         var hoveredBg = ParseBrush(GetProp(node, "hoveredBackgroundColor"));
         var hoveredScale = GetDoubleProp(node, "hoveredScale", 1.0);
+        var pressedBg = ParseBrush(GetProp(node, "pressedBackgroundColor"));
+        var pressedRotation = GetDoubleProp(node, "pressedRotation", 0);
         var hasHoverChrome = hoveredBg is not null || Math.Abs(hoveredScale - 1.0) > 0.001;
+        var hasPressChrome = pressedBg is not null || Math.Abs(pressedRotation) > 0.001;
         var hasPadding = TryGetDoubleProp(node, "padding", out var padding);
-        if (tap is null && longPress is null && anim is null && bg is null && !hasPadding && !hasHoverChrome)
+        if (tap is null && longPress is null && anim is null && bg is null && !hasPadding && !hasHoverChrome && !hasPressChrome)
             return sp;
 
-        if (tap is null && longPress is null && anim is null && !hasHoverChrome)
+        if (tap is null && longPress is null && anim is null && !hasHoverChrome && !hasPressChrome)
             return sp; // plain bg/padding still handled by post-switch box wrap
 
         var idle = bg ?? Brushes.Transparent;
@@ -2198,7 +2228,10 @@ public class LiveDesktopAppWindow : Window
             onTap: tap,
             animateOnTap: anim,
             onLongPress: longPress,
-            hoveredScale: hoveredScale);
+            hoveredScale: hoveredScale,
+            pressedBackground: ParseBrush(GetProp(node, "pressedBackgroundColor")),
+            pressedRotation: GetDoubleProp(node, "pressedRotation", 0),
+            pressAnimationMs: (int)GetDoubleProp(node, "pressAnimationMs", 250));
         return border;
     }
 
@@ -2397,6 +2430,10 @@ public class LiveDesktopAppWindow : Window
             return new SolidColorBrush(Color.Parse("#008000"));
         if (string.Equals(raw, "Purple", StringComparison.OrdinalIgnoreCase))
             return new SolidColorBrush(Color.Parse("#800080"));
+        if (string.Equals(raw, "Orange", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#FFA500"));
+        if (string.Equals(raw, "Gold", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#FFD700"));
         if (Color.TryParse(raw, out var color))
             return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color))
@@ -2527,26 +2564,41 @@ public class LiveDesktopAppWindow : Window
         object? onTap,
         object? animateOnTap = null,
         object? onLongPress = null,
-        double hoveredScale = 1.0)
+        double hoveredScale = 1.0,
+        IBrush? pressedBackground = null,
+        double pressedRotation = 0,
+        int pressAnimationMs = 250)
     {
         var hasHoverScale = Math.Abs(hoveredScale - 1.0) > 0.001;
+        var hasPressedRotation = Math.Abs(pressedRotation) > 0.001;
+        var hasPressedFill = pressedBackground is not null;
         // Prefer declared hover fill; only darken when hover == idle (no HoveredBackgroundColor).
-        var pressedBackground = ReferenceEquals(hoverBackground, idleBackground)
+        var fallbackPressedFill = ReferenceEquals(hoverBackground, idleBackground)
             ? DarkenBrush(hoverBackground, 0.08)
             : hoverBackground;
+        var activePressedFill = pressedBackground ?? fallbackPressedFill;
         CancellationTokenSource? longPressCts = null;
         var longPressFired = false;
         const int longPressMs = 500;
         var holdAnim = TryParseAnimationSpec(
             animateOnTap, out var holdKind, out var holdTo, out var holdMs, out var holdOpacity);
         // TouchBehavior PressedScale/Opacity: hold while pressed (not a release-only pulse).
-        var holdWhilePressed = holdAnim &&
+        var holdScaleFade = holdAnim &&
             holdKind.TrimStart('#').ToLowerInvariant() is "scalepulse" or "scaleto" or "fadepulse";
+        var holdColorRotation = hasPressedFill || hasPressedRotation;
+        var holdWhilePressed = holdScaleFade || holdColorRotation;
+        var chromeMs = pressAnimationMs > 0
+            ? pressAnimationMs
+            : (holdScaleFade ? holdMs : 250);
+        if (holdScaleFade && holdMs > 0 && pressAnimationMs <= 0)
+            chromeMs = holdMs;
         var idleOpacity = target.Opacity;
         var isHoldingPress = false;
 
         void ApplyHoverChrome(bool on)
         {
+            if (isHoldingPress && holdColorRotation)
+                return;
             target.Background = on ? hoverBackground : idleBackground;
             if (!hasHoverScale || holdWhilePressed && isHoldingPress)
                 return;
@@ -2555,6 +2607,53 @@ public class LiveDesktopAppWindow : Window
             var st = EnsureScaleTransform(target);
             st.ScaleX = on ? hoveredScale : 1.0;
             st.ScaleY = on ? hoveredScale : 1.0;
+        }
+
+        async Task ApplyColorRotationPressAsync()
+        {
+            try
+            {
+                await Dispatcher.UIThread.InvokeAsync(async () =>
+                {
+                    if (_isClosed) return;
+                    target.RenderTransformOrigin =
+                        new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+                    if (hasPressedFill)
+                        target.Background = activePressedFill;
+                    if (hasPressedRotation)
+                    {
+                        var rt = EnsureRotateTransform(target);
+                        await AnimateRotationAsync(target, rt.Angle, pressedRotation, chromeMs)
+                            .ConfigureAwait(true);
+                    }
+                }).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Chrome only.
+            }
+        }
+
+        async Task RestoreColorRotationAsync()
+        {
+            try
+            {
+                await Dispatcher.UIThread.InvokeAsync(async () =>
+                {
+                    if (_isClosed) return;
+                    if (hasPressedRotation)
+                    {
+                        var rt = EnsureRotateTransform(target);
+                        await AnimateRotationAsync(target, rt.Angle, 0, chromeMs)
+                            .ConfigureAwait(true);
+                    }
+                    target.Background = target.IsPointerOver ? hoverBackground : idleBackground;
+                }).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Chrome only.
+            }
         }
 
         target.PointerEntered += (_, _) =>
@@ -2576,16 +2675,6 @@ public class LiveDesktopAppWindow : Window
                 e.Pointer.Type != PointerType.Pen)
                 return;
 
-            target.Background = pressedBackground;
-            // Touch has no hover — still show HoveredScale while pressed (MAUI TouchBehavior).
-            if (hasHoverScale && !holdWhilePressed)
-            {
-                target.RenderTransformOrigin =
-                    new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
-                var st = EnsureScaleTransform(target);
-                st.ScaleX = hoveredScale;
-                st.ScaleY = hoveredScale;
-            }
             e.Handled = true;
             e.Pointer.Capture(target);
             longPressFired = false;
@@ -2597,7 +2686,30 @@ public class LiveDesktopAppWindow : Window
             {
                 isHoldingPress = true;
                 idleOpacity = target.Opacity <= 0 ? 1.0 : target.Opacity;
-                _ = ApplyPressedVisualAsync(target, holdKind, holdTo, holdMs, holdOpacity);
+                if (holdColorRotation)
+                    _ = ApplyColorRotationPressAsync();
+                if (holdScaleFade)
+                    _ = ApplyPressedVisualAsync(target, holdKind, holdTo, chromeMs, holdOpacity);
+                else if (hasHoverScale && !holdColorRotation)
+                {
+                    target.RenderTransformOrigin =
+                        new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+                    var st = EnsureScaleTransform(target);
+                    st.ScaleX = hoveredScale;
+                    st.ScaleY = hoveredScale;
+                }
+            }
+            else
+            {
+                target.Background = activePressedFill;
+                if (hasHoverScale)
+                {
+                    target.RenderTransformOrigin =
+                        new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+                    var st = EnsureScaleTransform(target);
+                    st.ScaleX = hoveredScale;
+                    st.ScaleY = hoveredScale;
+                }
             }
 
             if (onLongPress is null)
@@ -2648,7 +2760,10 @@ public class LiveDesktopAppWindow : Window
             {
                 longPressFired = false;
                 isHoldingPress = false;
-                ApplyHoverChrome(target.IsPointerOver);
+                if (holdColorRotation)
+                    _ = RestoreColorRotationAsync();
+                else
+                    ApplyHoverChrome(target.IsPointerOver);
                 e.Handled = true;
                 return;
             }
@@ -2664,11 +2779,16 @@ public class LiveDesktopAppWindow : Window
             if (holdWhilePressed && isHoldingPress)
             {
                 isHoldingPress = false;
-                // Release: restore idle scale/opacity, then dispatch (talkdsl-mvu-animation).
+                // Release: restore idle chrome, then dispatch (talkdsl-mvu-animation).
                 _ = Task.Run(async () =>
                 {
-                    await RestoreIdleVisualAsync(target, holdKind, holdMs, idleOpacity)
-                        .ConfigureAwait(true);
+                    if (holdColorRotation)
+                        await RestoreColorRotationAsync().ConfigureAwait(true);
+                    if (holdScaleFade)
+                    {
+                        await RestoreIdleVisualAsync(target, holdKind, chromeMs, idleOpacity)
+                            .ConfigureAwait(true);
+                    }
                     if (!_isClosed)
                     {
                         ApplyHoverChrome(target.IsPointerOver);
@@ -2700,9 +2820,12 @@ public class LiveDesktopAppWindow : Window
         {
             CancelLongPress();
             isHoldingPress = false;
-            ApplyHoverChrome(false);
-            if (holdWhilePressed)
-                _ = RestoreIdleVisualAsync(target, holdKind, holdMs, idleOpacity);
+            if (holdColorRotation)
+                _ = RestoreColorRotationAsync();
+            else
+                ApplyHoverChrome(false);
+            if (holdScaleFade)
+                _ = RestoreIdleVisualAsync(target, holdKind, chromeMs, idleOpacity);
         };
     }
 

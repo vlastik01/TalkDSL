@@ -35,6 +35,6 @@ add: (HorizontalStack new
 
 ## Host / emitter notes
 
-- `MauiInteractionHoister.TryHoistTouchBehavior` → `onTap:` / `onLongPress:` / `animateOnTap:` / hover props.
-- Live Avalonia: hover scale+fill while over/pressed; long-press (~500ms) increments without requiring a tap.
+- `MauiInteractionHoister.TryHoistTouchBehavior` → `onTap:` / `onLongPress:` / `animateOnTap:` / hover + pressed color/rotation props.
+- Live Avalonia: hover scale+fill; press holds PressedScale/Opacity or PressedBackgroundColor+PressedRotation until release.
 - Remigrate contract: Shared must contain `onTap:`, `onLongPress:`, `hoveredScale:`, `hoveredBackgroundColor:` when present in XAML.

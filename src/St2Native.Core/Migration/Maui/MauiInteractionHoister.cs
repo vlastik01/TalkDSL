@@ -290,6 +290,7 @@ public static class MauiInteractionHoister
         if (raw.Equals("Purple", StringComparison.OrdinalIgnoreCase)) return "#800080";
         if (raw.Equals("LightGreen", StringComparison.OrdinalIgnoreCase)) return "#90EE90";
         if (raw.Equals("Orange", StringComparison.OrdinalIgnoreCase)) return "#FFA500";
+        if (raw.Equals("Gold", StringComparison.OrdinalIgnoreCase)) return "#FFD700";
         if (raw.Equals("Yellow", StringComparison.OrdinalIgnoreCase)) return "#FFFF00";
         if (raw.Equals("Gray", StringComparison.OrdinalIgnoreCase) ||
             raw.Equals("Grey", StringComparison.OrdinalIgnoreCase)) return "#808080";
@@ -419,6 +420,36 @@ public static class MauiInteractionHoister
                 System.Globalization.CultureInfo.InvariantCulture);
         }
 
+        if (attachment.Attributes.TryGetValue("PressedBackgroundColor", out var pressedBg) &&
+            !string.IsNullOrWhiteSpace(pressedBg))
+        {
+            var resolved = pressedBg.Trim();
+            if (project.StyleCatalog is not null &&
+                project.StyleCatalog.TryResolveResource(resolved, out var pressedResolved))
+                resolved = pressedResolved;
+            host.Attributes["pressedBackgroundColor"] = NormalizeIconTintColor(resolved);
+        }
+
+        if (attachment.Attributes.TryGetValue("PressedRotation", out var pressedRotRaw) &&
+            double.TryParse(pressedRotRaw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var pressedRot) &&
+            Math.Abs(pressedRot) > 0.001)
+        {
+            host.Attributes["pressedRotation"] = pressedRot.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (attachment.Attributes.TryGetValue("DefaultAnimationDuration", out var durAttr) &&
+            int.TryParse(durAttr, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var durMs) &&
+            durMs > 0 &&
+            (host.Attributes.ContainsKey("pressedBackgroundColor") ||
+             host.Attributes.ContainsKey("pressedRotation")))
+        {
+            host.Attributes["pressAnimationMs"] = durMs.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         var summaryParts = new List<string>();
         if (msg is not null) summaryParts.Add($"onTap: #{msg}");
         if (longMsg is not null) summaryParts.Add($"onLongPress: #{longMsg}");
@@ -427,6 +458,10 @@ public static class MauiInteractionHoister
             summaryParts.Add("hoveredBackgroundColor:");
         if (host.Attributes.ContainsKey("hoveredScale"))
             summaryParts.Add($"hoveredScale: {host.Attributes["hoveredScale"]}");
+        if (host.Attributes.ContainsKey("pressedBackgroundColor"))
+            summaryParts.Add("pressedBackgroundColor:");
+        if (host.Attributes.ContainsKey("pressedRotation"))
+            summaryParts.Add($"pressedRotation: {host.Attributes["pressedRotation"]}");
 
         Record(project, vm, new MauiHoistedInteraction
         {
@@ -483,9 +518,9 @@ public static class MauiInteractionHoister
             return new MauiAnimationSpec { Kind = "fadePulse", To = fadeTo, Ms = ms };
         }
 
-        // PressedTranslationY / PressedRotation approximated as a light scale pulse.
-        if (attachment.Attributes.ContainsKey("PressedTranslationY") ||
-            attachment.Attributes.ContainsKey("PressedRotation"))
+        // PressedTranslationY approximated as a light scale pulse.
+        // PressedRotation / PressedBackgroundColor are declarative host props (not animateOnTap).
+        if (attachment.Attributes.ContainsKey("PressedTranslationY"))
         {
             return new MauiAnimationSpec { Kind = "scalePulse", To = 0.92, Ms = Math.Min(ms, 150) };
         }

@@ -1187,6 +1187,29 @@ public static class SmallSharpMvuEmitter
             }
         }
 
+        if (TryExtractColor(node, "pressedBackgroundColor", out var pressedBg) ||
+            TryExtractColor(node, "PressedBackgroundColor", out pressedBg))
+            cascades.Add($"pressedBackgroundColor: {pressedBg}");
+
+        if (node.Attributes.TryGetValue("pressedRotation", out var pressedRot) ||
+            node.Attributes.TryGetValue("PressedRotation", out pressedRot))
+        {
+            if (double.TryParse(pressedRot, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var pr) &&
+                Math.Abs(pr) > 0.001)
+            {
+                cascades.Add($"pressedRotation: {pr.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+            }
+        }
+
+        if (node.Attributes.TryGetValue("pressAnimationMs", out var pressMsRaw) &&
+            int.TryParse(pressMsRaw, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var pressMs) &&
+            pressMs > 0)
+        {
+            cascades.Add($"pressAnimationMs: {pressMs}");
+        }
+
         if (TryMapAlignment(node, out var align))
             cascades.Add($"alignment: #{align}");
     }
