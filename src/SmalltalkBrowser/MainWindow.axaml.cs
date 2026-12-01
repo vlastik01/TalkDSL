@@ -1716,11 +1716,17 @@ public class LiveDesktopAppWindow : Window
         EnqueueMvuWork(() => tap.Value());
     }
 
-    private static bool TryParseAnimationSpec(object? raw, out string kind, out double to, out int ms)
+    private static bool TryParseAnimationSpec(
+        object? raw,
+        out string kind,
+        out double to,
+        out int ms,
+        out double? pressedOpacity)
     {
         kind = "scalePulse";
         to = 1.2;
         ms = 100;
+        pressedOpacity = null;
         if (raw is null || raw is false) return false;
         if (raw is not Dictionary<object, object?> dict) return false;
 
@@ -1747,8 +1753,15 @@ public class LiveDesktopAppWindow : Window
         if (msRaw is not null)
             ms = Math.Max(1, Convert.ToInt32(msRaw));
 
+        var opacityRaw = Get("opacity");
+        if (opacityRaw is not null)
+            pressedOpacity = Convert.ToDouble(opacityRaw);
+
         return true;
     }
+
+    private static bool TryParseAnimationSpec(object? raw, out string kind, out double to, out int ms)
+        => TryParseAnimationSpec(raw, out kind, out to, out ms, out _);
 
     private async Task RunWidgetAnimationAsync(Control control, string kind, double to, int ms)
     {
@@ -1804,6 +1817,71 @@ public class LiveDesktopAppWindow : Window
         catch (Exception)
         {
             // Animation is chrome; never break MVU for a missed frame.
+        }
+    }
+
+    /// <summary>
+    /// MAUI TouchBehavior press chrome: animate to PressedScale / PressedOpacity and hold.
+    /// </summary>
+    private async Task ApplyPressedVisualAsync(
+        Control control,
+        string kind,
+        double to,
+        int ms,
+        double? pressedOpacity)
+    {
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                if (_isClosed) return;
+                control.RenderTransformOrigin =
+                    new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+                var normalized = kind.TrimStart('#').ToLowerInvariant();
+                var tasks = new List<Task>();
+                if (normalized is "scalepulse" or "scaleto")
+                    tasks.Add(AnimateScaleAsync(control, GetCurrentScale(control), to, ms));
+                if (normalized is "fadepulse")
+                    tasks.Add(AnimateOpacityAsync(control, control.Opacity, to, ms));
+                else if (pressedOpacity is double opacity)
+                    tasks.Add(AnimateOpacityAsync(control, control.Opacity, opacity, ms));
+                if (tasks.Count > 0)
+                    await Task.WhenAll(tasks).ConfigureAwait(true);
+            }).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Chrome only.
+        }
+    }
+
+    /// <summary>Restore idle scale/opacity after a held TouchBehavior press.</summary>
+    private async Task RestoreIdleVisualAsync(
+        Control control,
+        string kind,
+        int ms,
+        double idleOpacity)
+    {
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                if (_isClosed) return;
+                var normalized = kind.TrimStart('#').ToLowerInvariant();
+                var tasks = new List<Task>();
+                if (normalized is "scalepulse" or "scaleto" or "fadepulse")
+                {
+                    if (normalized is not "fadepulse")
+                        tasks.Add(AnimateScaleAsync(control, GetCurrentScale(control), 1.0, ms));
+                    tasks.Add(AnimateOpacityAsync(control, control.Opacity, idleOpacity, ms));
+                }
+                if (tasks.Count > 0)
+                    await Task.WhenAll(tasks).ConfigureAwait(true);
+            }).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Chrome only.
         }
     }
 
@@ -2446,15 +2524,22 @@ public class LiveDesktopAppWindow : Window
         CancellationTokenSource? longPressCts = null;
         var longPressFired = false;
         const int longPressMs = 500;
+        var holdAnim = TryParseAnimationSpec(
+            animateOnTap, out var holdKind, out var holdTo, out var holdMs, out var holdOpacity);
+        // TouchBehavior PressedScale/Opacity: hold while pressed (not a release-only pulse).
+        var holdWhilePressed = holdAnim &&
+            holdKind.TrimStart('#').ToLowerInvariant() is "scalepulse" or "scaleto" or "fadepulse";
+        var idleOpacity = target.Opacity;
+        var isHoldingPress = false;
 
         target.PointerEntered += (_, _) =>
         {
-            if (!longPressFired)
+            if (!longPressFired && !isHoldingPress)
                 target.Background = hoverBackground;
         };
         target.PointerExited += (_, _) =>
         {
-            if (longPressCts is null)
+            if (longPressCts is null && !isHoldingPress)
                 target.Background = idleBackground;
         };
         target.PointerPressed += (_, e) =>
@@ -2467,10 +2552,19 @@ public class LiveDesktopAppWindow : Window
 
             target.Background = pressedBackground;
             e.Handled = true;
+            e.Pointer.Capture(target);
             longPressFired = false;
             longPressCts?.Cancel();
             longPressCts?.Dispose();
             longPressCts = null;
+
+            if (holdWhilePressed)
+            {
+                isHoldingPress = true;
+                idleOpacity = target.Opacity <= 0 ? 1.0 : target.Opacity;
+                _ = ApplyPressedVisualAsync(target, holdKind, holdTo, holdMs, holdOpacity);
+            }
+
             if (onLongPress is null)
                 return;
 
@@ -2516,10 +2610,17 @@ public class LiveDesktopAppWindow : Window
                 return;
             }
 
+            e.Pointer.Capture(null);
+
             // Long-press already consumed this gesture — skip the normal tap.
             if (longPressFired)
             {
                 longPressFired = false;
+                if (isHoldingPress)
+                {
+                    isHoldingPress = false;
+                    _ = RestoreIdleVisualAsync(target, holdKind, holdMs, idleOpacity);
+                }
                 e.Handled = true;
                 return;
             }
@@ -2532,9 +2633,21 @@ public class LiveDesktopAppWindow : Window
                     EnqueueMvuWork(action);
             }
 
-            if (animateOnTap is not null)
+            if (holdWhilePressed && isHoldingPress)
             {
-                // Finish pulse before MVU rebuild (talkdsl-mvu-animation).
+                isHoldingPress = false;
+                // Release: restore idle scale/opacity, then dispatch (talkdsl-mvu-animation).
+                _ = Task.Run(async () =>
+                {
+                    await RestoreIdleVisualAsync(target, holdKind, holdMs, idleOpacity)
+                        .ConfigureAwait(true);
+                    if (!_isClosed)
+                        DispatchTap();
+                });
+            }
+            else if (animateOnTap is not null && !holdWhilePressed)
+            {
+                // Non-hold kinds (slideUp/slideDown): finish pulse before MVU rebuild.
                 _ = PlayWidgetAnimationThen(target, animateOnTap, DispatchTap);
             }
             else
@@ -2547,6 +2660,11 @@ public class LiveDesktopAppWindow : Window
         {
             CancelLongPress();
             target.Background = idleBackground;
+            if (isHoldingPress)
+            {
+                isHoldingPress = false;
+                _ = RestoreIdleVisualAsync(target, holdKind, holdMs, idleOpacity);
+            }
         };
     }
 

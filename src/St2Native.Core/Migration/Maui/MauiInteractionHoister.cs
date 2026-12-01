@@ -432,20 +432,32 @@ public static class MauiInteractionHoister
                      System.Globalization.CultureInfo.InvariantCulture, out var parsedPress))
             ms = Math.Max(1, parsedPress);
 
-        if (attachment.Attributes.TryGetValue("PressedScale", out var scaleRaw) &&
-            double.TryParse(scaleRaw, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out var scale) &&
-            Math.Abs(scale - 1.0) > 0.001)
-        {
-            return new MauiAnimationSpec { Kind = "scalePulse", To = scale, Ms = ms };
-        }
-
+        double? pressedOpacity = null;
         if (attachment.Attributes.TryGetValue("PressedOpacity", out var opacityRaw) &&
             double.TryParse(opacityRaw, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var opacity) &&
             opacity is > 0 and < 1)
         {
-            return new MauiAnimationSpec { Kind = "fadePulse", To = opacity, Ms = ms };
+            pressedOpacity = opacity;
+        }
+
+        if (attachment.Attributes.TryGetValue("PressedScale", out var scaleRaw) &&
+            double.TryParse(scaleRaw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var scale) &&
+            Math.Abs(scale - 1.0) > 0.001)
+        {
+            return new MauiAnimationSpec
+            {
+                Kind = "scalePulse",
+                To = scale,
+                Ms = ms,
+                Opacity = pressedOpacity
+            };
+        }
+
+        if (pressedOpacity is double fadeTo)
+        {
+            return new MauiAnimationSpec { Kind = "fadePulse", To = fadeTo, Ms = ms };
         }
 
         // PressedTranslationY / PressedRotation approximated as a light scale pulse.

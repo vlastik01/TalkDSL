@@ -14,6 +14,12 @@ Anim class >> scalePulseTo: to ms: ms [
     ^ #{ #kind -> #scalePulse. #to -> to. #ms -> ms }
 ]
 
+Anim class >> scaleFadePulseTo: to opacity: opacity ms: ms [
+    <protocol: 'animation'>
+    "MAUI TouchBehavior PressedScale + PressedOpacity — host holds while pressed."
+    ^ #{ #kind -> #scalePulse. #to -> to. #opacity -> opacity. #ms -> ms }
+]
+
 Anim class >> scaleTo: to ms: ms [
     <protocol: 'animation'>
     ^ #{ #kind -> #scaleTo. #to -> to. #ms -> ms }

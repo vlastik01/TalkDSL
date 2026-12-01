@@ -95,9 +95,17 @@ public sealed class MauiAnimationSpec
     public string Kind { get; set; } = "scalePulse"; // scalePulse | scaleTo | fadePulse
     public double To { get; set; } = 1.2;
     public int Ms { get; set; } = 100;
+    /// <summary>Optional MAUI TouchBehavior <c>PressedOpacity</c> held with scale.</summary>
+    public double? Opacity { get; set; }
 
     public string ToSmalltalkDict()
-        => $"#{{ #kind -> #{Kind}. #to -> {To.ToString(System.Globalization.CultureInfo.InvariantCulture)}. #ms -> {Ms} }}";
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var opacityPart = Opacity is double o
+            ? $". #opacity -> {o.ToString(inv)}"
+            : "";
+        return $"#{{ #kind -> #{Kind}. #to -> {To.ToString(inv)}. #ms -> {Ms}{opacityPart} }}";
+    }
 }
 
 /// <summary>Record of a Behavior/Effect/VSM/Trigger/gesture lowered onto the ViewModel.</summary>

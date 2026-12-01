@@ -2411,7 +2411,7 @@ TouchBehaviorPageApp >> view: model dispatch: dispatch [
             add: (HorizontalStack new
                 alignment: #center;
                 spacing: 8;
-                animateOnTap: (Anim scalePulseTo: 0.8 ms: 250);
+                animateOnTap: (Anim scaleFadePulseTo: 0.8 opacity: 0.6 ms: 250);
                 onTap: [ dispatch value: #increaseTouchCount ];
                 add: (Card new
                     width: 10;
