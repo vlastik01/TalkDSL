@@ -2310,11 +2310,16 @@ SmalltalkMVUApp subclass: #TouchBehaviorPageApp
 
 TouchBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    "MAUI Picker sheet + DisplayAlert stand-in (#isAlertOpen / #alertMessage)."
     ^ #{
         #touchCount -> 0.
         #longPressCount -> 0.
         #imageTouchCount -> 0.
         #selectedMonkey -> 'Baboon'.
+        #pickerDraft -> 'Baboon'.
+        #isPickerOpen -> false.
+        #isAlertOpen -> false.
+        #alertMessage -> ''.
         #monkeys -> #( 'Baboon' 'Capuchin Monkey' 'Blue Monkey' 'Squirrel Monkey' 'Golden Lion Tamarin' 'Howler Monkey' 'Japanese Macaque' ).
         #status -> ''
     }
@@ -2322,7 +2327,7 @@ TouchBehaviorPageApp >> init [
 
 TouchBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next draft |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
@@ -2332,18 +2337,40 @@ TouchBehaviorPageApp >> update: msg model: model [
         #childClicked -> [
             model at: #status putImmutable: 'Child Clicked'
         ].
+        #openMonkeyPicker -> [
+            next := model at: #pickerDraft putImmutable: (model at: #selectedMonkey).
+            next at: #isPickerOpen putImmutable: true
+        ].
+        #selectPickerDraft -> [
+            draft := (msg at: #value) asString.
+            (draft = ((model at: #pickerDraft) asString)) ifTrue: [ ^ model ].
+            model at: #pickerDraft putImmutable: draft
+        ].
+        #confirmMonkeyPicker -> [
+            next := model at: #selectedMonkey putImmutable: (model at: #pickerDraft).
+            next at: #isPickerOpen putImmutable: false
+        ].
+        #closeMonkeyPicker -> [
+            model at: #isPickerOpen putImmutable: false
+        ].
         #selectMonkey -> [
             | monkey |
             monkey := (msg at: #value) asString.
             model at: #selectedMonkey putImmutable: monkey
         ].
         #monkeySelected -> [
-            | monkey |
+            | monkey text |
             monkey := (msg at: #value) asString.
             monkey := (monkey == nil) ifTrue: [ '' ] ifFalse: [ monkey ].
-            (monkey == '')
-                ifTrue: [ model at: #status putImmutable: 'No monkey selected' ]
-                ifFalse: [ model at: #status putImmutable: ('Selected monkey: ' , monkey) ]
+            text := (monkey == '')
+                ifTrue: [ 'No monkey selected' ]
+                ifFalse: [ 'Selected monkey: ' , monkey ].
+            next := model at: #alertMessage putImmutable: text.
+            next := next at: #status putImmutable: text.
+            next at: #isAlertOpen putImmutable: true
+        ].
+        #dismissMonkeyAlert -> [
+            model at: #isAlertOpen putImmutable: false
         ].
         #increaseTouchCount -> [
             model at: #touchCount putImmutable: ((model at: #touchCount) + 1)
@@ -2352,11 +2379,11 @@ TouchBehaviorPageApp >> update: msg model: model [
             model at: #longPressCount putImmutable: ((model at: #longPressCount) + 1)
         ].
         #increaseImageTouchCount -> [
-            | next |
-            next := model.
-            next := next at: #imageTouchCount putImmutable: ((next at: #imageTouchCount) + 1).
-            next := next at: #touchCount putImmutable: ((next at: #touchCount) + 1).
-            next
+            | bump |
+            bump := model.
+            bump := bump at: #imageTouchCount putImmutable: ((bump at: #imageTouchCount) + 1).
+            bump := bump at: #touchCount putImmutable: ((bump at: #touchCount) + 1).
+            bump
         ].
         #behavior_ImageTouchBehavior -> [
             model at: #touchCount putImmutable: ((model at: #touchCount) + 1)
@@ -2368,7 +2395,70 @@ TouchBehaviorPageApp >> update: msg model: model [
     }
 ]
 
-TouchBehaviorPageApp >> view: model dispatch: dispatch [
+TouchBehaviorPageApp >> monkeyPickerSheet: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    "Centered picker card (hosted inside ModalLayer) — MAUI Picker popup."
+    ^ Card new
+        width: 300;
+        backgroundColor: '#FFFFFF';
+        cornerRadius: 14;
+        padding: 8;
+        add: (VerticalStack new
+            spacing: 8;
+            alignment: #stretch;
+            add: (ScrollView new
+                height: 280;
+                add: (ListView new
+                    items: (model at: #monkeys);
+                    selectedItem: (model at: #pickerDraft);
+                    spacing: 0;
+                    onSelect: [ :item | dispatch value: #{ #type -> #selectPickerDraft. #value -> item asString } ];
+                    yourself);
+                yourself);
+            add: (Button new
+                text: 'Done';
+                padding: 14;
+                cornerRadius: 10;
+                backgroundColor: '#E5E5EA';
+                foregroundColor: '#1C1C1E';
+                alignment: #stretch;
+                onTap: [ dispatch value: #confirmMonkeyPicker ];
+                yourself);
+            yourself);
+        yourself
+]
+
+TouchBehaviorPageApp >> monkeyAlertSheet: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    "MAUI DisplayAlert stand-in: message + Ok."
+    ^ Card new
+        width: 280;
+        backgroundColor: '#FFFFFF';
+        cornerRadius: 14;
+        padding: 20;
+        add: (VerticalStack new
+            spacing: 20;
+            alignment: #stretch;
+            add: (Label new
+                text: (model at: #alertMessage) asString;
+                fontSize: 16;
+                color: '#1C1C1E';
+                alignment: #center;
+                yourself);
+            add: (Button new
+                text: 'Ok';
+                padding: 12;
+                cornerRadius: 10;
+                backgroundColor: '#FFFFFF';
+                foregroundColor: '#007AFF';
+                alignment: #stretch;
+                onTap: [ dispatch value: #dismissMonkeyAlert ];
+                yourself);
+            yourself);
+        yourself
+]
+
+TouchBehaviorPageApp >> formBody: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
@@ -2521,16 +2611,16 @@ TouchBehaviorPageApp >> view: model dispatch: dispatch [
                 bold;
                 color: '#1C1C1E';
                 yourself);
-            add: (Label new
-                text: ('Selected: ' , (model at: #selectedMonkey) asString);
-                alignment: #center;
-                fontSize: 12;
-                color: '#8E8E93';
-                yourself);
-            add: (ListView new
-                items: (model at: #monkeys);
-                spacing: 4;
-                onSelect: [ :item | dispatch value: #{ #type -> #selectMonkey. #value -> item asString } ];
+            add: (Card new
+                padding: 12;
+                cornerRadius: 8;
+                backgroundColor: '#FFFFFF';
+                onTap: [ dispatch value: #openMonkeyPicker ];
+                add: (Label new
+                    text: (model at: #selectedMonkey) asString;
+                    fontSize: 14;
+                    color: '#1C1C1E';
+                    yourself);
                 yourself);
             add: (Card new
                 padding: 20;
@@ -2576,6 +2666,31 @@ TouchBehaviorPageApp >> view: model dispatch: dispatch [
                         yourself);
                     yourself);
                 yourself);
+            yourself);
+        yourself
+]
+
+TouchBehaviorPageApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | page sheet |
+    page := self formBody: model dispatch: dispatch.
+    ((model at: #isAlertOpen) == true) ifTrue: [
+        ^ Overlay new
+            add: page;
+            add: (ModalLayer new
+                backgroundColor: '#66000000';
+                add: (self monkeyAlertSheet: model dispatch: dispatch);
+                yourself);
+            yourself
+    ].
+    ((model at: #isPickerOpen) == true) ifFalse: [ ^ page ].
+    "Real modal: page stays visible under a gray scrim; Done confirms the draft."
+    sheet := self monkeyPickerSheet: model dispatch: dispatch.
+    ^ Overlay new
+        add: page;
+        add: (ModalLayer new
+            backgroundColor: '#66000000';
+            add: sheet;
             yourself);
         yourself
 ]
