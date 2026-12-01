@@ -2012,21 +2012,36 @@ OverflowingTitleViewPageApp >> view: model dispatch: dispatch [
 ]
 
 "Migrated from MAUI StatusBarBehaviorPage.xaml + StatusBarBehaviorViewModel"
+"Desktop/Live: OS status bar is unchanged (same as Mac Catalyst / Windows). Preview strip + MVU mirror the sample UI."
 SmalltalkMVUApp subclass: #StatusBarBehaviorPageApp
     instanceVariableNames: ''
     classVariableNames: ''.
 
 StatusBarBehaviorPageApp >> init [
+    <protocol: 'mvu-lifecycle'>
     ^ #{
         #redSliderValue -> 0.5.
         #greenSliderValue -> 0.5.
         #blueSliderValue -> 0.5.
-        #alphaSliderValue -> 1.
+        #alphaSliderValue -> 1.0.
         #isLightContentChecked -> false.
         #isDarkContentChecked -> false.
         #isDefaultChecked -> true.
+        #isModalOpen -> false.
         #status -> ''.
     }
+]
+
+StatusBarBehaviorPageApp >> statusBarColorHex: model [
+    <protocol: 'ui-views'>
+    ^ '' rgbaHexR: (model at: #redSliderValue) g: (model at: #greenSliderValue) b: (model at: #blueSliderValue) a: (model at: #alphaSliderValue)
+]
+
+StatusBarBehaviorPageApp >> statusBarStyleName: model [
+    <protocol: 'ui-views'>
+    (model at: #isLightContentChecked) ifTrue: [ ^ 'LightContent' ].
+    (model at: #isDarkContentChecked) ifTrue: [ ^ 'DarkContent' ].
+    ^ 'Default'
 ]
 
 StatusBarBehaviorPageApp >> update: msg model: model [
@@ -2035,51 +2050,146 @@ StatusBarBehaviorPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #titleViewShellButtonClicked -> [
-            model at: #status putImmutable: 'title View Shell'
+        #setRedSliderValue -> [
+            model at: #redSliderValue putImmutable: (msg at: #value)
         ].
-        #todoGap -> [
-            model at: #status putImmutable: 'todo Gap'
+        #setGreenSliderValue -> [
+            model at: #greenSliderValue putImmutable: (msg at: #value)
+        ].
+        #setBlueSliderValue -> [
+            model at: #blueSliderValue putImmutable: (msg at: #value)
+        ].
+        #setAlphaSliderValue -> [
+            model at: #alphaSliderValue putImmutable: (msg at: #value)
+        ].
+        #selectDefaultStyle -> [
+            | next |
+            next := model at: #isDefaultChecked putImmutable: true.
+            next := next at: #isLightContentChecked putImmutable: false.
+            next at: #isDarkContentChecked putImmutable: false
+        ].
+        #selectLightStyle -> [
+            | next |
+            next := model at: #isDefaultChecked putImmutable: false.
+            next := next at: #isLightContentChecked putImmutable: true.
+            next at: #isDarkContentChecked putImmutable: false
+        ].
+        #selectDarkStyle -> [
+            | next |
+            next := model at: #isDefaultChecked putImmutable: false.
+            next := next at: #isLightContentChecked putImmutable: false.
+            next at: #isDarkContentChecked putImmutable: true
+        ].
+        #openModalStatusBar -> [
+            model at: #isModalOpen putImmutable: true
+        ].
+        #closeModalStatusBar -> [
+            model at: #isModalOpen putImmutable: false
+        ].
+        #titleViewShellButtonClicked -> [
+            model at: #status putImmutable: 'Shell.TitleView (sample navigation stub on Live)'
         ].
         #_ -> [ model ]
     }
 ]
 
+StatusBarBehaviorPageApp >> colorControls: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ VerticalStack new
+        spacing: 12;
+        add: (Label new text: 'Slide to change StatusBar color'; fontSize: 14; color: '#1C1C1E'; yourself);
+        add: (Label new text: 'Red'; fontSize: 14; color: '#1C1C1E'; yourself);
+        add: (Slider new
+            value: (model at: #redSliderValue);
+            min: 0;
+            max: 1;
+            foregroundColor: '#FF0000';
+            onChange: [ :val | dispatch value: #{ #type -> #setRedSliderValue. #value -> val } ];
+            yourself);
+        add: (Label new text: 'Green'; fontSize: 14; color: '#1C1C1E'; yourself);
+        add: (Slider new
+            value: (model at: #greenSliderValue);
+            min: 0;
+            max: 1;
+            foregroundColor: '#008000';
+            onChange: [ :val | dispatch value: #{ #type -> #setGreenSliderValue. #value -> val } ];
+            yourself);
+        add: (Label new text: 'Blue'; fontSize: 14; color: '#1C1C1E'; yourself);
+        add: (Slider new
+            value: (model at: #blueSliderValue);
+            min: 0;
+            max: 1;
+            foregroundColor: '#0000FF';
+            onChange: [ :val | dispatch value: #{ #type -> #setBlueSliderValue. #value -> val } ];
+            yourself);
+        add: (HorizontalStack new
+            spacing: 4;
+            add: (Label new text: 'Alpha:'; fontSize: 14; color: '#1C1C1E'; yourself);
+            add: (Label new text: (model at: #alphaSliderValue) asString; fontSize: 14; color: '#1C1C1E'; yourself);
+            yourself);
+        add: (Stepper new
+            value: (model at: #alphaSliderValue);
+            min: 0;
+            max: 1;
+            increment: 0.1;
+            onChange: [ :val | dispatch value: #{ #type -> #setAlphaSliderValue. #value -> val } ];
+            yourself);
+        yourself
+]
+
 StatusBarBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ ScrollView new
-        padding: 20;
+    | body hex style |
+    hex := self statusBarColorHex: model.
+    style := self statusBarStyleName: model.
+    body := ScrollView new
         add: (VerticalStack new
             padding: 15;
-            spacing: 30;
-            add: (Label new text: 'NOTE: StatusBarBehavior changes the status bar on Android and iOS only. It has no effect on Mac Catalyst and Windows.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'Slide to change StatusBar color'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'Red'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-            add: (Label new text: 'Green'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-            add: (Label new text: 'Blue'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-            add: (HorizontalStack new
-                add: (Label new text: 'Alpha:'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                add: (Label new text: (model at: #alphaSliderValue) asString; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            spacing: 24;
+            add: (Label new
+                text: 'NOTE: StatusBarBehavior changes the status bar on Android and iOS only. It has no effect on Mac Catalyst and Windows.';
+                fontSize: 14;
+                color: '#1C1C1E';
                 yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '0'; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-            add: (Label new text: 'Select StatusBar style'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new
+                text: ('Preview (desktop stand-in): ' , style , '  ' , hex);
+                fontSize: 13;
+                color: '#3C3C43';
+                yourself);
+            add: (Card new
+                height: 28;
+                cornerRadius: 6;
+                backgroundColor: hex;
+                yourself);
+            add: (self colorControls: model dispatch: dispatch);
+            add: (Label new text: 'Select StatusBar style'; fontSize: 14; color: '#1C1C1E'; yourself);
             add: (HorizontalStack new
                 spacing: 15;
-                add: (Switch new isOn: false; yourself);
-                add: (Switch new isOn: false; yourself);
-                add: (Switch new isOn: false; yourself);
+                add: (Switch new
+                    text: 'Default';
+                    isOn: (model at: #isDefaultChecked);
+                    onChange: [ :on | on ifTrue: [ dispatch value: #selectDefaultStyle ] ];
+                    yourself);
+                add: (Switch new
+                    text: 'Light Content';
+                    isOn: (model at: #isLightContentChecked);
+                    onChange: [ :on | on ifTrue: [ dispatch value: #selectLightStyle ] ];
+                    yourself);
+                add: (Switch new
+                    text: 'Dark Content';
+                    isOn: (model at: #isDarkContentChecked);
+                    onChange: [ :on | on ifTrue: [ dispatch value: #selectDarkStyle ] ];
+                    yourself);
                 yourself);
             add: (Button new
-                text: 'Button';
+                text: 'Try StatusBarBehavior on Modal Page';
                 padding: 14;
                 cornerRadius: 8;
                 backgroundColor: '#1976D2';
                 alignment: #center;
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
+                onTap: [ dispatch value: #openModalStatusBar ];
                 yourself);
             add: (Button new
                 text: 'Go to Shell.TitleView';
@@ -2090,6 +2200,34 @@ StatusBarBehaviorPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 onTap: [ dispatch value: #titleViewShellButtonClicked ];
+                yourself);
+            yourself);
+        yourself.
+    (model at: #isModalOpen) ifFalse: [ ^ body ].
+    ^ Overlay new
+        add: body;
+        add: (ModalLayer new
+            backgroundColor: '#66000000';
+            add: (Card new
+                padding: 20;
+                cornerRadius: 12;
+                backgroundColor: '#FFFFFF';
+                add: (VerticalStack new
+                    spacing: 16;
+                    add: (Label new text: 'Modal StatusBar sample'; fontSize: 18; bold; color: '#1C1C1E'; yourself);
+                    add: (Label new text: 'Same controls; Pop dismisses (MAUI PushModalAsync stand-in).'; fontSize: 13; color: '#3C3C43'; yourself);
+                    add: (Card new height: 28; cornerRadius: 6; backgroundColor: hex; yourself);
+                    add: (self colorControls: model dispatch: dispatch);
+                    add: (Button new
+                        text: 'Pop Modal Page';
+                        padding: 14;
+                        cornerRadius: 8;
+                        backgroundColor: '#1976D2';
+                        foregroundColor: '#FFFFFF';
+                        alignment: #center;
+                        onTap: [ dispatch value: #closeModalStatusBar ];
+                        yourself);
+                    yourself);
                 yourself);
             yourself);
         yourself

@@ -847,6 +847,58 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "Slider",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "value min max onChange foregroundColor",
+            Comment: "Continuous value picker (MAUI Slider). value:/min:/max: with onChange:.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Slider", "value:", "content", false,
+                    "\"Current slider position (typically between min: and max:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Slider", "min:", "content", false,
+                    "\"Minimum value (MAUI Slider.Minimum).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Slider", "max:", "content", false,
+                    "\"Maximum value (MAUI Slider.Maximum).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Slider", "onChange:", "events", false,
+                    "\"One-arg block invoked with the new numeric value while dragging.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock"),
+                M("Slider", "foregroundColor:", "styling", false,
+                    "\"Track/thumb accent (MAUI MinimumTrackColor / ThumbColor).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color")
+            }),
+
+        new(
+            Name: "Stepper",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "value min max increment onChange",
+            Comment: "Discrete − / + value control (MAUI Stepper).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Stepper", "value:", "content", false,
+                    "\"Current stepper value.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Stepper", "min:", "content", false,
+                    "\"Minimum value (MAUI Stepper.Minimum).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Stepper", "max:", "content", false,
+                    "\"Maximum value (MAUI Stepper.Maximum).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Stepper", "increment:", "content", false,
+                    "\"Step size (MAUI Stepper.Increment).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Stepper", "onChange:", "events", false,
+                    "\"One-arg block invoked with the new numeric value.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock")
+            }),
+
+        new(
             Name: "Spacer",
             SuperclassName: "View",
             PackageName: UiPackage,

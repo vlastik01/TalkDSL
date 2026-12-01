@@ -81,6 +81,9 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("NumericValidationBehavior", subjects);
         Assert.Contains("MultiValidationBehavior", subjects);
         Assert.Contains("RequiredStringValidationBehavior", subjects);
+        Assert.Contains("StatusBarBehavior", subjects);
+        Assert.Contains("Slider", subjects);
+        Assert.Contains("Stepper", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -180,6 +183,61 @@ public class MauiBehaviorRemigrateContractTests
 
             "RequiredStringValidationBehavior" => BehaviorEntryPage(
                 "RequiredStringValidationBehavior", "RequiredStringValidationBehavior"),
+
+            "StatusBarBehavior" => (
+                "StatusBarBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StatusBarBehaviorPage"
+                             x:DataType="local:StatusBarBehaviorViewModel">
+                    <VerticalStackLayout>
+                        <VerticalStackLayout.Behaviors>
+                            <mct:StatusBarBehavior />
+                        </VerticalStackLayout.Behaviors>
+                        <Slider Minimum="0" Maximum="1" Value="{Binding RedSliderValue}" MinimumTrackColor="Red" />
+                        <Stepper Minimum="0" Maximum="1" Increment="0.1" Value="{Binding AlphaSliderValue}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class StatusBarBehaviorViewModel {
+                    public double RedSliderValue { get; set; } = 0.5;
+                    public double AlphaSliderValue { get; set; } = 1;
+                }
+                """),
+
+            "Slider" => (
+                "SliderPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SliderPage"
+                             x:DataType="local:SliderViewModel">
+                    <Slider Minimum="0" Maximum="1" Value="{Binding Level}" ThumbColor="Blue" />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class SliderViewModel { public double Level { get; set; } = 0.5; }\n"),
+
+            "Stepper" => (
+                "StepperPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StepperPage"
+                             x:DataType="local:StepperViewModel">
+                    <Stepper Minimum="0" Maximum="1" Increment="0.1" Value="{Binding Alpha}" />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class StepperViewModel { public double Alpha { get; set; } = 1; }\n"),
 
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };

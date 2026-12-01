@@ -491,6 +491,9 @@ public class SmalltalkInterpreter
                 var needle = args[0]?.ToString() ?? "";
                 return str.Contains(needle, StringComparison.CurrentCulture);
             }
+            // StatusBar / Color preview — build '#AARRGGBB' from 0..1 channel floats.
+            if (selector == "rgbaHexR:g:b:a:" && args.Length == 4)
+                return FormatRgbaHex(args[0], args[1], args[2], args[3]);
             // MAUI MaskedBehavior: insert literal mask chars; unmasked slots default to 'X'.
             if (selector == "applyInputMask:" && args.Length > 0)
             {
@@ -1172,6 +1175,23 @@ public class SmalltalkInterpreter
             return value == 0;
         const double relativeTolerance = 4.440892098500626E-16; // 2^-51
         return Math.Abs(Math.IEEERemainder(value, interval)) <= Math.Abs(value) * relativeTolerance;
+    }
+
+    /// <summary>0..1 RGBA channels → <c>#AARRGGBB</c> for Live preview (StatusBar desktop stand-in).</summary>
+    private static string FormatRgbaHex(object? rObj, object? gObj, object? bObj, object? aObj)
+    {
+        static byte Chan(object? v)
+        {
+            double d = 0;
+            try { d = Convert.ToDouble(v); } catch { /* leave 0 */ }
+            return (byte)Math.Clamp((int)Math.Round(d * 255.0), 0, 255);
+        }
+
+        var r = Chan(rObj);
+        var g = Chan(gObj);
+        var b = Chan(bObj);
+        var a = Chan(aObj);
+        return $"#{a:X2}{r:X2}{g:X2}{b:X2}";
     }
 
     /// <summary>

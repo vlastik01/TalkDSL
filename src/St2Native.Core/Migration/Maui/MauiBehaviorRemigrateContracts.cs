@@ -53,5 +53,17 @@ public static class MauiBehaviorRemigrateContracts
             "RequiredStringValidationBehavior",
             [],
             ["behavior_RequiredStringValidationBehavior"]),
+        new(
+            "StatusBarBehavior",
+            ["Slider new", "Stepper new", "value:", "increment:"],
+            ["behavior_StatusBarBehavior"]),
+        new(
+            "Slider",
+            ["Slider new", "min:", "max:", "value:"],
+            []),
+        new(
+            "Stepper",
+            ["Stepper new", "increment:", "value:"],
+            []),
     ];
 }

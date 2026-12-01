@@ -259,6 +259,14 @@ public static class SmallSharpMvuEmitter
                 ctx.EditableKeys.Add(prop.Key);
             }
         }
+        else if (el is "Slider" or "Stepper")
+        {
+            if (node.Bindings.TryGetValue("Value", out var valueBinding) && valueBinding.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(valueBinding.Path);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
         else if (el is "CheckBox" or "RadioButton")
         {
             if (node.Bindings.TryGetValue("IsChecked", out var isCheckedBinding) && isCheckedBinding.Path != ".")
@@ -729,6 +737,8 @@ public static class SmallSharpMvuEmitter
             "Button" or "ImageButton" => "Button",
             "Entry" or "Editor" or "SearchBar" or "DatePicker" => "TextField",
             "Switch" or "CheckBox" or "RadioButton" => "Switch",
+            "Slider" => "Slider",
+            "Stepper" => "Stepper",
             "CollectionView" or "ListView" or "CarouselView" or "Picker" => "ListView",
             "Image" => "Image",
             "BoxView" or "Line" or "Path" => "Spacer",
@@ -928,6 +938,40 @@ public static class SmallSharpMvuEmitter
                         "MAUI <CheckBox> composed as Switch (IsChecked → isOn:).",
                         "Prefer Switch isOn:/onChange:; optional later: first-class CheckBox widget."));
                 }
+
+                var isRadio = el.Equals("RadioButton", StringComparison.OrdinalIgnoreCase);
+                if (isRadio)
+                {
+                    var radioLabel = ResolveTextExpression(node, ctx, fallback: "");
+                    if (radioLabel == "''" && node.Attributes.TryGetValue("Content", out var contentLit))
+                        radioLabel = MauiNaming.EscapeSmalltalkString(
+                            contentLit.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
+                    if (radioLabel != "''" && !cascades.Any(c => c.StartsWith("text:", StringComparison.Ordinal)))
+                        cascades.Add($"text: {radioLabel}");
+                    diagnostics.Add(new MauiMigrationDiagnostic(
+                        MauiDiagnosticSeverity.Info,
+                        node.SourceFile,
+                        node.Line,
+                        "RadioButton",
+                        "MAUI <RadioButton> composed as Switch (IsChecked → isOn:; Content → text:).",
+                        "Prefer Switch isOn:/text:/onChange:; exclusive groups stay in update:model:."));
+                }
+                break;
+            }
+
+            case "Slider":
+            {
+                EmitNumericRangeControl(node, ctx, cascades, includeIncrement: false);
+                if (TryExtractColor(node, "MinimumTrackColor", out var track) ||
+                    TryExtractColor(node, "ThumbColor", out track) ||
+                    TryExtractColor(node, "MaximumTrackColor", out track))
+                    cascades.Add($"foregroundColor: {track}");
+                break;
+            }
+
+            case "Stepper":
+            {
+                EmitNumericRangeControl(node, ctx, cascades, includeIncrement: true);
                 break;
             }
 
@@ -1342,8 +1386,6 @@ public static class SmallSharpMvuEmitter
         {
             "RatingView" =>
                 "Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself",
-            "Slider" or "Stepper" =>
-                "HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; yourself); yourself",
             "ProgressBar" =>
                 "Card new height: 8; cornerRadius: 4; backgroundColor: '#90CAF9'; yourself",
             "MediaElement" =>
@@ -1640,6 +1682,50 @@ public static class SmallSharpMvuEmitter
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Shared emit for MAUI <c>Slider</c> / <c>Stepper</c>: value:/min:/max: (+ increment:) + onChange:.
+    /// </summary>
+    private static void EmitNumericRangeControl(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<string> cascades,
+        bool includeIncrement)
+    {
+        if (node.Bindings.TryGetValue("Value", out var valueBinding) && valueBinding.Path != ".")
+        {
+            var prop = ctx.EnsureProperty(valueBinding.Path);
+            var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+            cascades.Insert(0, $"value: (model at: #{prop.Key})");
+            cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+        }
+        else if (TryExtractFirstNumber(node, "Value", out var litValue))
+        {
+            cascades.Insert(0, $"value: {litValue}");
+        }
+        else
+        {
+            cascades.Insert(0, "value: 0");
+        }
+
+        if (TryExtractFirstNumber(node, "Minimum", out var min))
+            cascades.Add($"min: {min}");
+        else
+            cascades.Add("min: 0");
+
+        if (TryExtractFirstNumber(node, "Maximum", out var max))
+            cascades.Add($"max: {max}");
+        else
+            cascades.Add("max: 1");
+
+        if (includeIncrement)
+        {
+            if (TryExtractFirstNumber(node, "Increment", out var inc))
+                cascades.Add($"increment: {inc}");
+            else
+                cascades.Add("increment: 1");
+        }
+    }
+
     private static string ResolveTextExpression(MauiXamlNode node, PageEmitContext ctx, string fallback)
     {
         if (node.Bindings.TryGetValue("Text", out var binding))
@@ -1657,6 +1743,10 @@ public static class SmallSharpMvuEmitter
 
         if (node.Attributes.TryGetValue("Text", out var lit))
             return MauiNaming.EscapeSmalltalkString(lit);
+
+        if (node.Attributes.TryGetValue("Content", out var content))
+            return MauiNaming.EscapeSmalltalkString(
+                content.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
 
         return MauiNaming.EscapeSmalltalkString(fallback);
     }

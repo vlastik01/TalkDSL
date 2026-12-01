@@ -839,6 +839,73 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "Slider":
+            {
+                var min = node.DoubleProp("min", 0);
+                var max = node.DoubleProp("max", 1);
+                if (max < min) (min, max) = (max, min);
+                var value = Math.Clamp(node.DoubleProp("value", min), min, max);
+                var slider = new Slider
+                {
+                    Minimum = min,
+                    Maximum = max,
+                    Value = value,
+                    MinHeight = 32,
+                    HorizontalAlignment = HorizontalAlignment.Stretch
+                };
+                var accent = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
+                if (accent is not null) slider.Foreground = accent;
+                var onChange = node.GetProp("onChange");
+                if (onChange is not null)
+                {
+                    var last = value;
+                    slider.ValueChanged += (_, e) =>
+                    {
+                        if (Math.Abs(e.NewValue - last) < 0.0001) return;
+                        last = e.NewValue;
+                        SmallSharpRuntime.CallBlock(onChange, e.NewValue);
+                    };
+                }
+                control = slider;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Stepper":
+            {
+                var min = node.DoubleProp("min", 0);
+                var max = node.DoubleProp("max", 1);
+                if (max < min) (min, max) = (max, min);
+                var step = node.DoubleProp("increment", 1);
+                if (step <= 0) step = 1;
+                var value = Math.Clamp(node.DoubleProp("value", min), min, max);
+                var valueLabel = new TextBlock
+                {
+                    Text = Math.Round(value, 4).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture),
+                    MinWidth = 48,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                Button MakeStep(string caption) => new() { Content = caption, MinWidth = 36, MinHeight = 32, Padding = new Thickness(8, 4) };
+                var minus = MakeStep("−");
+                var plus = MakeStep("+");
+                void EmitStep(double next)
+                {
+                    next = Math.Clamp(next, min, max);
+                    value = next;
+                    valueLabel.Text = Math.Round(value, 4).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+                    var onChange = node.GetProp("onChange");
+                    if (onChange is not null) SmallSharpRuntime.CallBlock(onChange, value);
+                }
+                minus.Click += (_, _) => EmitStep(value - step);
+                plus.Click += (_, _) => EmitStep(value + step);
+                row.Children.Add(minus);
+                row.Children.Add(valueLabel);
+                row.Children.Add(plus);
+                control = row;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Switch":
             {
                 var ts = new ToggleSwitch

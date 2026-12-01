@@ -1369,6 +1369,88 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "Slider":
+            {
+                var min = GetDoubleProp(node, "min", 0);
+                var max = GetDoubleProp(node, "max", 1);
+                if (max < min) (min, max) = (max, min);
+                var value = Math.Clamp(GetDoubleProp(node, "value", min), min, max);
+                var slider = new Slider
+                {
+                    Minimum = min,
+                    Maximum = max,
+                    Value = value,
+                    MinHeight = 32,
+                    HorizontalAlignment = HorizontalAlignment.Stretch
+                };
+                var accent = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (accent is not null)
+                    slider.Foreground = accent;
+                if (GetProp(node, "onChange") is StBlock sliderChange)
+                {
+                    var last = value;
+                    slider.ValueChanged += (_, e) =>
+                    {
+                        if (Math.Abs(e.NewValue - last) < 0.0001) return;
+                        last = e.NewValue;
+                        EnqueueMvuWork(() => sliderChange.Value(e.NewValue));
+                    };
+                }
+                control = slider;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Stepper":
+            {
+                var min = GetDoubleProp(node, "min", 0);
+                var max = GetDoubleProp(node, "max", 1);
+                if (max < min) (min, max) = (max, min);
+                var step = GetDoubleProp(node, "increment", 1);
+                if (step <= 0) step = 1;
+                var value = Math.Clamp(GetDoubleProp(node, "value", min), min, max);
+                var valueLabel = new TextBlock
+                {
+                    Text = FormatStepperValue(value),
+                    MinWidth = 48,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"))
+                };
+                var row = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Button MakeStepButton(string caption) => new()
+                {
+                    Content = caption,
+                    MinWidth = 36,
+                    MinHeight = 32,
+                    Padding = new Avalonia.Thickness(8, 4)
+                };
+                var minus = MakeStepButton("−");
+                var plus = MakeStepButton("+");
+                void EmitStep(double next)
+                {
+                    next = Math.Clamp(next, min, max);
+                    // Avoid float drift past max (e.g. 0.9 + 0.1).
+                    if (Math.Abs(next - max) < step * 0.01) next = max;
+                    if (Math.Abs(next - min) < step * 0.01) next = min;
+                    value = next;
+                    valueLabel.Text = FormatStepperValue(value);
+                    if (GetProp(node, "onChange") is StBlock stepChange)
+                        EnqueueMvuWork(() => stepChange.Value(value));
+                }
+                minus.Click += (_, _) => EmitStep(value - step);
+                plus.Click += (_, _) => EmitStep(value + step);
+                row.Children.Add(minus);
+                row.Children.Add(valueLabel);
+                row.Children.Add(plus);
+                control = row;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ListView":
             {
                 // MAUI ListView-like rows: white cells, hairline separators, gray selection.
@@ -1992,6 +2074,13 @@ public class LiveDesktopAppWindow : Window
         if (value is StSymbol sym) return sym.Name;
         var s = value.ToString();
         return string.IsNullOrWhiteSpace(s) ? null : s.Trim().Trim('\'', '"');
+    }
+
+    private static string FormatStepperValue(double value)
+    {
+        // Match MAUI Stepper label: trim trailing zeros (1, 0.5, 0.1).
+        var rounded = Math.Round(value, 4);
+        return rounded.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static IBrush? ParseBrush(object? value)
