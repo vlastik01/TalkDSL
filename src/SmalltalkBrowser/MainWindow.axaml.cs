@@ -1991,33 +1991,76 @@ public class LiveDesktopAppWindow : Window
         if (tap is null && longPress is null && string.IsNullOrWhiteSpace(pressedSrc))
             return visual;
 
+        Control content = visual;
+        Action? showPressed = null;
+        Action? showIdle = null;
+        if (!string.IsNullOrWhiteSpace(pressedSrc))
+        {
+            // Keep both images mounted and toggle Opacity. Swapping Border.Child on press
+            // raises PointerExited and immediately snaps back to idle (no "pressed down" look).
+            var idleVisual = visual;
+            var pressedVisual = BuildImageVisual(pressedSrc!, w, h, tint);
+            pressedVisual.Opacity = 0;
+            idleVisual.Opacity = 1;
+            var layer = new Grid
+            {
+                Width = w,
+                Height = h,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            layer.Children.Add(idleVisual);
+            layer.Children.Add(pressedVisual);
+            content = layer;
+            showPressed = () =>
+            {
+                idleVisual.Opacity = 0;
+                pressedVisual.Opacity = 1;
+            };
+            showIdle = () =>
+            {
+                pressedVisual.Opacity = 0;
+                idleVisual.Opacity = 1;
+            };
+        }
+
         var hit = new Border
         {
             Background = Brushes.Transparent,
-            Child = visual,
+            Child = content,
             Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
             HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            Width = w,
+            Height = h
         };
 
-        if (!string.IsNullOrWhiteSpace(pressedSrc))
+        if (showPressed is not null && showIdle is not null)
         {
-            var idleVisual = visual;
-            var pressedVisual = BuildImageVisual(pressedSrc!, w, h, tint);
-            hit.PointerPressed += (_, e) =>
+            var pressed = false;
+            hit.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
             {
-                if (!e.GetCurrentPoint(hit).Properties.IsLeftButtonPressed &&
+                var pt = e.GetCurrentPoint(hit);
+                if (!pt.Properties.IsLeftButtonPressed &&
                     e.Pointer.Type != PointerType.Touch &&
                     e.Pointer.Type != PointerType.Pen)
                     return;
-                hit.Child = pressedVisual;
-            };
-            hit.PointerReleased += (_, _) => hit.Child = idleVisual;
-            hit.PointerCaptureLost += (_, _) => hit.Child = idleVisual;
-            hit.PointerExited += (_, _) =>
+                pressed = true;
+                e.Pointer.Capture(hit);
+                showPressed();
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
+            hit.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
             {
-                if (!hit.IsPointerOver)
-                    hit.Child = idleVisual;
+                if (!pressed) return;
+                pressed = false;
+                e.Pointer.Capture(null);
+                showIdle();
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
+            hit.PointerCaptureLost += (_, _) =>
+            {
+                if (!pressed) return;
+                pressed = false;
+                showIdle();
             };
         }
 
