@@ -1,4 +1,3 @@
-// Auto-generated SmallSharp Desktop Avalonia + CLR Runtime Host
 #nullable enable
 using System;
 using System.Collections.Concurrent;
@@ -14,10 +13,14 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Controls.Shapes;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using System.IO;
 
 namespace SmallSharp.Desktop;
 
@@ -1372,6 +1375,12 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
     /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
     private bool _flyoutDismissArmed;
     private bool _flyoutWasOpen;
+    private readonly Dictionary<string, TextBox> _textFieldsByFocusKey = new(StringComparer.OrdinalIgnoreCase);
+    private string? _forceFocusKey;
+    private readonly List<Vector> _retainScrollOffsets = new();
+    private string? _scrollNavKey;
+    private int _scrollRestoreIndex;
+    private int _scrollRestoreGeneration;
 
     public SmallSharpMvuWindow(string projectName, string initialApp)
     {
@@ -1519,10 +1528,89 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         };
 
         var view = _app.ViewDispatch(_model, dispatch);
+        CaptureScrollOffsets();
+        _scrollRestoreIndex = 0;
+        _scrollRestoreGeneration++;
+        _textFieldsByFocusKey.Clear();
         _host.Child = view is SmallSharpWidget widget
             ? BuildControl(widget)
             : new TextBlock { Text = SmallSharpRuntime.FormatValue(view) };
         _stateBar.Text = FormatStateBarText();
+        RestoreScrollOffsets(_scrollRestoreGeneration);
+    }
+
+    private void CaptureScrollOffsets()
+    {
+        _retainScrollOffsets.Clear();
+        var navKey = GetScrollNavigationKey(_model);
+        if (!string.Equals(navKey, _scrollNavKey, StringComparison.Ordinal))
+        {
+            _scrollNavKey = navKey;
+            return;
+        }
+
+        if (_host.Child is null) return;
+        foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+            _retainScrollOffsets.Add(sv.Offset);
+    }
+
+    private void ApplyRetainedScrollOffset(ScrollViewer sv)
+    {
+        if (_scrollRestoreIndex >= _retainScrollOffsets.Count) return;
+        var offset = _retainScrollOffsets[_scrollRestoreIndex++];
+        sv.Offset = offset;
+        void OnLayout(object? sender, EventArgs e)
+        {
+            sv.LayoutUpdated -= OnLayout;
+            if (_isClosed) return;
+            if (sv.Offset != offset)
+                sv.Offset = offset;
+        }
+        sv.LayoutUpdated += OnLayout;
+    }
+
+    private void RestoreScrollOffsets(int generation)
+    {
+        if (_retainScrollOffsets.Count == 0) return;
+        var offsets = _retainScrollOffsets.ToArray();
+        ApplyScrollOffsetsNow(offsets);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed || generation != _scrollRestoreGeneration) return;
+            ApplyScrollOffsetsNow(offsets);
+        }, DispatcherPriority.Render);
+    }
+
+    private void ApplyScrollOffsetsNow(IReadOnlyList<Vector> offsets)
+    {
+        if (_host.Child is null) return;
+        var i = 0;
+        foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+        {
+            if (i >= offsets.Count) break;
+            var offset = offsets[i++];
+            if (sv.Offset != offset)
+                sv.Offset = offset;
+        }
+    }
+
+    private static string GetScrollNavigationKey(object? model)
+    {
+        if (model is not Dictionary<object, object?> dict)
+            return model?.GetType().Name ?? "";
+
+        static string Lookup(Dictionary<object, object?> d, string name)
+        {
+            foreach (var kv in d)
+            {
+                var k = kv.Key?.ToString()?.TrimStart('#') ?? "";
+                if (string.Equals(k, name, StringComparison.OrdinalIgnoreCase))
+                    return kv.Value?.ToString() ?? "";
+            }
+            return "";
+        }
+
+        return Lookup(dict, "route") + "|" + Lookup(dict, "sample");
     }
 
     private Control BuildControl(SmallSharpWidget node)
@@ -1634,7 +1722,20 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Spacing = node.DoubleProp("spacing", 8)
                 };
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
-                control = new ScrollViewer { Content = sp };
+                var pageScroll = new ScrollViewer
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    HorizontalScrollBarVisibility = isHoriz
+                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = isHoriz
+                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    Content = sp
+                };
+                ApplyRetainedScrollOffset(pageScroll);
+                control = pageScroll;
                 break;
             }
             case "Label":
@@ -1804,17 +1905,24 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         SmallSharpRuntime.CallBlock(onChange, now);
                     };
                 }
+                RegisterTextFieldFocusKey(tb, node);
                 var onSubmit = node.GetProp("onSubmit");
-                if (onSubmit is not null)
+                var nextFocusKey = node.StringProp("nextFocusKey", "").Trim().TrimStart('#');
+                if (onSubmit is not null || nextFocusKey.Length > 0)
                 {
-                    tb.KeyDown += (_, e) =>
+                    void OnSubmitKey(object? _, KeyEventArgs e)
                     {
-                        if (e.Key == Avalonia.Input.Key.Enter || e.Key == Avalonia.Input.Key.Return)
-                        {
-                            e.Handled = true;
+                        if (e.Key != Avalonia.Input.Key.Enter && e.Key != Avalonia.Input.Key.Return)
+                            return;
+                        if (tb.AcceptsReturn) return;
+                        e.Handled = true;
+                        if (onSubmit is not null)
                             SmallSharpRuntime.CallBlock(onSubmit);
-                        }
-                    };
+                        if (nextFocusKey.Length > 0)
+                            FocusTextFieldByKey(nextFocusKey);
+                    }
+                    tb.AddHandler(InputElement.KeyDownEvent, OnSubmitKey,
+                        RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
                 var tapAnim = node.GetProp("animateOnTap");
                 var onTap = node.GetProp("onTap");
@@ -1827,16 +1935,120 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         if (onTap is not null) SmallSharpRuntime.CallBlock(onTap);
                     }, RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
+                if (node.BoolProp("multiline") || node.BoolProp("acceptsReturn"))
+                {
+                    tb.AcceptsReturn = true;
+                    tb.TextWrapping = TextWrapping.Wrap;
+                    if (!node.TryGetDoubleProp("height", out _))
+                        tb.MinHeight = 120;
+                }
                 if (node.BoolProp("selectAllOnFocus"))
                 {
                     tb.GotFocus += (_, _) =>
                     {
-                        if (string.IsNullOrEmpty(tb.Text)) return;
-                        tb.SelectionStart = 0;
-                        tb.SelectionEnd = tb.Text.Length;
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (!tb.IsFocused) return;
+                            if (string.IsNullOrEmpty(tb.Text)) return;
+                            tb.SelectAll();
+                        }, DispatcherPriority.Input);
                     };
                 }
                 control = tb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Slider":
+            {
+                var min = node.DoubleProp("min", 0);
+                var max = node.DoubleProp("max", 1);
+                if (max < min) (min, max) = (max, min);
+                var value = Math.Clamp(node.DoubleProp("value", min), min, max);
+                var slider = new Slider
+                {
+                    Minimum = min,
+                    Maximum = max,
+                    Value = value,
+                    MinHeight = 44,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Focusable = true
+                };
+                var accent = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
+                if (accent is not null) slider.Foreground = accent;
+                // Defer MVU onChange until pointer release — rebuild mid-drag kills the thumb.
+                var onChange = node.GetProp("onChange");
+                if (onChange is not null)
+                {
+                    var dragging = false;
+                    var lastCommitted = value;
+                    void CommitIfChanged()
+                    {
+                        if (Math.Abs(slider.Value - lastCommitted) < 0.0001) return;
+                        lastCommitted = slider.Value;
+                        SmallSharpRuntime.CallBlock(onChange, slider.Value);
+                    }
+                    slider.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+                    {
+                        if (e.GetCurrentPoint(slider).Properties.IsLeftButtonPressed ||
+                            e.Pointer.Type == PointerType.Touch ||
+                            e.Pointer.Type == PointerType.Pen)
+                            dragging = true;
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                    slider.AddHandler(InputElement.PointerReleasedEvent, (_, _) =>
+                    {
+                        if (!dragging) return;
+                        dragging = false;
+                        CommitIfChanged();
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                    slider.AddHandler(InputElement.PointerCaptureLostEvent, (_, _) =>
+                    {
+                        if (!dragging) return;
+                        dragging = false;
+                        CommitIfChanged();
+                    }, RoutingStrategies.Bubble, handledEventsToo: true);
+                    slider.ValueChanged += (_, _) =>
+                    {
+                        if (dragging) return;
+                        CommitIfChanged();
+                    };
+                }
+                control = slider;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Stepper":
+            {
+                var min = node.DoubleProp("min", 0);
+                var max = node.DoubleProp("max", 1);
+                if (max < min) (min, max) = (max, min);
+                var step = node.DoubleProp("increment", 1);
+                if (step <= 0) step = 1;
+                var value = Math.Clamp(node.DoubleProp("value", min), min, max);
+                var valueLabel = new TextBlock
+                {
+                    Text = Math.Round(value, 4).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture),
+                    MinWidth = 48,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                Button MakeStep(string caption) => new() { Content = caption, MinWidth = 36, MinHeight = 32, Padding = new Thickness(8, 4) };
+                var minus = MakeStep("−");
+                var plus = MakeStep("+");
+                void EmitStep(double next)
+                {
+                    next = Math.Clamp(next, min, max);
+                    value = next;
+                    valueLabel.Text = Math.Round(value, 4).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+                    var onChange = node.GetProp("onChange");
+                    if (onChange is not null) SmallSharpRuntime.CallBlock(onChange, value);
+                }
+                minus.Click += (_, _) => EmitStep(value - step);
+                plus.Click += (_, _) => EmitStep(value + step);
+                row.Children.Add(minus);
+                row.Children.Add(valueLabel);
+                row.Children.Add(plus);
+                control = row;
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -1921,15 +2133,24 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         sp.Children.Add(row);
                     }
                 }
-                control = new Border
+                var listScroll = new ScrollViewer
                 {
-                    Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
-                    BorderThickness = new Thickness(0, 1, 0, 1),
-                    CornerRadius = new CornerRadius(0),
-                    ClipToBounds = true,
-                    Child = sp
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    Content = new Border
+                    {
+                        Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                        BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                        BorderThickness = new Thickness(0, 1, 0, 1),
+                        CornerRadius = new CornerRadius(0),
+                        ClipToBounds = true,
+                        Child = sp
+                    }
                 };
+                ApplyRetainedScrollOffset(listScroll);
+                control = listScroll;
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -2027,6 +2248,63 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 control = panel;
                 break;
             }
+            case "Image":
+            {
+                var src = node.StringProp("source", "");
+                var w = node.DoubleProp("width", 56);
+                var h = node.DoubleProp("height", 56);
+                var tint = ParseBrush(node.GetProp("tintColor") ?? node.GetProp("color"));
+                Bitmap? bmp = null;
+                try
+                {
+                    if (Uri.TryCreate(src, UriKind.Absolute, out var uri) &&
+                        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+                        !src.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var bytes = new HttpClient { Timeout = TimeSpan.FromSeconds(8) }.GetByteArrayAsync(uri).GetAwaiter().GetResult();
+                        using var ms = new MemoryStream(bytes);
+                        bmp = new Bitmap(ms);
+                    }
+                    else
+                    {
+                        var name = System.IO.Path.GetFileName(src);
+                        var candidates = new[]
+                        {
+                            System.IO.Path.Combine(AppContext.BaseDirectory, "Resources", name),
+                            System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", name),
+                            System.IO.Path.Combine(Directory.GetCurrentDirectory(), "Assets", name),
+                            src
+                        };
+                        var path = candidates.FirstOrDefault(File.Exists);
+                        if (path is not null) bmp = new Bitmap(path);
+                    }
+                }
+                catch { /* keep placeholder */ }
+
+                if (bmp is null)
+                {
+                    control = new Border
+                    {
+                        Width = w, Height = h,
+                        Background = new SolidColorBrush(Color.Parse("#E5E5EA")),
+                        Child = new TextBlock { Text = "[Image]", FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                    };
+                }
+                else if (tint is null)
+                {
+                    control = new Avalonia.Controls.Image { Source = bmp, Width = w, Height = h, Stretch = Stretch.Uniform };
+                }
+                else
+                {
+                    control = new Avalonia.Controls.Shapes.Rectangle
+                    {
+                        Width = w, Height = h, Fill = tint,
+                        OpacityMask = new ImageBrush(bmp) { Stretch = Stretch.Uniform }
+                    };
+                }
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Spacer":
             {
                 var minLen = node.DoubleProp("minLength", 12);
@@ -2090,6 +2368,33 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         tb.PointerExited += Reassert;
         tb.GotFocus += Reassert;
         tb.LostFocus += Reassert;
+    }
+
+    private void RegisterTextFieldFocusKey(TextBox tb, SmallSharpWidget node)
+    {
+        var key = node.StringProp("focusKey", "").Trim().TrimStart('#');
+        if (key.Length == 0) return;
+        tb.Tag = key;
+        _textFieldsByFocusKey[key] = tb;
+    }
+
+    private void FocusTextFieldByKey(string key)
+    {
+        key = key.Trim().TrimStart('#');
+        if (key.Length == 0) return;
+        _forceFocusKey = key;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            if (!_textFieldsByFocusKey.TryGetValue(key, out var nextTb))
+                return;
+            nextTb.Focus();
+            var len = nextTb.Text?.Length ?? 0;
+            nextTb.CaretIndex = len;
+            nextTb.SelectionStart = len;
+            nextTb.SelectionEnd = len;
+            _forceFocusKey = null;
+        }, DispatcherPriority.Input);
     }
 
     private static IBrush DarkenBrush(IBrush brush, double amount)
