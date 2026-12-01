@@ -125,10 +125,16 @@
     <div class="card">
       <h2>3. Live Desktop vs Generated Desktop</h2>
       <p>
-        The browser’s live host and the emitted <code>SmallSharpDesktopRuntime</code> both render <code>Flyout</code>
-        with Avalonia <code>SplitView</code> (<code>OpenPaneLength</code>, <code>CompactPaneLength = 0</code>,
-        inline vs overlay by viewport width, <code>PaneClosing</code> → <code>onDismiss</code>). NativeAOT builds
-        stay reflection-free and print a static SplitView description instead of hosting Avalonia.
+        The browser’s live host and the emitted desktop runtime both render <code>Flyout</code>
+        with Avalonia <code>SplitView</code> locked to <code>Overlay</code> and light-dismiss
+        (<code>OpenPaneLength</code> from <code>paneWidth</code>, <code>CompactPaneLength = 0</code>,
+        <code>PaneClosing</code> → <code>onDismiss</code>). A wide window does not switch the pane to <code>Inline</code>.
+        The two hosts are separate copies: a chrome fix in <code>MainWindow.axaml.cs</code> is not picked up by
+        <code>CSharpDesktopEmitter</code> until that emitter is changed and the desktop target is emitted again.
+        NativeAOT builds stay reflection-free and print a static SplitView description instead of hosting Avalonia.
+        Saving a <code>.st</code> file refreshes the Live interpreter only. The generated desktop project updates when
+        targets are rebuilt (<code>Cmd+S</code> in the browser does this; an external save reloads the interpreter and
+        leaves <code>Generated/</code> until the next extract).
       </p>
     </div>
   </div>

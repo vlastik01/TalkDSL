@@ -161,6 +161,7 @@
       <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
       <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
       <a href="#overview">1. Execution Model</a>
+      <a href="#host-parity">Host chrome vs emitters</a>
       <a href="#workspace-ast">2. Workspace, AST &amp; Built-Ins</a>
       <a href="#multitasking">3. MVU Multitasking &amp; Effects</a>
       <a href="#monads">4. Computation Expressions</a>
@@ -208,15 +209,48 @@
           </p>
         </div>
       </div>
+      <h3 id="host-parity">What the two paths share</h3>
+      <p>
+        They share the <code>.st</code> sources. <code>init</code>, <code>update:model:</code>, and <code>view:dispatch:</code>
+        are the app. A change to those methods is picked up by the interpreter on the next Live cycle, and by Swift, Kotlin,
+        and C# the next time the emitters run. They do not share widget chrome. The Live Avalonia host
+        (<code>MainWindow.axaml.cs</code>), the emitted desktop runtime (<code>CSharpDesktopEmitter</code>),
+        <code>SwiftEmitter</code> (SwiftUI), <code>KotlinEmitter</code> (Swing), and <code>KotlinAndroidEmitter</code>
+        (<code>ComposeWidgets.kt</code>) each have their own widget switch.
+        Animation playback (<code>scalePulse</code> and the other kinds) is implemented in the Live host.
+        The emitted desktop runtime calls <code>PlayWidgetAnimation</code> for a label and a text field tap.
+        Swift and Kotlin do not. A fix in the Live host stays there until the matching emitter is updated.
+      </p>
+      <p>
+        <code>animateOnTap:</code>, <code>animateOnFocus:</code>, and <code>animateOnBlur:</code> are real widget
+        properties. The spec is a Smalltalk value (<code>Anim scalePulse</code>, or a dict
+        <code>#{ #kind -&gt; #scalePulse. #to -&gt; 1.2. #ms -&gt; 100 }</code>). The Live host plays
+        <code>scalePulse</code>, <code>scaleTo</code>, <code>fadePulse</code>, <code>slideUp</code>, and <code>slideDown</code>,
+        and finishes the pulse before dispatch when the widget also has <code>onTap:</code>. Swift and Kotlin accept the
+        selectors so the <code>.st</code> file parses, and their widget renderers do not read the spec, so the control
+        draws and runs <code>onTap:</code> with no pulse. <code>Cmd animate:</code> is a separate effect command, not that pulse.
+      </p>
     </section>
 
     <section id="workspace-ast">
       <h2>2. Workspace, AST, Built-In Catalog &amp; Pharo Import</h2>
       <p>
         <code>SmalltalkWorkspace</code> loads <code>*.st</code> files across the project directory (excluding
-        <code>Generated/</code>) via <code>SmalltalkParser</code>, producing <code>ClassNode</code> and
+        <code>Generated/</code>, <code>bin/</code>, and <code>obj/</code>) via <code>SmalltalkParser</code>, producing <code>ClassNode</code> and
         <code>MethodNode</code> structures indexed by source character offsets (<code>StartOffset</code>,
         <code>EndOffset</code>), raw source spans, and line numbers so edits can be written back surgically.
+        <code>SmalltalkParser.IsUiWidgetClass</code> accepts only the built-in UI catalog plus <code>Flyout</code>.
+        Any other <code>SomeWidget new</code> cascade is rejected. A kind that still reaches the Live host or an emitter
+        is drawn as the text <code>[SomeWidget]</code>.
+      </p>
+      <p>
+        <code>StSourceWatcher</code> watches those <code>.st</code> files while <code>SmalltalkBrowser</code> is open.
+        Edits that arrive within 200ms collapse into one <code>TryReloadIfSourcesChanged</code> call, which reloads the
+        interpreter when the file bytes differ from the in-memory image. Open Live windows then re-run
+        <code>view:dispatch:</code> and <code>subscriptions:</code> against the current model. <code>init</code> is not
+        called again. A sweep of several files can reload between writes, so the window may briefly run a mix of old and
+        new methods, or a file read mid-write, until the burst goes quiet and the next reload sees the finished sources.
+        The watcher never rewrites <code>.st</code> files and never updates an installed device build.
       </p>
       <table>
         <thead>
@@ -455,8 +489,9 @@ AsyncTimerProject class &gt;&gt; spec [
         <tbody>
           <tr>
             <td>Live desktop / <code>CSharpDesktopEmitter</code></td>
-            <td>Avalonia <code>SplitView</code>: <code>OpenPaneLength</code> from <code>paneWidth</code>,
-            <code>CompactPaneLength = 0</code>, <code>Inline</code> when wide (&ge;720) else <code>Overlay</code>,
+            <td>Avalonia <code>SplitView</code> stays <code>Overlay</code> with <code>UseLightDismissOverlayMode</code>,
+            <code>OpenPaneLength</code> from <code>paneWidth</code>, and <code>CompactPaneLength = 0</code>.
+            The pane shades the detail. Width never flips the mode to <code>Inline</code>.
             <code>PaneClosing</code> invokes <code>onDismiss</code>.</td>
           </tr>
           <tr>

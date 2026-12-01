@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private SystemBrowserViewModel? _boundVm;
     private PropertyChangedEventHandler? _vmPropChangedHandler;
     private Action? _vmDebuggerActivatedHandler;
+    private StSourceWatcher? _sourceWatcher;
 
     public MainWindow()
     {
@@ -49,6 +50,8 @@ public partial class MainWindow : Window
             foreach (var win in _liveWindows.ToList())
                 win.Close();
             _liveWindows.Clear();
+            _sourceWatcher?.Dispose();
+            _sourceWatcher = null;
         };
 
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
@@ -108,10 +111,14 @@ public partial class MainWindow : Window
                 _boundVm.DebuggerActivated -= _vmDebuggerActivatedHandler;
             if (_vmCopyHandler is not null)
                 _boundVm.CopyToClipboardRequested -= _vmCopyHandler;
+            _sourceWatcher?.Dispose();
+            _sourceWatcher = null;
         }
 
         _boundVm = vm;
         if (vm is null) return;
+
+        StartSourceWatcher(vm);
 
         SmalltalkEditor.Text = vm.EditorText;
         WorkspaceEditor.Text = vm.WorkspacePlaygroundText;
@@ -156,6 +163,28 @@ public partial class MainWindow : Window
             });
         };
         vm.CopyToClipboardRequested += _vmCopyHandler;
+    }
+
+    private void StartSourceWatcher(SystemBrowserViewModel vm)
+    {
+        if (!Directory.Exists(vm.Workspace.ProjectRoot))
+            return;
+
+        _sourceWatcher = new StSourceWatcher(vm.Workspace.ProjectRoot, () =>
+        {
+            if (_isClosed)
+                return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed || !ReferenceEquals(DataContext, vm))
+                    return;
+                if (!vm.Workspace.TryReloadIfSourcesChanged())
+                    return;
+                vm.ApplyExternalSourceReload();
+                foreach (var win in _liveWindows)
+                    win.RefreshAfterSourceReload();
+            });
+        });
     }
 
     private async Task ImportMauiProjectAsync()
@@ -608,6 +637,21 @@ public class LiveDesktopAppWindow : Window
             _workspace.Interpreter.Debugger.ResetStepState(force: true);
             RenderCurrentModel();
             _effectRunner.Execute(initialCmd);
+        });
+    }
+
+    /// <summary>
+    /// Re-run <c>view:dispatch:</c> and subscriptions against the current model after
+    /// <c>.st</c> files were reloaded from disk. <c>init</c> is not called again.
+    /// </summary>
+    public void RefreshAfterSourceReload()
+    {
+        if (_isClosed || _workspace.Interpreter.Debugger.IsPaused)
+            return;
+        EnqueueMvuWork(() =>
+        {
+            ReconcileSubscriptions();
+            RenderCurrentModel();
         });
     }
 

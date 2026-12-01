@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using St2Native.Core.Ast;
 using St2Native.Core.Emitters;
 using St2Native.Core.Interpreter;
@@ -16,6 +18,7 @@ public class SmalltalkWorkspace
     public ResolvedProjectSpec? LastResolvedSpec { get; private set; }
     public SelectorMapper Mapper { get; }
     public SmalltalkInterpreter Interpreter { get; }
+    private string _loadedSourceStamp = "";
 
     public SmalltalkWorkspace(string projectRoot)
     {
@@ -31,9 +34,7 @@ public class SmalltalkWorkspace
         AllMethods.Clear();
         var parser = new SmalltalkParser();
 
-        var stFiles = Directory.GetFiles(ProjectRoot, "*.st", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}Generated{Path.DirectorySeparatorChar}"))
-            .OrderBy(f => f);
+        var stFiles = EnumerateSourceFiles(ProjectRoot);
 
         foreach (var file in stFiles)
         {
@@ -61,6 +62,69 @@ public class SmalltalkWorkspace
         ActiveProject ??= DiscoveredProjects.FirstOrDefault();
 
         RefreshResolvedProject();
+        _loadedSourceStamp = ComputeSourceStamp(ProjectRoot);
+    }
+
+    /// <summary>
+    /// Reload when a <c>.st</c> file changed outside <see cref="SaveMethodSource"/>.
+    /// Returns false when the sources already match the in-memory image, so a browser save
+    /// that just called <see cref="Reload"/> does not reload again.
+    /// </summary>
+    public bool TryReloadIfSourcesChanged()
+    {
+        var stamp = ComputeSourceStamp(ProjectRoot);
+        if (stamp == _loadedSourceStamp)
+            return false;
+        Reload();
+        return true;
+    }
+
+    internal static IEnumerable<string> EnumerateSourceFiles(string projectRoot)
+    {
+        if (!Directory.Exists(projectRoot))
+            yield break;
+
+        foreach (var file in Directory.GetFiles(projectRoot, "*.st", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
+        {
+            if (!IsEditedSource(file))
+                continue;
+            yield return file;
+        }
+    }
+
+    internal static bool IsEditedSource(string path)
+    {
+        if (!path.EndsWith(".st", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var parts = path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        foreach (var part in parts)
+        {
+            if (part.Equals("Generated", StringComparison.OrdinalIgnoreCase)
+                || part.Equals("bin", StringComparison.OrdinalIgnoreCase)
+                || part.Equals("obj", StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return true;
+    }
+
+    private static string ComputeSourceStamp(string projectRoot)
+    {
+        var sb = new StringBuilder();
+        foreach (var file in EnumerateSourceFiles(projectRoot))
+        {
+            sb.Append(file);
+            sb.Append('|');
+            try
+            {
+                sb.Append(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))));
+            }
+            catch (IOException)
+            {
+                sb.Append("unreadable");
+            }
+            sb.Append('\n');
+        }
+        return sb.ToString();
     }
 
     public ResolvedProjectSpec? RefreshResolvedProject()

@@ -150,6 +150,7 @@
       <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
       <a href="#quickstart">1. Quick Start</a>
       <a href="#browser-workflow">2. SmalltalkBrowser</a>
+      <a href="#live-and-hosts">Live, widgets &amp; hosts</a>
       <a href="#debugging">3. Debugging &amp; Trace</a>
       <a href="#flyout-dsl">4. Flyout DSL</a>
       <a href="#async-mvu">5. Async MVU &amp; Multitasking</a>
@@ -194,7 +195,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
         <li><strong>Navigate the Class Hierarchy:</strong> Select a <strong>Package</strong> (including virtual built-in packages such as <code>SmallSharp-UI</code>, <code>SmallSharp-Async</code>, <code>SmallSharp-Monads</code>, and <code>SmallSharp-Kernel</code>), pick a class from <strong>Classes (Inheritance)</strong>, toggle <strong>Built-ins</strong> to show/hide built-in superclasses, or toggle <strong>Class Side</strong> for class methods. Click a class or press <strong>Class Def</strong> to view and edit its <code>subclass:</code> definition.</li>
         <li><strong>Create &amp; Edit Code In-Place:</strong> Use <strong>+ Class</strong>, <strong>+ Protocol</strong> (confirm with <code>Enter</code>, cancel with <code>Esc</code>), and <strong>+ Method</strong> to scaffold new items directly in the <strong>Smalltalk Source (.st)</strong> editor. Press <code>Ctrl+S</code> (or <code>Cmd+S</code>) to save surgically back to disk and automatically rebuild generated targets.</li>
         <li><strong>Evaluate &amp; Step in Workspace:</strong> Open the <strong>Workspace (Print It: Ctrl+P)</strong> tab, highlight any expression (or leave unselected to run the full buffer), and press <code>Ctrl+P</code> / <code>Cmd+P</code> to evaluate and insert <code>"=&gt; result"</code> inline, or click <strong>Debug It (Ctrl+D)</strong> / press <code>Ctrl+D</code> / <code>Cmd+D</code> to step through it line by line.</li>
-        <li><strong>Run an MVU App Live:</strong> Click <strong>&#9654; Run Desktop App</strong> in the top toolbar to launch the currently selected <code>SmalltalkMVUApp</code> subclass (or the active project's <code>#entryClass</code> such as <code>CounterApp</code>, <code>TodoApp</code>, <code>AsyncDemoApp</code>, or <code>AsyncTimerApp</code>) in a live interactive window with a real-time model state, queued action, and active <code>Tasks</code> / <code>Subs</code> status bar.</li>
+        <li><strong>Run an MVU App Live:</strong> Click <strong>&#9654; Run Desktop App</strong> in the top toolbar to launch the currently selected <code>SmalltalkMVUApp</code> subclass (or the active project's <code>#entryClass</code> such as <code>CounterApp</code>, <code>TodoApp</code>, <code>AsyncDemoApp</code>, or <code>AsyncTimerApp</code>) in a live interactive window with a real-time model state, queued action, and active <code>Tasks</code> / <code>Subs</code> status bar. This window is the interpreter. A phone or emulator runs an emitted native build instead — see <a href="#live-and-hosts">Live, widgets &amp; hosts</a>.</li>
         <li><strong>Import a .NET MAUI App:</strong> Click <strong>Import MAUI...</strong> in the top toolbar to pick a MAUI project folder. SmallSharp converts its XAML pages and MVVM ViewModels into a new SmallSharp workspace, loads it directly into the browser, and displays <code>MIGRATION_REPORT.md</code> (and <code>FLYOUT_ROUTE.md</code> when a <code>FlyoutPage</code> is present) in the <strong>Transcript &amp; Trace</strong> tab.</li>
         <li><strong>Resume a Halted Android Device:</strong> Emulator builds call <code>SmallSharpDevInspector.connect()</code> at startup (default host <code>10.0.2.2:5199</code> — the emulator’s loopback to the host; override with <code>--inspector-host=&lt;ip&gt;</code> on JVM / pass the LAN IP from Android). When halted, click <strong>&#9654; Resume Device</strong> in <code>SmalltalkBrowser</code>. If the browser is offline, <code>halt</code> logs and returns instead of hanging. <code>KotlinEmitter</code> turns <code>self halt</code> into <code>SmallSharpDevInspector.halt(...)</code> with source file/line comments.</li>
         <li><strong>Inspect Extraction &amp; Native Code:</strong> Open <strong>Project Extraction Manifest</strong> to see included vs. pruned classes/methods, required libraries, and async runtime detection, or inspect <strong>Extracted Swift</strong>, <strong>Extracted Kotlin</strong>, <strong>Extracted C# Desktop (JIT)</strong>, and <strong>Extracted C# NativeAOT</strong>.</li>
@@ -232,6 +233,48 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
       <div class="tip">
         <strong>Tip:</strong> Tag exploratory or scratch methods with <code>&lt;protocol: 'dev-playground'&gt;</code> so you can iterate freely in the browser while keeping them out of extracted native builds.
       </div>
+    </section>
+
+    <section id="live-and-hosts">
+      <h2>Live reload, widgets, and hosts</h2>
+      <p>
+        App behavior is the <code>.st</code> source: <code>init</code>, <code>update:model:</code>, <code>view:dispatch:</code>,
+        and any method those call. The same files are what Swift, Kotlin, and C# are generated from. A coding assistant
+        should change those files and leave <code>Generated/</code> and the emitter sources alone, so the native projects
+        stay output instead of drifting copies.
+      </p>
+      <h3>Reload while the Live window is open</h3>
+      <ul>
+        <li><strong>Save in the browser</strong> (<code>Cmd+S</code> / <code>Ctrl+S</code>) writes the method, reloads the interpreter, and rebuilds generated targets. The open Live window keeps its model. The new <code>update:model:</code> and <code>view:dispatch:</code> run on the next tap, timer tick, or finished <code>Cmd</code>. <code>init</code> runs only when the window opens, so a change to <code>init</code> needs a new launch.</li>
+        <li><strong>Save outside the browser</strong> (another editor, or an assistant) is watched by <code>StSourceWatcher</code>. After about 200ms of quiet, the browser reloads every <code>.st</code> file outside <code>Generated/</code>, <code>bin/</code>, and <code>obj/</code> and redraws the Live window from the current model. <code>init</code> is not run again. If the browser editor has unsaved keystrokes, or the visual designer is dirty, that buffer is left as it is and the Live window still switches to the files on disk. The status line says which happened.</li>
+        <li><strong>Several files in one sweep</strong> collapse into a single reload when each write arrives within 200ms of the previous one. A longer gap reloads in the middle, so the window can briefly run a new method beside an old one, or parse a file that is still being written. The next quiet reload replaces that image. The reload only reads <code>.st</code> files. It does not rewrite them.</li>
+      </ul>
+      <h3>Devices</h3>
+      <p>
+        Deploy emits the project, builds it, and installs that build (Android via Gradle/<code>adb</code>, iOS via the generated Xcode host, plus Mac and Windows desktop targets). The installed app is Swift, Kotlin, or C#. It does not run <code>SmalltalkInterpreter</code>, and a <code>.st</code> save does not update it. Deploy again after the sources change.
+        The installed app can still connect to the browser inspector on <code>127.0.0.1:5199</code> (Android emulator loopback <code>10.0.2.2:5199</code>). <code>self halt</code> pauses there, <strong>Resume Device</strong> continues it, and MVU messages show in the inspector status. That is a debug hook, not a live reload.
+      </p>
+      <h3>Widgets you can compose, and widgets you cannot add</h3>
+      <p>
+        A method may return a tree of built-in widgets (<code>Label</code>, <code>Button</code>, <code>TextField</code>, <code>VerticalStack</code>, <code>Card</code>, and the rest). <code>view:dispatch:</code> can call that method. The hosts already know how to draw those parts, so the method behaves as a reusable widget on every target that emits them.
+      </p>
+      <pre>ProfileApp &gt;&gt; avatarRow: model dispatch: dispatch [
+    ^ HorizontalStack new
+        spacing: 12;
+        add: (Label new text: (model at: #name); fontSize: 20; yourself);
+        add: (Button new text: 'Edit'; onTap: [ dispatch value: #edit ]; yourself);
+        yourself
+]</pre>
+      <p>
+        <code>FancyMap new</code> is rejected. <code>SmalltalkParser.IsUiWidgetClass</code> accepts the built-in catalog plus <code>Flyout</code> only. There is no slot that loads a SwiftUI view or a Compose function by name. A kind the renderer does not know is drawn as the text <code>[ThatName]</code>. Adding a real control means a catalog entry, a case in the Avalonia host, and a case in each emitter. Rendering is that switch. There is no MAUI handler registry and no <code>ConfigureMauiHandlers</code>.
+      </p>
+      <h3>Chrome, animation, and native APIs</h3>
+      <p>
+        <code>animateOnTap: Anim scalePulse</code> names the effect (kind, scale, duration). The Live Avalonia host plays <code>scalePulse</code>, <code>scaleTo</code>, <code>fadePulse</code>, <code>slideUp</code>, and <code>slideDown</code>, and finishes the pulse before <code>onTap:</code> dispatches. Swift and Kotlin keep the property so the source stays valid, and their widget code does not play it yet. <code>Cmd animate:</code> is an effect command, not this pulse. A Live chrome fix (pulse, focus fill, Flyout shade) is not copied into SwiftUI, Swing, or Compose until that emitter is updated.
+      </p>
+      <p>
+        A native call that does not draw a new control is a Smalltalk selector plus <code>smallsharp.interop.json</code>. One template per target (<code>swiftTemplate</code>, <code>kotlinTemplate</code>, <code>csharpTemplate</code>, <code>csharpDesktopTemplate</code>) is pasted at the call site. Platform methods live in <code>Platforms/iOS/*.ios.st</code> and <code>Platforms/Android/*.android.st</code>. Those templates call functions. They do not insert a platform view into a <code>VerticalStack</code>. A map, for example, is not a built-in widget. Apple MapKit and the Google Maps SDK are not Avalonia controls. Showing a map in the Live window means a new widget whose Avalonia case hosts a map control (Mapsui is the usual Avalonia 11 choice; the host does not reference it yet). The iOS and Android emitters would draw their own map views for the same <code>.st</code> widget.
+      </p>
     </section>
 
     <section id="debugging">
@@ -286,7 +329,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
 ]</pre>
       <ul>
         <li><code>flyout:</code> is always <code>Children[0]</code>; <code>detail:</code> is always <code>Children[1]</code> (even if <code>detail:</code> appears first in the cascade).</li>
-        <li>Live desktop and generated desktop use Avalonia <code>SplitView</code> (inline on wide viewports, overlay on compact ones). Swift emits <code>NavigationSplitView</code>; Kotlin maps to <code>ModalNavigationDrawer</code>.</li>
+        <li>Live desktop and generated desktop use Avalonia <code>SplitView</code> in <code>Overlay</code> with light-dismiss shading. The pane draws over the detail. It does not switch to <code>Inline</code> on a wide window. Swift emits <code>NavigationSplitView</code>; Kotlin maps to <code>ModalNavigationDrawer</code> (Compose) or a light-dismiss scrim (Swing).</li>
         <li>Platform-specific status chrome belongs in <code>Platforms/*/*.st</code> plus static <code>smallsharp.interop.json</code> templates—never MAUI handlers or reflection.</li>
       </ul>
     </section>

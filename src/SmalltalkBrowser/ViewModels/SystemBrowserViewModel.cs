@@ -97,6 +97,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     private SourceEditorMode _editorMode = SourceEditorMode.ViewOrEdit;
     private string? _newClassTargetPackage;
     private bool _suppressEditorRefresh;
+    private string _syncedEditorText = "";
     private readonly Dictionary<(string ClassName, bool IsClassSide), HashSet<string>> _customProtocols = new();
 
     [ObservableProperty] private string editorText = string.Empty;
@@ -852,6 +853,7 @@ public partial class SystemBrowserViewModel : ObservableObject
                 var fileName = string.IsNullOrEmpty(value.FilePath) ? "<memory>" : Path.GetFileName(value.FilePath);
                 EditorContextLabel = $"Method — {value.ClassName}{side}>>{value.Selector} [{value.Protocol}] ({fileName}:{value.StartLine}) — Ctrl+S / Cmd+S to save";
             }
+            RememberSyncedEditor();
         }
         else
         {
@@ -859,6 +861,35 @@ public partial class SystemBrowserViewModel : ObservableObject
         }
         UpdateBreakpointButtonLabel();
     }
+
+    /// <summary>
+    /// An assistant or another editor wrote <c>.st</c> files. The interpreter is already reloaded.
+    /// Refresh the browser when the editor still matches the last loaded text. Leave unsaved
+    /// keystrokes in place so a later Cmd+S does not need to guess which buffer wins.
+    /// </summary>
+    public void ApplyExternalSourceReload()
+    {
+        if (EditorHasUnsavedEdits || Designer.IsDirty)
+        {
+            StatusMessage = EditorHasUnsavedEdits
+                ? "Live app reloaded from disk. The browser editor has unsaved edits and was left unchanged."
+                : "Live app reloaded from disk. The visual designer has unsaved edits and was left unchanged.";
+            return;
+        }
+
+        RefreshProjectsAndPackages(
+            preferredClassName: SelectedClass?.Name ?? SelectedClassItem?.Name,
+            preferredProtocol: SelectedProtocol,
+            preferredSelector: SelectedMethod?.Selector);
+        RefreshPreviews();
+        Designer.SyncFromWorkspace(SelectedClass?.Name);
+        StatusMessage = "Reloaded .st sources from disk. Live app is using the new methods.";
+    }
+
+    private bool EditorHasUnsavedEdits =>
+        _editorMode != SourceEditorMode.ViewOrEdit || EditorText != _syncedEditorText;
+
+    private void RememberSyncedEditor() => _syncedEditorText = EditorText;
 
     private void ExitCreationMode()
     {
@@ -874,6 +905,7 @@ public partial class SystemBrowserViewModel : ObservableObject
             EditorText = SelectedClass.GetDefinitionSource();
             var fileName = string.IsNullOrEmpty(SelectedClass.FilePath) ? "<memory>" : Path.GetFileName(SelectedClass.FilePath);
             EditorContextLabel = $"Class Definition — {SelectedClass.Name} ({fileName}:{SelectedClass.StartLine}) — Ctrl+S / Cmd+S to save";
+            RememberSyncedEditor();
             return;
         }
 
@@ -883,16 +915,19 @@ public partial class SystemBrowserViewModel : ObservableObject
             {
                 EditorText = builtIn.GetDefinitionSource();
                 EditorContextLabel = $"Built-in Class Definition — {builtIn.Name} [{builtIn.PackageName}] (read-only — click '+ Class' to subclass)";
+                RememberSyncedEditor();
                 return;
             }
 
             EditorText = FormatBuiltInClassInfo(SelectedClassItem.Name);
             EditorContextLabel = $"Built-in / External Base Class — {SelectedClassItem.Name} (read-only)";
+            RememberSyncedEditor();
             return;
         }
 
         EditorText = string.Empty;
         EditorContextLabel = string.Empty;
+        RememberSyncedEditor();
     }
 
     public static List<ClassHierarchyItem> BuildClassHierarchy(
