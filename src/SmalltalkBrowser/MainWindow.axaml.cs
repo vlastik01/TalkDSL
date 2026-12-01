@@ -1380,20 +1380,50 @@ public class LiveDesktopAppWindow : Window
                     Minimum = min,
                     Maximum = max,
                     Value = value,
-                    MinHeight = 32,
-                    HorizontalAlignment = HorizontalAlignment.Stretch
+                    MinHeight = 44,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Focusable = true
                 };
                 var accent = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
                 if (accent is not null)
                     slider.Foreground = accent;
+                // MVU rebuild on every ValueChanged destroys the thumb mid-drag. Commit on
+                // pointer release (and non-drag keyboard changes) so the Slider stays alive.
                 if (GetProp(node, "onChange") is StBlock sliderChange)
                 {
-                    var last = value;
-                    slider.ValueChanged += (_, e) =>
+                    var dragging = false;
+                    var lastCommitted = value;
+                    void CommitIfChanged()
                     {
-                        if (Math.Abs(e.NewValue - last) < 0.0001) return;
-                        last = e.NewValue;
-                        EnqueueMvuWork(() => sliderChange.Value(e.NewValue));
+                        if (Math.Abs(slider.Value - lastCommitted) < 0.0001) return;
+                        lastCommitted = slider.Value;
+                        EnqueueMvuWork(() => sliderChange.Value(slider.Value));
+                    }
+
+                    slider.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+                    {
+                        if (e.GetCurrentPoint(slider).Properties.IsLeftButtonPressed ||
+                            e.GetCurrentPoint(slider).Properties.IsRightButtonPressed ||
+                            e.Pointer.Type == PointerType.Touch ||
+                            e.Pointer.Type == PointerType.Pen)
+                            dragging = true;
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                    slider.AddHandler(InputElement.PointerReleasedEvent, (_, _) =>
+                    {
+                        if (!dragging) return;
+                        dragging = false;
+                        CommitIfChanged();
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                    slider.AddHandler(InputElement.PointerCaptureLostEvent, (_, _) =>
+                    {
+                        if (!dragging) return;
+                        dragging = false;
+                        CommitIfChanged();
+                    }, RoutingStrategies.Bubble, handledEventsToo: true);
+                    slider.ValueChanged += (_, _) =>
+                    {
+                        if (dragging) return;
+                        CommitIfChanged();
                     };
                 }
                 control = slider;
