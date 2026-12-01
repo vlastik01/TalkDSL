@@ -1316,6 +1316,7 @@ internal sealed class CSharpMethodBodyTranspiler
     private readonly HashSet<string> _locals;
     private readonly Dictionary<string, int> _blockParamDepth = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _varTypes = new(StringComparer.Ordinal);
+    private readonly NativeEmissionMode _mode;
     private int _tempCounter;
 
     public CSharpMethodBodyTranspiler(
@@ -1324,7 +1325,8 @@ internal sealed class CSharpMethodBodyTranspiler
         HashSet<string> workspaceClasses,
         HashSet<string> ivars,
         HashSet<string> paramsSet,
-        HashSet<string> localsSet)
+        HashSet<string> localsSet,
+        NativeEmissionMode mode = NativeEmissionMode.Existing)
     {
         _mapper = mapper;
         _isDesktop = isDesktop;
@@ -1332,6 +1334,7 @@ internal sealed class CSharpMethodBodyTranspiler
         _ivars = ivars;
         _params = paramsSet;
         _locals = new HashSet<string>(localsSet, StringComparer.Ordinal);
+        _mode = mode;
     }
 
     public List<string> Transpile(string body, IReadOnlyList<string> headerTemps)
@@ -1352,7 +1355,8 @@ internal sealed class CSharpMethodBodyTranspiler
         var statements = SplitStatements(cleaned);
         if (statements.Count == 0)
         {
-            lines.Add("return null;");
+            if (!EmissionModeHelpers.IsPureNative(_mode))
+                lines.Add("return null;");
             return lines;
         }
 
@@ -1371,7 +1375,9 @@ internal sealed class CSharpMethodBodyTranspiler
         if (!endsWithReturn)
             lines.Add("return null;");
 
-        return lines;
+        return EmissionModeHelpers.IsPureNative(_mode)
+            ? EmissionModeHelpers.StripTrailingPlaceholderReturn(lines, "return null;")
+            : lines;
     }
 
     private List<string> TranspileStatement(string stmt, bool isLast, out bool guaranteedReturn)

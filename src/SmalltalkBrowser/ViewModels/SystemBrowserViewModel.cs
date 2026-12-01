@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SmalltalkBrowser.Deploy;
 using St2Native.Core.Ast;
+using St2Native.Core.Emitters;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Migration.Maui;
 using St2Native.Core.Project;
@@ -142,11 +143,17 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private bool showResolvedMigrationGaps;
 
     public ObservableCollection<string> DeployOsOptions { get; } = new() { "Android", "iOS", "Mac", "Windows" };
+    public ObservableCollection<string> EmissionModeOptions { get; } = new()
+    {
+        "Existing (source maps)",
+        "Pure Native (Clean)"
+    };
     public ObservableCollection<DeployDevice> DeployDevices { get; } = new();
     private readonly Dictionary<DeployTargetOs, string> _lastDeviceByOs = new();
     private CancellationTokenSource? _deployCts;
 
     [ObservableProperty] private string? selectedDeployOs = "Android";
+    [ObservableProperty] private string? selectedEmissionModeOption = "Existing (source maps)";
     [ObservableProperty] private DeployDevice? selectedDeployDevice;
     [ObservableProperty] private bool isDeployBusy;
     [ObservableProperty] private bool canDeployControls = true;
@@ -320,6 +327,15 @@ public partial class SystemBrowserViewModel : ObservableObject
     partial void OnSelectedDeployOsChanged(string? value)
     {
         RefreshDeployDevices();
+    }
+
+    partial void OnSelectedEmissionModeOptionChanged(string? value)
+    {
+        Workspace.EmissionMode = value is not null && value.StartsWith("Pure Native", StringComparison.Ordinal)
+            ? NativeEmissionMode.PureNative
+            : NativeEmissionMode.Existing;
+        RefreshPreviews();
+        StatusMessage = $"Emission mode: {Workspace.EmissionMode}";
     }
 
     [RelayCommand]

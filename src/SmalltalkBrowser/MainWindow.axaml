@@ -15,6 +15,12 @@
         <Button Content="Extract &amp; Build"
                 Command="{Binding ExtractAndBuildProjectCommand}"
                 Background="#89B4FA" Foreground="#11111B" FontWeight="Bold"/>
+        <TextBlock Text="Emit:" VerticalAlignment="Center" Foreground="#A6ADC8" FontSize="12"/>
+        <ComboBox x:Name="EmissionModeSelector"
+                  Width="190"
+                  ItemsSource="{Binding EmissionModeOptions}"
+                  SelectedItem="{Binding SelectedEmissionModeOption}"
+                  ToolTip.Tip="Existing keeps #sourceLocation / #line / // Source: maps back to .st; Pure Native emits clean native sources"/>
         <Button Content="Save (Ctrl+S)"
                 Command="{Binding SaveMethodCommand}"/>
         <Button Name="RunDesktopAppButton"

@@ -5,6 +5,7 @@ using St2Native.Core.Emitters;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Parsing;
 using St2Native.Core.Project;
+// NativeEmissionMode lives in Emitters.
 
 namespace St2Native.Core.Workspace;
 
@@ -18,6 +19,7 @@ public class SmalltalkWorkspace
     public ResolvedProjectSpec? LastResolvedSpec { get; private set; }
     public SelectorMapper Mapper { get; }
     public SmalltalkInterpreter Interpreter { get; }
+    public NativeEmissionMode EmissionMode { get; set; } = NativeEmissionMode.Existing;
     private string _loadedSourceStamp = "";
 
     public SmalltalkWorkspace(string projectRoot)
@@ -310,10 +312,10 @@ public class SmalltalkWorkspace
         Directory.CreateDirectory(csharpDir);
         Directory.CreateDirectory(desktopDir);
 
-        var swiftEmitter = new SwiftEmitter(Mapper);
-        var kotlinEmitter = new KotlinEmitter(Mapper);
-        var csharpEmitter = new CSharpEmitter(Mapper);
-        var desktopEmitter = new CSharpDesktopEmitter(Mapper);
+        var swiftEmitter = new SwiftEmitter(Mapper, EmissionMode);
+        var kotlinEmitter = new KotlinEmitter(Mapper, EmissionMode);
+        var csharpEmitter = new CSharpEmitter(Mapper, EmissionMode);
+        var desktopEmitter = new CSharpDesktopEmitter(Mapper, EmissionMode);
 
         File.WriteAllText(Path.Combine(swiftDir, $"{outFolderName}.swift"), swiftEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(swiftDir, "main.swift"), swiftEmitter.EmitMainSwift(targetClasses, resolved));
@@ -370,7 +372,7 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "SmallSharpProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
-        return new SwiftEmitter(Mapper).Emit(cls, mth, resolved);
+        return new SwiftEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
     }
 
     public string EmitKotlin()
@@ -378,7 +380,7 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "SmallSharpProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
-        return new KotlinEmitter(Mapper).Emit(cls, mth, resolved);
+        return new KotlinEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
     }
 
     public string EmitCSharp()
@@ -386,7 +388,7 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "SmallSharpProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
-        return new CSharpEmitter(Mapper).Emit(cls, mth, resolved);
+        return new CSharpEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
     }
 
     public string EmitCSharpDesktop()
@@ -394,13 +396,13 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "SmallSharpProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
-        return new CSharpDesktopEmitter(Mapper).Emit(cls, mth, resolved);
+        return new CSharpDesktopEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
     }
 
     public string EmitCSharpDesktopRuntime()
     {
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "SmallSharpProject").ToList();
-        return new CSharpDesktopEmitter(Mapper).EmitDesktopRuntime(cls, resolved);
+        return new CSharpDesktopEmitter(Mapper, EmissionMode).EmitDesktopRuntime(cls, resolved);
     }
 }
