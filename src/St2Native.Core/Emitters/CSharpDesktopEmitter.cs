@@ -356,6 +356,8 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
     private string? _forceFocusKey;
     private readonly List<Vector> _retainScrollOffsets = new();
     private string? _scrollNavKey;
+    private int _scrollRestoreIndex;
+    private int _scrollRestoreGeneration;
 
     public SmallSharpMvuWindow(string projectName, string initialApp)
     {
@@ -504,12 +506,14 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
 
         var view = _app.ViewDispatch(_model, dispatch);
         CaptureScrollOffsets();
+        _scrollRestoreIndex = 0;
+        _scrollRestoreGeneration++;
         _textFieldsByFocusKey.Clear();
         _host.Child = view is SmallSharpWidget widget
             ? BuildControl(widget)
             : new TextBlock { Text = SmallSharpRuntime.FormatValue(view) };
         _stateBar.Text = FormatStateBarText();
-        RestoreScrollOffsets();
+        RestoreScrollOffsets(_scrollRestoreGeneration);
     }
 
     private void CaptureScrollOffsets()
@@ -527,20 +531,44 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
             _retainScrollOffsets.Add(sv.Offset);
     }
 
-    private void RestoreScrollOffsets()
+    private void ApplyRetainedScrollOffset(ScrollViewer sv)
+    {
+        if (_scrollRestoreIndex >= _retainScrollOffsets.Count) return;
+        var offset = _retainScrollOffsets[_scrollRestoreIndex++];
+        sv.Offset = offset;
+        void OnLayout(object? sender, EventArgs e)
+        {
+            sv.LayoutUpdated -= OnLayout;
+            if (_isClosed) return;
+            if (sv.Offset != offset)
+                sv.Offset = offset;
+        }
+        sv.LayoutUpdated += OnLayout;
+    }
+
+    private void RestoreScrollOffsets(int generation)
     {
         if (_retainScrollOffsets.Count == 0) return;
         var offsets = _retainScrollOffsets.ToArray();
+        ApplyScrollOffsetsNow(offsets);
         Dispatcher.UIThread.Post(() =>
         {
-            if (_isClosed || _host.Child is null) return;
-            var i = 0;
-            foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
-            {
-                if (i >= offsets.Length) break;
-                sv.Offset = offsets[i++];
-            }
-        }, DispatcherPriority.Loaded);
+            if (_isClosed || generation != _scrollRestoreGeneration) return;
+            ApplyScrollOffsetsNow(offsets);
+        }, DispatcherPriority.Render);
+    }
+
+    private void ApplyScrollOffsetsNow(IReadOnlyList<Vector> offsets)
+    {
+        if (_host.Child is null) return;
+        var i = 0;
+        foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+        {
+            if (i >= offsets.Count) break;
+            var offset = offsets[i++];
+            if (sv.Offset != offset)
+                sv.Offset = offset;
+        }
     }
 
     private static string GetScrollNavigationKey(object? model)
@@ -671,7 +699,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Spacing = node.DoubleProp("spacing", 8)
                 };
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
-                control = new ScrollViewer
+                var pageScroll = new ScrollViewer
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch,
@@ -683,6 +711,8 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                     Content = sp
                 };
+                ApplyRetainedScrollOffset(pageScroll);
+                control = pageScroll;
                 break;
             }
             case "Label":
@@ -1080,7 +1110,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         sp.Children.Add(row);
                     }
                 }
-                control = new ScrollViewer
+                var listScroll = new ScrollViewer
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch,
@@ -1096,6 +1126,8 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         Child = sp
                     }
                 };
+                ApplyRetainedScrollOffset(listScroll);
+                control = listScroll;
                 handlesOwnBoxStyles = true;
                 break;
             }

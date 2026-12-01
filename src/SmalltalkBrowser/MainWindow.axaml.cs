@@ -523,6 +523,8 @@ public class LiveDesktopAppWindow : Window
     /// </summary>
     private readonly List<Vector> _retainScrollOffsets = new();
     private string? _scrollNavKey;
+    private int _scrollRestoreIndex;
+    private int _scrollRestoreGeneration;
 
     public LiveDesktopAppWindow(
         St2Native.Core.Workspace.SmalltalkWorkspace workspace,
@@ -740,6 +742,8 @@ public class LiveDesktopAppWindow : Window
             if (_isClosed) return;
             CaptureFocusedTextField();
             CaptureScrollOffsets();
+            _scrollRestoreIndex = 0;
+            _scrollRestoreGeneration++;
             _textFieldsByFocusKey.Clear();
             _textFieldFocusSeq = 0;
             if (rootWidget is StWidgetNode w)
@@ -762,7 +766,8 @@ public class LiveDesktopAppWindow : Window
             }
             _stateBar.Text = stateText;
             RestoreFocusedTextField();
-            RestoreScrollOffsets();
+            // Re-assert after attach: first measure can clamp Offset to 0 (visible "shake").
+            RestoreScrollOffsets(_scrollRestoreGeneration);
         }
 
         if (Dispatcher.UIThread.CheckAccess())
@@ -1074,7 +1079,7 @@ public class LiveDesktopAppWindow : Window
                     Spacing = GetDoubleProp(node, "spacing", 8)
                 };
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
-                control = new ScrollViewer
+                var scrollView = new ScrollViewer
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch,
@@ -1082,6 +1087,8 @@ public class LiveDesktopAppWindow : Window
                     VerticalScrollBarVisibility = isHoriz ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                     Content = sp
                 };
+                ApplyRetainedScrollOffset(scrollView);
+                control = scrollView;
                 break;
             }
             case "Flyout":
@@ -1578,7 +1585,7 @@ public class LiveDesktopAppWindow : Window
                     }
                 }
                 // Scroll when the parent gives a bounded height (DockPanel fill / Flyout detail).
-                control = new ScrollViewer
+                var listScroll = new ScrollViewer
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch,
@@ -1594,6 +1601,8 @@ public class LiveDesktopAppWindow : Window
                         Child = sp
                     }
                 };
+                ApplyRetainedScrollOffset(listScroll);
+                control = listScroll;
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -2578,21 +2587,50 @@ public class LiveDesktopAppWindow : Window
             _retainScrollOffsets.Add(sv.Offset);
     }
 
-    private void RestoreScrollOffsets()
+    /// <summary>
+    /// Stamp retained offset while building so the first painted frame is already scrolled
+    /// (avoids a one-frame jump to top when MVU replaces the ScrollViewer).
+    /// </summary>
+    private void ApplyRetainedScrollOffset(ScrollViewer sv)
+    {
+        if (_scrollRestoreIndex >= _retainScrollOffsets.Count) return;
+        var offset = _retainScrollOffsets[_scrollRestoreIndex++];
+        sv.Offset = offset;
+        // First layout often clamps Offset to 0 before extent exists — pin once after measure.
+        void OnLayout(object? sender, EventArgs e)
+        {
+            sv.LayoutUpdated -= OnLayout;
+            if (_isClosed) return;
+            if (sv.Offset != offset)
+                sv.Offset = offset;
+        }
+        sv.LayoutUpdated += OnLayout;
+    }
+
+    private void RestoreScrollOffsets(int generation)
     {
         if (_retainScrollOffsets.Count == 0) return;
         var offsets = _retainScrollOffsets.ToArray();
-        // Offset sticks only after layout measures the new tree.
+        ApplyScrollOffsetsNow(offsets);
+        // Before paint (not Loaded): Loaded is late enough to see a visible shake.
         Dispatcher.UIThread.Post(() =>
         {
-            if (_isClosed || _host.Child is null) return;
-            var i = 0;
-            foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
-            {
-                if (i >= offsets.Length) break;
-                sv.Offset = offsets[i++];
-            }
-        }, DispatcherPriority.Loaded);
+            if (_isClosed || generation != _scrollRestoreGeneration) return;
+            ApplyScrollOffsetsNow(offsets);
+        }, DispatcherPriority.Render);
+    }
+
+    private void ApplyScrollOffsetsNow(IReadOnlyList<Vector> offsets)
+    {
+        if (_host.Child is null) return;
+        var i = 0;
+        foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+        {
+            if (i >= offsets.Count) break;
+            var offset = offsets[i++];
+            if (sv.Offset != offset)
+                sv.Offset = offset;
+        }
     }
 
     /// <summary>Shell navigation identity used to decide whether scroll may be retained.</summary>
