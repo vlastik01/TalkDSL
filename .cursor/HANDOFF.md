@@ -16,8 +16,8 @@ Continue MAUI→TalkDSL SampleMAUI Live parity. No PRs unless asked. Shared `.st
 ## Rules to keep
 `talkdsl-host-chrome.mdc`, `talkdsl-mvu-animation.mdc`, `smallsharp-flyout.mdc`, `smallsharp-dsl.mdc`, `maui-migration-generic-fixes.mdc`
 
-## Generic migration fixes
-Parity fixes must prefer host / hoister / emitter / `BundledResolvedGaps` / remigrate contracts so **other MAUI apps** inherit them on remigrate — not Shared-only hand patches. See `BundledResolvedGaps/GAP_AUTOMATION.md`, `MauiBehaviorRemigrateContracts.cs`, and `MauiBehaviorRemigrateContractTests`.
+## Generic migration fixes (required)
+Every Live/parity fix must land in host / hoister / emitter / `BundledResolvedGaps` / `MauiBehaviorRemigrateContracts` + contract tests so **other MAUI apps** inherit it on remigrate. Shared-only hand patches are incomplete. See `maui-migration-generic-fixes.mdc`, `BundledResolvedGaps/GAP_AUTOMATION.md`.
 
 ## Likely next
 More SampleMAUI Live vs MAUI gaps; keep Overlay + declared colors + Anim helpers.
