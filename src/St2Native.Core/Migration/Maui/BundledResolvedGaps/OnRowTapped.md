@@ -28,5 +28,5 @@ add: (ListView new
 
 ## Host / emitter notes
 
-- Prefer `ListView` `onSelect:` over native Trace logging.
-- Multiple selection: track `#selectedItems` as an immutable list in follow-up work.
+- Prefer row `onTap:` / `ListView` `onSelect:` over native Trace logging.
+- Multiple selection: track `#selectedItems` as an immutable list; toggle on `#onRowTapped` and toast `Number of Creators Selected: N` (see `TouchBehaviorCollectionViewMultipleSelectionPageApp`).

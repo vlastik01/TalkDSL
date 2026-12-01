@@ -2695,6 +2695,192 @@ TouchBehaviorPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
+"Migrated from MAUI TouchBehaviorCollectionViewMultipleSelectionPage + ViewModel"
+SmalltalkMVUApp subclass: #TouchBehaviorCollectionViewMultipleSelectionPageApp
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+TouchBehaviorCollectionViewMultipleSelectionPageApp >> init [
+    <protocol: 'mvu-lifecycle'>
+    ^ #{
+        #contentCreators -> #(
+            'Brandon Minnick'
+            'Gerald Versluis'
+            'Jay Cho'
+            'Kym Phillpotts'
+            'Pedro Jesus'
+            'Shaun Lawrence'
+            'Vladislav Antonyuk'
+            'Víctor Hugo García Hernández'
+            'James Crutchley'
+            'Clifford Agius'
+        ).
+        #creatorResources -> #(
+            'https://codetraveler.io/'
+            'https://blog.verslu.is/'
+            'https://github.com/JoonghyunCho'
+            'https://kymphillpotts.com'
+            'https://github.com/pictos'
+            'https://github.com/bijington'
+            'https://vladislavantonyuk.github.io'
+            ''
+            ''
+            'https://cliffordagius.co.uk/'
+        ).
+        #creatorImages -> #(
+            'https://avatars.githubusercontent.com/u/13558917'
+            'https://avatars.githubusercontent.com/u/939291'
+            'https://avatars.githubusercontent.com/u/14328614'
+            'https://avatars.githubusercontent.com/u/1327346'
+            'https://avatars.githubusercontent.com/u/20712372'
+            'https://avatars.githubusercontent.com/u/17139988'
+            'https://avatars.githubusercontent.com/u/33021114'
+            'https://avatars.githubusercontent.com/u/1047398'
+            'https://avatars.githubusercontent.com/u/4167863'
+            'https://avatars.githubusercontent.com/u/5613809'
+        ).
+        #selectedItems -> #( ).
+        #lastTappedName -> ''.
+        #toastShown -> false.
+        #toastText -> ''.
+        #status -> ''
+    }
+]
+
+TouchBehaviorCollectionViewMultipleSelectionPageApp >> sampleDelay: ms key: key msg: inner [
+    <protocol: 'mvu-lifecycle'>
+    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+]
+
+TouchBehaviorCollectionViewMultipleSelectionPageApp >> update: msg model: model [
+    <protocol: 'mvu-lifecycle'>
+    | rawType msgType next name selected kept newSelected |
+    rawType := msg at: #type.
+    msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
+    ^ msgType match: #{
+        #onRowTapped -> [
+            name := (msg at: #value) asString.
+            selected := model at: #selectedItems.
+            kept := selected select: [ :n | ((n asString) = name) not ].
+            newSelected := (kept size = selected size)
+                ifTrue: [ selected addImmutable: name ]
+                ifFalse: [ kept ].
+            next := model at: #selectedItems putImmutable: newSelected.
+            next := next at: #lastTappedName putImmutable: name.
+            next := next at: #status putImmutable: (name , ' Tapped').
+            next := next at: #toastShown putImmutable: true.
+            next := next at: #toastText putImmutable: ('Number of Creators Selected: ' , (newSelected size asString)).
+            next withCmd: (self sampleDelay: 2000 key: #toastAuto msg: #toastTimedOut)
+        ].
+        #toastTimedOut -> [
+            next := model at: #toastShown putImmutable: false.
+            next at: #toastText putImmutable: ''
+        ].
+        #_ -> [ model ]
+    }
+]
+
+TouchBehaviorCollectionViewMultipleSelectionPageApp >> isSelected: name in: model [
+    <protocol: 'ui-views'>
+    | matches |
+    matches := (model at: #selectedItems) select: [ :n | (n asString) = (name asString) ].
+    ^ (matches size) > 0
+]
+
+TouchBehaviorCollectionViewMultipleSelectionPageApp >> creatorRowAt: index model: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | name resource image selected |
+    name := (model at: #contentCreators) at: index.
+    resource := (model at: #creatorResources) at: index.
+    image := (model at: #creatorImages) at: index.
+    selected := self isSelected: name in: model.
+    ^ Card new
+        padding: 12;
+        cornerRadius: 12;
+        backgroundColor: (selected ifTrue: [ '#D6EAF8' ] ifFalse: [ '#FFFFFF' ]);
+        borderColor: (selected ifTrue: [ '#1976D2' ] ifFalse: [ '#E5E5EA' ]);
+        alignment: #center;
+        animateOnTap: (Anim scaleFadePulseTo: 0.96 opacity: 0.85 ms: 120);
+        onTap: [ dispatch value: #{ #type -> #onRowTapped. #value -> name } ];
+        add: (VerticalStack new
+            spacing: 8;
+            alignment: #center;
+            add: (Label new
+                text: (resource asString);
+                alignment: #center;
+                fontSize: 13;
+                color: '#1C1C1E';
+                yourself);
+            add: (Image new
+                source: (image asString);
+                width: 100;
+                height: 100;
+                yourself);
+            add: (Label new
+                text: (name asString);
+                alignment: #center;
+                fontSize: 12;
+                color: '#8E8E93';
+                yourself);
+            yourself);
+        yourself
+]
+
+TouchBehaviorCollectionViewMultipleSelectionPageApp >> toastChrome: model [
+    <protocol: 'ui-views'>
+    ((model at: #toastShown) == true) ifFalse: [ ^ nil ].
+    ^ Card new
+        padding: 14;
+        cornerRadius: 24;
+        backgroundColor: '#323232';
+        add: (Label new
+            text: (model at: #toastText) asString;
+            fontSize: 14;
+            alignment: #center;
+            color: '#FFFFFF';
+            yourself);
+        yourself
+]
+
+TouchBehaviorCollectionViewMultipleSelectionPageApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | stack toast |
+    stack := VerticalStack new
+        spacing: 12;
+        padding: 16;
+        backgroundColor: '#FFFFFF';
+        add: (Label new
+            text: 'This page demonstrates how to use the TouchBehavior inside of a CollectionView when SelectionMode.Multiple is in use';
+            alignment: #center;
+            fontSize: 14;
+            color: '#1C1C1E';
+            yourself);
+        add: (Label new
+            text: ('Selected: ' , ((model at: #selectedItems) size asString));
+            alignment: #center;
+            fontSize: 13;
+            color: '#8E8E93';
+            yourself);
+        yourself.
+    toast := self toastChrome: model.
+    (toast == nil) ifFalse: [ stack add: toast ].
+    stack
+        add: (self creatorRowAt: 1 model: model dispatch: dispatch);
+        add: (self creatorRowAt: 2 model: model dispatch: dispatch);
+        add: (self creatorRowAt: 3 model: model dispatch: dispatch);
+        add: (self creatorRowAt: 4 model: model dispatch: dispatch);
+        add: (self creatorRowAt: 5 model: model dispatch: dispatch);
+        add: (self creatorRowAt: 6 model: model dispatch: dispatch);
+        add: (self creatorRowAt: 7 model: model dispatch: dispatch);
+        add: (self creatorRowAt: 8 model: model dispatch: dispatch);
+        add: (self creatorRowAt: 9 model: model dispatch: dispatch);
+        add: (self creatorRowAt: 10 model: model dispatch: dispatch);
+        yourself.
+    ^ ScrollView new
+        add: stack;
+        yourself
+]
+
 "Migrated from MAUI UriValidationBehaviorPage.xaml + UriValidationBehaviorViewModel"
 SmalltalkMVUApp subclass: #UriValidationBehaviorPageApp
     instanceVariableNames: ''
@@ -9281,7 +9467,7 @@ AppShellApp >> samplesForSection: section [
     ^ section asString match: #{
         'Welcome' -> [ #( ) ].
         'Alerts' -> [ #( 'Snackbar' 'Toast' ) ].
-        'Behaviors' -> [ #( 'AnimationBehavior' 'CharactersValidationBehavior' 'EmailValidationBehavior' 'EventToCommandBehavior' 'EventToCommandBehaviorCulture' 'IconTintColorBehavior' 'MaskedBehavior' 'MaxLengthReachedBehavior' 'MultiValidationBehavior' 'NumericValidationBehavior' 'ProgressBarAnimationBehavior' 'RequiredStringValidationBehavior' 'SelectAllTextBehavior' 'SetFocusOnEntryCompletedBehavior' 'StatusBarBehavior' 'TextValidationBehavior' 'TouchBehavior' 'UriValidationBehavior' 'UserStoppedTypingBehavior' ) ].
+        'Behaviors' -> [ #( 'AnimationBehavior' 'CharactersValidationBehavior' 'EmailValidationBehavior' 'EventToCommandBehavior' 'EventToCommandBehaviorCulture' 'IconTintColorBehavior' 'MaskedBehavior' 'MaxLengthReachedBehavior' 'MultiValidationBehavior' 'NumericValidationBehavior' 'ProgressBarAnimationBehavior' 'RequiredStringValidationBehavior' 'SelectAllTextBehavior' 'SetFocusOnEntryCompletedBehavior' 'StatusBarBehavior' 'TextValidationBehavior' 'TouchBehavior' 'TouchBehavior in CollectionView' 'UriValidationBehavior' 'UserStoppedTypingBehavior' ) ].
         'Converters' -> [ #( 'BoolToObjectConverter' 'ByteArrayToImageSourceConverter' 'ColorsConverter' 'CompareConverter' 'DateTimeOffsetConverter' 'DoubleToIntConverter' 'EnumToBoolConverter' 'EnumToIntConverter' 'ImageResourceConverter' 'IndexToArrayItemConverter' 'IntToBoolConverter' 'InvertedBoolConverter' 'IsEqualConverter' 'IsListNotNullOrEmptyConverter' 'IsListNullOrEmptyConverter' 'IsNotEqualConverter' 'IsNotNullConverter' 'IsNullConverter' 'IsStringNotNullOrEmptyConverter' 'IsStringNotNullOrWhiteSpaceConverter' 'IsStringNullOrEmptyConverter' 'IsStringNullOrWhiteSpaceConverter' 'ItemTappedEventArgsConverter' 'ListToStringConverter' 'MathExpressionConverter' 'MultiConverter' 'MultiMathExpressionConverter' 'SelectedItemEventArgsConverter' 'StateToBooleanConverter' 'StringToListConverter' 'TextCaseConverter' 'VariableMultiValueConverter' ) ].
         'Essentials' -> [ #( 'FileSaver' 'FolderPicker' 'OfflineSpeechToText' 'SpeechToText' ) ].
         'Extensions' -> [ #( 'ColorAnimationExtensions' 'KeyboardExtensions' ) ].
@@ -9315,6 +9501,7 @@ AppShellApp >> classForSample: sample [
         'StatusBarBehavior' -> [ StatusBarBehaviorPageApp ].
         'TextValidationBehavior' -> [ TextValidationBehaviorPageApp ].
         'TouchBehavior' -> [ TouchBehaviorPageApp ].
+        'TouchBehavior in CollectionView' -> [ TouchBehaviorCollectionViewMultipleSelectionPageApp ].
         'UriValidationBehavior' -> [ UriValidationBehaviorPageApp ].
         'UserStoppedTypingBehavior' -> [ UserStoppedTypingBehaviorPageApp ].
         'BoolToObjectConverter' -> [ BoolToObjectConverterPageApp ].
