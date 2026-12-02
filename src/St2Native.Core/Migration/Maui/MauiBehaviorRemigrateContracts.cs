@@ -245,5 +245,23 @@ public static class MauiBehaviorRemigrateContracts
                 "pickFolderInstance"
             ],
             ["pickFolder", "pickFolderStatic", "pickFolderInstance"]),
+        new(
+            "ColorAnimationExtensions",
+            [
+                "colorConverterMetrics",
+                "Watch My Background Color Change",
+                "Animated to",
+                "animateDone"
+            ],
+            ["animateDone"]),
+        new(
+            "KeyboardExtensions",
+            [
+                "Show Succeeded",
+                "Hide Succeeded",
+                "Soft Input Is Currently",
+                "operationResult"
+            ],
+            ["showKeyboard", "hideKeyboard", "isKeyboardShowing"]),
     ];
 }

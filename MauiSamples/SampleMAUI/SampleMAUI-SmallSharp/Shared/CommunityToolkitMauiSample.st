@@ -5632,7 +5632,18 @@ SmalltalkMVUApp subclass: #ColorAnimationExtensionsPageApp
     classVariableNames: ''.
 
 ColorAnimationExtensionsPageApp >> init [
+    | metrics |
+    metrics := 'DarkGreen' colorConverterMetrics.
     ^ #{
+        #colorNames -> ('' mauiColorNames).
+        #selectedColor -> 'DarkGreen'.
+        #easingNames -> #( 'Linear' 'SinIn' 'SinOut' 'CubicIn' 'CubicOut' 'BounceIn' 'BounceOut' 'SpringIn' 'SpringOut' ).
+        #selectedEasing -> 'Linear'.
+        #rateMs -> '16'.
+        #durationMs -> '1500'.
+        #borderBackground -> '#FFFFFF'.
+        #labelColor -> '#000000'.
+        #descriptionColor -> '#000000'.
         #status -> ''
     }
 ]
@@ -5643,8 +5654,27 @@ ColorAnimationExtensionsPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #button_Clicked -> [
-            model at: #status putImmutable: 'button'
+        #selectColor -> [
+            model at: #selectedColor putImmutable: (msg at: #value) asString
+        ].
+        #selectEasing -> [
+            model at: #selectedEasing putImmutable: (msg at: #value) asString
+        ].
+        #setRateMs -> [
+            model at: #rateMs putImmutable: (msg at: #value) asString
+        ].
+        #setDurationMs -> [
+            model at: #durationMs putImmutable: (msg at: #value) asString
+        ].
+        #animate -> [
+            | next metrics name |
+            name := (model at: #selectedColor) asString.
+            (name == '') ifTrue: [ name := 'DarkGreen' ].
+            metrics := name colorConverterMetrics.
+            next := model at: #borderBackground putImmutable: (metrics at: #hex).
+            next := next at: #labelColor putImmutable: (metrics at: #colorForTextHex).
+            next := next at: #descriptionColor putImmutable: (metrics at: #hex).
+            next at: #status putImmutable: ('Animated to ' , name , ' (' , (model at: #selectedEasing) asString , ', ' , (model at: #durationMs) asString , 'ms)')
         ].
         #_ -> [ model ]
     }
@@ -5656,29 +5686,59 @@ ColorAnimationExtensionsPageApp >> view: model dispatch: dispatch [
         add: (VerticalStack new
             spacing: 12;
             add: (Label new text: 'The BackgroundColorTo extension method provides an easy way to have an animation to change the BackgroundColor of a VisualElement'; color: #black; yourself);
-            add: (Label new text: 'The TextColorTo extension method provides an easy way to have an animation to change the TextColor of an element that implements ITextStyle'; color: #black; yourself);
+            add: (Label new
+                text: 'The TextColorTo extension method provides an easy way to have an animation to change the TextColor of an element that implements ITextStyle';
+                color: (model at: #descriptionColor);
+                yourself);
             add: (Label new text: 'Color:'; alignment: #end; fontSize: 12; color: #black; yourself);
-            add: (ListView new items: #( ); spacing: 4; yourself);
+            add: (ListView new
+                items: (model at: #colorNames);
+                selectedItem: (model at: #selectedColor);
+                onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ];
+                spacing: 4;
+                yourself);
             add: (Label new text: 'Rate (ms):'; alignment: #end; fontSize: 12; color: #black; yourself);
-            add: (TextField new text: '16'; backgroundColor: '#FAFAFA'; foregroundColor: '#000000'; yourself);
+            add: (TextField new
+                text: (model at: #rateMs) asString;
+                backgroundColor: '#FAFAFA';
+                foregroundColor: '#000000';
+                onChange: [ :val | dispatch value: #{ #type -> #setRateMs. #value -> val } ];
+                yourself);
             add: (Label new text: 'Duration (ms):'; alignment: #end; fontSize: 12; color: #black; yourself);
-            add: (TextField new text: '1500'; backgroundColor: '#FAFAFA'; foregroundColor: '#000000'; yourself);
+            add: (TextField new
+                text: (model at: #durationMs) asString;
+                backgroundColor: '#FAFAFA';
+                foregroundColor: '#000000';
+                onChange: [ :val | dispatch value: #{ #type -> #setDurationMs. #value -> val } ];
+                yourself);
             add: (Label new text: 'Easing function:'; alignment: #end; fontSize: 12; color: #black; yourself);
-            add: (ListView new items: #( ); spacing: 4; yourself);
+            add: (ListView new
+                items: (model at: #easingNames);
+                selectedItem: (model at: #selectedEasing);
+                onSelect: [ :item | dispatch value: #{ #type -> #selectEasing. #value -> item asString } ];
+                spacing: 4;
+                yourself);
             add: (Button new
                 text: 'Animate';
                 padding: 14;
                 cornerRadius: 8;
-                backgroundColor: 'DarkGreen';
+                backgroundColor: '#006400';
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
-                onTap: [ dispatch value: #button_Clicked ];
+                onTap: [ dispatch value: #animate ];
                 yourself);
             add: (Card new
-                backgroundColor: #white;
-                add: (Label new text: 'Watch My Background Color Change'; alignment: #center; color: '#1C1C1E'; yourself);
+                backgroundColor: (model at: #borderBackground);
+                borderColor: '#000000';
+                padding: 12;
+                add: (Label new
+                    text: 'Watch My Background Color Change';
+                    alignment: #center;
+                    color: (model at: #labelColor);
+                    yourself);
                 yourself);
+            add: (Label new text: (model at: #status) asString; color: #black; yourself);
             yourself);
         yourself
 ]
@@ -5692,6 +5752,8 @@ KeyboardExtensionsPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
         #operationResult -> ''.
+        #entryText -> ''.
+        #isKeyboardShowing -> false.
         #status -> ''
     }
 ]
@@ -5702,21 +5764,24 @@ KeyboardExtensionsPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #setEntryText -> [
+            model at: #entryText putImmutable: (msg at: #value)
+        ].
         #isKeyboardShowing -> [
-| next |
-next := model at: #isKeyboardShowing putImmutable: true.
-next at: #status putImmutable: 'Keyboard visible'
-].
+            ((model at: #isKeyboardShowing) == true)
+                ifTrue: [ model at: #operationResult putImmutable: 'Soft Input Is Currently Showing' ]
+                ifFalse: [ model at: #operationResult putImmutable: 'Soft Input Is Currently Hidden' ]
+        ].
         #hideKeyboard -> [
-| next |
-next := model at: #isKeyboardShowing putImmutable: false.
-next at: #status putImmutable: 'Keyboard hidden'
-].
+            (model
+                at: #isKeyboardShowing putImmutable: false)
+                at: #operationResult putImmutable: 'Hide Succeeded'
+        ].
         #showKeyboard -> [
-| next |
-next := model at: #isKeyboardShowing putImmutable: true.
-next at: #status putImmutable: 'Show keyboard'
-].
+            (model
+                at: #isKeyboardShowing putImmutable: true)
+                at: #operationResult putImmutable: 'Show Succeeded'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -5728,7 +5793,13 @@ KeyboardExtensionsPageApp >> view: model dispatch: dispatch [
             spacing: 12;
             add: (Label new text: 'The Keyboard extension method provides an easy way to open and close the SoftInput Keyboard device on platforms that support it.'; alignment: #center; color: #black; yourself);
             add: (Label new text: (model at: #operationResult) asString; color: #black; yourself);
-            add: (TextField new text: ''; backgroundColor: '#FAFAFA'; foregroundColor: '#000000'; yourself);
+            add: (TextField new
+                text: (model at: #entryText) asString;
+                backgroundColor: '#FAFAFA';
+                foregroundColor: '#000000';
+                focusKey: #entryToFocus;
+                onChange: [ :val | dispatch value: #{ #type -> #setEntryText. #value -> val } ];
+                yourself);
             add: (Button new
                 text: 'Show Keyboard';
                 padding: 14;
@@ -5737,7 +5808,7 @@ KeyboardExtensionsPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
-                onTap: [ dispatch value: #{ #type -> #showKeyboard. #value -> '{x:Reference Name=entryToFocus}' } ];
+                onTap: [ dispatch value: #showKeyboard ];
                 yourself);
             add: (Button new
                 text: 'Hide Keyboard';
@@ -5747,7 +5818,7 @@ KeyboardExtensionsPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
-                onTap: [ dispatch value: #{ #type -> #hideKeyboard. #value -> '{x:Reference Name=entryToFocus}' } ];
+                onTap: [ dispatch value: #hideKeyboard ];
                 yourself);
             add: (Button new
                 text: 'Check Keyboard State';
@@ -5757,7 +5828,7 @@ KeyboardExtensionsPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
-                onTap: [ dispatch value: #{ #type -> #isKeyboardShowing. #value -> '{x:Reference Name=entryToFocus}' } ];
+                onTap: [ dispatch value: #isKeyboardShowing ];
                 yourself);
             yourself);
         yourself

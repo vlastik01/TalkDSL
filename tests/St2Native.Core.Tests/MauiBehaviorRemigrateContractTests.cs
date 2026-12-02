@@ -122,6 +122,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("VariableMultiValueConverter", subjects);
         Assert.Contains("FileSaver", subjects);
         Assert.Contains("FolderPicker", subjects);
+        Assert.Contains("ColorAnimationExtensions", subjects);
+        Assert.Contains("KeyboardExtensions", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1541,6 +1543,74 @@ public class MauiBehaviorRemigrateContractTests
                     [RelayCommand] void PickFolder() { Status = "Folder is picked: ~/UserProfile/DCIM"; PickedFolder = "~/UserProfile/DCIM"; }
                     [RelayCommand] void PickFolderStatic() { Status = "Folder is picked: /DCIM"; PickedFolder = "/DCIM"; }
                     [RelayCommand] void PickFolderInstance() { Status = "Folder is picked: ~/Documents"; PickedFolder = "~/Documents"; }
+                }
+                """),
+
+            "ColorAnimationExtensions" => (
+                "ColorAnimationExtensionsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ColorAnimationExtensionsPage"
+                             x:DataType="local:ColorAnimationExtensionsViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="The BackgroundColorTo extension method provides an easy way to have an animation to change the BackgroundColor of a VisualElement" />
+                        <Button Text="Animate" Command="{Binding AnimateCommand}" BackgroundColor="DarkGreen" />
+                        <Border BackgroundColor="White">
+                            <Label Text="Watch My Background Color Change" />
+                        </Border>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class ColorAnimationExtensionsViewModel {
+                    public string SelectedColor { get; set; } = "DarkGreen";
+                    public string BorderBackground { get; set; } = "#FFFFFF";
+                    public string LabelColor { get; set; } = "#000000";
+                    public string Status { get; set; } = "";
+                    [RelayCommand]
+                    async Task Animate() {
+                        await Task.Delay(1);
+                        throw new NotSupportedException("BackgroundColorTo / TextColorTo require UI element");
+                    }
+                }
+                """),
+
+            "KeyboardExtensions" => (
+                "KeyboardExtensionsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.KeyboardExtensionsPage"
+                             x:DataType="local:KeyboardExtensionsViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="The Keyboard extension method provides an easy way to open and close the SoftInput Keyboard device on platforms that support it." />
+                        <Label Text="{Binding OperationResult}" />
+                        <Entry Text="{Binding EntryText}" />
+                        <Button Text="Show Keyboard" Command="{Binding ShowKeyboardCommand}" />
+                        <Button Text="Hide Keyboard" Command="{Binding HideKeyboardCommand}" />
+                        <Button Text="Check Keyboard State" Command="{Binding IsKeyboardShowingCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class KeyboardExtensionsViewModel {
+                    public string OperationResult { get; set; } = "";
+                    public string EntryText { get; set; } = "";
+                    public bool SoftKeyboardOpen { get; set; }
+                    [RelayCommand] void ShowKeyboard() { SoftKeyboardOpen = true; OperationResult = "Show Succeeded"; }
+                    [RelayCommand] void HideKeyboard() { SoftKeyboardOpen = false; OperationResult = "Hide Succeeded"; }
+                    [RelayCommand] void OnIsKeyboardShowing() {
+                        OperationResult = SoftKeyboardOpen ? "Soft Input Is Currently Showing" : "Soft Input Is Currently Hidden";
+                    }
                 }
                 """),
 
