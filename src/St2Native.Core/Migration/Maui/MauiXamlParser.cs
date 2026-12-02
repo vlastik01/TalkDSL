@@ -466,6 +466,7 @@ public static class MauiXamlParser
                          propName.Equals("Binding", StringComparison.OrdinalIgnoreCase))
                 {
                     TryApplyMultiMathBinding(node, child);
+                    TryApplyVariableMultiBinding(node, child);
                 }
                 continue;
             }
@@ -602,6 +603,71 @@ public static class MauiXamlParser
         }
 
         return node.MultiMathKeys.Count > 0;
+    }
+
+    /// <summary>
+    /// Capture <c>MultiBinding</c> + <c>VariableMultiValueConverter</c> (All / Any / GreaterThan).
+    /// </summary>
+    public static bool TryApplyVariableMultiBinding(MauiXamlNode node, XElement propertyElement)
+    {
+        var multi = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("MultiBinding", StringComparison.OrdinalIgnoreCase));
+        if (multi is null)
+            return false;
+
+        var converter = multi.Attribute("Converter")?.Value ?? "";
+        var conditionAttr = multi.Attribute("ConditionType")?.Value?.Trim() ?? "";
+        var condition = ResolveVariableMultiCondition(converter, conditionAttr);
+        if (condition is null)
+            return false;
+
+        node.VariableMultiCondition = condition;
+        var countAttr = multi.Attribute("Count")?.Value?.Trim();
+        if (int.TryParse(countAttr, out var count) && count > 0)
+            node.VariableMultiCount = count;
+        else if (condition.Equals("GreaterThan", StringComparison.OrdinalIgnoreCase))
+            node.VariableMultiCount = 2;
+
+        node.VariableMultiKeys.Clear();
+        foreach (var bindEl in multi.Elements().Where(e => e.Name.LocalName.Equals("Binding", StringComparison.OrdinalIgnoreCase)))
+        {
+            var path = bindEl.Attribute("Path")?.Value?.Trim();
+            if (string.IsNullOrWhiteSpace(path))
+                continue;
+            node.VariableMultiKeys.Add(MauiNaming.ToCamelCase(path!));
+        }
+
+        return node.VariableMultiKeys.Count > 0;
+    }
+
+    private static string? ResolveVariableMultiCondition(string converter, string conditionAttr)
+    {
+        if (!string.IsNullOrWhiteSpace(conditionAttr))
+            return conditionAttr;
+
+        if (converter.Contains("VariableMultiValueConverter", StringComparison.OrdinalIgnoreCase))
+        {
+            var typeMatch = Regex.Match(
+                converter,
+                @"ConditionType\s*=\s*(?<v>[A-Za-z]+)",
+                RegexOptions.IgnoreCase);
+            if (typeMatch.Success)
+                return typeMatch.Groups["v"].Value;
+        }
+
+        // Sample StaticResource keys: AllTrueConverter / AnyTrueConverter / GreaterThanConverter.
+        if (converter.Contains("AllTrue", StringComparison.OrdinalIgnoreCase) ||
+            converter.Contains("AllConverter", StringComparison.OrdinalIgnoreCase))
+            return "All";
+        if (converter.Contains("AnyTrue", StringComparison.OrdinalIgnoreCase) ||
+            converter.Contains("AnyConverter", StringComparison.OrdinalIgnoreCase))
+            return "Any";
+        if (converter.Contains("GreaterThan", StringComparison.OrdinalIgnoreCase))
+            return "GreaterThan";
+        if (converter.Contains("VariableMultiValue", StringComparison.OrdinalIgnoreCase))
+            return "All";
+
+        return null;
     }
 
     /// <summary>

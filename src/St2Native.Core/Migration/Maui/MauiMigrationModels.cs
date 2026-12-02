@@ -107,6 +107,17 @@ public sealed class MauiXamlNode
 
     /// <summary>CamelCase model keys for MultiMath MultiBinding paths (order = x0, x1, …).</summary>
     public List<string> MultiMathKeys { get; } = new();
+
+    /// <summary>
+    /// <c>VariableMultiValueConverter</c> condition: <c>All</c>, <c>Any</c>, or <c>GreaterThan</c>.
+    /// </summary>
+    public string? VariableMultiCondition { get; set; }
+
+    /// <summary>Count threshold for <c>GreaterThan</c> (sample uses 2).</summary>
+    public int VariableMultiCount { get; set; } = 2;
+
+    /// <summary>CamelCase bool model keys for VariableMulti MultiBinding paths.</summary>
+    public List<string> VariableMultiKeys { get; } = new();
 }
 
 /// <summary>Declarative Live/host animation for migrated AnimationBehavior AnimationType.</summary>

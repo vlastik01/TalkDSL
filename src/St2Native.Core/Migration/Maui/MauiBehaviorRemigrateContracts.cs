@@ -211,5 +211,19 @@ public static class MauiBehaviorRemigrateContracts
                 "setLabelText"
             ],
             ["setLabelText"]),
+        new(
+            "TextCaseConverter",
+            ["asUppercase", "setInput", "Enter text here"],
+            ["setInput"]),
+        new(
+            "VariableMultiValueConverter",
+            [
+                "variableMultiAll",
+                "variableMultiAny",
+                "variableMultiGreaterThan:",
+                "isAllGroupSwitch1On",
+                "setIsAllGroupSwitch1On"
+            ],
+            ["setIsAllGroupSwitch1On", "setIsAnyGroupSwitch1On", "setIsGreaterThanGroupSwitch1On"]),
     ];
 }

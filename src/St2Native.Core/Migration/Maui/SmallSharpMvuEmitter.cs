@@ -1251,8 +1251,13 @@ public static class SmallSharpMvuEmitter
                 else
                     cascades.Add("minLength: 12");
 
+                // VariableMultiValueConverter BoxView — red/green from All/Any/GreaterThan.
+                if (TryEmitVariableMultiBackground(node, cascades))
+                {
+                    // Condition-driven fill already added.
+                }
                 // ColorsConverter BoxView preview — bind fill to #backgroundColor when present.
-                if (el.Equals("BoxView", StringComparison.OrdinalIgnoreCase) &&
+                else if (el.Equals("BoxView", StringComparison.OrdinalIgnoreCase) &&
                     ctx.PropsByKey.ContainsKey("backgroundColor"))
                     cascades.Add("backgroundColor: (model at: #backgroundColor)");
                 break;
@@ -1307,6 +1312,10 @@ public static class SmallSharpMvuEmitter
         // MultiMathExpressionConverter Label (sum result or validation DataTrigger).
         if (TryEmitMultiMathLabel(node, cascades, out var multiMathExpr))
             return multiMathExpr;
+
+        // VariableMultiValueConverter Label (All / Any / GreaterThan bool MultiBinding).
+        if (TryEmitVariableMultiLabel(node, cascades, ctx, out var variableMultiExpr))
+            return variableMultiExpr;
 
         // VSM / DataTrigger: wrap widget in a match: on the hoisted model key.
         if (!string.IsNullOrWhiteSpace(node.VisualStateModelKey) && node.VisualStateSetters.Count > 0)
@@ -2579,6 +2588,71 @@ public static class SmallSharpMvuEmitter
     }
 
     /// <summary>
+    /// Emit Label driven by <c>VariableMultiValueConverter</c> MultiBinding.
+    /// </summary>
+    private static bool TryEmitVariableMultiLabel(
+        MauiXamlNode node,
+        List<string> cascades,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        if (!node.ElementName.Equals("Label", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (string.IsNullOrWhiteSpace(node.VariableMultiCondition) || node.VariableMultiKeys.Count == 0)
+            return false;
+
+        foreach (var key in node.VariableMultiKeys)
+        {
+            if (!ctx.PropsByKey.ContainsKey(key))
+            {
+                var prop = ctx.EnsureProperty(key);
+                prop.SmallSharpDefault = "false";
+            }
+        }
+
+        var boolExpr = BuildVariableMultiBoolExpr(node);
+        expr =
+            $"Label new text: ({boolExpr}) asString; color: #black; yourself";
+        return true;
+    }
+
+    /// <summary>
+    /// Emit BoxView/Spacer <c>backgroundColor:</c> from VariableMulti DataTrigger (Red → Green).
+    /// </summary>
+    private static bool TryEmitVariableMultiBackground(MauiXamlNode node, List<string> cascades)
+    {
+        if (string.IsNullOrWhiteSpace(node.VariableMultiCondition) || node.VariableMultiKeys.Count == 0)
+            return false;
+
+        var boolExpr = BuildVariableMultiBoolExpr(node);
+        var falseColor = NormalizeNamedColor(node.Attributes.GetValueOrDefault("BackgroundColor") ?? "Red");
+        var trueColor = "#008000";
+        if (node.VisualStateSetters.TryGetValue("Triggered", out var triggered) &&
+            triggered.TryGetValue("BackgroundColor", out var bg) &&
+            !string.IsNullOrWhiteSpace(bg))
+            trueColor = NormalizeNamedColor(bg);
+
+        cascades.Add(
+            $"backgroundColor: (({boolExpr}) ifTrue: [ {MauiNaming.EscapeSmalltalkString(trueColor)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(falseColor)} ])");
+        return true;
+    }
+
+    private static string BuildVariableMultiBoolExpr(MauiXamlNode node)
+    {
+        var valuesExpr = "#( )";
+        foreach (var key in node.VariableMultiKeys)
+            valuesExpr = $"({valuesExpr} addImmutable: (model at: #{key}))";
+
+        var condition = node.VariableMultiCondition ?? "All";
+        if (condition.Equals("Any", StringComparison.OrdinalIgnoreCase))
+            return $"({valuesExpr} variableMultiAny)";
+        if (condition.Equals("GreaterThan", StringComparison.OrdinalIgnoreCase))
+            return $"({valuesExpr} variableMultiGreaterThan: {node.VariableMultiCount})";
+        return $"({valuesExpr} variableMultiAll)";
+    }
+
+    /// <summary>
     /// Lower <c>StateToBooleanConverter</c> Text bindings (optional StringFormat).
     /// </summary>
     private static bool TryEmitStateToBooleanConverterExpr(
@@ -2631,9 +2705,6 @@ public static class SmallSharpMvuEmitter
     {
         expr = "";
         var raw = binding.RawExpression ?? "";
-        var prop = ctx.EnsureProperty(binding.Path);
-        if (string.IsNullOrWhiteSpace(prop.SmallSharpDefault) || prop.SmallSharpDefault == "''")
-            prop.SmallSharpDefault = MauiNaming.EscapeSmalltalkString("Steven");
 
         // MultiConverter sample: Upper then IsNotEqual "MAUI" → True/False string.
         if (raw.Contains("MultiConverter", StringComparison.OrdinalIgnoreCase) &&
@@ -2643,6 +2714,9 @@ public static class SmallSharpMvuEmitter
              raw.Contains("IsNotEqual", StringComparison.OrdinalIgnoreCase) ||
              raw.Contains("MultiParams", StringComparison.OrdinalIgnoreCase)))
         {
+            var prop = ctx.EnsureProperty(binding.Path);
+            if (string.IsNullOrWhiteSpace(prop.SmallSharpDefault) || prop.SmallSharpDefault == "''")
+                prop.SmallSharpDefault = MauiNaming.EscapeSmalltalkString("Steven");
             expr =
                 $"(((((model at: #{prop.Key}) asString) asUppercase) isEqualTo: 'MAUI') not) asString";
             return true;
@@ -2654,6 +2728,7 @@ public static class SmallSharpMvuEmitter
             raw.Contains("MyUpperCaseConverter", StringComparison.OrdinalIgnoreCase) ||
             raw.Contains("UpperCaseParams", StringComparison.OrdinalIgnoreCase))
         {
+            var prop = ctx.EnsureProperty(binding.Path);
             expr = $"((model at: #{prop.Key}) asString) asUppercase";
             return true;
         }

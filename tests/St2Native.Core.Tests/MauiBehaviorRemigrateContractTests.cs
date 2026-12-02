@@ -118,6 +118,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("SelectedItemEventArgsConverter", subjects);
         Assert.Contains("StateToBooleanConverter", subjects);
         Assert.Contains("StringToListConverter", subjects);
+        Assert.Contains("TextCaseConverter", subjects);
+        Assert.Contains("VariableMultiValueConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1372,6 +1374,108 @@ public class MauiBehaviorRemigrateContractTests
                 namespace Test;
                 public partial class StringToListConverterViewModel {
                     public string LabelText { get; set; } = "Item 1,Item 2,Item 3";
+                }
+                """),
+
+            "TextCaseConverter" => (
+                "TextCaseConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.TextCaseConverterPage"
+                             x:DataType="local:TextCaseConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:TextCaseConverter x:Key="TextCaseConverter" Type="Upper" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Entry Placeholder="Enter text here" Text="{Binding Input}" />
+                        <Label Text="{Binding Input, Mode=OneWay, Converter={StaticResource TextCaseConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class TextCaseConverterViewModel {
+                    public string Input { get; set; } = "";
+                }
+                """),
+
+            "VariableMultiValueConverter" => (
+                "VariableMultiValueConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.VariableMultiValueConverterPage"
+                             x:DataType="local:VariableMultiValueConverterViewModel">
+                    <ContentPage.Resources>
+                        <mct:VariableMultiValueConverter x:Key="AllTrueConverter" ConditionType="All" />
+                        <mct:VariableMultiValueConverter x:Key="AnyTrueConverter" ConditionType="Any" />
+                        <mct:VariableMultiValueConverter x:Key="GreaterThanConverter" ConditionType="GreaterThan" Count="2" />
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="4">
+                        <BoxView BackgroundColor="Red" HeightRequest="40" WidthRequest="40">
+                            <BoxView.Triggers>
+                                <DataTrigger TargetType="BoxView" Value="true">
+                                    <DataTrigger.Binding>
+                                        <MultiBinding Converter="{StaticResource AllTrueConverter}">
+                                            <Binding Path="IsAllGroupSwitch1On" />
+                                            <Binding Path="IsAllGroupSwitch2On" />
+                                        </MultiBinding>
+                                    </DataTrigger.Binding>
+                                    <Setter Property="BackgroundColor" Value="Green" />
+                                </DataTrigger>
+                            </BoxView.Triggers>
+                        </BoxView>
+                        <Label>
+                            <Label.Text>
+                                <MultiBinding Converter="{StaticResource AllTrueConverter}">
+                                    <Binding Path="IsAllGroupSwitch1On" />
+                                    <Binding Path="IsAllGroupSwitch2On" />
+                                </MultiBinding>
+                            </Label.Text>
+                        </Label>
+                        <Switch IsToggled="{Binding IsAllGroupSwitch1On, Mode=TwoWay}" />
+                        <Switch IsToggled="{Binding IsAllGroupSwitch2On, Mode=TwoWay}" />
+                        <Label>
+                            <Label.Text>
+                                <MultiBinding Converter="{StaticResource AnyTrueConverter}">
+                                    <Binding Path="IsAnyGroupSwitch1On" />
+                                    <Binding Path="IsAnyGroupSwitch2On" />
+                                </MultiBinding>
+                            </Label.Text>
+                        </Label>
+                        <Switch IsToggled="{Binding IsAnyGroupSwitch1On, Mode=TwoWay}" />
+                        <Label>
+                            <Label.Text>
+                                <MultiBinding Converter="{StaticResource GreaterThanConverter}">
+                                    <Binding Path="IsGreaterThanGroupSwitch1On" />
+                                    <Binding Path="IsGreaterThanGroupSwitch2On" />
+                                    <Binding Path="IsGreaterThanGroupSwitch3On" />
+                                </MultiBinding>
+                            </Label.Text>
+                        </Label>
+                        <Switch IsToggled="{Binding IsGreaterThanGroupSwitch1On, Mode=TwoWay}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class VariableMultiValueConverterViewModel {
+                    public bool IsAllGroupSwitch1On { get; set; }
+                    public bool IsAllGroupSwitch2On { get; set; }
+                    public bool IsAnyGroupSwitch1On { get; set; }
+                    public bool IsAnyGroupSwitch2On { get; set; }
+                    public bool IsGreaterThanGroupSwitch1On { get; set; }
+                    public bool IsGreaterThanGroupSwitch2On { get; set; }
+                    public bool IsGreaterThanGroupSwitch3On { get; set; }
                 }
                 """),
 

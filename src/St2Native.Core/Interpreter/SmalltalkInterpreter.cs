@@ -687,6 +687,16 @@ public class SmalltalkInterpreter
                     .Where(s => !string.IsNullOrWhiteSpace(s));
                 return string.Join(sep, parts);
             }
+            // MAUI VariableMultiValueConverter — All / Any / GreaterThan over bool list.
+            if (selector == "variableMultiAll")
+                return list.Count > 0 && list.All(IsTruthy);
+            if (selector == "variableMultiAny")
+                return list.Any(IsTruthy);
+            if (selector == "variableMultiGreaterThan:" && args.Length == 1)
+            {
+                var threshold = Convert.ToInt32(args[0] ?? 0);
+                return list.Count(IsTruthy) > threshold;
+            }
             if (selector == "at:" && args.Length > 0)
             {
                 var idx = Convert.ToInt32(args[0]) - 1;
@@ -2151,6 +2161,18 @@ public class SmalltalkInterpreter
         IEnumerable<object?> seq when val is not string => seq.ToList(),
         null => new List<object?>(),
         _ => new List<object?> { val }
+    };
+
+    private static bool IsTruthy(object? val) => val switch
+    {
+        bool b => b,
+        null => false,
+        string s => !string.IsNullOrWhiteSpace(s) &&
+                    !s.Equals("false", StringComparison.OrdinalIgnoreCase) &&
+                    !s.Equals("0", StringComparison.Ordinal),
+        int or long or short or byte => Convert.ToInt64(val) != 0,
+        double or float or decimal => Convert.ToDouble(val) != 0.0,
+        _ => true
     };
 
     private object? EvalOptionMerge(object? m1, object? m2, object? fn)

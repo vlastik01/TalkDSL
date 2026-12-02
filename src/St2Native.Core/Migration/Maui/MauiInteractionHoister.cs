@@ -1220,6 +1220,45 @@ public static class MauiInteractionHoister
                         continue;
                     }
 
+                    // VariableMultiValueConverter DataTrigger (All / Any / GreaterThan).
+                    if (!string.IsNullOrWhiteSpace(trigger.VariableMultiCondition) &&
+                        trigger.VariableMultiKeys.Count > 0)
+                    {
+                        var setters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var setter in EnumerateSetters(trigger))
+                        {
+                            if (!setter.Attributes.TryGetValue("Property", out var prop)) continue;
+                            if (!setter.Attributes.TryGetValue("Value", out var val)) continue;
+                            if (project.StyleCatalog?.TryResolveResource(val, out var resolved) == true)
+                                val = resolved;
+                            setters[prop] = val;
+                        }
+
+                        node.VariableMultiCondition = trigger.VariableMultiCondition;
+                        node.VariableMultiCount = trigger.VariableMultiCount;
+                        node.VariableMultiKeys.Clear();
+                        node.VariableMultiKeys.AddRange(trigger.VariableMultiKeys);
+                        foreach (var key in node.VariableMultiKeys)
+                            EnsureStateProperty(vm, key, "false", page.XamlFilePath, trigger.Line);
+                        node.VisualStateSetters["Triggered"] = setters;
+                        node.VisualStateSetters.TryAdd(
+                            "Normal",
+                            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+                        Record(project, vm, new MauiHoistedInteraction
+                        {
+                            Kind = "Trigger",
+                            SourceType = "VariableMultiValueConverter",
+                            SourceFile = page.XamlFilePath,
+                            Line = trigger.Line,
+                            ControlElement = node.ElementName,
+                            ModelKey = node.VariableMultiKeys[0],
+                            Summary =
+                                $"VariableMulti DataTrigger '{node.VariableMultiCondition}' → live ifTrue:ifFalse:."
+                        });
+                        continue;
+                    }
+
                     if (!string.IsNullOrWhiteSpace(bindingPath))
                     {
                         var srcKey = MauiNaming.ToCamelCase(bindingPath!);

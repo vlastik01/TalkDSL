@@ -4948,7 +4948,11 @@ TextCaseConverterPageApp >> view: model dispatch: dispatch [
             placeholder: 'Enter text here';
             foregroundColor: '#888888';
             yourself);
-        add: (Label new text: (model at: #input) asString; padding: 7; color: '#888888'; yourself);
+        add: (Label new
+            text: ((model at: #input) asString) asUppercase;
+            padding: 7;
+            color: '#888888';
+            yourself);
         yourself
 ]
 
@@ -4967,8 +4971,7 @@ VariableMultiValueConverterPageApp >> init [
         #isGreaterThanGroupSwitch1On -> false.
         #isGreaterThanGroupSwitch2On -> false.
         #isGreaterThanGroupSwitch3On -> false.
-        #isGreaterThanGroupSwitch4On -> false.
-        #status -> ''
+        #isGreaterThanGroupSwitch4On -> false
     }
 ]
 
@@ -5002,48 +5005,68 @@ VariableMultiValueConverterPageApp >> update: msg model: model [
         #setIsGreaterThanGroupSwitch4On -> [
             model at: #isGreaterThanGroupSwitch4On putImmutable: (msg at: #value)
         ].
-        #trigger_DataTrigger -> [
-model at: #status putImmutable: 'DataTrigger applied'
-].
         #_ -> [ model ]
     }
 ]
 
 VariableMultiValueConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | allOk anyOk gtOk |
+    allOk := (((#( ) addImmutable: (model at: #isAllGroupSwitch1On)) addImmutable: (model at: #isAllGroupSwitch2On)) variableMultiAll).
+    anyOk := (((#( ) addImmutable: (model at: #isAnyGroupSwitch1On)) addImmutable: (model at: #isAnyGroupSwitch2On)) variableMultiAny).
+    gtOk := ((((((
+        #( ) addImmutable: (model at: #isGreaterThanGroupSwitch1On))
+        addImmutable: (model at: #isGreaterThanGroupSwitch2On))
+        addImmutable: (model at: #isGreaterThanGroupSwitch3On))
+        addImmutable: (model at: #isGreaterThanGroupSwitch4On)) variableMultiGreaterThan: 2).
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 4;
             add: (Label new text: 'The VariableMultiValueConverter is a converter that allows users to convert multiple bool value bindings to a single bool. It does this by enabling them to specify whether All, Any, None or a specific number of values are true as specified in ConditionType. This is useful when combined with MultiBinding.'; color: '#888888'; yourself);
-            add: (Label new text: 'The All Condition Type'; padding: 0; fontSize: 18; color: '{AppThemeBinding Light={StaticResource Gray950}, Dark={StaticResource Gray100}}'; yourself);
+            add: (Label new text: 'The All Condition Type'; padding: 0; fontSize: 18; color: #black; yourself);
             add: (Label new text: 'The box and label below will change when all the following switches are set to on.'; color: '#888888'; yourself);
             add: (HorizontalStack new
                 spacing: 12;
-                add: (Spacer new width: 40; height: 40; backgroundColor: #red; minLength: 40; yourself);
-                add: (Label new text: ''; color: #black; yourself);
+                add: (Spacer new
+                    width: 40;
+                    height: 40;
+                    minLength: 40;
+                    backgroundColor: (allOk ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]);
+                    yourself);
+                add: (Label new text: allOk asString; color: #black; yourself);
                 yourself);
-            add: (Switch new isOn: (model at: #isAllGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch1On. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
-            add: (Switch new isOn: (model at: #isAllGroupSwitch2On); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch2On. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'The Any Condition Type'; padding: 0; fontSize: 18; color: '{AppThemeBinding Light={StaticResource Gray950}, Dark={StaticResource Gray100}}'; yourself);
+            add: (Switch new isOn: (model at: #isAllGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch1On. #value -> val } ]; yourself);
+            add: (Switch new isOn: (model at: #isAllGroupSwitch2On); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch2On. #value -> val } ]; yourself);
+            add: (Label new text: 'The Any Condition Type'; padding: 0; fontSize: 18; color: #black; yourself);
             add: (Label new text: 'The box and label below will change when any of the following switches are set to on.'; color: '#888888'; yourself);
             add: (HorizontalStack new
                 spacing: 12;
-                add: (Spacer new width: 40; height: 40; backgroundColor: #red; minLength: 40; yourself);
-                add: (Label new text: ''; color: #black; yourself);
+                add: (Spacer new
+                    width: 40;
+                    height: 40;
+                    minLength: 40;
+                    backgroundColor: (anyOk ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]);
+                    yourself);
+                add: (Label new text: anyOk asString; color: #black; yourself);
                 yourself);
-            add: (Switch new isOn: (model at: #isAnyGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch1On. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
-            add: (Switch new isOn: (model at: #isAnyGroupSwitch2On); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch2On. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'The Greater Than Condition Type'; padding: 0; fontSize: 18; color: '{AppThemeBinding Light={StaticResource Gray950}, Dark={StaticResource Gray100}}'; yourself);
+            add: (Switch new isOn: (model at: #isAnyGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch1On. #value -> val } ]; yourself);
+            add: (Switch new isOn: (model at: #isAnyGroupSwitch2On); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch2On. #value -> val } ]; yourself);
+            add: (Label new text: 'The Greater Than Condition Type'; padding: 0; fontSize: 18; color: #black; yourself);
             add: (Label new text: 'The box and label below will change when more than two of the following switches are set to on.'; color: '#888888'; yourself);
             add: (HorizontalStack new
                 spacing: 12;
-                add: (Spacer new width: 40; height: 40; backgroundColor: #red; minLength: 40; yourself);
-                add: (Label new text: ''; color: #black; yourself);
+                add: (Spacer new
+                    width: 40;
+                    height: 40;
+                    minLength: 40;
+                    backgroundColor: (gtOk ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]);
+                    yourself);
+                add: (Label new text: gtOk asString; color: #black; yourself);
                 yourself);
-            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch1On. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
-            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch2On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch2On. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
-            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch3On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch3On. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
-            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch4On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch4On. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
+            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch1On. #value -> val } ]; yourself);
+            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch2On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch2On. #value -> val } ]; yourself);
+            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch3On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch3On. #value -> val } ]; yourself);
+            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch4On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch4On. #value -> val } ]; yourself);
             yourself);
         yourself
 ]
