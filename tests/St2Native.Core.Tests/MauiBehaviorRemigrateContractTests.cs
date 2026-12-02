@@ -129,6 +129,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("PopupSizingIssues", subjects);
         Assert.Contains("ShowPopupInOnAppearing", subjects);
         Assert.Contains("NavigationBar", subjects);
+        Assert.Contains("MediaElement", subjects);
+        Assert.Contains("DrawingView", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1776,6 +1778,73 @@ public class MauiBehaviorRemigrateContractTests
                     [RelayCommand] void SetGreen() { }
                     [RelayCommand] void SetBlue() { }
                     [RelayCommand] void SetStyle() { }
+                }
+                """),
+
+            "MediaElement" => (
+                "MediaElementPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.MediaElementPage"
+                             x:DataType="local:MediaElementViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding Status}" />
+                        <Button Text="Play" Command="{Binding PlayClickedCommand}" />
+                        <Button Text="Pause" Command="{Binding PauseClickedCommand}" />
+                        <Button Text="Stop" Command="{Binding StopClickedCommand}" />
+                        <Button Text="Mute" Command="{Binding MuteClickedCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class MediaElementViewModel {
+                    public bool IsPlaying { get; set; }
+                    public bool ShouldMute { get; set; }
+                    public string Position { get; set; } = "0:00";
+                    public string Status { get; set; } = "Ready";
+                    [RelayCommand] void PlayClicked() { }
+                    [RelayCommand] void PauseClicked() { }
+                    [RelayCommand] void StopClicked() { }
+                    [RelayCommand] void MuteClicked() { }
+                }
+                """),
+
+            "DrawingView" => (
+                "DrawingViewPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.DrawingViewPage"
+                             x:DataType="local:DrawingViewViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding Status}" />
+                        <Button Text="Add new line" Command="{Binding AddNewLineCommand}" />
+                        <Button Text="Clear all lines" Command="{Binding ClearLinesCommand}" />
+                        <Button Text="Load points" Command="{Binding LoadPointsButtonClickedCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                using System.Collections.Generic;
+                public partial class DrawingViewViewModel {
+                    public List<string> Lines { get; set; } = new();
+                    public double CanvasWidth { get; set; } = 300;
+                    public double CanvasHeight { get; set; } = 200;
+                    public int LineCount { get; set; }
+                    public string Logs { get; set; } = "";
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void AddNewLine() { }
+                    [RelayCommand] void ClearLines() { }
+                    [RelayCommand] void LoadPointsButtonClicked() { }
                 }
                 """),
 

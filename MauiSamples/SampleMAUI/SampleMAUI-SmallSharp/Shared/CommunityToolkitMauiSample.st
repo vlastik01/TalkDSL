@@ -6652,10 +6652,10 @@ AvatarViewBordersPageApp >> view: model dispatch: dispatch [
             spacing: 12;
             add: (Label new text: 'AvatarView supports all border properties.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
             add: (Spacer new height: 1; yourself);
-            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: '#2196F3'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: #red; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: '{AppThemeBinding Dark=Blue, Light=Green}'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: '#2196F3'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: '#2196F3'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: #red; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: '#2E7D32'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: '#2196F3'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
             yourself);
         yourself
 ]
@@ -6687,10 +6687,10 @@ AvatarViewColorsPageApp >> view: model dispatch: dispatch [
             spacing: 12;
             add: (Label new text: 'AvatarView supports all colour properties for border, background and text.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
             add: (Spacer new height: 1; yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
             yourself);
         yourself
 ]
@@ -6715,20 +6715,38 @@ AvatarViewDayOfWeekPageApp >> update: msg model: model [
     }
 ]
 
+AvatarViewDayOfWeekPageApp >> dayCard: initials color: color [
+    <protocol: 'ui-views'>
+    ^ Card new
+        width: 56;
+        height: 56;
+        cornerRadius: 12;
+        borderColor: '#FFFFFF';
+        backgroundColor: color;
+        padding: 8;
+        add: (Label new text: initials; alignment: #center; fontSize: 16; bold; color: '#1C1C1E'; yourself);
+        yourself
+]
+
 AvatarViewDayOfWeekPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
             add: (Label new text: 'AvatarView sample as a Day of the Week.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 12; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 12; width: 48; height: 48; backgroundColor: '#ABDEE6'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 12; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 12; width: 48; height: 48; backgroundColor: '#CBAACB'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 12; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 12; width: 48; height: 48; backgroundColor: '#FFFF85'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 12; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 12; width: 48; height: 48; backgroundColor: '#FFCC86'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 12; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 12; width: 48; height: 48; backgroundColor: '#F3B0C3'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 12; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 12; width: 48; height: 48; backgroundColor: '#CCE2CB'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 12; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 12; width: 48; height: 48; backgroundColor: '#97C1A9'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (HorizontalStack new
+                spacing: 8;
+                add: (self dayCard: 'Mon' color: '#ABDEE6');
+                add: (self dayCard: 'Tue' color: '#CBAACB');
+                add: (self dayCard: 'Wed' color: '#FFFF85');
+                add: (self dayCard: 'Thu' color: '#FFCC86');
+                yourself);
+            add: (HorizontalStack new
+                spacing: 8;
+                add: (self dayCard: 'Fri' color: '#F3B0C3');
+                add: (self dayCard: 'Sat' color: '#CCE2CB');
+                add: (self dayCard: 'Sun' color: '#97C1A9');
+                yourself);
             yourself);
         yourself
 ]
@@ -6752,22 +6770,36 @@ AvatarViewGesturesPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #gesture_DragGestureRecognizer -> [
-model at: #status putImmutable: 'DragGestureRecognizer'
-].
+            model at: #status putImmutable: 'Drag'
+        ].
         #gesture_PinchGestureRecognizer -> [
-model at: #status putImmutable: 'PinchGestureRecognizer'
-].
+            model at: #status putImmutable: 'Pinch'
+        ].
         #gesture_PanGestureRecognizer -> [
-model at: #status putImmutable: 'PanGestureRecognizer'
-].
+            model at: #status putImmutable: 'Pan'
+        ].
         #gesture_SwipeGestureRecognizer -> [
-model at: #status putImmutable: 'SwipeGestureRecognizer'
-].
+            model at: #status putImmutable: 'Swipe'
+        ].
         #tapped -> [
-model at: #status putImmutable: 'tapped'
-].
+            model at: #status putImmutable: ('Tapped ' , (msg at: #value) asString)
+        ].
         #_ -> [ model ]
     }
+]
+
+AvatarViewGesturesPageApp >> gestureAvatar: label color: color dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ Card new
+        width: 64;
+        height: 64;
+        cornerRadius: 32;
+        borderColor: '#FFFFFF';
+        backgroundColor: color;
+        padding: 8;
+        onTap: [ dispatch value: #{ #type -> #tapped. #value -> label } ];
+        add: (Label new text: label; alignment: #center; fontSize: 12; bold; color: '#FFFFFF'; yourself);
+        yourself
 ]
 
 AvatarViewGesturesPageApp >> view: model dispatch: dispatch [
@@ -6775,16 +6807,17 @@ AvatarViewGesturesPageApp >> view: model dispatch: dispatch [
     ^ VerticalStack new
         spacing: 12;
         add: (Label new text: 'AvatarView supports gestures.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-        add: (Spacer new height: 1; yourself);
+        add: (Label new text: 'Tap an avatar to simulate a gesture.'; alignment: #center; color: '#1C1C1E'; yourself);
         add: (HorizontalStack new
-            spacing: 4;
+            spacing: 8;
             alignment: #center;
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (self gestureAvatar: 'Tap' color: '#1976D2' dispatch: dispatch);
+            add: (self gestureAvatar: 'Drag' color: '#388E3C' dispatch: dispatch);
+            add: (self gestureAvatar: 'Pinch' color: '#7B1FA2' dispatch: dispatch);
+            add: (self gestureAvatar: 'Pan' color: '#F57C00' dispatch: dispatch);
+            add: (self gestureAvatar: 'Swipe' color: '#C62828' dispatch: dispatch);
             yourself);
+        add: (Label new text: (model at: #status) asString; alignment: #center; fontSize: 16; bold; color: '#1C1C1E'; yourself);
         yourself
 ]
 
@@ -6838,7 +6871,7 @@ AvatarViewImagesPageApp >> view: model dispatch: dispatch [
                 spacing: 8;
                 add: (HorizontalStack new
                     spacing: 8;
-                    add: (Card new width: 32; height: 32; cornerRadius: 16; borderColor: '{AppThemeBinding Light=Black, Dark=White}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 16; width: 32; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 32; height: 32; cornerRadius: 16; borderColor: '#212121'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 16; width: 32; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     add: (Card new
                         padding: 0;
                         width: 16;
@@ -6853,7 +6886,7 @@ AvatarViewImagesPageApp >> view: model dispatch: dispatch [
                 spacing: 8;
                 add: (HorizontalStack new
                     spacing: 8;
-                    add: (Card new width: 32; height: 32; cornerRadius: 16; borderColor: '{AppThemeBinding Light=Black, Dark=White}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 16; width: 32; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 32; height: 32; cornerRadius: 16; borderColor: '#212121'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 16; width: 32; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     add: (Card new
                         padding: 6;
                         backgroundColor: #green;
@@ -6866,7 +6899,7 @@ AvatarViewImagesPageApp >> view: model dispatch: dispatch [
                 spacing: 8;
                 add: (HorizontalStack new
                     spacing: 8;
-                    add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '{AppThemeBinding Light=Black, Dark=White}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '#212121'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     add: (Image new source: 'dotnet_bot.png'; width: 24; height: 24; alignment: #end; yourself);
                     yourself);
                 yourself);
@@ -6874,7 +6907,7 @@ AvatarViewImagesPageApp >> view: model dispatch: dispatch [
                 spacing: 8;
                 add: (HorizontalStack new
                     spacing: 8;
-                    add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '{AppThemeBinding Light=Black, Dark=White}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '#212121'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     add: (Spacer new height: 24; yourself);
                     yourself);
                 yourself);
@@ -6882,16 +6915,16 @@ AvatarViewImagesPageApp >> view: model dispatch: dispatch [
                 spacing: 8;
                 add: (HorizontalStack new
                     spacing: 8;
-                    add: (Card new width: 62; height: 62; cornerRadius: 32; borderColor: '{AppThemeBinding Light=Black, Dark=White}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 62; height: 62; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 62; height: 62; cornerRadius: 32; borderColor: '#212121'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 62; height: 62; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     add: (Spacer new height: 24; yourself);
                     yourself);
                 yourself);
-            add: (Card new width: 62; height: 62; cornerRadius: 32; borderColor: '{AppThemeBinding Light=Black, Dark=White}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 62; height: 62; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 62; height: 62; cornerRadius: 32; borderColor: '#212121'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 62; height: 62; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
             add: (VerticalStack new
                 spacing: 8;
                 add: (HorizontalStack new
                     spacing: 8;
-                    add: (Card new width: 62; height: 62; cornerRadius: 32; borderColor: #blue; backgroundColor: '#E3F2FD'; padding: 8; padding: 10; cornerRadius: 32; width: 62; height: 62; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 62; height: 62; cornerRadius: 32; borderColor: #blue; backgroundColor: '#E3F2FD'; padding: 8; padding: 10; cornerRadius: 32; width: 62; height: 62; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     add: (Spacer new height: 24; yourself);
                     yourself);
                 yourself);
@@ -6931,27 +6964,27 @@ AvatarViewKeyboardPageApp >> view: model dispatch: dispatch [
                 padding: 4;
                 add: (HorizontalStack new
                     spacing: 4;
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     yourself);
                 add: (HorizontalStack new
                     spacing: 4;
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     yourself);
                 add: (HorizontalStack new
                     spacing: 4;
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     yourself);
                 add: (HorizontalStack new
                     spacing: 4;
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 0; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     yourself);
                 yourself);
             yourself);
@@ -6990,17 +7023,17 @@ AvatarViewRatingPageApp >> view: model dispatch: dispatch [
                 padding: 4;
                 add: (HorizontalStack new
                     spacing: 4;
-                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     yourself);
                 add: (HorizontalStack new
                     spacing: 4;
-                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+                    add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
                     yourself);
                 yourself);
             yourself);
@@ -7035,11 +7068,11 @@ AvatarViewShadowsPageApp >> view: model dispatch: dispatch [
             spacing: 12;
             add: (Label new text: 'AvatarView supports the Shadow property.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
             add: (Spacer new height: 1; yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 16; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 16; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 32; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 32; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 16; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 16; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 32; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 32; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
             yourself);
         yourself
 ]
@@ -7071,22 +7104,22 @@ AvatarViewShapesPageApp >> view: model dispatch: dispatch [
             spacing: 12;
             add: (Label new text: 'AvatarView supports the .NET MAUI CornerRadius property to modify its shape.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
             add: (Spacer new height: 1; yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 12; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 12; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 32; height: 48; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 32; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 0; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 0; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 0; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 0; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 0; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 0; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: -24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: -24; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: -24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: -24; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 48; height: 48; cornerRadius: -24; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: -24; width: 48; height: 48; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 12; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 12; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 32; height: 48; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 32; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 32; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 0; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 0; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 32; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 0; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 0; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 0; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 0; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: 24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: 24; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: -24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: -24; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: -24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: -24; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 48; height: 48; cornerRadius: -24; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 4; cornerRadius: -24; width: 48; height: 48; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
             yourself);
         yourself
 ]
@@ -7118,10 +7151,10 @@ AvatarViewSizesPageApp >> view: model dispatch: dispatch [
             spacing: 12;
             add: (Label new text: 'AvatarView can be set to any size and supports font properties.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
             add: (Spacer new height: 1; yourself);
-            add: (Card new width: 16; height: 16; cornerRadius: 8; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; cornerRadius: 8; width: 16; height: 16; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 32; height: 32; cornerRadius: 16; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; cornerRadius: 16; width: 32; height: 32; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 128; height: 128; cornerRadius: 64; borderColor: '{AppThemeBinding Light=White, Dark=Black}'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; cornerRadius: 64; width: 128; height: 128; backgroundColor: '{AppThemeBinding Light=Black, Dark=White}'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 16; height: 16; cornerRadius: 8; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; cornerRadius: 8; width: 16; height: 16; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 32; height: 32; cornerRadius: 16; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; cornerRadius: 16; width: 32; height: 32; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new width: 128; height: 128; cornerRadius: 64; borderColor: '#FFFFFF'; backgroundColor: '#E3F2FD'; padding: 8; padding: 8; cornerRadius: 64; width: 128; height: 128; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
             yourself);
         yourself
 ]
@@ -7394,69 +7427,39 @@ CameraViewPageApp >> update: msg model: model [
 
 CameraViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ VerticalStack new
-        spacing: 8;
-        add: (HorizontalStack new
-            spacing: 8;
+    | previewing |
+    previewing := (model at: #isPreviewing) == true.
+    ^ ScrollView new
+        add: (VerticalStack new
+            spacing: 12;
+            padding: 12;
             add: (Card new
                 backgroundColor: '#1C1C1E';
                 cornerRadius: 12;
                 padding: 16;
-                height: 220;
+                height: 240;
                 add: (VerticalStack new
                     spacing: 8;
-                    add: (Label new text: 'Camera'; alignment: #center; fontSize: 18; bold; color: '#FFFFFF'; yourself);
+                    add: (Label new text: 'Camera preview'; alignment: #center; fontSize: 18; bold; color: '#FFFFFF'; yourself);
                     add: (Label new text: (model at: #cameraNameText) asString; alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself);
-                    add: (Label new text: (((model at: #isPreviewing) == true) ifTrue: [ 'Preview on' ] ifFalse: [ 'Preview off' ]); alignment: #center; fontSize: 14; color: '#90CAF9'; yourself);
+                    add: (Label new text: (previewing ifTrue: [ 'Preview on' ] ifFalse: [ 'Preview off' ]); alignment: #center; fontSize: 14; color: '#90CAF9'; yourself);
                     add: (Label new text: ('Zoom: ' , (model at: #currentZoom) asString); alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself);
                     yourself);
                 yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                add: (VerticalStack new
-                    padding: 5;
-                    spacing: 5;
-                    add: (Label new text: (model at: #cameraNameText) asString; color: #black; yourself);
-                    add: (Label new text: (model at: #flashModeText) asString; color: #black; yourself);
-                    add: (Label new text: (model at: #zoomRangeText) asString; color: #black; yourself);
-                    add: (Label new text: (model at: #currentZoomText) asString; color: #black; yourself);
-                    add: (Label new text: (model at: #resolutionText) asString; color: #black; yourself);
-                    add: (ListView new items: #( ); spacing: 4; yourself);
-                    add: (Label new text: ''; color: #black; yourself);
-                    yourself);
-                yourself);
-            add: (VerticalStack new spacing: 4; yourself);
-            yourself);
-        add: (VerticalStack new
-            spacing: 8;
+            add: (Label new text: (model at: #flashModeText) asString; color: #black; yourself);
+            add: (Label new text: (model at: #resolutionText) asString; color: #black; yourself);
             add: (HorizontalStack new
-                spacing: 10;
-                add: (Button new
-                    text: 'Zoom -';
-                    padding: 14;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    fontSize: 14;
-                    foregroundColor: '#FFFFFF';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #zoomOut ];
-                    yourself);
-                add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-                add: (Button new
-                    text: 'Zoom +';
-                    padding: 14;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    fontSize: 14;
-                    foregroundColor: '#FFFFFF';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #zoomIn ];
-                    yourself);
+                spacing: 8;
+                add: (Button new text: 'Start'; padding: 12; cornerRadius: 8; backgroundColor: '#2E7D32'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #startCameraPreview ]; yourself);
+                add: (Button new text: 'Stop'; padding: 12; cornerRadius: 8; backgroundColor: '#C62828'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #stopCameraPreview ]; yourself);
+                add: (Button new text: 'Capture'; padding: 12; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #captureImage ]; yourself);
                 yourself);
-            yourself);
-        add: (VerticalStack new
-            spacing: 8;
-            add: (HorizontalStack new spacing: 8; yourself);
+            add: (HorizontalStack new
+                spacing: 8;
+                add: (Button new text: 'Zoom -'; padding: 12; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #zoomOut ]; yourself);
+                add: (Button new text: 'Zoom +'; padding: 12; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #zoomIn ]; yourself);
+                yourself);
+            add: (Label new text: (model at: #status) asString; color: #black; yourself);
             yourself);
         yourself
 ]
@@ -7501,12 +7504,13 @@ SmalltalkMVUApp subclass: #DrawingViewPageApp
 DrawingViewPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #availableOutputOptions -> #( ).
+        #availableOutputOptions -> #( 'All' 'Lines' ).
         #logs -> ''.
-        #selectedOutputOption -> ''.
-        #canvasHeight -> 0.0.
-        #canvasWidth -> 0.0.
+        #selectedOutputOption -> 'All'.
+        #canvasHeight -> 200.0.
+        #canvasWidth -> 300.0.
         #lines -> #( ).
+        #lineCount -> 0.
         #status -> ''
     }
 ]
@@ -7518,67 +7522,61 @@ DrawingViewPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #save -> [
-    | opt summary next log |
-    opt := model at: #selectedOutputOption.
-    summary := (opt asString = 'Lines')
-        ifTrue: [ 'Save: JustLines' ]
-        ifFalse: [ 'Save: All' ].
-    log := summary, ' — save requested', String crlf, (model at: #logs) asString.
-    next := model at: #logs putImmutable: log.
-    next at: #status putImmutable: summary
-].
+            | opt summary next |
+            opt := model at: #selectedOutputOption.
+            summary := (opt asString = 'Lines') ifTrue: [ 'Save: JustLines' ] ifFalse: [ 'Save: All' ].
+            next := model at: #logs putImmutable: (summary , ' | ' , (model at: #logs) asString).
+            next at: #status putImmutable: summary
+        ].
         #pointDrawn -> [
-    | x y line next |
-    x := ((msg at: #x) == nil) ifTrue: [ 0 ] ifFalse: [ msg at: #x ].
-    y := ((msg at: #y) == nil) ifTrue: [ 0 ] ifFalse: [ msg at: #y ].
-    line := 'PointDrawnCommand executed.', String crlf, 'Point: ', x asString, ':', y asString.
-    next := model at: #logs putImmutable: (line, String crlf, (model at: #logs) asString).
-    next at: #status putImmutable: 'Point drawn'
-].
+            | x y next |
+            x := ((msg at: #x) == nil) ifTrue: [ 0 ] ifFalse: [ msg at: #x ].
+            y := ((msg at: #y) == nil) ifTrue: [ 0 ] ifFalse: [ msg at: #y ].
+            next := model at: #logs putImmutable: ('Point ' , x asString , ':' , y asString , ' | ' , (model at: #logs) asString).
+            next at: #status putImmutable: 'Point drawn'
+        ].
         #drawingLineStarted -> [
-    | next x y line log |
-    x := 0.
-    y := 0.
-    (msg at: #value) isKindOf: Dictionary ifTrue: [
-        x := ((msg at: #value) at: #x) ifNil: [ 0 ].
-        y := ((msg at: #value) at: #y) ifNil: [ 0 ]
-    ].
-    line := 'DrawingLineStartedCommand executed.', String crlf, 'Point: ', x asString, ':', y asString.
-    log := line, '
-', (model at: #logs) asString.
-    next := model at: #logs putImmutable: log.
-    next at: #status putImmutable: line
-].
+            | next |
+            next := model at: #logs putImmutable: ('Line started | ' , (model at: #logs) asString).
+            next at: #status putImmutable: 'Drawing line started'
+        ].
         #drawingLineCancelled -> [
-    | log next |
-    log := 'DrawingLineCancelledCommand executed.', String crlf, '', String crlf, '', (model at: #logs) asString.
-    next := model at: #logs putImmutable: log.
-    next at: #status putImmutable: 'Drawing line cancelled'
-].
+            | next |
+            next := model at: #logs putImmutable: ('Line cancelled | ' , (model at: #logs) asString).
+            next at: #status putImmutable: 'Drawing line cancelled'
+        ].
         #drawingLineCompleted -> [
-    | next count log |
-    count := ((msg at: #value) == nil) ifTrue: [ 10 ] ifFalse: [ msg at: #value ].
-    log := 'DrawingLineCompletedCommand executed.', String crlf, 'Line points count: ', count asString, String crlf, (model at: #logs) asString.
-    next := model at: #logs putImmutable: log.
-    next at: #status putImmutable: ('Line completed (' , count asString , ' pts)')
-].
+            | next count |
+            count := ((msg at: #value) == nil) ifTrue: [ 10 ] ifFalse: [ msg at: #value ].
+            next := model at: #logs putImmutable: ('Line completed ' , count asString , ' pts | ' , (model at: #logs) asString).
+            next at: #status putImmutable: ('Line completed (' , count asString , ' pts)')
+        ].
         #clearLines -> [
-| next |
-next := model at: #lines putImmutable: #( ).
-next := next at: #logs putImmutable: ('ClearLinesCommand executed. ' , (model at: #logs) asString).
-next at: #status putImmutable: 'Cleared lines'
-].
+            | next |
+            next := model at: #lines putImmutable: #( ).
+            next := next at: #lineCount putImmutable: 0.
+            next := next at: #logs putImmutable: ('Cleared | ' , (model at: #logs) asString).
+            next at: #status putImmutable: 'Cleared lines'
+        ].
         #addNewLine -> [
-            model at: #lines putImmutable: ((model at: #lines) addImmutable: ('Line ', (((model at: #lines) size) + 1) asString, ': 10 pts, width 10 @ ', ((((model at: #canvasWidth) > 1) ifTrue: [ model at: #canvasWidth ] ifFalse: [ 200 ])) asString, 'x', ((((model at: #canvasHeight) > 1) ifTrue: [ model at: #canvasHeight ] ifFalse: [ 200 ])) asString))
+            | next n line |
+            n := ((model at: #lines) size) + 1.
+            line := 'Line ' , n asString , ': 10 pts @ ' , (model at: #canvasWidth) asString , 'x' , (model at: #canvasHeight) asString.
+            next := model at: #lines putImmutable: ((model at: #lines) addImmutable: line).
+            next := next at: #lineCount putImmutable: n.
+            next at: #status putImmutable: ('Added ' , line)
         ].
         #generateImageButtonClicked -> [
-            model at: #status putImmutable: 'generate Image'
+            model at: #status putImmutable: ('Generated image from ' , ((model at: #lines) size) asString , ' lines')
         ].
         #getCurrentDrawingViewImageClicked -> [
-            model at: #status putImmutable: 'get Current Drawing View Image'
+            model at: #status putImmutable: 'Current drawing image requested'
         ].
         #loadPointsButtonClicked -> [
-            model at: #status putImmutable: 'load Points'
+            | next |
+            next := model at: #lines putImmutable: #( 'Loaded line A' 'Loaded line B' 'Loaded line C' ).
+            next := next at: #lineCount putImmutable: 3.
+            next at: #status putImmutable: 'Loaded 3 sample lines'
         ].
         #_ -> [ model ]
     }
@@ -7649,25 +7647,29 @@ DrawingViewPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 onTap: [ dispatch value: #generateImageButtonClicked ];
                 yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Output'; color: #black; yourself);
-                add: (ListView new items: #( ); spacing: 4; yourself);
-                yourself);
+            add: (Label new text: ('Lines: ' , ((model at: #lines) size) asString); color: #black; yourself);
+            add: (ListView new items: (model at: #lines); spacing: 4; yourself);
             add: (Button new
                 text: 'Save image';
                 padding: 14;
                 cornerRadius: 8;
-                backgroundColor: #white;
+                backgroundColor: '#1976D2';
                 fontSize: 14;
-                foregroundColor: #black;
+                foregroundColor: '#FFFFFF';
                 alignment: #stretch;
                 onTap: [ dispatch value: #save ];
                 yourself);
             add: (Label new text: 'DrawingView'; color: #black; yourself);
-            add: (Card new height: 200; cornerRadius: 8; backgroundColor: '#FAFAFA'; borderColor: '#BDBDBD'; add: (Label new text: 'Drawing'; alignment: #center; color: '#9E9E9E'; yourself); yourself);
-            add: (Image new padding: 0; yourself);
-            add: (Label new text: (model at: #logs) asString; height: 100; backgroundColor: #gray; color: #black; yourself);
+            add: (Card new
+                height: 200;
+                cornerRadius: 8;
+                backgroundColor: '#FAFAFA';
+                borderColor: '#BDBDBD';
+                onTap: [ dispatch value: #{ #type -> #pointDrawn. #x -> 42. #y -> 24 } ];
+                add: (Label new text: 'Tap canvas to simulate a point'; alignment: #center; color: '#9E9E9E'; yourself);
+                yourself);
+            add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            add: (Label new text: (model at: #logs) asString; color: #black; yourself);
             yourself);
         yourself
 ]
@@ -8219,12 +8221,16 @@ MediaElementPageApp >> init [
     ^ #{
         #shouldMute -> false.
         #shouldMuteTrigger -> false.
-        #position -> ''.
-        #duration -> ''.
-        #shouldShowPlaybackControls -> false.
+        #position -> '0:00'.
+        #duration -> '0:00'.
+        #shouldShowPlaybackControls -> true.
         #shouldLoopPlayback -> false.
         #shouldKeepScreenOn -> false.
-        #status -> ''.
+        #isPlaying -> false.
+        #playbackSpeed -> 1.0.
+        #volume -> 1.0.
+        #sourceLabel -> 'Big Buck Bunny'.
+        #status -> 'Ready'
     }
 ]
 
@@ -8244,49 +8250,78 @@ MediaElementPageApp >> update: msg model: model [
             model at: #shouldShowPlaybackControls putImmutable: (msg at: #value)
         ].
         #addHeaderClicked -> [
-            model at: #status putImmutable: 'add Header'
+            model at: #status putImmutable: 'Header added'
         ].
         #changeAspectClicked -> [
-            model at: #status putImmutable: 'change Aspect'
+            model at: #status putImmutable: 'Aspect toggled'
         ].
         #changeSourceClicked -> [
-            model at: #status putImmutable: 'change Source'
+            | next label |
+            label := (((model at: #sourceLabel) asString) = 'Big Buck Bunny') ifTrue: [ 'Elephant Dream' ] ifFalse: [ 'Big Buck Bunny' ].
+            next := model at: #sourceLabel putImmutable: label.
+            next at: #status putImmutable: ('Source: ' , label)
         ].
         #clearHeadersClicked -> [
-            model at: #status putImmutable: 'clear Headers'
+            model at: #status putImmutable: 'Headers cleared'
         ].
         #customUrlLoadButtonClicked -> [
-            model at: #status putImmutable: 'custom Url Load'
+            model at: #status putImmutable: 'Custom URL load requested'
         ].
         #displayPopup -> [
-            model at: #status putImmutable: 'Popup'
+            model at: #status putImmutable: 'Media popup requested'
         ].
         #muteClicked -> [
-            model at: #status putImmutable: 'mute'
+            | next muted |
+            muted := ((model at: #shouldMute) == true) not.
+            next := model at: #shouldMute putImmutable: muted.
+            next at: #status putImmutable: (muted ifTrue: [ 'Muted' ] ifFalse: [ 'Unmuted' ])
         ].
         #pauseClicked -> [
-            model at: #status putImmutable: 'pause'
+            | next |
+            next := model at: #isPlaying putImmutable: false.
+            next at: #status putImmutable: 'Paused'
         ].
         #playClicked -> [
-            model at: #status putImmutable: 'play'
+            | next |
+            next := model at: #isPlaying putImmutable: true.
+            next at: #status putImmutable: 'Playing'
         ].
         #speedMinusClicked -> [
-            model at: #status putImmutable: 'speed Minus'
+            | next speed |
+            speed := (model at: #playbackSpeed) - 0.25.
+            (speed < 0.25) ifTrue: [ speed := 0.25 ].
+            next := model at: #playbackSpeed putImmutable: speed.
+            next at: #status putImmutable: ('Speed ' , speed asString)
         ].
         #speedPlusClicked -> [
-            model at: #status putImmutable: 'speed Plus'
+            | next speed |
+            speed := (model at: #playbackSpeed) + 0.25.
+            (speed > 2.0) ifTrue: [ speed := 2.0 ].
+            next := model at: #playbackSpeed putImmutable: speed.
+            next at: #status putImmutable: ('Speed ' , speed asString)
         ].
         #stopClicked -> [
-            model at: #status putImmutable: 'stop'
+            | next |
+            next := model at: #isPlaying putImmutable: false.
+            next := next at: #position putImmutable: '0:00'.
+            next at: #status putImmutable: 'Stopped'
         ].
         #todoGap -> [
             model at: #status putImmutable: 'todo Gap'
         ].
         #volumeMinusClicked -> [
-            model at: #status putImmutable: 'volume Minus'
+            | next vol |
+            vol := (model at: #volume) - 0.1.
+            (vol < 0) ifTrue: [ vol := 0 ].
+            next := model at: #volume putImmutable: vol.
+            next at: #status putImmutable: ('Volume ' , vol asString)
         ].
         #volumePlusClicked -> [
-            model at: #status putImmutable: 'volume Plus'
+            | next vol |
+            vol := (model at: #volume) + 0.1.
+            (vol > 1) ifTrue: [ vol := 1 ].
+            next := model at: #volume putImmutable: vol.
+            next at: #status putImmutable: ('Volume ' , vol asString)
         ].
         #_ -> [ model ]
     }

@@ -307,5 +307,22 @@ public static class MauiBehaviorRemigrateContracts
                 "setStyle"
             ],
             ["setRed", "setGreen", "setBlue", "setStyle"]),
+        new(
+            "MediaElement",
+            [
+                "isPlaying",
+                "Playing",
+                "playClicked",
+                "pauseClicked"
+            ],
+            ["playClicked", "pauseClicked", "stopClicked", "muteClicked"]),
+        new(
+            "DrawingView",
+            [
+                "addNewLine",
+                "Cleared lines",
+                "Loaded 3 sample lines"
+            ],
+            ["addNewLine", "clearLines", "loadPointsButtonClicked"]),
     ];
 }
