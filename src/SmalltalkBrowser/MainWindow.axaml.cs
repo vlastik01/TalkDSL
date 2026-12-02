@@ -3674,9 +3674,12 @@ public class LiveDesktopAppWindow : Window
         const int longPressMs = 500;
         var holdAnim = TryParseAnimationSpec(
             animateOnTap, out var holdKind, out var holdTo, out var holdMs, out var holdOpacity);
-        // TouchBehavior PressedScale/Opacity: hold while pressed (not a release-only pulse).
-        var holdScaleFade = holdAnim &&
-            holdKind.TrimStart('#').ToLowerInvariant() is "scalepulse" or "scaleto" or "fadepulse";
+        // TouchBehavior PressedScale (< 1) / PressedOpacity: hold while pressed.
+        // AnimationBehavior Anim scalePulse (to >= 1) / fadePulse: full pulse on release, then dispatch.
+        var kindNorm = holdKind.TrimStart('#').ToLowerInvariant();
+        var holdScaleFade = holdAnim && (
+            holdOpacity is not null
+            || ((kindNorm is "scalepulse" or "scaleto") && holdTo < 0.999));
         var holdColorRotation = hasPressedFill || hasPressedRotation;
         var holdWhilePressed = holdScaleFade || holdColorRotation;
         var chromeMs = pressAnimationMs > 0
