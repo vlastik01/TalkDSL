@@ -189,5 +189,9 @@ public static class MauiBehaviorRemigrateContracts
             "MultiMathExpressionConverter",
             ["multiMathValues:", "x0 + x1 + x2", ">= 60", "setX0", "Valid: Value greater than"],
             ["setX0", "setX1", "setX2"]),
+        new(
+            "SelectedItemEventArgsConverter",
+            ["onSelect:", "handleItemSelected", "has been selected", "Item 0"],
+            ["handleItemSelected"]),
     ];
 }

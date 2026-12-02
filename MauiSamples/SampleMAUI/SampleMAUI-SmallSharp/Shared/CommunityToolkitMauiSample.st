@@ -4797,10 +4797,16 @@ SelectedItemEventArgsConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         padding: 10;
-        spacing: 0;
-        add: (Label new text: 'The SelectedItemEventArgsConverter is a converter that allows users to extract the SelectedItem value from an SelectedItemChangedEventArgs object. It can subsequently be used in combination with EventToCommandBehavior.'; padding: 0; color: '#888888'; yourself);
-        add: (Label new text: (model at: #labelText) asString; padding: 0; color: '#888888'; yourself);
-        add: (ListView new items: (model at: #stringItemSource); backgroundColor: #transparent; spacing: 8; onSelect: [ :item | dispatch value: #{ #type -> #handleItemSelected. #value -> item asString } ]; yourself);
+        spacing: 12;
+        add: (Label new text: 'The SelectedItemEventArgsConverter is a converter that allows users to extract the SelectedItem value from an SelectedItemChangedEventArgs object. It can subsequently be used in combination with EventToCommandBehavior.'; color: '#888888'; yourself);
+        add: (Label new text: (model at: #labelText) asString; color: '#1C1C1E'; yourself);
+        add: (ListView new
+            items: (model at: #stringItemSource);
+            backgroundColor: #transparent;
+            spacing: 8;
+            selectedItem: (model at: #itemSelected);
+            onSelect: [ :item | dispatch value: #{ #type -> #handleItemSelected. #value -> item asString } ];
+            yourself);
         yourself
 ]
 

@@ -1122,10 +1122,15 @@ public static class SmallSharpMvuEmitter
                     !node.Attributes.ContainsKey("Spacing"))
                     cascades.Add("spacing: 8");
 
-                // Highlight the active route like MAUI ListView selection.
+                // Highlight the active route / TwoWay SelectedItem like MAUI ListView selection.
                 if (!cascades.Any(c => c.StartsWith("selectedItem:", StringComparison.Ordinal)))
                 {
-                    if (ctx.PropsByKey.ContainsKey("route"))
+                    if (node.Bindings.TryGetValue("SelectedItem", out var selItem) && selItem.Path != ".")
+                    {
+                        var selProp = ctx.EnsureProperty(selItem.Path);
+                        cascades.Add($"selectedItem: (model at: #{selProp.Key})");
+                    }
+                    else if (ctx.PropsByKey.ContainsKey("route"))
                         cascades.Add("selectedItem: (model at: #route)");
                     else if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
                     {

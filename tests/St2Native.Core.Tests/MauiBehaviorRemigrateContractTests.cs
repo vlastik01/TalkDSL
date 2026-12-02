@@ -115,6 +115,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("MathExpressionConverter", subjects);
         Assert.Contains("MultiConverter", subjects);
         Assert.Contains("MultiMathExpressionConverter", subjects);
+        Assert.Contains("SelectedItemEventArgsConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1250,6 +1251,54 @@ public class MauiBehaviorRemigrateContractTests
                     public double X0 { get; set; } = 10;
                     public double X1 { get; set; } = 20;
                     public double X2 { get; set; } = 30;
+                }
+                """),
+
+            "SelectedItemEventArgsConverter" => (
+                "SelectedItemEventArgsConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SelectedItemEventArgsConverterPage"
+                             x:DataType="local:SelectedItemEventArgsConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:SelectedItemEventArgsConverter x:Key="SelectedItemEventArgsConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10">
+                        <Label Text="{Binding LabelText}" />
+                        <ListView ItemsSource="{Binding StringItemSource}" SelectedItem="{Binding ItemSelected, Mode=TwoWay}">
+                            <ListView.Behaviors>
+                                <mct:EventToCommandBehavior
+                                    EventName="ItemSelected"
+                                    Command="{Binding HandleItemSelectedCommand}"
+                                    EventArgsConverter="{StaticResource SelectedItemEventArgsConverter}" />
+                            </ListView.Behaviors>
+                        </ListView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.Generic;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class SelectedItemEventArgsConverterViewModel {
+                    public string? ItemSelected { get; set; }
+                    public string LabelText { get; set; } = "This label will display the selected item";
+                    public IReadOnlyList<string> StringItemSource { get; } = new List<string> {
+                        "Item 0", "Item 1", "Item 2", "Item 3", "Item 4", "Item 5"
+                    };
+                    [RelayCommand]
+                    void HandleItemSelected(string? text) {
+                        if (text is not null) {
+                            LabelText = text + " has been selected";
+                            ItemSelected = null;
+                        }
+                    }
                 }
                 """),
 
