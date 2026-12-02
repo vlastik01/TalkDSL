@@ -1,3 +1,4 @@
+// Auto-generated SmallSharp NativeAOT C# Entry Point
 #nullable enable
 using System;
 using System.Collections.Concurrent;

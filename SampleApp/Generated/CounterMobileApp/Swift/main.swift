@@ -1,3 +1,4 @@
+// Auto-generated SmallSharp Swift Executable Entry Point
 import Foundation
 #if canImport(SwiftUI)
 import SwiftUI

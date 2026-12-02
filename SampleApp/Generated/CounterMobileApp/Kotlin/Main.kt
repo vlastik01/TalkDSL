@@ -1,3 +1,4 @@
+// Auto-generated SmallSharp Kotlin Runnable Entry Point
 package com.smallsharp.generated
 
 import java.awt.BorderLayout
