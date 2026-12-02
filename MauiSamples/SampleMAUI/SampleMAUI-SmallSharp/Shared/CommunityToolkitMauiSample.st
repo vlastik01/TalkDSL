@@ -8790,7 +8790,21 @@ PopupsPageApp >> init [
         #pageOverlayBackgroundColor -> ''.
         #status -> ''.
         #navigateTo -> ''.
+        #isPopupOpen -> false.
+        #popupTitle -> ''.
+        #popupBody -> ''.
+        #allowOutsideDismiss -> true
     }
+]
+
+PopupsPageApp >> openPopup: title body: body model: model [
+    <protocol: 'mvu-lifecycle'>
+    | next |
+    next := model at: #isPopupOpen putImmutable: true.
+    next := next at: #popupTitle putImmutable: title.
+    next := next at: #popupBody putImmutable: body.
+    next := next at: #allowOutsideDismiss putImmutable: true.
+    ^ next at: #status putImmutable: title
 ]
 
 PopupsPageApp >> update: msg model: model [
@@ -8799,52 +8813,51 @@ PopupsPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #closePopup -> [
+            (model
+                at: #isPopupOpen putImmutable: false)
+                at: #status putImmutable: 'Popup closed'
+        ].
         #csharpBindingPopup -> [
-| next |
-next := model at: #isPopupOpen putImmutable: true.
-next at: #status putImmutable: 'csharpBindingPopup'
-].
+            self openPopup: 'C# Binding Popup' body: 'Bound popup content.' model: model
+        ].
         #updatingPopup -> [
-| next |
-next := model at: #isPopupOpen putImmutable: true.
-next at: #status putImmutable: 'updatingPopup'
-].
+            self openPopup: 'Updating Popup' body: 'Updating popup content.' model: model
+        ].
         #showPopupContent -> [
-| next |
-next := model at: #isPopupOpen putImmutable: true.
-next at: #status putImmutable: 'showPopupContent'
-].
+            self openPopup: 'Popup Content' body: 'Shown popup content.' model: model
+        ].
         #complexPopupOpened -> [
-| next |
-next := model at: #isPopupOpen putImmutable: true.
-next at: #status putImmutable: 'complexPopupOpened'
-].
+            self openPopup: 'Complex Popup' body: 'Complex popup opened.' model: model
+        ].
         #handleButtonPopupButtonClicked -> [
-            model at: #status putImmutable: 'Button Popup'
+            self openPopup: 'Button Popup' body: 'Tap OK to dismiss.' model: model
         ].
         #handleCollectionViewPopupClicked -> [
-            model at: #status putImmutable: 'Collection View Popup'
+            self openPopup: 'Collection View Popup' body: 'Collection content placeholder.' model: model
         ].
         #handleComplexPopupClicked -> [
-            model at: #status putImmutable: 'Complex Popup'
+            self openPopup: 'Complex Popup' body: 'Complex layout placeholder.' model: model
         ].
         #handleDisappearingPopupClicked -> [
-            model at: #status putImmutable: 'Disappearing Popup'
+            self openPopup: 'Disappearing Popup' body: 'This popup can disappear.' model: model
         ].
         #handleModalPopupInCustomNavigationPage -> [
-            model at: #status putImmutable: 'Modal Popup In Custom Navigation Page'
+            self openPopup: 'Modal Popup' body: 'Modal in custom navigation.' model: model
         ].
         #handleMultipleButtonPopupButtonClicked -> [
-            model at: #status putImmutable: 'Multiple Button Popup'
+            self openPopup: 'Multiple Button Popup' body: 'Choose an action.' model: model
         ].
         #handleNoOutsideTapDismissPopupClicked -> [
-            model at: #status putImmutable: 'No Outside Tap Dismiss Popup'
+            | next |
+            next := self openPopup: 'No Outside Dismiss' body: 'Outside tap does not dismiss.' model: model.
+            next at: #allowOutsideDismiss putImmutable: false
         ].
         #handleOpenedEventSimplePopupButtonClicked -> [
-            model at: #status putImmutable: 'Opened Event Simple Popup'
+            self openPopup: 'Opened Event Popup' body: 'Opened event fired.' model: model
         ].
         #handlePopupAppThemeButtonClicked -> [
-            model at: #status putImmutable: 'Popup App Theme'
+            self openPopup: 'App Theme Popup' body: 'Theme-aware popup.' model: model
         ].
         #handlePopupLayoutAlignmentButtonClicked -> [
             | next |
@@ -8862,10 +8875,12 @@ next at: #status putImmutable: 'complexPopupOpened'
             next at: #navigateTo putImmutable: 'PopupSizingIssues'
         ].
         #handleReturnResultPopupButtonClicked -> [
-            model at: #status putImmutable: 'Return Result Popup'
+            self openPopup: 'Return Result Popup' body: 'Returns a result when closed.' model: model
         ].
         #handleSelfClosingPopupButtonClicked -> [
-            model at: #status putImmutable: 'Self Closing Popup'
+            | next |
+            next := self openPopup: 'Self Closing Popup' body: 'Closes automatically.' model: model.
+            next withCmd: (Cmd delay: 2000 key: #selfClosePopup msg: #closePopup)
         ].
         #handleShowPopupInAppearingButtonClicked -> [
             | next |
@@ -8873,10 +8888,10 @@ next at: #status putImmutable: 'complexPopupOpened'
             next at: #navigateTo putImmutable: 'ShowPopupInOnAppearing'
         ].
         #handleSimplePopupButtonClicked -> [
-            model at: #status putImmutable: 'Simple Popup'
+            self openPopup: 'Simple Popup' body: 'This is a simple popup.' model: model
         ].
         #handleSoftInputKeyboardPopupClicked -> [
-            model at: #status putImmutable: 'Soft Input Keyboard Popup'
+            self openPopup: 'Soft Input Popup' body: 'Keyboard-aware popup.' model: model
         ].
         #handleStylePopupButtonClicked -> [
             | next |
@@ -8884,13 +8899,13 @@ next at: #status putImmutable: 'complexPopupOpened'
             next at: #navigateTo putImmutable: 'StylePopup'
         ].
         #handleToggleSizePopupButtonClicked -> [
-            model at: #status putImmutable: 'Toggle Size Popup'
+            self openPopup: 'Toggle Size Popup' body: 'Toggle size demo.' model: model
         ].
         #handleTransparentPopupButtonClicked -> [
-            model at: #status putImmutable: 'Transparent Popup'
+            self openPopup: 'Transparent Popup' body: 'Transparent chrome demo.' model: model
         ].
         #handleXamlBindingPopupPopupButtonClicked -> [
-            model at: #status putImmutable: 'Xaml Binding Popup Popup'
+            self openPopup: 'XAML Binding Popup' body: 'Bound from XAML.' model: model
         ].
         #_ -> [ model ]
     }
@@ -8898,10 +8913,12 @@ next at: #status putImmutable: 'complexPopupOpened'
 
 PopupsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ ScrollView new
+    | body |
+    body := ScrollView new
         alignment: #stretch;
         add: (VerticalStack new
             spacing: 12;
+            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
             add: (Button new
                 text: 'Simple Popup';
                 padding: 14;
@@ -9141,6 +9158,28 @@ PopupsPageApp >> view: model dispatch: dispatch [
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
                 onTap: [ dispatch value: #handlePopupAppThemeButtonClicked ];
+                yourself);
+            yourself);
+        yourself.
+    ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
+    ^ Overlay new
+        backgroundColor: '#66000000';
+        add: (Card new
+            padding: 20;
+            cornerRadius: 12;
+            backgroundColor: '#FFFFFF';
+            add: (VerticalStack new
+                spacing: 12;
+                add: (Label new text: (model at: #popupTitle) asString; alignment: #center; bold; color: #black; yourself);
+                add: (Label new text: (model at: #popupBody) asString; alignment: #center; color: #black; yourself);
+                add: (Button new
+                    text: 'OK';
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #closePopup ];
+                    yourself);
                 yourself);
             yourself);
         yourself
