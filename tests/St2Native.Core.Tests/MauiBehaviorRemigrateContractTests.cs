@@ -1748,14 +1748,16 @@ public class MauiBehaviorRemigrateContractTests
                             </Image.Source>
                         </Image>
                         <Entry Text="{Binding Email}" />
+                        <Picker ItemsSource="{Binding DefaultGravatarItems}" SelectedItem="{Binding DefaultGravatarSelected}" />
                     </VerticalStackLayout>
                 </ContentPage>
                 """,
                 """
                 namespace Test;
                 public partial class GravatarImageSourceViewModel {
-                    public string Email { get; set; } = "dsiegel@avantipoint.com";
+                    public string Email { get; set; } = "";
                     public string DefaultGravatarSelected { get; set; } = "MysteryPerson";
+                    public string[] DefaultGravatarItems { get; set; } = new[] { "MysteryPerson", "Identicon" };
                 }
                 """),
 

@@ -292,9 +292,9 @@ public static class MauiBehaviorRemigrateContracts
             "GravatarImageSource",
             [
                 "gravatarUrlDefault:",
-                "dsiegel@avantipoint.com",
                 "MysteryPerson",
-                "setEmail"
+                "setEmail",
+                "Picker new"
             ],
             ["setEmail"]),
         new(

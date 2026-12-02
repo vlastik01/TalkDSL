@@ -8,7 +8,7 @@
 ## Implemented Smalltalk
 
 ```smalltalk
-#email -> 'dsiegel@avantipoint.com'.
+#email -> ''.
 #defaultGravatarSelected -> 'MysteryPerson'.
 #defaultGravatarItems -> #( 'MysteryPerson' 'FileNotFound' 'Identicon' 'MonsterId' 'Retro' 'Robohash' 'Wavatar' 'Blank' ).
 
@@ -21,5 +21,7 @@ add: (Image new
 
 ## Host / emitter notes
 
-- Interpreter: `gravatarUrlDefault:` (MD5 email + `d=` default image).
+- Interpreter: `gravatarUrlDefault:` (MD5 email + `d=` default image; empty email keeps `d=` so Default Image switches).
+- Start with empty Email — Gravatar ignores `d=` when the address already has an avatar (e.g. `dsiegel@avantipoint.com`).
 - Parser stamps `ssGravatar*` from nested Source/ImageSource; emitter emits `source:`.
+- Prefer `Picker new` for Default Image (not ListView).

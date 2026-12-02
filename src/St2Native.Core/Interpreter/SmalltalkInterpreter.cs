@@ -2257,8 +2257,6 @@ public class SmalltalkInterpreter
     private static string BuildGravatarUrl(string email, string defaultImage)
     {
         var normalized = (email ?? "").Trim().ToLowerInvariant();
-        var hashBytes = MD5.HashData(Encoding.UTF8.GetBytes(normalized));
-        var hash = Convert.ToHexString(hashBytes).ToLowerInvariant();
         var d = defaultImage.Trim() switch
         {
             "MysteryPerson" or "mp" or "" => "mp",
@@ -2271,6 +2269,13 @@ public class SmalltalkInterpreter
             "Blank" or "blank" => "blank",
             _ => defaultImage.Trim().ToLowerInvariant()
         };
+        // Empty email → no hash (MAUI IsEmpty path) but keep d= so Default Image still switches.
+        if (string.IsNullOrEmpty(normalized))
+            return $"https://www.gravatar.com/avatar/?d={Uri.EscapeDataString(d)}&s=128";
+
+        var hashBytes = MD5.HashData(Encoding.UTF8.GetBytes(normalized));
+        var hash = Convert.ToHexString(hashBytes).ToLowerInvariant();
+        // Gravatar serves a registered avatar when one exists and ignores d= unless forced.
         return $"https://www.gravatar.com/avatar/{hash}?d={Uri.EscapeDataString(d)}&s=128";
     }
 

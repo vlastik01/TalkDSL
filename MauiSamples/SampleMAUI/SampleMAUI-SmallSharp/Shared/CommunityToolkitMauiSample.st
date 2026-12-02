@@ -6152,14 +6152,24 @@ SmalltalkMVUApp subclass: #GravatarImageSourcePageApp
     classVariableNames: ''.
 
 GravatarImageSourcePageApp >> init [
+    "Start with empty Email so Default Image visibly switches (Gravatar ignores d= when the email already has an avatar — e.g. dsiegel@avantipoint.com)."
     ^ #{
         #cacheValidityInDays -> 1.
         #defaultGravatarSelected -> 'MysteryPerson'.
-        #email -> 'dsiegel@avantipoint.com'.
+        #email -> ''.
         #enableCache -> true.
+        #cacheBust -> 0.
         #defaultGravatarItems -> #( 'MysteryPerson' 'FileNotFound' 'Identicon' 'MonsterId' 'Retro' 'Robohash' 'Wavatar' 'Blank' ).
         #status -> ''
     }
+]
+
+GravatarImageSourcePageApp >> gravatarSource: model [
+    <protocol: 'ui-views'>
+    | src |
+    src := (((model at: #email) asString) gravatarUrlDefault: ((model at: #defaultGravatarSelected) asString)).
+    ((model at: #enableCache) == true) ifTrue: [ ^ src ].
+    ^ src , '&nocache=' , (model at: #cacheBust) asString
 ]
 
 GravatarImageSourcePageApp >> update: msg model: model [
@@ -6169,13 +6179,22 @@ GravatarImageSourcePageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setEmail -> [
-            model at: #email putImmutable: (msg at: #value)
+            | next |
+            next := model at: #email putImmutable: (msg at: #value).
+            next := next at: #cacheBust putImmutable: (((model at: #cacheBust) asInteger) + 1).
+            next at: #status putImmutable: 'Email updated'
         ].
         #setEnableCache -> [
-            model at: #enableCache putImmutable: (msg at: #value)
+            | next |
+            next := model at: #enableCache putImmutable: (msg at: #value).
+            next := next at: #cacheBust putImmutable: (((model at: #cacheBust) asInteger) + 1).
+            next at: #status putImmutable: (((msg at: #value) == true) ifTrue: [ 'Cache enabled' ] ifFalse: [ 'Cache disabled' ])
         ].
         #selectDefaultGravatar -> [
-            model at: #defaultGravatarSelected putImmutable: (msg at: #value) asString
+            | next |
+            next := model at: #defaultGravatarSelected putImmutable: (msg at: #value) asString.
+            next := next at: #cacheBust putImmutable: (((model at: #cacheBust) asInteger) + 1).
+            next at: #status putImmutable: ('Default Image: ' , (msg at: #value) asString)
         ].
         #setCacheValidityInDays -> [
             model at: #cacheValidityInDays putImmutable: (msg at: #value) asNumber
@@ -6187,16 +6206,20 @@ GravatarImageSourcePageApp >> update: msg model: model [
 GravatarImageSourcePageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | gravatarSrc |
-    gravatarSrc := (((model at: #email) asString) gravatarUrlDefault: ((model at: #defaultGravatarSelected) asString)).
+    gravatarSrc := self gravatarSource: model.
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
             add: (Label new text: 'GravatarImageSource allows you to use as an Image source, a users Gravatar registered image via their email address.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
+            add: (Label new text: 'Default Image applies when Email is empty or has no Gravatar. Try dsiegel@avantipoint.com for a registered avatar.'; fontSize: 12; color: '#666666'; yourself);
             add: (Label new text: 'with Image control'; color: #black; yourself);
             add: (Image new source: gravatarSrc; width: 128; height: 128; yourself);
             add: (Label new text: 'with Button control'; color: #black; yourself);
             add: (Button new
                 text: 'Button';
+                imageSource: gravatarSrc;
+                imageWidth: 28;
+                imageHeight: 28;
                 padding: 14;
                 cornerRadius: 8;
                 backgroundColor: '#1976D2';
@@ -6219,16 +6242,16 @@ GravatarImageSourcePageApp >> view: model dispatch: dispatch [
             add: (Label new text: 'Email:'; color: #black; yourself);
             add: (TextField new
                 text: (model at: #email) asString;
+                placeholder: 'email@example.com';
                 backgroundColor: '#FAFAFA';
                 onChange: [ :val | dispatch value: #{ #type -> #setEmail. #value -> val } ];
                 foregroundColor: '#000000';
                 yourself);
             add: (Label new text: 'Default Image:'; color: #black; yourself);
-            add: (ListView new
+            add: (Picker new
                 items: (model at: #defaultGravatarItems);
                 selectedItem: (model at: #defaultGravatarSelected);
                 onSelect: [ :item | dispatch value: #{ #type -> #selectDefaultGravatar. #value -> item asString } ];
-                spacing: 4;
                 yourself);
             add: (Label new text: 'Enable cache:'; color: #black; yourself);
             add: (Switch new isOn: (model at: #enableCache); onChange: [ :val | dispatch value: #{ #type -> #setEnableCache. #value -> val } ]; yourself);
@@ -6242,6 +6265,7 @@ GravatarImageSourcePageApp >> view: model dispatch: dispatch [
                 maximum: 365;
                 onChange: [ :val | dispatch value: #{ #type -> #setCacheValidityInDays. #value -> val } ];
                 yourself);
+            add: (Label new text: (model at: #status) asString; color: '#666666'; yourself);
             yourself);
         yourself
 ]
