@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <PackageReference Include="Microsoft.Maui.Graphics" Version="9.0.82" />
   </ItemGroup>
   <!-- Shipped MAUI gap resolutions — LoadCatalog merges these for every import. -->
   <ItemGroup>
