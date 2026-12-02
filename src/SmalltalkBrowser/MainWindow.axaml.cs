@@ -2700,13 +2700,19 @@ public class LiveDesktopAppWindow : Window
         if (Path.IsPathRooted(source) && File.Exists(source))
             return source;
 
+        // MAUI embedded resource ids: …Resources.Embedded.XCT.png → XCT.png
+        var leafMatch = System.Text.RegularExpressions.Regex.Match(
+            source,
+            @"([A-Za-z0-9_\-]+\.(?:png|jpe?g|gif|webp|bmp))$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var name = leafMatch.Success ? leafMatch.Groups[1].Value : Path.GetFileName(source);
         var root = _workspace.ProjectRoot;
-        var name = Path.GetFileName(source);
         var candidates = new[]
         {
             Path.Combine(root, "Assets", name),
             Path.Combine(root, "Assets", source),
             Path.Combine(root, "Resources", "Images", name),
+            Path.Combine(root, "Resources", "Embedded", name),
             Path.Combine(root, "Resources", name),
             Path.Combine(root, name),
             Path.Combine(root, source)

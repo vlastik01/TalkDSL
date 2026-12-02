@@ -571,6 +571,9 @@ public class SmalltalkInterpreter
             // MAUI EnumToIntConverter — 0-based index of receiver in names list (= underlying int for contiguous enums).
             if (selector == "enumToIntIn:" && args.Length == 1)
                 return EvalEnumToIntIn(str, args[0]);
+            // MAUI ImageResourceConverter — embedded id → leaf file name (…Embedded.XCT.png → XCT.png).
+            if (selector == "asImageResourceFileName")
+                return ToImageResourceFileName(str);
             // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
             if (selector == "colorConverterMetrics")
                 return MauiColorConverterSupport.MetricsFor(str);
@@ -1259,6 +1262,24 @@ public class SmalltalkInterpreter
         var existing = dict.Keys.FirstOrDefault(k => (k is StSymbol ks ? ks.Name : k.ToString()) == keyStr);
         if (existing is not null) dict[existing] = val;
         else dict[key] = val;
+    }
+
+    /// <summary>
+    /// Leaf file name for MAUI embedded image resource ids
+    /// (e.g. <c>CommunityToolkit.Maui.Sample.Resources.Embedded.XCT.png</c> → <c>XCT.png</c>).
+    /// </summary>
+    private static string ToImageResourceFileName(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return "";
+        var trimmed = raw.Trim();
+        var m = Regex.Match(
+            trimmed,
+            @"([A-Za-z0-9_\-]+\.(?:png|jpe?g|gif|webp|bmp))$",
+            RegexOptions.IgnoreCase);
+        if (m.Success)
+            return m.Groups[1].Value;
+        return Path.GetFileName(trimmed);
     }
 
     /// <summary>

@@ -96,6 +96,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("DoubleToIntConverter", subjects);
         Assert.Contains("EnumToBoolConverter", subjects);
         Assert.Contains("EnumToIntConverter", subjects);
+        Assert.Contains("ImageResourceConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -565,6 +566,35 @@ public class MauiBehaviorRemigrateContractTests
                     public IssueState SelectedState { get; set; } = IssueState.None;
                     public System.Collections.Generic.IReadOnlyList<string> AllStates { get; } =
                         (string[])System.Enum.GetNames(typeof(IssueState));
+                }
+                """),
+
+            "ImageResourceConverter" => (
+                "ImageResourceConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ImageResourceConverterPage"
+                             x:DataType="local:ImageResourceConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:ImageResourceConverter x:Key="ImageResourceConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout>
+                        <Image Source="{Binding XamarinImageResource, Converter={StaticResource ImageResourceConverter}}" WidthRequest="150" HeightRequest="150" />
+                        <Image Source="{Binding MauiImageResource, Converter={StaticResource ImageResourceConverter}}" WidthRequest="150" HeightRequest="150" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class ImageResourceConverterViewModel {
+                    public string XamarinImageResource { get; } = "CommunityToolkit.Maui.Sample.Resources.Embedded.XCT.png";
+                    public string MauiImageResource { get; } = "CommunityToolkit.Maui.Sample.Resources.Embedded.MCT.png";
                 }
                 """),
 

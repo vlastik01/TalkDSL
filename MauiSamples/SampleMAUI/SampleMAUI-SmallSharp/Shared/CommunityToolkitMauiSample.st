@@ -3780,7 +3780,10 @@ SmalltalkMVUApp subclass: #ImageResourceConverterPageApp
 
 ImageResourceConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #xamarinImageResource -> 'XCT.png'.
+        #mauiImageResource -> 'MCT.png'
+    }
 ]
 
 ImageResourceConverterPageApp >> update: msg model: model [
@@ -3800,9 +3803,19 @@ ImageResourceConverterPageApp >> view: model dispatch: dispatch [
         add: (Label new text: 'ImageResourceConverter converts embedded image resource ID to it ImageSource'; alignment: #center; color: '#888888'; yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Image new width: 150; height: 150; alignment: #end; yourself);
+            add: (Image new
+                source: ((model at: #xamarinImageResource) asString asImageResourceFileName);
+                width: 150;
+                height: 150;
+                alignment: #end;
+                yourself);
             add: (Label new text: '➡️'; alignment: #center; fontSize: 24; color: '#888888'; yourself);
-            add: (Image new width: 150; height: 150; alignment: #start; yourself);
+            add: (Image new
+                source: ((model at: #mauiImageResource) asString asImageResourceFileName);
+                width: 150;
+                height: 150;
+                alignment: #start;
+                yourself);
             yourself);
         yourself
 ]

@@ -331,7 +331,15 @@ public static class SmallSharpMvuEmitter
         else if (el is "Image")
         {
             if (node.Bindings.TryGetValue("Source", out var imgSrc) && imgSrc.Path != ".")
-                ctx.EnsureProperty(imgSrc.Path);
+            {
+                var prop = ctx.EnsureProperty(imgSrc.Path);
+                // Seed before EmitInit — ImageResourceConverter leaf assets (XCT.png / MCT.png).
+                if ((imgSrc.RawExpression ?? "").Contains("ImageResourceConverter", StringComparison.OrdinalIgnoreCase) &&
+                    (string.IsNullOrWhiteSpace(prop.SmallSharpDefault) || prop.SmallSharpDefault == "''"))
+                {
+                    prop.SmallSharpDefault = GuessImageResourceDefault(prop.Key, prop.ClrName);
+                }
+            }
         }
         else if (node.Bindings.TryGetValue("Text", out var lb) && lb.Path != ".")
         {
@@ -1119,7 +1127,22 @@ public static class SmallSharpMvuEmitter
                 if (node.Bindings.TryGetValue("Source", out var srcBinding) && srcBinding.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(srcBinding.Path);
-                    cascades.Insert(0, $"source: (model at: #{prop.Key}) asString");
+                    var rawSrc = srcBinding.RawExpression ?? "";
+                    if (rawSrc.Contains("ImageResourceConverter", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Embedded resource id → Assets leaf (XCT.png / MCT.png).
+                        if (string.IsNullOrWhiteSpace(prop.SmallSharpDefault) ||
+                            prop.SmallSharpDefault == "''")
+                        {
+                            prop.SmallSharpDefault = GuessImageResourceDefault(prop.Key, prop.ClrName);
+                        }
+                        cascades.Insert(0,
+                            $"source: ((model at: #{prop.Key}) asString asImageResourceFileName)");
+                    }
+                    else
+                    {
+                        cascades.Insert(0, $"source: (model at: #{prop.Key}) asString");
+                    }
                 }
                 else if (node.Attributes.TryGetValue("Source", out var src))
                     cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(src)}");
@@ -2094,6 +2117,21 @@ public static class SmallSharpMvuEmitter
             new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
         cascades.Add(
             "onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ]");
+    }
+
+    /// <summary>
+    /// Sample defaults for ImageResourceConverter properties when VM init is not lowered.
+    /// </summary>
+    private static string GuessImageResourceDefault(string key, string clrName)
+    {
+        var blob = key + " " + clrName;
+        if (blob.Contains("xamarin", StringComparison.OrdinalIgnoreCase) ||
+            blob.Contains("xct", StringComparison.OrdinalIgnoreCase))
+            return "'XCT.png'";
+        if (blob.Contains("maui", StringComparison.OrdinalIgnoreCase) ||
+            blob.Contains("mct", StringComparison.OrdinalIgnoreCase))
+            return "'MCT.png'";
+        return "'dotnet_bot.png'";
     }
 
     /// <summary>

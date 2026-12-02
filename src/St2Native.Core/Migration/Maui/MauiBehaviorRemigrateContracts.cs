@@ -113,5 +113,9 @@ public static class MauiBehaviorRemigrateContracts
             "EnumToIntConverter",
             ["Picker new", "mauiIssueStateNames", "enumToIntIn:", "selectState", "allStates"],
             ["selectState"]),
+        new(
+            "ImageResourceConverter",
+            ["asImageResourceFileName", "XCT.png", "MCT.png", "Image new"],
+            []),
     ];
 }
