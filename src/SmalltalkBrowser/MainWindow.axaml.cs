@@ -3016,7 +3016,8 @@ public class LiveDesktopAppWindow : Window
         s = s.Trim().Trim('\'', '"');
         if (string.IsNullOrWhiteSpace(s))
             return new Avalonia.CornerRadius(fallback);
-        var parts = s.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        // Accept "32,0,0,32", "32, 0, 0, 32", or space-separated.
+        var parts = s.Split(new[] { ',', ' ' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 1 && double.TryParse(parts[0], System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var uniform))
             return new Avalonia.CornerRadius(uniform);

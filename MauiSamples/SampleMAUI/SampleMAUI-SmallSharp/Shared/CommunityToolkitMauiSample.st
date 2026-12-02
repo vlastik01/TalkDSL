@@ -6194,7 +6194,7 @@ GravatarImageSourcePageApp >> update: msg model: model [
             | next |
             next := model at: #defaultGravatarSelected putImmutable: (msg at: #value) asString.
             next := next at: #cacheBust putImmutable: (((model at: #cacheBust) asInteger) + 1).
-            next at: #status putImmutable: ('Default Image: ' , (msg at: #value) asString)
+            next at: #status putImmutable: ''
         ].
         #setCacheValidityInDays -> [
             model at: #cacheValidityInDays putImmutable: (msg at: #value) asNumber
@@ -10864,7 +10864,7 @@ AppShellApp >> sampleStatusText: sampleModel [
 
 AppShellApp >> detailBody: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | route sample page status body |
+    | route sample page body |
     route := (model at: #route) asString.
     sample := (model at: #sample) asString.
     (sample size > 0) ifTrue: [
@@ -10872,23 +10872,12 @@ AppShellApp >> detailBody: model dispatch: dispatch [
         (page == nil) ifTrue: [
             ^ Label new text: ('No PageApp mapped for ' , sample); color: '#B00020'; yourself
         ].
+        "Return the sample view directly so nested ScrollViews keep a bounded height
+         and can scroll (DockPanel + status footer was clipping Enable cache / sliders)."
         body := page new
             view: (model at: #sampleModel)
             dispatch: [ :m | dispatch value: #{ #type -> #sampleMsg. #msg -> m } ].
-        status := self sampleStatusText: (model at: #sampleModel).
-        (status size = 0) ifTrue: [ ^ body ].
-        "Keep sample body as DockPanel fill so ScrollView / ListView still scroll."
-        ^ DockPanel new
-            backgroundColor: '#FFFFFF';
-            add: (Label new
-                dock: #bottom;
-                text: status;
-                padding: 12;
-                fontSize: 13;
-                color: '#3C3C43';
-                yourself);
-            add: body;
-            yourself
+        ^ body
     ].
     ^ route match: #{
         'Welcome' -> [ self welcomeBody ].
