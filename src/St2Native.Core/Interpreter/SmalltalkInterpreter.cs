@@ -467,6 +467,12 @@ public class SmalltalkInterpreter
                     return dn;
                 return 0.0;
             }
+            // MAUI DatePicker / DateTimeOffsetConverter — today's yyyy-MM-dd (any receiver).
+            if (selector == "todayDateString")
+                return DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            // DateTimeOffset.ToString() stand-in: "M/d/yyyy h:mm:ss tt +00:00" (en-US, UTC midnight).
+            if (selector == "asDateTimeOffsetDisplay")
+                return FormatDateTimeOffsetDisplay(str);
             // MAUI NumericValidationBehavior — nil when not a number (NaN path).
             if (selector == "tryParseFloat")
             {
@@ -1217,6 +1223,33 @@ public class SmalltalkInterpreter
         var existing = dict.Keys.FirstOrDefault(k => (k is StSymbol ks ? ks.Name : k.ToString()) == keyStr);
         if (existing is not null) dict[existing] = val;
         else dict[key] = val;
+    }
+
+    /// <summary>
+    /// Formats a date string as MAUI <c>DateTimeOffset.ToString()</c> for en-US with UTC offset
+    /// (e.g. <c>12/31/2026 12:00:00 AM +00:00</c>).
+    /// </summary>
+    private static string FormatDateTimeOffsetDisplay(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return FormatDateTimeOffsetDisplay(DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+
+        var trimmed = raw.Trim();
+        DateTime date;
+        if (!DateTime.TryParseExact(
+                trimmed,
+                new[] { "yyyy-MM-dd", "M/d/yyyy", "MM/dd/yyyy", "yyyy/MM/dd" },
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None,
+                out date) &&
+            !DateTime.TryParse(trimmed, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out date))
+        {
+            date = DateTime.Today;
+        }
+
+        var dto = new DateTimeOffset(date.Date, TimeSpan.Zero);
+        return dto.ToString("M/d/yyyy h:mm:ss tt zzz", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
     }
 
     /// <summary>

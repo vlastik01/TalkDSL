@@ -864,6 +864,42 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "DatePicker":
+            {
+                var raw = node.StringProp("value", "") is { Length: > 0 } v
+                    ? v
+                    : node.StringProp("date", "");
+                var picker = new CalendarDatePicker
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    MinHeight = 40,
+                    Width = 220
+                };
+                if (DateTime.TryParseExact(
+                        raw.Trim(),
+                        new[] { "yyyy-MM-dd", "M/d/yyyy", "MM/dd/yyyy" },
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None,
+                        out var selected) ||
+                    DateTime.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out selected))
+                    picker.SelectedDate = selected;
+                var onChange = node.GetProp("onChange");
+                if (onChange is not null)
+                {
+                    var last = picker.SelectedDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                    picker.SelectedDateChanged += (_, _) =>
+                    {
+                        var now = picker.SelectedDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                        if (string.Equals(now, last, StringComparison.Ordinal)) return;
+                        last = now;
+                        SmallSharpRuntime.CallBlock(onChange, now);
+                    };
+                }
+                control = picker;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "TextField":
             {
                 var tb = new TextBox

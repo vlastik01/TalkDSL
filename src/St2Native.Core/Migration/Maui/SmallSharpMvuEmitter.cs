@@ -123,6 +123,8 @@ public static class SmallSharpMvuEmitter
         public List<MauiStateProperty> OrderedProps { get; } = new();
         public Dictionary<string, MauiCommandInfo> CommandsByName { get; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> EditableKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Property keys bound through <c>DateTimeOffsetConverter</c> (Label shows offset display).</summary>
+        public HashSet<string> DateTimeOffsetKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
         public int WidgetsMapped { get; set; }
         public int PropertiesEmitted => OrderedProps.Count;
         public int CommandsEmitted => CommandsByName.Count;
@@ -281,17 +283,23 @@ public static class SmallSharpMvuEmitter
                 ctx.EditableKeys.Add(prop.Key);
             }
         }
-        else if (el is "SearchBar" or "DatePicker")
+        else if (el is "SearchBar")
         {
             if (node.Bindings.TryGetValue("Text", out var searchText) && searchText.Path != ".")
             {
                 var prop = ctx.EnsureProperty(searchText.Path);
                 ctx.EditableKeys.Add(prop.Key);
             }
-            else if (node.Bindings.TryGetValue("Date", out var dateBind) && dateBind.Path != ".")
+        }
+        else if (el is "DatePicker")
+        {
+            if (node.Bindings.TryGetValue("Date", out var dateBind) && dateBind.Path != ".")
             {
                 var prop = ctx.EnsureProperty(dateBind.Path);
+                prop.SmallSharpDefault = "'' todayDateString";
                 ctx.EditableKeys.Add(prop.Key);
+                if ((dateBind.RawExpression ?? "").Contains("DateTimeOffsetConverter", StringComparison.OrdinalIgnoreCase))
+                    ctx.DateTimeOffsetKeys.Add(prop.Key);
             }
         }
         else if (el is "CollectionView" or "ListView" or "CarouselView" or "Picker")
@@ -777,7 +785,8 @@ public static class SmallSharpMvuEmitter
             "FlexLayout" => "HorizontalStack",
             "Label" => "Label",
             "Button" or "ImageButton" => "Button",
-            "Entry" or "Editor" or "SearchBar" or "DatePicker" => "TextField",
+            "Entry" or "Editor" or "SearchBar" => "TextField",
+            "DatePicker" => "DatePicker",
             "Switch" or "CheckBox" or "RadioButton" => "Switch",
             "Slider" => "Slider",
             "Stepper" => "Stepper",
@@ -926,6 +935,27 @@ public static class SmallSharpMvuEmitter
                     cascades.Add($"nextFocusKey: #{MauiNaming.ToCamelCase(nextFocusKey)}");
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
                 AppendHoistedAnimations(node, cascades);
+                break;
+            }
+
+            case "DatePicker":
+            {
+                if (node.Bindings.TryGetValue("Date", out var dateBinding) && dateBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(dateBinding.Path);
+                    prop.SmallSharpDefault = "'' todayDateString";
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    if ((dateBinding.RawExpression ?? "").Contains("DateTimeOffsetConverter", StringComparison.OrdinalIgnoreCase))
+                        ctx.DateTimeOffsetKeys.Add(prop.Key);
+                    cascades.Insert(0, $"value: (model at: #{prop.Key}) asString");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+                else
+                {
+                    cascades.Insert(0, "value: ('' todayDateString)");
+                }
+
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
                 break;
             }
 
@@ -1877,6 +1907,10 @@ public static class SmallSharpMvuEmitter
                 return $"({compareExpr}) asString";
 
             var prop = ctx.EnsureProperty(binding.Path);
+            // DateTimeOffsetConverter demo Label shows "M/d/yyyy h:mm:ss tt +00:00".
+            if (ctx.DateTimeOffsetKeys.Contains(prop.Key))
+                return $"((model at: #{prop.Key}) asString asDateTimeOffsetDisplay)";
+
             var valExpr = $"(model at: #{prop.Key}) asString";
 
             if (!string.IsNullOrEmpty(binding.StringFormat))

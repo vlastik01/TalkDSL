@@ -7,27 +7,32 @@
 
 ## Implemented Smalltalk
 
-`DatePicker` → `TextField` holding ISO/date string + bound `#selectedDate` (or `#theDate` for `DateTimeOffset` demos).
+MAUI `DatePicker` → TalkDSL `DatePicker` (`value:` / `onChange:` with `yyyy-MM-dd`).
 
 ```smalltalk
 "In init"
-#selectedDate -> '2024-01-01'.
+#theDate -> ('' todayDateString).
 
 "In update:model:"
-#setSelectedDate -> [
-    model at: #selectedDate putImmutable: (msg at: #value) asString
+#setTheDate -> [
+    model at: #theDate putImmutable: (msg at: #value) asString
 ].
 
 "In view:dispatch: — DateTimeOffsetConverterPageApp"
-add: (TextField new
-    text: (model at: #selectedDate) asString;
-    placeholder: 'YYYY-MM-DD';
-    onChange: [ :val | dispatch value: #{ #type -> #setSelectedDate. #value -> val } ];
+add: (DatePicker new
+    value: (model at: #theDate) asString;
+    alignment: #center;
+    onChange: [ :val | dispatch value: #{ #type -> #setTheDate. #value -> val } ];
     yourself);
-add: (Label new text: (model at: #theDate) asString; yourself);
+add: (Label new
+    text: ((model at: #theDate) asString asDateTimeOffsetDisplay);
+    alignment: #center;
+    bold;
+    yourself);
 ```
 
 ## Host / emitter notes
 
-- Optional later: first-class `DatePicker` host; until then compose with `TextField`.
-- Keep `DateTimeOffset` display as `Label` bound from converter logic in `update:model:`.
+- Live + desktop: Avalonia `CalendarDatePicker`.
+- Interpreter: `todayDateString`, `asDateTimeOffsetDisplay` (en-US `DateTimeOffset` midnight UTC).
+- `Date` binding with `DateTimeOffsetConverter` marks the model key for offset Label text.

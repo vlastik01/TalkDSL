@@ -897,6 +897,23 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "DatePicker",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "value onChange",
+            Comment: "Calendar date picker (MAUI DatePicker). value: is yyyy-MM-dd; onChange: receives the same string.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("DatePicker", "value:", "content", false,
+                    "\"Selected date as yyyy-MM-dd (or empty).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "dateString"),
+                M("DatePicker", "onChange:", "events", false,
+                    "\"One-arg block invoked with the selected yyyy-MM-dd string.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock")
+            }),
+
+        new(
             Name: "Slider",
             SuperclassName: "View",
             PackageName: UiPackage,

@@ -1298,6 +1298,12 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "DatePicker":
+            {
+                control = BuildDatePickerControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "TextField":
             {
                 var tb = new TextBox
@@ -2198,6 +2204,61 @@ public class LiveDesktopAppWindow : Window
         value = 0;
         return false;
     }
+
+    /// <summary>
+    /// MAUI <c>DatePicker</c> → Avalonia <see cref="CalendarDatePicker"/> (calendar popup).
+    /// <c>value:</c> / onChange: use <c>yyyy-MM-dd</c> strings.
+    /// </summary>
+    private Control BuildDatePickerControl(StWidgetNode node)
+    {
+        var raw = PropAsString(GetProp(node, "value")) ?? PropAsString(GetProp(node, "date")) ?? "";
+        var picker = new CalendarDatePicker
+        {
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+            MinHeight = 40,
+            Width = 220
+        };
+        if (TryParseDateOnly(raw, out var selected))
+            picker.SelectedDate = selected;
+
+        if (GetProp(node, "onChange") is StBlock changeBlock)
+        {
+            var last = FormatDateOnly(picker.SelectedDate);
+            picker.SelectedDateChanged += (_, _) =>
+            {
+                var now = FormatDateOnly(picker.SelectedDate);
+                if (string.Equals(now, last, StringComparison.Ordinal))
+                    return;
+                last = now;
+                EnqueueMvuWork(() => changeBlock.Value(now));
+            };
+        }
+
+        return picker;
+    }
+
+    private static bool TryParseDateOnly(string raw, out DateTime date)
+    {
+        date = default;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+        return DateTime.TryParseExact(
+                   raw.Trim(),
+                   new[] { "yyyy-MM-dd", "M/d/yyyy", "MM/dd/yyyy", "yyyy/MM/dd" },
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   System.Globalization.DateTimeStyles.None,
+                   out date) ||
+               DateTime.TryParse(
+                   raw.Trim(),
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   System.Globalization.DateTimeStyles.None,
+                   out date);
+    }
+
+    private static string FormatDateOnly(DateTime? date)
+        => date is { } d
+            ? d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            : "";
 
     private Control BuildImageControl(StWidgetNode node)
     {

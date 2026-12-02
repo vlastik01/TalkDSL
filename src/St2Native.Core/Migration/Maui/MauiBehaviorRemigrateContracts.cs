@@ -97,5 +97,9 @@ public static class MauiBehaviorRemigrateContracts
             "CompareConverter",
             ["Slider new", "min: 0", "max: 10", "compareConverter:", "setSliderValue", "#90EE90", "#DB7093"],
             ["setSliderValue"]),
+        new(
+            "DateTimeOffsetConverter",
+            ["DatePicker new", "todayDateString", "asDateTimeOffsetDisplay", "setTheDate"],
+            ["setTheDate"]),
     ];
 }

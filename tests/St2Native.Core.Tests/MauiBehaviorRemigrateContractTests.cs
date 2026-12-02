@@ -92,6 +92,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ByteArrayToImageSourceConverter", subjects);
         Assert.Contains("ColorsConverter", subjects);
         Assert.Contains("CompareConverter", subjects);
+        Assert.Contains("DateTimeOffsetConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -426,6 +427,35 @@ public class MauiBehaviorRemigrateContractTests
                     public double SliderValue { get; set; } = 0.5;
                 }
                 public class CompareDoubleToColorConverter { }
+                """),
+
+            "DateTimeOffsetConverter" => (
+                "DateTimeOffsetConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.DateTimeOffsetConverterPage"
+                             x:DataType="local:DateTimeOffsetConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:DateTimeOffsetConverter x:Key="DateTimeOffsetConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout>
+                        <Label Text="The DatePicker below is bound to a Property of type DateTimeOffset." />
+                        <DatePicker Date="{Binding TheDate, Converter={StaticResource DateTimeOffsetConverter}}" />
+                        <Label Text="{Binding TheDate}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class DateTimeOffsetConverterViewModel {
+                    public System.DateTimeOffset TheDate { get; set; } = System.DateTimeOffset.Now;
+                }
                 """),
 
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")

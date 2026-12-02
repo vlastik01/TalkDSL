@@ -3576,7 +3576,7 @@ SmalltalkMVUApp subclass: #DateTimeOffsetConverterPageApp
 DateTimeOffsetConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #theDate -> ''
+        #theDate -> ('' todayDateString)
     }
 ]
 
@@ -3586,6 +3586,9 @@ DateTimeOffsetConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #setTheDate -> [
+            model at: #theDate putImmutable: (msg at: #value) asString
+        ].
         #_ -> [ model ]
     }
 ]
@@ -3599,15 +3602,19 @@ DateTimeOffsetConverterPageApp >> view: model dispatch: dispatch [
             padding: 16;
             alignment: #center;
             bold;
-            color: #black;
+            color: '#1C1C1E';
             yourself);
-        add: (TextField new placeholder: 'YYYY-MM-DD'; backgroundColor: '#FAFAFA'; yourself);
+        add: (DatePicker new
+            value: (model at: #theDate) asString;
+            alignment: #center;
+            onChange: [ :val | dispatch value: #{ #type -> #setTheDate. #value -> val } ];
+            yourself);
         add: (Label new
-            text: (model at: #theDate) asString;
+            text: ((model at: #theDate) asString asDateTimeOffsetDisplay);
             padding: 16;
             alignment: #center;
             bold;
-            color: #black;
+            color: '#1C1C1E';
             yourself);
         yourself
 ]
