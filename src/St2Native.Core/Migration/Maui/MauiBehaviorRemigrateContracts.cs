@@ -263,5 +263,14 @@ public static class MauiBehaviorRemigrateContracts
                 "operationResult"
             ],
             ["showKeyboard", "hideKeyboard", "isKeyboardShowing"]),
+        new(
+            "GravatarImageSource",
+            [
+                "gravatarUrlDefault:",
+                "dsiegel@avantipoint.com",
+                "MysteryPerson",
+                "setEmail"
+            ],
+            ["setEmail"]),
     ];
 }

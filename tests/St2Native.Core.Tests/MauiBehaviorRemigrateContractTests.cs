@@ -124,6 +124,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("FolderPicker", subjects);
         Assert.Contains("ColorAnimationExtensions", subjects);
         Assert.Contains("KeyboardExtensions", subjects);
+        Assert.Contains("GravatarImageSource", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1611,6 +1612,34 @@ public class MauiBehaviorRemigrateContractTests
                     [RelayCommand] void OnIsKeyboardShowing() {
                         OperationResult = SoftKeyboardOpen ? "Soft Input Is Currently Showing" : "Soft Input Is Currently Hidden";
                     }
+                }
+                """),
+
+            "GravatarImageSource" => (
+                "GravatarImageSourcePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.GravatarImageSourcePage"
+                             x:DataType="local:GravatarImageSourceViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Image HeightRequest="128" WidthRequest="128">
+                            <Image.Source>
+                                <mct:GravatarImageSource Email="{Binding Email}" Image="{Binding DefaultGravatarSelected}" />
+                            </Image.Source>
+                        </Image>
+                        <Entry Text="{Binding Email}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class GravatarImageSourceViewModel {
+                    public string Email { get; set; } = "dsiegel@avantipoint.com";
+                    public string DefaultGravatarSelected { get; set; } = "MysteryPerson";
                 }
                 """),
 

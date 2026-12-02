@@ -1203,7 +1203,11 @@ public static class SmallSharpMvuEmitter
 
             case "Image":
             {
-                if (node.Bindings.TryGetValue("Source", out var srcBinding) && srcBinding.Path != ".")
+                if (TryEmitGravatarSource(node, ctx, cascades))
+                {
+                    // GravatarImageSource → gravatarUrlDefault:
+                }
+                else if (node.Bindings.TryGetValue("Source", out var srcBinding) && srcBinding.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(srcBinding.Path);
                     var rawSrc = srcBinding.RawExpression ?? "";
@@ -2775,6 +2779,39 @@ public static class SmallSharpMvuEmitter
             expr = math;
         }
 
+        return true;
+    }
+
+    /// <summary>
+    /// Emit Image <c>source:</c> from stamped <c>GravatarImageSource</c> Email/Image bindings.
+    /// </summary>
+    private static bool TryEmitGravatarSource(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<string> cascades)
+    {
+        if (!node.Attributes.TryGetValue("ssGravatar", out var flag) ||
+            !flag.Equals("true", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var emailPath = node.Attributes.GetValueOrDefault("ssGravatarEmailPath") ?? "Email";
+        var defaultPath = node.Attributes.GetValueOrDefault("ssGravatarDefaultPath") ?? "DefaultGravatarSelected";
+        var emailProp = ctx.EnsureProperty(emailPath);
+        if (string.IsNullOrWhiteSpace(emailProp.SmallSharpDefault) || emailProp.SmallSharpDefault == "''")
+            emailProp.SmallSharpDefault = MauiNaming.EscapeSmalltalkString("dsiegel@avantipoint.com");
+        var defaultProp = ctx.EnsureProperty(defaultPath);
+        if (string.IsNullOrWhiteSpace(defaultProp.SmallSharpDefault) || defaultProp.SmallSharpDefault == "''")
+            defaultProp.SmallSharpDefault = MauiNaming.EscapeSmalltalkString("MysteryPerson");
+
+        var itemsProp = ctx.EnsureProperty("DefaultGravatarItems", isCollection: true);
+        if (string.IsNullOrWhiteSpace(itemsProp.SmallSharpDefault) || itemsProp.SmallSharpDefault == "#( )")
+        {
+            itemsProp.SmallSharpDefault =
+                "#( 'MysteryPerson' 'FileNotFound' 'Identicon' 'MonsterId' 'Retro' 'Robohash' 'Wavatar' 'Blank' )";
+        }
+
+        cascades.Insert(0,
+            $"source: (((model at: #{emailProp.Key}) asString) gravatarUrlDefault: ((model at: #{defaultProp.Key}) asString))");
         return true;
     }
 

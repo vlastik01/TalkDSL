@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
 using St2Native.Core.Parsing;
@@ -623,6 +625,9 @@ public class SmalltalkInterpreter
                     .Cast<object?>()
                     .ToList();
             }
+            // MAUI GravatarImageSource — email → https://www.gravatar.com/avatar/{md5}?d=…
+            if (selector == "gravatarUrlDefault:" && args.Length == 1)
+                return BuildGravatarUrl(str, args[0]?.ToString() ?? "mp");
             // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
             if (selector == "colorConverterMetrics")
                 return MauiColorConverterSupport.MetricsFor(str);
@@ -2174,6 +2179,26 @@ public class SmalltalkInterpreter
         double or float or decimal => Convert.ToDouble(val) != 0.0,
         _ => true
     };
+
+    private static string BuildGravatarUrl(string email, string defaultImage)
+    {
+        var normalized = (email ?? "").Trim().ToLowerInvariant();
+        var hashBytes = MD5.HashData(Encoding.UTF8.GetBytes(normalized));
+        var hash = Convert.ToHexString(hashBytes).ToLowerInvariant();
+        var d = defaultImage.Trim() switch
+        {
+            "MysteryPerson" or "mp" or "" => "mp",
+            "FileNotFound" or "404" => "404",
+            "Identicon" or "identicon" => "identicon",
+            "MonsterId" or "monsterid" => "monsterid",
+            "Wavatar" or "wavatar" => "wavatar",
+            "Retro" or "retro" => "retro",
+            "Robohash" or "robohash" => "robohash",
+            "Blank" or "blank" => "blank",
+            _ => defaultImage.Trim().ToLowerInvariant()
+        };
+        return $"https://www.gravatar.com/avatar/{hash}?d={Uri.EscapeDataString(d)}&s=128";
+    }
 
     private object? EvalOptionMerge(object? m1, object? m2, object? fn)
     {

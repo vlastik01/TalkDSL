@@ -5842,11 +5842,11 @@ SmalltalkMVUApp subclass: #GravatarImageSourcePageApp
 GravatarImageSourcePageApp >> init [
     ^ #{
         #cacheValidityInDays -> 1.
-        #defaultGravatarSelected -> ''.
+        #defaultGravatarSelected -> 'MysteryPerson'.
         #email -> 'dsiegel@avantipoint.com'.
         #enableCache -> true.
-        #defaultGravatarItems -> #( ).
-        #status -> ''.
+        #defaultGravatarItems -> #( 'MysteryPerson' 'FileNotFound' 'Identicon' 'MonsterId' 'Retro' 'Robohash' 'Wavatar' 'Blank' ).
+        #status -> ''
     }
 ]
 
@@ -5862,8 +5862,11 @@ GravatarImageSourcePageApp >> update: msg model: model [
         #setEnableCache -> [
             model at: #enableCache putImmutable: (msg at: #value)
         ].
-        #todoGap -> [
-            model at: #status putImmutable: 'todo Gap'
+        #selectDefaultGravatar -> [
+            model at: #defaultGravatarSelected putImmutable: (msg at: #value) asString
+        ].
+        #setCacheValidityInDays -> [
+            model at: #cacheValidityInDays putImmutable: (msg at: #value) asNumber
         ].
         #_ -> [ model ]
     }
@@ -5871,13 +5874,14 @@ GravatarImageSourcePageApp >> update: msg model: model [
 
 GravatarImageSourcePageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | gravatarSrc |
+    gravatarSrc := (((model at: #email) asString) gravatarUrlDefault: ((model at: #defaultGravatarSelected) asString)).
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
-            add: (Label new text: 'GravatarImageSource allows you to use as an Imagesource, a users Gravatar registered image via their email address.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Spacer new height: 1; yourself);
+            add: (Label new text: 'GravatarImageSource allows you to use as an Image source, a users Gravatar registered image via their email address.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
             add: (Label new text: 'with Image control'; color: #black; yourself);
-            add: (Image new width: 128; height: 128; yourself);
+            add: (Image new source: gravatarSrc; width: 128; height: 128; yourself);
             add: (Label new text: 'with Button control'; color: #black; yourself);
             add: (Button new
                 text: 'Button';
@@ -5889,17 +5893,43 @@ GravatarImageSourcePageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 yourself);
             add: (Label new text: 'with ImageButton control'; color: #black; yourself);
-            add: (Button new text: 'Image'; padding: 10; cornerRadius: 8; yourself);
+            add: (Image new source: gravatarSrc; width: 72; height: 72; yourself);
             add: (Label new text: 'with AvatarView Control'; color: #black; yourself);
-            add: (Card new width: 128; height: 128; cornerRadius: 32; borderColor: '#2196F3'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 128; height: 128; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: (model at: #email) asString; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (Card new
+                width: 128;
+                height: 128;
+                cornerRadius: 32;
+                borderColor: '#2196F3';
+                backgroundColor: '#E3F2FD';
+                padding: 8;
+                add: (Image new source: gravatarSrc; width: 112; height: 112; yourself);
+                yourself);
             add: (Label new text: 'Email:'; color: #black; yourself);
-            add: (TextField new text: (model at: #email) asString; backgroundColor: '#FAFAFA'; onChange: [ :val | dispatch value: #{ #type -> #setEmail. #value -> val } ]; foregroundColor: '#000000'; yourself);
+            add: (TextField new
+                text: (model at: #email) asString;
+                backgroundColor: '#FAFAFA';
+                onChange: [ :val | dispatch value: #{ #type -> #setEmail. #value -> val } ];
+                foregroundColor: '#000000';
+                yourself);
             add: (Label new text: 'Default Image:'; color: #black; yourself);
-            add: (ListView new items: #( ); spacing: 4; yourself);
+            add: (ListView new
+                items: (model at: #defaultGravatarItems);
+                selectedItem: (model at: #defaultGravatarSelected);
+                onSelect: [ :item | dispatch value: #{ #type -> #selectDefaultGravatar. #value -> item asString } ];
+                spacing: 4;
+                yourself);
             add: (Label new text: 'Enable cache:'; color: #black; yourself);
-            add: (Switch new isOn: (model at: #enableCache); onChange: [ :val | dispatch value: #{ #type -> #setEnableCache. #value -> val } ]; foregroundColor: '#919191'; yourself);
-            add: (Label new text: 'Cache Validity (in days): '''''; color: #black; yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
+            add: (Switch new isOn: (model at: #enableCache); onChange: [ :val | dispatch value: #{ #type -> #setEnableCache. #value -> val } ]; yourself);
+            add: (Label new
+                text: ('Cache Validity (in days): ''' , (model at: #cacheValidityInDays) asString , '''');
+                color: #black;
+                yourself);
+            add: (Slider new
+                value: (model at: #cacheValidityInDays) asNumber;
+                minimum: 1;
+                maximum: 365;
+                onChange: [ :val | dispatch value: #{ #type -> #setCacheValidityInDays. #value -> val } ];
+                yourself);
             yourself);
         yourself
 ]

@@ -468,6 +468,11 @@ public static class MauiXamlParser
                     TryApplyMultiMathBinding(node, child);
                     TryApplyVariableMultiBinding(node, child);
                 }
+                else if (propName.Equals("Source", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("ImageSource", StringComparison.OrdinalIgnoreCase))
+                {
+                    TryApplyGravatarImageSource(node, child);
+                }
                 continue;
             }
 
@@ -638,6 +643,43 @@ public static class MauiXamlParser
         }
 
         return node.VariableMultiKeys.Count > 0;
+    }
+
+    /// <summary>
+    /// Capture nested <c>GravatarImageSource</c> under Image/Button/AvatarView Source.
+    /// </summary>
+    public static bool TryApplyGravatarImageSource(MauiXamlNode node, XElement propertyElement)
+    {
+        var gravatar = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("GravatarImageSource", StringComparison.OrdinalIgnoreCase));
+        if (gravatar is null)
+            return false;
+
+        node.Attributes["ssGravatar"] = "true";
+        foreach (var attr in gravatar.Attributes())
+        {
+            var name = attr.Name.LocalName;
+            var val = attr.Value?.Trim() ?? "";
+            if (string.IsNullOrEmpty(val)) continue;
+            if (val.StartsWith("{Binding", StringComparison.OrdinalIgnoreCase) &&
+                TryParseBinding(val, out var bind))
+            {
+                if (name.Equals("Email", StringComparison.OrdinalIgnoreCase))
+                    node.Attributes["ssGravatarEmailPath"] = bind.Path;
+                else if (name.Equals("Image", StringComparison.OrdinalIgnoreCase))
+                    node.Attributes["ssGravatarDefaultPath"] = bind.Path;
+                else if (name.Equals("CachingEnabled", StringComparison.OrdinalIgnoreCase))
+                    node.Attributes["ssGravatarCachePath"] = bind.Path;
+                else if (name.Equals("CacheValidity", StringComparison.OrdinalIgnoreCase))
+                    node.Attributes["ssGravatarCacheValidityPath"] = bind.Path;
+            }
+            else if (name.Equals("Email", StringComparison.OrdinalIgnoreCase))
+                node.Attributes["ssGravatarEmail"] = val;
+            else if (name.Equals("Image", StringComparison.OrdinalIgnoreCase))
+                node.Attributes["ssGravatarDefault"] = val;
+        }
+
+        return true;
     }
 
     private static string? ResolveVariableMultiCondition(string converter, string conditionAttr)
