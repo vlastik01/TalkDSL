@@ -23,6 +23,7 @@ gtOk := gtVals variableMultiGreaterThan: 2.
 ## Host / emitter notes
 
 - Interpreter: `variableMultiAll` / `variableMultiAny` / `variableMultiGreaterThan:`.
+- Array literals must close at the matching `#(` `)` — `#( ) addImmutable: (model at: #x)` must not be treated as one array because the arg ends with `)`.
 - Parser stamps MultiBinding keys + ConditionType from StaticResource key heuristics (`AllTrueConverter`, …).
 - Hoister copies VariableMulti DataTriggers onto BoxView; emitter sets `backgroundColor:` and Label `asString`.
 - Keep GreaterThan chaining paren-balanced — an extra `(` blanks the Live view.

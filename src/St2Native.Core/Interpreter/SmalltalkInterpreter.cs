@@ -1008,10 +1008,17 @@ public class SmalltalkInterpreter
             return dict;
         }
 
-        if (expr.StartsWith("#(") && expr.EndsWith(')'))
+        // Array literal ONLY when `#(`'s matching `)` is the end of the expression.
+        // Otherwise `#( ) addImmutable: (model at: #x)` is wrongly treated as one array
+        // because it starts with `#(` and happens to end with the arg's `)`.
+        if (expr.StartsWith("#("))
         {
-            var inner = expr[2..^1].Trim();
-            return SplitTopLevelWhitespace(inner).Select(tok => EvalExpression(tok, env)).ToList();
+            var arrayClose = FindClosingDelimiter(expr, 1, '(', ')');
+            if (arrayClose == expr.Length - 1)
+            {
+                var inner = expr[2..^1].Trim();
+                return SplitTopLevelWhitespace(inner).Select(tok => EvalExpression(tok, env)).ToList();
+            }
         }
 
         if (expr.StartsWith('[') && FindClosingDelimiter(expr, 0, '[', ']') == expr.Length - 1)
