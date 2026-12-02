@@ -8637,6 +8637,8 @@ SmalltalkMVUApp subclass: #PopupPositionPageApp
 PopupPositionPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
+        #isPopupOpen -> false.
+        #lastPopupPosition -> 'Center'.
         #status -> ''
     }
 ]
@@ -8648,120 +8650,67 @@ PopupPositionPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #displayPopup -> [
-    | pos |
-    pos := (msg at: #value) asString.
-    model
-        at: #lastPopupPosition putImmutable: pos;
-        at: #status putImmutable: ('Popup at ' , pos)
-].
+            | pos next |
+            pos := (msg at: #value) asString.
+            next := model at: #lastPopupPosition putImmutable: pos.
+            next := next at: #isPopupOpen putImmutable: true.
+            next at: #status putImmutable: ('Popup at ' , pos)
+        ].
+        #closePopup -> [
+            (model
+                at: #isPopupOpen putImmutable: false)
+                at: #status putImmutable: 'Popup closed'
+        ].
         #_ -> [ model ]
     }
 ]
 
 PopupPositionPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ ScrollView new
+    | body |
+    body := ScrollView new
         alignment: #stretch;
         add: (VerticalStack new
             spacing: 8;
             add: (Label new text: 'Popups can be positioned anywhere on the screen using VerticalOptions and HorizontalOptions. Tap the arrows below to see how this works.'; padding: 15; alignment: #center; color: #black; yourself);
             add: (HorizontalStack new
                 spacing: 8;
-                add: (Button new
-                    text: '↖';
-                    padding: 14;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    fontSize: 18;
-                    foregroundColor: '#FFFFFF';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> '{x:Static viewModels:PopupPositionViewModel+PopupPosition.TopLeft}' } ];
-                    yourself);
-                add: (Button new
-                    text: '↑';
-                    padding: 14;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    fontSize: 18;
-                    foregroundColor: '#FFFFFF';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> '{x:Static viewModels:PopupPositionViewModel+PopupPosition.Top}' } ];
-                    yourself);
-                add: (Button new
-                    text: '↗';
-                    padding: 14;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    fontSize: 18;
-                    foregroundColor: '#FFFFFF';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> '{x:Static viewModels:PopupPositionViewModel+PopupPosition.TopRight}' } ];
-                    yourself);
+                add: (Button new text: '↖'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'TopLeft' } ]; yourself);
+                add: (Button new text: '↑'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Top' } ]; yourself);
+                add: (Button new text: '↗'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'TopRight' } ]; yourself);
                 yourself);
             add: (HorizontalStack new
                 spacing: 8;
-                add: (Button new
-                    text: '←';
-                    padding: 14;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    fontSize: 18;
-                    foregroundColor: '#FFFFFF';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> '{x:Static viewModels:PopupPositionViewModel+PopupPosition.Left}' } ];
-                    yourself);
-                add: (Button new
-                    text: '⚬';
-                    padding: 14;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    fontSize: 18;
-                    foregroundColor: '#FFFFFF';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> '{x:Static viewModels:PopupPositionViewModel+PopupPosition.Center}' } ];
-                    yourself);
-                add: (Button new
-                    text: '→';
-                    padding: 14;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    fontSize: 18;
-                    foregroundColor: '#FFFFFF';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> '{x:Static viewModels:PopupPositionViewModel+PopupPosition.Right}' } ];
-                    yourself);
+                add: (Button new text: '←'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Left' } ]; yourself);
+                add: (Button new text: '⚬'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Center' } ]; yourself);
+                add: (Button new text: '→'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Right' } ]; yourself);
                 yourself);
             add: (HorizontalStack new
                 spacing: 8;
+                add: (Button new text: '↙'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'BottomLeft' } ]; yourself);
+                add: (Button new text: '↓'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Bottom' } ]; yourself);
+                add: (Button new text: '↘'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'BottomRight' } ]; yourself);
+                yourself);
+            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+            yourself);
+        yourself.
+    ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
+    ^ Overlay new
+        backgroundColor: '#66000000';
+        add: (Card new
+            padding: 20;
+            cornerRadius: 12;
+            backgroundColor: '#FFFFFF';
+            add: (VerticalStack new
+                spacing: 12;
+                add: (Label new text: ('Popup position: ' , (model at: #lastPopupPosition) asString); alignment: #center; color: #black; yourself);
                 add: (Button new
-                    text: '↙';
-                    padding: 14;
+                    text: 'Close';
+                    padding: 12;
                     cornerRadius: 8;
                     backgroundColor: '#1976D2';
-                    fontSize: 18;
                     foregroundColor: '#FFFFFF';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> '{x:Static viewModels:PopupPositionViewModel+PopupPosition.BottomLeft}' } ];
-                    yourself);
-                add: (Button new
-                    text: '↓';
-                    padding: 14;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    fontSize: 18;
-                    foregroundColor: '#FFFFFF';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> '{x:Static viewModels:PopupPositionViewModel+PopupPosition.Bottom}' } ];
-                    yourself);
-                add: (Button new
-                    text: '↘';
-                    padding: 14;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    fontSize: 18;
-                    foregroundColor: '#FFFFFF';
-                    alignment: #stretch;
-                    onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> '{x:Static viewModels:PopupPositionViewModel+PopupPosition.BottomRight}' } ];
+                    onTap: [ dispatch value: #closePopup ];
                     yourself);
                 yourself);
             yourself);

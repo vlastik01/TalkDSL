@@ -1,26 +1,26 @@
 # Migration gap — DisplayPopup
 
 - **Category:** `Other`
-- **Source:** `PopupPositionViewModel.DisplayPopup` (`LayoutOptions` locals + position switch)
-- **Message:** Unsupported local `LayoutOptions` declaration.
+- **Source:** `PopupPositionPage` position arrows
 - **Status:** Resolved (bundled SmallSharp catalog).
 
 ## Implemented Smalltalk
 
-Encode popup anchor as a string/symbol on the message (`#value`). Map MAUI `PopupPosition` to vertical/horizontal alignment labels in `#status` or `#popupMessage`.
-
 ```smalltalk
-"In update:model:"
 #displayPopup -> [
-    | pos |
+    | pos next |
     pos := (msg at: #value) asString.
-    model
-        at: #lastPopupPosition putImmutable: pos;
-        at: #status putImmutable: ('Popup at ' , pos)
+    next := model at: #lastPopupPosition putImmutable: pos.
+    next := next at: #isPopupOpen putImmutable: true.
+    next at: #status putImmutable: ('Popup at ' , pos)
+].
+#closePopup -> [
+    (model
+        at: #isPopupOpen putImmutable: false)
+        at: #status putImmutable: 'Popup closed'
 ].
 ```
 
 ## Host / emitter notes
 
-- Real `ShowPopup` is a platform host; sample uses status text + optional overlay `Card`.
-- Dispatch `#{ #type -> #displayPopup. #value -> 'TopLeft' }` from position buttons.
+- Live uses `Overlay` + `Card` for the popup shell.
