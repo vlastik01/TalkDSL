@@ -6104,53 +6104,72 @@ StateContainerPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #cycleStates -> [
-    | next state |
-    state := (model at: #currentState) asString.
-    state := state match: #{
-        '' -> [ 'Loading' ].
-        'Loading' -> [ 'Success' ].
-        'Success' -> [ 'Anything' ].
-        'Anything' -> [ 'Loading' ].
-        #changeStateWithCustomAnimation -> [
-            model at: #status putImmutable: 'change State With Custom Animation'
+            | next state |
+            state := (model at: #currentState) asString.
+            state := state match: #{
+                '' -> [ 'Loading' ].
+                'Loading' -> [ 'Success' ].
+                'Success' -> [ 'Anything' ].
+                'Anything' -> [ '' ].
+                #_ -> [ 'Loading' ]
+            }.
+            next := model at: #currentState putImmutable: state.
+            next at: #status putImmutable: ('State: ' , state)
         ].
         #changeStateWithFadeAnimation -> [
-            model at: #status putImmutable: 'change State With Fade Animation'
+            | next state |
+            state := (model at: #noAnimateState) asString.
+            state := (state == 'Success') ifTrue: [ '' ] ifFalse: [ 'Success' ].
+            next := model at: #noAnimateState putImmutable: state.
+            next at: #status putImmutable: ('Fade state: ' , state)
         ].
-        #_ -> [ 'Loading' ]
-    }.
-    next := model at: #currentState putImmutable: state.
-    next at: #status putImmutable: ('State: ' , state)
-].
+        #changeStateWithCustomAnimation -> [
+            | next state |
+            state := (model at: #noAnimateState) asString.
+            state := (state == 'Success') ifTrue: [ '' ] ifFalse: [ 'Success' ].
+            next := model at: #noAnimateState putImmutable: state.
+            next at: #status putImmutable: ('Custom animation state: ' , state)
+        ].
         #toggleGridState -> [
-    | next cur |
-    cur := (model at: #gridState) asString.
-    next := (cur == 'ReplaceGrid')
-        ifTrue: [ model at: #gridState putImmutable: '' ]
-        ifFalse: [ model at: #gridState putImmutable: 'ReplaceGrid' ].
-    next at: #status putImmutable: ('GridState: ' , (next at: #gridState) asString)
-].
+            | next cur |
+            cur := (model at: #gridState) asString.
+            next := (cur == 'ReplaceGrid')
+                ifTrue: [ model at: #gridState putImmutable: '' ]
+                ifFalse: [ model at: #gridState putImmutable: 'ReplaceGrid' ].
+            next at: #status putImmutable: ('GridState: ' , (next at: #gridState) asString)
+        ].
         #toggleNotFoundState -> [
-    | next cur |
-    cur := (model at: #notFoundState) asString.
-    cur := (cur == 'NotFound') ifTrue: [ '' ] ifFalse: [ 'NotFound' ].
-    next := model at: #notFoundState putImmutable: cur.
-    next at: #status putImmutable: ('NotFoundState: ' , ((cur == '') ifTrue: [ 'null' ] ifFalse: [ cur ]))
-].
+            | next cur |
+            cur := (model at: #notFoundState) asString.
+            cur := (cur == 'NotFound') ifTrue: [ '' ] ifFalse: [ 'NotFound' ].
+            next := model at: #notFoundState putImmutable: cur.
+            next := next at: #notFoundStateExceptionMessage putImmutable: ((cur == 'NotFound') ifTrue: [ 'StateContainerException: StateKey NotFound was not found' ] ifFalse: [ '' ]).
+            next at: #status putImmutable: ('NotFoundState: ' , ((cur == '') ifTrue: [ 'null' ] ifFalse: [ cur ]))
+        ].
         #toggleFullPageState -> [
-    | cur next |
-    cur := model at: #fullPageState.
-    next := ((cur asString = 'Loading') or: [ cur == #Loading ])
-        ifTrue: [ model at: #fullPageState putImmutable: '' ]
-        ifFalse: [ model at: #fullPageState putImmutable: 'Loading' ].
-    next at: #status putImmutable: ('FullPageState: ' , (next at: #fullPageState) asString)
-].
+            | cur next |
+            cur := model at: #fullPageState.
+            next := ((cur asString = 'Loading') or: [ cur == #Loading ])
+                ifTrue: [ model at: #fullPageState putImmutable: '' ]
+                ifFalse: [ model at: #fullPageState putImmutable: 'Loading' ].
+            next at: #status putImmutable: ('FullPageState: ' , (next at: #fullPageState) asString)
+        ].
         #_ -> [ model ]
     }
 ]
 
 StateContainerPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | cycleContent gridContent |
+    cycleContent := ((model at: #currentState) asString) match: #{
+        'Loading' -> [ 'Loading…' ].
+        'Success' -> [ 'Success!' ].
+        'Anything' -> [ 'Anything state content' ].
+        #_ -> [ 'This is the default content.' ]
+    }.
+    gridContent := (((model at: #gridState) asString) == 'ReplaceGrid')
+        ifTrue: [ 'Grid replaced by state content' ]
+        ifFalse: [ '' ].
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
@@ -6172,7 +6191,7 @@ StateContainerPageApp >> view: model dispatch: dispatch [
                 spacing: 0;
                 add: (Card new
                     padding: 20;
-                    add: (Label new text: 'This is the default content.'; alignment: #center; color: #black; yourself);
+                    add: (Label new text: cycleContent; alignment: #center; color: #black; yourself);
                     yourself);
                 yourself);
             add: (Button new
@@ -6186,70 +6205,32 @@ StateContainerPageApp >> view: model dispatch: dispatch [
                 onTap: [ dispatch value: #toggleGridState ];
                 yourself);
             add: (Label new text: 'A state inside a Grid spans its rows and columns.'; color: #black; yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                padding: 24;
-                add: (HorizontalStack new
-                    spacing: 8;
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #red;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #green;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #blue;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    yourself);
-                add: (HorizontalStack new
-                    spacing: 8;
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #purple;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #yellow;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #orange;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    yourself);
-                yourself);
+            add: (((gridContent asString) size > 0)
+                ifTrue: [
+                    Card new
+                        padding: 20;
+                        add: (Label new text: gridContent; alignment: #center; color: #black; yourself);
+                        yourself
+                ]
+                ifFalse: [
+                    VerticalStack new
+                        spacing: 8;
+                        padding: 24;
+                        add: (HorizontalStack new
+                            spacing: 8;
+                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #red; foregroundColor: '#FFFFFF'; yourself);
+                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #green; foregroundColor: '#FFFFFF'; yourself);
+                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #blue; foregroundColor: '#FFFFFF'; yourself);
+                            yourself);
+                        add: (HorizontalStack new
+                            spacing: 8;
+                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #purple; foregroundColor: '#FFFFFF'; yourself);
+                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #yellow; foregroundColor: '#FFFFFF'; yourself);
+                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #orange; foregroundColor: '#FFFFFF'; yourself);
+                            yourself);
+                        yourself
+                ]);
+            add: (Label new text: (model at: #status) asString; color: #black; yourself);
             add: (Button new
                 text: 'Change State with default fade animation';
                 padding: 14;

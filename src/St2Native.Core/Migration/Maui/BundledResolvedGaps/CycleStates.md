@@ -7,7 +7,7 @@
 
 ## Implemented Smalltalk
 
-Cycles `#currentState` Loading → Success → Anything without `Task.Delay` or native StateContainer.
+Cycles `#currentState` Loading → Success → Anything → default without `Task.Delay` or native StateContainer.
 
 ```smalltalk
 "In update:model:"
@@ -18,7 +18,7 @@ Cycles `#currentState` Loading → Success → Anything without `Task.Delay` or 
         '' -> [ 'Loading' ].
         'Loading' -> [ 'Success' ].
         'Success' -> [ 'Anything' ].
-        'Anything' -> [ 'Loading' ].
+        'Anything' -> [ '' ].
         #_ -> [ 'Loading' ]
     }.
     next := model at: #currentState putImmutable: state.
@@ -29,4 +29,4 @@ Cycles `#currentState` Loading → Success → Anything without `Task.Delay` or 
 ## Host / emitter notes
 
 - Prefer declarative MVU in `StateContainerPageApp` over Platforms/*.st.
-- Catalog symbol: `#cycleStates` (also ` #todoGap` when subject matches).
+- View switches card text from `#currentState`.
