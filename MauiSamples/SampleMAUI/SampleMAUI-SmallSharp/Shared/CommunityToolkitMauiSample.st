@@ -3963,13 +3963,19 @@ InvertedBoolConverterPageApp >> view: model dispatch: dispatch [
         add: (HorizontalStack new
             spacing: 10;
             alignment: #center;
-            add: (Switch new isOn: (model at: #isToggled); onChange: [ :val | dispatch value: #{ #type -> #setIsToggled. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
+            add: (Switch new
+                isOn: (model at: #isToggled);
+                onChange: [ :val | dispatch value: #{ #type -> #setIsToggled. #value -> val } ];
+                yourself);
             yourself);
         add: (Label new text: 'The following switch represents the opposite bool of the above switch'; color: '#888888'; yourself);
         add: (HorizontalStack new
             spacing: 10;
             alignment: #center;
-            add: (Switch new isOn: (model at: #isToggled); onChange: [ :val | dispatch value: #{ #type -> #setIsToggled. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
+            add: (Switch new
+                isOn: ((model at: #isToggled) not);
+                enabled: false;
+                yourself);
             yourself);
         yourself
 ]

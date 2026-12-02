@@ -99,6 +99,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ImageResourceConverter", subjects);
         Assert.Contains("IndexToArrayItemConverter", subjects);
         Assert.Contains("IntToBoolConverter", subjects);
+        Assert.Contains("InvertedBoolConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -665,6 +666,34 @@ public class MauiBehaviorRemigrateContractTests
                 namespace Test;
                 public partial class IntToBoolConverterViewModel {
                     public int Number { get; set; }
+                }
+                """),
+
+            "InvertedBoolConverter" => (
+                "InvertedBoolConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.InvertedBoolConverterPage"
+                             x:DataType="local:InvertedBoolConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:InvertedBoolConverter x:Key="InvertedBoolConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Switch IsToggled="{Binding IsToggled, Mode=OneWayToSource}" />
+                        <Switch IsToggled="{Binding IsToggled, Mode=OneWay, Converter={StaticResource InvertedBoolConverter}}" IsEnabled="False" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class InvertedBoolConverterViewModel {
+                    public bool IsToggled { get; set; }
                 }
                 """),
 

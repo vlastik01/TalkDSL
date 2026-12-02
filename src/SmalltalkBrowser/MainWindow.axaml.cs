@@ -1476,7 +1476,13 @@ public class LiveDesktopAppWindow : Window
                 }
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
                 if (fg is not null) ts.Foreground = fg;
-                if (GetProp(node, "onChange") is StBlock changeBlock)
+                // MAUI IsEnabled — InvertedBoolConverter demo disables the mirror switch.
+                if (GetProp(node, "enabled") is false ||
+                    (GetProp(node, "enabled") is string enStr &&
+                     bool.TryParse(enStr, out var enParsed) && !enParsed) ||
+                    HasFlag(node, "disabled"))
+                    ts.IsEnabled = false;
+                if (GetProp(node, "onChange") is StBlock changeBlock && ts.IsEnabled)
                     ts.IsCheckedChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(ts.IsChecked == true));
                 control = ts;
                 handlesOwnBoxStyles = true;

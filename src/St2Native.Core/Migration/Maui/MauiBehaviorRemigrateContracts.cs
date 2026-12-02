@@ -125,5 +125,9 @@ public static class MauiBehaviorRemigrateContracts
             "IntToBoolConverter",
             ["asIntToBool", "setNumber", "TextField new"],
             ["setNumber"]),
+        new(
+            "InvertedBoolConverter",
+            ["(model at: #isToggled) not", "enabled: false", "setIsToggled", "Switch new"],
+            ["setIsToggled"]),
     ];
 }

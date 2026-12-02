@@ -991,8 +991,18 @@ public static class SmallSharpMvuEmitter
                 {
                     var prop = ctx.EnsureProperty(toggleBinding.Path, isBoolean: true);
                     var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
-                    cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
-                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                    var rawToggle = toggleBinding.RawExpression ?? "";
+                    if (rawToggle.Contains("InvertedBoolConverter", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Read-only inverted mirror (sample second Switch).
+                        cascades.Insert(0, $"isOn: ((model at: #{prop.Key}) not)");
+                    }
+                    else
+                    {
+                        cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
+                        // OneWayToSource / TwoWay / default — user toggles write the model.
+                        cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                    }
                 }
                 else if (node.Bindings.TryGetValue("IsChecked", out var checkedBinding) && checkedBinding.Path != ".")
                 {
@@ -1026,6 +1036,9 @@ public static class SmallSharpMvuEmitter
                 if (TryExtractColor(node, "OnColor", out var onColor) ||
                     TryExtractColor(node, "Color", out onColor))
                     cascades.Add($"foregroundColor: {onColor}");
+                if (node.Attributes.TryGetValue("IsEnabled", out var isEnabledAttr) &&
+                    isEnabledAttr.Equals("False", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("enabled: false");
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
 
                 if (isCheckBox)
