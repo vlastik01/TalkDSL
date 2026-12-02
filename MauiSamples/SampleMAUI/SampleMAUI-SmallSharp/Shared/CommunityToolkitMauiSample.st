@@ -9900,8 +9900,27 @@ SmalltalkMVUApp subclass: #RatingViewXamlPageApp
 
 RatingViewXamlPageApp >> init [
     ^ #{
-        #status -> ''
+        #rating -> 3.
+        #maximumRatings -> 5.
+        #shape -> 'Star'.
+        #status -> 'Rating 3 / 5'
     }
+]
+
+RatingViewXamlPageApp >> starsFor: rating max: max [
+    <protocol: 'ui-views'>
+    | n m filled empty fills empties |
+    n := rating asNumber asInteger.
+    m := max asNumber asInteger.
+    (m < 1) ifTrue: [ m := 1 ].
+    (m > 10) ifTrue: [ m := 10 ].
+    (n < 0) ifTrue: [ n := 0 ].
+    (n > m) ifTrue: [ n := m ].
+    fills := #( '' '★' '★★' '★★★' '★★★★' '★★★★★' '★★★★★★' '★★★★★★★' '★★★★★★★★' '★★★★★★★★★' '★★★★★★★★★★' ).
+    empties := #( '' '☆' '☆☆' '☆☆☆' '☆☆☆☆' '☆☆☆☆☆' '☆☆☆☆☆☆' '☆☆☆☆☆☆☆' '☆☆☆☆☆☆☆☆' '☆☆☆☆☆☆☆☆☆' '☆☆☆☆☆☆☆☆☆☆' ).
+    filled := fills at: (n + 1).
+    empty := empties at: ((m - n) + 1).
+    ^ filled , empty
 ]
 
 RatingViewXamlPageApp >> update: msg model: model [
@@ -9910,8 +9929,44 @@ RatingViewXamlPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #todoGap -> [
-            model at: #status putImmutable: 'todo Gap'
+        #incRating -> [
+            | next r m |
+            m := (model at: #maximumRatings) asNumber asInteger.
+            r := ((model at: #rating) asNumber asInteger) + 1.
+            (r > m) ifTrue: [ r := m ].
+            next := model at: #rating putImmutable: r.
+            next at: #status putImmutable: ('Rating ' , r asString , ' / ' , m asString)
+        ].
+        #decRating -> [
+            | next r m |
+            m := (model at: #maximumRatings) asNumber asInteger.
+            r := ((model at: #rating) asNumber asInteger) - 1.
+            (r < 0) ifTrue: [ r := 0 ].
+            next := model at: #rating putImmutable: r.
+            next at: #status putImmutable: ('Rating ' , r asString , ' / ' , m asString)
+        ].
+        #incMax -> [
+            | next m |
+            m := ((model at: #maximumRatings) asNumber asInteger) + 1.
+            (m > 10) ifTrue: [ m := 10 ].
+            next := model at: #maximumRatings putImmutable: m.
+            next at: #status putImmutable: ('Max ' , m asString)
+        ].
+        #decMax -> [
+            | next m r |
+            m := ((model at: #maximumRatings) asNumber asInteger) - 1.
+            (m < 1) ifTrue: [ m := 1 ].
+            r := (model at: #rating) asNumber asInteger.
+            (r > m) ifTrue: [ r := m ].
+            next := model at: #maximumRatings putImmutable: m.
+            next := next at: #rating putImmutable: r.
+            next at: #status putImmutable: ('Max ' , m asString)
+        ].
+        #setShape -> [
+            | next shape |
+            shape := (msg at: #value) asString.
+            next := model at: #shape putImmutable: shape.
+            next at: #status putImmutable: ('Shape: ' , shape)
         ].
         #_ -> [ model ]
     }
@@ -9919,257 +9974,40 @@ RatingViewXamlPageApp >> update: msg model: model [
 
 RatingViewXamlPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | rating max shape stars |
+    rating := model at: #rating.
+    max := model at: #maximumRatings.
+    shape := (model at: #shape) asString.
+    stars := self starsFor: rating max: max.
     ^ ScrollView new
         alignment: #stretch;
         add: (VerticalStack new
             spacing: 12;
-            add: (VerticalStack new
-                spacing: 8;
-                add: (Spacer new height: 1; yourself);
-                add: (Label new
-                    text: 'Defaults';
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Spacer new height: 1; yourself);
-                yourself);
+            padding: 12;
+            add: (Label new text: 'Defaults'; alignment: #center; fontSize: 24; bold; color: '#1C1C1E'; yourself);
+            add: (Label new text: stars; alignment: #center; fontSize: 28; color: '#F9A825'; yourself);
+            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+            add: (Label new text: 'Rating'; alignment: #center; fontSize: 20; bold; color: '#1C1C1E'; yourself);
             add: (HorizontalStack new
                 spacing: 8;
-                add: (Label new text: 'Default'; alignment: #center; color: #black; yourself);
-                add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
+                add: (Button new text: '−'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #decRating ]; yourself);
+                add: (Label new text: rating asString; alignment: #center; yourself);
+                add: (Button new text: '+'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #incRating ]; yourself);
                 yourself);
+            add: (Label new text: 'Maximum Ratings'; alignment: #center; fontSize: 20; bold; color: '#1C1C1E'; yourself);
             add: (HorizontalStack new
                 spacing: 8;
-                add: (Label new text: 'Using Properties'; alignment: #center; color: #black; yourself);
-                add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
+                add: (Button new text: '−'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #decMax ]; yourself);
+                add: (Label new text: max asString; alignment: #center; yourself);
+                add: (Button new text: '+'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #incMax ]; yourself);
                 yourself);
+            add: (Label new text: 'Shapes'; alignment: #center; fontSize: 20; bold; color: '#1C1C1E'; yourself);
             add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Using Styles'; alignment: #center; color: #black; yourself);
-                add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
+                spacing: 6;
+                add: (Button new text: 'Star'; padding: 8; cornerRadius: 8; backgroundColor: ((shape = 'Star') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #setShape. #value -> 'Star' } ]; yourself);
+                add: (Button new text: 'Heart'; padding: 8; cornerRadius: 8; backgroundColor: ((shape = 'Heart') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #setShape. #value -> 'Heart' } ]; yourself);
+                add: (Button new text: 'Like'; padding: 8; cornerRadius: 8; backgroundColor: ((shape = 'Like') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #setShape. #value -> 'Like' } ]; yourself);
                 yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                add: (Spacer new height: 1; yourself);
-                add: (Label new
-                    text: 'Shapes';
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Spacer new height: 1; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Star'; alignment: #center; color: #black; yourself);
-                add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Circle'; alignment: #center; color: #black; yourself);
-                add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Heart'; alignment: #center; color: #black; yourself);
-                add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Like'; alignment: #center; color: #black; yourself);
-                add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Dislike'; alignment: #center; color: #black; yourself);
-                add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Custom'; alignment: #center; color: #black; yourself);
-                add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Custom'; alignment: #center; color: #black; yourself);
-                add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-                yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                add: (Spacer new height: 1; yourself);
-                add: (Label new
-                    text: 'Maximum Ratings';
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Spacer new height: 1; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '0'; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-                add: (Label new text: ':'; alignment: #start; color: #black; yourself);
-                yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                add: (Spacer new height: 1; yourself);
-                add: (Label new
-                    text: 'Colors';
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Spacer new height: 1; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Empty color:'; alignment: #center; color: #black; yourself);
-                add: (ListView new items: #( ); spacing: 4; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Filled color:'; alignment: #center; color: #black; yourself);
-                add: (ListView new items: #( ); spacing: 4; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Label new text: 'Border color:'; alignment: #center; color: #black; yourself);
-                add: (ListView new items: #( ); spacing: 4; yourself);
-                yourself);
-            add: (Label new text: 'Shape Fill'; alignment: #start; color: #black; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (Label new text: 'Background Fill'; color: #black; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                add: (Spacer new height: 1; yourself);
-                add: (Label new
-                    text: 'Shape border thickness';
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Spacer new height: 1; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '0'; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-                add: (Label new text: ':'; alignment: #start; color: #black; yourself);
-                yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                add: (Spacer new height: 1; yourself);
-                add: (Label new
-                    text: 'ReadOnly';
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Spacer new height: 1; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (Switch new isOn: false; yourself);
-                add: (Label new text: ': IsReadOnly'; alignment: #start; color: #black; yourself);
-                yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                add: (Spacer new height: 1; yourself);
-                add: (Label new
-                    text: 'Shape padding';
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Spacer new height: 1; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '0'; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-                add: (Label new text: ': Left:'; alignment: #start; color: #black; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '0'; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-                add: (Label new text: ': Top:'; alignment: #start; color: #black; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '0'; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-                add: (Label new text: ': Right:'; alignment: #start; color: #black; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '0'; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-                add: (Label new text: ': Bottom:'; alignment: #start; color: #black; yourself);
-                yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                add: (Spacer new height: 1; yourself);
-                add: (Label new
-                    text: 'Rating';
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Spacer new height: 1; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-                add: (Label new text: ':'; alignment: #start; color: #black; yourself);
-                yourself);
-            add: (Label new text: 'Shape Fill'; alignment: #end; color: #black; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (Label new text: 'Background Fill'; alignment: #end; color: #black; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                add: (Spacer new height: 1; yourself);
-                add: (Label new
-                    text: 'Sizing';
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Spacer new height: 1; yourself);
-                yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                add: (Spacer new height: 1; yourself);
-                add: (Label new
-                    text: 'Spacing';
-                    alignment: #center;
-                    fontSize: 24;
-                    bold;
-                    color: '#1C1C1E';
-                    yourself);
-                add: (Spacer new height: 1; yourself);
-                yourself);
-            add: (HorizontalStack new
-                spacing: 8;
-                add: (HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '0'; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-                add: (Label new text: ':'; alignment: #start; color: #black; yourself);
-                yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
             yourself);
         yourself
 ]

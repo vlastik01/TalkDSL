@@ -340,5 +340,13 @@ public static class MauiBehaviorRemigrateContracts
                 "reorder"
             ],
             ["reorder", "resetOrder"]),
+        new(
+            "RatingViewXaml",
+            [
+                "maximumRatings",
+                "incRating",
+                "Rating "
+            ],
+            ["incRating", "decRating", "incMax", "decMax"]),
     ];
 }

@@ -133,6 +133,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("DrawingView", subjects);
         Assert.Contains("ImageView", subjects);
         Assert.Contains("SemanticOrderView", subjects);
+        Assert.Contains("RatingViewXaml", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1900,6 +1901,39 @@ public class MauiBehaviorRemigrateContractTests
                     public string Status { get; set; } = "Default order";
                     [RelayCommand] void Reorder() { }
                     [RelayCommand] void ResetOrder() { }
+                }
+                """),
+
+            "RatingViewXaml" => (
+                "RatingViewXamlPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.RatingViewXamlPage"
+                             x:DataType="local:RatingViewXamlViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding Status}" />
+                        <Button Text="+" Command="{Binding IncRatingCommand}" />
+                        <Button Text="-" Command="{Binding DecRatingCommand}" />
+                        <Button Text="Max+" Command="{Binding IncMaxCommand}" />
+                        <Button Text="Max-" Command="{Binding DecMaxCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class RatingViewXamlViewModel {
+                    public int Rating { get; set; } = 3;
+                    public int MaximumRatings { get; set; } = 5;
+                    public string Shape { get; set; } = "Star";
+                    public string Status { get; set; } = "Rating 3 / 5";
+                    [RelayCommand] void IncRating() { }
+                    [RelayCommand] void DecRating() { }
+                    [RelayCommand] void IncMax() { }
+                    [RelayCommand] void DecMax() { }
                 }
                 """),
 
