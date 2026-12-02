@@ -11,7 +11,7 @@
 #animateDone -> [
     | next metrics name |
     name := (model at: #selectedColor) asString.
-    (name == '') ifTrue: [ name := 'DarkGreen' ].
+    (name = '') ifTrue: [ name := 'DarkGreen' ].
     metrics := name colorConverterMetrics.
     next := model at: #borderBackground putImmutable: (metrics at: #hex).
     next := next at: #labelColor putImmutable: (metrics at: #colorForTextHex).
@@ -22,7 +22,7 @@
 #button_Clicked -> [
     | next metrics name |
     name := (model at: #selectedColor) asString.
-    (name == '') ifTrue: [ name := 'DarkGreen' ].
+    (name = '') ifTrue: [ name := 'DarkGreen' ].
     metrics := name colorConverterMetrics.
     next := model at: #borderBackground putImmutable: (metrics at: #hex).
     next := next at: #labelColor putImmutable: (metrics at: #colorForTextHex).
@@ -32,4 +32,5 @@
 
 ## Host / emitter notes
 
-- Reuse `colorConverterMetrics` (ColorsConverter helpers). Live gallery may apply colors in `#animate` directly.
+- MAUI `Picker` for Color / Easing must emit TalkDSL `Picker new` (ComboBox), never a full `ListView` of color names.
+- Reuse `colorConverterMetrics` (ColorsConverter helpers). Live applies target colors on `#animate` and confirms via delayed `#animateDone`.

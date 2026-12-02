@@ -1666,6 +1666,14 @@ public class MauiBehaviorRemigrateContractTests
                              x:DataType="local:ColorAnimationExtensionsViewModel">
                     <VerticalStackLayout Spacing="12">
                         <Label Text="The BackgroundColorTo extension method provides an easy way to have an animation to change the BackgroundColor of a VisualElement" />
+                        <Label Text="Color:" />
+                        <Picker Title="Color" />
+                        <Label Text="Rate (ms):" />
+                        <Entry Text="16" />
+                        <Label Text="Duration (ms):" />
+                        <Entry Text="1500" />
+                        <Label Text="Easing function:" />
+                        <Picker Title="Easing" />
                         <Button Text="Animate" Command="{Binding AnimateCommand}" BackgroundColor="DarkGreen" />
                         <Border BackgroundColor="White">
                             <Label Text="Watch My Background Color Change" />

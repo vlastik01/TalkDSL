@@ -275,7 +275,8 @@ public static class MauiBehaviorRemigrateContracts
                 "colorConverterMetrics",
                 "Watch My Background Color Change",
                 "Animated to",
-                "animateDone"
+                "animateDone",
+                "Picker new"
             ],
             ["animateDone"]),
         new(

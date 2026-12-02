@@ -5878,8 +5878,6 @@ SmalltalkMVUApp subclass: #ColorAnimationExtensionsPageApp
     classVariableNames: ''.
 
 ColorAnimationExtensionsPageApp >> init [
-    | metrics |
-    metrics := 'DarkGreen' colorConverterMetrics.
     ^ #{
         #colorNames -> ('' mauiColorNames).
         #selectedColor -> 'DarkGreen'.
@@ -5894,12 +5892,19 @@ ColorAnimationExtensionsPageApp >> init [
     }
 ]
 
+ColorAnimationExtensionsPageApp >> sampleDelay: ms key: key msg: inner [
+    <protocol: 'mvu-lifecycle'>
+    "Wrap so AppShellApp can forward the timed msg into this sample."
+    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+]
+
 ColorAnimationExtensionsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #selectColor -> [
             model at: #selectedColor putImmutable: (msg at: #value) asString
         ].
@@ -5913,9 +5918,27 @@ ColorAnimationExtensionsPageApp >> update: msg model: model [
             model at: #durationMs putImmutable: (msg at: #value) asString
         ].
         #animate -> [
+            | next metrics name ms rate |
+            name := (model at: #selectedColor) asString.
+            (name = '') ifTrue: [ name := 'DarkGreen' ].
+            ms := (model at: #durationMs) asString asInteger.
+            (ms < 1) ifTrue: [ ms := 1500 ].
+            rate := (model at: #rateMs) asString asInteger.
+            (rate < 1) ifTrue: [ rate := 16 ].
+            metrics := name colorConverterMetrics.
+            "Apply target colors immediately (Live has no per-frame BackgroundColorTo); still wait duration before #animateDone like MAUI."
+            next := model at: #rateMs putImmutable: rate asString.
+            next := next at: #durationMs putImmutable: ms asString.
+            next := next at: #borderBackground putImmutable: (metrics at: #hex).
+            next := next at: #labelColor putImmutable: (metrics at: #colorForTextHex).
+            next := next at: #descriptionColor putImmutable: (metrics at: #hex).
+            next := next at: #status putImmutable: ('Animating… (' , (next at: #selectedEasing) asString , ', ' , ms asString , 'ms)').
+            next withCmd: (self sampleDelay: ms key: #colorAnim msg: #animateDone)
+        ].
+        #animateDone -> [
             | next metrics name |
             name := (model at: #selectedColor) asString.
-            (name == '') ifTrue: [ name := 'DarkGreen' ].
+            (name = '') ifTrue: [ name := 'DarkGreen' ].
             metrics := name colorConverterMetrics.
             next := model at: #borderBackground putImmutable: (metrics at: #hex).
             next := next at: #labelColor putImmutable: (metrics at: #colorForTextHex).
@@ -5937,11 +5960,10 @@ ColorAnimationExtensionsPageApp >> view: model dispatch: dispatch [
                 color: (model at: #descriptionColor);
                 yourself);
             add: (Label new text: 'Color:'; alignment: #end; fontSize: 12; color: #black; yourself);
-            add: (ListView new
+            add: (Picker new
                 items: (model at: #colorNames);
                 selectedItem: (model at: #selectedColor);
                 onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ];
-                spacing: 4;
                 yourself);
             add: (Label new text: 'Rate (ms):'; alignment: #end; fontSize: 12; color: #black; yourself);
             add: (TextField new
@@ -5958,11 +5980,10 @@ ColorAnimationExtensionsPageApp >> view: model dispatch: dispatch [
                 onChange: [ :val | dispatch value: #{ #type -> #setDurationMs. #value -> val } ];
                 yourself);
             add: (Label new text: 'Easing function:'; alignment: #end; fontSize: 12; color: #black; yourself);
-            add: (ListView new
+            add: (Picker new
                 items: (model at: #easingNames);
                 selectedItem: (model at: #selectedEasing);
                 onSelect: [ :item | dispatch value: #{ #type -> #selectEasing. #value -> item asString } ];
-                spacing: 4;
                 yourself);
             add: (Button new
                 text: 'Animate';
