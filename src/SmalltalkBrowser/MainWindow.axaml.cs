@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -2206,35 +2207,127 @@ public class LiveDesktopAppWindow : Window
     }
 
     /// <summary>
-    /// MAUI <c>DatePicker</c> → Avalonia <see cref="CalendarDatePicker"/> (calendar popup).
+    /// MAUI <c>DatePicker</c> → composed date field + calendar popup.
+    /// Avalonia <c>CalendarDatePicker</c> collapses to a stub under Live StackPanel layout;
+    /// this chrome matches the toolkit sample (readable date + dropdown calendar).
     /// <c>value:</c> / onChange: use <c>yyyy-MM-dd</c> strings.
     /// </summary>
     private Control BuildDatePickerControl(StWidgetNode node)
     {
         var raw = PropAsString(GetProp(node, "value")) ?? PropAsString(GetProp(node, "date")) ?? "";
-        var picker = new CalendarDatePicker
-        {
-            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
-            MinHeight = 40,
-            Width = 220
-        };
-        if (TryParseDateOnly(raw, out var selected))
-            picker.SelectedDate = selected;
+        DateTime? selected = TryParseDateOnly(raw, out var parsed) ? parsed.Date : null;
+        var enUs = System.Globalization.CultureInfo.GetCultureInfo("en-US");
 
-        if (GetProp(node, "onChange") is StBlock changeBlock)
+        var display = new TextBlock
         {
-            var last = FormatDateOnly(picker.SelectedDate);
-            picker.SelectedDateChanged += (_, _) =>
-            {
-                var now = FormatDateOnly(picker.SelectedDate);
-                if (string.Equals(now, last, StringComparison.Ordinal))
-                    return;
-                last = now;
-                EnqueueMvuWork(() => changeBlock.Value(now));
-            };
+            Text = selected is { } d ? d.ToString("M/d/yyyy", enUs) : "",
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 14,
+            Foreground = new SolidColorBrush(Color.Parse("#1C1C1E")),
+            TextWrapping = TextWrapping.NoWrap
+        };
+
+        var calendarIcon = new TextBlock
+        {
+            Text = "▾",
+            FontSize = 12,
+            Foreground = new SolidColorBrush(Color.Parse("#3A3A3C")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Avalonia.Thickness(8, 0, 0, 0)
+        };
+        DockPanel.SetDock(calendarIcon, Dock.Right);
+
+        var row = new DockPanel { LastChildFill = true };
+        row.Children.Add(calendarIcon);
+        row.Children.Add(display);
+
+        var calendar = new Calendar
+        {
+            SelectionMode = CalendarSelectionMode.SingleDate,
+            Width = 280,
+            Height = 300
+        };
+        if (selected is { } sel)
+        {
+            calendar.SelectedDate = sel;
+            calendar.DisplayDate = sel;
         }
 
-        return picker;
+        var popup = new Popup
+        {
+            Placement = PlacementMode.Bottom,
+            IsLightDismissEnabled = true,
+            Child = new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                BorderThickness = new Avalonia.Thickness(1),
+                CornerRadius = new Avalonia.CornerRadius(8),
+                Padding = new Avalonia.Thickness(4),
+                BoxShadow = new BoxShadows(new BoxShadow
+                {
+                    Blur = 12,
+                    OffsetY = 4,
+                    Color = Color.FromArgb(0x40, 0, 0, 0)
+                }),
+                Child = calendar
+            }
+        };
+
+        var field = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#8E8E93")),
+            BorderThickness = new Avalonia.Thickness(1),
+            CornerRadius = new Avalonia.CornerRadius(6),
+            Padding = new Avalonia.Thickness(12, 8),
+            MinHeight = 40,
+            MinWidth = 220,
+            Width = TryGetDoubleProp(node, "width", out var w) ? w : 260,
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+            Margin = new Avalonia.Thickness(16, 8),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = row
+        };
+        popup.PlacementTarget = field;
+
+        // Keep Popup in the visual tree as a sibling overlay host.
+        var root = new Panel
+        {
+            HorizontalAlignment = field.HorizontalAlignment,
+            Children = { field, popup }
+        };
+
+        field.PointerPressed += (_, e) =>
+        {
+            popup.IsOpen = !popup.IsOpen;
+            e.Handled = true;
+        };
+
+        void ApplySelected(DateTime? nowDate, bool dispatch)
+        {
+            display.Text = nowDate is { } nd ? nd.ToString("M/d/yyyy", enUs) : "";
+            popup.IsOpen = false;
+            if (!dispatch) return;
+            if (GetProp(node, "onChange") is not StBlock changeBlock) return;
+            EnqueueMvuWork(() => changeBlock.Value(FormatDateOnly(nowDate)));
+        }
+
+        var last = FormatDateOnly(selected);
+        calendar.SelectedDatesChanged += (_, _) =>
+        {
+            var nowDate = calendar.SelectedDate;
+            var now = FormatDateOnly(nowDate);
+            if (string.Equals(now, last, StringComparison.Ordinal))
+            {
+                popup.IsOpen = false;
+                return;
+            }
+            last = now;
+            ApplySelected(nowDate, dispatch: true);
+        };
+
+        return root;
     }
 
     private static bool TryParseDateOnly(string raw, out DateTime date)
