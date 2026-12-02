@@ -8,16 +8,19 @@
 ## Implemented Smalltalk
 
 ```smalltalk
-"In update:model:"
 #play -> [
     | next spoken |
     spoken := (model at: #recognitionText) asString.
-    spoken := (spoken == '') ifTrue: [ 'Welcome to .NET MAUI Community Toolkit!' ] ifFalse: [ spoken ].
+    spoken := (spoken = '') ifTrue: [ 'Welcome to .NET MAUI Community Toolkit!' ] ifFalse: [ spoken ].
     next := model at: #status putImmutable: ('Speak: ' , spoken).
-    next at: #state putImmutable: 'Playing (MVP noop)'
+    next := next at: #state putImmutable: 'Playing'.
+    next withCmd: ((TextToSpeech speak: spoken)
+        toCmdKey: #speak
+        onSuccess: [ :_ | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speakDone } } ]
+        onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speechFailed. #error -> err } } ])
 ].
 ```
 
 ## Host / emitter notes
 
-- Real `TextToSpeech` via Platforms/*.st later; button keeps working in Live Desktop via status text.
+- Live host registers `StTask.SpeakAsyncHost` (macOS `say`).

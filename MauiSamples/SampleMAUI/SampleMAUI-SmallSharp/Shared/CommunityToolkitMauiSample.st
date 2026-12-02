@@ -5561,6 +5561,8 @@ OfflineSpeechToTextPageApp >> init [
         #canStopListenExecute -> false.
         #state -> ''.
         #status -> ''.
+        #currentLocale -> 'en-US'.
+        #onDeviceRecognition -> true.
     }
 ]
 
@@ -5570,23 +5572,56 @@ OfflineSpeechToTextPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #startListen -> [
-            | next |
+            | next locale onDevice |
+            locale := ((model at: #currentLocale) == nil) ifTrue: [ 'en-US' ] ifFalse: [ (model at: #currentLocale) asString ].
+            (locale = '') ifTrue: [ locale := 'en-US' ].
+            onDevice := (model at: #onDeviceRecognition) == true.
             next := model at: #canStartListenExecute putImmutable: false.
             next := next at: #canStopListenExecute putImmutable: true.
             next := next at: #isWaitingForSpeech putImmutable: true.
             next := next at: #state putImmutable: 'Listening'.
-            next := next at: #recognitionText putImmutable: 'Listening…'.
-            next at: #status putImmutable: 'Listen started'
+            next := next at: #recognitionText putImmutable: 'Begin speaking…'.
+            next := next at: #status putImmutable: 'Listen started'.
+            next withCmd: ((SpeechToText startLocale: locale onDevice: onDevice)
+                toCmdKey: #speechListen
+                onSuccess: [ :text | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speechCompleted. #text -> text } } ]
+                onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speechFailed. #error -> err } } ])
         ].
         #stopListen -> [
             | next |
-            next := model at: #isWaitingForSpeech putImmutable: false.
+            SpeechToText stop.
+            next := model at: #status putImmutable: 'Stopping…'.
+            next at: #state putImmutable: 'Stopping'
+        ].
+        #speechPartial -> [
+            | next text |
+            text := ((msg at: #text) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #text) asString ].
+            next := model at: #recognitionText putImmutable: text.
+            next := next at: #isWaitingForSpeech putImmutable: false.
+            next at: #state putImmutable: 'Listening'
+        ].
+        #speechCompleted -> [
+            | next text |
+            text := ((msg at: #text) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #text) asString ].
+            (text = '') ifTrue: [ text := 'Welcome to .NET MAUI Community Toolkit!' ].
+            next := model at: #recognitionText putImmutable: text.
+            next := next at: #isWaitingForSpeech putImmutable: false.
             next := next at: #canStopListenExecute putImmutable: false.
             next := next at: #canStartListenExecute putImmutable: true.
             next := next at: #state putImmutable: 'Idle'.
-            next := next at: #recognitionText putImmutable: 'Welcome to .NET MAUI Community Toolkit!'.
-            next at: #status putImmutable: 'Listen stopped'
+            next at: #status putImmutable: 'Listen completed'
+        ].
+        #speechFailed -> [
+            | next err |
+            err := ((msg at: #error) == nil) ifTrue: [ 'Speech recognition failed' ] ifFalse: [ (msg at: #error) asString ].
+            next := model at: #recognitionText putImmutable: err.
+            next := next at: #isWaitingForSpeech putImmutable: false.
+            next := next at: #canStopListenExecute putImmutable: false.
+            next := next at: #canStartListenExecute putImmutable: true.
+            next := next at: #state putImmutable: 'Error'.
+            next at: #status putImmutable: err
         ].
         #play -> [
             model at: #status putImmutable: 'play'
@@ -5597,7 +5632,8 @@ OfflineSpeechToTextPageApp >> update: msg model: model [
             next := next at: #canStopListenExecute putImmutable: false.
             next := next at: #canStartListenExecute putImmutable: true.
             next := next at: #state putImmutable: 'Stopped (canceled token)'.
-            next at: #status putImmutable: 'StopListenAsync with a canceled token returned without an exception'
+            next := next at: #status putImmutable: 'StopListenAsync with a canceled token returned without an exception'.
+            next withCmd: (Cmd cancel: #speechListen)
         ].
         #_ -> [ model ]
     }
@@ -5656,14 +5692,15 @@ SmalltalkMVUApp subclass: #SpeechToTextPageApp
 SpeechToTextPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #locales -> #( ).
+        #locales -> #( 'en-US' 'en-GB' 'de-DE' 'fr-FR' ).
         #isWaitingForSpeech -> false.
-        #currentLocale -> ''.
+        #currentLocale -> 'en-US'.
         #recognitionText -> 'Welcome to .NET MAUI Community Toolkit!'.
         #canStartListenExecute -> true.
         #canStopListenExecute -> false.
         #status -> ''.
-        #state -> ''
+        #state -> ''.
+        #onDeviceRecognition -> false.
     }
 ]
 
@@ -5673,38 +5710,79 @@ SpeechToTextPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #setLocales -> [
-    | next |
-    next := model at: #locales putImmutable: #( 'en-US' 'en-GB' 'de-DE' 'fr-FR' ).
-    next := next at: #currentLocale putImmutable: 'en-US'.
-    next at: #status putImmutable: 'Locales loaded'
-].
-        #play -> [
-    | next spoken |
-    spoken := (model at: #recognitionText) asString.
-    spoken := (spoken == '') ifTrue: [ 'Welcome to .NET MAUI Community Toolkit!' ] ifFalse: [ spoken ].
-    next := model at: #status putImmutable: ('Speak: ' , spoken).
-    next at: #state putImmutable: 'Playing (MVP noop)'
-].
-        #startListen -> [
             | next |
+            next := model at: #locales putImmutable: SpeechToText locales.
+            next := next at: #currentLocale putImmutable: 'en-US'.
+            next at: #status putImmutable: 'Locales loaded'
+        ].
+        #play -> [
+            | next spoken |
+            spoken := (model at: #recognitionText) asString.
+            spoken := (spoken = '') ifTrue: [ 'Welcome to .NET MAUI Community Toolkit!' ] ifFalse: [ spoken ].
+            next := model at: #status putImmutable: ('Speak: ' , spoken).
+            next := next at: #state putImmutable: 'Playing'.
+            next withCmd: ((TextToSpeech speak: spoken)
+                toCmdKey: #speak
+                onSuccess: [ :_ | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speakDone } } ]
+                onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speechFailed. #error -> err } } ])
+        ].
+        #speakDone -> [
+            | next |
+            next := model at: #state putImmutable: 'Idle'.
+            next at: #status putImmutable: 'Speak completed'
+        ].
+        #startListen -> [
+            | next locale onDevice |
+            locale := ((model at: #currentLocale) == nil) ifTrue: [ 'en-US' ] ifFalse: [ (model at: #currentLocale) asString ].
+            (locale = '') ifTrue: [ locale := 'en-US' ].
+            onDevice := (model at: #onDeviceRecognition) == true.
             next := model at: #canStartListenExecute putImmutable: false.
             next := next at: #canStopListenExecute putImmutable: true.
             next := next at: #isWaitingForSpeech putImmutable: true.
             next := next at: #state putImmutable: 'Listening'.
-            next := next at: #recognitionText putImmutable: 'Listening…'.
-            next := next at: #locales putImmutable: #( 'en-US' 'en-GB' 'de-DE' 'fr-FR' ).
-            next := next at: #currentLocale putImmutable: 'en-US'.
-            next at: #status putImmutable: 'Listen started'
+            next := next at: #recognitionText putImmutable: 'Begin speaking…'.
+            next := next at: #locales putImmutable: SpeechToText locales.
+            next := next at: #status putImmutable: 'Listen started'.
+            next withCmd: ((SpeechToText startLocale: locale onDevice: onDevice)
+                toCmdKey: #speechListen
+                onSuccess: [ :text | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speechCompleted. #text -> text } } ]
+                onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #speechFailed. #error -> err } } ])
         ].
         #stopListen -> [
             | next |
-            next := model at: #isWaitingForSpeech putImmutable: false.
+            SpeechToText stop.
+            next := model at: #status putImmutable: 'Stopping…'.
+            next at: #state putImmutable: 'Stopping'
+        ].
+        #speechPartial -> [
+            | next text |
+            text := ((msg at: #text) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #text) asString ].
+            next := model at: #recognitionText putImmutable: text.
+            next := next at: #isWaitingForSpeech putImmutable: false.
+            next at: #state putImmutable: 'Listening'
+        ].
+        #speechCompleted -> [
+            | next text |
+            text := ((msg at: #text) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #text) asString ].
+            (text = '') ifTrue: [ text := 'Welcome to .NET MAUI Community Toolkit!' ].
+            next := model at: #recognitionText putImmutable: text.
+            next := next at: #isWaitingForSpeech putImmutable: false.
             next := next at: #canStopListenExecute putImmutable: false.
             next := next at: #canStartListenExecute putImmutable: true.
             next := next at: #state putImmutable: 'Idle'.
-            next := next at: #recognitionText putImmutable: 'Welcome to .NET MAUI Community Toolkit!'.
-            next at: #status putImmutable: 'Stopped listening'
+            next at: #status putImmutable: 'Listen completed'
+        ].
+        #speechFailed -> [
+            | next err |
+            err := ((msg at: #error) == nil) ifTrue: [ 'Speech recognition failed' ] ifFalse: [ (msg at: #error) asString ].
+            next := model at: #recognitionText putImmutable: err.
+            next := next at: #isWaitingForSpeech putImmutable: false.
+            next := next at: #canStopListenExecute putImmutable: false.
+            next := next at: #canStartListenExecute putImmutable: true.
+            next := next at: #state putImmutable: 'Error'.
+            next at: #status putImmutable: err
         ].
         #stopListenWithCanceledToken -> [
             | next |
@@ -5712,7 +5790,8 @@ SpeechToTextPageApp >> update: msg model: model [
             next := next at: #canStopListenExecute putImmutable: false.
             next := next at: #canStartListenExecute putImmutable: true.
             next := next at: #state putImmutable: 'Stopped (canceled token)'.
-            next at: #status putImmutable: 'StopListenAsync with a canceled token returned without an exception'
+            next := next at: #status putImmutable: 'StopListenAsync with a canceled token returned without an exception'.
+            next withCmd: (Cmd cancel: #speechListen)
         ].
         #_ -> [ model ]
     }

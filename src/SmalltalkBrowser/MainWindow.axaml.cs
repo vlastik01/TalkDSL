@@ -596,6 +596,11 @@ public class LiveDesktopAppWindow : Window
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private volatile bool _isClosed;
     private Func<string?, CancellationToken, Task<(bool Ok, string Name, string Path, string? Error)>>? _folderPickHost;
+    private LiveSpeechToTextHost? _speechHost;
+    private Func<string, bool, Action<string>, CancellationToken, Task<string>>? _speechListenHost;
+    private Action? _speechStopHost;
+    private Action<string>? _speechPartialSink;
+    private Func<string, string?, CancellationToken, Task>? _speakHost;
     private int _pendingCount;
     /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
     private bool _flyoutDismissArmed;
@@ -676,6 +681,32 @@ public class LiveDesktopAppWindow : Window
         _folderPickHost = PickFolderViaStorageProviderAsync;
         StTask.FolderPickAsyncHost = _folderPickHost;
 
+        // CommunityToolkit SpeechToText → macOS SFSpeechRecognizer helper + partial MVU sink.
+        _speechHost = new LiveSpeechToTextHost();
+        _speechListenHost = _speechHost.ListenAsync;
+        _speechStopHost = _speechHost.RequestStop;
+        StTask.SpeechListenAsyncHost = _speechListenHost;
+        StTask.SpeechStopHost = _speechStopHost;
+        _speechPartialSink = text =>
+        {
+            EnqueueMvuWork(() =>
+            {
+                if (_isClosed) return;
+                DispatchMessage(new Dictionary<object, object?>
+                {
+                    [new StSymbol("type")] = new StSymbol("sampleMsg"),
+                    [new StSymbol("msg")] = new Dictionary<object, object?>
+                    {
+                        [new StSymbol("type")] = new StSymbol("speechPartial"),
+                        [new StSymbol("text")] = text ?? ""
+                    }
+                });
+            });
+        };
+        StTask.SpeechPartialSink = _speechPartialSink;
+        _speakHost = SpeakViaPlatformAsync;
+        StTask.SpeakAsyncHost = _speakHost;
+
         // Light content canvas so migrated MAUI Flyout pages match system ContentPage chrome.
         // App shell is Dark Fluent; without this, TextField :pointerover/:focus use near-black fills.
         RequestedThemeVariant = ThemeVariant.Light;
@@ -715,6 +746,20 @@ public class LiveDesktopAppWindow : Window
             if (ReferenceEquals(StTask.FolderPickAsyncHost, _folderPickHost))
                 StTask.FolderPickAsyncHost = null;
             _folderPickHost = null;
+            if (ReferenceEquals(StTask.SpeechListenAsyncHost, _speechListenHost))
+                StTask.SpeechListenAsyncHost = null;
+            if (ReferenceEquals(StTask.SpeechStopHost, _speechStopHost))
+                StTask.SpeechStopHost = null;
+            if (ReferenceEquals(StTask.SpeechPartialSink, _speechPartialSink))
+                StTask.SpeechPartialSink = null;
+            if (ReferenceEquals(StTask.SpeakAsyncHost, _speakHost))
+                StTask.SpeakAsyncHost = null;
+            _speechListenHost = null;
+            _speechStopHost = null;
+            _speechPartialSink = null;
+            _speakHost = null;
+            _speechHost?.Dispose();
+            _speechHost = null;
             _workspace.Interpreter.Debugger.Paused -= OnDebuggerPaused;
             _effectRunner.StateChanged -= RefreshStateBar;
             _effectRunner.Dispose();
@@ -836,6 +881,41 @@ public class LiveDesktopAppWindow : Window
         _workspace.Interpreter.Debugger.ResetStepState();
         RenderCurrentModel();
         _effectRunner.Execute(nextCmd);
+    }
+
+    /// <summary>
+    /// Platform TTS for <c>TextToSpeech speak:</c> (macOS <c>say</c>).
+    /// </summary>
+    private static async Task SpeakViaPlatformAsync(string text, string? locale, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        if (OperatingSystem.IsMacOS())
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "/usr/bin/say",
+                RedirectStandardInput = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            psi.ArgumentList.Add(text);
+            if (!string.IsNullOrWhiteSpace(locale))
+            {
+                // Best-effort voice hint from culture prefix (en → Samantha often available).
+                // Keep default voice when unknown.
+            }
+
+            using var process = System.Diagnostics.Process.Start(psi)
+                ?? throw new StTaskException("Failed to start TextToSpeech (say).");
+            await process.WaitForExitAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        throw new StTaskException("TextToSpeech is only available on macOS Live right now.");
     }
 
     /// <summary>

@@ -17,4 +17,15 @@
   <ItemGroup>
     <ProjectReference Include="..\St2Native.Core\St2Native.Core.csproj" />
   </ItemGroup>
+
+  <!-- macOS Live SpeechToText helper (SFSpeechRecognizer + AVAudioEngine). -->
+  <Target Name="BuildLiveSpeechHelper" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <PropertyGroup>
+      <_SpeechHelperSrc>$(MSBuildProjectDirectory)/Native/LiveSpeechHelper/main.swift</_SpeechHelperSrc>
+      <_SpeechHelperOut>$(OutputPath)LiveSpeechHelper</_SpeechHelperOut>
+    </PropertyGroup>
+    <Exec Command="swiftc -O -o &quot;$(_SpeechHelperOut)&quot; &quot;$(_SpeechHelperSrc)&quot;"
+          IgnoreExitCode="false"
+          ConsoleToMSBuild="true" />
+  </Target>
 </Project>

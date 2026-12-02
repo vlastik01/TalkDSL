@@ -122,6 +122,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("VariableMultiValueConverter", subjects);
         Assert.Contains("FileSaver", subjects);
         Assert.Contains("FolderPicker", subjects);
+        Assert.Contains("SpeechToText", subjects);
+        Assert.Contains("OfflineSpeechToText", subjects);
         Assert.Contains("ColorAnimationExtensions", subjects);
         Assert.Contains("KeyboardExtensions", subjects);
         Assert.Contains("GravatarImageSource", subjects);
@@ -1565,6 +1567,90 @@ public class MauiBehaviorRemigrateContractTests
                     {
                         var folderPickerInstance = new FolderPickerImplementation();
                         var folderPickerResult = await folderPickerInstance.PickAsync(cancellationToken);
+                    }
+                }
+                """),
+
+            "SpeechToText" => (
+                "SpeechToTextPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SpeechToTextPage"
+                             x:DataType="local:SpeechToTextViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="SpeechToText allows the user to convert speech to text in real time" />
+                        <Label Text="{Binding RecognitionText}" />
+                        <Button Text="Play" Command="{Binding PlayCommand}" />
+                        <Button Text="StartListenAsync" Command="{Binding StartListenCommand}" />
+                        <Button Text="StopListenAsync" Command="{Binding StopListenCommand}" />
+                        <Button Text="StopListenAsync with a canceled token" Command="{Binding StopListenWithCanceledTokenCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Maui.Media;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class SpeechToTextViewModel {
+                    public string RecognitionText { get; set; } = "Welcome";
+                    public string Status { get; set; } = "";
+                    public string State { get; set; } = "";
+                    [RelayCommand] async Task StartListen(CancellationToken cancellationToken)
+                    {
+                        await SpeechToText.Default.StartListenAsync(new SpeechToTextOptions(), cancellationToken);
+                    }
+                    [RelayCommand] async Task StopListen(CancellationToken cancellationToken)
+                    {
+                        await SpeechToText.Default.StopListenAsync(cancellationToken);
+                    }
+                    [RelayCommand] async Task StopListenWithCanceledToken(CancellationToken cancellationToken)
+                    {
+                        using var canceledTokenSource = new CancellationTokenSource();
+                        await canceledTokenSource.CancelAsync();
+                        await SpeechToText.Default.StopListenAsync(canceledTokenSource.Token);
+                    }
+                    [RelayCommand] async Task Play(CancellationToken cancellationToken)
+                    {
+                        await TextToSpeech.Default.SpeakAsync(RecognitionText, cancelToken: cancellationToken);
+                    }
+                }
+                """),
+
+            "OfflineSpeechToText" => (
+                "OfflineSpeechToTextPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.OfflineSpeechToTextPage"
+                             x:DataType="local:OfflineSpeechToTextViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="OfflineSpeechToText allows the user to convert speech to text in real time in offline." />
+                        <Label Text="{Binding RecognitionText}" />
+                        <Button Text="StartListenAsync" Command="{Binding StartListenCommand}" />
+                        <Button Text="StopListenAsync" Command="{Binding StopListenCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Maui.Media;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class OfflineSpeechToTextViewModel {
+                    public string RecognitionText { get; set; } = "Welcome";
+                    public string Status { get; set; } = "";
+                    public string State { get; set; } = "";
+                    [RelayCommand] async Task StartListen(CancellationToken cancellationToken)
+                    {
+                        await OfflineSpeechToText.Default.StartListenAsync(new SpeechToTextOptions(), cancellationToken);
+                    }
+                    [RelayCommand] async Task StopListen(CancellationToken cancellationToken)
+                    {
+                        await OfflineSpeechToText.Default.StopListenAsync(cancellationToken);
                     }
                 }
                 """),

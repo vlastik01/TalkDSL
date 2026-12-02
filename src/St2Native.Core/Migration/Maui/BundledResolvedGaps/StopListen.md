@@ -10,15 +10,12 @@
 ```smalltalk
 #stopListen -> [
     | next |
-    next := model at: #isWaitingForSpeech putImmutable: false.
-    next := next at: #canStopListenExecute putImmutable: false.
-    next := next at: #canStartListenExecute putImmutable: true.
-    next := next at: #state putImmutable: 'Idle'.
-    next := next at: #recognitionText putImmutable: 'Welcome to .NET MAUI Community Toolkit!'.
-    next at: #status putImmutable: 'Stopped listening'
+    SpeechToText stop.
+    next := model at: #status putImmutable: 'Stopping…'.
+    next at: #state putImmutable: 'Stopping'
 ].
 ```
 
 ## Host / emitter notes
 
-- Flip the same flags as `StartListen.md`.
+- `SpeechToText stop` asks the host to end audio; the active `#speechListen` Task still resolves with the final transcript → `#speechCompleted`.

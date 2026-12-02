@@ -249,6 +249,27 @@ public static class MauiBehaviorRemigrateContracts
             ],
             ["pickFolder", "pickFolderStatic", "pickFolderInstance"]),
         new(
+            "SpeechToText",
+            [
+                "SpeechToText startLocale:",
+                "onDevice:",
+                "withCmd:",
+                "SpeechToText stop",
+                "toCmdKey: #speechListen",
+                "Cmd cancel: #speechListen"
+            ],
+            ["startListen", "stopListen", "stopListenWithCanceledToken", "play"]),
+        new(
+            "OfflineSpeechToText",
+            [
+                "SpeechToText startLocale:",
+                "onDevice:",
+                "withCmd:",
+                "SpeechToText stop",
+                "toCmdKey: #speechListen"
+            ],
+            ["startListen", "stopListen"]),
+        new(
             "ColorAnimationExtensions",
             [
                 "colorConverterMetrics",

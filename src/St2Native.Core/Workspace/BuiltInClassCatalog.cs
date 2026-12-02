@@ -291,6 +291,41 @@ public static class BuiltInClassCatalog
                     "folderPath")
             }),
 
+        new(
+            Name: "SpeechToText",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "Built-in speech recognition (CommunityToolkit SpeechToText / OfflineSpeechToText). Host streams partials via #speechPartial and resolves the Task to the final transcript.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("SpeechToText", "startLocale:onDevice:", "essentials", isClassSide: true,
+                    "\"Start listening. onDevice true uses offline recognition when available. Returns a Task of the final transcript string.\"\n    <primitive: #speechStartLocaleOnDevice>\n    ^ self",
+                    "locale", "onDevice"),
+                M("SpeechToText", "stop", "essentials", isClassSide: true,
+                    "\"Gracefully stop the active listen session (final transcript still resolves the Task).\"\n    <primitive: #speechStop>\n    ^ self"),
+                M("SpeechToText", "locales", "essentials", isClassSide: true,
+                    "\"Return a list of common locale ids supported by the Live host.\"\n    <primitive: #speechLocales>\n    ^ #( 'en-US' 'en-GB' 'de-DE' 'fr-FR' )")
+            }),
+
+        new(
+            Name: "TextToSpeech",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "Built-in text-to-speech for SpeechToText Play demos. Host speaks the string (macOS say).",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("TextToSpeech", "speak:", "essentials", isClassSide: true,
+                    "\"Speak text asynchronously and return a Task.\"\n    <primitive: #ttsSpeak>\n    ^ self",
+                    "text"),
+                M("TextToSpeech", "speak:locale:", "essentials", isClassSide: true,
+                    "\"Speak text with an optional locale hint and return a Task.\"\n    <primitive: #ttsSpeakLocale>\n    ^ self",
+                    "text", "locale")
+            }),
+
         // --- SmallSharp-Monads: F#-style Computation Expressions & Monads ---
         new(
             Name: "Option",

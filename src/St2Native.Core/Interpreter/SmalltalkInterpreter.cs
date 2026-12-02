@@ -1278,6 +1278,36 @@ public class SmalltalkInterpreter
             };
         }
 
+        if (name == "SpeechToText")
+        {
+            return selector switch
+            {
+                "startLocale:onDevice:" => StTask.SpeechListen(
+                    args.ElementAtOrDefault(0)?.ToString() ?? "en-US",
+                    IsTruthy(args.ElementAtOrDefault(1)),
+                    Debugger.CaptureOriginSummary()),
+                "stop" => InvokeSpeechStop(),
+                "locales" => new List<object?> { "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "ja-JP", "zh-CN" },
+                _ => null
+            };
+        }
+
+        if (name == "TextToSpeech")
+        {
+            return selector switch
+            {
+                "speak:" => StTask.Speak(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    null,
+                    Debugger.CaptureOriginSummary()),
+                "speak:locale:" => StTask.Speak(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    args.ElementAtOrDefault(1)?.ToString(),
+                    Debugger.CaptureOriginSummary()),
+                _ => null
+            };
+        }
+
         if (name == "Cmd")
         {
             return selector switch
@@ -2190,6 +2220,12 @@ public class SmalltalkInterpreter
         null => new List<object?>(),
         _ => new List<object?> { val }
     };
+
+    private static object? InvokeSpeechStop()
+    {
+        StTask.SpeechStop();
+        return true;
+    }
 
     private static bool IsTruthy(object? val) => val switch
     {
