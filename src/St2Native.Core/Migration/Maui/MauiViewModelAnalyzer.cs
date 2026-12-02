@@ -1395,6 +1395,31 @@ public static class MauiViewModelAnalyzer
         {
             return "-" + numLit.Token.Text.TrimEnd('m', 'M', 'f', 'F', 'd', 'D', 'l', 'L');
         }
+
+        // Person(1, "John Doe") / new Foo("caption") → last string arg for ListView rows.
+        if (expr is ObjectCreationExpressionSyntax { ArgumentList: not null } oc)
+        {
+            string? lastString = null;
+            foreach (var arg in oc.ArgumentList.Arguments)
+            {
+                if (ConvertSimpleLiteral(arg.Expression) is { } s && s.StartsWith('\'', StringComparison.Ordinal))
+                    lastString = s;
+            }
+            if (lastString is not null)
+                return lastString;
+        }
+        if (expr is ImplicitObjectCreationExpressionSyntax { ArgumentList: not null } ioc)
+        {
+            string? lastString = null;
+            foreach (var arg in ioc.ArgumentList.Arguments)
+            {
+                if (ConvertSimpleLiteral(arg.Expression) is { } s && s.StartsWith('\'', StringComparison.Ordinal))
+                    lastString = s;
+            }
+            if (lastString is not null)
+                return lastString;
+        }
+
         return null;
     }
 

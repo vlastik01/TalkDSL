@@ -1686,6 +1686,12 @@ public static class MauiInteractionHoister
             return "onSubmit";
         if (mauiEvent.Contains("Focus", StringComparison.OrdinalIgnoreCase))
             return "onFocus";
+        // List ItemTapped / ItemSelected → onSelect: so the row value is passed (ItemTappedEventArgsConverter).
+        if (mauiEvent.Equals("ItemTapped", StringComparison.OrdinalIgnoreCase) ||
+            mauiEvent.Equals("ItemSelected", StringComparison.OrdinalIgnoreCase) ||
+            (mauiEvent.Contains("Select", StringComparison.OrdinalIgnoreCase) &&
+             !mauiEvent.Contains("Deselect", StringComparison.OrdinalIgnoreCase)))
+            return "onSelect";
         if (mauiEvent.Contains("Click", StringComparison.OrdinalIgnoreCase) ||
             mauiEvent.Contains("Tap", StringComparison.OrdinalIgnoreCase) ||
             mauiEvent.Contains("Press", StringComparison.OrdinalIgnoreCase))
@@ -1694,8 +1700,6 @@ public static class MauiInteractionHoister
             mauiEvent.Contains("Change", StringComparison.OrdinalIgnoreCase) ||
             mauiEvent.Contains("Toggle", StringComparison.OrdinalIgnoreCase))
             return "onChange";
-        if (mauiEvent.Contains("Select", StringComparison.OrdinalIgnoreCase))
-            return "onSelect";
         return elementName is "Button" or "Label" or "Image" ? "onTap" : "onTap";
     }
 

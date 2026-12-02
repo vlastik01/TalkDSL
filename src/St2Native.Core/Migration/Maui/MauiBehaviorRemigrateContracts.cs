@@ -169,5 +169,9 @@ public static class MauiBehaviorRemigrateContracts
             "IsStringNullOrWhiteSpaceConverter",
             ["isNullOrWhiteSpace", "setLabelText"],
             ["setLabelText"]),
+        new(
+            "ItemTappedEventArgsConverter",
+            ["John Doe", "onSelect:", "itemTapped", "Item Tapped:"],
+            ["itemTapped"]),
     ];
 }

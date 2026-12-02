@@ -110,6 +110,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("IsStringNullOrEmptyConverter", subjects);
         Assert.Contains("IsStringNotNullOrWhiteSpaceConverter", subjects);
         Assert.Contains("IsStringNullOrWhiteSpaceConverter", subjects);
+        Assert.Contains("ItemTappedEventArgsConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1036,6 +1037,54 @@ public class MauiBehaviorRemigrateContractTests
                 namespace Test;
                 public partial class IsStringNullOrWhiteSpaceConverterViewModel {
                     public string LabelText { get; set; } = "";
+                }
+                """),
+
+            "ItemTappedEventArgsConverter" => (
+                "ItemTappedEventArgsConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ItemTappedEventArgsConverterPage"
+                             x:DataType="local:ItemTappedEventArgsConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:ItemTappedEventArgsConverter x:Key="ItemTappedEventArgsConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10">
+                        <ListView ItemsSource="{Binding Items}" SelectedItem="{Binding ItemSelected, Mode=TwoWay}">
+                            <ListView.Behaviors>
+                                <mct:EventToCommandBehavior
+                                    EventName="ItemTapped"
+                                    Command="{Binding ItemTappedCommand}"
+                                    EventArgsConverter="{StaticResource ItemTappedEventArgsConverter}" />
+                            </ListView.Behaviors>
+                        </ListView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.Generic;
+                using System.Threading.Tasks;
+                using CommunityToolkit.Mvvm.Input;
+                public record Person(int Id, string Name);
+                public partial class ItemTappedEventArgsConverterViewModel {
+                    public Person? ItemSelected { get; set; }
+                    public IReadOnlyList<Person> Items { get; } = new List<Person> {
+                        new Person(1, "John Doe"),
+                        new Person(2, "Jane Doe"),
+                        new Person(3, "Joe Doe")
+                    };
+                    [RelayCommand]
+                    async Task ItemTapped(Person? person) {
+                        ItemSelected = null;
+                        await Microsoft.Maui.Controls.Application.Current.MainPage.DisplayAlertAsync("Item Tapped", person.Name, "Ok");
+                    }
                 }
                 """),
 

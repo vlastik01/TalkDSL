@@ -4491,7 +4491,8 @@ ItemTappedEventArgsConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
         #itemSelected -> nil.
-        #items -> #( )
+        #items -> #( 'John Doe' 'Jane Doe' 'Joe Doe' ).
+        #status -> ''
     }
 ]
 
@@ -4502,18 +4503,18 @@ ItemTappedEventArgsConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #itemTapped -> [
-    | next name |
-    name := (msg at: #value) asString.
-    name := (name == nil) ifTrue: [ '' ] ifFalse: [ name ].
-    next := (name == '')
-        ifTrue: [ model at: #status putImmutable: 'Item Tapped (no item)' ]
-        ifFalse: [
-            | n |
-            n := model at: #itemSelected putImmutable: name.
-            n at: #status putImmutable: ('Item Tapped: ' , name , ' — Ok')
+            | next name |
+            name := (msg at: #value) asString.
+            name := (name == nil) ifTrue: [ '' ] ifFalse: [ name ].
+            next := (name == '')
+                ifTrue: [ model at: #status putImmutable: 'Item Tapped (no item)' ]
+                ifFalse: [
+                    | n |
+                    n := model at: #itemSelected putImmutable: nil.
+                    n at: #status putImmutable: ('Item Tapped: ' , name , ' — Ok')
+                ].
+            next
         ].
-    next
-].
         #_ -> [ model ]
     }
 ]
@@ -4522,9 +4523,16 @@ ItemTappedEventArgsConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         padding: 10;
-        spacing: 0;
-        add: (Label new text: 'The ItemTappedEventArgsConverter is a converter that allows users to extract the Item value from an ItemTappedEventArgs object. It can subsequently be used in combination with EventToCommandBehavior.'; padding: 0; color: '#888888'; yourself);
-        add: (ListView new items: (model at: #items); backgroundColor: #transparent; spacing: 8; onTap: [ dispatch value: #itemTapped ]; yourself);
+        spacing: 12;
+        add: (Label new text: 'The ItemTappedEventArgsConverter is a converter that allows users to extract the Item value from an ItemTappedEventArgs object. It can subsequently be used in combination with EventToCommandBehavior.'; color: '#888888'; yourself);
+        add: (Label new text: (model at: #status) asString; color: '#1C1C1E'; yourself);
+        add: (ListView new
+            items: (model at: #items);
+            backgroundColor: #transparent;
+            spacing: 8;
+            selectedItem: (model at: #itemSelected);
+            onSelect: [ :item | dispatch value: #{ #type -> #itemTapped. #value -> item asString } ];
+            yourself);
         yourself
 ]
 
