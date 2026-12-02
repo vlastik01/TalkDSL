@@ -467,6 +467,18 @@ public class SmalltalkInterpreter
                     return dn;
                 return 0.0;
             }
+            // MAUI DoubleToIntConverter — (int)Math.Round(value * ratio).
+            if (selector == "doubleToIntRatio:" && args.Length == 1)
+            {
+                var value = double.TryParse(
+                    str.Trim(),
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var dn)
+                    ? dn
+                    : 0.0;
+                return EvalDoubleToInt(value, args[0]);
+            }
             // MAUI DatePicker / DateTimeOffsetConverter — today's yyyy-MM-dd (any receiver).
             if (selector == "todayDateString")
                 return DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -561,6 +573,9 @@ public class SmalltalkInterpreter
             if (selector == "asInteger") return Convert.ToInt32(receiver);
             if (selector == "asNumber") return Convert.ToDouble(receiver);
             if (selector == "asString") return Convert.ToString(receiver, System.Globalization.CultureInfo.InvariantCulture);
+            // MAUI DoubleToIntConverter — (int)Math.Round(value * ratio).
+            if (selector == "doubleToIntRatio:" && args.Length == 1)
+                return EvalDoubleToInt(Convert.ToDouble(receiver), args[0]);
             // MAUI CompareConverter — value compareConverter: op comparingValue: threshold [trueObject: t falseObject: f]
             if (selector == "compareConverter:comparingValue:" && args.Length == 2)
                 return EvalCompareConverter(Convert.ToDouble(receiver), args[0], Convert.ToDouble(args[1] ?? 0), null, null);
@@ -1223,6 +1238,24 @@ public class SmalltalkInterpreter
         var existing = dict.Keys.FirstOrDefault(k => (k is StSymbol ks ? ks.Name : k.ToString()) == keyStr);
         if (existing is not null) dict[existing] = val;
         else dict[key] = val;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>DoubleToIntConverter</c>: <c>(int)Math.Round(value * ratio)</c>.
+    /// </summary>
+    private static int EvalDoubleToInt(double value, object? ratioRaw)
+    {
+        var ratio = 1.0;
+        if (ratioRaw is int or long or double or float or decimal)
+            ratio = Convert.ToDouble(ratioRaw);
+        else if (ratioRaw is string s &&
+                 double.TryParse(
+                     s.Trim(),
+                     System.Globalization.NumberStyles.Float,
+                     System.Globalization.CultureInfo.InvariantCulture,
+                     out var parsed))
+            ratio = parsed;
+        return (int)Math.Round(value * ratio);
     }
 
     /// <summary>

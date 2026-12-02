@@ -93,6 +93,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ColorsConverter", subjects);
         Assert.Contains("CompareConverter", subjects);
         Assert.Contains("DateTimeOffsetConverter", subjects);
+        Assert.Contains("DoubleToIntConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -455,6 +456,35 @@ public class MauiBehaviorRemigrateContractTests
                 namespace Test;
                 public partial class DateTimeOffsetConverterViewModel {
                     public System.DateTimeOffset TheDate { get; set; } = System.DateTimeOffset.Now;
+                }
+                """),
+
+            "DoubleToIntConverter" => (
+                "DoubleToIntConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.DoubleToIntConverterPage"
+                             x:DataType="local:DoubleToIntConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:DoubleToIntConverter x:Key="DoubleToIntConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Label Text="Please enter a decimal Number" />
+                        <Entry Placeholder="Example 2.3" Text="{Binding Input}" />
+                        <Label Text="{Binding Path=Input, Converter={StaticResource DoubleToIntConverter}, ConverterParameter=1}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class DoubleToIntConverterViewModel {
+                    public double Input { get; set; }
                 }
                 """),
 

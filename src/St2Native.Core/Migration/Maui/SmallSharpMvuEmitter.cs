@@ -1906,6 +1906,9 @@ public static class SmallSharpMvuEmitter
             if (TryEmitCompareConverterExpr(binding, ctx, out var compareExpr))
                 return $"({compareExpr}) asString";
 
+            if (TryEmitDoubleToIntConverterExpr(binding, ctx, out var doubleToIntExpr))
+                return doubleToIntExpr;
+
             var prop = ctx.EnsureProperty(binding.Path);
             // DateTimeOffsetConverter demo Label shows "M/d/yyyy h:mm:ss tt +00:00".
             if (ctx.DateTimeOffsetKeys.Contains(prop.Key))
@@ -1929,6 +1932,53 @@ public static class SmallSharpMvuEmitter
                 content.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
 
         return MauiNaming.EscapeSmalltalkString(fallback);
+    }
+
+    /// <summary>
+    /// Lower CommunityToolkit <c>DoubleToIntConverter</c> Text bindings to
+    /// <c>((model at: #input) asNumber) doubleToIntRatio: N</c>.
+    /// </summary>
+    private static bool TryEmitDoubleToIntConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("DoubleToIntConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        var ratio = 1.0;
+        var paramMatch = Regex.Match(
+            raw,
+            @"ConverterParameter\s*=\s*(?<num>-?[0-9]+(?:\.[0-9]+)?)",
+            RegexOptions.IgnoreCase);
+        if (paramMatch.Success &&
+            double.TryParse(
+                paramMatch.Groups["num"].Value,
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var parsedParam))
+            ratio = parsedParam;
+        else
+        {
+            var ratioMatch = Regex.Match(
+                raw,
+                @"Ratio\s*=\s*(?<num>-?[0-9]+(?:\.[0-9]+)?)",
+                RegexOptions.IgnoreCase);
+            if (ratioMatch.Success &&
+                double.TryParse(
+                    ratioMatch.Groups["num"].Value,
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var parsedRatio))
+                ratio = parsedRatio;
+        }
+
+        var ratioLit = ratio.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        expr = $"(((model at: #{prop.Key}) asNumber) doubleToIntRatio: {ratioLit}) asString";
+        return true;
     }
 
     /// <summary>

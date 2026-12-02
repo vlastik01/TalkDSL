@@ -101,5 +101,9 @@ public static class MauiBehaviorRemigrateContracts
             "DateTimeOffsetConverter",
             ["DatePicker new", "todayDateString", "asDateTimeOffsetDisplay", "setTheDate"],
             ["setTheDate"]),
+        new(
+            "DoubleToIntConverter",
+            ["doubleToIntRatio:", "setInput", "TextField new"],
+            ["setInput"]),
     ];
 }

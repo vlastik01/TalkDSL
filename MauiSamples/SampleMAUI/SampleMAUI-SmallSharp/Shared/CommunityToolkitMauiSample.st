@@ -3628,7 +3628,7 @@ SmalltalkMVUApp subclass: #DoubleToIntConverterPageApp
 DoubleToIntConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #input -> 0.0
+        #input -> ''
     }
 ]
 
@@ -3639,7 +3639,7 @@ DoubleToIntConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setInput -> [
-            model at: #input putImmutable: (msg at: #value)
+            model at: #input putImmutable: (msg at: #value) asString
         ].
         #_ -> [ model ]
     }
@@ -3655,12 +3655,16 @@ DoubleToIntConverterPageApp >> view: model dispatch: dispatch [
         add: (Label new text: 'Please enter a decimal Number'; color: '#888888'; yourself);
         add: (TextField new
             text: (model at: #input) asString;
-            backgroundColor: '#FAFAFA';
+            backgroundColor: '#FFFFFF';
             onChange: [ :val | dispatch value: #{ #type -> #setInput. #value -> val } ];
             placeholder: 'Example 2.3';
-            foregroundColor: '#888888';
+            foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: (model at: #input) asString; padding: 7; color: '#888888'; yourself);
+        add: (Label new
+            text: (((model at: #input) asNumber) doubleToIntRatio: 1) asString;
+            padding: 7;
+            color: '#888888';
+            yourself);
         yourself
 ]
 
