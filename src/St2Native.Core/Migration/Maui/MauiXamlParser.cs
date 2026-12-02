@@ -462,6 +462,11 @@ public static class MauiXamlParser
                 {
                     ApplyFormattedText(node, child);
                 }
+                else if (propName.Equals("Text", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("Binding", StringComparison.OrdinalIgnoreCase))
+                {
+                    TryApplyMultiMathBinding(node, child);
+                }
                 continue;
             }
 
@@ -567,6 +572,37 @@ public static class MauiXamlParser
            || propName.Equals("VisualStateGroups", StringComparison.OrdinalIgnoreCase)
            || propName.Equals("Setters", StringComparison.OrdinalIgnoreCase)
            || propName.Contains("VisualState", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Capture <c>MultiBinding</c> + <c>MultiMathExpressionConverter</c> under Label.Text / DataTrigger.Binding.
+    /// </summary>
+    public static bool TryApplyMultiMathBinding(MauiXamlNode node, XElement propertyElement)
+    {
+        var multi = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("MultiBinding", StringComparison.OrdinalIgnoreCase));
+        if (multi is null)
+            return false;
+
+        var converter = multi.Attribute("Converter")?.Value ?? "";
+        if (!converter.Contains("MultiMathExpressionConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var param = multi.Attribute("ConverterParameter")?.Value?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(param))
+            return false;
+
+        node.MultiMathExpression = param;
+        node.MultiMathKeys.Clear();
+        foreach (var bindEl in multi.Elements().Where(e => e.Name.LocalName.Equals("Binding", StringComparison.OrdinalIgnoreCase)))
+        {
+            var path = bindEl.Attribute("Path")?.Value?.Trim();
+            if (string.IsNullOrWhiteSpace(path))
+                continue;
+            node.MultiMathKeys.Add(MauiNaming.ToCamelCase(path!));
+        }
+
+        return node.MultiMathKeys.Count > 0;
+    }
 
     /// <summary>
     /// Flatten Label.FormattedText / Span trees into Text (+ optional Text binding for MathExpression spans).

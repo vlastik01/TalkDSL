@@ -1280,6 +1280,10 @@ public static class SmallSharpMvuEmitter
         if (TryEmitIsEqualTriggerLabel(node, cascades, out var isEqualExpr))
             return isEqualExpr;
 
+        // MultiMathExpressionConverter Label (sum result or validation DataTrigger).
+        if (TryEmitMultiMathLabel(node, cascades, out var multiMathExpr))
+            return multiMathExpr;
+
         // VSM / DataTrigger: wrap widget in a match: on the hoisted model key.
         if (!string.IsNullOrWhiteSpace(node.VisualStateModelKey) && node.VisualStateSetters.Count > 0)
             return EmitVisualStateWrappedWidget(widgetClass, cascades, node, pad, indentLevel);
@@ -2478,6 +2482,73 @@ public static class SmallSharpMvuEmitter
         var prop = ctx.EnsureProperty(binding.Path);
         expr = $"(((model at: #{prop.Key}) asNumber) asIntToBool) asString";
         return true;
+    }
+
+    /// <summary>
+    /// Emit Label driven by <c>MultiMathExpressionConverter</c> (sum result or validation trigger).
+    /// </summary>
+    private static bool TryEmitMultiMathLabel(
+        MauiXamlNode node,
+        List<string> cascades,
+        out string expr)
+    {
+        expr = "";
+        if (!node.ElementName.Equals("Label", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (string.IsNullOrWhiteSpace(node.MultiMathExpression) || node.MultiMathKeys.Count == 0)
+            return false;
+
+        var valuesExpr = BuildMultiMathValuesExpr(node.MultiMathKeys);
+        var formulaLit = MauiNaming.EscapeSmalltalkString(node.MultiMathExpression!);
+        var mathExpr = $"({formulaLit} multiMathValues: {valuesExpr})";
+
+        if (!node.VisualStateSetters.ContainsKey("Triggered"))
+        {
+            // Sum / numeric result Label.
+            expr =
+                $"Label new text: ({mathExpr}) asString; alignment: #center; color: #black; yourself";
+            return true;
+        }
+
+        var trueText = node.Attributes.GetValueOrDefault("Text") ?? "Valid";
+        var trueColor = "#008000";
+        if (node.Attributes.TryGetValue("TextColor", out var tc) &&
+            tc.Equals("Green", StringComparison.OrdinalIgnoreCase))
+            trueColor = "#008000";
+
+        var falseText = "Error";
+        var falseColor = "#FF0000";
+        if (node.VisualStateSetters.TryGetValue("Triggered", out var triggered))
+        {
+            if (triggered.TryGetValue("Text", out var t) && !string.IsNullOrWhiteSpace(t))
+                falseText = t;
+            if (triggered.TryGetValue("TextColor", out var ftc) && !string.IsNullOrWhiteSpace(ftc))
+                falseColor = NormalizeNamedColor(ftc);
+        }
+
+        var whenFalse = node.Attributes.GetValueOrDefault("ssMultiMathTriggerWhenFalse")
+            ?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
+
+        // DataTrigger Value=False → Triggered setters when expression is false.
+        var passBranch = whenFalse
+            ? $"ifTrue: [ {MauiNaming.EscapeSmalltalkString(trueText)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(falseText)} ]"
+            : $"ifTrue: [ {MauiNaming.EscapeSmalltalkString(falseText)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(trueText)} ]";
+        var colorBranch = whenFalse
+            ? $"ifTrue: [ {MauiNaming.EscapeSmalltalkString(trueColor)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(falseColor)} ]"
+            : $"ifTrue: [ {MauiNaming.EscapeSmalltalkString(falseColor)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(trueColor)} ]";
+
+        expr =
+            $"Label new text: (({mathExpr}) {passBranch}); alignment: #center; " +
+            $"color: (({mathExpr}) {colorBranch}); yourself";
+        return true;
+    }
+
+    private static string BuildMultiMathValuesExpr(IReadOnlyList<string> keys)
+    {
+        var valuesExpr = "#( )";
+        foreach (var key in keys)
+            valuesExpr = $"({valuesExpr} addImmutable: ((model at: #{key}) asNumber))";
+        return valuesExpr;
     }
 
     /// <summary>

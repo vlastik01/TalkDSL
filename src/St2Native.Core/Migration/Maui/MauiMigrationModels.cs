@@ -99,6 +99,14 @@ public sealed class MauiXamlNode
 
     /// <summary>True when the DataTrigger used <c>IsNotEqualConverter</c> (invert equality).</summary>
     public bool IsEqualNegated { get; set; }
+
+    /// <summary>
+    /// <c>MultiMathExpressionConverter</c> formula (e.g. <c>x0 + x1 + x2</c>) from MultiBinding.
+    /// </summary>
+    public string? MultiMathExpression { get; set; }
+
+    /// <summary>CamelCase model keys for MultiMath MultiBinding paths (order = x0, x1, …).</summary>
+    public List<string> MultiMathKeys { get; } = new();
 }
 
 /// <summary>Declarative Live/host animation for migrated AnimationBehavior AnimationType.</summary>

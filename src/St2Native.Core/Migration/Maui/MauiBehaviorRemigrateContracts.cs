@@ -185,5 +185,9 @@ public static class MauiBehaviorRemigrateContracts
             "MultiConverter",
             ["asUppercase", "isEqualTo: 'MAUI'", "setEnteredName", "enabled: false"],
             ["setEnteredName"]),
+        new(
+            "MultiMathExpressionConverter",
+            ["multiMathValues:", "x0 + x1 + x2", ">= 60", "setX0", "Valid: Value greater than"],
+            ["setX0", "setX1", "setX2"]),
     ];
 }

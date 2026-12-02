@@ -4698,23 +4698,23 @@ MultiMathExpressionConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setX0 -> [
-            model at: #x0 putImmutable: (msg at: #value)
+            model at: #x0 putImmutable: (msg at: #value) asNumber
         ].
         #setX1 -> [
-            model at: #x1 putImmutable: (msg at: #value)
+            model at: #x1 putImmutable: (msg at: #value) asNumber
         ].
         #setX2 -> [
-            model at: #x2 putImmutable: (msg at: #value)
+            model at: #x2 putImmutable: (msg at: #value) asNumber
         ].
-        #trigger_DataTrigger -> [
-model at: #status putImmutable: 'DataTrigger applied'
-].
         #_ -> [ model ]
     }
 ]
 
 MultiMathExpressionConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | sum ok |
+    sum := ('x0 + x1 + x2' multiMathValues: ((((#( ) addImmutable: ((model at: #x0) asNumber)) addImmutable: ((model at: #x1) asNumber)) addImmutable: ((model at: #x2) asNumber))).
+    ok := ('x0 + x1 + x2 >= 60' multiMathValues: ((((#( ) addImmutable: ((model at: #x0) asNumber)) addImmutable: ((model at: #x1) asNumber)) addImmutable: ((model at: #x2) asNumber))).
     ^ VerticalStack new
         padding: 20;
         spacing: 40;
@@ -4725,32 +4725,36 @@ MultiMathExpressionConverterPageApp >> view: model dispatch: dispatch [
                 spacing: 12;
                 add: (TextField new
                     text: (model at: #x0) asString;
-                    backgroundColor: '#FAFAFA';
+                    backgroundColor: '#FFFFFF';
                     alignment: #center;
                     onChange: [ :val | dispatch value: #{ #type -> #setX0. #value -> val } ];
-                    foregroundColor: '#000000';
+                    foregroundColor: '#1C1C1E';
                     yourself);
                 add: (Label new text: '+'; alignment: #center; color: #black; yourself);
                 add: (TextField new
                     text: (model at: #x1) asString;
-                    backgroundColor: '#FAFAFA';
+                    backgroundColor: '#FFFFFF';
                     alignment: #center;
                     onChange: [ :val | dispatch value: #{ #type -> #setX1. #value -> val } ];
-                    foregroundColor: '#000000';
+                    foregroundColor: '#1C1C1E';
                     yourself);
                 add: (Label new text: '+'; alignment: #center; color: #black; yourself);
                 add: (TextField new
                     text: (model at: #x2) asString;
-                    backgroundColor: '#FAFAFA';
+                    backgroundColor: '#FFFFFF';
                     alignment: #center;
                     onChange: [ :val | dispatch value: #{ #type -> #setX2. #value -> val } ];
-                    foregroundColor: '#000000';
+                    foregroundColor: '#1C1C1E';
                     yourself);
                 add: (Label new text: '='; alignment: #center; color: #black; yourself);
-                add: (Label new text: ''; alignment: #center; color: #black; yourself);
+                add: (Label new text: sum asString; alignment: #center; color: #black; yourself);
                 yourself);
             yourself);
-        add: (Label new text: 'Valid: Value greater than or equal to 60'; alignment: #center; color: #green; yourself);
+        add: (Label new
+            text: (ok ifTrue: [ 'Valid: Value greater than or equal to 60' ] ifFalse: [ 'Error: Value not greater than or equal to 60' ]);
+            alignment: #center;
+            color: (ok ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]);
+            yourself);
         yourself
 ]
 

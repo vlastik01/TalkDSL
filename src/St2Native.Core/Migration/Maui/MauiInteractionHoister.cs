@@ -1179,6 +1179,47 @@ public static class MauiInteractionHoister
                     trigger.Attributes.TryGetValue("Value", out var expected);
                     expected ??= "True";
 
+                    // MultiMathExpressionConverter DataTrigger (e.g. sum >= 60).
+                    if (!string.IsNullOrWhiteSpace(trigger.MultiMathExpression) &&
+                        trigger.MultiMathKeys.Count > 0)
+                    {
+                        var setters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var setter in EnumerateSetters(trigger))
+                        {
+                            if (!setter.Attributes.TryGetValue("Property", out var prop)) continue;
+                            if (!setter.Attributes.TryGetValue("Value", out var val)) continue;
+                            if (project.StyleCatalog?.TryResolveResource(val, out var resolved) == true)
+                                val = resolved;
+                            setters[prop] = val;
+                        }
+
+                        node.MultiMathExpression = trigger.MultiMathExpression;
+                        node.MultiMathKeys.Clear();
+                        node.MultiMathKeys.AddRange(trigger.MultiMathKeys);
+                        foreach (var key in node.MultiMathKeys)
+                            EnsureStateProperty(vm, key, "0", page.XamlFilePath, trigger.Line);
+                        node.VisualStateSetters["Triggered"] = setters;
+                        node.VisualStateSetters.TryAdd(
+                            "Normal",
+                            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+                        // Value="False" → show Triggered when expression is false.
+                        node.Attributes["ssMultiMathTriggerWhenFalse"] =
+                            expected.Equals("False", StringComparison.OrdinalIgnoreCase) ? "true" : "false";
+
+                        Record(project, vm, new MauiHoistedInteraction
+                        {
+                            Kind = "Trigger",
+                            SourceType = "MultiMathExpressionConverter",
+                            SourceFile = page.XamlFilePath,
+                            Line = trigger.Line,
+                            ControlElement = node.ElementName,
+                            ModelKey = node.MultiMathKeys[0],
+                            Summary =
+                                $"MultiMath DataTrigger '{node.MultiMathExpression}' → live ifTrue:ifFalse:."
+                        });
+                        continue;
+                    }
+
                     if (!string.IsNullOrWhiteSpace(bindingPath))
                     {
                         var srcKey = MauiNaming.ToCamelCase(bindingPath!);

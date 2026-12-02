@@ -114,6 +114,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ListToStringConverter", subjects);
         Assert.Contains("MathExpressionConverter", subjects);
         Assert.Contains("MultiConverter", subjects);
+        Assert.Contains("MultiMathExpressionConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1194,6 +1195,61 @@ public class MauiBehaviorRemigrateContractTests
                 namespace Test;
                 public partial class MultiConverterViewModel {
                     public string EnteredName { get; set; } = "Steven";
+                }
+                """),
+
+            "MultiMathExpressionConverter" => (
+                "MultiMathExpressionConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.MultiMathExpressionConverterPage"
+                             x:DataType="local:MultiMathExpressionConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:MultiMathExpressionConverter x:Key="MultiMathExpressionConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="20" Spacing="40">
+                        <Entry Text="{Binding X0}" />
+                        <Entry Text="{Binding X1}" />
+                        <Entry Text="{Binding X2}" />
+                        <Label>
+                            <Label.Text>
+                                <MultiBinding Converter="{StaticResource MultiMathExpressionConverter}" ConverterParameter="x0 + x1 + x2">
+                                    <Binding Path="X0" Mode="OneWay" />
+                                    <Binding Path="X1" Mode="OneWay" />
+                                    <Binding Path="X2" Mode="OneWay" />
+                                </MultiBinding>
+                            </Label.Text>
+                        </Label>
+                        <Label Text="Valid: Value greater than or equal to 60" TextColor="Green">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Value="False">
+                                    <DataTrigger.Binding>
+                                        <MultiBinding Converter="{StaticResource MultiMathExpressionConverter}" ConverterParameter="x0 + x1 + x2 &gt;= 60">
+                                            <Binding Path="X0" Mode="OneWay" />
+                                            <Binding Path="X1" Mode="OneWay" />
+                                            <Binding Path="X2" Mode="OneWay" />
+                                        </MultiBinding>
+                                    </DataTrigger.Binding>
+                                    <Setter Property="Text" Value="Error: Value not greater than or equal to 60" />
+                                    <Setter Property="TextColor" Value="Red" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class MultiMathExpressionConverterViewModel {
+                    public double X0 { get; set; } = 10;
+                    public double X1 { get; set; } = 20;
+                    public double X2 { get; set; } = 30;
                 }
                 """),
 

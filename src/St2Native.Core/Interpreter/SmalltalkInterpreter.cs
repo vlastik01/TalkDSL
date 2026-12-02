@@ -469,6 +469,17 @@ public class SmalltalkInterpreter
             // MAUI TextCaseConverter / MultiConverter (Upper / Lower).
             if (selector == "asUppercase") return str.ToUpperInvariant();
             if (selector == "asLowercase") return str.ToLowerInvariant();
+            // MAUI MultiMathExpressionConverter — formula string + x0..xn values list.
+            if (selector == "multiMathValues:" && args.Length == 1)
+            {
+                var vals = args[0] as List<object?> ?? new List<object?>();
+                var vars = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < vals.Count; i++)
+                    vars["x" + i] = Convert.ToDouble(vals[i] ?? 0);
+                if (vals.Count > 0)
+                    vars["x"] = Convert.ToDouble(vals[0] ?? 0);
+                return EvalMathExpressionWithVars(str, vars);
+            }
             // MAUI IsStringNullOrEmpty / IsStringNullOrWhiteSpace (+ Not* variants).
             if (selector == "isNullOrEmpty") return string.IsNullOrEmpty(str);
             if (selector == "notNullOrEmpty") return !string.IsNullOrEmpty(str);
@@ -1476,20 +1487,72 @@ public class SmalltalkInterpreter
     }
 
     /// <summary>
-    /// Minimal MAUI <c>MathExpressionConverter</c> evaluator: <c>x</c> plus <c>+ - * / ( )</c>.
+    /// MAUI <c>MathExpressionConverter</c> / <c>MultiMathExpressionConverter</c>:
+    /// <c>x</c> / <c>x0</c>… plus <c>+ - * / ( )</c> and comparisons <c>&gt;= &lt;= &gt; &lt; == !=</c>.
     /// </summary>
     private static object EvalMathExpression(double x, string expression)
+        => EvalMathExpressionWithVars(expression, new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["x"] = x,
+            ["x0"] = x
+        });
+
+    private static object EvalMathExpressionWithVars(string expression, IReadOnlyDictionary<string, double> vars)
     {
         var raw = (expression ?? "").Trim().Trim('\'', '"');
         if (string.IsNullOrWhiteSpace(raw))
-            return x;
-        var replaced = System.Text.RegularExpressions.Regex.Replace(
-            raw.ToLowerInvariant(),
-            @"\bx\b",
-            x.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return vars.TryGetValue("x", out var alone) ? alone : 0.0;
+
+        var replaced = raw.ToLowerInvariant();
+        // Replace longer keys first (x0 before x).
+        foreach (var kv in vars.OrderByDescending(k => k.Key.Length))
+        {
+            replaced = System.Text.RegularExpressions.Regex.Replace(
+                replaced,
+                $@"\b{System.Text.RegularExpressions.Regex.Escape(kv.Key.ToLowerInvariant())}\b",
+                kv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        // Decode XML entities that may survive from XAML (&gt;=).
+        replaced = replaced.Replace("&gt;", ">", StringComparison.Ordinal)
+            .Replace("&lt;", "<", StringComparison.Ordinal)
+            .Replace("&amp;", "&", StringComparison.Ordinal);
+
         try
         {
             var i = 0;
+            object ParseComparison()
+            {
+                var left = ParseExpr();
+                SkipWs();
+                if (i + 1 < replaced.Length)
+                {
+                    var two = replaced[i..(i + 2)];
+                    if (two is ">=" or "<=" or "==" or "!=")
+                    {
+                        i += 2;
+                        var right = ParseExpr();
+                        return two switch
+                        {
+                            ">=" => left >= right,
+                            "<=" => left <= right,
+                            "==" => left == right,
+                            "!=" => left != right,
+                            _ => left
+                        };
+                    }
+                }
+
+                if (i < replaced.Length && replaced[i] is '>' or '<')
+                {
+                    var op = replaced[i++];
+                    var right = ParseExpr();
+                    return op == '>' ? left > right : left < right;
+                }
+
+                return left;
+            }
+
             double ParseExpr()
             {
                 var v = ParseTerm();
@@ -1544,7 +1607,6 @@ public class SmalltalkInterpreter
                 while (i < replaced.Length &&
                        (char.IsDigit(replaced[i]) || replaced[i] is '.' or 'e' or 'E' or '+' or '-'))
                 {
-                    // allow exponent sign only after e/E
                     if (replaced[i] is '+' or '-' && i > start && replaced[i - 1] is not ('e' or 'E'))
                         break;
                     i++;
@@ -1565,7 +1627,7 @@ public class SmalltalkInterpreter
                 while (i < replaced.Length && char.IsWhiteSpace(replaced[i])) i++;
             }
 
-            return ParseExpr();
+            return ParseComparison();
         }
         catch
         {
