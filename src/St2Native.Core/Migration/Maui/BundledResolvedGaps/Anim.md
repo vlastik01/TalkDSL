@@ -21,6 +21,14 @@ Anim class >> scaleTo: to ms: ms [
 Anim class >> fadePulse [
     ^ #{ #kind -> #fadePulse. #to -> 0.2. #ms -> 300 }
 ]
+
+Anim class >> backgroundColorTo: bg textColor: fg ms: ms easing: easing rate: rate [
+    ^ #{ #kind -> #colorTo. #background -> bg. #foreground -> fg. #ms -> ms. #easing -> easing. #rate -> rate }
+]
+
+Anim class >> textColorTo: fg ms: ms easing: easing rate: rate [
+    ^ #{ #kind -> #colorTo. #foreground -> fg. #ms -> ms. #easing -> easing. #rate -> rate }
+]
 ```
 
 Use on widgets:
@@ -33,4 +41,15 @@ Label new
     yourself
 ```
 
-Same `to` / `ms` → same dict. Host still plays `#kind`; new effects need a host change.
+Color tween (MAUI `BackgroundColorTo` / `TextColorTo`):
+
+```smalltalk
+Card new
+    animationKey: #colorBorder;
+    animate: (Anim backgroundColorTo: '#FFC0CB' textColor: '#000000' ms: 1500 easing: 'Linear' rate: 16);
+    yourself.
+
+"then" next withCmd: (Cmd animate: #colorBorder)
+```
+
+Same args → same dict. Host still plays `#kind`; new effects need a host change.

@@ -44,3 +44,15 @@ Anim class >> slideDown [
     <protocol: 'animation'>
     ^ #{ #kind -> #slideDown. #to -> 120. #ms -> 220 }
 ]
+
+Anim class >> backgroundColorTo: bg textColor: fg ms: ms easing: easing rate: rate [
+    <protocol: 'animation'>
+    "MAUI BackgroundColorTo + contrast text (ColorToColorForTextConverter)."
+    ^ #{ #kind -> #colorTo. #background -> bg. #foreground -> fg. #ms -> ms. #easing -> easing. #rate -> rate }
+]
+
+Anim class >> textColorTo: fg ms: ms easing: easing rate: rate [
+    <protocol: 'animation'>
+    "MAUI TextColorTo on ITextStyle (Label)."
+    ^ #{ #kind -> #colorTo. #foreground -> fg. #ms -> ms. #easing -> easing. #rate -> rate }
+]

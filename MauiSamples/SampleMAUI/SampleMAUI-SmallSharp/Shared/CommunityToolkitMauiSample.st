@@ -5888,6 +5888,11 @@ ColorAnimationExtensionsPageApp >> init [
         #borderBackground -> '#FFFFFF'.
         #labelColor -> '#000000'.
         #descriptionColor -> '#000000'.
+        #animTargetHex -> ''.
+        #animTargetTextHex -> ''.
+        #animMs -> 1500.
+        #animRate -> 16.
+        #animEasing -> 'Linear'.
         #status -> ''
     }
 ]
@@ -5918,31 +5923,47 @@ ColorAnimationExtensionsPageApp >> update: msg model: model [
             model at: #durationMs putImmutable: (msg at: #value) asString
         ].
         #animate -> [
-            | next metrics name ms rate |
+            | next metrics name ms rate easing |
             name := (model at: #selectedColor) asString.
             (name = '') ifTrue: [ name := 'DarkGreen' ].
             ms := (model at: #durationMs) asString asInteger.
             (ms < 1) ifTrue: [ ms := 1500 ].
             rate := (model at: #rateMs) asString asInteger.
             (rate < 1) ifTrue: [ rate := 16 ].
+            easing := (model at: #selectedEasing) asString.
+            (easing = '') ifTrue: [ easing := 'Linear' ].
             metrics := name colorConverterMetrics.
-            "Apply target colors immediately (Live has no per-frame BackgroundColorTo); still wait duration before #animateDone like MAUI."
+            "Keep current painted colors; host tweens via Cmd animate: using #animTarget* specs."
             next := model at: #rateMs putImmutable: rate asString.
             next := next at: #durationMs putImmutable: ms asString.
-            next := next at: #borderBackground putImmutable: (metrics at: #hex).
-            next := next at: #labelColor putImmutable: (metrics at: #colorForTextHex).
-            next := next at: #descriptionColor putImmutable: (metrics at: #hex).
-            next := next at: #status putImmutable: ('Animating… (' , (next at: #selectedEasing) asString , ', ' , ms asString , 'ms)').
-            next withCmd: (self sampleDelay: ms key: #colorAnim msg: #animateDone)
+            next := next at: #animTargetHex putImmutable: (metrics at: #hex).
+            next := next at: #animTargetTextHex putImmutable: (metrics at: #colorForTextHex).
+            next := next at: #animMs putImmutable: ms.
+            next := next at: #animRate putImmutable: rate.
+            next := next at: #animEasing putImmutable: easing.
+            next := next at: #status putImmutable: ('Animating… (' , easing , ', ' , ms asString , 'ms)').
+            next withCmd: (Cmd batch: #(
+                (Cmd animate: #colorBorder)
+                (Cmd animate: #colorDescription)
+                (self sampleDelay: ms key: #colorAnim msg: #animateDone)
+            ))
         ].
         #animateDone -> [
-            | next metrics name |
+            | next metrics name hex textHex |
             name := (model at: #selectedColor) asString.
             (name = '') ifTrue: [ name := 'DarkGreen' ].
             metrics := name colorConverterMetrics.
-            next := model at: #borderBackground putImmutable: (metrics at: #hex).
-            next := next at: #labelColor putImmutable: (metrics at: #colorForTextHex).
-            next := next at: #descriptionColor putImmutable: (metrics at: #hex).
+            hex := ((model at: #animTargetHex) asString = '')
+                ifTrue: [ metrics at: #hex ]
+                ifFalse: [ (model at: #animTargetHex) asString ].
+            textHex := ((model at: #animTargetTextHex) asString = '')
+                ifTrue: [ metrics at: #colorForTextHex ]
+                ifFalse: [ (model at: #animTargetTextHex) asString ].
+            next := model at: #borderBackground putImmutable: hex.
+            next := next at: #labelColor putImmutable: textHex.
+            next := next at: #descriptionColor putImmutable: hex.
+            next := next at: #animTargetHex putImmutable: ''.
+            next := next at: #animTargetTextHex putImmutable: ''.
             next at: #status putImmutable: ('Animated to ' , name , ' (' , (model at: #selectedEasing) asString , ', ' , (model at: #durationMs) asString , 'ms)')
         ].
         #_ -> [ model ]
@@ -5951,6 +5972,18 @@ ColorAnimationExtensionsPageApp >> update: msg model: model [
 
 ColorAnimationExtensionsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | targetHex targetText ms rate easing borderAnim descAnim |
+    targetHex := (model at: #animTargetHex) asString.
+    targetText := (model at: #animTargetTextHex) asString.
+    ms := model at: #animMs.
+    rate := model at: #animRate.
+    easing := (model at: #animEasing) asString.
+    borderAnim := (targetHex = '')
+        ifTrue: [ nil ]
+        ifFalse: [ Anim backgroundColorTo: targetHex textColor: targetText ms: ms easing: easing rate: rate ].
+    descAnim := (targetHex = '')
+        ifTrue: [ nil ]
+        ifFalse: [ Anim textColorTo: targetHex ms: ms easing: easing rate: rate ].
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
@@ -5958,6 +5991,8 @@ ColorAnimationExtensionsPageApp >> view: model dispatch: dispatch [
             add: (Label new
                 text: 'The TextColorTo extension method provides an easy way to have an animation to change the TextColor of an element that implements ITextStyle';
                 color: (model at: #descriptionColor);
+                animationKey: #colorDescription;
+                animate: descAnim;
                 yourself);
             add: (Label new text: 'Color:'; alignment: #end; fontSize: 12; color: #black; yourself);
             add: (Picker new
@@ -5999,6 +6034,8 @@ ColorAnimationExtensionsPageApp >> view: model dispatch: dispatch [
                 backgroundColor: (model at: #borderBackground);
                 borderColor: '#000000';
                 padding: 12;
+                animationKey: #colorBorder;
+                animate: borderAnim;
                 add: (Label new
                     text: 'Watch My Background Color Change';
                     alignment: #center;

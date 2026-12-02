@@ -2094,14 +2094,15 @@ public class LiveDesktopAppWindow : Window
 
     /// <summary>
     /// Host chrome for AnimationBehavior and MVU chrome animations:
-    /// scalePulse / scaleTo / fadePulse / slideUp / slideDown from a ST dict
-    /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>.
+    /// scalePulse / scaleTo / fadePulse / slideUp / slideDown / colorTo from a ST dict
+    /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>
+    /// or <c>#{ #kind -> #colorTo. #background -> '#FFC0CB'. #foreground -> '#000'. #ms -> 1500. #easing -> #Linear }</c>.
     /// </summary>
     private Task PlayWidgetAnimation(Control control, object? spec)
     {
         if (!TryParseAnimationSpec(spec, out var kind, out var to, out var ms))
             return Task.CompletedTask;
-        return RunWidgetAnimationAsync(control, kind, to, ms);
+        return RunWidgetAnimationAsync(control, kind, to, ms, spec);
     }
 
     private async Task PlayThenDispatchAsync(Control control, object? spec, StBlock? tap)
@@ -2158,7 +2159,7 @@ public class LiveDesktopAppWindow : Window
     private static bool TryParseAnimationSpec(object? raw, out string kind, out double to, out int ms)
         => TryParseAnimationSpec(raw, out kind, out to, out ms, out _);
 
-    private async Task RunWidgetAnimationAsync(Control control, string kind, double to, int ms)
+    private async Task RunWidgetAnimationAsync(Control control, string kind, double to, int ms, object? rawSpec = null)
     {
         try
         {
@@ -2206,6 +2207,24 @@ public class LiveDesktopAppWindow : Window
                             ms).ConfigureAwait(true);
                         break;
                     }
+                    case "colorto":
+                    case "backgroundcolorto":
+                    case "textcolorto":
+                    {
+                        TryGetAnimDictString(rawSpec, "background", out var bgHex);
+                        TryGetAnimDictString(rawSpec, "foreground", out var fgHex);
+                        if (string.IsNullOrWhiteSpace(fgHex))
+                            TryGetAnimDictString(rawSpec, "text", out fgHex);
+                        if (string.IsNullOrWhiteSpace(bgHex) && string.IsNullOrWhiteSpace(fgHex))
+                            TryGetAnimDictString(rawSpec, "to", out bgHex);
+                        TryGetAnimDictString(rawSpec, "easing", out var easing);
+                        var rate = 16;
+                        if (TryGetAnimDictValue(rawSpec, "rate", out var rateRaw) && rateRaw is not null)
+                            rate = Math.Max(1, Convert.ToInt32(rateRaw));
+                        await AnimateColorsAsync(control, bgHex, fgHex, ms, easing ?? "Linear", rate)
+                            .ConfigureAwait(true);
+                        break;
+                    }
                 }
             }).ConfigureAwait(false);
         }
@@ -2213,6 +2232,173 @@ public class LiveDesktopAppWindow : Window
         {
             // Animation is chrome; never break MVU for a missed frame.
         }
+    }
+
+    private static bool TryGetAnimDictValue(object? raw, string name, out object? value)
+    {
+        value = null;
+        if (raw is not Dictionary<object, object?> dict) return false;
+        foreach (var kv in dict)
+        {
+            var k = kv.Key is StSymbol s ? s.Name : kv.Key?.ToString();
+            if (string.Equals(k, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = kv.Value;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool TryGetAnimDictString(object? raw, string name, out string? value)
+    {
+        value = null;
+        if (!TryGetAnimDictValue(raw, name, out var boxed) || boxed is null)
+            return false;
+        value = boxed is StSymbol sym ? sym.Name : boxed.ToString();
+        return !string.IsNullOrWhiteSpace(value);
+    }
+
+    private async Task AnimateColorsAsync(
+        Control control,
+        string? backgroundHex,
+        string? foregroundHex,
+        int ms,
+        string easingName,
+        int rateMs)
+    {
+        Color? toBg = null;
+        Color? toFg = null;
+        if (!string.IsNullOrWhiteSpace(backgroundHex) &&
+            ParseBrush(backgroundHex) is SolidColorBrush bgBrush)
+            toBg = bgBrush.Color;
+        if (!string.IsNullOrWhiteSpace(foregroundHex) &&
+            ParseBrush(foregroundHex) is SolidColorBrush fgBrush)
+            toFg = fgBrush.Color;
+
+        if (toBg is null && toFg is null)
+            return;
+
+        var fromBg = GetControlBackgroundColor(control) ?? Colors.White;
+        var textTargets = CollectForegroundTargets(control).ToList();
+        var fromFg = textTargets.Count > 0
+            ? (textTargets[0].GetValue(TextBlock.ForegroundProperty) as SolidColorBrush)?.Color
+              ?? Colors.Black
+            : Colors.Black;
+
+        await AnimateDoubleAsync(ms, rateMs, t =>
+        {
+            var eased = ApplyEasing(easingName, t);
+            if (toBg is Color bgTarget)
+                SetControlBackground(control, LerpColor(fromBg, bgTarget, eased));
+            if (toFg is Color fgTarget)
+            {
+                var lerped = LerpColor(fromFg, fgTarget, eased);
+                foreach (var tb in textTargets)
+                    tb.SetValue(TextBlock.ForegroundProperty, new SolidColorBrush(lerped));
+                if (control is TextBlock selfLabel)
+                    selfLabel.Foreground = new SolidColorBrush(lerped);
+            }
+        }).ConfigureAwait(true);
+    }
+
+    private static IEnumerable<TextBlock> CollectForegroundTargets(Control control)
+    {
+        if (control is TextBlock self)
+            yield return self;
+
+        if (control is Panel panel)
+        {
+            foreach (var child in panel.Children)
+            {
+                if (child is TextBlock tb)
+                    yield return tb;
+                else if (child is Control nested)
+                {
+                    foreach (var inner in CollectForegroundTargets(nested))
+                        yield return inner;
+                }
+            }
+        }
+        else if (control is Decorator decorator && decorator.Child is Control decorated)
+        {
+            foreach (var inner in CollectForegroundTargets(decorated))
+                yield return inner;
+        }
+        else if (control is ContentControl { Content: Control content })
+        {
+            foreach (var inner in CollectForegroundTargets(content))
+                yield return inner;
+        }
+    }
+
+    private static Color? GetControlBackgroundColor(Control control)
+    {
+        if (control is Border { Background: SolidColorBrush borderBg })
+            return borderBg.Color;
+        if (control is Panel { Background: SolidColorBrush panelBg })
+            return panelBg.Color;
+        if (control is TextBlock { Background: SolidColorBrush labelBg })
+            return labelBg.Color;
+        return null;
+    }
+
+    private static void SetControlBackground(Control control, Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        switch (control)
+        {
+            case Border border:
+                border.Background = brush;
+                break;
+            case Panel panel:
+                panel.Background = brush;
+                break;
+            case TextBlock label:
+                label.Background = brush;
+                break;
+        }
+    }
+
+    private static Color LerpColor(Color from, Color to, double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        byte Lerp(byte a, byte b) => (byte)Math.Round(a + (b - a) * t);
+        return Color.FromArgb(Lerp(from.A, to.A), Lerp(from.R, to.R), Lerp(from.G, to.G), Lerp(from.B, to.B));
+    }
+
+    private static double ApplyEasing(string? name, double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        var key = (name ?? "Linear").Trim().TrimStart('#').ToLowerInvariant();
+        return key switch
+        {
+            "sinin" => 1 - Math.Cos(t * Math.PI / 2),
+            "sinout" => Math.Sin(t * Math.PI / 2),
+            "cubicin" => t * t * t,
+            "cubicout" => 1 - Math.Pow(1 - t, 3),
+            "bouncein" => 1 - BounceOut(1 - t),
+            "bounceout" => BounceOut(t),
+            "springin" => Spring(t, inMode: true),
+            "springout" => Spring(t, inMode: false),
+            _ => t // Linear
+        };
+    }
+
+    private static double BounceOut(double t)
+    {
+        if (t < 1 / 2.75) return 7.5625 * t * t;
+        if (t < 2 / 2.75) { t -= 1.5 / 2.75; return 7.5625 * t * t + 0.75; }
+        if (t < 2.5 / 2.75) { t -= 2.25 / 2.75; return 7.5625 * t * t + 0.9375; }
+        t -= 2.625 / 2.75;
+        return 7.5625 * t * t + 0.984375;
+    }
+
+    private static double Spring(double t, bool inMode)
+    {
+        // Lightweight spring-ish curve (not a physics sim).
+        var s = inMode ? (1 - Math.Cos(t * Math.PI * 1.5)) / 2 : Math.Sin(t * Math.PI / 2) * (1 + 0.15 * Math.Sin(t * Math.PI * 3));
+        return Math.Clamp(s, 0, 1);
     }
 
     /// <summary>
@@ -2418,7 +2604,10 @@ public class LiveDesktopAppWindow : Window
         }).ConfigureAwait(true);
     }
 
-    private static async Task AnimateDoubleAsync(int ms, Action<double> apply)
+    private static Task AnimateDoubleAsync(int ms, Action<double> apply)
+        => AnimateDoubleAsync(ms, rateMs: 16, apply);
+
+    private static async Task AnimateDoubleAsync(int ms, int rateMs, Action<double> apply)
     {
         if (ms <= 0)
         {
@@ -2426,12 +2615,13 @@ public class LiveDesktopAppWindow : Window
             return;
         }
 
+        var frame = Math.Max(1, rateMs);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < ms)
         {
             var t = Math.Clamp(sw.ElapsedMilliseconds / (double)ms, 0, 1);
             apply(t);
-            await Task.Delay(16).ConfigureAwait(true);
+            await Task.Delay(frame).ConfigureAwait(true);
         }
         apply(1);
     }
