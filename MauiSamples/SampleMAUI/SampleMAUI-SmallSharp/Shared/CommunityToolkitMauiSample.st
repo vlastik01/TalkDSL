@@ -3888,7 +3888,7 @@ SmalltalkMVUApp subclass: #IntToBoolConverterPageApp
 IntToBoolConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #number -> 0
+        #number -> ''
     }
 ]
 
@@ -3899,7 +3899,7 @@ IntToBoolConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setNumber -> [
-            model at: #number putImmutable: (msg at: #value)
+            model at: #number putImmutable: (msg at: #value) asString
         ].
         #_ -> [ model ]
     }
@@ -3915,12 +3915,16 @@ IntToBoolConverterPageApp >> view: model dispatch: dispatch [
         add: (Label new text: 'Enter 0 for False or any other integer for True'; color: '#888888'; yourself);
         add: (TextField new
             text: (model at: #number) asString;
-            backgroundColor: '#FAFAFA';
+            backgroundColor: '#FFFFFF';
             onChange: [ :val | dispatch value: #{ #type -> #setNumber. #value -> val } ];
             placeholder: '0 for false other for true';
-            foregroundColor: '#888888';
+            foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: (model at: #number) asString; padding: 7; color: '#888888'; yourself);
+        add: (Label new
+            text: (((model at: #number) asNumber) asIntToBool) asString;
+            padding: 7;
+            color: '#888888';
+            yourself);
         yourself
 ]
 

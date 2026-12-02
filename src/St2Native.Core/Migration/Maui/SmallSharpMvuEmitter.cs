@@ -1937,6 +1937,9 @@ public static class SmallSharpMvuEmitter
             if (TryEmitDoubleToIntConverterExpr(binding, ctx, out var doubleToIntExpr))
                 return doubleToIntExpr;
 
+            if (TryEmitIntToBoolConverterExpr(binding, ctx, out var intToBoolExpr))
+                return intToBoolExpr;
+
             var prop = ctx.EnsureProperty(binding.Path);
             // DateTimeOffsetConverter demo Label shows "M/d/yyyy h:mm:ss tt +00:00".
             if (ctx.DateTimeOffsetKeys.Contains(prop.Key))
@@ -2275,6 +2278,24 @@ public static class SmallSharpMvuEmitter
         var prop = ctx.EnsureProperty(binding.Path);
         var listLit = "#( " + string.Join(" ", trueValues.Select(v => $"'{v}'")) + " )";
         expr = $"(((model at: #{prop.Key}) asString) enumToBoolTrueValues: {listLit})";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower CommunityToolkit <c>IntToBoolConverter</c> Text bindings to
+    /// <c>(((model at: #number) asNumber) asIntToBool) asString</c>.
+    /// </summary>
+    private static bool TryEmitIntToBoolConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("IntToBoolConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var prop = ctx.EnsureProperty(binding.Path);
+        expr = $"(((model at: #{prop.Key}) asNumber) asIntToBool) asString";
         return true;
     }
 

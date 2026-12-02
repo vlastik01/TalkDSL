@@ -606,6 +606,9 @@ public class SmalltalkInterpreter
             // MAUI IndexToArrayItemConverter ConvertFrom — index → array item.
             if (selector == "indexToArrayItem:" && args.Length == 1)
                 return EvalIndexToArrayItem(Convert.ToInt32(receiver), args[0]);
+            // MAUI IntToBoolConverter — 0 → false, any other int → true.
+            if (selector == "asIntToBool")
+                return Convert.ToInt32(receiver) != 0;
             // MAUI CompareConverter — value compareConverter: op comparingValue: threshold [trueObject: t falseObject: f]
             if (selector == "compareConverter:comparingValue:" && args.Length == 2)
                 return EvalCompareConverter(Convert.ToDouble(receiver), args[0], Convert.ToDouble(args[1] ?? 0), null, null);

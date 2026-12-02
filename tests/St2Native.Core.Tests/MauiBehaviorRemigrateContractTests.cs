@@ -98,6 +98,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("EnumToIntConverter", subjects);
         Assert.Contains("ImageResourceConverter", subjects);
         Assert.Contains("IndexToArrayItemConverter", subjects);
+        Assert.Contains("IntToBoolConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -636,6 +637,34 @@ public class MauiBehaviorRemigrateContractTests
                 namespace Test;
                 public partial class IndexToArrayItemConverterViewModel {
                     public int SelectedIndex { get; set; }
+                }
+                """),
+
+            "IntToBoolConverter" => (
+                "IntToBoolConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IntToBoolConverterPage"
+                             x:DataType="local:IntToBoolConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IntToBoolConverter x:Key="IntToBoolConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Entry Placeholder="0 for false other for true" Text="{Binding Number}" />
+                        <Label Text="{Binding Path=Number, Converter={StaticResource IntToBoolConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IntToBoolConverterViewModel {
+                    public int Number { get; set; }
                 }
                 """),
 

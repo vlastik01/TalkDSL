@@ -121,5 +121,9 @@ public static class MauiBehaviorRemigrateContracts
             "IndexToArrayItemConverter",
             ["indexToArrayItem:", "arrayItemIndexIn:", "Stepper new", "selectArrayItem", "stringArray"],
             ["setSelectedIndex", "selectArrayItem"]),
+        new(
+            "IntToBoolConverter",
+            ["asIntToBool", "setNumber", "TextField new"],
+            ["setNumber"]),
     ];
 }
