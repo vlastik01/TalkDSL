@@ -1,37 +1,46 @@
 # Migration gap — DisplayImplicitStylePopup
 
 - **Category:** `Other`
-- **Source:** MAUI `StylePopupViewModel.DisplayImplicitStylePopup` (`new ImplicitStylePopup()`)
-- **Message:** Unsupported local `new ImplicitStylePopup()` + `ShowPopupAsync`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `DisplayImplicitStylePopup_*` share subject.
+- **Source:** `StylePopupPage` style demo buttons
+- **Status:** Resolved (bundled SmallSharp catalog).
 
 ## Implemented Smalltalk
 
-Popup show → MVU overlay flag + styled `Card` chrome (no `Popup` host in MVP).
-
 ```smalltalk
-"In init — StylePopupPageApp"
-#popupVisible -> false.
-
-"In update:model:"
 #displayImplicitStylePopup -> [
-    (model at: #popupVisible putImmutable: true)
-        at: #status putImmutable: 'Implicit style popup shown'
+    | next |
+    next := model at: #isPopupOpen putImmutable: true.
+    next := next at: #popupTitle putImmutable: 'Implicit Style'.
+    next := next at: #popupBody putImmutable: 'Styled via implicit Popup Style resource.'.
+    next := next at: #popupAccent putImmutable: '#1565C0'.
+    next at: #status putImmutable: 'Implicit Style'
 ].
 
-#dismissPopup -> [
-    model at: #popupVisible putImmutable: false
+#displayExplicitStylePopup -> [
+    | next |
+    next := model at: #isPopupOpen putImmutable: true.
+    next := next at: #popupTitle putImmutable: 'Explicit Style'.
+    next := next at: #popupBody putImmutable: 'Styled via an explicit Style key.'.
+    next := next at: #popupAccent putImmutable: '#2E7D32'.
+    next at: #status putImmutable: 'Explicit Style'
 ].
 
-"In view:dispatch:"
-onTap: [ dispatch value: #displayImplicitStylePopup ];
-"Overlay when (model at: #popupVisible) == true:"
-add: (Card new padding: 24; backgroundColor: '#1976D2';
-    add: (Label new text: 'Implicit Style Popup'; foregroundColor: '#FFFFFF'; yourself);
-    onTap: [ dispatch value: #dismissPopup ];
-    yourself);
+#displayDynamicStylePopup -> [
+    | next |
+    next := model at: #isPopupOpen putImmutable: true.
+    next := next at: #popupTitle putImmutable: 'Dynamic Style'.
+    next := next at: #popupBody putImmutable: 'Dynamic style applied via MVU accent.'.
+    next := next at: #popupAccent putImmutable: '#6A1B9A'.
+    next at: #status putImmutable: 'Dynamic Style'
+].
+
+#closePopup -> [
+    (model
+        at: #isPopupOpen putImmutable: false)
+        at: #status putImmutable: 'Popup closed'
+].
 ```
 
 ## Host / emitter notes
 
-- Prefer declarative overlay `Card` over Platforms/*.st or popup service interop.
+- Live uses `Overlay` + `Card` with `#popupAccent` for style demos.

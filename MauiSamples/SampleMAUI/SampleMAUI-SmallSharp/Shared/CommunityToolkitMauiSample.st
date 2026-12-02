@@ -5078,7 +5078,10 @@ SmalltalkMVUApp subclass: #AppThemePageApp
 
 AppThemePageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #isDarkTheme -> false.
+        #status -> 'Light theme'
+    }
 ]
 
 AppThemePageApp >> update: msg model: model [
@@ -5087,26 +5090,38 @@ AppThemePageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #switch_Toggled -> [
+            | next dark |
+            dark := (msg at: #value) == true.
+            next := model at: #isDarkTheme putImmutable: dark.
+            next at: #status putImmutable: (dark ifTrue: [ 'Dark theme' ] ifFalse: [ 'Light theme' ])
+        ].
         #_ -> [ model ]
     }
 ]
 
 AppThemePageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | dark labelColor canvas |
+    dark := (model at: #isDarkTheme) == true.
+    labelColor := dark ifTrue: [ '#FFFFFF' ] ifFalse: [ '#1565C0' ].
+    canvas := dark ifTrue: [ '#212121' ] ifFalse: [ '#FFFFFF' ].
     ^ VerticalStack new
         spacing: 14;
-        add: (Label new text: 'AppTheme provides extension methods and markup extensions that make it easy to assign Light Theme, Dark Theme and Default Theme'; alignment: #center; color: #black; yourself);
-        add: (Label new text: 'This color comes from the resource dictionary!'; alignment: #center; fontSize: 20; color: '{mct:AppThemeResource LabelTextColor}'; yourself);
-        add: (Label new text: 'The below image comes from the resource dictionary!'; alignment: #center; color: #black; yourself);
-        add: (Image new source: '{mct:AppThemeResource ImageSource}'; width: 100; height: 100; alignment: #center; yourself);
-        add: (Label new text: 'This color comes from a style!'; alignment: #center; fontSize: 10; color: '{mct:AppThemeResource LabelTextColor}'; yourself);
+        backgroundColor: canvas;
+        add: (Label new text: 'AppTheme provides extension methods and markup extensions that make it easy to assign Light Theme, Dark Theme and Default Theme'; alignment: #center; color: labelColor; yourself);
+        add: (Label new text: 'This color comes from the resource dictionary!'; alignment: #center; fontSize: 20; color: labelColor; yourself);
+        add: (Label new text: 'The below image comes from the resource dictionary!'; alignment: #center; color: labelColor; yourself);
+        add: (Image new source: 'dotnet_bot.png'; width: 100; height: 100; alignment: #center; yourself);
+        add: (Label new text: 'This color comes from a style!'; alignment: #center; fontSize: 10; color: labelColor; yourself);
         add: (HorizontalStack new
             padding: 0;
             spacing: 5;
             alignment: #center;
-            add: (Switch new isOn: false; onChange: [ :val | dispatch value: #{ #type -> #switch_Toggled. #value -> val } ]; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
-            add: (Label new text: 'Toggle Dark/Light Theme'; alignment: #center; color: #black; yourself);
+            add: (Switch new isOn: dark; onChange: [ :val | dispatch value: #{ #type -> #switch_Toggled. #value -> val } ]; yourself);
+            add: (Label new text: 'Toggle Dark/Light Theme'; alignment: #center; color: labelColor; yourself);
             yourself);
+        add: (Label new text: (model at: #status) asString; alignment: #center; color: labelColor; yourself);
         yourself
 ]
 
@@ -5118,7 +5133,8 @@ SmalltalkMVUApp subclass: #BadgePageApp
 BadgePageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #status -> ''
+        #badgeCount -> 0.
+        #status -> 'Badge count: 0'
     }
 ]
 
@@ -5129,19 +5145,19 @@ BadgePageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #increment -> [
-| next n |
-n := ((model at: #count) == nil) ifTrue: [ 0 ] ifFalse: [ model at: #count ].
-next := model at: #count putImmutable: (n + 1).
-next at: #status putImmutable: ('Count ' , (n + 1) asString)
-].
+            | next n |
+            n := ((model at: #badgeCount) == nil) ifTrue: [ 0 ] ifFalse: [ model at: #badgeCount ].
+            next := model at: #badgeCount putImmutable: (n + 1).
+            next at: #status putImmutable: ('Badge count: ' , (n + 1) asString)
+        ].
         #decrement -> [
-    | n next |
-    n := model at: #badgeCount.
-    (n > 0) ifTrue: [
-        next := model at: #badgeCount putImmutable: (n - 1).
-        next at: #status putImmutable: ('Badge count: ' , (n - 1) asString)
-    ] ifFalse: [ model ]
-].
+            | n next |
+            n := ((model at: #badgeCount) == nil) ifTrue: [ 0 ] ifFalse: [ model at: #badgeCount ].
+            (n > 0) ifTrue: [
+                next := model at: #badgeCount putImmutable: (n - 1).
+                next at: #status putImmutable: ('Badge count: ' , (n - 1) asString)
+            ] ifFalse: [ model ]
+        ].
         #_ -> [ model ]
     }
 ]
@@ -5176,6 +5192,7 @@ BadgePageApp >> view: model dispatch: dispatch [
                 yourself);
             yourself);
         add: (Label new text: 'Toggle Home Screen Icon Badge Count'; alignment: #center; fontSize: 18; color: #black; yourself);
+        add: (Label new text: (model at: #status) asString; alignment: #center; fontSize: 20; bold; color: #black; yourself);
         add: (Label new
             text: 'Note: Android requires device-specific implementation to support app icon badge counts. Windows shows the taskbar badge only for a packaged app, and this Sample is built unpackaged. See the .NET MAUI Community Toolkit documentation for more information';
             backgroundColor: 'LightYellow';
@@ -6448,11 +6465,29 @@ NavigationBarPageApp >> init [
         #redSliderValue -> 0.
         #greenSliderValue -> 0.
         #blueSliderValue -> 0.
-        #isLightContentChecked -> false.
-        #isDarkContentChecked -> false.
-        #isDefaultChecked -> true.
-        #status -> ''.
+        #navigationBarStyle -> 'Default'.
+        #status -> ''
     }
+]
+
+NavigationBarPageApp >> hexByte: n [
+    <protocol: 'ui-views'>
+    | v hi lo digits |
+    v := n asNumber asInteger.
+    (v < 0) ifTrue: [ v := 0 ].
+    (v > 255) ifTrue: [ v := 255 ].
+    digits := #( '0' '1' '2' '3' '4' '5' '6' '7' '8' '9' 'A' 'B' 'C' 'D' 'E' 'F' ).
+    hi := (v / 16) asInteger.
+    lo := v - (hi * 16).
+    ^ (digits at: (hi + 1)) , (digits at: (lo + 1))
+]
+
+NavigationBarPageApp >> hexColorFromModel: model [
+    <protocol: 'ui-views'>
+    ^ '#'
+        , (self hexByte: (model at: #redSliderValue))
+        , (self hexByte: (model at: #greenSliderValue))
+        , (self hexByte: (model at: #blueSliderValue))
 ]
 
 NavigationBarPageApp >> update: msg model: model [
@@ -6461,8 +6496,26 @@ NavigationBarPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #todoGap -> [
-            model at: #status putImmutable: 'todo Gap'
+        #setRed -> [
+            | next |
+            next := model at: #redSliderValue putImmutable: (msg at: #value) asNumber asInteger.
+            next at: #status putImmutable: ('RGB ' , (self hexColorFromModel: next))
+        ].
+        #setGreen -> [
+            | next |
+            next := model at: #greenSliderValue putImmutable: (msg at: #value) asNumber asInteger.
+            next at: #status putImmutable: ('RGB ' , (self hexColorFromModel: next))
+        ].
+        #setBlue -> [
+            | next |
+            next := model at: #blueSliderValue putImmutable: (msg at: #value) asNumber asInteger.
+            next at: #status putImmutable: ('RGB ' , (self hexColorFromModel: next))
+        ].
+        #setStyle -> [
+            | next style |
+            style := (msg at: #value) asString.
+            next := model at: #navigationBarStyle putImmutable: style.
+            next at: #status putImmutable: ('Style: ' , style)
         ].
         #_ -> [ model ]
     }
@@ -6470,22 +6523,72 @@ NavigationBarPageApp >> update: msg model: model [
 
 NavigationBarPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | barColor style |
+    barColor := self hexColorFromModel: model.
+    style := (model at: #navigationBarStyle) asString.
     ^ ScrollView new
         add: (VerticalStack new
             padding: 15;
-            spacing: 30;
+            spacing: 16;
             add: (Label new text: 'Slide to change NavigationBar color'; color: #black; yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
+            add: (Card new
+                height: 48;
+                cornerRadius: 8;
+                backgroundColor: barColor;
+                add: (Label new text: ('Preview ' , barColor); alignment: #center; color: '#FFFFFF'; yourself);
+                yourself);
+            add: (Label new text: ('Red: ' , (model at: #redSliderValue) asString); color: #black; yourself);
+            add: (Slider new
+                value: (model at: #redSliderValue);
+                minimum: 0;
+                maximum: 255;
+                onChange: [ :val | dispatch value: #{ #type -> #setRed. #value -> val } ];
+                yourself);
+            add: (Label new text: ('Green: ' , (model at: #greenSliderValue) asString); color: #black; yourself);
+            add: (Slider new
+                value: (model at: #greenSliderValue);
+                minimum: 0;
+                maximum: 255;
+                onChange: [ :val | dispatch value: #{ #type -> #setGreen. #value -> val } ];
+                yourself);
+            add: (Label new text: ('Blue: ' , (model at: #blueSliderValue) asString); color: #black; yourself);
+            add: (Slider new
+                value: (model at: #blueSliderValue);
+                minimum: 0;
+                maximum: 255;
+                onChange: [ :val | dispatch value: #{ #type -> #setBlue. #value -> val } ];
+                yourself);
             add: (Label new text: 'Select NavigationBar style'; color: #black; yourself);
             add: (HorizontalStack new
-                spacing: 15;
-                add: (Switch new isOn: false; yourself);
-                add: (Switch new isOn: false; yourself);
-                add: (Switch new isOn: false; yourself);
+                spacing: 8;
+                add: (Button new
+                    text: 'Default';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: ((style = 'Default') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #{ #type -> #setStyle. #value -> 'Default' } ];
+                    yourself);
+                add: (Button new
+                    text: 'Light Content';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: ((style = 'LightContent') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #{ #type -> #setStyle. #value -> 'LightContent' } ];
+                    yourself);
+                add: (Button new
+                    text: 'Dark Content';
+                    padding: 10;
+                    cornerRadius: 8;
+                    backgroundColor: ((style = 'DarkContent') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #{ #type -> #setStyle. #value -> 'DarkContent' } ];
+                    yourself);
                 yourself);
+            add: (Label new text: ('Current style: ' , style); color: #black; yourself);
             add: (Label new text: 'DarkContent shows dark navigation buttons, Default and LightContent light ones. With gesture navigation, Android may tint the gesture handle to contrast with what is behind it, whatever the style.'; color: #black; yourself);
+            add: (Label new text: (model at: #status) asString; color: #black; yourself);
             yourself);
         yourself
 ]
@@ -8725,10 +8828,11 @@ SmalltalkMVUApp subclass: #PopupSizingIssuesPageApp
 PopupSizingIssuesPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #containers -> #( ).
-        #selectedContainer -> ''.
+        #containers -> #( 'HorizontalStackLayout' 'VerticalStackLayout' 'Border' 'Grid' 'CollectionView' ).
+        #selectedContainer -> 'VerticalStackLayout'.
         #padding -> 6.
         #margin -> 12.
+        #isPopupOpen -> false.
         #status -> ''
     }
 ]
@@ -8745,27 +8849,49 @@ PopupSizingIssuesPageApp >> update: msg model: model [
         #setPadding -> [
             model at: #padding putImmutable: (msg at: #value)
         ].
+        #selectContainer -> [
+            | next name |
+            name := (msg at: #value) asString.
+            next := model at: #selectedContainer putImmutable: name.
+            next at: #status putImmutable: ('Container: ' , name)
+        ].
         #showPopup -> [
-| next |
-next := model at: #isPopupOpen putImmutable: true.
-next at: #status putImmutable: 'showPopup'
-].
+            | next |
+            next := model at: #isPopupOpen putImmutable: true.
+            next at: #status putImmutable: ('Popup in ' , (model at: #selectedContainer) asString)
+        ].
+        #closePopup -> [
+            (model
+                at: #isPopupOpen putImmutable: false)
+                at: #status putImmutable: 'Popup closed'
+        ].
         #_ -> [ model ]
     }
 ]
 
 PopupSizingIssuesPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ ScrollView new
+    | body selected pad marg |
+    selected := (model at: #selectedContainer) asString.
+    pad := (model at: #padding) asNumber asInteger.
+    marg := (model at: #margin) asNumber asInteger.
+    body := ScrollView new
         alignment: #stretch;
         add: (VerticalStack new
             spacing: 12;
             add: (Label new text: 'Select a container to show a popup'; color: #black; yourself);
-            add: (ListView new items: #( ); spacing: 4; yourself);
-            add: (Label new text: 'Padding'; color: #black; yourself);
-            add: (TextField new text: (model at: #padding) asString; backgroundColor: '#FAFAFA'; onChange: [ :val | dispatch value: #{ #type -> #setPadding. #value -> val } ]; foregroundColor: '#000000'; yourself);
-            add: (Label new text: 'Margin'; color: #black; yourself);
-            add: (TextField new text: (model at: #margin) asString; backgroundColor: '#FAFAFA'; onChange: [ :val | dispatch value: #{ #type -> #setMargin. #value -> val } ]; foregroundColor: '#000000'; yourself);
+            add: (VerticalStack new
+                spacing: 6;
+                add: (Button new text: 'HorizontalStackLayout'; padding: 10; cornerRadius: 8; backgroundColor: ((selected = 'HorizontalStackLayout') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectContainer. #value -> 'HorizontalStackLayout' } ]; yourself);
+                add: (Button new text: 'VerticalStackLayout'; padding: 10; cornerRadius: 8; backgroundColor: ((selected = 'VerticalStackLayout') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectContainer. #value -> 'VerticalStackLayout' } ]; yourself);
+                add: (Button new text: 'Border'; padding: 10; cornerRadius: 8; backgroundColor: ((selected = 'Border') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectContainer. #value -> 'Border' } ]; yourself);
+                add: (Button new text: 'Grid'; padding: 10; cornerRadius: 8; backgroundColor: ((selected = 'Grid') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectContainer. #value -> 'Grid' } ]; yourself);
+                add: (Button new text: 'CollectionView'; padding: 10; cornerRadius: 8; backgroundColor: ((selected = 'CollectionView') ifTrue: [ '#1976D2' ] ifFalse: [ '#90CAF9' ]); foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectContainer. #value -> 'CollectionView' } ]; yourself);
+                yourself);
+            add: (Label new text: ('Padding: ' , pad asString); color: #black; yourself);
+            add: (Slider new value: pad; minimum: 0; maximum: 40; onChange: [ :val | dispatch value: #{ #type -> #setPadding. #value -> val } ]; yourself);
+            add: (Label new text: ('Margin: ' , marg asString); color: #black; yourself);
+            add: (Slider new value: marg; minimum: 0; maximum: 40; onChange: [ :val | dispatch value: #{ #type -> #setMargin. #value -> val } ]; yourself);
             add: (Button new
                 text: 'Show Popup';
                 padding: 14;
@@ -8775,6 +8901,30 @@ PopupSizingIssuesPageApp >> view: model dispatch: dispatch [
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
                 onTap: [ dispatch value: #showPopup ];
+                yourself);
+            add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            yourself);
+        yourself.
+    ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
+    ^ Overlay new
+        backgroundColor: '#66000000';
+        add: (Card new
+            padding: pad;
+            cornerRadius: 12;
+            backgroundColor: '#FFFFFF';
+            add: (VerticalStack new
+                spacing: 8;
+                add: (Label new text: ('Container: ' , selected); alignment: #center; bold; color: #black; yourself);
+                add: (Label new text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.'; alignment: #center; color: #black; yourself);
+                add: (Label new text: ('Padding ' , pad asString , ' / Margin ' , marg asString); alignment: #center; color: #black; yourself);
+                add: (Button new
+                    text: 'Close';
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #closePopup ];
+                    yourself);
                 yourself);
             yourself);
         yourself
@@ -9192,7 +9342,11 @@ SmalltalkMVUApp subclass: #ShowPopupInOnAppearingPageApp
 
 ShowPopupInOnAppearingPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #hasPopupBeenShown -> false.
+        #isPopupOpen -> false.
+        #status -> 'Waiting to show popup once'
+    } withCmd: (Cmd delay: 50 key: #appearPopup msg: #showAppearingPopup)
 ]
 
 ShowPopupInOnAppearingPageApp >> update: msg model: model [
@@ -9201,17 +9355,53 @@ ShowPopupInOnAppearingPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #showAppearingPopup -> [
+            | next |
+            ((model at: #hasPopupBeenShown) == true) ifTrue: [ ^ model ].
+            next := model at: #hasPopupBeenShown putImmutable: true.
+            next := next at: #isPopupOpen putImmutable: true.
+            next at: #status putImmutable: 'Appearing popup shown once'
+        ].
+        #closePopup -> [
+            (model
+                at: #isPopupOpen putImmutable: false)
+                at: #status putImmutable: 'Popup closed (will not re-show)'
+        ].
         #_ -> [ model ]
     }
 ]
 
 ShowPopupInOnAppearingPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ VerticalStack new
+    | body |
+    body := VerticalStack new
         spacing: 12;
         add: (Label new text: 'This page demonstrates that we now support showing a popup before the platform is even ready.'; color: #black; yourself);
         add: (Label new text: 'Be careful displaying Popup in OnAppearing because OnAppearing will fire again when the Popup is closed.'; color: #black; yourself);
-        add: (Label new text: 'In this sample, we add `bool hasPopupBeenShown` to ensure we only display the Popup once in the OnAppearing method.'; color: #black; yourself);
+        add: (Label new text: 'In this sample, we add hasPopupBeenShown to ensure we only display the Popup once in the OnAppearing method.'; color: #black; yourself);
+        add: (Label new text: (model at: #status) asString; color: #black; yourself);
+        yourself.
+    ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
+    ^ Overlay new
+        backgroundColor: '#66000000';
+        add: (Card new
+            padding: 20;
+            cornerRadius: 12;
+            backgroundColor: '#FFFFFF';
+            add: (VerticalStack new
+                spacing: 12;
+                add: (Label new text: 'Shown on appear'; alignment: #center; bold; color: #black; yourself);
+                add: (Label new text: 'This popup opened once via an appear delay.'; alignment: #center; color: #black; yourself);
+                add: (Button new
+                    text: 'Close';
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: '#1976D2';
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #closePopup ];
+                    yourself);
+                yourself);
+            yourself);
         yourself
 ]
 
@@ -9223,8 +9413,22 @@ SmalltalkMVUApp subclass: #StylePopupPageApp
 StylePopupPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
+        #isPopupOpen -> false.
+        #popupTitle -> ''.
+        #popupBody -> ''.
+        #popupAccent -> '#1976D2'.
         #status -> ''
     }
+]
+
+StylePopupPageApp >> openStylePopup: title body: body accent: accent model: model [
+    <protocol: 'mvu-lifecycle'>
+    | next |
+    next := model at: #isPopupOpen putImmutable: true.
+    next := next at: #popupTitle putImmutable: title.
+    next := next at: #popupBody putImmutable: body.
+    next := next at: #popupAccent putImmutable: accent.
+    ^ next at: #status putImmutable: title
 ]
 
 StylePopupPageApp >> update: msg model: model [
@@ -9233,37 +9437,40 @@ StylePopupPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #closePopup -> [
+            (model
+                at: #isPopupOpen putImmutable: false)
+                at: #status putImmutable: 'Popup closed'
+        ].
         #displayImplicitStylePopup -> [
-    (model at: #popupVisible putImmutable: true)
-        at: #status putImmutable: 'Implicit style popup shown'
-].
+            self openStylePopup: 'Implicit Style' body: 'Styled via implicit Popup Style resource.' accent: '#1565C0' model: model
+        ].
         #displayExplicitStylePopup -> [
-    model at: #status putImmutable: 'Explicit style popup (MVU overlay stub)'
-].
+            self openStylePopup: 'Explicit Style' body: 'Styled via an explicit Style key.' accent: '#2E7D32' model: model
+        ].
         #displayDynamicStylePopup -> [
-    | next |
-    next := model at: #status putImmutable: 'DynamicStylePopup shown (declarative stub)'.
-    next at: #popupHint putImmutable: 'Dynamic style applied via MVU — no Popup instance required in MVP.'
-].
+            self openStylePopup: 'Dynamic Style' body: 'Dynamic style applied via MVU accent.' accent: '#6A1B9A' model: model
+        ].
         #displayApplyToDerivedTypesPopup -> [
-    model at: #status putImmutable: 'ApplyToDerivedTypesPopup requested (overlay stub)'
-].
+            self openStylePopup: 'ApplyToDerivedTypes' body: 'Style targets derived popup types.' accent: '#00838F' model: model
+        ].
         #displayStyleInheritancePopup -> [
-    model at: #status putImmutable: 'Style inheritance popup (MVU overlay stub)'
-].
+            self openStylePopup: 'Style Inheritance' body: 'Inherited style values applied.' accent: '#EF6C00' model: model
+        ].
         #displayDynamicStyleInheritancePopup -> [
-    model at: #status putImmutable: 'Dynamic style inheritance popup (MVU overlay stub)'
-].
+            self openStylePopup: 'Dynamic Style Inheritance' body: 'Dynamic inherited style values.' accent: '#C62828' model: model
+        ].
         #displayStyleClassPopup -> [
-    model at: #status putImmutable: 'StyleClassPopup requested (overlay stub)'
-].
+            self openStylePopup: 'Style Class' body: 'StyleClass applied to popup chrome.' accent: '#455A64' model: model
+        ].
         #_ -> [ model ]
     }
 ]
 
 StylePopupPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ ScrollView new
+    | body |
+    body := ScrollView new
         alignment: #stretch;
         add: (VerticalStack new
             spacing: 5;
@@ -9272,9 +9479,9 @@ StylePopupPageApp >> view: model dispatch: dispatch [
                 text: 'Implicit Style';
                 padding: 14;
                 cornerRadius: 8;
-                backgroundColor: #blue;
+                backgroundColor: '#1976D2';
                 fontSize: 14;
-                foregroundColor: #white;
+                foregroundColor: '#FFFFFF';
                 alignment: #stretch;
                 onTap: [ dispatch value: #displayImplicitStylePopup ];
                 yourself);
@@ -9282,9 +9489,9 @@ StylePopupPageApp >> view: model dispatch: dispatch [
                 text: 'Explicit Style';
                 padding: 14;
                 cornerRadius: 8;
-                backgroundColor: #blue;
+                backgroundColor: '#1976D2';
                 fontSize: 14;
-                foregroundColor: #white;
+                foregroundColor: '#FFFFFF';
                 alignment: #stretch;
                 onTap: [ dispatch value: #displayExplicitStylePopup ];
                 yourself);
@@ -9292,9 +9499,9 @@ StylePopupPageApp >> view: model dispatch: dispatch [
                 text: 'Dynamic Style';
                 padding: 14;
                 cornerRadius: 8;
-                backgroundColor: #blue;
+                backgroundColor: '#1976D2';
                 fontSize: 14;
-                foregroundColor: #white;
+                foregroundColor: '#FFFFFF';
                 alignment: #stretch;
                 onTap: [ dispatch value: #displayDynamicStylePopup ];
                 yourself);
@@ -9302,9 +9509,9 @@ StylePopupPageApp >> view: model dispatch: dispatch [
                 text: 'ApplyToDerivedTypes';
                 padding: 14;
                 cornerRadius: 8;
-                backgroundColor: #blue;
+                backgroundColor: '#1976D2';
                 fontSize: 14;
-                foregroundColor: #white;
+                foregroundColor: '#FFFFFF';
                 alignment: #stretch;
                 onTap: [ dispatch value: #displayApplyToDerivedTypesPopup ];
                 yourself);
@@ -9312,9 +9519,9 @@ StylePopupPageApp >> view: model dispatch: dispatch [
                 text: 'Style Inheritance';
                 padding: 14;
                 cornerRadius: 8;
-                backgroundColor: #blue;
+                backgroundColor: '#1976D2';
                 fontSize: 14;
-                foregroundColor: #white;
+                foregroundColor: '#FFFFFF';
                 alignment: #stretch;
                 onTap: [ dispatch value: #displayStyleInheritancePopup ];
                 yourself);
@@ -9322,9 +9529,9 @@ StylePopupPageApp >> view: model dispatch: dispatch [
                 text: 'Dynamic Style Inheritance';
                 padding: 14;
                 cornerRadius: 8;
-                backgroundColor: #blue;
+                backgroundColor: '#1976D2';
                 fontSize: 14;
-                foregroundColor: #white;
+                foregroundColor: '#FFFFFF';
                 alignment: #stretch;
                 onTap: [ dispatch value: #displayDynamicStyleInheritancePopup ];
                 yourself);
@@ -9332,11 +9539,35 @@ StylePopupPageApp >> view: model dispatch: dispatch [
                 text: 'Style Class';
                 padding: 14;
                 cornerRadius: 8;
-                backgroundColor: #blue;
+                backgroundColor: '#1976D2';
                 fontSize: 14;
-                foregroundColor: #white;
+                foregroundColor: '#FFFFFF';
                 alignment: #stretch;
                 onTap: [ dispatch value: #displayStyleClassPopup ];
+                yourself);
+            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+            yourself);
+        yourself.
+    ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
+    ^ Overlay new
+        backgroundColor: '#66000000';
+        add: (Card new
+            padding: 20;
+            cornerRadius: 12;
+            backgroundColor: '#FFFFFF';
+            borderColor: (model at: #popupAccent);
+            add: (VerticalStack new
+                spacing: 12;
+                add: (Label new text: (model at: #popupTitle) asString; alignment: #center; bold; color: (model at: #popupAccent); yourself);
+                add: (Label new text: (model at: #popupBody) asString; alignment: #center; color: #black; yourself);
+                add: (Button new
+                    text: 'OK';
+                    padding: 12;
+                    cornerRadius: 8;
+                    backgroundColor: (model at: #popupAccent);
+                    foregroundColor: '#FFFFFF';
+                    onTap: [ dispatch value: #closePopup ];
+                    yourself);
                 yourself);
             yourself);
         yourself

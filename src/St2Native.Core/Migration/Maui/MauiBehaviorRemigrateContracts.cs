@@ -272,5 +272,40 @@ public static class MauiBehaviorRemigrateContracts
                 "setEmail"
             ],
             ["setEmail"]),
+        new(
+            "StylePopup",
+            [
+                "isPopupOpen",
+                "Implicit Style",
+                "Explicit Style",
+                "displayImplicitStylePopup"
+            ],
+            ["displayImplicitStylePopup", "displayExplicitStylePopup", "closePopup"]),
+        new(
+            "PopupSizingIssues",
+            [
+                "selectedContainer",
+                "VerticalStackLayout",
+                "isPopupOpen",
+                "showPopup"
+            ],
+            ["showPopup", "selectContainer", "closePopup"]),
+        new(
+            "ShowPopupInOnAppearing",
+            [
+                "hasPopupBeenShown",
+                "showAppearingPopup",
+                "Appearing popup shown once"
+            ],
+            ["showAppearingPopup", "closePopup"]),
+        new(
+            "NavigationBar",
+            [
+                "redSliderValue",
+                "navigationBarStyle",
+                "setRed",
+                "setStyle"
+            ],
+            ["setRed", "setGreen", "setBlue", "setStyle"]),
     ];
 }

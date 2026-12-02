@@ -125,6 +125,10 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ColorAnimationExtensions", subjects);
         Assert.Contains("KeyboardExtensions", subjects);
         Assert.Contains("GravatarImageSource", subjects);
+        Assert.Contains("StylePopup", subjects);
+        Assert.Contains("PopupSizingIssues", subjects);
+        Assert.Contains("ShowPopupInOnAppearing", subjects);
+        Assert.Contains("NavigationBar", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1640,6 +1644,138 @@ public class MauiBehaviorRemigrateContractTests
                 public partial class GravatarImageSourceViewModel {
                     public string Email { get; set; } = "dsiegel@avantipoint.com";
                     public string DefaultGravatarSelected { get; set; } = "MysteryPerson";
+                }
+                """),
+
+            "StylePopup" => (
+                "StylePopupPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StylePopupPage"
+                             x:DataType="local:StylePopupViewModel">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="This sample demonstrates various ways of using applying a Style to a Popup" />
+                        <Button Text="Implicit Style" Command="{Binding DisplayImplicitStylePopupCommand}" />
+                        <Button Text="Explicit Style" Command="{Binding DisplayExplicitStylePopupCommand}" />
+                        <Button Text="Dynamic Style" Command="{Binding DisplayDynamicStylePopupCommand}" />
+                        <Button Text="Close" Command="{Binding ClosePopupCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class StylePopupViewModel {
+                    public bool IsPopupOpen { get; set; }
+                    public string PopupTitle { get; set; } = "";
+                    public string PopupBody { get; set; } = "";
+                    public string PopupAccent { get; set; } = "#1976D2";
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void DisplayImplicitStylePopup() { }
+                    [RelayCommand] void DisplayExplicitStylePopup() { }
+                    [RelayCommand] void DisplayDynamicStylePopup() { }
+                    [RelayCommand] void ClosePopup() { }
+                }
+                """),
+
+            "PopupSizingIssues" => (
+                "PopupSizingIssuesPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.PopupSizingIssuesPage"
+                             x:DataType="local:PopupSizingIssuesViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Select a container to show a popup" />
+                        <Label Text="{Binding SelectedContainer}" />
+                        <Button Text="Select Container" Command="{Binding SelectContainerCommand}" CommandParameter="VerticalStackLayout" />
+                        <Button Text="Show Popup" Command="{Binding ShowPopupCommand}" />
+                        <Button Text="Close" Command="{Binding ClosePopupCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class PopupSizingIssuesViewModel {
+                    public string SelectedContainer { get; set; } = "VerticalStackLayout";
+                    public bool IsPopupOpen { get; set; }
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void ShowPopup() { }
+                    [RelayCommand] void SelectContainer(string value) { SelectedContainer = value; }
+                    [RelayCommand] void ClosePopup() { }
+                }
+                """),
+
+            "ShowPopupInOnAppearing" => (
+                "ShowPopupInOnAppearingPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ShowPopupInOnAppearingPage"
+                             x:DataType="local:ShowPopupInOnAppearingViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Appearing popup sample" />
+                        <Label Text="{Binding Status}" />
+                        <Button Text="Show Appearing Popup" Command="{Binding ShowAppearingPopupCommand}" />
+                        <Button Text="Close" Command="{Binding ClosePopupCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class ShowPopupInOnAppearingViewModel {
+                    public bool HasPopupBeenShown { get; set; }
+                    public bool IsPopupOpen { get; set; }
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void ShowAppearingPopup() { }
+                    [RelayCommand] void ClosePopup() { }
+                }
+                """),
+
+            "NavigationBar" => (
+                "NavigationBarPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.NavigationBarPage"
+                             x:DataType="local:NavigationBarViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Slide to change NavigationBar color" />
+                        <Slider Value="{Binding RedSliderValue}" Minimum="0" Maximum="255" />
+                        <Slider Value="{Binding GreenSliderValue}" Minimum="0" Maximum="255" />
+                        <Slider Value="{Binding BlueSliderValue}" Minimum="0" Maximum="255" />
+                        <Label Text="{Binding NavigationBarStyle}" />
+                        <Button Text="Set Red" Command="{Binding SetRedCommand}" />
+                        <Button Text="Set Green" Command="{Binding SetGreenCommand}" />
+                        <Button Text="Set Blue" Command="{Binding SetBlueCommand}" />
+                        <Button Text="Set Style" Command="{Binding SetStyleCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class NavigationBarViewModel {
+                    public int RedSliderValue { get; set; }
+                    public int GreenSliderValue { get; set; }
+                    public int BlueSliderValue { get; set; }
+                    public string NavigationBarStyle { get; set; } = "Default";
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void SetRed() { }
+                    [RelayCommand] void SetGreen() { }
+                    [RelayCommand] void SetBlue() { }
+                    [RelayCommand] void SetStyle() { }
                 }
                 """),
 
