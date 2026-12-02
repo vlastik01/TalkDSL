@@ -301,6 +301,16 @@ public static class MauiBehaviorRemigrateContracts
             ],
             ["setEmail"]),
         new(
+            "AvatarViewBindableProperties",
+            [
+                "AvatarView new",
+                "text:",
+                "borderColor:",
+                "Michelle Rodriguez",
+                "cornerRadius:"
+            ],
+            []),
+        new(
             "StylePopup",
             [
                 "isPopupOpen",

@@ -17,10 +17,22 @@ add: (AvatarView new
     borderBrushStart: 'Blue';
     borderBrushEnd: 'Red';
     yourself).
+
+add: (AvatarView new
+    text: 'SW';
+    textColor: 'Yellow';
+    backgroundColor: 'Green';
+    borderWidth: 3;
+    width: 48;
+    height: 64;
+    cornerRadius: '16,16,0,0';
+    borderColor: 'Pink';
+    bold: true;
+    yourself).
 ```
 
 ## Host / emitter notes
 
-- Live / desktop: clipped image + solid `borderColor:` or vertical `borderBrushStart:`/`borderBrushEnd:` gradient.
-- Emitter maps MAUI `AvatarView` → TalkDSL `AvatarView` (preserves multi-corner `CornerRadius`, Stroke LinearGradientBrush).
+- Live / desktop: clipped image **or** initials `text:` when source empty; solid `borderColor:` or vertical `borderBrushStart:`/`borderBrushEnd:` gradient.
+- Emitter maps MAUI `AvatarView` → TalkDSL `AvatarView` (Text/TextColor/FontSize/FontAttributes + multi-corner `CornerRadius`, Stroke).
 - Do not compose as Card + Label; do not add Platforms/*.st for avatar chrome.

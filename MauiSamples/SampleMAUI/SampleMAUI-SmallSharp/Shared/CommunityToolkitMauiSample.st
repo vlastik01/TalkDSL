@@ -6917,8 +6917,90 @@ SmalltalkMVUApp subclass: #AvatarViewBindablePropertiesPageApp
 
 AvatarViewBindablePropertiesPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    "Mirror CommunityToolkit AvatarViewBindablePropertiesViewModel.AvatarList."
     ^ #{
-        #avatarList -> #( )
+        #avatarList -> #(
+            #{
+                #description -> 'Sam Worthington'.
+                #text -> 'SW'.
+                #textColor -> 'Blue'.
+                #backgroundColor -> 'Yellow'.
+                #source -> 'https://aka.ms/campus.jpg'.
+                #borderWidth -> 4.
+                #padding -> 5.
+                #width -> 64.
+                #height -> 64.
+                #fontSize -> 18.
+                #cornerRadius -> 32.
+                #borderColor -> 'Red'.
+                #bold -> true.
+                #italic -> true
+            }
+            #{
+                #description -> 'Zoe Saldana'.
+                #text -> 'ZS'.
+                #textColor -> 'Yellow'.
+                #backgroundColor -> 'Blue'.
+                #source -> 'avatar_icon.png'.
+                #borderWidth -> 2.
+                #padding -> 10.
+                #width -> 64.
+                #height -> 64.
+                #fontSize -> 16.
+                #cornerRadius -> 32.
+                #borderColor -> 'Yellow'.
+                #bold -> true.
+                #italic -> false
+            }
+            #{
+                #description -> 'Sigourney Weaver'.
+                #text -> 'SW'.
+                #textColor -> 'Yellow'.
+                #backgroundColor -> 'Green'.
+                #source -> ''.
+                #borderWidth -> 3.
+                #padding -> 5.
+                #width -> 48.
+                #height -> 64.
+                #fontSize -> 14.
+                #cornerRadius -> '16,16,0,0'.
+                #borderColor -> 'Pink'.
+                #bold -> true.
+                #italic -> false
+            }
+            #{
+                #description -> 'Stephen Lang'.
+                #text -> 'SL'.
+                #textColor -> 'White'.
+                #backgroundColor -> 'Black'.
+                #source -> ''.
+                #borderWidth -> 0.
+                #padding -> 0.
+                #width -> 64.
+                #height -> 48.
+                #fontSize -> 14.
+                #cornerRadius -> '0,0,16,16'.
+                #borderColor -> 'Red'.
+                #bold -> false.
+                #italic -> true
+            }
+            #{
+                #description -> 'Michelle Rodriguez'.
+                #text -> 'Michelle Rodriguez'.
+                #textColor -> 'Yellow'.
+                #backgroundColor -> 'Gray'.
+                #source -> ''.
+                #borderWidth -> 1.
+                #padding -> 1.
+                #width -> 128.
+                #height -> 72.
+                #fontSize -> 14.
+                #cornerRadius -> '16,0,16,0'.
+                #borderColor -> 'Orange'.
+                #bold -> false.
+                #italic -> true
+            }
+        )
     }
 ]
 
@@ -6934,11 +7016,91 @@ AvatarViewBindablePropertiesPageApp >> update: msg model: model [
 
 AvatarViewBindablePropertiesPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    "Static AvatarList from AvatarViewBindablePropertiesViewModel (CollectionView ItemTemplate)."
     ^ VerticalStack new
         spacing: 12;
+        alignment: #center;
         add: (Label new text: 'AvatarView supports data binding.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
         add: (Spacer new height: 1; yourself);
-        add: (ListView new items: (model at: #avatarList); padding: 4; width: 200; spacing: 8; yourself);
+        add: (VerticalStack new
+            spacing: 8;
+            padding: 4;
+            width: 200;
+            alignment: #center;
+            add: (AvatarView new
+                text: 'SW';
+                textColor: 'Blue';
+                backgroundColor: 'Yellow';
+                source: 'https://aka.ms/campus.jpg';
+                borderWidth: 4;
+                padding: 5;
+                width: 64;
+                height: 64;
+                fontSize: 18;
+                cornerRadius: 32;
+                borderColor: 'Red';
+                bold: true;
+                italic: true;
+                alignment: #center;
+                yourself);
+            add: (AvatarView new
+                text: 'ZS';
+                textColor: 'Yellow';
+                backgroundColor: 'Blue';
+                source: 'avatar_icon.png';
+                borderWidth: 2;
+                padding: 10;
+                width: 64;
+                height: 64;
+                fontSize: 16;
+                cornerRadius: 32;
+                borderColor: 'Yellow';
+                bold: true;
+                alignment: #center;
+                yourself);
+            add: (AvatarView new
+                text: 'SW';
+                textColor: 'Yellow';
+                backgroundColor: 'Green';
+                borderWidth: 3;
+                padding: 5;
+                width: 48;
+                height: 64;
+                fontSize: 14;
+                cornerRadius: '16,16,0,0';
+                borderColor: 'Pink';
+                bold: true;
+                alignment: #center;
+                yourself);
+            add: (AvatarView new
+                text: 'SL';
+                textColor: 'White';
+                backgroundColor: 'Black';
+                borderWidth: 0;
+                padding: 0;
+                width: 64;
+                height: 48;
+                fontSize: 14;
+                cornerRadius: '0,0,16,16';
+                borderColor: 'Red';
+                italic: true;
+                alignment: #center;
+                yourself);
+            add: (AvatarView new
+                text: 'Michelle Rodriguez';
+                textColor: 'Yellow';
+                backgroundColor: 'Gray';
+                borderWidth: 1;
+                padding: 1;
+                width: 128;
+                height: 72;
+                fontSize: 14;
+                cornerRadius: '16,0,16,0';
+                borderColor: 'Orange';
+                italic: true;
+                alignment: #center;
+                yourself);
+            yourself);
         yourself
 ]
 

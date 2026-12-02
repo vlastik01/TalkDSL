@@ -1356,9 +1356,39 @@ public static class SmallSharpMvuEmitter
                 {
                     // Gravatar on AvatarView.ImageSource
                 }
+                else if ((node.Bindings.TryGetValue("ImageSource", out var avSrcBinding) ||
+                          node.Bindings.TryGetValue("Source", out avSrcBinding)) &&
+                         avSrcBinding.Path != ".")
+                {
+                    var srcProp = ctx.EnsureProperty(avSrcBinding.Path);
+                    cascades.Insert(0, $"source: (model at: #{srcProp.Key}) asString");
+                }
                 else if (node.Attributes.TryGetValue("Source", out var avSrc) ||
                          node.Attributes.TryGetValue("ImageSource", out avSrc))
                     cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(avSrc)}");
+
+                if (node.Bindings.TryGetValue("Text", out var avTextBinding) &&
+                    avTextBinding.Path != ".")
+                {
+                    var textProp = ctx.EnsureProperty(avTextBinding.Path);
+                    cascades.Insert(0, $"text: (model at: #{textProp.Key}) asString");
+                }
+                else if (node.Attributes.TryGetValue("Text", out var avText) &&
+                         !string.IsNullOrWhiteSpace(avText))
+                    cascades.Insert(0, $"text: {MauiNaming.EscapeSmalltalkString(avText)}");
+
+                if (TryExtractColor(node, "TextColor", out var avTc))
+                    cascades.Add($"textColor: {avTc}");
+                if (TryExtractFirstNumber(node, "FontSize", out var avFs))
+                    cascades.Add($"fontSize: {avFs}");
+                if (node.Attributes.TryGetValue("FontAttributes", out var fa) &&
+                    !string.IsNullOrWhiteSpace(fa))
+                {
+                    if (fa.Contains("Bold", StringComparison.OrdinalIgnoreCase))
+                        cascades.Add("bold: true");
+                    if (fa.Contains("Italic", StringComparison.OrdinalIgnoreCase))
+                        cascades.Add("italic: true");
+                }
 
                 // Replace Truncated cornerRadius from AppendCommonVisualProps with full MAUI string.
                 cascades.RemoveAll(c => c.StartsWith("cornerRadius:", StringComparison.Ordinal));
@@ -1392,8 +1422,8 @@ public static class SmallSharpMvuEmitter
                     node.SourceFile,
                     node.Line,
                     "AvatarView",
-                    "MAUI <AvatarView> emitted as first-class AvatarView (source / cornerRadius / stroke).",
-                    "Live + desktop hosts clip the image and paint solid or gradient stroke."));
+                    "MAUI <AvatarView> emitted as first-class AvatarView (image/text + stroke).",
+                    "Live + desktop hosts clip image or show initials with solid/gradient stroke."));
                 break;
             }
 

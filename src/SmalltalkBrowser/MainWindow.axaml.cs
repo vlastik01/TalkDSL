@@ -2941,54 +2941,105 @@ public class LiveDesktopAppWindow : Window
     private Control BuildAvatarViewControl(StWidgetNode node)
     {
         var src = ResolveThemedString(PropAsString(GetProp(node, "source") ?? GetProp(node, "imageSource")) ?? "");
+        var text = PropAsString(GetProp(node, "text")) ?? "";
         var w = TryGetDoubleProp(node, "width", out var width) ? width : 128;
         var h = TryGetDoubleProp(node, "height", out var height) ? height : 128;
         var borderWidth = TryGetDoubleProp(node, "borderWidth", out var bw) ? Math.Max(0, bw) : 2;
-        if (borderWidth < 3) borderWidth = 3;
+        var contentPad = TryGetDoubleProp(node, "padding", out var pad) ? Math.Max(0, pad) : 0;
         var corners = ParseCornerRadiusProp(GetProp(node, "cornerRadius"), fallback: 32);
-        var stroke = ParseAvatarStrokeBrush(node);
+        var fill = ParseBrush(GetProp(node, "backgroundColor")) ?? Brushes.Transparent;
+        var hasGradientStroke =
+            !string.IsNullOrWhiteSpace(PropAsString(GetProp(node, "borderBrushStart") ?? GetProp(node, "strokeStart"))) &&
+            !string.IsNullOrWhiteSpace(PropAsString(GetProp(node, "borderBrushEnd") ?? GetProp(node, "strokeEnd")));
+        // Gradient samples (Gravatar) need a visible ring; solid BorderWidth=0 must stay zero.
+        if (hasGradientStroke && borderWidth > 0 && borderWidth < 3)
+            borderWidth = 3;
+        var stroke = ParseAvatarStrokeBrush(node, hasGradientStroke);
         var innerCorners = new Avalonia.CornerRadius(
             Math.Max(0, corners.TopLeft - borderWidth),
             Math.Max(0, corners.TopRight - borderWidth),
             Math.Max(0, corners.BottomRight - borderWidth),
             Math.Max(0, corners.BottomLeft - borderWidth));
-        var bmp = TryResolveBitmap(src);
-        Control image = bmp is null
-            ? BuildImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2), tint: null)
-            : new Avalonia.Controls.Image
+
+        Control content;
+        if (!string.IsNullOrWhiteSpace(src))
+        {
+            var bmp = TryResolveBitmap(src);
+            content = bmp is null
+                ? BuildImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2), tint: null)
+                : new Avalonia.Controls.Image
+                {
+                    Source = bmp,
+                    Stretch = Stretch.UniformToFill,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+        }
+        else
+        {
+            var fontSize = TryGetDoubleProp(node, "fontSize", out var fs) ? fs : 14;
+            var bold = IsTruthyProp(GetProp(node, "bold"));
+            var italic = IsTruthyProp(GetProp(node, "italic"));
+            content = new TextBlock
             {
-                Source = bmp,
-                Stretch = Stretch.UniformToFill,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch
+                Text = text,
+                FontSize = fontSize,
+                FontWeight = bold ? FontWeight.Bold : FontWeight.Normal,
+                FontStyle = italic ? FontStyle.Italic : FontStyle.Normal,
+                Foreground = ParseBrush(GetProp(node, "textColor") ?? GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
+                             ?? Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
             };
-        // Outer gradient plate + padded clipped image — clear MAUI AvatarView chrome
-        // (asymmetric CornerRadius e.g. 32,0,0,32 and blue→red stroke).
+        }
+
         var inner = new Border
         {
             CornerRadius = innerCorners,
             ClipToBounds = true,
-            Background = ParseBrush(GetProp(node, "backgroundColor")) ?? Brushes.Transparent,
-            Child = image
+            Background = fill,
+            Padding = contentPad > 0 ? new Avalonia.Thickness(contentPad) : new Avalonia.Thickness(0),
+            Child = content
         };
+
+        if (hasGradientStroke)
+        {
+            return new Border
+            {
+                Width = w,
+                Height = h,
+                CornerRadius = corners,
+                Background = stroke,
+                ClipToBounds = true,
+                Padding = new Avalonia.Thickness(borderWidth),
+                HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+                Child = inner
+            };
+        }
+
         return new Border
         {
             Width = w,
             Height = h,
             CornerRadius = corners,
-            Background = stroke,
+            Background = fill,
+            BorderBrush = stroke,
+            BorderThickness = new Avalonia.Thickness(borderWidth),
             ClipToBounds = true,
-            Padding = new Avalonia.Thickness(borderWidth),
-            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Left),
-            Child = inner
+            Padding = contentPad > 0 ? new Avalonia.Thickness(contentPad) : new Avalonia.Thickness(0),
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+            Child = content
         };
     }
 
-    private IBrush ParseAvatarStrokeBrush(StWidgetNode node)
+    private IBrush ParseAvatarStrokeBrush(StWidgetNode node, bool preferGradient = false)
     {
         var start = PropAsString(GetProp(node, "borderBrushStart") ?? GetProp(node, "strokeStart"));
         var end = PropAsString(GetProp(node, "borderBrushEnd") ?? GetProp(node, "strokeEnd"));
-        if (!string.IsNullOrWhiteSpace(start) && !string.IsNullOrWhiteSpace(end) &&
+        if ((preferGradient || (!string.IsNullOrWhiteSpace(start) && !string.IsNullOrWhiteSpace(end))) &&
+            !string.IsNullOrWhiteSpace(start) && !string.IsNullOrWhiteSpace(end) &&
             ParseBrush(start) is SolidColorBrush startBrush &&
             ParseBrush(end) is SolidColorBrush endBrush)
         {
@@ -3006,6 +3057,16 @@ public class LiveDesktopAppWindow : Window
 
         return ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"))
                ?? new SolidColorBrush(Color.Parse("#2196F3"));
+    }
+
+    private static bool IsTruthyProp(object? raw)
+    {
+        if (raw is null) return false;
+        if (raw is bool b) return b;
+        var s = raw is StSymbol sym ? sym.Name : raw.ToString();
+        return string.Equals(s, "true", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(s, "yes", StringComparison.OrdinalIgnoreCase)
+               || s == "1";
     }
 
     private static Avalonia.CornerRadius ParseCornerRadiusProp(object? raw, double fallback)

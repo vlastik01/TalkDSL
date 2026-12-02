@@ -916,14 +916,20 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 var src = node.StringProp("source", "");
                 if (string.IsNullOrWhiteSpace(src))
                     src = node.StringProp("imageSource", "");
+                var text = node.StringProp("text", "");
                 var w = node.DoubleProp("width", 128);
                 var h = node.DoubleProp("height", 128);
-                var borderWidth = Math.Max(3, node.DoubleProp("borderWidth", 2));
+                var borderWidth = Math.Max(0, node.DoubleProp("borderWidth", 2));
+                var contentPad = Math.Max(0, node.DoubleProp("padding", 0));
                 var corners = ParseDesktopCornerRadius(node.GetProp("cornerRadius"), 32);
-                IBrush stroke;
+                var fill = ParseBrush(node.GetProp("backgroundColor")) ?? Brushes.Transparent;
                 var startRaw = node.StringProp("borderBrushStart", "");
                 var endRaw = node.StringProp("borderBrushEnd", "");
-                if (!string.IsNullOrWhiteSpace(startRaw) && !string.IsNullOrWhiteSpace(endRaw) &&
+                var hasGradient = !string.IsNullOrWhiteSpace(startRaw) && !string.IsNullOrWhiteSpace(endRaw);
+                if (hasGradient && borderWidth > 0 && borderWidth < 3)
+                    borderWidth = 3;
+                IBrush stroke;
+                if (hasGradient &&
                     ParseBrush(startRaw) is SolidColorBrush startBrush &&
                     ParseBrush(endRaw) is SolidColorBrush endBrush)
                 {
@@ -943,27 +949,71 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     stroke = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"))
                              ?? new SolidColorBrush(Color.Parse("#2196F3"));
                 }
-                var innerCorners = new CornerRadius(
-                    Math.Max(0, corners.TopLeft - borderWidth),
-                    Math.Max(0, corners.TopRight - borderWidth),
-                    Math.Max(0, corners.BottomRight - borderWidth),
-                    Math.Max(0, corners.BottomLeft - borderWidth));
-                control = new Border
+                Control content;
+                if (!string.IsNullOrWhiteSpace(src))
                 {
-                    Width = w,
-                    Height = h,
-                    CornerRadius = corners,
-                    Background = stroke,
-                    ClipToBounds = true,
-                    Padding = new Thickness(borderWidth),
-                    HorizontalAlignment = HorizontalAlignment.Left,
-                    Child = new Border
+                    content = BuildDesktopImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2));
+                }
+                else
+                {
+                    var bold = node.GetProp("bold") is true or "true" or "True";
+                    var italic = node.GetProp("italic") is true or "true" or "True";
+                    content = new TextBlock
                     {
-                        CornerRadius = innerCorners,
+                        Text = text,
+                        FontSize = node.DoubleProp("fontSize", 14),
+                        FontWeight = bold ? FontWeight.Bold : FontWeight.Normal,
+                        FontStyle = italic ? FontStyle.Italic : FontStyle.Normal,
+                        Foreground = ParseBrush(node.GetProp("textColor") ?? node.GetProp("foregroundColor") ?? node.GetProp("color"))
+                                     ?? Brushes.White,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextAlignment = TextAlignment.Center,
+                        TextWrapping = TextWrapping.Wrap
+                    };
+                }
+                if (hasGradient)
+                {
+                    var innerCorners = new CornerRadius(
+                        Math.Max(0, corners.TopLeft - borderWidth),
+                        Math.Max(0, corners.TopRight - borderWidth),
+                        Math.Max(0, corners.BottomRight - borderWidth),
+                        Math.Max(0, corners.BottomLeft - borderWidth));
+                    control = new Border
+                    {
+                        Width = w,
+                        Height = h,
+                        CornerRadius = corners,
+                        Background = stroke,
                         ClipToBounds = true,
-                        Child = BuildDesktopImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2))
-                    }
-                };
+                        Padding = new Thickness(borderWidth),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Child = new Border
+                        {
+                            CornerRadius = innerCorners,
+                            ClipToBounds = true,
+                            Background = fill,
+                            Padding = contentPad > 0 ? new Thickness(contentPad) : new Thickness(0),
+                            Child = content
+                        }
+                    };
+                }
+                else
+                {
+                    control = new Border
+                    {
+                        Width = w,
+                        Height = h,
+                        CornerRadius = corners,
+                        Background = fill,
+                        BorderBrush = stroke,
+                        BorderThickness = new Thickness(borderWidth),
+                        ClipToBounds = true,
+                        Padding = contentPad > 0 ? new Thickness(contentPad) : new Thickness(0),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Child = content
+                    };
+                }
                 handlesOwnBoxStyles = true;
                 break;
             }

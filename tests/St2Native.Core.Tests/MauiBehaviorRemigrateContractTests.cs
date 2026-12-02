@@ -127,6 +127,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ColorAnimationExtensions", subjects);
         Assert.Contains("KeyboardExtensions", subjects);
         Assert.Contains("GravatarImageSource", subjects);
+        Assert.Contains("AvatarViewBindableProperties", subjects);
         Assert.Contains("StylePopup", subjects);
         Assert.Contains("PopupSizingIssues", subjects);
         Assert.Contains("ShowPopupInOnAppearing", subjects);
@@ -1781,6 +1782,43 @@ public class MauiBehaviorRemigrateContractTests
                     public string[] DefaultGravatarItems { get; set; } = new[] { "MysteryPerson", "Identicon" };
                 }
                 """),
+
+            "AvatarViewBindableProperties" => (
+                "AvatarViewBindablePropertiesPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewBindablePropertiesPage"
+                             x:DataType="local:AvatarViewBindablePropertiesViewModel">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="AvatarView supports data binding." />
+                        <mct:AvatarView Text="SW" TextColor="Blue" BackgroundColor="Yellow"
+                                        ImageSource="https://aka.ms/campus.jpg" BorderWidth="4"
+                                        WidthRequest="64" HeightRequest="64" CornerRadius="32"
+                                        BorderColor="Red" FontSize="18" FontAttributes="Bold,Italic" />
+                        <mct:AvatarView Text="ZS" TextColor="Yellow" BackgroundColor="Blue"
+                                        ImageSource="avatar_icon.png" BorderWidth="2"
+                                        WidthRequest="64" HeightRequest="64" CornerRadius="32"
+                                        BorderColor="Yellow" FontSize="16" FontAttributes="Bold" />
+                        <mct:AvatarView Text="SW" TextColor="Yellow" BackgroundColor="Green"
+                                        BorderWidth="3" WidthRequest="48" HeightRequest="64"
+                                        CornerRadius="16,16,0,0" BorderColor="Pink"
+                                        FontSize="14" FontAttributes="Bold" />
+                        <mct:AvatarView Text="SL" TextColor="White" BackgroundColor="Black"
+                                        BorderWidth="0" WidthRequest="64" HeightRequest="48"
+                                        CornerRadius="0,0,16,16" BorderColor="Red"
+                                        FontSize="14" FontAttributes="Italic" />
+                        <mct:AvatarView Text="Michelle Rodriguez" TextColor="Yellow" BackgroundColor="Gray"
+                                        BorderWidth="1" WidthRequest="128" HeightRequest="72"
+                                        CornerRadius="16,0,16,0" BorderColor="Orange"
+                                        FontSize="14" FontAttributes="Italic" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewBindablePropertiesViewModel { }\n"),
 
             "StylePopup" => (
                 "StylePopupPage",
