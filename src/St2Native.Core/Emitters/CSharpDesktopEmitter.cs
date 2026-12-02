@@ -1236,6 +1236,33 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
             }
             case "DockPanel":
             {
+                if (node.BoolProp("equalChildren"))
+                {
+                    var eqGap = node.DoubleProp("spacing", 5);
+                    var eq = new Grid
+                    {
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        ColumnDefinitions = new ColumnDefinitions()
+                    };
+                    for (var i = 0; i < node.Children.Count; i++)
+                    {
+                        if (i > 0)
+                            eq.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(eqGap, GridUnitType.Pixel)));
+                        eq.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                    }
+                    var col = 0;
+                    foreach (var c in node.Children)
+                    {
+                        var child = BuildControl(c);
+                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                        Grid.SetColumn(child, col);
+                        eq.Children.Add(child);
+                        col += 2;
+                    }
+                    control = eq;
+                    break;
+                }
                 var lastFill = node.GetProp("lastChildFill") is not false;
                 var panel = new DockPanel { LastChildFill = lastFill };
                 foreach (var c in node.Children)

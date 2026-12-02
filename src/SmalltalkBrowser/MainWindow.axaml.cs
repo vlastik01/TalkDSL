@@ -1682,6 +1682,34 @@ public class LiveDesktopAppWindow : Window
                 var gap = GetDoubleProp(node, "spacing", 0);
                 var hGap = GetDoubleProp(node, "horizontalSpacing", gap > 0 ? gap : 15);
                 var vGap = GetDoubleProp(node, "verticalSpacing", gap > 0 ? gap : 10);
+                // equalChildren: true → side-by-side star columns (equal-width buttons).
+                if (HasFlag(node, "equalChildren") || GetProp(node, "equalChildren") is true)
+                {
+                    var eqGap = gap > 0 ? gap : (hGap > 0 ? Math.Min(hGap, 8) : 5);
+                    var eq = new Grid
+                    {
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        ColumnDefinitions = new ColumnDefinitions()
+                    };
+                    for (var i = 0; i < node.Children.Count; i++)
+                    {
+                        if (i > 0)
+                            eq.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(eqGap, GridUnitType.Pixel)));
+                        eq.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                    }
+                    var col = 0;
+                    foreach (var c in node.Children)
+                    {
+                        var child = BuildControl(c);
+                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                        Grid.SetColumn(child, col);
+                        eq.Children.Add(child);
+                        col += 2;
+                    }
+                    control = eq;
+                    break;
+                }
                 var panel = new DockPanel
                 {
                     LastChildFill = lastFill,

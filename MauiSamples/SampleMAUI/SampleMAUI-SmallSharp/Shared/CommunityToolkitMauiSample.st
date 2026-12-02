@@ -3249,27 +3249,25 @@ BoolToObjectConverterPageApp >> view: model dispatch: dispatch [
             color: '#1C1C1E';
             yourself);
         add: (DockPanel new
+            equalChildren: true;
+            spacing: 5;
             add: (Button new
-                
+                text: 'False color';
+                padding: 14;
+                cornerRadius: 23;
+                backgroundColor: '#FF0000';
+                fontSize: 14;
+                foregroundColor: '#FFFFFF';
+                onTap: [ dispatch value: #setFalseColor ];
+                yourself);
+            add: (Button new
                 text: 'True color';
                 padding: 14;
                 cornerRadius: 23;
                 backgroundColor: '#008000';
-                
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 onTap: [ dispatch value: #setTrueColor ];
-                yourself);
-            add: (Button new
-                
-                text: 'False color';
-                padding: 28;
-                cornerRadius: 23;
-                backgroundColor: '#FF0000';
-                
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                onTap: [ dispatch value: #setFalseColor ];
                 yourself);
             yourself);
         yourself
