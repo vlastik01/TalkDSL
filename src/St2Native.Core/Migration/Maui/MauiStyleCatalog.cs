@@ -130,13 +130,16 @@ public sealed class MauiStyleCatalog
         if (string.IsNullOrWhiteSpace(markupOrKey)) return false;
         var trimmed = markupOrKey.Trim();
         return trimmed.StartsWith("{StaticResource", StringComparison.OrdinalIgnoreCase)
-               || trimmed.StartsWith("{DynamicResource", StringComparison.OrdinalIgnoreCase);
+               || trimmed.StartsWith("{DynamicResource", StringComparison.OrdinalIgnoreCase)
+               || AppThemeBindingResolver.IsAppThemeResource(trimmed, out _);
     }
 
     public static string? ExtractResourceKey(string markupOrKey)
     {
         if (string.IsNullOrWhiteSpace(markupOrKey)) return null;
         var trimmed = markupOrKey.Trim();
+        if (AppThemeBindingResolver.IsAppThemeResource(trimmed, out var appThemeKey))
+            return appThemeKey;
         var m = ResourceMarkupRegex.Match(trimmed);
         if (m.Success)
             return m.Groups["key"].Value.Trim().Trim('\'', '"');
@@ -326,6 +329,23 @@ public sealed class MauiStyleCatalog
                     ?? el.Value?.Trim()
                     ?? string.Empty;
             return !string.IsNullOrWhiteSpace(value);
+        }
+
+        // CommunityToolkit AppThemeColor / AppThemeObject → AppThemeBinding markup for Live host.
+        if (local.Equals("AppThemeColor", StringComparison.Ordinal) ||
+            local.Equals("AppThemeObject", StringComparison.Ordinal))
+        {
+            var light = el.Attribute("Light")?.Value?.Trim()
+                        ?? el.Attributes().FirstOrDefault(a => a.Name.LocalName == "Light")?.Value?.Trim();
+            var dark = el.Attribute("Dark")?.Value?.Trim()
+                       ?? el.Attributes().FirstOrDefault(a => a.Name.LocalName == "Dark")?.Value?.Trim();
+            var def = el.Attribute("Default")?.Value?.Trim()
+                      ?? el.Attributes().FirstOrDefault(a => a.Name.LocalName == "Default")?.Value?.Trim();
+            if (string.IsNullOrWhiteSpace(light) && string.IsNullOrWhiteSpace(dark) &&
+                string.IsNullOrWhiteSpace(def))
+                return false;
+            value = AppThemeBindingResolver.BuildBindingMarkup(light, dark, def);
+            return true;
         }
 
         // Generic: use Color= or Value= or element text.

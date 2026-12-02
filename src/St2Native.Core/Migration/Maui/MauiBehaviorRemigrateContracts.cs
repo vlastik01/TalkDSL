@@ -299,6 +299,16 @@ public static class MauiBehaviorRemigrateContracts
             ],
             ["showAppearingPopup", "closePopup"]),
         new(
+            "AppTheme",
+            [
+                "isDarkTheme",
+                "userAppTheme:",
+                "AppThemeBinding",
+                "switch_Toggled",
+                "Light theme"
+            ],
+            ["switch_Toggled"]),
+        new(
             "NavigationBar",
             [
                 "redSliderValue",

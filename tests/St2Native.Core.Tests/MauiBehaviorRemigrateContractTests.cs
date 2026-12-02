@@ -128,6 +128,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("StylePopup", subjects);
         Assert.Contains("PopupSizingIssues", subjects);
         Assert.Contains("ShowPopupInOnAppearing", subjects);
+        Assert.Contains("AppTheme", subjects);
         Assert.Contains("NavigationBar", subjects);
         Assert.Contains("MediaElement", subjects);
         Assert.Contains("DrawingView", subjects);
@@ -1743,6 +1744,38 @@ public class MauiBehaviorRemigrateContractTests
                     public string Status { get; set; } = "";
                     [RelayCommand] void ShowAppearingPopup() { }
                     [RelayCommand] void ClosePopup() { }
+                }
+                """),
+
+            "AppTheme" => (
+                "AppThemePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AppThemePage"
+                             x:DataType="local:AppThemeViewModel">
+                    <ContentPage.Resources>
+                        <mct:AppThemeColor Light="Green" Dark="Red" x:Key="LabelTextColor" />
+                        <mct:AppThemeObject Light="dotnet_bot.png" Dark="avatar_icon.png" x:Key="ImageSource" />
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="14">
+                        <Label Text="This color comes from the resource dictionary!"
+                               TextColor="{mct:AppThemeResource LabelTextColor}" />
+                        <Image WidthRequest="100" HeightRequest="100"
+                               Source="{mct:AppThemeResource ImageSource}" />
+                        <HorizontalStackLayout>
+                            <Switch Toggled="Switch_Toggled" />
+                            <Label Text="Toggle Dark/Light Theme" />
+                        </HorizontalStackLayout>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class AppThemeViewModel {
                 }
                 """),
 

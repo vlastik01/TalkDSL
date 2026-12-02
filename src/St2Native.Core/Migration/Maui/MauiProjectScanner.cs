@@ -439,6 +439,9 @@ public static class MauiProjectScanner
                 page.ExplicitBindingContextType = ctorMatch.Groups["vm"].Value;
         }
 
+        if (text.Contains("UserAppTheme", StringComparison.Ordinal))
+            page.UsesUserAppTheme = true;
+
         // Note non-trivial event handlers in code-behind if present.
         var eventHandlerMatches = Regex.Matches(text, @"private\s+(?:async\s+)?void\s+(?<name>On[A-Za-z0-9_]+)\s*\(");
         foreach (Match m in eventHandlerMatches)

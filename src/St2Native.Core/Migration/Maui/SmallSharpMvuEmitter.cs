@@ -131,6 +131,11 @@ public static class SmallSharpMvuEmitter
         public int PropertiesEmitted => OrderedProps.Count;
         public int CommandsEmitted => CommandsByName.Count;
 
+        /// <summary>
+        /// Page uses CommunityToolkit AppTheme (UserAppTheme toggle and/or AppThemeBinding values).
+        /// </summary>
+        public bool UsesAppTheme { get; set; }
+
         public MauiStateProperty EnsureProperty(string clrName, bool isCollection = false, bool isBoolean = false)
         {
             if (PropsByClr.TryGetValue(clrName, out var existing))
@@ -187,6 +192,18 @@ public static class SmallSharpMvuEmitter
             CollectXamlBindings(page.FlyoutContent, ctx);
         if (page.DetailContent is not null)
             CollectXamlBindings(page.DetailContent, ctx);
+
+        ctx.UsesAppTheme = page.UsesUserAppTheme
+            || TreeHasAppThemeMarkup(page.RootContent)
+            || TreeHasAppThemeMarkup(page.FlyoutContent)
+            || TreeHasAppThemeMarkup(page.DetailContent);
+        if (ctx.UsesAppTheme)
+        {
+            ctx.EnsureProperty("IsDarkTheme", isBoolean: true);
+            var status = ctx.EnsureProperty("Status");
+            if (string.IsNullOrWhiteSpace(status.SmallSharpDefault) || status.SmallSharpDefault == "''")
+                status.SmallSharpDefault = "'Light theme'";
+        }
 
         if (page.IsFlyoutPage)
         {
@@ -481,6 +498,16 @@ public static class SmallSharpMvuEmitter
             sb.AppendLine("        ].");
         }
 
+        if (ctx.UsesAppTheme && emittedBranches.Add("switch_Toggled"))
+        {
+            sb.AppendLine("        #switch_Toggled -> [");
+            sb.AppendLine("            | next dark |");
+            sb.AppendLine("            dark := (msg at: #value) == true.");
+            sb.AppendLine("            next := model at: #isDarkTheme putImmutable: dark.");
+            sb.AppendLine("            next at: #status putImmutable: (dark ifTrue: [ 'Dark theme' ] ifFalse: [ 'Light theme' ])");
+            sb.AppendLine("        ].");
+        }
+
         sb.AppendLine("        #_ -> [ model ]");
         sb.AppendLine("    }");
         sb.AppendLine("]");
@@ -693,9 +720,59 @@ public static class SmallSharpMvuEmitter
         }
 
         var expr = EmitWidgetExpression(page.RootContent, ctx, diagnostics, indentLevel: 1);
+        if (ctx.UsesAppTheme)
+            expr = EnsureUserAppThemeCascade(expr);
         // Keep #status in the model/footer only — an in-view Status label breaks visual parity with MAUI.
         sb.AppendLine($"    ^ {expr}");
         sb.AppendLine("]");
+    }
+
+    private static bool TreeHasAppThemeMarkup(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        foreach (var raw in node.Attributes.Values)
+        {
+            if (AppThemeBindingResolver.IsAppThemeBinding(raw) ||
+                AppThemeBindingResolver.IsAppThemeResource(raw, out _))
+                return true;
+        }
+
+        foreach (var child in node.Children)
+        {
+            if (TreeHasAppThemeMarkup(child))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Inject <c>userAppTheme:</c> so Live / desktop hosts resolve AppThemeBinding without flipping Fluent chrome.
+    /// </summary>
+    private static string EnsureUserAppThemeCascade(string widgetExpr)
+    {
+        const string cascade =
+            "userAppTheme: (((model at: #isDarkTheme) == true) ifTrue: [ #dark ] ifFalse: [ #light ])";
+        if (widgetExpr.Contains("userAppTheme:", StringComparison.Ordinal))
+            return widgetExpr;
+
+        var addIdx = widgetExpr.IndexOf("add:", StringComparison.Ordinal);
+        if (addIdx >= 0)
+        {
+            var lineStart = widgetExpr.LastIndexOf('\n', addIdx) + 1;
+            var pad = widgetExpr[lineStart..addIdx];
+            return widgetExpr.Insert(addIdx, $"{cascade};\n{pad}");
+        }
+
+        var semiIdx = widgetExpr.LastIndexOf("; yourself", StringComparison.Ordinal);
+        if (semiIdx >= 0)
+            return widgetExpr.Insert(semiIdx, $"; {cascade}");
+
+        var bareIdx = widgetExpr.LastIndexOf("yourself", StringComparison.Ordinal);
+        if (bareIdx >= 0)
+            return widgetExpr.Insert(bareIdx, $"{cascade}; ");
+
+        return widgetExpr;
     }
 
     /// <summary>
@@ -1042,11 +1119,20 @@ public static class SmallSharpMvuEmitter
                 }
                 else
                 {
-                    var boolLit = node.Attributes.TryGetValue("IsToggled", out var litToggle) &&
-                                  litToggle.Equals("true", StringComparison.OrdinalIgnoreCase)
-                        ? "true"
-                        : "false";
-                    cascades.Insert(0, $"isOn: {boolLit}");
+                    if (ctx.UsesAppTheme &&
+                        node.Attributes.TryGetValue("Toggled", out _))
+                    {
+                        // AppTheme sample: Switch drives UserAppTheme via #isDarkTheme.
+                        cascades.Insert(0, "isOn: (model at: #isDarkTheme)");
+                    }
+                    else
+                    {
+                        var boolLit = node.Attributes.TryGetValue("IsToggled", out var litToggle) &&
+                                      litToggle.Equals("true", StringComparison.OrdinalIgnoreCase)
+                            ? "true"
+                            : "false";
+                        cascades.Insert(0, $"isOn: {boolLit}");
+                    }
 
                     if (node.Attributes.TryGetValue("Toggled", out var toggledHandler))
                     {

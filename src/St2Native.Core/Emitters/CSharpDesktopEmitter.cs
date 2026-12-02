@@ -387,6 +387,8 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
     private string? _scrollNavKey;
     private int _scrollRestoreIndex;
     private int _scrollRestoreGeneration;
+    /// <summary>TalkDSL userAppTheme: — resolve AppThemeBinding without flipping Fluent chrome.</summary>
+    private bool _userAppThemeIsDark;
 
     public SmallSharpMvuWindow(string projectName, string initialApp)
     {
@@ -621,6 +623,8 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
 
     private Control BuildControl(SmallSharpWidget node)
     {
+        ApplyUserAppThemeFromNode(node);
+
         Control control;
         bool handlesOwnBoxStyles = false;
 
@@ -1553,16 +1557,66 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         return result;
     }
 
-    private static IBrush? ParseBrush(object? value)
+    private void ApplyUserAppThemeFromNode(SmallSharpWidget node)
+    {
+        var raw = node.StringProp("userAppTheme", "").Trim().TrimStart('#');
+        if (raw.Length == 0) return;
+        if (raw.Equals("dark", StringComparison.OrdinalIgnoreCase) ||
+            raw.Equals("true", StringComparison.OrdinalIgnoreCase))
+            _userAppThemeIsDark = true;
+        else if (raw.Equals("light", StringComparison.OrdinalIgnoreCase) ||
+                 raw.Equals("false", StringComparison.OrdinalIgnoreCase))
+            _userAppThemeIsDark = false;
+    }
+
+    private static string ResolveAppThemeBinding(string raw, bool isDark)
+    {
+        raw = raw.Trim().Trim('\'', '"');
+        if (!raw.Contains("AppThemeBinding", StringComparison.OrdinalIgnoreCase))
+            return raw;
+        string? light = null, dark = null, def = null;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                     raw,
+                     @"(Light|Dark|Default)\s*=\s*(\{[^{}]*\}|[^\{\},]+)",
+                     System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        {
+            var name = m.Groups[1].Value;
+            var value = m.Groups[2].Value.Trim();
+            if (name.Equals("Light", StringComparison.OrdinalIgnoreCase)) light = value;
+            else if (name.Equals("Dark", StringComparison.OrdinalIgnoreCase)) dark = value;
+            else def = value;
+        }
+        var picked = isDark ? (dark ?? def ?? light) : (light ?? def ?? dark);
+        if (string.IsNullOrWhiteSpace(picked)) return raw;
+        picked = picked.Trim();
+        if (picked.StartsWith("{StaticResource", StringComparison.OrdinalIgnoreCase) ||
+            picked.StartsWith("{DynamicResource", StringComparison.OrdinalIgnoreCase))
+        {
+            var inner = picked.Trim('{', '}').Trim();
+            var sp = inner.IndexOfAny(new[] { ' ', '\t' });
+            if (sp >= 0) picked = inner[(sp + 1)..].Trim().Trim('\'', '"');
+        }
+        return picked;
+    }
+
+    private IBrush? ParseBrush(object? value)
     {
         if (value is null) return null;
         var raw = value is SmallSharpSymbol sym ? sym.Name : SmallSharpRuntime.AsString(value);
         if (string.IsNullOrWhiteSpace(raw)) return null;
-        raw = raw.Trim();
+        raw = ResolveAppThemeBinding(raw.Trim(), _userAppThemeIsDark);
+        if (raw.Contains("AppThemeBinding", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("StaticResource", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("DynamicResource", StringComparison.OrdinalIgnoreCase))
+            return null;
         if (string.Equals(raw, "transparent", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(raw, "clear", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(raw, "#00000000", StringComparison.OrdinalIgnoreCase))
             return Brushes.Transparent;
+        if (string.Equals(raw, "Green", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#008000"));
+        if (string.Equals(raw, "Red", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#FF0000"));
         if (Color.TryParse(raw, out var color)) return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color)) return new SolidColorBrush(color);
         return null;

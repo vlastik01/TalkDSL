@@ -5152,27 +5152,61 @@ AppThemePageApp >> update: msg model: model [
 ]
 
 AppThemePageApp >> view: model dispatch: dispatch [
+    "AppThemeColor Light=Green Dark=Red + AppThemeObject images; host resolves AppThemeBinding via userAppTheme:."
     <protocol: 'ui-views'>
-    | dark labelColor canvas |
+    | dark |
     dark := (model at: #isDarkTheme) == true.
-    labelColor := dark ifTrue: [ '#FFFFFF' ] ifFalse: [ '#1565C0' ].
-    canvas := dark ifTrue: [ '#212121' ] ifFalse: [ '#FFFFFF' ].
     ^ VerticalStack new
+        userAppTheme: (dark ifTrue: [ #dark ] ifFalse: [ #light ]);
         spacing: 14;
-        backgroundColor: canvas;
-        add: (Label new text: 'AppTheme provides extension methods and markup extensions that make it easy to assign Light Theme, Dark Theme and Default Theme'; alignment: #center; color: labelColor; yourself);
-        add: (Label new text: 'This color comes from the resource dictionary!'; alignment: #center; fontSize: 20; color: labelColor; yourself);
-        add: (Label new text: 'The below image comes from the resource dictionary!'; alignment: #center; color: labelColor; yourself);
-        add: (Image new source: 'dotnet_bot.png'; width: 100; height: 100; alignment: #center; yourself);
-        add: (Label new text: 'This color comes from a style!'; alignment: #center; fontSize: 10; color: labelColor; yourself);
+        backgroundColor: '{AppThemeBinding Light=#FFFFFF, Dark=#212121}';
+        add: (Label new
+            text: 'AppTheme provides extension methods and markup extensions that make it easy to assign Light Theme, Dark Theme and Default Theme';
+            alignment: #center;
+            color: '{AppThemeBinding Light=Green, Dark=Red}';
+            yourself);
+        add: (Label new
+            text: 'This color comes from the resource dictionary!';
+            alignment: #center;
+            fontSize: 20;
+            color: '{AppThemeBinding Light=Green, Dark=Red}';
+            yourself);
+        add: (Label new
+            text: 'The below image comes from the resource dictionary!';
+            alignment: #center;
+            color: '{AppThemeBinding Light=Green, Dark=Red}';
+            yourself);
+        add: (Image new
+            source: '{AppThemeBinding Light=dotnet_bot.png, Dark=avatar_icon.png}';
+            width: 100;
+            height: 100;
+            alignment: #center;
+            yourself);
+        add: (Label new
+            text: 'This color comes from a style!';
+            alignment: #center;
+            fontSize: 10;
+            color: '{AppThemeBinding Light=Green, Dark=Red}';
+            yourself);
         add: (HorizontalStack new
             padding: 0;
             spacing: 5;
             alignment: #center;
-            add: (Switch new isOn: dark; onChange: [ :val | dispatch value: #{ #type -> #switch_Toggled. #value -> val } ]; yourself);
-            add: (Label new text: 'Toggle Dark/Light Theme'; alignment: #center; color: labelColor; yourself);
+            add: (Switch new
+                isOn: dark;
+                onChange: [ :val | dispatch value: #{ #type -> #switch_Toggled. #value -> val } ];
+                yourself);
+            add: (Label new
+                text: 'Toggle Dark/Light Theme';
+                alignment: #center;
+                color: '{AppThemeBinding Light=Green, Dark=Red}';
+                yourself);
             yourself);
-        add: (Label new text: (model at: #status) asString; alignment: #center; color: labelColor; yourself);
+        add: (Label new
+            text: (model at: #status) asString;
+            alignment: #center;
+            color: '{AppThemeBinding Light=Green, Dark=Red}';
+            yourself);
         yourself
 ]
 
@@ -10410,11 +10444,11 @@ AppShellApp >> samplesForSection: section [
         'Alerts' -> [ #( 'Snackbar' 'Toast' ) ].
         'Behaviors' -> [ #( 'AnimationBehavior' 'CharactersValidationBehavior' 'EmailValidationBehavior' 'EventToCommandBehavior' 'EventToCommandBehaviorCulture' 'IconTintColorBehavior' 'MaskedBehavior' 'MaxLengthReachedBehavior' 'MultiValidationBehavior' 'NumericValidationBehavior' 'ProgressBarAnimationBehavior' 'RequiredStringValidationBehavior' 'SelectAllTextBehavior' 'SetFocusOnEntryCompletedBehavior' 'StatusBarBehavior' 'TextValidationBehavior' 'TouchBehavior' 'TouchBehavior in CollectionView' 'UriValidationBehavior' 'UserStoppedTypingBehavior' ) ].
         'Converters' -> [ #( 'BoolToObjectConverter' 'ByteArrayToImageSourceConverter' 'ColorsConverter' 'CompareConverter' 'DateTimeOffsetConverter' 'DoubleToIntConverter' 'EnumToBoolConverter' 'EnumToIntConverter' 'ImageResourceConverter' 'IndexToArrayItemConverter' 'IntToBoolConverter' 'InvertedBoolConverter' 'IsEqualConverter' 'IsListNotNullOrEmptyConverter' 'IsListNullOrEmptyConverter' 'IsNotEqualConverter' 'IsNotNullConverter' 'IsNullConverter' 'IsStringNotNullOrEmptyConverter' 'IsStringNotNullOrWhiteSpaceConverter' 'IsStringNullOrEmptyConverter' 'IsStringNullOrWhiteSpaceConverter' 'ItemTappedEventArgsConverter' 'ListToStringConverter' 'MathExpressionConverter' 'MultiConverter' 'MultiMathExpressionConverter' 'SelectedItemEventArgsConverter' 'StateToBooleanConverter' 'StringToListConverter' 'TextCaseConverter' 'VariableMultiValueConverter' ) ].
-        'Essentials' -> [ #( 'FileSaver' 'FolderPicker' 'OfflineSpeechToText' 'SpeechToText' ) ].
+        'Essentials' -> [ #( 'AppTheme' 'FileSaver' 'FolderPicker' 'OfflineSpeechToText' 'SpeechToText' ) ].
         'Extensions' -> [ #( 'ColorAnimationExtensions' 'KeyboardExtensions' ) ].
         'ImageSources' -> [ #( 'GravatarImageSource' ) ].
         'Layouts' -> [ #( 'DockLayout' 'StateContainer' 'UniformItemsLayout' 'Expander' 'LazyView' 'SemanticOrderView' ) ].
-        'Platform-Specific' -> [ #( 'AppTheme' 'Badge' 'NavigationBar' 'OverflowingTitleView' ) ].
+        'Platform-Specific' -> [ #( 'Badge' 'NavigationBar' 'OverflowingTitleView' ) ].
         'Views' -> [ #( 'AvatarViews' 'AvatarViewBindableProperties' 'AvatarViewBorders' 'AvatarViewColors' 'AvatarViewDayOfWeek' 'AvatarViewGestures' 'AvatarViewImages' 'AvatarViewKeyboard' 'AvatarViewRating' 'AvatarViewShadows' 'AvatarViewShapes' 'AvatarViewSizes' 'CameraView' 'DrawingView' 'ImageView' 'MediaElement' 'MediaElementCarouselView' 'MediaElementCollectionView' 'MediaElementFromStream' 'MediaElements' 'RatingViews' 'RatingViewShowcase' 'RatingViewXaml' 'Popups' 'PopupLayoutAlignment' 'PopupPosition' 'PopupSizingIssues' 'ShowPopupInOnAppearing' 'StylePopup' ) ].
         #_ -> [ #( ) ]
     }

@@ -521,7 +521,10 @@ public static class BuiltInClassCatalog
                     "keySymbol"),
                 M("View", "dock:", "layout", false,
                     "\"When inside a DockPanel, dock to #top, #bottom, #left, or #right. Omit or use #fill/#center for the fill child.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "edgeSymbol")
+                    "edgeSymbol"),
+                M("View", "userAppTheme:", "appearance", false,
+                    "\"Set TalkDSL app theme for AppThemeBinding resolution (#light / #dark). Does not flip Avalonia Fluent chrome.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "themeSymbol")
             }),
 
         new(

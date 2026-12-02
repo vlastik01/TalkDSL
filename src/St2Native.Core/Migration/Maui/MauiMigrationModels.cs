@@ -246,6 +246,11 @@ public sealed class MauiPageInfo
     public bool IsFlyoutPage { get; set; }
     public string? IsPresentedExpression { get; set; }
     public MauiViewModelInfo? ViewModel { get; set; }
+
+    /// <summary>
+    /// Code-behind toggles <c>Application.Current.UserAppTheme</c> (CommunityToolkit AppTheme sample).
+    /// </summary>
+    public bool UsesUserAppTheme { get; set; }
 }
 
 public sealed class MauiProjectInfo

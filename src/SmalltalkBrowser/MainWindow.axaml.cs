@@ -599,6 +599,12 @@ public class LiveDesktopAppWindow : Window
     /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
     private bool _flyoutDismissArmed;
     private bool _flyoutWasOpen;
+
+    /// <summary>
+    /// TalkDSL <c>userAppTheme:</c> — resolves AppThemeBinding without flipping Avalonia Fluent chrome
+    /// (Live canvas stays Light per host-chrome rules).
+    /// </summary>
+    private bool _userAppThemeIsDark;
     /// <summary>Reused SplitView so FluentTheme can animate IsPaneOpen across MVU cycles.</summary>
     private SplitView? _flyoutSplit;
     private StBlock? _flyoutOnDismiss;
@@ -873,6 +879,7 @@ public class LiveDesktopAppWindow : Window
             _scrollRestoreGeneration++;
             _textFieldsByFocusKey.Clear();
             _textFieldFocusSeq = 0;
+            _userAppThemeIsDark = false;
             if (rootWidget is StWidgetNode w)
             {
                 // Keep the same SplitView instance across MVU renders so open/close animates.
@@ -1019,6 +1026,8 @@ public class LiveDesktopAppWindow : Window
 
     private Control BuildControl(StWidgetNode node)
     {
+        ApplyUserAppThemeFromNode(node);
+
         Control control;
         bool handlesOwnBoxStyles = false;
 
@@ -2496,8 +2505,8 @@ public class LiveDesktopAppWindow : Window
 
     private Control BuildImageControl(StWidgetNode node)
     {
-        var src = PropAsString(GetProp(node, "source")) ?? "";
-        var pressedSrc = PropAsString(GetProp(node, "pressedSource"));
+        var src = ResolveThemedString(PropAsString(GetProp(node, "source")) ?? "");
+        var pressedSrc = ResolveThemedString(PropAsString(GetProp(node, "pressedSource")) ?? "");
         var w = TryGetDoubleProp(node, "width", out var width) ? width : 56;
         var h = TryGetDoubleProp(node, "height", out var height) ? height : 56;
         var tint = ParseBrush(GetProp(node, "tintColor") ?? GetProp(node, "color"));
@@ -2849,14 +2858,36 @@ public class LiveDesktopAppWindow : Window
         return rounded.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private static IBrush? ParseBrush(object? value)
+    private void ApplyUserAppThemeFromNode(StWidgetNode node)
+    {
+        var raw = PropAsString(GetProp(node, "userAppTheme"));
+        if (string.IsNullOrWhiteSpace(raw))
+            return;
+        raw = raw.Trim().TrimStart('#');
+        if (raw.Equals("dark", StringComparison.OrdinalIgnoreCase) ||
+            raw.Equals("true", StringComparison.OrdinalIgnoreCase) ||
+            raw.Equals("1", StringComparison.OrdinalIgnoreCase))
+            _userAppThemeIsDark = true;
+        else if (raw.Equals("light", StringComparison.OrdinalIgnoreCase) ||
+                 raw.Equals("false", StringComparison.OrdinalIgnoreCase) ||
+                 raw.Equals("0", StringComparison.OrdinalIgnoreCase))
+            _userAppThemeIsDark = false;
+    }
+
+    private string ResolveThemedString(string raw)
+        => AppThemeBindingResolver.ResolveOrSelf(raw, _userAppThemeIsDark);
+
+    private IBrush? ParseBrush(object? value)
     {
         if (value is null) return null;
         var raw = value is StSymbol sym ? sym.Name : value.ToString();
         if (string.IsNullOrWhiteSpace(raw)) return null;
         raw = raw.Trim().Trim('\'', '"');
+        if (AppThemeBindingResolver.TryResolve(raw, _userAppThemeIsDark, out var themed))
+            raw = themed;
         // Unresolved MAUI markup is not a color — ignore so callers can use defaults.
         if (raw.Contains("AppThemeBinding", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("AppThemeResource", StringComparison.OrdinalIgnoreCase) ||
             raw.Contains("StaticResource", StringComparison.OrdinalIgnoreCase) ||
             raw.Contains("DynamicResource", StringComparison.OrdinalIgnoreCase))
             return null;
