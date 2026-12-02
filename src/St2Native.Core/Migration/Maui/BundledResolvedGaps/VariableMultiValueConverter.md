@@ -48,15 +48,17 @@ anyConditionOn: model [
 ].
 
 greaterThanConditionOn: model [
-    | count |
-    count := 0.
-    (self isOn: (model at: #isGreaterThanGroupSwitch1On)) ifTrue: [ count := count + 1 ].
-    (self isOn: (model at: #isGreaterThanGroupSwitch2On)) ifTrue: [ count := count + 1 ].
-    (self isOn: (model at: #isGreaterThanGroupSwitch3On)) ifTrue: [ count := count + 1 ].
-    (self isOn: (model at: #isGreaterThanGroupSwitch4On)) ifTrue: [ count := count + 1 ].
-    ^ count > 2
+    | n1 n2 n3 n4 |
+    n1 := (self isOn: (model at: #isGreaterThanGroupSwitch1On)) ifTrue: [ 1 ] ifFalse: [ 0 ].
+    n2 := (self isOn: (model at: #isGreaterThanGroupSwitch2On)) ifTrue: [ 1 ] ifFalse: [ 0 ].
+    n3 := (self isOn: (model at: #isGreaterThanGroupSwitch3On)) ifTrue: [ 1 ] ifFalse: [ 0 ].
+    n4 := (self isOn: (model at: #isGreaterThanGroupSwitch4On)) ifTrue: [ 1 ] ifFalse: [ 0 ].
+    ^ (n1 + n2 + n3 + n4) > 2
 ].
 ```
+
+Note: `ifTrue: [ count := count + 1 ]` does not update an outer temp — StBlock copies the env.
+
 
 ## Host / emitter notes
 

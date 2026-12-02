@@ -5067,15 +5067,15 @@ VariableMultiValueConverterPageApp >> anyConditionOn: model [
 ]
 
 VariableMultiValueConverterPageApp >> greaterThanConditionOn: model [
-    "True when more than two GreaterThan-group switches are on."
+    "True when more than two GreaterThan-group switches are on (MAUI Count=2 GreaterThan)."
     <protocol: 'mvu-lifecycle'>
-    | count |
-    count := 0.
-    (self isOn: (model at: #isGreaterThanGroupSwitch1On)) ifTrue: [ count := count + 1 ].
-    (self isOn: (model at: #isGreaterThanGroupSwitch2On)) ifTrue: [ count := count + 1 ].
-    (self isOn: (model at: #isGreaterThanGroupSwitch3On)) ifTrue: [ count := count + 1 ].
-    (self isOn: (model at: #isGreaterThanGroupSwitch4On)) ifTrue: [ count := count + 1 ].
-    ^ count > 2
+    | n1 n2 n3 n4 |
+    "Blocks capture a copied env — do not mutate an outer count temp inside ifTrue:."
+    n1 := (self isOn: (model at: #isGreaterThanGroupSwitch1On)) ifTrue: [ 1 ] ifFalse: [ 0 ].
+    n2 := (self isOn: (model at: #isGreaterThanGroupSwitch2On)) ifTrue: [ 1 ] ifFalse: [ 0 ].
+    n3 := (self isOn: (model at: #isGreaterThanGroupSwitch3On)) ifTrue: [ 1 ] ifFalse: [ 0 ].
+    n4 := (self isOn: (model at: #isGreaterThanGroupSwitch4On)) ifTrue: [ 1 ] ifFalse: [ 0 ].
+    ^ (n1 + n2 + n3 + n4) > 2
 ]
 
 VariableMultiValueConverterPageApp >> view: model dispatch: dispatch [
