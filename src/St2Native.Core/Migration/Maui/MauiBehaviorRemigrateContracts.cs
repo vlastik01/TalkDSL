@@ -324,5 +324,21 @@ public static class MauiBehaviorRemigrateContracts
                 "Loaded 3 sample lines"
             ],
             ["addNewLine", "clearLines", "loadPointsButtonClicked"]),
+        new(
+            "ImageView",
+            [
+                "selectedImage",
+                "dotnet_bot.png",
+                "selectImage"
+            ],
+            ["selectImage"]),
+        new(
+            "SemanticOrderView",
+            [
+                "Reordered for accessibility",
+                "Default order",
+                "reorder"
+            ],
+            ["reorder", "resetOrder"]),
     ];
 }

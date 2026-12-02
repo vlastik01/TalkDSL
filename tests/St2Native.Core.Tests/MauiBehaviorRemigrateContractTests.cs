@@ -131,6 +131,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("NavigationBar", subjects);
         Assert.Contains("MediaElement", subjects);
         Assert.Contains("DrawingView", subjects);
+        Assert.Contains("ImageView", subjects);
+        Assert.Contains("SemanticOrderView", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1845,6 +1847,59 @@ public class MauiBehaviorRemigrateContractTests
                     [RelayCommand] void AddNewLine() { }
                     [RelayCommand] void ClearLines() { }
                     [RelayCommand] void LoadPointsButtonClicked() { }
+                }
+                """),
+
+            "ImageView" => (
+                "ImageViewPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ImageViewPage"
+                             x:DataType="local:ImageViewViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Image Source="{Binding SelectedImage}" />
+                        <Button Text="dotnet_bot" Command="{Binding SelectImageCommand}" CommandParameter="dotnet_bot.png" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class ImageViewViewModel {
+                    public string SelectedImage { get; set; } = "dotnet_bot.png";
+                    public string Status { get; set; } = "dotnet_bot.png";
+                    [RelayCommand] void SelectImage(string value) { SelectedImage = value; }
+                }
+                """),
+
+            "SemanticOrderView" => (
+                "SemanticOrderViewPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SemanticOrderViewPage"
+                             x:DataType="local:SemanticOrderViewViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding Status}" />
+                        <Button Text="Reorder" Command="{Binding ReorderCommand}" />
+                        <Button Text="Reset" Command="{Binding ResetOrderCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                using System.Collections.Generic;
+                public partial class SemanticOrderViewViewModel {
+                    public List<string> Order { get; set; } = new() { "Title", "Description", "Action" };
+                    public string Status { get; set; } = "Default order";
+                    [RelayCommand] void Reorder() { }
+                    [RelayCommand] void ResetOrder() { }
                 }
                 """),
 

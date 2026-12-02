@@ -7471,7 +7471,10 @@ SmalltalkMVUApp subclass: #ImageViewPageApp
 
 ImageViewPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #selectedImage -> 'dotnet_bot.png'.
+        #status -> 'dotnet_bot.png'
+    }
 ]
 
 ImageViewPageApp >> update: msg model: model [
@@ -7480,6 +7483,12 @@ ImageViewPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #selectImage -> [
+            | next name |
+            name := (msg at: #value) asString.
+            next := model at: #selectedImage putImmutable: name.
+            next at: #status putImmutable: name
+        ].
         #_ -> [ model ]
     }
 ]
@@ -7487,11 +7496,14 @@ ImageViewPageApp >> update: msg model: model [
 ImageViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
-        spacing: 8;
+        spacing: 12;
+        padding: 12;
+        add: (Image new source: (model at: #selectedImage); width: 180; height: 180; alignment: #center; yourself);
+        add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
         add: (HorizontalStack new
             spacing: 8;
-            add: (Image new backgroundColor: '#80CCCCCC'; alignment: #stretch; yourself);
-            add: (Label new text: ''; padding: 10; backgroundColor: '#80CCCCCC'; color: #black; yourself);
+            add: (Button new text: 'dotnet_bot'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectImage. #value -> 'dotnet_bot.png' } ]; yourself);
+            add: (Button new text: 'shield'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectImage. #value -> 'shield.png' } ]; yourself);
             yourself);
         yourself
 ]
@@ -7877,7 +7889,9 @@ SmalltalkMVUApp subclass: #MediaElementCarouselViewPageApp
 MediaElementCarouselViewPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #itemSource -> #( )
+        #itemSource -> #( 'Big Buck Bunny' 'Elephant Dream' 'Sintel' ).
+        #selectedIndex -> 1.
+        #status -> 'Big Buck Bunny'
     }
 ]
 
@@ -7887,6 +7901,12 @@ MediaElementCarouselViewPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #selectItem -> [
+            | next name |
+            name := (msg at: #value) asString.
+            next := model at: #status putImmutable: name.
+            next at: #selectedIndex putImmutable: 0
+        ].
         #_ -> [ model ]
     }
 ]
@@ -7895,10 +7915,21 @@ MediaElementCarouselViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 12;
+        padding: 12;
         add: (Label new text: 'This page demonstrates that the MediaElement can be used inside of a DataTemplate'; padding: 12; alignment: #center; color: #black; yourself);
-        add: (ListView new items: #( ); spacing: 8; yourself);
-        add: (Label new text: 'Second CarouselView to confirm MediaElement can be used on a Page containing multiple ItemsView controls'; padding: 12; alignment: #center; color: #black; yourself);
-        add: (ListView new items: #( ); spacing: 8; yourself);
+        add: (Card new
+            height: 160;
+            cornerRadius: 8;
+            backgroundColor: '#1C1C1E';
+            padding: 12;
+            add: (Label new text: (model at: #status) asString; alignment: #center; color: '#FFFFFF'; yourself);
+            yourself);
+        add: (VerticalStack new
+            spacing: 6;
+            add: (Button new text: 'Big Buck Bunny'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectItem. #value -> 'Big Buck Bunny' } ]; yourself);
+            add: (Button new text: 'Elephant Dream'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectItem. #value -> 'Elephant Dream' } ]; yourself);
+            add: (Button new text: 'Sintel'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectItem. #value -> 'Sintel' } ]; yourself);
+            yourself);
         add: (Label new text: 'Swipe Left or Right to see next video'; alignment: #center; italic; color: #black; yourself);
         yourself
 ]
@@ -7911,7 +7942,9 @@ SmalltalkMVUApp subclass: #MediaElementCollectionViewPageApp
 MediaElementCollectionViewPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #itemSource -> #( )
+        #itemSource -> #( 'Clip A' 'Clip B' 'Clip C' 'Clip D' ).
+        #selectedClip -> 'Clip A'.
+        #status -> 'Clip A'
     }
 ]
 
@@ -7921,6 +7954,12 @@ MediaElementCollectionViewPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #selectClip -> [
+            | next name |
+            name := (msg at: #value) asString.
+            next := model at: #selectedClip putImmutable: name.
+            next at: #status putImmutable: ('Playing ' , name)
+        ].
         #_ -> [ model ]
     }
 ]
@@ -7930,8 +7969,20 @@ MediaElementCollectionViewPageApp >> view: model dispatch: dispatch [
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
+            padding: 12;
             add: (Label new text: 'This page demonstrates that the MediaElement can be used inside of a DataTemplate'; padding: 12; alignment: #center; color: #black; yourself);
-            add: (ListView new items: (model at: #itemSource); height: 850; spacing: 8; yourself);
+            add: (Card new
+                height: 140;
+                cornerRadius: 8;
+                backgroundColor: '#1C1C1E';
+                padding: 12;
+                add: (Label new text: (model at: #selectedClip) asString; alignment: #center; color: '#FFFFFF'; yourself);
+                yourself);
+            add: (Button new text: 'Clip A'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectClip. #value -> 'Clip A' } ]; yourself);
+            add: (Button new text: 'Clip B'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectClip. #value -> 'Clip B' } ]; yourself);
+            add: (Button new text: 'Clip C'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectClip. #value -> 'Clip C' } ]; yourself);
+            add: (Button new text: 'Clip D'; padding: 10; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #selectClip. #value -> 'Clip D' } ]; yourself);
+            add: (Label new text: (model at: #status) asString; color: #black; yourself);
             yourself);
         yourself
 ]
@@ -7944,13 +7995,14 @@ SmalltalkMVUApp subclass: #MediaElementFromStreamPageApp
 MediaElementFromStreamPageApp >> init [
     ^ #{
         #shouldMute -> false.
-        #shouldMuteTrigger -> false.
-        #position -> ''.
-        #duration -> ''.
-        #shouldShowPlaybackControls -> false.
+        #position -> '0:00'.
+        #duration -> '0:00'.
+        #shouldShowPlaybackControls -> true.
         #shouldLoopPlayback -> false.
         #shouldKeepScreenOn -> false.
-        #status -> ''.
+        #isPlaying -> false.
+        #sourceLabel -> 'Stream not loaded'.
+        #status -> 'Ready'
     }
 ]
 
@@ -7970,40 +8022,54 @@ MediaElementFromStreamPageApp >> update: msg model: model [
             model at: #shouldShowPlaybackControls putImmutable: (msg at: #value)
         ].
         #changeAspectClicked -> [
-            model at: #status putImmutable: 'change Aspect'
+            model at: #status putImmutable: 'Aspect toggled'
         ].
         #muteClicked -> [
-            model at: #status putImmutable: 'mute'
+            | next muted |
+            muted := ((model at: #shouldMute) == true) not.
+            next := model at: #shouldMute putImmutable: muted.
+            next at: #status putImmutable: (muted ifTrue: [ 'Muted' ] ifFalse: [ 'Unmuted' ])
         ].
         #openVideoClicked -> [
-            model at: #status putImmutable: 'open Video'
+            | next |
+            next := model at: #sourceLabel putImmutable: 'Opened local video stream'.
+            next at: #status putImmutable: 'Opened video stream'
         ].
         #pauseClicked -> [
-            model at: #status putImmutable: 'pause'
+            | next |
+            next := model at: #isPlaying putImmutable: false.
+            next at: #status putImmutable: 'Paused'
         ].
         #playClicked -> [
-            model at: #status putImmutable: 'play'
+            | next |
+            next := model at: #isPlaying putImmutable: true.
+            next at: #status putImmutable: 'Playing stream'
         ].
         #recordVideoClicked -> [
-            model at: #status putImmutable: 'record Video'
+            | next |
+            next := model at: #sourceLabel putImmutable: 'Recorded stream'.
+            next at: #status putImmutable: 'Recording simulated'
         ].
         #speedMinusClicked -> [
-            model at: #status putImmutable: 'speed Minus'
+            model at: #status putImmutable: 'Speed -'
         ].
         #speedPlusClicked -> [
-            model at: #status putImmutable: 'speed Plus'
+            model at: #status putImmutable: 'Speed +'
         ].
         #stopClicked -> [
-            model at: #status putImmutable: 'stop'
+            | next |
+            next := model at: #isPlaying putImmutable: false.
+            next := next at: #position putImmutable: '0:00'.
+            next at: #status putImmutable: 'Stopped'
         ].
         #todoGap -> [
             model at: #status putImmutable: 'todo Gap'
         ].
         #volumeMinusClicked -> [
-            model at: #status putImmutable: 'volume Minus'
+            model at: #status putImmutable: 'Volume -'
         ].
         #volumePlusClicked -> [
-            model at: #status putImmutable: 'volume Plus'
+            model at: #status putImmutable: 'Volume +'
         ].
         #_ -> [ model ]
     }
@@ -10115,7 +10181,10 @@ SmalltalkMVUApp subclass: #SemanticOrderViewPageApp
 
 SemanticOrderViewPageApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{ }
+    ^ #{
+        #order -> #( 'Title' 'Description' 'Action' ).
+        #status -> 'Default order'
+    }
 ]
 
 SemanticOrderViewPageApp >> update: msg model: model [
@@ -10124,26 +10193,34 @@ SemanticOrderViewPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #reorder -> [
+            | next |
+            next := model at: #order putImmutable: #( 'Action' 'Title' 'Description' ).
+            next at: #status putImmutable: 'Reordered for accessibility'
+        ].
+        #resetOrder -> [
+            | next |
+            next := model at: #order putImmutable: #( 'Title' 'Description' 'Action' ).
+            next at: #status putImmutable: 'Default order'
+        ].
         #_ -> [ model ]
     }
 ]
 
 SemanticOrderViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | order |
+    order := model at: #order.
     ^ VerticalStack new
-        padding: 20;
         spacing: 12;
-        add: (Label new text: 'SemanticOrderView allows developers to indicate the focus order of visible controls when a user is navigating via TalkBack (Android), VoiceOver (iOS) or the Tab key (Windows). Narrator''s scan order on Windows follows the visual tree, which SemanticOrderView does not change.'; color: #black; yourself);
-        add: (Button new
-            text: 'This Button is not included in the SemanticOrderView';
-            padding: 14;
-            cornerRadius: 8;
-            backgroundColor: '#1976D2';
-            fontSize: 14;
-            foregroundColor: '#FFFFFF';
-            alignment: #stretch;
-            yourself);
-        add: (VerticalStack new spacing: 4; yourself);
+        padding: 12;
+        add: (Label new text: 'SemanticOrderView lets you change the accessibility reading order.'; color: #black; yourself);
+        add: (Label new text: ('1. ' , (order at: 1) asString); color: #black; yourself);
+        add: (Label new text: ('2. ' , (order at: 2) asString); color: #black; yourself);
+        add: (Label new text: ('3. ' , (order at: 3) asString); color: #black; yourself);
+        add: (Button new text: 'Reorder'; padding: 12; cornerRadius: 8; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #reorder ]; yourself);
+        add: (Button new text: 'Reset'; padding: 12; cornerRadius: 8; backgroundColor: '#455A64'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #resetOrder ]; yourself);
+        add: (Label new text: (model at: #status) asString; color: #black; yourself);
         yourself
 ]
 
