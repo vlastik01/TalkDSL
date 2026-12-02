@@ -641,6 +641,9 @@ public class SmalltalkInterpreter
             // MAUI NumericValidationBehavior.Interval — IEEERemainder with relative tolerance.
             if (selector == "isMultipleOf:" && args.Length > 0)
                 return IsNumericMultipleOf(Convert.ToDouble(receiver), Convert.ToDouble(args[0] ?? 0));
+            // MAUI MathExpressionConverter — evaluate expression with x = receiver.
+            if (selector == "mathExpression:" && args.Length == 1)
+                return EvalMathExpression(Convert.ToDouble(receiver), args[0]?.ToString() ?? "");
         }
 
         if (receiver is List<object?> list)
@@ -1467,6 +1470,104 @@ public class SmalltalkInterpreter
         if (hasObjects)
             return pass ? (trueObject ?? false) : (falseObject ?? false);
         return pass;
+    }
+
+    /// <summary>
+    /// Minimal MAUI <c>MathExpressionConverter</c> evaluator: <c>x</c> plus <c>+ - * / ( )</c>.
+    /// </summary>
+    private static object EvalMathExpression(double x, string expression)
+    {
+        var raw = (expression ?? "").Trim().Trim('\'', '"');
+        if (string.IsNullOrWhiteSpace(raw))
+            return x;
+        var replaced = System.Text.RegularExpressions.Regex.Replace(
+            raw.ToLowerInvariant(),
+            @"\bx\b",
+            x.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        try
+        {
+            var i = 0;
+            double ParseExpr()
+            {
+                var v = ParseTerm();
+                while (i < replaced.Length)
+                {
+                    SkipWs();
+                    if (i >= replaced.Length) break;
+                    var op = replaced[i];
+                    if (op is not ('+' or '-')) break;
+                    i++;
+                    var r = ParseTerm();
+                    v = op == '+' ? v + r : v - r;
+                }
+                return v;
+            }
+
+            double ParseTerm()
+            {
+                var v = ParseFactor();
+                while (i < replaced.Length)
+                {
+                    SkipWs();
+                    if (i >= replaced.Length) break;
+                    var op = replaced[i];
+                    if (op is not ('*' or '/')) break;
+                    i++;
+                    var r = ParseFactor();
+                    v = op == '*' ? v * r : (r == 0 ? double.NaN : v / r);
+                }
+                return v;
+            }
+
+            double ParseFactor()
+            {
+                SkipWs();
+                if (i < replaced.Length && replaced[i] == '(')
+                {
+                    i++;
+                    var v = ParseExpr();
+                    SkipWs();
+                    if (i < replaced.Length && replaced[i] == ')') i++;
+                    return v;
+                }
+
+                if (i < replaced.Length && replaced[i] == '-')
+                {
+                    i++;
+                    return -ParseFactor();
+                }
+
+                var start = i;
+                while (i < replaced.Length &&
+                       (char.IsDigit(replaced[i]) || replaced[i] is '.' or 'e' or 'E' or '+' or '-'))
+                {
+                    // allow exponent sign only after e/E
+                    if (replaced[i] is '+' or '-' && i > start && replaced[i - 1] is not ('e' or 'E'))
+                        break;
+                    i++;
+                }
+
+                var num = replaced[start..i];
+                return double.TryParse(
+                    num,
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var d)
+                    ? d
+                    : double.NaN;
+            }
+
+            void SkipWs()
+            {
+                while (i < replaced.Length && char.IsWhiteSpace(replaced[i])) i++;
+            }
+
+            return ParseExpr();
+        }
+        catch
+        {
+            return double.NaN;
+        }
     }
 
     /// <summary>

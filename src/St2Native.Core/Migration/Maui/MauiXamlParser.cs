@@ -460,9 +460,7 @@ public static class MauiXamlParser
                 }
                 else if (propName.Equals("FormattedText", StringComparison.OrdinalIgnoreCase))
                 {
-                    var flat = FlattenFormattedText(child);
-                    if (!string.IsNullOrEmpty(flat) && !node.Attributes.ContainsKey("Text"))
-                        node.Attributes["Text"] = flat;
+                    ApplyFormattedText(node, child);
                 }
                 continue;
             }
@@ -570,10 +568,13 @@ public static class MauiXamlParser
            || propName.Equals("Setters", StringComparison.OrdinalIgnoreCase)
            || propName.Contains("VisualState", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Flatten Label.FormattedText / Span trees into a single Text attribute for MVU Labels.</summary>
-    private static string FlattenFormattedText(XElement formattedTextProp)
+    /// <summary>
+    /// Flatten Label.FormattedText / Span trees into Text (+ optional Text binding for MathExpression spans).
+    /// </summary>
+    private static void ApplyFormattedText(MauiXamlNode node, XElement formattedTextProp)
     {
         var sb = new System.Text.StringBuilder();
+        string? mathBindRaw = null;
         foreach (var span in formattedTextProp.Descendants().Where(e => e.Name.LocalName == "Span"))
         {
             var textAttr = span.Attribute("Text") ?? span.Attributes().FirstOrDefault(a => a.Name.LocalName == "Text");
@@ -587,11 +588,25 @@ public static class MauiXamlParser
                 continue;
             }
 
-            if (val.StartsWith('{', StringComparison.Ordinal)) continue;
+            if (val.StartsWith('{', StringComparison.Ordinal))
+            {
+                if (val.Contains("MathExpressionConverter", StringComparison.OrdinalIgnoreCase))
+                    mathBindRaw = val;
+                continue;
+            }
+
             sb.Append(val);
         }
 
-        return sb.ToString();
+        if (sb.Length > 0 && !node.Attributes.ContainsKey("Text"))
+            node.Attributes["Text"] = sb.ToString();
+
+        if (mathBindRaw is not null &&
+            !node.Bindings.ContainsKey("Text") &&
+            TryParseBinding(mathBindRaw, out var mathBind))
+        {
+            node.Bindings["Text"] = mathBind;
+        }
     }
 
     /// <summary>

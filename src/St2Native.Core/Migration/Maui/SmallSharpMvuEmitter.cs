@@ -2009,6 +2009,9 @@ public static class SmallSharpMvuEmitter
             if (TryEmitListToStringConverterExpr(binding, ctx, out var listToStringExpr))
                 return listToStringExpr;
 
+            if (TryEmitMathExpressionConverterExpr(node, binding, ctx, out var mathExpr))
+                return mathExpr;
+
             var prop = ctx.EnsureProperty(binding.Path);
             // DateTimeOffsetConverter demo Label shows "M/d/yyyy h:mm:ss tt +00:00".
             if (ctx.DateTimeOffsetKeys.Contains(prop.Key))
@@ -2467,6 +2470,48 @@ public static class SmallSharpMvuEmitter
             return false;
         var prop = ctx.EnsureProperty(binding.Path);
         expr = $"(((model at: #{prop.Key}) asNumber) asIntToBool) asString";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower <c>MathExpressionConverter</c> Text bindings (optional FormattedText prefix).
+    /// </summary>
+    private static bool TryEmitMathExpressionConverterExpr(
+        MauiXamlNode node,
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("MathExpressionConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        if (string.IsNullOrWhiteSpace(prop.SmallSharpDefault) || prop.SmallSharpDefault == "''")
+            prop.SmallSharpDefault = "50";
+
+        var formula = "x";
+        var paramMatch = Regex.Match(
+            raw,
+            @"ConverterParameter\s*=\s*(?<v>'[^']*'|""[^""]*""|[^\s,}]+)",
+            RegexOptions.IgnoreCase);
+        if (paramMatch.Success)
+            formula = paramMatch.Groups["v"].Value.Trim('\'', '"');
+
+        var math =
+            $"(((model at: #{prop.Key}) asNumber) mathExpression: {MauiNaming.EscapeSmalltalkString(formula)}) asString";
+        if (node.Attributes.TryGetValue("Text", out var prefix) &&
+            !string.IsNullOrWhiteSpace(prefix) &&
+            !prefix.StartsWith('{', StringComparison.Ordinal))
+        {
+            expr = $"({MauiNaming.EscapeSmalltalkString(prefix)} , {math})";
+        }
+        else
+        {
+            expr = math;
+        }
+
         return true;
     }
 

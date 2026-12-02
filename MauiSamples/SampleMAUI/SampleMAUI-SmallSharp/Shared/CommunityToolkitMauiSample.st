@@ -4574,9 +4574,9 @@ SmalltalkMVUApp subclass: #MathExpressionConverterPageApp
     classVariableNames: ''.
 
 MathExpressionConverterPageApp >> init [
+    <protocol: 'mvu-lifecycle'>
     ^ #{
-        #sliderValue -> 50.
-        #status -> ''.
+        #sliderValue -> 50
     }
 ]
 
@@ -4586,8 +4586,8 @@ MathExpressionConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #todoGap -> [
-            model at: #status putImmutable: 'todo Gap'
+        #setSliderValue -> [
+            model at: #sliderValue putImmutable: (msg at: #value) asNumber
         ].
         #_ -> [ model ]
     }
@@ -4600,9 +4600,23 @@ MathExpressionConverterPageApp >> view: model dispatch: dispatch [
         spacing: 20;
         add: (Label new text: 'This sample demonstrates the use of the MathExpressionConverter. It utilizes the converter to perform various math operations on the steppers value.'; alignment: #center; color: #black; yourself);
         add: (Label new text: (model at: #sliderValue) asString; alignment: #center; color: #black; yourself);
-        add: (HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '0'; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-        add: (Label new text: 'Divided by 2 equals:'; alignment: #center; color: #black; yourself);
-        add: (Label new text: 'Multiplied by 5 equals:'; alignment: #center; color: #black; yourself);
+        add: (Stepper new
+            value: (model at: #sliderValue);
+            min: 1;
+            max: 100;
+            increment: 1;
+            onChange: [ :val | dispatch value: #{ #type -> #setSliderValue. #value -> val } ];
+            yourself);
+        add: (Label new
+            text: ('Divided by 2 equals: ' , ((((model at: #sliderValue) asNumber) mathExpression: 'x/2') asString));
+            alignment: #center;
+            color: #black;
+            yourself);
+        add: (Label new
+            text: ('Multiplied by 5 equals: ' , ((((model at: #sliderValue) asNumber) mathExpression: 'x*5') asString));
+            alignment: #center;
+            color: #black;
+            yourself);
         yourself
 ]
 

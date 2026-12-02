@@ -112,6 +112,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("IsStringNullOrWhiteSpaceConverter", subjects);
         Assert.Contains("ItemTappedEventArgsConverter", subjects);
         Assert.Contains("ListToStringConverter", subjects);
+        Assert.Contains("MathExpressionConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1117,6 +1118,50 @@ public class MauiBehaviorRemigrateContractTests
                     public IReadOnlyList<string> ItemSource { get; } = new List<string> {
                         "This", "Is", "The", "ListToStringConverter"
                     };
+                }
+                """),
+
+            "MathExpressionConverter" => (
+                "MathExpressionConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.MathExpressionConverterPage"
+                             x:DataType="local:MathExpressionConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:MathExpressionConverter x:Key="MathExpressionConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="20" Spacing="20">
+                        <Label Text="{Binding SliderValue}" />
+                        <Stepper Value="{Binding SliderValue}" Minimum="1" Maximum="100" Increment="1" />
+                        <Label>
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Divided by 2 equals: " />
+                                    <Span Text="{Binding SliderValue, Converter={StaticResource MathExpressionConverter}, ConverterParameter='x/2'}" />
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                        <Label>
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Multiplied by 5 equals: " />
+                                    <Span Text="{Binding SliderValue, Converter={StaticResource MathExpressionConverter}, ConverterParameter='x*5'}" />
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class MathExpressionConverterViewModel {
+                    public double SliderValue { get; set; } = 50;
                 }
                 """),
 

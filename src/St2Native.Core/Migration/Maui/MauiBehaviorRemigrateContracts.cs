@@ -177,5 +177,9 @@ public static class MauiBehaviorRemigrateContracts
             "ListToStringConverter",
             ["listToStringSeparator:", "ListToStringConverter", "itemSource"],
             []),
+        new(
+            "MathExpressionConverter",
+            ["mathExpression:", "x/2", "x*5", "setSliderValue", "Stepper new"],
+            ["setSliderValue"]),
     ];
 }
