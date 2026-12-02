@@ -153,5 +153,21 @@ public static class MauiBehaviorRemigrateContracts
             "IsNullConverter",
             ["isNil", "intCheck", "listCheck -> nil", "Is Default Value Null"],
             []),
+        new(
+            "IsStringNotNullOrEmptyConverter",
+            ["notNullOrEmpty", "setLabelText", "visible:", "nullable bool"],
+            ["setLabelText"]),
+        new(
+            "IsStringNullOrEmptyConverter",
+            ["isNullOrEmpty", "setLabelText", "visible:", "nullable bool"],
+            ["setLabelText"]),
+        new(
+            "IsStringNotNullOrWhiteSpaceConverter",
+            ["notNullOrWhiteSpace", "setLabelText"],
+            ["setLabelText"]),
+        new(
+            "IsStringNullOrWhiteSpaceConverter",
+            ["isNullOrWhiteSpace", "setLabelText"],
+            ["setLabelText"]),
     ];
 }

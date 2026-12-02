@@ -250,11 +250,13 @@ public class SmalltalkInterpreter
             return target;
         }
 
-        // nil / object null checks (MAUI IsNullConverter / IsNotNullConverter).
+        // nil / object null checks (MAUI IsNullConverter / IsNotNullConverter / IsString*).
         if (receiver is null)
         {
             if (selector == "isNil") return true;
             if (selector == "notNil") return false;
+            if (selector is "isNullOrEmpty" or "isNullOrWhiteSpace") return true;
+            if (selector is "notNullOrEmpty" or "notNullOrWhiteSpace") return false;
             return null;
         }
 
@@ -464,6 +466,11 @@ public class SmalltalkInterpreter
             if (selector == "size") return str.Length;
             if (selector == "isEmpty") return str.Length == 0;
             if (selector == "notEmpty") return str.Length > 0;
+            // MAUI IsStringNullOrEmpty / IsStringNullOrWhiteSpace (+ Not* variants).
+            if (selector == "isNullOrEmpty") return string.IsNullOrEmpty(str);
+            if (selector == "notNullOrEmpty") return !string.IsNullOrEmpty(str);
+            if (selector == "isNullOrWhiteSpace") return string.IsNullOrWhiteSpace(str);
+            if (selector == "notNullOrWhiteSpace") return !string.IsNullOrWhiteSpace(str);
             if (selector == "asInteger")
                 return int.TryParse(str, out var n) ? n : 0;
             if (selector == "asNumber")

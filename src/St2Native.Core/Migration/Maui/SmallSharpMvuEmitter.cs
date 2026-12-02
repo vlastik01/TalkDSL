@@ -852,9 +852,13 @@ public static class SmallSharpMvuEmitter
                 if (node.Bindings.TryGetValue("BackgroundColor", out var bgBind) &&
                     TryEmitCompareConverterExpr(bgBind, ctx, out var bgExpr))
                     cascades.Add($"backgroundColor: {bgExpr}");
-                if (node.Bindings.TryGetValue("IsVisible", out var visBind) &&
-                    TryEmitEnumToBoolVisibleExpr(visBind, ctx, out var visExpr))
-                    cascades.Add($"visible: {visExpr}");
+                if (node.Bindings.TryGetValue("IsVisible", out var visBind))
+                {
+                    if (TryEmitEnumToBoolVisibleExpr(visBind, ctx, out var visExpr))
+                        cascades.Add($"visible: {visExpr}");
+                    else if (TryBuildIsStringNullnessBoolExpr(visBind, ctx, out var stringVisExpr))
+                        cascades.Add($"visible: ({stringVisExpr})");
+                }
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                 AppendHoistedAnimations(node, cascades);
                 break;
@@ -1618,10 +1622,22 @@ public static class SmallSharpMvuEmitter
                 "Card new height: 200; cornerRadius: 8; padding: 12; add: (Label new text: 'WebView'; alignment: #center; yourself); yourself",
             "MyView" or "MyViewLazyView" or "CustomLazyView" =>
                 "Card new padding: 8; add: (Label new text: 'View'; yourself); yourself",
-            "NullableBoolComponentWithLabel" =>
-                "HorizontalStack new spacing: 8; add: (Switch new isOn: false; yourself); add: (Label new text: 'Nullable'; yourself); yourself",
             _ => null
         };
+
+        if (el.Equals("NullableBoolComponentWithLabel", StringComparison.OrdinalIgnoreCase))
+        {
+            expression = EmitNullableBoolComponentWithLabel(node, ctx);
+            ctx.WidgetsMapped++;
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                node.SourceFile,
+                node.Line,
+                el,
+                "MAUI <NullableBoolComponentWithLabel> → Label with visible: from IsString* converter.",
+                "Declarative visible: + Label; no custom host widget."));
+            return true;
+        }
 
         if (expr is null)
             return false;
@@ -1636,6 +1652,30 @@ public static class SmallSharpMvuEmitter
             "Prefer widget props / MVU; optional later: first-class host widget."));
         expression = expr;
         return true;
+    }
+
+    /// <summary>
+    /// Sample <c>NullableBoolComponentWithLabel</c>: caption Label shown only while converter is true.
+    /// </summary>
+    private static string EmitNullableBoolComponentWithLabel(MauiXamlNode node, PageEmitContext ctx)
+    {
+        var caption =
+            "The converter's result can also be bound to a nullable bool (bool?). This label shows only while the result is true.";
+        if (node.Attributes.TryGetValue("Text", out var textAttr) && !string.IsNullOrWhiteSpace(textAttr))
+            caption = textAttr;
+
+        var visibleExpr = "false";
+        if (node.Bindings.TryGetValue("NullableIsVisible", out var visBind) &&
+            TryBuildIsStringNullnessBoolExpr(visBind, ctx, out var boolExpr))
+            visibleExpr = boolExpr;
+        else if (node.Attributes.TryGetValue("NullableIsVisible", out var rawVis) &&
+                 MauiXamlParser.TryParseBinding(rawVis, out var parsed) &&
+                 TryBuildIsStringNullnessBoolExpr(parsed, ctx, out boolExpr))
+            visibleExpr = boolExpr;
+
+        return
+            $"Label new text: {MauiNaming.EscapeSmalltalkString(caption)}; " +
+            $"visible: ({visibleExpr}); color: '#888888'; yourself";
     }
 
     /// <summary>
@@ -1962,6 +2002,9 @@ public static class SmallSharpMvuEmitter
 
             if (TryEmitIsNullConverterExpr(binding, ctx, out var isNullExpr))
                 return isNullExpr;
+
+            if (TryEmitIsStringNullnessConverterExpr(binding, ctx, out var stringNullExpr))
+                return stringNullExpr;
 
             var prop = ctx.EnsureProperty(binding.Path);
             // DateTimeOffsetConverter demo Label shows "M/d/yyyy h:mm:ss tt +00:00".
@@ -2421,6 +2464,45 @@ public static class SmallSharpMvuEmitter
             return false;
         var prop = ctx.EnsureProperty(binding.Path);
         expr = $"(((model at: #{prop.Key}) asNumber) asIntToBool) asString";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower IsStringNullOrEmpty / WhiteSpace (+ Not*) Text bindings to bool <c>asString</c>.
+    /// </summary>
+    private static bool TryEmitIsStringNullnessConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        if (!TryBuildIsStringNullnessBoolExpr(binding, ctx, out var boolExpr))
+            return false;
+        expr = $"({boolExpr}) asString";
+        return true;
+    }
+
+    private static bool TryBuildIsStringNullnessBoolExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string boolExpr)
+    {
+        boolExpr = "";
+        var raw = binding.RawExpression ?? "";
+        string? unary = null;
+        if (raw.Contains("IsStringNotNullOrEmptyConverter", StringComparison.OrdinalIgnoreCase))
+            unary = "notNullOrEmpty";
+        else if (raw.Contains("IsStringNullOrEmptyConverter", StringComparison.OrdinalIgnoreCase))
+            unary = "isNullOrEmpty";
+        else if (raw.Contains("IsStringNotNullOrWhiteSpaceConverter", StringComparison.OrdinalIgnoreCase))
+            unary = "notNullOrWhiteSpace";
+        else if (raw.Contains("IsStringNullOrWhiteSpaceConverter", StringComparison.OrdinalIgnoreCase))
+            unary = "isNullOrWhiteSpace";
+        if (unary is null)
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        boolExpr = $"((model at: #{prop.Key}) asString) {unary}";
         return true;
     }
 

@@ -2,38 +2,22 @@
 
 - **Category:** `Other`
 - **Source:** Converter sample custom `NullableBoolComponentWithLabel`
-- **Message:** No direct widget; was a placeholder Label.
+- **Message:** No direct widget; was a Switch stub.
 - **Status:** Resolved (bundled SmallSharp catalog). Sibling `NullableBoolComponentWithLabel_*` share subject.
 
 ## Implemented Smalltalk
 
-MAUI shows bool + caption from `IsStringNotNullOrEmpty`. SmallSharp composes `Label` + `Switch` bound to `#hasText`.
+MAUI is a Label whose `IsVisible` tracks a nullable bool from an IsString* converter.
 
 ```smalltalk
-"In init:"
-^ #{
-    #labelText -> ''.
-    #hasText -> false.
-    #status -> ''
-}.
-
-"In update:model:"
-#setLabelText -> [
-    | next empty |
-    next := model at: #labelText putImmutable: (msg at: #value).
-    empty := ((msg at: #value) asString) == ''.
-    next := next at: #hasText putImmutable: (empty ifTrue: [ false ] ifFalse: [ true ]).
-    next at: #status putImmutable: ('hasText: ' , ((next at: #hasText) asString))
-].
-
-"In view:dispatch:"
-add: (HorizontalStack new
-    spacing: 8;
-    add: (Label new text: 'Value is not null or empty:'; color: '#888888'; yourself);
-    add: (Switch new isOn: (model at: #hasText); yourself);
+add: (Label new
+    text: 'The converter''s result can also be bound to a nullable bool (bool?). This label shows only while the result is true.';
+    visible: (((model at: #labelText) asString) notNullOrEmpty);
+    color: '#888888';
     yourself).
 ```
 
 ## Host / emitter notes
 
-- Replace `[Unsupported MAUI control: NullableBoolComponentWithLabel]` with the stack above.
+- Emitter composes `NullableBoolComponentWithLabel` as Label + `visible:` from `NullableIsVisible` binding.
+- Host: `visible:` collapses layout when false.

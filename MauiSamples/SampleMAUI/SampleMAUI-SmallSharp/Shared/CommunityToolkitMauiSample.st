@@ -4315,7 +4315,7 @@ IsStringNotNullOrEmptyConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setLabelText -> [
-            model at: #labelText putImmutable: (msg at: #value)
+            model at: #labelText putImmutable: (msg at: #value) asString
         ].
         #_ -> [ model ]
     }
@@ -4329,15 +4329,19 @@ IsStringNotNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
         alignment: #stretch;
         add: (Label new text: 'The IsStringNotNullOrEmptyConverter is a converter that allows users to convert an incoming string binding to a bool value. This value represents if the incoming string binding value is not null or empty using string.IsNullOrEmpty.'; color: '#888888'; yourself);
         add: (Label new text: 'Enter text into the Entry, below. If the text is not null or empty, the value will be true.'; bold; color: '#888888'; yourself);
-        add: (HorizontalStack new spacing: 8; add: (Switch new isOn: false; yourself); add: (Label new text: 'Nullable'; yourself); yourself);
+        add: (Label new
+            text: 'The converter''s result can also be bound to a nullable bool (bool?). This label shows only while the result is true.';
+            visible: (((model at: #labelText) asString) notNullOrEmpty);
+            color: '#888888';
+            yourself);
         add: (TextField new
             text: (model at: #labelText) asString;
-            backgroundColor: '#FAFAFA';
+            backgroundColor: '#FFFFFF';
             alignment: #stretch;
             onChange: [ :val | dispatch value: #{ #type -> #setLabelText. #value -> val } ];
-            foregroundColor: '#888888';
+            foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: (model at: #labelText) asString; alignment: #center; color: #black; yourself);
+        add: (Label new text: (((model at: #labelText) asString) notNullOrEmpty) asString; alignment: #center; color: #black; yourself);
         yourself
 ]
 
@@ -4360,7 +4364,7 @@ IsStringNotNullOrWhiteSpaceConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setLabelText -> [
-            model at: #labelText putImmutable: (msg at: #value)
+            model at: #labelText putImmutable: (msg at: #value) asString
         ].
         #_ -> [ model ]
     }
@@ -4376,12 +4380,12 @@ IsStringNotNullOrWhiteSpaceConverterPageApp >> view: model dispatch: dispatch [
         add: (Label new text: 'Enter text into the Entry, below. If the text is not null or white space, the value will be true.'; bold; color: '#888888'; yourself);
         add: (TextField new
             text: (model at: #labelText) asString;
-            backgroundColor: '#FAFAFA';
+            backgroundColor: '#FFFFFF';
             alignment: #stretch;
             onChange: [ :val | dispatch value: #{ #type -> #setLabelText. #value -> val } ];
-            foregroundColor: '#888888';
+            foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: (model at: #labelText) asString; alignment: #center; color: #black; yourself);
+        add: (Label new text: (((model at: #labelText) asString) notNullOrWhiteSpace) asString; alignment: #center; color: #black; yourself);
         yourself
 ]
 
@@ -4404,7 +4408,7 @@ IsStringNullOrEmptyConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setLabelText -> [
-            model at: #labelText putImmutable: (msg at: #value)
+            model at: #labelText putImmutable: (msg at: #value) asString
         ].
         #_ -> [ model ]
     }
@@ -4418,15 +4422,19 @@ IsStringNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
         alignment: #stretch;
         add: (Label new text: 'The IsStringNullOrEmptyConverter is a converter that allows users to convert an incoming string binding to a bool value. This value represents if the incoming string binding value is null or empty using string.IsNullOrEmpty.'; color: '#888888'; yourself);
         add: (Label new text: 'Enter text into the Entry, below. If the text is null or empty, the value will be true.'; bold; color: '#888888'; yourself);
-        add: (HorizontalStack new spacing: 8; add: (Switch new isOn: false; yourself); add: (Label new text: 'Nullable'; yourself); yourself);
+        add: (Label new
+            text: 'The converter''s result can also be bound to a nullable bool (bool?). This label shows only while the result is true.';
+            visible: (((model at: #labelText) asString) isNullOrEmpty);
+            color: '#888888';
+            yourself);
         add: (TextField new
             text: (model at: #labelText) asString;
-            backgroundColor: '#FAFAFA';
+            backgroundColor: '#FFFFFF';
             alignment: #stretch;
             onChange: [ :val | dispatch value: #{ #type -> #setLabelText. #value -> val } ];
-            foregroundColor: '#888888';
+            foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: (model at: #labelText) asString; alignment: #center; color: #black; yourself);
+        add: (Label new text: (((model at: #labelText) asString) isNullOrEmpty) asString; alignment: #center; color: #black; yourself);
         yourself
 ]
 
@@ -4449,7 +4457,7 @@ IsStringNullOrWhiteSpaceConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setLabelText -> [
-            model at: #labelText putImmutable: (msg at: #value)
+            model at: #labelText putImmutable: (msg at: #value) asString
         ].
         #_ -> [ model ]
     }
@@ -4465,12 +4473,12 @@ IsStringNullOrWhiteSpaceConverterPageApp >> view: model dispatch: dispatch [
         add: (Label new text: 'Enter text into the Entry, below. If the text is null or white space, the value will be true.'; bold; color: '#888888'; yourself);
         add: (TextField new
             text: (model at: #labelText) asString;
-            backgroundColor: '#FAFAFA';
+            backgroundColor: '#FFFFFF';
             alignment: #stretch;
             onChange: [ :val | dispatch value: #{ #type -> #setLabelText. #value -> val } ];
-            foregroundColor: '#888888';
+            foregroundColor: '#1C1C1E';
             yourself);
-        add: (Label new text: (model at: #labelText) asString; alignment: #center; color: #black; yourself);
+        add: (Label new text: (((model at: #labelText) asString) isNullOrWhiteSpace) asString; alignment: #center; color: #black; yourself);
         yourself
 ]
 

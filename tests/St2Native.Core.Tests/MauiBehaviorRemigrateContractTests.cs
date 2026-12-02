@@ -106,6 +106,10 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("IsNotEqualConverter", subjects);
         Assert.Contains("IsNotNullConverter", subjects);
         Assert.Contains("IsNullConverter", subjects);
+        Assert.Contains("IsStringNotNullOrEmptyConverter", subjects);
+        Assert.Contains("IsStringNullOrEmptyConverter", subjects);
+        Assert.Contains("IsStringNotNullOrWhiteSpaceConverter", subjects);
+        Assert.Contains("IsStringNullOrWhiteSpaceConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -916,6 +920,122 @@ public class MauiBehaviorRemigrateContractTests
                     public System.Collections.Generic.List<string>? ListCheck { get; set; }
                     public string? StringCheck { get; set; }
                     public object? ObjectCheck { get; set; }
+                }
+                """),
+
+            "IsStringNotNullOrEmptyConverter" => (
+                "IsStringNotNullOrEmptyConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsStringNotNullOrEmptyConverterPage"
+                             x:DataType="local:IsStringNotNullOrEmptyConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsStringNotNullOrEmptyConverter x:Key="IsStringNotNullOrEmptyConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="16">
+                        <Label Text="The converter's result can also be bound to a nullable bool (bool?). This label shows only while the result is true."
+                               IsVisible="{Binding LabelText, Converter={StaticResource IsStringNotNullOrEmptyConverter}}" />
+                        <Entry Text="{Binding LabelText, Mode=OneWayToSource}" />
+                        <Label Text="{Binding LabelText, Converter={StaticResource IsStringNotNullOrEmptyConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsStringNotNullOrEmptyConverterViewModel {
+                    public string LabelText { get; set; } = "";
+                }
+                """),
+
+            "IsStringNullOrEmptyConverter" => (
+                "IsStringNullOrEmptyConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsStringNullOrEmptyConverterPage"
+                             x:DataType="local:IsStringNullOrEmptyConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsStringNullOrEmptyConverter x:Key="IsStringNullOrEmptyConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="16">
+                        <Label Text="The converter's result can also be bound to a nullable bool (bool?). This label shows only while the result is true."
+                               IsVisible="{Binding LabelText, Converter={StaticResource IsStringNullOrEmptyConverter}}" />
+                        <Entry Text="{Binding LabelText, Mode=OneWayToSource}" />
+                        <Label Text="{Binding LabelText, Converter={StaticResource IsStringNullOrEmptyConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsStringNullOrEmptyConverterViewModel {
+                    public string LabelText { get; set; } = "";
+                }
+                """),
+
+            "IsStringNotNullOrWhiteSpaceConverter" => (
+                "IsStringNotNullOrWhiteSpaceConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsStringNotNullOrWhiteSpaceConverterPage"
+                             x:DataType="local:IsStringNotNullOrWhiteSpaceConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsStringNotNullOrWhiteSpaceConverter x:Key="IsStringNotNullOrWhiteSpaceConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="16">
+                        <Entry Text="{Binding LabelText, Mode=OneWayToSource}" />
+                        <Label Text="{Binding LabelText, Converter={StaticResource IsStringNotNullOrWhiteSpaceConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsStringNotNullOrWhiteSpaceConverterViewModel {
+                    public string LabelText { get; set; } = "";
+                }
+                """),
+
+            "IsStringNullOrWhiteSpaceConverter" => (
+                "IsStringNullOrWhiteSpaceConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsStringNullOrWhiteSpaceConverterPage"
+                             x:DataType="local:IsStringNullOrWhiteSpaceConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsStringNullOrWhiteSpaceConverter x:Key="IsStringNullOrWhiteSpaceConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="16">
+                        <Entry Text="{Binding LabelText, Mode=OneWayToSource}" />
+                        <Label Text="{Binding LabelText, Converter={StaticResource IsStringNullOrWhiteSpaceConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsStringNullOrWhiteSpaceConverterViewModel {
+                    public string LabelText { get; set; } = "";
                 }
                 """),
 
