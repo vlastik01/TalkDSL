@@ -550,6 +550,18 @@ public class SmalltalkInterpreter
             // MAUI ColorsConverter — typeof(Colors) field names (Picker ItemsSource).
             if (selector == "mauiColorNames")
                 return MauiColorConverterSupport.ColorNamesAsList();
+            // MAUI EnumToBoolConverter sample — MyDevicePlatform names.
+            if (selector == "mauiDevicePlatformNames")
+                return new List<object?> { "Android", "iOS", "MacCatalyst", "WinUI" };
+            // Default SelectedPlatform ≈ DeviceInfo.Platform (desktop Live → MacCatalyst / WinUI).
+            if (selector == "mauiDefaultDevicePlatform")
+                return OperatingSystem.IsWindows() ? "WinUI"
+                    : OperatingSystem.IsMacOS() ? "MacCatalyst"
+                    : OperatingSystem.IsIOS() ? "iOS"
+                    : "Android";
+            // MAUI EnumToBoolConverter — true when receiver is in TrueValues list.
+            if (selector == "enumToBoolTrueValues:" && args.Length == 1)
+                return EvalEnumToBoolTrueValues(str, args[0]);
             // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
             if (selector == "colorConverterMetrics")
                 return MauiColorConverterSupport.MetricsFor(str);
@@ -1238,6 +1250,21 @@ public class SmalltalkInterpreter
         var existing = dict.Keys.FirstOrDefault(k => (k is StSymbol ks ? ks.Name : k.ToString()) == keyStr);
         if (existing is not null) dict[existing] = val;
         else dict[key] = val;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>EnumToBoolConverter</c> with <c>TrueValues</c> (or parameter list).
+    /// </summary>
+    private static bool EvalEnumToBoolTrueValues(string value, object? trueValuesRaw)
+    {
+        var needle = value?.Trim() ?? "";
+        if (trueValuesRaw is List<object?> list)
+            return list.Any(v => string.Equals(v?.ToString(), needle, StringComparison.Ordinal));
+        if (trueValuesRaw is IEnumerable<object?> enumerable)
+            return enumerable.Any(v => string.Equals(v?.ToString(), needle, StringComparison.Ordinal));
+        if (trueValuesRaw is string single)
+            return string.Equals(single.Trim(), needle, StringComparison.Ordinal);
+        return false;
     }
 
     /// <summary>

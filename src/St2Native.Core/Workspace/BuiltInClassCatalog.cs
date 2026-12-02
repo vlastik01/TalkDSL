@@ -455,7 +455,7 @@ public static class BuiltInClassCatalog
             Name: "View",
             SuperclassName: "SmalltalkObject",
             PackageName: UiPackage,
-            InstanceVariableNames: "padding backgroundColor foregroundColor width height cornerRadius opacity",
+            InstanceVariableNames: "padding backgroundColor foregroundColor width height cornerRadius opacity visible",
             Comment: "Abstract base class for all declarative SmallSharp UI views and layouts.",
             IsWidget: false,
             Methods: new[]
@@ -483,6 +483,9 @@ public static class BuiltInClassCatalog
                 M("View", "opacity:", "styling", false,
                     "\"Set view opacity between 0.0 and 1.0 and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "alpha"),
+                M("View", "visible:", "layout", false,
+                    "\"MAUI IsVisible — false collapses the control (no layout space).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
                 M("View", "animateOnTap:", "animation", false,
                     "\"Host chrome: play Anim spec (or dict) on tap. Prefer Anim scalePulse / scaleTo:ms: / fadePulse.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "specDict"),
@@ -740,6 +743,26 @@ public static class BuiltInClassCatalog
                     "pixels"),
                 M("ListView", "onSelect:", "actions", false,
                     "\"Block invoked with the selected row value when a list item is tapped.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock")
+            }),
+
+        new(
+            Name: "Picker",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "items selectedItem",
+            Comment: "MAUI Picker — compact dropdown (Avalonia ComboBox). items:/selectedItem:/onSelect:.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Picker", "items:", "data", false,
+                    "\"Immutable collection of selectable string values.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "collection"),
+                M("Picker", "selectedItem:", "data", false,
+                    "\"Currently selected value (must be in items:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "value"),
+                M("Picker", "onSelect:", "actions", false,
+                    "\"One-arg block invoked with the newly selected item.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "actionBlock")
             }),
 

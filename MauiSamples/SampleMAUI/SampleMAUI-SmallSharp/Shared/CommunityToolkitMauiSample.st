@@ -3676,7 +3676,8 @@ SmalltalkMVUApp subclass: #EnumToBoolConverterPageApp
 EnumToBoolConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #selectedPlatform -> ''
+        #platforms -> ('' mauiDevicePlatformNames).
+        #selectedPlatform -> ('' mauiDefaultDevicePlatform)
     }
 ]
 
@@ -3686,20 +3687,41 @@ EnumToBoolConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #selectPlatform -> [
+            model at: #selectedPlatform putImmutable: (msg at: #value) asString
+        ].
         #_ -> [ model ]
     }
 ]
 
 EnumToBoolConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | platform |
+    platform := (model at: #selectedPlatform) asString.
     ^ VerticalStack new
         spacing: 12;
         add: (Label new text: 'EnumToBoolConverter converts an Enum to corresponding boolean value.'; alignment: #center; color: #black; yourself);
         add: (Label new text: '👇 Change the Picker value to see the below Label Text change.'; color: #black; yourself);
-        add: (ListView new items: #( ); spacing: 4; yourself);
-        add: (Label new text: 'This text is visible when the Picker value is Android or iOS.'; color: #black; yourself);
-        add: (Label new text: 'This text is visible when the Picker value is MacCatalyst or WinUI.'; color: #black; yourself);
-        add: (Label new text: 'This text is visible when the Picker value is WinUI.'; color: #black; yourself);
+        add: (Picker new
+            items: (model at: #platforms);
+            selectedItem: platform;
+            onSelect: [ :item | dispatch value: #{ #type -> #selectPlatform. #value -> item asString } ];
+            yourself);
+        add: (Label new
+            text: 'This text is visible when the Picker value is Android or iOS.';
+            color: #black;
+            visible: (platform enumToBoolTrueValues: #( 'Android' 'iOS' ));
+            yourself);
+        add: (Label new
+            text: 'This text is visible when the Picker value is MacCatalyst or WinUI.';
+            color: #black;
+            visible: (platform enumToBoolTrueValues: #( 'MacCatalyst' 'WinUI' ));
+            yourself);
+        add: (Label new
+            text: 'This text is visible when the Picker value is WinUI.';
+            color: #black;
+            visible: (platform enumToBoolTrueValues: #( 'WinUI' ));
+            yourself);
         yourself
 ]
 

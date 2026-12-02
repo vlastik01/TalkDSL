@@ -94,6 +94,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("CompareConverter", subjects);
         Assert.Contains("DateTimeOffsetConverter", subjects);
         Assert.Contains("DoubleToIntConverter", subjects);
+        Assert.Contains("EnumToBoolConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -485,6 +486,52 @@ public class MauiBehaviorRemigrateContractTests
                 namespace Test;
                 public partial class DoubleToIntConverterViewModel {
                     public double Input { get; set; }
+                }
+                """),
+
+            "EnumToBoolConverter" => (
+                "EnumToBoolConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             xmlns:vm="clr-namespace:Test"
+                             x:Class="Test.EnumToBoolConverterPage"
+                             x:DataType="local:EnumToBoolConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:EnumToBoolConverter x:Key="MobileConverter">
+                                <mct:EnumToBoolConverter.TrueValues>
+                                    <vm:MyDevicePlatform>Android</vm:MyDevicePlatform>
+                                    <vm:MyDevicePlatform>iOS</vm:MyDevicePlatform>
+                                </mct:EnumToBoolConverter.TrueValues>
+                            </mct:EnumToBoolConverter>
+                            <mct:EnumToBoolConverter x:Key="DesktopConverter">
+                                <mct:EnumToBoolConverter.TrueValues>
+                                    <vm:MyDevicePlatform>MacCatalyst</vm:MyDevicePlatform>
+                                    <vm:MyDevicePlatform>WinUI</vm:MyDevicePlatform>
+                                </mct:EnumToBoolConverter.TrueValues>
+                            </mct:EnumToBoolConverter>
+                            <mct:EnumToBoolConverter x:Key="PlatformConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="12">
+                        <Picker ItemsSource="{Binding Platforms}" SelectedItem="{Binding SelectedPlatform}" />
+                        <Label IsVisible="{Binding SelectedPlatform, Converter={StaticResource MobileConverter}}" Text="This text is visible when the Picker value is Android or iOS." />
+                        <Label IsVisible="{Binding SelectedPlatform, Converter={StaticResource DesktopConverter}}" Text="This text is visible when the Picker value is MacCatalyst or WinUI." />
+                        <Label IsVisible="{Binding SelectedPlatform, Converter={StaticResource PlatformConverter}, ConverterParameter={x:Static vm:MyDevicePlatform.WinUI}}" Text="This text is visible when the Picker value is WinUI." />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public enum MyDevicePlatform { Android, iOS, MacCatalyst, WinUI }
+                public partial class EnumToBoolConverterViewModel {
+                    public MyDevicePlatform SelectedPlatform { get; set; } = MyDevicePlatform.MacCatalyst;
+                    public System.Collections.Generic.IReadOnlyCollection<MyDevicePlatform> Platforms { get; } =
+                        (MyDevicePlatform[])System.Enum.GetValues(typeof(MyDevicePlatform));
                 }
                 """),
 

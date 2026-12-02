@@ -306,22 +306,7 @@ public static class SmallSharpMvuEmitter
         {
             if (el is "Picker")
             {
-                // Seed before EmitInit so Shared init includes '' mauiColorNames / metrics.
-                var colorNames = ctx.EnsureProperty("ColorNames", isCollection: true);
-                colorNames.SmallSharpDefault = "'' mauiColorNames";
-                var selectedColor = ctx.EnsureProperty("SelectedColor");
-                selectedColor.SmallSharpDefault = "'MediumOrchid'";
-                var metrics = ctx.EnsureProperty("Metrics");
-                metrics.SmallSharpDefault = "'MediumOrchid' colorConverterMetrics";
-                var bg = ctx.EnsureProperty("BackgroundColor");
-                bg.SmallSharpDefault = "(('MediumOrchid' colorConverterMetrics) at: #hex)";
-                EnsureFlyoutCommand(
-                    ctx,
-                    "SelectColorCommand",
-                    "selectColor",
-                    new SetPropertyOp("selectedColor", "(msg at: #value) asString"),
-                    new SetPropertyOp("metrics", "((msg at: #value) asString colorConverterMetrics)"),
-                    new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
+                SeedPickerBindings(node, ctx);
             }
             else if (node.Bindings.TryGetValue("ItemsSource", out var ib) && ib.Path != ".")
             {
@@ -350,6 +335,9 @@ public static class SmallSharpMvuEmitter
         {
             ctx.EnsureProperty(lb.Path);
         }
+
+        if (node.Bindings.TryGetValue("IsVisible", out var visBind) && visBind.Path != ".")
+            ctx.EnsureProperty(visBind.Path);
 
         if (node.Bindings.TryGetValue("Command", out var cb) && cb.Path != ".")
         {
@@ -790,7 +778,8 @@ public static class SmallSharpMvuEmitter
             "Switch" or "CheckBox" or "RadioButton" => "Switch",
             "Slider" => "Slider",
             "Stepper" => "Stepper",
-            "CollectionView" or "ListView" or "CarouselView" or "Picker" => "ListView",
+            "CollectionView" or "ListView" or "CarouselView" => "ListView",
+            "Picker" => "Picker",
             "Image" => "Image",
             "BoxView" or "Line" or "Path" => "Spacer",
             _ => null
@@ -830,6 +819,9 @@ public static class SmallSharpMvuEmitter
                 if (node.Bindings.TryGetValue("BackgroundColor", out var bgBind) &&
                     TryEmitCompareConverterExpr(bgBind, ctx, out var bgExpr))
                     cascades.Add($"backgroundColor: {bgExpr}");
+                if (node.Bindings.TryGetValue("IsVisible", out var visBind) &&
+                    TryEmitEnumToBoolVisibleExpr(visBind, ctx, out var visExpr))
+                    cascades.Add($"visible: {visExpr}");
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                 AppendHoistedAnimations(node, cascades);
                 break;
@@ -1050,34 +1042,15 @@ public static class SmallSharpMvuEmitter
                 break;
             }
 
+            case "Picker":
+            {
+                EmitPickerCascades(node, ctx, cascades);
+                break;
+            }
+
             case "ListView":
             {
-                var isPicker = el.Equals("Picker", StringComparison.OrdinalIgnoreCase);
-                if (isPicker)
-                {
-                    // MAUI Picker → ListView of labels; ColorsConverter seeds #colorNames via '' mauiColorNames.
-                    var colorNames = ctx.EnsureProperty("ColorNames", isCollection: true);
-                    colorNames.SmallSharpDefault = "'' mauiColorNames";
-                    var selectedColor = ctx.EnsureProperty("SelectedColor");
-                    selectedColor.SmallSharpDefault = "'MediumOrchid'";
-                    var metrics = ctx.EnsureProperty("Metrics");
-                    metrics.SmallSharpDefault = "'MediumOrchid' colorConverterMetrics";
-                    var bg = ctx.EnsureProperty("BackgroundColor");
-                    bg.SmallSharpDefault = "(('MediumOrchid' colorConverterMetrics) at: #hex)";
-                    cascades.Insert(0, "items: (model at: #colorNames)");
-                    cascades.Add("selectedItem: (model at: #selectedColor)");
-                    // Full ColorTo* metrics (CommunityToolkit ColorsConverter) on select.
-                    EnsureFlyoutCommand(
-                        ctx,
-                        "SelectColorCommand",
-                        "selectColor",
-                        new SetPropertyOp("selectedColor", "(msg at: #value) asString"),
-                        new SetPropertyOp("metrics", "((msg at: #value) asString colorConverterMetrics)"),
-                        new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
-                    cascades.Add(
-                        "onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ]");
-                }
-                else if (node.Bindings.TryGetValue("ItemsSource", out var itemsBinding) && itemsBinding.Path != ".")
+                if (node.Bindings.TryGetValue("ItemsSource", out var itemsBinding) && itemsBinding.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(itemsBinding.Path, isCollection: true);
                     cascades.Insert(0, $"items: (model at: #{prop.Key})");
@@ -1091,7 +1064,7 @@ public static class SmallSharpMvuEmitter
                     cascades.Add("spacing: 8");
 
                 // Highlight the active route like MAUI ListView selection.
-                if (!isPicker && ctx.PropsByKey.ContainsKey("route"))
+                if (ctx.PropsByKey.ContainsKey("route"))
                     cascades.Add("selectedItem: (model at: #route)");
                 else if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
                 {
@@ -1100,11 +1073,7 @@ public static class SmallSharpMvuEmitter
                 }
 
                 // Make rows tappable in the live desktop host / emitters that honor onSelect:.
-                if (isPicker)
-                {
-                    // onSelect already wired above.
-                }
-                else if (ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
+                if (ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
                 {
                     cascades.Add(
                         "onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]");
@@ -1932,6 +1901,186 @@ public static class SmallSharpMvuEmitter
                 content.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
 
         return MauiNaming.EscapeSmalltalkString(fallback);
+    }
+
+    /// <summary>
+    /// Seed MVU props for MAUI <c>Picker</c>: EnumToBool platforms, ColorsConverter, or generic ItemsSource.
+    /// </summary>
+    private static void SeedPickerBindings(MauiXamlNode node, PageEmitContext ctx)
+    {
+        if (IsEnumPlatformPicker(node))
+        {
+            var platforms = ctx.EnsureProperty("Platforms", isCollection: true);
+            platforms.SmallSharpDefault = "'' mauiDevicePlatformNames";
+            var selected = ctx.EnsureProperty(
+                node.Bindings.TryGetValue("SelectedItem", out var sel) && sel.Path != "."
+                    ? sel.Path
+                    : "SelectedPlatform");
+            selected.SmallSharpDefault = "'' mauiDefaultDevicePlatform";
+            EnsureFlyoutCommand(
+                ctx,
+                "SelectPlatformCommand",
+                "selectPlatform",
+                new SetPropertyOp(selected.Key, "(msg at: #value) asString"));
+            return;
+        }
+
+        if (node.Bindings.TryGetValue("ItemsSource", out var itemsBind) && itemsBind.Path != ".")
+        {
+            ctx.EnsureProperty(itemsBind.Path, isCollection: true);
+            if (node.Bindings.TryGetValue("SelectedItem", out var selectedBind) && selectedBind.Path != ".")
+            {
+                var selected = ctx.EnsureProperty(selectedBind.Path);
+                var msg = "select" + char.ToUpperInvariant(selected.Key[0]) + selected.Key[1..];
+                EnsureFlyoutCommand(
+                    ctx,
+                    "Select" + selected.Key + "Command",
+                    msg,
+                    new SetPropertyOp(selected.Key, "(msg at: #value) asString"));
+            }
+            return;
+        }
+
+        // ColorsConverter / unbound Picker — seed color names + metrics.
+        var colorNames = ctx.EnsureProperty("ColorNames", isCollection: true);
+        colorNames.SmallSharpDefault = "'' mauiColorNames";
+        var selectedColor = ctx.EnsureProperty("SelectedColor");
+        selectedColor.SmallSharpDefault = "'MediumOrchid'";
+        var metrics = ctx.EnsureProperty("Metrics");
+        metrics.SmallSharpDefault = "'MediumOrchid' colorConverterMetrics";
+        var bg = ctx.EnsureProperty("BackgroundColor");
+        bg.SmallSharpDefault = "(('MediumOrchid' colorConverterMetrics) at: #hex)";
+        EnsureFlyoutCommand(
+            ctx,
+            "SelectColorCommand",
+            "selectColor",
+            new SetPropertyOp("selectedColor", "(msg at: #value) asString"),
+            new SetPropertyOp("metrics", "((msg at: #value) asString colorConverterMetrics)"),
+            new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
+    }
+
+    private static bool IsEnumPlatformPicker(MauiXamlNode node)
+    {
+        if (node.Bindings.TryGetValue("ItemsSource", out var items) &&
+            items.Path.Contains("Platform", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (node.Bindings.TryGetValue("SelectedItem", out var selected) &&
+            selected.Path.Contains("Platform", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
+    private static void EmitPickerCascades(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<string> cascades)
+    {
+        if (IsEnumPlatformPicker(node))
+        {
+            var platforms = ctx.EnsureProperty("Platforms", isCollection: true);
+            platforms.SmallSharpDefault = "'' mauiDevicePlatformNames";
+            var selectedKey = node.Bindings.TryGetValue("SelectedItem", out var sel) && sel.Path != "."
+                ? ctx.EnsureProperty(sel.Path).Key
+                : ctx.EnsureProperty("SelectedPlatform").Key;
+            cascades.Insert(0, "items: (model at: #platforms)");
+            cascades.Add($"selectedItem: (model at: #{selectedKey})");
+            EnsureFlyoutCommand(
+                ctx,
+                "SelectPlatformCommand",
+                "selectPlatform",
+                new SetPropertyOp(selectedKey, "(msg at: #value) asString"));
+            cascades.Add(
+                "onSelect: [ :item | dispatch value: #{ #type -> #selectPlatform. #value -> item asString } ]");
+            return;
+        }
+
+        if (node.Bindings.TryGetValue("ItemsSource", out var itemsBind) && itemsBind.Path != ".")
+        {
+            var itemsProp = ctx.EnsureProperty(itemsBind.Path, isCollection: true);
+            cascades.Insert(0, $"items: (model at: #{itemsProp.Key})");
+            if (node.Bindings.TryGetValue("SelectedItem", out var selectedBind) && selectedBind.Path != ".")
+            {
+                var selected = ctx.EnsureProperty(selectedBind.Path);
+                cascades.Add($"selectedItem: (model at: #{selected.Key})");
+                var msg = "select" + char.ToUpperInvariant(selected.Key[0]) + selected.Key[1..];
+                EnsureFlyoutCommand(
+                    ctx,
+                    "Select" + selected.Key + "Command",
+                    msg,
+                    new SetPropertyOp(selected.Key, "(msg at: #value) asString"));
+                cascades.Add(
+                    $"onSelect: [ :item | dispatch value: #{{ #type -> #{msg}. #value -> item asString }} ]");
+            }
+            return;
+        }
+
+        // ColorsConverter default
+        var colorNames = ctx.EnsureProperty("ColorNames", isCollection: true);
+        colorNames.SmallSharpDefault = "'' mauiColorNames";
+        var selectedColor = ctx.EnsureProperty("SelectedColor");
+        selectedColor.SmallSharpDefault = "'MediumOrchid'";
+        cascades.Insert(0, "items: (model at: #colorNames)");
+        cascades.Add("selectedItem: (model at: #selectedColor)");
+        EnsureFlyoutCommand(
+            ctx,
+            "SelectColorCommand",
+            "selectColor",
+            new SetPropertyOp("selectedColor", "(msg at: #value) asString"),
+            new SetPropertyOp("metrics", "((msg at: #value) asString colorConverterMetrics)"),
+            new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
+        cascades.Add(
+            "onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ]");
+    }
+
+    /// <summary>
+    /// Lower CommunityToolkit <c>EnumToBoolConverter</c> IsVisible bindings to
+    /// <c>visible: (platform enumToBoolTrueValues: #( ... ))</c>.
+    /// </summary>
+    private static bool TryEmitEnumToBoolVisibleExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        var looksEnumToBool =
+            raw.Contains("EnumToBoolConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("MobileConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("DesktopConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("PlatformConverter", StringComparison.OrdinalIgnoreCase);
+        if (!looksEnumToBool)
+            return false;
+
+        var trueValues = new List<string>();
+        if (raw.Contains("MobileConverter", StringComparison.OrdinalIgnoreCase))
+            trueValues.AddRange(["Android", "iOS"]);
+        else if (raw.Contains("DesktopConverter", StringComparison.OrdinalIgnoreCase))
+            trueValues.AddRange(["MacCatalyst", "WinUI"]);
+        else
+        {
+            var paramMatch = Regex.Match(
+                raw,
+                @"ConverterParameter\s*=\s*\{x:Static[^}]*\.(?<e>[A-Za-z0-9_]+)\}",
+                RegexOptions.IgnoreCase);
+            if (paramMatch.Success)
+                trueValues.Add(paramMatch.Groups["e"].Value);
+            else
+            {
+                foreach (Match m in Regex.Matches(
+                             raw,
+                             @"<(?:[\w.]+:)?MyDevicePlatform>(?<e>[A-Za-z0-9_]+)</",
+                             RegexOptions.IgnoreCase))
+                    trueValues.Add(m.Groups["e"].Value);
+            }
+        }
+
+        if (trueValues.Count == 0)
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        var listLit = "#( " + string.Join(" ", trueValues.Select(v => $"'{v}'")) + " )";
+        expr = $"(((model at: #{prop.Key}) asString) enumToBoolTrueValues: {listLit})";
+        return true;
     }
 
     /// <summary>

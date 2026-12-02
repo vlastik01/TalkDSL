@@ -105,5 +105,9 @@ public static class MauiBehaviorRemigrateContracts
             "DoubleToIntConverter",
             ["doubleToIntRatio:", "setInput", "TextField new"],
             ["setInput"]),
+        new(
+            "EnumToBoolConverter",
+            ["Picker new", "mauiDevicePlatformNames", "enumToBoolTrueValues:", "selectPlatform", "visible:"],
+            ["selectPlatform"]),
     ];
 }

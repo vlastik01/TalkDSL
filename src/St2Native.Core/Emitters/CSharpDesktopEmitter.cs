@@ -865,6 +865,47 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "Picker":
+            {
+                var pickItems = new List<string>();
+                if (node.GetProp("items") is IEnumerable<object?> rawPickItems)
+                {
+                    foreach (var item in rawPickItems)
+                    {
+                        var label = SmallSharpRuntime.AsString(item);
+                        if (!string.IsNullOrEmpty(label))
+                            pickItems.Add(label);
+                    }
+                }
+                var pickSelected = node.GetProp("selectedItem")?.ToString() ?? "";
+                var combo = new ComboBox
+                {
+                    ItemsSource = pickItems,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    MinHeight = 40,
+                    MinWidth = 180,
+                    Margin = new Thickness(0, 4)
+                };
+                if (!string.IsNullOrEmpty(pickSelected))
+                {
+                    var idx = pickItems.FindIndex(i => string.Equals(i, pickSelected, StringComparison.Ordinal));
+                    if (idx >= 0) combo.SelectedIndex = idx;
+                }
+                var onPick = node.GetProp("onSelect");
+                if (onPick is not null)
+                {
+                    combo.SelectionChanged += (_, _) =>
+                    {
+                        if (combo.SelectedItem is not string pick) return;
+                        if (string.Equals(pick, pickSelected, StringComparison.Ordinal)) return;
+                        pickSelected = pick;
+                        SmallSharpRuntime.CallBlock(onPick, pick);
+                    };
+                }
+                control = combo;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "DatePicker":
             {
                 // Composed field + Calendar popup (CalendarDatePicker collapses under StackPanel).
@@ -1505,6 +1546,10 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         if (node.TryGetDoubleProp("width", out var width)) result.Width = width;
         if (node.TryGetDoubleProp("height", out var height)) result.Height = height;
         if (node.TryGetDoubleProp("opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
+        if (node.GetProp("visible") is bool vis)
+            result.IsVisible = vis;
+        else if (node.GetProp("visible") is string visStr && bool.TryParse(visStr, out var visParsed))
+            result.IsVisible = visParsed;
         return result;
     }
 

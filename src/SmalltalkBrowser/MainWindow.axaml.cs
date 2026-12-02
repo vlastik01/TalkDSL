@@ -1305,6 +1305,12 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "Picker":
+            {
+                control = BuildPickerControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "TextField":
             {
                 var tb = new TextBox
@@ -1808,6 +1814,12 @@ public class LiveDesktopAppWindow : Window
         if (TryGetDoubleProp(node, "width", out var width)) result.Width = width;
         if (TryGetDoubleProp(node, "height", out var height)) result.Height = height;
         if (TryGetDoubleProp(node, "opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
+        // MAUI IsVisible — false collapses (no layout space). Prefer over opacity: 0.
+        if (GetProp(node, "visible") is bool vis)
+            result.IsVisible = vis;
+        else if (GetProp(node, "visible") is string visStr &&
+                 bool.TryParse(visStr, out var visParsed))
+            result.IsVisible = visParsed;
 
         RegisterAnimationTarget(node, result);
         return result;
@@ -2204,6 +2216,53 @@ public class LiveDesktopAppWindow : Window
         }
         value = 0;
         return false;
+    }
+
+    /// <summary>
+    /// MAUI <c>Picker</c> → Avalonia <see cref="ComboBox"/> dropdown.
+    /// </summary>
+    private Control BuildPickerControl(StWidgetNode node)
+    {
+        var items = new List<string>();
+        if (GetProp(node, "items") is IEnumerable<object?> rawItems)
+        {
+            foreach (var item in rawItems)
+            {
+                var label = item?.ToString() ?? "";
+                if (!string.IsNullOrEmpty(label))
+                    items.Add(label);
+            }
+        }
+
+        var selected = GetProp(node, "selectedItem")?.ToString() ?? "";
+        var combo = new ComboBox
+        {
+            ItemsSource = items,
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
+            MinHeight = 40,
+            MinWidth = 180,
+            Margin = new Avalonia.Thickness(0, 4),
+            PlaceholderText = items.Count == 0 ? "Select…" : null
+        };
+        if (!string.IsNullOrEmpty(selected))
+        {
+            var idx = items.FindIndex(i => string.Equals(i, selected, StringComparison.Ordinal));
+            if (idx >= 0)
+                combo.SelectedIndex = idx;
+        }
+
+        if (GetProp(node, "onSelect") is StBlock selectBlock)
+        {
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (combo.SelectedItem is not string pick) return;
+                if (string.Equals(pick, selected, StringComparison.Ordinal)) return;
+                selected = pick;
+                EnqueueMvuWork(() => selectBlock.Value(pick));
+            };
+        }
+
+        return combo;
     }
 
     /// <summary>
