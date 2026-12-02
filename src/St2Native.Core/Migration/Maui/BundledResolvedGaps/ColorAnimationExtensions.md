@@ -52,4 +52,5 @@
 - Live host `#colorTo` tweens `Background` / `Foreground` with easing + rate (MAUI `BackgroundColorTo` / `TextColorTo`).
 - Register `animationKey:` + `animate:` (`Anim backgroundColorTo:…` / `textColorTo:…`), then `Cmd animate:`.
 - Do not snap `#borderBackground` in `#animate` — only commit final colors in `#animateDone` so the tween is visible.
+- After `#animateDone`, re-randomize Color/Easing pickers (`list atRandom`) like MAUI `SetPickersRandomValue` so the next Animate always tweens to a new target.
 - MAUI `Picker` for Color / Easing → TalkDSL `Picker new` (not ListView).

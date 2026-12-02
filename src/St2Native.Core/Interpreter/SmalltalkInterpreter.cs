@@ -707,6 +707,21 @@ public class SmalltalkInterpreter
                 var idx = Convert.ToInt32(args[0]) - 1;
                 return (idx >= 0 && idx < list.Count) ? list[idx] : null;
             }
+            // 1-based index of value, or 0 when missing (MAUI Picker SelectedIndex helpers).
+            if (selector == "indexOf:" && args.Length > 0)
+            {
+                var needle = args[0];
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (Equals(list[i], needle) ||
+                        string.Equals(list[i]?.ToString(), needle?.ToString(), StringComparison.Ordinal))
+                        return i + 1;
+                }
+                return 0;
+            }
+            // Uniform pick for MAUI samples that re-randomize Picker values after an action.
+            if (selector == "atRandom")
+                return list.Count == 0 ? null : list[Random.Shared.Next(list.Count)];
             if (selector == "addImmutable:" && args.Length > 0)
             {
                 var copy = new List<object?>(list) { args[0] };

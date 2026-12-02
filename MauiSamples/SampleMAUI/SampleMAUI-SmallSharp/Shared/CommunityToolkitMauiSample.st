@@ -5949,7 +5949,7 @@ ColorAnimationExtensionsPageApp >> update: msg model: model [
             ))
         ].
         #animateDone -> [
-            | next metrics name hex textHex |
+            | next metrics name hex textHex colors easings nextColor nextEasing |
             name := (model at: #selectedColor) asString.
             (name = '') ifTrue: [ name := 'DarkGreen' ].
             metrics := name colorConverterMetrics.
@@ -5964,7 +5964,15 @@ ColorAnimationExtensionsPageApp >> update: msg model: model [
             next := next at: #descriptionColor putImmutable: hex.
             next := next at: #animTargetHex putImmutable: ''.
             next := next at: #animTargetTextHex putImmutable: ''.
-            next at: #status putImmutable: ('Animated to ' , name , ' (' , (model at: #selectedEasing) asString , ', ' , (model at: #durationMs) asString , 'ms)')
+            next := next at: #status putImmutable: ('Animated to ' , name , ' (' , (model at: #selectedEasing) asString , ', ' , (model at: #durationMs) asString , 'ms)').
+            "MAUI SetPickersRandomValue — next Animate must target a different color/easing."
+            colors := model at: #colorNames.
+            easings := model at: #easingNames.
+            nextColor := colors atRandom.
+            ((nextColor asString) = name) ifTrue: [ nextColor := colors atRandom ].
+            nextEasing := easings atRandom.
+            next := next at: #selectedColor putImmutable: nextColor asString.
+            next at: #selectedEasing putImmutable: nextEasing asString
         ].
         #_ -> [ model ]
     }

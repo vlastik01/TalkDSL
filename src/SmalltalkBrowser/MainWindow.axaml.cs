@@ -670,12 +670,19 @@ public class LiveDesktopAppWindow : Window
         _effectRunner.StateChanged += RefreshStateBar;
         _effectRunner.AnimateKeyHandler = key =>
         {
-            Dispatcher.UIThread.Post(() =>
+            // Prefer sync play when already on the UI/MVU thread so we capture the
+            // just-registered animationKey targets before any later rebuild.
+            void Play()
             {
                 if (_isClosed) return;
                 if (_animationTargets.TryGetValue(key, out var entry))
-                    PlayWidgetAnimation(entry.Control, entry.Spec);
-            });
+                    _ = PlayWidgetAnimation(entry.Control, entry.Spec);
+            }
+
+            if (Dispatcher.UIThread.CheckAccess())
+                Play();
+            else
+                Dispatcher.UIThread.Post(Play);
         };
         // CommunityToolkit FolderPicker → Avalonia StorageProvider (UI thread).
         _folderPickHost = PickFolderViaStorageProviderAsync;
@@ -1104,6 +1111,8 @@ public class LiveDesktopAppWindow : Window
         split.DisplayMode = SplitViewDisplayMode.Overlay;
         split.UseLightDismissOverlayMode = true;
         split.PaneBackground = new SolidColorBrush(Color.Parse("#FFFFFF"));
+        // Drop stale animationKey registrations before rebuilding pane/detail (same as non-Flyout path).
+        _animationTargets.Clear();
         split.Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null;
         // White detail surface fills the page like a MAUI ContentPage; receives light-dismiss hits.
         var detail = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null;
@@ -2286,6 +2295,12 @@ public class LiveDesktopAppWindow : Window
               ?? Colors.Black
             : Colors.Black;
 
+        // Identical endpoints look like a "broken" second Animate — nudge the start so motion is visible.
+        if (toBg is Color sameBg && ColorsNearlyEqual(fromBg, sameBg))
+            fromBg = ContrastingSeed(sameBg);
+        if (toFg is Color sameFg && ColorsNearlyEqual(fromFg, sameFg))
+            fromFg = ContrastingSeed(sameFg);
+
         await AnimateDoubleAsync(ms, rateMs, t =>
         {
             var eased = ApplyEasing(easingName, t);
@@ -2301,6 +2316,16 @@ public class LiveDesktopAppWindow : Window
             }
         }).ConfigureAwait(true);
     }
+
+    private static bool ColorsNearlyEqual(Color a, Color b)
+        => Math.Abs(a.R - b.R) < 3 && Math.Abs(a.G - b.G) < 3 && Math.Abs(a.B - b.B) < 3 && Math.Abs(a.A - b.A) < 3;
+
+    private static Color ContrastingSeed(Color target)
+        => Color.FromArgb(
+            target.A,
+            (byte)(255 - target.R),
+            (byte)(255 - target.G),
+            (byte)(255 - target.B));
 
     private static IEnumerable<TextBlock> CollectForegroundTargets(Control control)
     {
