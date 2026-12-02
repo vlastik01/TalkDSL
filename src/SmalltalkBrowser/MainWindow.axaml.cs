@@ -1116,12 +1116,20 @@ public class LiveDesktopAppWindow : Window
         _animationTargets.Clear();
         split.Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null;
         // White detail surface fills the page like a MAUI ContentPage; receives light-dismiss hits.
+        // ClipToBounds + Stretch so nested ScrollViewers get a finite viewport (otherwise they
+        // size to content and never scroll — Gravatar Enable cache / Slider stay unreachable).
         var detail = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null;
+        if (detail is not null)
+        {
+            detail.HorizontalAlignment = HorizontalAlignment.Stretch;
+            detail.VerticalAlignment = VerticalAlignment.Stretch;
+        }
         split.Content = new Border
         {
             Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
+            ClipToBounds = true,
             // Bottom border under a NavigationPage-style title when present.
             BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
             BorderThickness = new Avalonia.Thickness(0),
@@ -2039,7 +2047,9 @@ public class LiveDesktopAppWindow : Window
                 {
                     LastChildFill = lastFill,
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    // Finite viewport for fill-child ScrollViewers (AppShell Menu/Back + sample).
+                    ClipToBounds = true
                 };
                 foreach (var c in node.Children)
                 {
@@ -2933,13 +2943,10 @@ public class LiveDesktopAppWindow : Window
         var src = ResolveThemedString(PropAsString(GetProp(node, "source") ?? GetProp(node, "imageSource")) ?? "");
         var w = TryGetDoubleProp(node, "width", out var width) ? width : 128;
         var h = TryGetDoubleProp(node, "height", out var height) ? height : 128;
-        // MAUI sample uses BorderWidth=2; bump slightly so the blue→red ring reads on desktop.
         var borderWidth = TryGetDoubleProp(node, "borderWidth", out var bw) ? Math.Max(0, bw) : 2;
         if (borderWidth < 3) borderWidth = 3;
         var corners = ParseCornerRadiusProp(GetProp(node, "cornerRadius"), fallback: 32);
         var stroke = ParseAvatarStrokeBrush(node);
-        var innerW = Math.Max(1, w - borderWidth * 2);
-        var innerH = Math.Max(1, h - borderWidth * 2);
         var innerCorners = new Avalonia.CornerRadius(
             Math.Max(0, corners.TopLeft - borderWidth),
             Math.Max(0, corners.TopRight - borderWidth),
@@ -2947,7 +2954,7 @@ public class LiveDesktopAppWindow : Window
             Math.Max(0, corners.BottomLeft - borderWidth));
         var bmp = TryResolveBitmap(src);
         Control image = bmp is null
-            ? BuildImageVisual(src, innerW, innerH, tint: null)
+            ? BuildImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2), tint: null)
             : new Avalonia.Controls.Image
             {
                 Source = bmp,
@@ -2955,41 +2962,26 @@ public class LiveDesktopAppWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch
             };
-        // Layered frame: outer gradient plate + inset clipped image (reliable CornerRadius clip).
+        // Outer gradient plate + padded clipped image — clear MAUI AvatarView chrome
+        // (asymmetric CornerRadius e.g. 32,0,0,32 and blue→red stroke).
         var inner = new Border
         {
-            Width = innerW,
-            Height = innerH,
-            Margin = new Avalonia.Thickness(borderWidth),
             CornerRadius = innerCorners,
             ClipToBounds = true,
             Background = ParseBrush(GetProp(node, "backgroundColor")) ?? Brushes.Transparent,
-            Child = image,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top
+            Child = image
         };
-        var frame = new Canvas
-        {
-            Width = w,
-            Height = h,
-            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Left),
-            ClipToBounds = true
-        };
-        var plate = new Border
+        return new Border
         {
             Width = w,
             Height = h,
             CornerRadius = corners,
             Background = stroke,
-            ClipToBounds = true
+            ClipToBounds = true,
+            Padding = new Avalonia.Thickness(borderWidth),
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Left),
+            Child = inner
         };
-        Canvas.SetLeft(plate, 0);
-        Canvas.SetTop(plate, 0);
-        Canvas.SetLeft(inner, 0);
-        Canvas.SetTop(inner, 0);
-        frame.Children.Add(plate);
-        frame.Children.Add(inner);
-        return frame;
     }
 
     private IBrush ParseAvatarStrokeBrush(StWidgetNode node)

@@ -917,7 +917,7 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     src = node.StringProp("imageSource", "");
                 var w = node.DoubleProp("width", 128);
                 var h = node.DoubleProp("height", 128);
-                var borderWidth = node.DoubleProp("borderWidth", 2);
+                var borderWidth = Math.Max(3, node.DoubleProp("borderWidth", 2));
                 var corners = ParseDesktopCornerRadius(node.GetProp("cornerRadius"), 32);
                 IBrush stroke;
                 var startRaw = node.StringProp("borderBrushStart", "");
@@ -942,17 +942,26 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     stroke = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"))
                              ?? new SolidColorBrush(Color.Parse("#2196F3"));
                 }
+                var innerCorners = new CornerRadius(
+                    Math.Max(0, corners.TopLeft - borderWidth),
+                    Math.Max(0, corners.TopRight - borderWidth),
+                    Math.Max(0, corners.BottomRight - borderWidth),
+                    Math.Max(0, corners.BottomLeft - borderWidth));
                 control = new Border
                 {
                     Width = w,
                     Height = h,
-                    BorderThickness = new Thickness(Math.Max(0, borderWidth)),
-                    BorderBrush = stroke,
                     CornerRadius = corners,
-                    Background = ParseBrush(node.GetProp("backgroundColor")) ?? Brushes.Transparent,
+                    Background = stroke,
                     ClipToBounds = true,
+                    Padding = new Thickness(borderWidth),
                     HorizontalAlignment = HorizontalAlignment.Left,
-                    Child = BuildDesktopImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2))
+                    Child = new Border
+                    {
+                        CornerRadius = innerCorners,
+                        ClipToBounds = true,
+                        Child = BuildDesktopImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2))
+                    }
                 };
                 handlesOwnBoxStyles = true;
                 break;
