@@ -3510,9 +3510,9 @@ SmalltalkMVUApp subclass: #CompareConverterPageApp
     classVariableNames: ''.
 
 CompareConverterPageApp >> init [
+    <protocol: 'mvu-lifecycle'>
     ^ #{
-        #sliderValue -> 0.5.
-        #status -> ''.
+        #sliderValue -> 0.5
     }
 ]
 
@@ -3522,22 +3522,49 @@ CompareConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #todoGap -> [
-            model at: #status putImmutable: 'todo Gap'
+        #setSliderValue -> [
+            model at: #sliderValue putImmutable: (msg at: #value)
         ].
         #_ -> [ model ]
     }
+]
+
+CompareConverterPageApp >> compareBackgroundFor: value [
+    <protocol: 'mvu-lifecycle'>
+    "MAUI CompareDoubleToColorConverter: Greater than 5 → LightGreen, else PaleVioletRed."
+    ^ ((value asNumber) > 5)
+        ifTrue: [ '#90EE90' ]
+        ifFalse: [ '#DB7093' ]
+]
+
+CompareConverterPageApp >> compareBoolFor: value [
+    <protocol: 'mvu-lifecycle'>
+    "MAUI CompareConverter GreaterOrEqual ComparingValue=5 → True/False."
+    ^ ((value asNumber) >= 5)
+        ifTrue: [ true ]
+        ifFalse: [ false ]
 ]
 
 CompareConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 20;
+        padding: 12;
         add: (Label new text: 'The CompareConverter is a Converter that converts an object of a type implementing IComparable, and returns the comparison result as a bool if no objects were specified through the TrueObject and/or FalseObject properties. If values are assigned to the TrueObject and/or FalseObject properties, the CompareConverter returns the respective object assigned.'; color: '#888888'; yourself);
-        add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-        add: (Label new text: 'The background of this label will be green if the value of the slider is greater than 50%, and red otherwise.'; padding: 4; color: #black; yourself);
+        add: (Slider new
+            value: (model at: #sliderValue);
+            min: 0;
+            max: 10;
+            onChange: [ :val | dispatch value: #{ #type -> #setSliderValue. #value -> val } ];
+            yourself);
+        add: (Label new
+            text: 'The background of this label will be green if the value of the slider is greater than 50%, and red otherwise.';
+            padding: 4;
+            color: '#000000';
+            backgroundColor: (self compareBackgroundFor: (model at: #sliderValue));
+            yourself);
         add: (Label new text: 'The following label will show whether the value of the slider is greater than or equal to 50%:'; color: '#888888'; yourself);
-        add: (Label new text: (model at: #sliderValue) asString; color: #black; yourself);
+        add: (Label new text: (self compareBoolFor: (model at: #sliderValue)) asString; color: '#1C1C1E'; yourself);
         yourself
 ]
 

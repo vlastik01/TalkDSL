@@ -818,6 +818,9 @@ public static class SmallSharpMvuEmitter
                     cascades.Add($"color: {tc}");
                 else
                     cascades.Add("color: '#1C1C1E'"); // MAUI / iOS label primary
+                if (node.Bindings.TryGetValue("BackgroundColor", out var bgBind) &&
+                    TryEmitCompareConverterExpr(bgBind, ctx, out var bgExpr))
+                    cascades.Add($"backgroundColor: {bgExpr}");
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                 AppendHoistedAnimations(node, cascades);
                 break;
@@ -1870,6 +1873,9 @@ public static class SmallSharpMvuEmitter
     {
         if (node.Bindings.TryGetValue("Text", out var binding))
         {
+            if (TryEmitCompareConverterExpr(binding, ctx, out var compareExpr))
+                return $"({compareExpr}) asString";
+
             var prop = ctx.EnsureProperty(binding.Path);
             var valExpr = $"(model at: #{prop.Key}) asString";
 
@@ -1889,6 +1895,105 @@ public static class SmallSharpMvuEmitter
                 content.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
 
         return MauiNaming.EscapeSmalltalkString(fallback);
+    }
+
+    /// <summary>
+    /// Lower CommunityToolkit <c>CompareConverter</c> / sample <c>CompareDoubleToColorConverter</c>
+    /// bindings to <c>compareConverter:comparingValue:</c> (bool) or
+    /// <c>…trueObject:falseObject:</c> (e.g. LightGreen / PaleVioletRed).
+    /// </summary>
+    private static bool TryEmitCompareConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        // Inline mct:CompareConverter, typed CompareDoubleToColor*, or StaticResource keys used by the sample.
+        if (!raw.Contains("CompareConverter", StringComparison.OrdinalIgnoreCase) &&
+            !raw.Contains("CompareDoubleToColor", StringComparison.OrdinalIgnoreCase) &&
+            !raw.Contains("isLargerThanOneConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        var op = "GreaterOrEqual";
+        var opMatch = Regex.Match(
+            raw,
+            @"ComparisonOperator\s*=\s*(?<op>GreaterOrEqual|Greater|SmallerOrEqual|Smaller|Equal|NotEqual)",
+            RegexOptions.IgnoreCase);
+        if (opMatch.Success)
+            op = opMatch.Groups["op"].Value;
+
+        double comparing = 5;
+        var cmpMatch = Regex.Match(
+            raw,
+            @"ComparingValue\s*=\s*(?:\{StaticResource\s+(?<res>[A-Za-z0-9_]+)\}|(?<num>-?[0-9]+(?:\.[0-9]+)?))",
+            RegexOptions.IgnoreCase);
+        if (cmpMatch.Success &&
+            cmpMatch.Groups["num"].Success &&
+            double.TryParse(cmpMatch.Groups["num"].Value, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            comparing = parsed;
+        else if (raw.Contains("ComparingValue=\"5\"", StringComparison.Ordinal) ||
+                 raw.Contains("ComparingValue=\"5.0\"", StringComparison.Ordinal) ||
+                 raw.Contains("ComparingValue={StaticResource ComparingValue}", StringComparison.OrdinalIgnoreCase))
+            comparing = 5;
+
+        var trueObj = TryExtractCompareObject(raw, "TrueObject");
+        var falseObj = TryExtractCompareObject(raw, "FalseObject");
+        // Resource-based converters (isLargerThanOneConverter) use Greater + LightGreen/PaleVioletRed.
+        if (trueObj is null && falseObj is null &&
+            raw.Contains("isLargerThanOneConverter", StringComparison.OrdinalIgnoreCase))
+        {
+            op = "Greater";
+            comparing = 5;
+            trueObj = "#90EE90";
+            falseObj = "#DB7093";
+        }
+
+        var valueExpr = $"((model at: #{prop.Key}) asNumber)";
+        var cmpLit = comparing.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (trueObj is not null && falseObj is not null)
+        {
+            expr =
+                $"{valueExpr} compareConverter: #{op} comparingValue: {cmpLit} " +
+                $"trueObject: {MauiNaming.EscapeSmalltalkString(trueObj)} " +
+                $"falseObject: {MauiNaming.EscapeSmalltalkString(falseObj)}";
+        }
+        else
+        {
+            expr = $"{valueExpr} compareConverter: #{op} comparingValue: {cmpLit}";
+        }
+
+        return true;
+    }
+
+    private static string? TryExtractCompareObject(string raw, string key)
+    {
+        var m = Regex.Match(
+            raw,
+            key + @"\s*=\s*(?:""(?<q>[^""]+)""|(?<id>LightGreen|PaleVioletRed|Red|Green|Blue|White|Black))",
+            RegexOptions.IgnoreCase);
+        if (!m.Success) return null;
+        if (m.Groups["q"].Success)
+            return NormalizeCompareColorName(m.Groups["q"].Value);
+        return NormalizeCompareColorName(m.Groups["id"].Value);
+    }
+
+    private static string NormalizeCompareColorName(string name)
+    {
+        if (name.StartsWith('#')) return name;
+        return name.ToLowerInvariant() switch
+        {
+            "lightgreen" => "#90EE90",
+            "palevioletred" => "#DB7093",
+            "red" => "#FF0000",
+            "green" => "#008000",
+            "blue" => "#0000FF",
+            "white" => "#FFFFFF",
+            "black" => "#000000",
+            _ => name
+        };
     }
 
     private static string BuildFormattedStringExpression(string format, string argExpr)

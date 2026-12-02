@@ -93,5 +93,9 @@ public static class MauiBehaviorRemigrateContracts
             "ColorsConverter",
             ["mauiColorNames", "colorConverterMetrics", "items: (model at: #colorNames)", "selectedItem: (model at: #selectedColor)", "backgroundColor: (model at: #backgroundColor)"],
             ["selectColor"]),
+        new(
+            "CompareConverter",
+            ["Slider new", "min: 0", "max: 10", "compareConverter:", "setSliderValue", "#90EE90", "#DB7093"],
+            ["setSliderValue"]),
     ];
 }

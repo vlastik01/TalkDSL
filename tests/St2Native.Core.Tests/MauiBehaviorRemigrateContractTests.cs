@@ -91,6 +91,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ImageTouchBehavior", subjects);
         Assert.Contains("ByteArrayToImageSourceConverter", subjects);
         Assert.Contains("ColorsConverter", subjects);
+        Assert.Contains("CompareConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -388,6 +389,44 @@ public class MauiBehaviorRemigrateContractTests
                 </ContentPage>
                 """,
                 "namespace Test;\npublic partial class ColorsConverterViewModel { }\n"),
+
+            "CompareConverter" => (
+                "CompareConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.CompareConverterPage"
+                             x:DataType="local:CompareConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <x:Double x:Key="ComparingValue">5.0</x:Double>
+                            <local:CompareDoubleToColorConverter
+                                x:Key="isLargerThanOneConverter"
+                                ComparingValue="5"
+                                ComparisonOperator="Greater"
+                                FalseObject="PaleVioletRed"
+                                TrueObject="LightGreen" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="20">
+                        <Slider Maximum="10" Minimum="0" Value="{Binding SliderValue, Mode=TwoWay}" />
+                        <Label BackgroundColor="{Binding SliderValue, Converter={StaticResource isLargerThanOneConverter}}"
+                               Text="The background of this label will be green if the value of the slider is greater than 50%, and red otherwise."
+                               TextColor="Black" />
+                        <Label Text="{Binding SliderValue, Converter={mct:CompareConverter ComparingValue={StaticResource ComparingValue}, ComparisonOperator=GreaterOrEqual}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class CompareConverterViewModel {
+                    public double SliderValue { get; set; } = 0.5;
+                }
+                public class CompareDoubleToColorConverter { }
+                """),
 
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };

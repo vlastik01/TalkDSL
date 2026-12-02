@@ -457,6 +457,16 @@ public class SmalltalkInterpreter
             if (selector == "notEmpty") return str.Length > 0;
             if (selector == "asInteger")
                 return int.TryParse(str, out var n) ? n : 0;
+            if (selector == "asNumber")
+            {
+                if (double.TryParse(
+                        str.Trim(),
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var dn))
+                    return dn;
+                return 0.0;
+            }
             // MAUI NumericValidationBehavior — nil when not a number (NaN path).
             if (selector == "tryParseFloat")
             {
@@ -543,7 +553,18 @@ public class SmalltalkInterpreter
         if (receiver is int or long or double or float or decimal)
         {
             if (selector == "asInteger") return Convert.ToInt32(receiver);
-            if (selector == "asString") return Convert.ToString(receiver);
+            if (selector == "asNumber") return Convert.ToDouble(receiver);
+            if (selector == "asString") return Convert.ToString(receiver, System.Globalization.CultureInfo.InvariantCulture);
+            // MAUI CompareConverter — value compareConverter: op comparingValue: threshold [trueObject: t falseObject: f]
+            if (selector == "compareConverter:comparingValue:" && args.Length == 2)
+                return EvalCompareConverter(Convert.ToDouble(receiver), args[0], Convert.ToDouble(args[1] ?? 0), null, null);
+            if (selector == "compareConverter:comparingValue:trueObject:falseObject:" && args.Length == 4)
+                return EvalCompareConverter(
+                    Convert.ToDouble(receiver),
+                    args[0],
+                    Convert.ToDouble(args[1] ?? 0),
+                    args[2],
+                    args[3]);
             // MAUI NumericValidationBehavior.Interval — IEEERemainder with relative tolerance.
             if (selector == "isMultipleOf:" && args.Length > 0)
                 return IsNumericMultipleOf(Convert.ToDouble(receiver), Convert.ToDouble(args[0] ?? 0));
@@ -1196,6 +1217,37 @@ public class SmalltalkInterpreter
         var existing = dict.Keys.FirstOrDefault(k => (k is StSymbol ks ? ks.Name : k.ToString()) == keyStr);
         if (existing is not null) dict[existing] = val;
         else dict[key] = val;
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>CompareConverter</c> / sample <c>CompareDoubleToColorConverter</c>.
+    /// </summary>
+    private static object? EvalCompareConverter(
+        double value,
+        object? operatorRaw,
+        double comparingValue,
+        object? trueObject,
+        object? falseObject)
+    {
+        var opName = operatorRaw is StSymbol sym
+            ? sym.Name
+            : operatorRaw?.ToString()?.TrimStart('#') ?? "Equal";
+        var cmp = value.CompareTo(comparingValue);
+        var pass = opName.ToLowerInvariant() switch
+        {
+            "smaller" => cmp < 0,
+            "smallerorequal" => cmp <= 0,
+            "equal" => cmp == 0,
+            "notequal" => cmp != 0,
+            "greaterorequal" => cmp >= 0,
+            "greater" => cmp > 0,
+            _ => cmp == 0
+        };
+
+        var hasObjects = trueObject is not null || falseObject is not null;
+        if (hasObjects)
+            return pass ? (trueObject ?? false) : (falseObject ?? false);
+        return pass;
     }
 
     /// <summary>
