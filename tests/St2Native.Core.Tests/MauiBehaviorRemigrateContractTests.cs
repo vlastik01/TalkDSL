@@ -120,6 +120,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("StringToListConverter", subjects);
         Assert.Contains("TextCaseConverter", subjects);
         Assert.Contains("VariableMultiValueConverter", subjects);
+        Assert.Contains("FileSaver", subjects);
+        Assert.Contains("FolderPicker", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1476,6 +1478,69 @@ public class MauiBehaviorRemigrateContractTests
                     public bool IsGreaterThanGroupSwitch1On { get; set; }
                     public bool IsGreaterThanGroupSwitch2On { get; set; }
                     public bool IsGreaterThanGroupSwitch3On { get; set; }
+                }
+                """),
+
+            "FileSaver" => (
+                "FileSaverPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.FileSaverPage"
+                             x:DataType="local:FileSaverViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="FileSaver allows selecting target folder and saving files to the file system" />
+                        <Button Command="{Binding SaveFileCommand}" Text="Save using FileSaver from DI Container" />
+                        <Button Command="{Binding SaveFileStaticCommand}" Text="Save using static FileSaver" />
+                        <Button Command="{Binding SaveFileInstanceCommand}" Text="Save using new instance of FileSaver" />
+                        <ProgressBar Progress="{Binding Progress}" />
+                        <Label Text="{Binding Status}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class FileSaverViewModel {
+                    public double Progress { get; set; }
+                    public string Status { get; set; } = "";
+                    public bool PermissionsGranted { get; set; } = true;
+                    [RelayCommand] void SaveFile() { Status = "File is saved: ~/Documents/test.txt"; Progress = 1.0; }
+                    [RelayCommand] void SaveFileStatic() { Status = "File is saved: DCIM/test.txt"; Progress = 1.0; }
+                    [RelayCommand] void SaveFileInstance() { Status = "File is saved: ~/Downloads/toolkit.txt"; Progress = 1.0; }
+                }
+                """),
+
+            "FolderPicker" => (
+                "FolderPickerPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.FolderPickerPage"
+                             x:DataType="local:FolderPickerViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="FolderPicker allows you to pick a folder from the device" />
+                        <Button Command="{Binding PickFolderCommand}" Text="Pick Folder using FolderPicker from DI Container" />
+                        <Button Command="{Binding PickFolderStaticCommand}" Text="Pick Folder using static FolderPicker" />
+                        <Button Command="{Binding PickFolderInstanceCommand}" Text="Pick Folder using new instance of FolderPicker" />
+                        <Label Text="{Binding Status}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class FolderPickerViewModel {
+                    public string Status { get; set; } = "";
+                    public string PickedFolder { get; set; } = "";
+                    public bool PermissionsGranted { get; set; } = true;
+                    [RelayCommand] void PickFolder() { Status = "Folder is picked: ~/UserProfile/DCIM"; PickedFolder = "~/UserProfile/DCIM"; }
+                    [RelayCommand] void PickFolderStatic() { Status = "Folder is picked: /DCIM"; PickedFolder = "/DCIM"; }
+                    [RelayCommand] void PickFolderInstance() { Status = "Folder is picked: ~/Documents"; PickedFolder = "~/Documents"; }
                 }
                 """),
 

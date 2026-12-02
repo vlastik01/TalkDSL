@@ -7,19 +7,20 @@
 
 ## Implemented Smalltalk
 
-Permission gate + successful save path in `#status`.
-
 ```smalltalk
 "In update:model:"
 #saveFileStatic -> [
-    | next |
-    ((model at: #permissionsGranted) == true) ifFalse: [ ^ model ].
-    next := model at: #status putImmutable: 'File saved: DCIM/test.txt (declarative stub)'.
-    next at: #lastSavedPath putImmutable: 'DCIM/test.txt'
+    ((model at: #permissionsGranted) == true)
+        ifTrue: [
+            ((model
+                at: #status putImmutable: 'File is saved: DCIM/test.txt')
+                at: #lastSavedPath putImmutable: 'DCIM/test.txt')
+                at: #progress putImmutable: 1.0
+        ]
+        ifFalse: [ model ]
 ].
 ```
 
 ## Host / emitter notes
 
 - Prefer declarative MVU in `FileSaverPageApp` over Platforms/*.st.
-- Catalog symbol: `#saveFileStatic` (also ` #todoGap` when subject matches).

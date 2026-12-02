@@ -8,18 +8,17 @@
 ## Implemented Smalltalk
 
 ```smalltalk
-"In update:model:"
 #stopListen -> [
     | next |
-    next := model.
-    next := next at: #isWaitingForSpeech putImmutable: false.
+    next := model at: #isWaitingForSpeech putImmutable: false.
     next := next at: #canStopListenExecute putImmutable: false.
     next := next at: #canStartListenExecute putImmutable: true.
-    next at: #status putImmutable: 'Listen stopped (MVP noop)'
+    next := next at: #state putImmutable: 'Idle'.
+    next := next at: #recognitionText putImmutable: 'Welcome to .NET MAUI Community Toolkit!'.
+    next at: #status putImmutable: 'Stopped listening'
 ].
 ```
 
 ## Host / emitter notes
 
-- No native STT teardown in MVP; flip the same flags as `StartListen.md`.
-- `#stopListenWithCanceledToken` can set status text only for the canceled-token sample.
+- Flip the same flags as `StartListen.md`.

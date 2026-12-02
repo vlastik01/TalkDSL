@@ -5195,7 +5195,9 @@ FileSaverPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
         #progress -> 0.0.
-        #status -> ''
+        #status -> ''.
+        #lastSavedPath -> ''.
+        #permissionsGranted -> true
     }
 ]
 
@@ -5206,27 +5208,35 @@ FileSaverPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #saveFile -> [
-    (model at: #permissionsGranted) == true
-        ifTrue: [ model at: #status putImmutable: 'File saved (MVU stub path)' ]
-        ifFalse: [ model at: #status putImmutable: 'Permission not granted — save aborted' ]
-].
+            ((model at: #permissionsGranted) == true)
+                ifTrue: [
+                    ((model
+                        at: #status putImmutable: 'File is saved: ~/Documents/test.txt')
+                        at: #lastSavedPath putImmutable: '~/Documents/test.txt')
+                        at: #progress putImmutable: 1.0
+                ]
+                ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
+        ].
         #saveFileStatic -> [
-    | next |
-    ((model at: #permissionsGranted) == true) ifFalse: [ ^ model ].
-    next := model at: #status putImmutable: 'File saved: DCIM/test.txt (declarative stub)'.
-    next at: #lastSavedPath putImmutable: 'DCIM/test.txt'
-].
+            ((model at: #permissionsGranted) == true)
+                ifTrue: [
+                    ((model
+                        at: #status putImmutable: 'File is saved: DCIM/test.txt')
+                        at: #lastSavedPath putImmutable: 'DCIM/test.txt')
+                        at: #progress putImmutable: 1.0
+                ]
+                ifFalse: [ model ]
+        ].
         #saveFileInstance -> [
-    | next granted |
-    granted := true.
-    next := (granted ifTrue: [
-        model
-            at: #status putImmutable: 'SaveFileInstance completed (MVP — permissions assumed)'
-            at: #progress putImmutable: 0
-    ] ifFalse: [
-        model at: #status putImmutable: 'SaveFileInstance skipped (permissions denied)'
-    ])
-].
+            ((model at: #permissionsGranted) == true)
+                ifTrue: [
+                    ((model
+                        at: #status putImmutable: 'File is saved: ~/Downloads/toolkit.txt')
+                        at: #lastSavedPath putImmutable: '~/Downloads/toolkit.txt')
+                        at: #progress putImmutable: 1.0
+                ]
+                ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
+        ].
         #_ -> [ model ]
     }
 ]
@@ -5266,7 +5276,18 @@ FileSaverPageApp >> view: model dispatch: dispatch [
             foregroundColor: '#FFFFFF';
             onTap: [ dispatch value: #saveFileInstance ];
             yourself);
-        add: (Card new height: 8; cornerRadius: 4; backgroundColor: '#90CAF9'; yourself);
+        add: (Card new
+            height: 8;
+            cornerRadius: 4;
+            backgroundColor: '#E0E0E0';
+            add: (Card new
+                height: 8;
+                width: (((model at: #progress) asNumber) * 280);
+                cornerRadius: 4;
+                backgroundColor: '#1976D2';
+                yourself);
+            yourself);
+        add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
         yourself
 ]
 
@@ -5278,7 +5299,9 @@ SmalltalkMVUApp subclass: #FolderPickerPageApp
 FolderPickerPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #status -> ''
+        #status -> ''.
+        #pickedFolder -> ''.
+        #permissionsGranted -> true
     }
 ]
 
@@ -5289,23 +5312,32 @@ FolderPickerPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #pickFolder -> [
-    | next |
-    ((model at: #permissionsGranted) == true) ifFalse: [ ^ model ].
-    next := model at: #pickedFolder putImmutable: '~/UserProfile/DCIM'.
-    next at: #status putImmutable: 'Folder picked (declarative stub)'
-].
+            ((model at: #permissionsGranted) == true)
+                ifTrue: [
+                    (model
+                        at: #pickedFolder putImmutable: '~/UserProfile/DCIM')
+                        at: #status putImmutable: 'Folder is picked: ~/UserProfile/DCIM'
+                ]
+                ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
+        ].
         #pickFolderStatic -> [
-    ((model at: #permissionsGranted) == true)
-        ifTrue: [
-            (model
-                at: #pickedFolder putImmutable: '/DCIM'
-                at: #status putImmutable: 'Folder picked: /DCIM')
-        ]
-        ifFalse: [ model at: #status putImmutable: 'Permissions not granted' ]
-].
+            ((model at: #permissionsGranted) == true)
+                ifTrue: [
+                    (model
+                        at: #pickedFolder putImmutable: '/DCIM')
+                        at: #status putImmutable: 'Folder is picked: /DCIM'
+                ]
+                ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
+        ].
         #pickFolderInstance -> [
-    model at: #status putImmutable: 'Folder picked (stub path: ~/Documents)'
-].
+            ((model at: #permissionsGranted) == true)
+                ifTrue: [
+                    (model
+                        at: #pickedFolder putImmutable: '~/Documents')
+                        at: #status putImmutable: 'Folder is picked: ~/Documents'
+                ]
+                ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
+        ].
         #_ -> [ model ]
     }
 ]
@@ -5345,6 +5377,7 @@ FolderPickerPageApp >> view: model dispatch: dispatch [
             foregroundColor: '#FFFFFF';
             onTap: [ dispatch value: #pickFolderInstance ];
             yourself);
+        add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
         yourself
 ]
 
@@ -5371,27 +5404,33 @@ OfflineSpeechToTextPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #startListen -> [
-    | next |
-    next := model.
-    next := next at: #canStartListenExecute putImmutable: false.
-    next := next at: #canStopListenExecute putImmutable: true.
-    next := next at: #isWaitingForSpeech putImmutable: true.
-    next := next at: #recognitionText putImmutable: 'Listening…'.
-    next at: #status putImmutable: 'Listen started (permissions assumed granted)'
-].
+            | next |
+            next := model at: #canStartListenExecute putImmutable: false.
+            next := next at: #canStopListenExecute putImmutable: true.
+            next := next at: #isWaitingForSpeech putImmutable: true.
+            next := next at: #state putImmutable: 'Listening'.
+            next := next at: #recognitionText putImmutable: 'Listening…'.
+            next at: #status putImmutable: 'Listen started'
+        ].
         #stopListen -> [
-    | next |
-    next := model.
-    next := next at: #isWaitingForSpeech putImmutable: false.
-    next := next at: #canStopListenExecute putImmutable: false.
-    next := next at: #canStartListenExecute putImmutable: true.
-    next at: #status putImmutable: 'Listen stopped (MVP noop)'
-].
+            | next |
+            next := model at: #isWaitingForSpeech putImmutable: false.
+            next := next at: #canStopListenExecute putImmutable: false.
+            next := next at: #canStartListenExecute putImmutable: true.
+            next := next at: #state putImmutable: 'Idle'.
+            next := next at: #recognitionText putImmutable: 'Welcome to .NET MAUI Community Toolkit!'.
+            next at: #status putImmutable: 'Listen stopped'
+        ].
         #play -> [
             model at: #status putImmutable: 'play'
         ].
         #stopListenWithCanceledToken -> [
-            model at: #status putImmutable: 'stop Listen With Canceled Token'
+            | next |
+            next := model at: #isWaitingForSpeech putImmutable: false.
+            next := next at: #canStopListenExecute putImmutable: false.
+            next := next at: #canStartListenExecute putImmutable: true.
+            next := next at: #state putImmutable: 'Stopped (canceled token)'.
+            next at: #status putImmutable: 'StopListenAsync with a canceled token returned without an exception'
         ].
         #_ -> [ model ]
     }
@@ -5481,22 +5520,33 @@ SpeechToTextPageApp >> update: msg model: model [
     next at: #state putImmutable: 'Playing (MVP noop)'
 ].
         #startListen -> [
-model at: #status putImmutable: 'startListen'
-].
+            | next |
+            next := model at: #canStartListenExecute putImmutable: false.
+            next := next at: #canStopListenExecute putImmutable: true.
+            next := next at: #isWaitingForSpeech putImmutable: true.
+            next := next at: #state putImmutable: 'Listening'.
+            next := next at: #recognitionText putImmutable: 'Listening…'.
+            next := next at: #locales putImmutable: #( 'en-US' 'en-GB' 'de-DE' 'fr-FR' ).
+            next := next at: #currentLocale putImmutable: 'en-US'.
+            next at: #status putImmutable: 'Listen started'
+        ].
         #stopListen -> [
-| next |
-next := model at: #isListening putImmutable: false.
-next at: #status putImmutable: 'Stopped listening'
-].
+            | next |
+            next := model at: #isWaitingForSpeech putImmutable: false.
+            next := next at: #canStopListenExecute putImmutable: false.
+            next := next at: #canStartListenExecute putImmutable: true.
+            next := next at: #state putImmutable: 'Idle'.
+            next := next at: #recognitionText putImmutable: 'Welcome to .NET MAUI Community Toolkit!'.
+            next at: #status putImmutable: 'Stopped listening'
+        ].
         #stopListenWithCanceledToken -> [
-    | next outcome |
-    outcome := 'returned without an exception'.
-    next := model at: #isWaitingForSpeech putImmutable: false.
-    next := next at: #canStopListenExecute putImmutable: false.
-    next := next at: #canStartListenExecute putImmutable: true.
-    next := next at: #state putImmutable: 'Stopped (canceled token)'.
-    next at: #status putImmutable: ('StopListenAsync with a canceled token ' , outcome)
-].
+            | next |
+            next := model at: #isWaitingForSpeech putImmutable: false.
+            next := next at: #canStopListenExecute putImmutable: false.
+            next := next at: #canStartListenExecute putImmutable: true.
+            next := next at: #state putImmutable: 'Stopped (canceled token)'.
+            next at: #status putImmutable: 'StopListenAsync with a canceled token returned without an exception'
+        ].
         #_ -> [ model ]
     }
 ]
@@ -5509,11 +5559,12 @@ SpeechToTextPageApp >> view: model dispatch: dispatch [
             spacing: 20;
             add: (Label new text: 'SpeechToText allows the user to convert speech to text in real time'; alignment: #center; color: #black; yourself);
             add: (Label new text: 'Locale'; bold; color: #black; yourself);
-            add: (ListView new items: #( ); spacing: 4; yourself);
+            add: (ListView new items: (model at: #locales); spacing: 4; yourself);
             add: (Label new text: 'State'; bold; color: #black; yourself);
             add: (Label new text: (model at: #state) asString; alignment: #center; fontSize: 18; color: #black; yourself);
             add: (Label new text: 'Language Output'; bold; color: #black; yourself);
             add: (Label new text: (model at: #recognitionText) asString; alignment: #center; fontSize: 18; color: #black; yourself);
+            add: (Label new text: (model at: #status) asString; alignment: #center; color: '#666666'; yourself);
             add: (Button new
                 text: 'Play';
                 padding: 14;

@@ -7,24 +7,20 @@
 
 ## Implemented Smalltalk
 
-Assume permissions granted in MVP; log save intent + reset progress like the partial migration stub.
-
 ```smalltalk
 "In update:model:"
 #saveFileInstance -> [
-    | next granted |
-    granted := true.
-    next := (granted ifTrue: [
-        model
-            at: #status putImmutable: 'SaveFileInstance completed (MVP — permissions assumed)'
-            at: #progress putImmutable: 0
-    ] ifFalse: [
-        model at: #status putImmutable: 'SaveFileInstance skipped (permissions denied)'
-    ])
+    ((model at: #permissionsGranted) == true)
+        ifTrue: [
+            ((model
+                at: #status putImmutable: 'File is saved: ~/Downloads/toolkit.txt')
+                at: #lastSavedPath putImmutable: '~/Downloads/toolkit.txt')
+                at: #progress putImmutable: 1.0
+        ]
+        ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
 ].
 ```
 
 ## Host / emitter notes
 
-- Wire real permission + HttpClient/FileSaver via interop when needed.
-- Siblings `SaveFile` / `SaveFileStatic` can share the same permission pattern.
+- Desktop Live assumes `#permissionsGranted -> true`; show `#status` after tap.

@@ -1,25 +1,26 @@
 # Migration gap — PickFolder
 
 - **Category:** `Other`
-- **Source:** `FolderPickerViewModel` permission gate
-- **Message:** Complex conditional statement: `if (!await ArePermissionsGranted()) { return; }`
+- **Source:** `FolderPickerViewModel.PickFolder`
+- **Message:** Permissions + FolderPicker platform API.
 - **Status:** Resolved (bundled SmallSharp catalog).
 
 ## Implemented Smalltalk
 
-Early-return when `#permissionsGranted` is false.
-
 ```smalltalk
-"In update:model:"
+#permissionsGranted -> true.
+
 #pickFolder -> [
-    | next |
-    ((model at: #permissionsGranted) == true) ifFalse: [ ^ model ].
-    next := model at: #pickedFolder putImmutable: '~/UserProfile/DCIM'.
-    next at: #status putImmutable: 'Folder picked (declarative stub)'
+    ((model at: #permissionsGranted) == true)
+        ifTrue: [
+            (model
+                at: #pickedFolder putImmutable: '~/UserProfile/DCIM')
+                at: #status putImmutable: 'Folder is picked: ~/UserProfile/DCIM'
+        ]
+        ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
 ].
 ```
 
 ## Host / emitter notes
 
-- Prefer declarative MVU in `FolderPickerPageApp` over Platforms/*.st.
-- Catalog symbol: `#pickFolder` (also ` #todoGap` when subject matches).
+- Desktop Live assumes permission granted; show `#status` Label.

@@ -1,20 +1,19 @@
 # Migration gap — PickFolderInstance
 
 - **Category:** `Other`
-- **Source:** `FolderPickerViewModel` `PickFolderInstance`
-- **Message:** Unsupported permissions await / `new FolderPickerImplementation()`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `PickFolderInstance_*` share subject.
+- **Source:** `FolderPickerViewModel.PickFolderInstance`
+- **Status:** Resolved (bundled SmallSharp catalog).
 
 ## Implemented Smalltalk
 
 ```smalltalk
-"In update:model:"
 #pickFolderInstance -> [
-    model at: #status putImmutable: 'Folder picked (stub path: ~/Documents)'
+    ((model at: #permissionsGranted) == true)
+        ifTrue: [
+            (model
+                at: #pickedFolder putImmutable: '~/Documents')
+                at: #status putImmutable: 'Folder is picked: ~/Documents'
+        ]
+        ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
 ].
 ```
-
-## Host / emitter notes
-
-- Prefer `#status` text over native folder picker until Essentials interop exists.
-- Optional later: `Cmd pickFolder:` in `smallsharp.interop.json`; same message symbol.

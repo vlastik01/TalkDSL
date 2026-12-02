@@ -225,5 +225,25 @@ public static class MauiBehaviorRemigrateContracts
                 "setIsAllGroupSwitch1On"
             ],
             ["setIsAllGroupSwitch1On", "setIsAnyGroupSwitch1On", "setIsGreaterThanGroupSwitch1On"]),
+        new(
+            "FileSaver",
+            [
+                "permissionsGranted -> true",
+                "File is saved:",
+                "saveFile",
+                "saveFileStatic",
+                "saveFileInstance"
+            ],
+            ["saveFile", "saveFileStatic", "saveFileInstance"]),
+        new(
+            "FolderPicker",
+            [
+                "permissionsGranted -> true",
+                "Folder is picked:",
+                "pickFolder",
+                "pickFolderStatic",
+                "pickFolderInstance"
+            ],
+            ["pickFolder", "pickFolderStatic", "pickFolderInstance"]),
     ];
 }
