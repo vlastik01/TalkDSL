@@ -1960,6 +1960,9 @@ public static class SmallSharpMvuEmitter
             if (TryEmitIsListNullOrEmptyConverterExpr(binding, ctx, out var listEmptyExpr))
                 return listEmptyExpr;
 
+            if (TryEmitIsNullConverterExpr(binding, ctx, out var isNullExpr))
+                return isNullExpr;
+
             var prop = ctx.EnsureProperty(binding.Path);
             // DateTimeOffsetConverter demo Label shows "M/d/yyyy h:mm:ss tt +00:00".
             if (ctx.DateTimeOffsetKeys.Contains(prop.Key))
@@ -2418,6 +2421,29 @@ public static class SmallSharpMvuEmitter
             return false;
         var prop = ctx.EnsureProperty(binding.Path);
         expr = $"(((model at: #{prop.Key}) asNumber) asIntToBool) asString";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower <c>IsNullConverter</c> / <c>IsNotNullConverter</c> Text bindings to
+    /// <c>isNil</c> / <c>notNil</c> (bool <c>asString</c> → True/False).
+    /// </summary>
+    private static bool TryEmitIsNullConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        var isNotNull = raw.Contains("IsNotNullConverter", StringComparison.OrdinalIgnoreCase);
+        var isNull = raw.Contains("IsNullConverter", StringComparison.OrdinalIgnoreCase) && !isNotNull;
+        if (!isNotNull && !isNull)
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        expr = isNotNull
+            ? $"((model at: #{prop.Key}) notNil) asString"
+            : $"((model at: #{prop.Key}) isNil) asString";
         return true;
     }
 

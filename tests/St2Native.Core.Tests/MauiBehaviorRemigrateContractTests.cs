@@ -104,6 +104,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("IsListNotNullOrEmptyConverter", subjects);
         Assert.Contains("IsListNullOrEmptyConverter", subjects);
         Assert.Contains("IsNotEqualConverter", subjects);
+        Assert.Contains("IsNotNullConverter", subjects);
+        Assert.Contains("IsNullConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -846,6 +848,74 @@ public class MauiBehaviorRemigrateContractTests
                 namespace Test;
                 public partial class IsNotEqualConverterViewModel {
                     public string InputValue { get; set; } = "";
+                }
+                """),
+
+            "IsNotNullConverter" => (
+                "IsNotNullConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsNotNullConverterPage"
+                             x:DataType="local:IsNotNullConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsNotNullConverter x:Key="IsNotNullConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Is Default Value Not Null?" />
+                        <Label Text="{Binding IntCheck, Converter={StaticResource IsNotNullConverter}}" />
+                        <Label Text="{Binding ListCheck, Converter={StaticResource IsNotNullConverter}}" />
+                        <Label Text="{Binding StringCheck, Converter={StaticResource IsNotNullConverter}}" />
+                        <Label Text="{Binding ObjectCheck, Converter={StaticResource IsNotNullConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsNotNullConverterViewModel {
+                    public int IntCheck { get; set; }
+                    public System.Collections.Generic.List<string>? ListCheck { get; set; }
+                    public string? StringCheck { get; set; }
+                    public object? ObjectCheck { get; set; }
+                }
+                """),
+
+            "IsNullConverter" => (
+                "IsNullConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsNullConverterPage"
+                             x:DataType="local:IsNullConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsNullConverter x:Key="IsNullConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Is Default Value Null?" />
+                        <Label Text="{Binding IntCheck, Converter={StaticResource IsNullConverter}}" />
+                        <Label Text="{Binding ListCheck, Converter={StaticResource IsNullConverter}}" />
+                        <Label Text="{Binding StringCheck, Converter={StaticResource IsNullConverter}}" />
+                        <Label Text="{Binding ObjectCheck, Converter={StaticResource IsNullConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsNullConverterViewModel {
+                    public int IntCheck { get; set; }
+                    public System.Collections.Generic.List<string>? ListCheck { get; set; }
+                    public string? StringCheck { get; set; }
+                    public object? ObjectCheck { get; set; }
                 }
                 """),
 

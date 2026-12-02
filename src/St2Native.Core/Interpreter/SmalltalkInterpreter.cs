@@ -250,7 +250,16 @@ public class SmalltalkInterpreter
             return target;
         }
 
-        if (receiver is null) return null;
+        // nil / object null checks (MAUI IsNullConverter / IsNotNullConverter).
+        if (receiver is null)
+        {
+            if (selector == "isNil") return true;
+            if (selector == "notNil") return false;
+            return null;
+        }
+
+        if (selector == "isNil") return false;
+        if (selector == "notNil") return true;
 
         if (receiver is SuperRef sref)
         {

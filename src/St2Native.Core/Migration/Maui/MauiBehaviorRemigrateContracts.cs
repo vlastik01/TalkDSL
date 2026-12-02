@@ -145,5 +145,13 @@ public static class MauiBehaviorRemigrateContracts
             "IsNotEqualConverter",
             ["isEqualTo:", "No, it does not", "Yes, it does!", "setInputValue"],
             ["setInputValue"]),
+        new(
+            "IsNotNullConverter",
+            ["notNil", "intCheck", "listCheck -> nil", "Is Default Value Not Null"],
+            []),
+        new(
+            "IsNullConverter",
+            ["isNil", "intCheck", "listCheck -> nil", "Is Default Value Null"],
+            []),
     ];
 }

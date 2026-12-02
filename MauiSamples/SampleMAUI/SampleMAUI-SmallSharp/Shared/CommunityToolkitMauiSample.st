@@ -4189,9 +4189,9 @@ IsNotNullConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
         #intCheck -> 0.
-        #listCheck -> #( ).
-        #stringCheck -> ''.
-        #objectCheck -> ''
+        #listCheck -> nil.
+        #stringCheck -> nil.
+        #objectCheck -> nil
     }
 ]
 
@@ -4218,22 +4218,22 @@ IsNotNullConverterPageApp >> view: model dispatch: dispatch [
         add: (HorizontalStack new
             spacing: 8;
             add: (Label new text: 'int'; alignment: #start; color: '#888888'; yourself);
-            add: (Label new text: (model at: #intCheck) asString; color: '#888888'; yourself);
+            add: (Label new text: ((model at: #intCheck) notNil) asString; color: '#888888'; yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
             add: (Label new text: 'List<string>?'; color: '#888888'; yourself);
-            add: (Label new text: (model at: #listCheck) asString; color: '#888888'; yourself);
+            add: (Label new text: ((model at: #listCheck) notNil) asString; color: '#888888'; yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
             add: (Label new text: 'string?'; color: '#888888'; yourself);
-            add: (Label new text: (model at: #stringCheck) asString; color: '#888888'; yourself);
+            add: (Label new text: ((model at: #stringCheck) notNil) asString; color: '#888888'; yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
             add: (Label new text: 'object?'; color: '#888888'; yourself);
-            add: (Label new text: (model at: #objectCheck) asString; color: '#888888'; yourself);
+            add: (Label new text: ((model at: #objectCheck) notNil) asString; color: '#888888'; yourself);
             yourself);
         yourself
 ]
@@ -4247,9 +4247,9 @@ IsNullConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
         #intCheck -> 0.
-        #listCheck -> #( ).
-        #stringCheck -> ''.
-        #objectCheck -> ''
+        #listCheck -> nil.
+        #stringCheck -> nil.
+        #objectCheck -> nil
     }
 ]
 
@@ -4276,22 +4276,22 @@ IsNullConverterPageApp >> view: model dispatch: dispatch [
         add: (HorizontalStack new
             spacing: 8;
             add: (Label new text: 'int'; alignment: #start; color: '#888888'; yourself);
-            add: (Label new text: (model at: #intCheck) asString; color: '#888888'; yourself);
+            add: (Label new text: ((model at: #intCheck) isNil) asString; color: '#888888'; yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
             add: (Label new text: 'List<string>?'; color: '#888888'; yourself);
-            add: (Label new text: (model at: #listCheck) asString; color: '#888888'; yourself);
+            add: (Label new text: ((model at: #listCheck) isNil) asString; color: '#888888'; yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
             add: (Label new text: 'string?'; color: '#888888'; yourself);
-            add: (Label new text: (model at: #stringCheck) asString; color: '#888888'; yourself);
+            add: (Label new text: ((model at: #stringCheck) isNil) asString; color: '#888888'; yourself);
             yourself);
         add: (HorizontalStack new
             spacing: 8;
             add: (Label new text: 'object?'; color: '#888888'; yourself);
-            add: (Label new text: (model at: #objectCheck) asString; color: '#888888'; yourself);
+            add: (Label new text: ((model at: #objectCheck) isNil) asString; color: '#888888'; yourself);
             yourself);
         yourself
 ]

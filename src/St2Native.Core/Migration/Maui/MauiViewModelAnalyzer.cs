@@ -1320,6 +1320,10 @@ public static class MauiViewModelAnalyzer
 
     private static string ConvertDefaultExpression(ExpressionSyntax? expr, string typeStr, bool isCollection)
     {
+        // Nullable collection/reference with no initializer → null (not empty list / '').
+        if (expr is null && typeStr.Trim().EndsWith('?', StringComparison.Ordinal))
+            return "nil";
+
         if (isCollection)
         {
             if (expr is ObjectCreationExpressionSyntax { Initializer: not null } oc)
@@ -1357,6 +1361,10 @@ public static class MauiViewModelAnalyzer
             var lit = ConvertSimpleLiteral(expr);
             if (lit is not null) return lit;
         }
+
+        // C# nullable reference/value types without an initializer default to null.
+        if (typeStr.Trim().EndsWith('?', StringComparison.Ordinal))
+            return "nil";
 
         var lower = typeStr.TrimEnd('?').ToLowerInvariant();
         return lower switch
