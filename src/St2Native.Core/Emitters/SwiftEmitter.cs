@@ -1092,6 +1092,20 @@ public enum SmallSharpHttp {
             return String(data: data, encoding: .utf8) ?? ""
         })
     }
+
+    public static func getBytes(_ urlObj: Any?) -> SmallSharpTask {
+        let urlStr = ssAsString(urlObj)
+        return SmallSharpTask(_Concurrency.Task.detached {
+            guard let url = URL(string: urlStr) else {
+                throw SmallSharpTaskError("Invalid URL: \(urlStr)")
+            }
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+                throw SmallSharpTaskError("HTTP \(http.statusCode) (\(urlStr))")
+            }
+            return data.base64EncodedString()
+        })
+    }
 }
 
 public indirect enum SmallSharpCmd: @unchecked Sendable, CustomStringConvertible {
@@ -2197,6 +2211,8 @@ public struct SmallSharpMVUHostView: View {
                 return $"SmallSharpTask.all({swiftArgs[0]})";
             if (recvTrim == "Http" && selector == "get:" && swiftArgs.Count == 1)
                 return $"SmallSharpHttp.get({swiftArgs[0]})";
+            if (recvTrim == "Http" && selector == "getBytes:" && swiftArgs.Count == 1)
+                return $"SmallSharpHttp.getBytes({swiftArgs[0]})";
             if (recvTrim == "Cmd" && selector is "ofMsg:" or "dispatch:" && swiftArgs.Count == 1)
                 return $"SmallSharpCmd.ofMsg({swiftArgs[0]})";
             if (recvTrim == "Cmd" && selector is "delay:msg:" or "delay:dispatch:" && swiftArgs.Count == 2)

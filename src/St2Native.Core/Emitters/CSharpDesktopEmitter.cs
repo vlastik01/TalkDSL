@@ -1306,7 +1306,18 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 Bitmap? bmp = null;
                 try
                 {
-                    if (Uri.TryCreate(src, UriKind.Absolute, out var uri) &&
+                    if (src.StartsWith("data:image", StringComparison.OrdinalIgnoreCase))
+                    {
+                        const string marker = ";base64,";
+                        var idx = src.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                        if (idx >= 0)
+                        {
+                            var bytes = Convert.FromBase64String(src[(idx + marker.Length)..].Trim());
+                            using var ms = new MemoryStream(bytes);
+                            bmp = new Bitmap(ms);
+                        }
+                    }
+                    else if (Uri.TryCreate(src, UriKind.Absolute, out var uri) &&
                         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
                         !src.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
                     {

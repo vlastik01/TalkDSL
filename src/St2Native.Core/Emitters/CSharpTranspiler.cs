@@ -732,12 +732,28 @@ public static class SmallSharpHttp
         return new SmallSharpTask(RunGetAsync(url, cts.Token), cts);
     }
 
+    public static SmallSharpTask GetBytes(object? urlObj)
+    {
+        var url = SmallSharpRuntime.AsString(urlObj);
+        var cts = new CancellationTokenSource();
+        return new SmallSharpTask(RunGetBytesAsync(url, cts.Token), cts);
+    }
+
     private static async Task<object?> RunGetAsync(string url, CancellationToken ct)
     {
         using var resp = await SharedClient.GetAsync(url, ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
             throw new SmallSharpTaskException($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase} ({url})");
         return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task<object?> RunGetBytesAsync(string url, CancellationToken ct)
+    {
+        using var resp = await SharedClient.GetAsync(url, ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw new SmallSharpTaskException($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase} ({url})");
+        var bytes = await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        return Convert.ToBase64String(bytes);
     }
 }
 
@@ -1820,6 +1836,8 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"SmallSharpTask.All({csArgs[0]})";
         if (recvTrim == "Http" && selector == "get:" && csArgs.Count == 1)
             return $"SmallSharpHttp.Get({csArgs[0]})";
+        if (recvTrim == "Http" && selector == "getBytes:" && csArgs.Count == 1)
+            return $"SmallSharpHttp.GetBytes({csArgs[0]})";
         if (recvTrim == "Cmd" && selector is "ofMsg:" or "dispatch:" && csArgs.Count == 1)
             return $"SmallSharpCmd.OfMsg({csArgs[0]})";
         if (recvTrim == "Cmd" && selector is "delay:msg:" or "delay:dispatch:" && csArgs.Count == 2)

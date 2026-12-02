@@ -163,7 +163,11 @@ public sealed record HttpGetCmdOp(
     string? ErrorTargetKey,
     string? StatusTargetKey,
     string LoadedMsgSymbol,
-    string FailedMsgSymbol) : MauiActionOp;
+    string FailedMsgSymbol,
+    bool AsBytes = false,
+    string? BusyFlagKey = null,
+    string? SuccessLabelKey = null,
+    string? SuccessLabelExpr = null) : MauiActionOp;
 
 public sealed record UnsupportedStatementOp(string RawCSharp, string Reason, int Line) : MauiActionOp;
 

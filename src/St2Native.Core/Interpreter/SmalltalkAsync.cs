@@ -109,6 +109,19 @@ public sealed class StTask
         return new StTask(task, cts, $"Http get: {url}", originSummary);
     }
 
+    /// <summary>
+    /// HTTP GET returning a Base64 string of the response body (MAUI <c>GetByteArrayAsync</c> stand-in).
+    /// </summary>
+    public static StTask HttpGetBytes(string url, string? originSummary = null, CancellationToken externalToken = default)
+    {
+        var cts = externalToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(externalToken)
+            : new CancellationTokenSource();
+
+        var task = RunHttpGetBytesAsync(url, cts.Token);
+        return new StTask(task, cts, $"Http getBytes: {url}", originSummary);
+    }
+
     private static async Task<object?> RunHttpGetAsync(string url, CancellationToken ct)
     {
         using var response = await SharedHttpClient.GetAsync(url, ct).ConfigureAwait(false);
@@ -117,6 +130,17 @@ public sealed class StTask
             throw new StTaskException($"HTTP {(int)response.StatusCode} {response.ReasonPhrase} ({url})");
         }
         return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task<object?> RunHttpGetBytesAsync(string url, CancellationToken ct)
+    {
+        using var response = await SharedHttpClient.GetAsync(url, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new StTaskException($"HTTP {(int)response.StatusCode} {response.ReasonPhrase} ({url})");
+        }
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        return Convert.ToBase64String(bytes);
     }
 
     public static StTask All(IEnumerable<object?> items, CancellationToken externalToken = default)

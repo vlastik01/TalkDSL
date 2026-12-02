@@ -338,7 +338,14 @@ public static class MauiViewModelAnalyzer
                 foreach (var v in localDecl.Declaration.Variables)
                 {
                     if (v.Initializer?.Value is AwaitExpressionSyntax awaitExpr &&
-                        TryExtractHttpGetUrl(awaitExpr.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var urlExpr))
+                        TryExtractHttpGet(
+                            awaitExpr.Expression,
+                            propByClr,
+                            backingFieldToProp,
+                            locals,
+                            cmd.ParameterName,
+                            out var urlExpr,
+                            out var asBytes))
                     {
                         var localName = v.Identifier.Text;
                         // Peek ahead to see which property receives this local variable.
@@ -346,14 +353,14 @@ public static class MauiViewModelAnalyzer
                         if (consumedIdx > i) i = consumedIdx;
 
                         var statusProp = FindStatusProperty(propByClr);
-                        cmd.Operations.Add(new HttpGetCmdOp(
-                            UrlExpr: urlExpr,
-                            KeySymbol: cmd.MessageSymbol,
-                            ResultTargetKey: resultTarget,
-                            ErrorTargetKey: resultTarget,
-                            StatusTargetKey: statusProp?.Key,
-                            LoadedMsgSymbol: cmd.MessageSymbol + "Loaded",
-                            FailedMsgSymbol: cmd.MessageSymbol + "Failed"));
+                        cmd.Operations.Add(MakeHttpGetOp(
+                            urlExpr,
+                            cmd.MessageSymbol,
+                            resultTarget,
+                            resultTarget,
+                            statusProp?.Key,
+                            propByClr,
+                            asBytes));
                         handled = true;
                         break;
                     }
@@ -442,6 +449,9 @@ public static class MauiViewModelAnalyzer
         string? resultTarget = null;
         string? statusTarget = null;
         string? errorTarget = null;
+        string? successLabelKey = null;
+        string? successLabelExpr = null;
+        var asBytes = false;
         var preOps = new List<MauiActionOp>();
 
         foreach (var s in stmts)
@@ -451,10 +461,16 @@ public static class MauiViewModelAnalyzer
                 foreach (var v in ld.Declaration.Variables)
                 {
                     if (v.Initializer?.Value is AwaitExpressionSyntax aw &&
-                        TryExtractHttpGetUrl(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var u))
+                        TryExtractHttpGet(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var u, out var bytes))
                     {
                         urlExpr = u;
+                        asBytes = bytes;
                         resultLocal = v.Identifier.Text;
+                    }
+                    else if (v.Initializer is not null &&
+                             TryTranslateExpr(v.Initializer.Value, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var localExpr))
+                    {
+                        locals[v.Identifier.Text] = localExpr;
                     }
                 }
                 continue;
@@ -466,9 +482,10 @@ public static class MauiViewModelAnalyzer
                 if (target is null) continue;
 
                 if (assign.Right is AwaitExpressionSyntax aw &&
-                    TryExtractHttpGetUrl(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var u))
+                    TryExtractHttpGet(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var u, out var bytes))
                 {
                     urlExpr = u;
+                    asBytes = bytes;
                     resultTarget = target.Key;
                     continue;
                 }
@@ -489,10 +506,15 @@ public static class MauiViewModelAnalyzer
                             statusTarget = target.Key;
                     }
                 }
-                else
+                else if (TryTranslateExpr(assign.Right, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var postExpr))
                 {
                     if (target.Key.Contains("status", StringComparison.OrdinalIgnoreCase))
                         statusTarget = target.Key;
+                    else if (target.Key.Contains("label", StringComparison.OrdinalIgnoreCase))
+                    {
+                        successLabelKey = target.Key;
+                        successLabelExpr = postExpr;
+                    }
                 }
             }
         }
@@ -519,14 +541,16 @@ public static class MauiViewModelAnalyzer
         statusTarget ??= FindStatusProperty(propByClr)?.Key;
 
         cmd.Operations.AddRange(preOps);
-        cmd.Operations.Add(new HttpGetCmdOp(
-            UrlExpr: urlExpr,
-            KeySymbol: cmd.MessageSymbol,
-            ResultTargetKey: resultTarget,
-            ErrorTargetKey: errorTarget,
-            StatusTargetKey: statusTarget,
-            LoadedMsgSymbol: cmd.MessageSymbol + "Loaded",
-            FailedMsgSymbol: cmd.MessageSymbol + "Failed"));
+        cmd.Operations.Add(MakeHttpGetOp(
+            urlExpr,
+            cmd.MessageSymbol,
+            resultTarget,
+            errorTarget,
+            statusTarget,
+            propByClr,
+            asBytes,
+            successLabelKey,
+            successLabelExpr));
         return true;
     }
 
@@ -669,17 +693,24 @@ public static class MauiViewModelAnalyzer
 
             // Async Http assignment directly: Response = await _http.GetStringAsync(...)
             if (assign.Right is AwaitExpressionSyntax aw &&
-                TryExtractHttpGetUrl(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var urlExpr))
+                TryExtractHttpGet(
+                    aw.Expression,
+                    propByClr,
+                    backingFieldToProp,
+                    locals,
+                    cmd.ParameterName,
+                    out var urlExpr,
+                    out var asBytes))
             {
                 var statusProp = FindStatusProperty(propByClr);
-                cmd.Operations.Add(new HttpGetCmdOp(
-                    UrlExpr: urlExpr,
-                    KeySymbol: cmd.MessageSymbol,
-                    ResultTargetKey: target.Key,
-                    ErrorTargetKey: target.Key,
-                    StatusTargetKey: statusProp?.Key,
-                    LoadedMsgSymbol: cmd.MessageSymbol + "Loaded",
-                    FailedMsgSymbol: cmd.MessageSymbol + "Failed"));
+                cmd.Operations.Add(MakeHttpGetOp(
+                    urlExpr,
+                    cmd.MessageSymbol,
+                    target.Key,
+                    target.Key,
+                    statusProp?.Key,
+                    propByClr,
+                    asBytes));
                 return true;
             }
 
@@ -788,6 +819,35 @@ public static class MauiViewModelAnalyzer
         return false;
     }
 
+    private static HttpGetCmdOp MakeHttpGetOp(
+        string urlExpr,
+        string keySymbol,
+        string? resultTarget,
+        string? errorTarget,
+        string? statusTarget,
+        Dictionary<string, MauiStateProperty> propByClr,
+        bool asBytes,
+        string? successLabelKey = null,
+        string? successLabelExpr = null)
+    {
+        successLabelKey ??= FindLabelTextKey(propByClr);
+        if (successLabelKey is not null && string.IsNullOrWhiteSpace(successLabelExpr) && asBytes)
+            successLabelExpr = "'The above image was downloaded as a byte[]'";
+
+        return new HttpGetCmdOp(
+            UrlExpr: urlExpr,
+            KeySymbol: keySymbol,
+            ResultTargetKey: resultTarget,
+            ErrorTargetKey: errorTarget,
+            StatusTargetKey: statusTarget,
+            LoadedMsgSymbol: keySymbol + "Loaded",
+            FailedMsgSymbol: keySymbol + "Failed",
+            AsBytes: asBytes,
+            BusyFlagKey: FindBusyFlagKey(propByClr),
+            SuccessLabelKey: successLabelKey,
+            SuccessLabelExpr: successLabelExpr);
+    }
+
     private static bool TryExtractHttpGetUrl(
         ExpressionSyntax expr,
         Dictionary<string, MauiStateProperty> propByClr,
@@ -795,16 +855,81 @@ public static class MauiViewModelAnalyzer
         Dictionary<string, string> locals,
         string? paramName,
         out string urlStExpr)
+        => TryExtractHttpGet(expr, propByClr, backingFieldToProp, locals, paramName, out urlStExpr, out _);
+
+    private static bool TryExtractHttpGet(
+        ExpressionSyntax expr,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        Dictionary<string, string> locals,
+        string? paramName,
+        out string urlStExpr,
+        out bool asBytes)
     {
         urlStExpr = string.Empty;
-        if (expr is InvocationExpressionSyntax inv &&
+        asBytes = false;
+        var current = UnwrapAwaitableChain(expr);
+        if (current is InvocationExpressionSyntax inv &&
             inv.Expression is MemberAccessExpressionSyntax ma &&
-            (ma.Name.Identifier.Text == "GetStringAsync" || ma.Name.Identifier.Text == "GetAsync") &&
             inv.ArgumentList.Arguments.Count >= 1)
         {
-            return TryTranslateExpr(inv.ArgumentList.Arguments[0].Expression, propByClr, backingFieldToProp, locals, paramName, out urlStExpr);
+            var name = ma.Name.Identifier.Text;
+            if (name is "GetStringAsync" or "GetAsync" or "GetByteArrayAsync")
+            {
+                asBytes = name == "GetByteArrayAsync";
+                return TryTranslateExpr(
+                    inv.ArgumentList.Arguments[0].Expression,
+                    propByClr,
+                    backingFieldToProp,
+                    locals,
+                    paramName,
+                    out urlStExpr);
+            }
         }
         return false;
+    }
+
+    /// <summary>
+    /// Peel <c>.ConfigureAwait(...)</c> / <c>.WaitAsync(...)</c> wrappers to reach the HTTP call.
+    /// </summary>
+    private static ExpressionSyntax UnwrapAwaitableChain(ExpressionSyntax expr)
+    {
+        var current = expr;
+        while (current is InvocationExpressionSyntax inv &&
+               inv.Expression is MemberAccessExpressionSyntax ma)
+        {
+            var name = ma.Name.Identifier.Text;
+            if (name is "ConfigureAwait" or "WaitAsync" or "AsTask")
+            {
+                current = ma.Expression;
+                continue;
+            }
+            break;
+        }
+        return current;
+    }
+
+    private static string? FindBusyFlagKey(Dictionary<string, MauiStateProperty> propByClr)
+    {
+        foreach (var p in propByClr.Values)
+        {
+            if (p.Key.Contains("isDownloading", StringComparison.OrdinalIgnoreCase) ||
+                p.Key.Contains("isBusy", StringComparison.OrdinalIgnoreCase) ||
+                p.Key.Equals("isLoading", StringComparison.OrdinalIgnoreCase))
+                return p.Key;
+        }
+        return null;
+    }
+
+    private static string? FindLabelTextKey(Dictionary<string, MauiStateProperty> propByClr)
+    {
+        foreach (var p in propByClr.Values)
+        {
+            if (p.Key.Equals("labelText", StringComparison.OrdinalIgnoreCase) ||
+                p.Key.Equals("statusText", StringComparison.OrdinalIgnoreCase))
+                return p.Key;
+        }
+        return null;
     }
 
     private static bool TryExtractTaskDelayMs(

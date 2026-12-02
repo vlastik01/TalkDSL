@@ -519,6 +519,12 @@ public class SmalltalkInterpreter
             // StatusBar / Color preview — build '#AARRGGBB' from 0..1 channel floats.
             if (selector == "rgbaHexR:g:b:a:" && args.Length == 4)
                 return FormatRgbaHex(args[0], args[1], args[2], args[3]);
+            // MAUI ColorsConverter — typeof(Colors) field names (Picker ItemsSource).
+            if (selector == "mauiColorNames")
+                return MauiColorConverterSupport.ColorNamesAsList();
+            // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
+            if (selector == "colorConverterMetrics")
+                return MauiColorConverterSupport.MetricsFor(str);
             // MAUI MaskedBehavior: insert literal mask chars; unmasked slots default to 'X'.
             if (selector == "applyInputMask:" && args.Length > 0)
             {
@@ -1092,6 +1098,9 @@ public class SmalltalkInterpreter
             return selector switch
             {
                 "get:" => StTask.HttpGet(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    Debugger.CaptureOriginSummary()),
+                "getBytes:" => StTask.HttpGetBytes(
                     args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
                     Debugger.CaptureOriginSummary()),
                 _ => null

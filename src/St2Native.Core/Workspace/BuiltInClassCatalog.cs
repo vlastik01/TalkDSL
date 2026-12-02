@@ -266,6 +266,9 @@ public static class BuiltInClassCatalog
             {
                 M("Http", "get:", "requests", isClassSide: true,
                     "\"Perform an asynchronous HTTP GET request and return a Task resolving to the response body string.\"\n    <primitive: #httpGet>\n    ^ self",
+                    "urlString"),
+                M("Http", "getBytes:", "requests", isClassSide: true,
+                    "\"Perform an asynchronous HTTP GET and return a Task resolving to a Base64 string of the response body (MAUI GetByteArrayAsync).\"\n    <primitive: #httpGetBytes>\n    ^ self",
                     "urlString")
             }),
 

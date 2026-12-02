@@ -85,5 +85,13 @@ public static class MauiBehaviorRemigrateContracts
             "ImageTouchBehavior",
             ["pressedSource:", "onTap:", "source:"],
             ["increaseTouchCount"]),
+        new(
+            "ByteArrayToImageSourceConverter",
+            ["Http getBytes:", "data:image/png;base64,", "source: (model at: #dotNetBotImageByteArray)", "isDownloadingImage"],
+            ["downloadDotNetBotImage", "downloadDotNetBotImageLoaded", "downloadDotNetBotImageFailed"]),
+        new(
+            "ColorsConverter",
+            ["mauiColorNames", "colorConverterMetrics", "items: (model at: #colorNames)", "selectedItem: (model at: #selectedColor)", "backgroundColor: (model at: #backgroundColor)"],
+            ["selectColor"]),
     ];
 }

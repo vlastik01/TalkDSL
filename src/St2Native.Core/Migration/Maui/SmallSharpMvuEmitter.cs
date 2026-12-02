@@ -296,7 +296,26 @@ public static class SmallSharpMvuEmitter
         }
         else if (el is "CollectionView" or "ListView" or "CarouselView" or "Picker")
         {
-            if (node.Bindings.TryGetValue("ItemsSource", out var ib) && ib.Path != ".")
+            if (el is "Picker")
+            {
+                // Seed before EmitInit so Shared init includes '' mauiColorNames / metrics.
+                var colorNames = ctx.EnsureProperty("ColorNames", isCollection: true);
+                colorNames.SmallSharpDefault = "'' mauiColorNames";
+                var selectedColor = ctx.EnsureProperty("SelectedColor");
+                selectedColor.SmallSharpDefault = "'MediumOrchid'";
+                var metrics = ctx.EnsureProperty("Metrics");
+                metrics.SmallSharpDefault = "'MediumOrchid' colorConverterMetrics";
+                var bg = ctx.EnsureProperty("BackgroundColor");
+                bg.SmallSharpDefault = "(('MediumOrchid' colorConverterMetrics) at: #hex)";
+                EnsureFlyoutCommand(
+                    ctx,
+                    "SelectColorCommand",
+                    "selectColor",
+                    new SetPropertyOp("selectedColor", "(msg at: #value) asString"),
+                    new SetPropertyOp("metrics", "((msg at: #value) asString colorConverterMetrics)"),
+                    new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
+            }
+            else if (node.Bindings.TryGetValue("ItemsSource", out var ib) && ib.Path != ".")
             {
                 ctx.EnsureProperty(ib.Path, isCollection: true);
             }
@@ -313,6 +332,11 @@ public static class SmallSharpMvuEmitter
                     new SetPropertyOp("selectedItem", "(msg at: #value) asString"),
                     new SetPropertyOp("status", "('Selected ' , (msg at: #value) asString)"));
             }
+        }
+        else if (el is "Image")
+        {
+            if (node.Bindings.TryGetValue("Source", out var imgSrc) && imgSrc.Path != ".")
+                ctx.EnsureProperty(imgSrc.Path);
         }
         else if (node.Bindings.TryGetValue("Text", out var lb) && lb.Path != ".")
         {
@@ -469,27 +493,45 @@ public static class SmallSharpMvuEmitter
                     break;
 
                 case HttpGetCmdOp httpOp:
+                {
+                    var httpSelector = httpOp.AsBytes ? "getBytes:" : "get:";
                     attachedCmdExpr =
-                        $"((Http get: {httpOp.UrlExpr})\n" +
+                        $"((Http {httpSelector} {httpOp.UrlExpr})\n" +
                         $"    toCmdKey: #{httpOp.KeySymbol}\n" +
                         $"    onSuccess: [ :body | #{{ #type -> #{httpOp.LoadedMsgSymbol}. #payload -> body }} ]\n" +
                         $"    onError: [ :err | #{{ #type -> #{httpOp.FailedMsgSymbol}. #error -> err }} ])";
 
                     // Emit loaded & failed follow-up branches.
                     var loadedOps = new List<MauiActionOp>();
+                    if (!string.IsNullOrWhiteSpace(httpOp.BusyFlagKey))
+                        loadedOps.Add(new SetPropertyOp(httpOp.BusyFlagKey!, "false"));
                     if (!string.IsNullOrWhiteSpace(httpOp.StatusTargetKey))
                         loadedOps.Add(new SetPropertyOp(httpOp.StatusTargetKey!, "'Loaded'"));
                     if (!string.IsNullOrWhiteSpace(httpOp.ResultTargetKey))
-                        loadedOps.Add(new SetPropertyOp(httpOp.ResultTargetKey!, "(msg at: #payload)"));
+                    {
+                        var payloadExpr = httpOp.AsBytes
+                            ? "('data:image/png;base64,' , (msg at: #payload) asString)"
+                            : "(msg at: #payload)";
+                        loadedOps.Add(new SetPropertyOp(httpOp.ResultTargetKey!, payloadExpr));
+                    }
+                    if (!string.IsNullOrWhiteSpace(httpOp.SuccessLabelKey) &&
+                        !string.IsNullOrWhiteSpace(httpOp.SuccessLabelExpr))
+                        loadedOps.Add(new SetPropertyOp(httpOp.SuccessLabelKey!, httpOp.SuccessLabelExpr!));
                     asyncFollowUps.Add((httpOp.LoadedMsgSymbol, BuildCommandBranchBody(loadedOps, asyncFollowUps)));
 
                     var failedOps = new List<MauiActionOp>();
+                    if (!string.IsNullOrWhiteSpace(httpOp.BusyFlagKey))
+                        failedOps.Add(new SetPropertyOp(httpOp.BusyFlagKey!, "false"));
                     if (!string.IsNullOrWhiteSpace(httpOp.StatusTargetKey))
                         failedOps.Add(new SetPropertyOp(httpOp.StatusTargetKey!, "'Error'"));
-                    if (!string.IsNullOrWhiteSpace(httpOp.ErrorTargetKey))
+                    if (!string.IsNullOrWhiteSpace(httpOp.ErrorTargetKey) &&
+                        !string.Equals(httpOp.ErrorTargetKey, httpOp.ResultTargetKey, StringComparison.OrdinalIgnoreCase))
                         failedOps.Add(new SetPropertyOp(httpOp.ErrorTargetKey!, "(msg at: #error)"));
+                    else if (!string.IsNullOrWhiteSpace(httpOp.StatusTargetKey))
+                        failedOps.Add(new SetPropertyOp(httpOp.StatusTargetKey!, "('Error: ' , (msg at: #error) asString)"));
                     asyncFollowUps.Add((httpOp.FailedMsgSymbol, BuildCommandBranchBody(failedOps, asyncFollowUps)));
                     break;
+                }
 
                 default:
                     stateOps.Add(op);
@@ -977,7 +1019,32 @@ public static class SmallSharpMvuEmitter
 
             case "ListView":
             {
-                if (node.Bindings.TryGetValue("ItemsSource", out var itemsBinding) && itemsBinding.Path != ".")
+                var isPicker = el.Equals("Picker", StringComparison.OrdinalIgnoreCase);
+                if (isPicker)
+                {
+                    // MAUI Picker → ListView of labels; ColorsConverter seeds #colorNames via '' mauiColorNames.
+                    var colorNames = ctx.EnsureProperty("ColorNames", isCollection: true);
+                    colorNames.SmallSharpDefault = "'' mauiColorNames";
+                    var selectedColor = ctx.EnsureProperty("SelectedColor");
+                    selectedColor.SmallSharpDefault = "'MediumOrchid'";
+                    var metrics = ctx.EnsureProperty("Metrics");
+                    metrics.SmallSharpDefault = "'MediumOrchid' colorConverterMetrics";
+                    var bg = ctx.EnsureProperty("BackgroundColor");
+                    bg.SmallSharpDefault = "(('MediumOrchid' colorConverterMetrics) at: #hex)";
+                    cascades.Insert(0, "items: (model at: #colorNames)");
+                    cascades.Add("selectedItem: (model at: #selectedColor)");
+                    // Full ColorTo* metrics (CommunityToolkit ColorsConverter) on select.
+                    EnsureFlyoutCommand(
+                        ctx,
+                        "SelectColorCommand",
+                        "selectColor",
+                        new SetPropertyOp("selectedColor", "(msg at: #value) asString"),
+                        new SetPropertyOp("metrics", "((msg at: #value) asString colorConverterMetrics)"),
+                        new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
+                    cascades.Add(
+                        "onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ]");
+                }
+                else if (node.Bindings.TryGetValue("ItemsSource", out var itemsBinding) && itemsBinding.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(itemsBinding.Path, isCollection: true);
                     cascades.Insert(0, $"items: (model at: #{prop.Key})");
@@ -991,7 +1058,7 @@ public static class SmallSharpMvuEmitter
                     cascades.Add("spacing: 8");
 
                 // Highlight the active route like MAUI ListView selection.
-                if (ctx.PropsByKey.ContainsKey("route"))
+                if (!isPicker && ctx.PropsByKey.ContainsKey("route"))
                     cascades.Add("selectedItem: (model at: #route)");
                 else if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
                 {
@@ -1000,7 +1067,11 @@ public static class SmallSharpMvuEmitter
                 }
 
                 // Make rows tappable in the live desktop host / emitters that honor onSelect:.
-                if (ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
+                if (isPicker)
+                {
+                    // onSelect already wired above.
+                }
+                else if (ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
                 {
                     cascades.Add(
                         "onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]");
@@ -1041,7 +1112,12 @@ public static class SmallSharpMvuEmitter
 
             case "Image":
             {
-                if (node.Attributes.TryGetValue("Source", out var src))
+                if (node.Bindings.TryGetValue("Source", out var srcBinding) && srcBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(srcBinding.Path);
+                    cascades.Insert(0, $"source: (model at: #{prop.Key}) asString");
+                }
+                else if (node.Attributes.TryGetValue("Source", out var src))
                     cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(src)}");
                 if (node.Attributes.TryGetValue("pressedSource", out var pressed) ||
                     node.Attributes.TryGetValue("PressedImageSource", out pressed))
@@ -1060,11 +1136,19 @@ public static class SmallSharpMvuEmitter
             case "Spacer":
             {
                 if (TryExtractFirstNumber(node, "HeightRequest", out var h))
+                {
+                    cascades.Add($"height: {h}");
                     cascades.Add($"minLength: {h}");
+                }
                 else if (TryExtractFirstNumber(node, "WidthRequest", out var w))
                     cascades.Add($"minLength: {w}");
                 else
                     cascades.Add("minLength: 12");
+
+                // ColorsConverter BoxView preview — bind fill to #backgroundColor when present.
+                if (el.Equals("BoxView", StringComparison.OrdinalIgnoreCase) &&
+                    ctx.PropsByKey.ContainsKey("backgroundColor"))
+                    cascades.Add("backgroundColor: (model at: #backgroundColor)");
                 break;
             }
 

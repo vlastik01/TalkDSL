@@ -2431,6 +2431,12 @@ public class LiveDesktopAppWindow : Window
 
         try
         {
+            if (TryDecodeDataImage(source, out var dataBmp))
+            {
+                ImageCache[source] = dataBmp;
+                return dataBmp;
+            }
+
             if (Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
                 (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
             {
@@ -2453,6 +2459,32 @@ public class LiveDesktopAppWindow : Window
         {
             ImageCache[source] = null;
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Decode <c>data:image/...;base64,...</c> (TalkDSL stand-in for MAUI byte[] → ImageSource).
+    /// </summary>
+    private static bool TryDecodeDataImage(string source, out Bitmap? bitmap)
+    {
+        bitmap = null;
+        const string marker = ";base64,";
+        if (!source.StartsWith("data:image", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var idx = source.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return false;
+        var b64 = source[(idx + marker.Length)..].Trim();
+        if (string.IsNullOrWhiteSpace(b64)) return false;
+        try
+        {
+            var bytes = Convert.FromBase64String(b64);
+            using var ms = new MemoryStream(bytes);
+            bitmap = new Bitmap(ms);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 

@@ -1035,6 +1035,28 @@ object SmallSharpHttp {
             SmallSharpTask.rejected(ex.message ?: ex.toString())
         }
     }
+
+    fun getBytes(urlObj: Any?): SmallSharpTask {
+        val url = ssAsString(urlObj)
+        return try {
+            val req = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(15))
+                .GET()
+                .build()
+            val fut = SmallSharpAsyncPools.httpClient
+                .sendAsync(req, HttpResponse.BodyHandlers.ofByteArray())
+                .thenApply<Any?> { resp ->
+                    if (resp.statusCode() >= 400) {
+                        throw SmallSharpTaskException("HTTP ${resp.statusCode()} ($url)")
+                    }
+                    java.util.Base64.getEncoder().encodeToString(resp.body())
+                }
+            SmallSharpTask(fut)
+        } catch (ex: Throwable) {
+            SmallSharpTask.rejected(ex.message ?: ex.toString())
+        }
+    }
 }
 
 sealed class SmallSharpCmd {
@@ -2371,6 +2393,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"SmallSharpTask.all({kotlinArgs[0]})";
             if (recvTrim == "Http" && selector == "get:" && kotlinArgs.Count == 1)
                 return $"SmallSharpHttp.get({kotlinArgs[0]})";
+            if (recvTrim == "Http" && selector == "getBytes:" && kotlinArgs.Count == 1)
+                return $"SmallSharpHttp.getBytes({kotlinArgs[0]})";
             if (recvTrim == "Cmd" && selector is "ofMsg:" or "dispatch:" && kotlinArgs.Count == 1)
                 return $"SmallSharpCmd.ofMsg({kotlinArgs[0]})";
             if (recvTrim == "Cmd" && selector is "delay:msg:" or "delay:dispatch:" && kotlinArgs.Count == 2)

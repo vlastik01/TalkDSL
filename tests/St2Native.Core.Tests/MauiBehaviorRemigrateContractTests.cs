@@ -89,6 +89,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("Stepper", subjects);
         Assert.Contains("TouchBehavior", subjects);
         Assert.Contains("ImageTouchBehavior", subjects);
+        Assert.Contains("ByteArrayToImageSourceConverter", subjects);
+        Assert.Contains("ColorsConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -311,6 +313,81 @@ public class MauiBehaviorRemigrateContractTests
                     public int TouchCount { get; set; }
                 }
                 """),
+
+            "ByteArrayToImageSourceConverter" => (
+                "ByteArrayToImageSourceConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ByteArrayToImageSourceConverterPage"
+                             x:DataType="local:ByteArrayToImageSourceConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:ByteArrayToImageSourceConverter x:Key="ByteArrayToImageSourceConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="20">
+                        <Image HeightRequest="75"
+                               Source="{Binding DotNetBotImageByteArray, Converter={StaticResource ByteArrayToImageSourceConverter}}" />
+                        <Button Text="Download Image" Command="{Binding DownloadDotNetBotImageCommand}" />
+                        <Label Text="{Binding LabelText}" />
+                        <ActivityIndicator IsRunning="{Binding IsDownloadingImage}" IsVisible="{Binding IsDownloadingImage}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                using System.Diagnostics;
+                using CommunityToolkit.Mvvm.ComponentModel;
+                using CommunityToolkit.Mvvm.Input;
+                namespace Test;
+                public sealed partial class ByteArrayToImageSourceConverterViewModel : ObservableObject
+                {
+                    [ObservableProperty] public partial bool IsDownloadingImage { get; set; }
+                    [ObservableProperty] public partial byte[]? DotNetBotImageByteArray { get; private set; }
+                    [ObservableProperty] public partial string LabelText { get; private set; } = "Tap the Download Image Button to download an Image as a byte[]";
+                    [RelayCommand]
+                    async Task DownloadDotNetBotImage()
+                    {
+                        IsDownloadingImage = true;
+                        try
+                        {
+                            const string dotnetBotImageUrl = "https://user-images.githubusercontent.com/13558917/137551073-ac8958bf-83e3-4ae3-8623-4db6dce49d02.png";
+                            DotNetBotImageByteArray = await new HttpClient().GetByteArrayAsync(dotnetBotImageUrl);
+                            LabelText = "The above image was downloaded as a byte[]";
+                        }
+                        catch (Exception e)
+                        {
+                            Trace.TraceError(e.Message);
+                        }
+                        finally
+                        {
+                            IsDownloadingImage = false;
+                        }
+                    }
+                }
+                """),
+
+            "ColorsConverter" => (
+                "ColorsConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ColorsConverterPage"
+                             x:DataType="local:ColorsConverterViewModel">
+                    <ScrollView>
+                        <VerticalStackLayout Spacing="10">
+                            <Picker x:Name="Picker" SelectedIndexChanged="HandleSelectedIndexChanged" />
+                            <BoxView x:Name="BoxView" HeightRequest="100" BackgroundColor="White" />
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class ColorsConverterViewModel { }\n"),
 
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };

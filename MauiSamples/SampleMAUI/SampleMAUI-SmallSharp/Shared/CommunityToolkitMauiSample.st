@@ -3283,7 +3283,8 @@ ByteArrayToImageSourceConverterPageApp >> init [
     ^ #{
         #isDownloadingImage -> false.
         #dotNetBotImageByteArray -> ''.
-        #labelText -> 'Tap the Download Image Button to download an Image as a byte[]'
+        #labelText -> 'Tap the Download Image Button to download an Image as a byte[]'.
+        #status -> ''
     }
 ]
 
@@ -3294,11 +3295,27 @@ ByteArrayToImageSourceConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #downloadDotNetBotImage -> [
-    | next |
-    next := model at: #isDownloadingImage putImmutable: true.
-    next := next at: #labelText putImmutable: 'The above image was downloaded as a byte[]'.
-    next at: #status putImmutable: 'Download started (byte[] stub — no HttpClient in MVP)'
-].
+            | next |
+            ((model at: #isDownloadingImage) == true) ifTrue: [ ^ model ].
+            (((model at: #dotNetBotImageByteArray) asString) = '') ifFalse: [ ^ model ].
+            next := model at: #isDownloadingImage putImmutable: true.
+            "Wrap completions in #sampleMsg so AppShellApp forwards into this sample."
+            next withCmd: ((Http getBytes: 'https://user-images.githubusercontent.com/13558917/137551073-ac8958bf-83e3-4ae3-8623-4db6dce49d02.png')
+                toCmdKey: #downloadDotNetBotImage
+                onSuccess: [ :body | #{ #type -> #sampleMsg. #msg -> #{ #type -> #downloadDotNetBotImageLoaded. #payload -> body } } ]
+                onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #downloadDotNetBotImageFailed. #error -> err } } ])
+        ].
+        #downloadDotNetBotImageLoaded -> [
+            | next |
+            next := model at: #isDownloadingImage putImmutable: false.
+            next := next at: #dotNetBotImageByteArray putImmutable: ('data:image/png;base64,' , (msg at: #payload) asString).
+            next at: #labelText putImmutable: 'The above image was downloaded as a byte[]'
+        ].
+        #downloadDotNetBotImageFailed -> [
+            | next |
+            next := model at: #isDownloadingImage putImmutable: false.
+            next at: #status putImmutable: ('Download failed: ' , (msg at: #error) asString)
+        ].
         #_ -> [ model ]
     }
 ]
@@ -3308,7 +3325,7 @@ ByteArrayToImageSourceConverterPageApp >> view: model dispatch: dispatch [
     ^ VerticalStack new
         spacing: 20;
         add: (Label new text: 'The ByteArrayToImageSourceConverter is a converter that allows the user to convert an incoming value from byte array and returns an object of type ImageSource. This object can then be used as the Source of an Image control.'; fontSize: 14; color: '#888888'; yourself);
-        add: (Image new height: 75; alignment: #center; yourself);
+        add: (Image new source: (model at: #dotNetBotImageByteArray) asString; height: 75; alignment: #center; yourself);
         add: (Button new
             text: 'Download Image';
             padding: 14;
@@ -3324,56 +3341,165 @@ ByteArrayToImageSourceConverterPageApp >> view: model dispatch: dispatch [
         yourself
 ]
 
-"Migrated from MAUI ColorsConverterPage.xaml + ColorsConverterViewModel"
+"Migrated from MAUI ColorsConverterPage.xaml + ColorsConverterPage.xaml.cs (Picker + ColorTo* converters)"
 SmalltalkMVUApp subclass: #ColorsConverterPageApp
     instanceVariableNames: ''
     classVariableNames: ''.
 
 ColorsConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    | metrics |
+    metrics := 'MediumOrchid' colorConverterMetrics.
     ^ #{
-        #backgroundColor -> ''
+        #colorNames -> ('' mauiColorNames).
+        #selectedColor -> 'MediumOrchid'.
+        #isPickerOpen -> false.
+        #pickerDraft -> 'MediumOrchid'.
+        #metrics -> metrics.
+        #backgroundColor -> (metrics at: #hex)
     }
+]
+
+ColorsConverterPageApp >> applySelectedColor: name model: model [
+    <protocol: 'mvu-lifecycle'>
+    | next metrics |
+    metrics := name asString colorConverterMetrics.
+    next := model at: #selectedColor putImmutable: name asString.
+    next := next at: #pickerDraft putImmutable: name asString.
+    next := next at: #metrics putImmutable: metrics.
+    ^ next at: #backgroundColor putImmutable: (metrics at: #hex)
 ]
 
 ColorsConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next name |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #openColorPicker -> [
+            next := model at: #pickerDraft putImmutable: (model at: #selectedColor).
+            next at: #isPickerOpen putImmutable: true
+        ].
+        #selectPickerDraft -> [
+            name := (msg at: #value) asString.
+            (name = ((model at: #pickerDraft) asString)) ifTrue: [ ^ model ].
+            model at: #pickerDraft putImmutable: name
+        ].
+        #confirmColorPicker -> [
+            next := self applySelectedColor: (model at: #pickerDraft) model: model.
+            next at: #isPickerOpen putImmutable: false
+        ].
+        #closeColorPicker -> [
+            model at: #isPickerOpen putImmutable: false
+        ].
+        #selectColor -> [
+            "Inline ListView / remigrate Picker onSelect."
+            self applySelectedColor: (msg at: #value) model: model
+        ].
         #_ -> [ model ]
     }
 ]
 
+ColorsConverterPageApp >> colorPickerSheet: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ Card new
+        width: 300;
+        backgroundColor: '#FFFFFF';
+        cornerRadius: 14;
+        padding: 8;
+        add: (VerticalStack new
+            spacing: 8;
+            alignment: #stretch;
+            add: (ScrollView new
+                height: 320;
+                add: (ListView new
+                    items: (model at: #colorNames);
+                    selectedItem: (model at: #pickerDraft);
+                    spacing: 0;
+                    onSelect: [ :item | dispatch value: #{ #type -> #selectPickerDraft. #value -> item asString } ];
+                    yourself);
+                yourself);
+            add: (Button new
+                text: 'Done';
+                padding: 14;
+                cornerRadius: 10;
+                backgroundColor: '#E5E5EA';
+                foregroundColor: '#1C1C1E';
+                alignment: #stretch;
+                onTap: [ dispatch value: #confirmColorPicker ];
+                yourself);
+            yourself);
+        yourself
+]
+
+ColorsConverterPageApp >> metricsBody: model [
+    <protocol: 'ui-views'>
+    | m |
+    m := model at: #metrics.
+    ^ VerticalStack new
+        spacing: 10;
+        add: (Spacer new height: 100; minLength: 100; backgroundColor: (model at: #backgroundColor); yourself);
+        add: (Label new text: ('The RGB value of selected color is: ', (m at: #rgb) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The RGBA value of selected color is: ', (m at: #rgba) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The HEX value of selected color is: ', (m at: #hex) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The HEX RGBa value of selected color is: ', (m at: #hexRgba) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The CMYK value of selected color is: ', (m at: #cmyk) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The CMYKa value of selected color is: ', (m at: #cmyka) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The HSL value of selected color is: ', (m at: #hsl) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The HSLa value of selected color is: ', (m at: #hsla) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The Black key value of selected color is: ', (m at: #blackKey) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The byte alpha value of selected color is: ', (m at: #byteAlpha) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The byte red value of selected color is: ', (m at: #byteRed) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The byte green value of selected color is: ', (m at: #byteGreen) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The byte blue value of selected color is: ', (m at: #byteBlue) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The Percent Cyan value of selected color is: ', (m at: #percentCyan) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The Percent Magenta value of selected color is: ', (m at: #percentMagenta) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The Percent Yellow value of selected color is: ', (m at: #percentYellow) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The Degree Hue value of selected color is: ', (m at: #degreeHue) asString); color: '#888888'; yourself);
+        add: (Label new text: ('The color to monochrome black or white?: ', (m at: #blackOrWhite) asString); color: '#888888'; yourself);
+        add: (Label new
+            text: ('The Color For Text is: ', (m at: #colorForText) asString);
+            color: (m at: #colorForTextHex);
+            backgroundColor: (model at: #backgroundColor);
+            yourself);
+        add: (Label new
+            text: ('The color to grayscale is: ', (m at: #grayscale) asString);
+            color: (m at: #grayscaleHex);
+            backgroundColor: (model at: #backgroundColor);
+            yourself);
+        add: (Label new
+            text: ('Inverse color is: ', (m at: #inverse) asString);
+            color: (m at: #inverseHex);
+            backgroundColor: (model at: #backgroundColor);
+            yourself);
+        yourself
+]
+
 ColorsConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ ScrollView new
+    | page |
+    page := ScrollView new
         add: (VerticalStack new
             spacing: 10;
-            add: (ListView new items: #( ); spacing: 4; yourself);
-            add: (Spacer new height: 100; backgroundColor: #white; minLength: 100; yourself);
-            add: (Label new text: ('The RGB value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The RGBA value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The HEX value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The HEX RGBa value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The CMYK value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The CMYKa value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The HSL value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The HSLa value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The Black key value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The byte alpha value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The byte red value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The byte green value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The byte blue value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The Percent Cyan value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The Percent Magenta value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The Percent Yellow value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The Degree Hue value of selected color is: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The color to monochrome black or white?: ', (model at: #backgroundColor) asString); color: '#888888'; yourself);
-            add: (Label new text: ('The Color For Text is: ', (model at: #backgroundColor) asString); color: '#1C1C1E'; yourself);
-            add: (Label new text: ('The color to grayscale is: ', (model at: #backgroundColor) asString); color: '#1C1C1E'; yourself);
-            add: (Label new text: ('Inverse color is: ', (model at: #backgroundColor) asString); color: '#1C1C1E'; yourself);
+            padding: 12;
+            add: (Button new
+                text: (model at: #selectedColor) asString;
+                padding: 12;
+                cornerRadius: 8;
+                backgroundColor: '#F2F2F7';
+                foregroundColor: '#1C1C1E';
+                alignment: #stretch;
+                onTap: [ dispatch value: #openColorPicker ];
+                yourself);
+            add: (self metricsBody: model);
+            yourself);
+        yourself.
+    ((model at: #isPickerOpen) == true) ifFalse: [ ^ page ].
+    ^ Overlay new
+        add: page;
+        add: (ModalLayer new
+            backgroundColor: '#66000000';
+            add: (self colorPickerSheet: model dispatch: dispatch);
             yourself);
         yourself
 ]
