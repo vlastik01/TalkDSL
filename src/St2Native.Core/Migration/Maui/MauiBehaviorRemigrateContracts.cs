@@ -181,5 +181,9 @@ public static class MauiBehaviorRemigrateContracts
             "MathExpressionConverter",
             ["mathExpression:", "x/2", "x*5", "setSliderValue", "Stepper new"],
             ["setSliderValue"]),
+        new(
+            "MultiConverter",
+            ["asUppercase", "isEqualTo: 'MAUI'", "setEnteredName", "enabled: false"],
+            ["setEnteredName"]),
     ];
 }

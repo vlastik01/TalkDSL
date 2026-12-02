@@ -4639,7 +4639,7 @@ MultiConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setEnteredName -> [
-            model at: #enteredName putImmutable: (msg at: #value)
+            model at: #enteredName putImmutable: (msg at: #value) asString
         ].
         #_ -> [ model ]
     }
@@ -4651,9 +4651,14 @@ MultiConverterPageApp >> view: model dispatch: dispatch [
         padding: 20;
         spacing: 20;
         add: (Label new text: 'This sample demonstrates how to use the MultiConverter with the IsNotEqualConverter and the TextCaseConverter. It converts the entered text to Upper Case and checks that it is Not Equal to the string ''MAUI''.'; color: #black; yourself);
-        add: (TextField new text: (model at: #enteredName) asString; backgroundColor: '#FAFAFA'; onChange: [ :val | dispatch value: #{ #type -> #setEnteredName. #value -> val } ]; foregroundColor: '#000000'; yourself);
-        add: (Label new text: (model at: #enteredName) asString; alignment: #center; color: #black; yourself);
-        add: (Label new text: (model at: #enteredName) asString; alignment: #center; color: #black; yourself);
+        add: (TextField new
+            text: (model at: #enteredName) asString;
+            backgroundColor: '#FFFFFF';
+            onChange: [ :val | dispatch value: #{ #type -> #setEnteredName. #value -> val } ];
+            foregroundColor: '#1C1C1E';
+            yourself);
+        add: (Label new text: ((model at: #enteredName) asString) asUppercase; alignment: #center; color: #black; yourself);
+        add: (Label new text: (((((model at: #enteredName) asString) asUppercase) isEqualTo: 'MAUI') not) asString; alignment: #center; color: #black; yourself);
         add: (VerticalStack new
             padding: 30;
             spacing: 25;
@@ -4665,6 +4670,7 @@ MultiConverterPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
+                enabled: false;
                 yourself);
             yourself);
         yourself

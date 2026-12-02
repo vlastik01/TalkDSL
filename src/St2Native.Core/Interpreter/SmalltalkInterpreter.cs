@@ -466,6 +466,9 @@ public class SmalltalkInterpreter
             if (selector == "size") return str.Length;
             if (selector == "isEmpty") return str.Length == 0;
             if (selector == "notEmpty") return str.Length > 0;
+            // MAUI TextCaseConverter / MultiConverter (Upper / Lower).
+            if (selector == "asUppercase") return str.ToUpperInvariant();
+            if (selector == "asLowercase") return str.ToLowerInvariant();
             // MAUI IsStringNullOrEmpty / IsStringNullOrWhiteSpace (+ Not* variants).
             if (selector == "isNullOrEmpty") return string.IsNullOrEmpty(str);
             if (selector == "notNullOrEmpty") return !string.IsNullOrEmpty(str);

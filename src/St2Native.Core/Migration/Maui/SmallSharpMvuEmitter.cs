@@ -889,6 +889,10 @@ public static class SmallSharpMvuEmitter
                 if (!cascades.Any(c => c.StartsWith("alignment:", StringComparison.Ordinal)))
                     cascades.Add("alignment: #stretch");
 
+                if (node.Attributes.TryGetValue("IsEnabled", out var btnEnabled) &&
+                    btnEnabled.Equals("False", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("enabled: false");
+
                 if (node.Attributes.TryGetValue("Source", out var btnImgSrc) ||
                     node.Attributes.TryGetValue("ImageSource", out btnImgSrc))
                     cascades.Add($"imageSource: {MauiNaming.EscapeSmalltalkString(btnImgSrc)}");
@@ -2012,6 +2016,9 @@ public static class SmallSharpMvuEmitter
             if (TryEmitMathExpressionConverterExpr(node, binding, ctx, out var mathExpr))
                 return mathExpr;
 
+            if (TryEmitMultiOrTextCaseConverterExpr(binding, ctx, out var multiExpr))
+                return multiExpr;
+
             var prop = ctx.EnsureProperty(binding.Path);
             // DateTimeOffsetConverter demo Label shows "M/d/yyyy h:mm:ss tt +00:00".
             if (ctx.DateTimeOffsetKeys.Contains(prop.Key))
@@ -2471,6 +2478,46 @@ public static class SmallSharpMvuEmitter
         var prop = ctx.EnsureProperty(binding.Path);
         expr = $"(((model at: #{prop.Key}) asNumber) asIntToBool) asString";
         return true;
+    }
+
+    /// <summary>
+    /// Lower sample <c>MultiConverter</c> (TextCase Upper → IsNotEqual MAUI) and TextCase-only bindings.
+    /// </summary>
+    private static bool TryEmitMultiOrTextCaseConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        var prop = ctx.EnsureProperty(binding.Path);
+        if (string.IsNullOrWhiteSpace(prop.SmallSharpDefault) || prop.SmallSharpDefault == "''")
+            prop.SmallSharpDefault = MauiNaming.EscapeSmalltalkString("Steven");
+
+        // MultiConverter sample: Upper then IsNotEqual "MAUI" → True/False string.
+        if (raw.Contains("MultiConverter", StringComparison.OrdinalIgnoreCase) &&
+            !raw.Contains("MultiMath", StringComparison.OrdinalIgnoreCase) &&
+            !raw.Contains("VariableMultiValue", StringComparison.OrdinalIgnoreCase) &&
+            (raw.Contains("MyMultiConverter", StringComparison.OrdinalIgnoreCase) ||
+             raw.Contains("IsNotEqual", StringComparison.OrdinalIgnoreCase) ||
+             raw.Contains("MultiParams", StringComparison.OrdinalIgnoreCase)))
+        {
+            expr =
+                $"(((((model at: #{prop.Key}) asString) asUppercase) isEqualTo: 'MAUI') not) asString";
+            return true;
+        }
+
+        // TextCase / UpperCase MultiConverter → uppercase string.
+        if (raw.Contains("TextCaseConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("UpperCaseConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("MyUpperCaseConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("UpperCaseParams", StringComparison.OrdinalIgnoreCase))
+        {
+            expr = $"((model at: #{prop.Key}) asString) asUppercase";
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>

@@ -113,6 +113,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ItemTappedEventArgsConverter", subjects);
         Assert.Contains("ListToStringConverter", subjects);
         Assert.Contains("MathExpressionConverter", subjects);
+        Assert.Contains("MultiConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1162,6 +1163,37 @@ public class MauiBehaviorRemigrateContractTests
                 namespace Test;
                 public partial class MathExpressionConverterViewModel {
                     public double SliderValue { get; set; } = 50;
+                }
+                """),
+
+            "MultiConverter" => (
+                "MultiConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.MultiConverterPage"
+                             x:DataType="local:MultiConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:MultiConverter x:Key="MyMultiConverter" />
+                            <mct:MultiConverter x:Key="MyUpperCaseConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="20" Spacing="20">
+                        <Entry Text="{Binding EnteredName}" />
+                        <Label Text="{Binding EnteredName, Converter={StaticResource MyUpperCaseConverter}, ConverterParameter={StaticResource UpperCaseParams}}" />
+                        <Label Text="{Binding EnteredName, Converter={StaticResource MyMultiConverter}, ConverterParameter={StaticResource MultiParams}}" />
+                        <Button Text="This button does nothing." IsEnabled="False" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class MultiConverterViewModel {
+                    public string EnteredName { get; set; } = "Steven";
                 }
                 """),
 
