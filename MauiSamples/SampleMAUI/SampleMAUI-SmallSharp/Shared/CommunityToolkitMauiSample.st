@@ -6346,8 +6346,14 @@ SmalltalkMVUApp subclass: #UniformItemsLayoutPageApp
 UniformItemsLayoutPageApp >> init [
     ^ #{
         #items -> #( ).
-        #status -> ''.
+        #colorBoxes -> #( '#FF0000' '#008000' '#0000FF' '#FFFF00' ).
+        #status -> ''
     }
+]
+
+UniformItemsLayoutPageApp >> colorChip: hex [
+    <protocol: 'ui-views'>
+    ^ Card new height: 40; cornerRadius: 4; backgroundColor: hex; yourself
 ]
 
 UniformItemsLayoutPageApp >> update: msg model: model [
@@ -6357,13 +6363,15 @@ UniformItemsLayoutPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #addItem -> [
-            model at: #items putImmutable: ((model at: #items) addImmutable: ('rnd', (((model at: #items) size) + 1) asString, '.tmp'))
+            model at: #items putImmutable: ((model at: #items) addImmutable: ('rnd' , (((model at: #items) size) + 1) asString , '.tmp'))
         ].
         #clearItem -> [
             model at: #items putImmutable: #( )
         ].
         #handleAddButtonClicked -> [
-            model at: #status putImmutable: 'Add'
+            | next |
+            next := model at: #colorBoxes putImmutable: ((model at: #colorBoxes) addImmutable: '#FFA500').
+            next at: #status putImmutable: ('Color boxes: ' , ((next at: #colorBoxes) size) asString)
         ].
         #_ -> [ model ]
     }
@@ -6387,18 +6395,23 @@ UniformItemsLayoutPageApp >> view: model dispatch: dispatch [
                 onTap: [ dispatch value: #handleAddButtonClicked ];
                 yourself);
             add: (Label new text: 'UniformItemsLayout with default settings'; color: #black; yourself);
-            add: (VerticalStack new spacing: 8; yourself);
-            add: (Label new text: 'UniformItemsLayout with MaxColumns=2 and MaxRows=2'; color: #black; yourself);
-            add: (VerticalStack new spacing: 8; yourself);
-            add: (Label new text: 'UniformItemsLayout with MaxRows=1'; color: #black; yourself);
-            add: (VerticalStack new spacing: 8; yourself);
+            add: (HorizontalStack new
+                spacing: 8;
+                add: (self colorChip: '#FF0000');
+                add: (self colorChip: '#008000');
+                add: (self colorChip: '#0000FF');
+                add: (self colorChip: '#FFFF00');
+                yourself);
+            add: (Label new text: ('Extra color boxes: ' , ((model at: #colorBoxes) size) asString); color: #black; yourself);
+            add: (ListView new items: (model at: #colorBoxes); spacing: 4; yourself);
             add: (Label new text: 'UniformItemsLayout with MaxColumns=1'; color: #black; yourself);
-            add: (VerticalStack new spacing: 8; yourself);
-            add: (Label new text: 'UniformItemsLayout with Padding'; color: #black; yourself);
-            add: (VerticalStack new spacing: 8; yourself);
-            add: (Label new text: 'UniformItemsLayout with Margin'; color: #black; yourself);
-            add: (VerticalStack new spacing: 8; yourself);
-            add: (VerticalStack new spacing: 8; yourself);
+            add: (VerticalStack new
+                spacing: 8;
+                add: (self colorChip: '#FF0000');
+                add: (self colorChip: '#008000');
+                add: (self colorChip: '#0000FF');
+                add: (self colorChip: '#FFFF00');
+                yourself);
             add: (Button new
                 text: 'Add Random item';
                 padding: 8;
@@ -6419,7 +6432,8 @@ UniformItemsLayoutPageApp >> view: model dispatch: dispatch [
                 foregroundColor: '#FFFFFF';
                 onTap: [ dispatch value: #clearItem ];
                 yourself);
-            add: (VerticalStack new spacing: 8; yourself);
+            add: (ListView new items: (model at: #items); spacing: 4; yourself);
+            add: (Label new text: (model at: #status) asString; color: #black; yourself);
             yourself);
         yourself
 ]
@@ -7562,8 +7576,11 @@ SmalltalkMVUApp subclass: #ExpanderPageApp
 
 ExpanderPageApp >> init [
     ^ #{
-        #contentCreators -> #( ).
-        #status -> ''.
+        #contentCreators -> #( 'Creator A' 'Creator B' 'Creator C' ).
+        #simpleExpanded -> false.
+        #nestedExpanded -> false.
+        #nestedChildExpanded -> false.
+        #status -> ''
     }
 ]
 
@@ -7576,8 +7593,14 @@ ExpanderPageApp >> update: msg model: model [
         #goToCSharpSampleClicked -> [
             model at: #status putImmutable: 'CSharp Sample'
         ].
-        #todoGap -> [
-            model at: #status putImmutable: 'todo Gap'
+        #toggleSimpleExpanded -> [
+            model at: #simpleExpanded putImmutable: ((model at: #simpleExpanded) not)
+        ].
+        #toggleNestedExpanded -> [
+            model at: #nestedExpanded putImmutable: ((model at: #nestedExpanded) not)
+        ].
+        #toggleNestedChildExpanded -> [
+            model at: #nestedChildExpanded putImmutable: ((model at: #nestedChildExpanded) not)
         ].
         #_ -> [ model ]
     }
@@ -7599,13 +7622,44 @@ ExpanderPageApp >> view: model dispatch: dispatch [
                 onTap: [ dispatch value: #goToCSharpSampleClicked ];
                 yourself);
             add: (Label new text: 'Simple expander'; fontSize: 24; bold; color: #black; yourself);
-            add: (VerticalStack new spacing: 4; add: (Button new text: 'Expand'; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
+            add: (VerticalStack new
+                spacing: 4;
+                add: (Button new
+                    text: (((model at: #simpleExpanded) == true) ifTrue: [ 'Collapse' ] ifFalse: [ 'Expand' ]);
+                    onTap: [ dispatch value: #toggleSimpleExpanded ];
+                    yourself);
+                add: (((model at: #simpleExpanded) == true)
+                    ifTrue: [ Label new text: 'Expanded content for the simple expander.'; color: #black; yourself ]
+                    ifFalse: [ Spacer new height: 0; yourself ]);
+                yourself);
             add: (Label new text: 'Multi-level expander'; fontSize: 24; bold; color: #black; yourself);
-            add: (VerticalStack new spacing: 4; add: (Button new text: 'Expand'; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
+            add: (VerticalStack new
+                spacing: 4;
+                add: (Button new
+                    text: (((model at: #nestedExpanded) == true) ifTrue: [ 'Collapse' ] ifFalse: [ 'Expand' ]);
+                    onTap: [ dispatch value: #toggleNestedExpanded ];
+                    yourself);
+                add: (((model at: #nestedExpanded) == true)
+                    ifTrue: [
+                        VerticalStack new
+                            spacing: 4;
+                            add: (Label new text: 'Outer expanded content'; color: #black; yourself);
+                            add: (Button new
+                                text: (((model at: #nestedChildExpanded) == true) ifTrue: [ 'Collapse nested' ] ifFalse: [ 'Expand nested' ]);
+                                onTap: [ dispatch value: #toggleNestedChildExpanded ];
+                                yourself);
+                            add: (((model at: #nestedChildExpanded) == true)
+                                ifTrue: [ Label new text: 'Nested expanded content'; color: #black; yourself ]
+                                ifFalse: [ Spacer new height: 0; yourself ]);
+                            yourself
+                    ]
+                    ifFalse: [ Spacer new height: 0; yourself ]);
+                yourself);
             add: (Label new text: 'Expander in CollectionView with LinearItemsLayout'; fontSize: 24; bold; color: #black; yourself);
             add: (ListView new items: (model at: #contentCreators); spacing: 8; yourself);
             add: (Label new text: 'Expander in CollectionView with GridItemsLayout'; fontSize: 24; bold; color: #black; yourself);
             add: (ListView new items: (model at: #contentCreators); spacing: 8; yourself);
+            add: (Label new text: (model at: #status) asString; color: #black; yourself);
             yourself);
         yourself
 ]
@@ -7617,8 +7671,9 @@ SmalltalkMVUApp subclass: #LazyViewPageApp
 
 LazyViewPageApp >> init [
     ^ #{
-        #hasLazyViewLoaded -> ''.
-        #status -> ''.
+        #hasLazyViewLoaded -> false.
+        #userLazyViewLoaded -> false.
+        #status -> ''
     }
 ]
 
@@ -7629,7 +7684,10 @@ LazyViewPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #loadLazyView_Clicked -> [
-            model at: #status putImmutable: 'load Lazy View'
+            ((model
+                at: #userLazyViewLoaded putImmutable: true)
+                at: #hasLazyViewLoaded putImmutable: true)
+                at: #status putImmutable: 'Lazy view loaded'
         ].
         #_ -> [ model ]
     }
@@ -7655,7 +7713,7 @@ LazyViewPageApp >> view: model dispatch: dispatch [
                 fontSize: 12;
                 color: '#1C1C1E';
                 yourself);
-            add: (Card new padding: 8; add: (Label new text: 'MyView'; yourself); yourself);
+            add: (Card new padding: 8; add: (Label new text: 'MyView (loaded with page)'; yourself); yourself);
             add: (Spacer new height: 1; yourself);
             add: (Label new
                 text: 'Lazy Loading After Page Activation';
@@ -7665,13 +7723,13 @@ LazyViewPageApp >> view: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (Label new
-                text: ('HasLazyViewLoaded = ', (model at: #hasLazyViewLoaded) asString);
+                text: ('HasLazyViewLoaded = ' , (model at: #hasLazyViewLoaded) asString);
                 padding: 10;
                 alignment: #center;
                 fontSize: 12;
                 color: '#1C1C1E';
                 yourself);
-            add: (Card new padding: 8; add: (Label new text: 'Lazy'; yourself); yourself);
+            add: (Card new padding: 8; add: (Label new text: 'MyView (activation lazy)'; yourself); yourself);
             add: (Spacer new height: 1; yourself);
             add: (Label new
                 text: 'Lazy Loading Based On User Action';
@@ -7681,7 +7739,7 @@ LazyViewPageApp >> view: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (Label new
-                text: ('HasLazyViewLoaded = ', (model at: #hasLazyViewLoaded) asString);
+                text: ('HasLazyViewLoaded = ' , (model at: #userLazyViewLoaded) asString);
                 padding: 10;
                 alignment: #center;
                 fontSize: 12;
@@ -7698,7 +7756,10 @@ LazyViewPageApp >> view: model dispatch: dispatch [
                 alignment: #stretch;
                 onTap: [ dispatch value: #loadLazyView_Clicked ];
                 yourself);
-            add: (Card new padding: 8; add: (Label new text: 'LazyView'; yourself); yourself);
+            add: (((model at: #userLazyViewLoaded) == true)
+                ifTrue: [ Card new padding: 8; add: (Label new text: 'MyView (user-loaded)'; yourself); yourself ]
+                ifFalse: [ Card new padding: 8; add: (Label new text: 'LazyView placeholder'; color: '#9E9E9E'; yourself); yourself ]);
+            add: (Label new text: (model at: #status) asString; color: #black; yourself);
             yourself);
         yourself
 ]
