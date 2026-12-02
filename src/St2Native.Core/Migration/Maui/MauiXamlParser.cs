@@ -473,6 +473,10 @@ public static class MauiXamlParser
                 {
                     TryApplyGravatarImageSource(node, child);
                 }
+                else if (propName.Equals("Stroke", StringComparison.OrdinalIgnoreCase))
+                {
+                    TryApplyStrokeBrush(node, child);
+                }
                 continue;
             }
 
@@ -680,6 +684,41 @@ public static class MauiXamlParser
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Capture solid or vertical <c>LinearGradientBrush</c> Stroke (AvatarView blue→red sample).
+    /// </summary>
+    public static bool TryApplyStrokeBrush(MauiXamlNode node, XElement propertyElement)
+    {
+        var gradient = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("LinearGradientBrush", StringComparison.OrdinalIgnoreCase));
+        if (gradient is not null)
+        {
+            var stops = gradient.Elements()
+                .Where(e => e.Name.LocalName.Equals("GradientStop", StringComparison.OrdinalIgnoreCase))
+                .Select(e => e.Attribute("Color")?.Value?.Trim())
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Cast<string>()
+                .ToList();
+            if (stops.Count >= 2)
+            {
+                node.Attributes["ssStrokeStart"] = stops[0];
+                node.Attributes["ssStrokeEnd"] = stops[^1];
+                return true;
+            }
+        }
+
+        var solid = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("SolidColorBrush", StringComparison.OrdinalIgnoreCase));
+        var solidColor = solid?.Attribute("Color")?.Value?.Trim();
+        if (!string.IsNullOrWhiteSpace(solidColor))
+        {
+            node.Attributes["Stroke"] = solidColor!;
+            return true;
+        }
+
+        return false;
     }
 
     private static string? ResolveVariableMultiCondition(string converter, string conditionAttr)

@@ -821,13 +821,49 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 var borderBrush = isWhiteFill
                     ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
                     : Brushes.Transparent;
-                var label = new TextBlock
+                var btnText = node.StringProp("text", "Button");
+                var imageSource = node.StringProp("imageSource", "");
+                var hasImage = !string.IsNullOrWhiteSpace(imageSource);
+                Control btnContent;
+                if (hasImage)
                 {
-                    Text = node.StringProp("text", "Button"),
-                    Foreground = fgBrush,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
+                    var iconW = node.DoubleProp("imageWidth", 48);
+                    var iconH = node.DoubleProp("imageHeight", 48);
+                    var icon = BuildDesktopImageVisual(imageSource, iconW, iconH);
+                    if (string.IsNullOrWhiteSpace(btnText))
+                    {
+                        btnContent = icon;
+                    }
+                    else
+                    {
+                        var label = new TextBlock
+                        {
+                            Text = btnText,
+                            Foreground = fgBrush,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                        var row = new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 10,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                        row.Children.Add(icon);
+                        row.Children.Add(label);
+                        btnContent = row;
+                    }
+                }
+                else
+                {
+                    btnContent = new TextBlock
+                    {
+                        Text = btnText,
+                        Foreground = fgBrush,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                }
                 var btn = new Border
                 {
                     Background = bgBrush,
@@ -839,9 +875,10 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Padding = node.TryGetDoubleProp("padding", out var pad)
                         ? new Thickness(pad)
                         : new Thickness(8, 6),
-                    HorizontalAlignment = HorizontalAlignment.Left,
+                    HorizontalAlignment = hasImage ? HorizontalAlignment.Left : HorizontalAlignment.Stretch,
+                    MinHeight = hasImage ? 0 : 44,
                     Cursor = new Cursor(StandardCursorType.Hand),
-                    Child = label
+                    Child = btnContent
                 };
                 var onTap = node.GetProp("onTap");
                 var hoverBg = isTransparent || isWhiteFill
@@ -866,6 +903,57 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     e.Handled = true;
                 };
                 control = btn;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ImageButton":
+            {
+                goto case "Image";
+            }
+            case "AvatarView":
+            {
+                var src = node.StringProp("source", "");
+                if (string.IsNullOrWhiteSpace(src))
+                    src = node.StringProp("imageSource", "");
+                var w = node.DoubleProp("width", 128);
+                var h = node.DoubleProp("height", 128);
+                var borderWidth = node.DoubleProp("borderWidth", 2);
+                var corners = ParseDesktopCornerRadius(node.GetProp("cornerRadius"), 32);
+                IBrush stroke;
+                var startRaw = node.StringProp("borderBrushStart", "");
+                var endRaw = node.StringProp("borderBrushEnd", "");
+                if (!string.IsNullOrWhiteSpace(startRaw) && !string.IsNullOrWhiteSpace(endRaw) &&
+                    ParseBrush(startRaw) is SolidColorBrush startBrush &&
+                    ParseBrush(endRaw) is SolidColorBrush endBrush)
+                {
+                    stroke = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                        GradientStops =
+                        {
+                            new GradientStop(startBrush.Color, 0.1),
+                            new GradientStop(endBrush.Color, 1.0)
+                        }
+                    };
+                }
+                else
+                {
+                    stroke = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"))
+                             ?? new SolidColorBrush(Color.Parse("#2196F3"));
+                }
+                control = new Border
+                {
+                    Width = w,
+                    Height = h,
+                    BorderThickness = new Thickness(Math.Max(0, borderWidth)),
+                    BorderBrush = stroke,
+                    CornerRadius = corners,
+                    Background = ParseBrush(node.GetProp("backgroundColor")) ?? Brushes.Transparent,
+                    ClipToBounds = true,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Child = BuildDesktopImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2))
+                };
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -1617,9 +1705,98 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
             return new SolidColorBrush(Color.Parse("#008000"));
         if (string.Equals(raw, "Red", StringComparison.OrdinalIgnoreCase))
             return new SolidColorBrush(Color.Parse("#FF0000"));
+        if (string.Equals(raw, "Blue", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#0000FF"));
         if (Color.TryParse(raw, out var color)) return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color)) return new SolidColorBrush(color);
         return null;
+    }
+
+    private static Control BuildDesktopImageVisual(string source, double width, double height)
+    {
+        Bitmap? bmp = null;
+        try
+        {
+            if (source.StartsWith("data:image", StringComparison.OrdinalIgnoreCase))
+            {
+                const string marker = ";base64,";
+                var idx = source.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                if (idx >= 0)
+                {
+                    var bytes = Convert.FromBase64String(source[(idx + marker.Length)..].Trim());
+                    using var ms = new MemoryStream(bytes);
+                    bmp = new Bitmap(ms);
+                }
+            }
+            else if (Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
+                     (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+                     !source.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+            {
+                var bytes = new HttpClient { Timeout = TimeSpan.FromSeconds(8) }.GetByteArrayAsync(uri).GetAwaiter().GetResult();
+                using var ms = new MemoryStream(bytes);
+                bmp = new Bitmap(ms);
+            }
+            else if (!string.IsNullOrWhiteSpace(source))
+            {
+                var name = System.IO.Path.GetFileName(source);
+                var candidates = new[]
+                {
+                    System.IO.Path.Combine(AppContext.BaseDirectory, "Resources", name),
+                    System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", name),
+                    System.IO.Path.Combine(Directory.GetCurrentDirectory(), "Assets", name),
+                    source
+                };
+                var path = candidates.FirstOrDefault(File.Exists);
+                if (path is not null) bmp = new Bitmap(path);
+            }
+        }
+        catch { /* placeholder */ }
+
+        if (bmp is null)
+        {
+            return new Border
+            {
+                Width = width,
+                Height = height,
+                Background = new SolidColorBrush(Color.Parse("#E5E5EA")),
+                Child = new TextBlock
+                {
+                    Text = "[Image]",
+                    FontSize = 10,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+        }
+
+        return new Avalonia.Controls.Image
+        {
+            Source = bmp,
+            Width = width,
+            Height = height,
+            Stretch = Stretch.Uniform
+        };
+    }
+
+    private static CornerRadius ParseDesktopCornerRadius(object? raw, double fallback)
+    {
+        if (raw is null) return new CornerRadius(fallback);
+        if (raw is double or float or int or long or decimal)
+            return new CornerRadius(Convert.ToDouble(raw));
+        var s = raw is SmallSharpSymbol sym ? sym.Name : raw.ToString() ?? "";
+        s = s.Trim().Trim('\'', '"');
+        if (string.IsNullOrWhiteSpace(s)) return new CornerRadius(fallback);
+        var parts = s.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1 && double.TryParse(parts[0], System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var uniform))
+            return new CornerRadius(uniform);
+        if (parts.Length >= 4 &&
+            double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tl) &&
+            double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tr) &&
+            double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var br) &&
+            double.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bl))
+            return new CornerRadius(tl, tr, br, bl);
+        return new CornerRadius(fallback);
     }
 
     private static bool IsTransparentBrush(IBrush brush)

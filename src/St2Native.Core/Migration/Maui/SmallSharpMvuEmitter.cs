@@ -871,10 +871,6 @@ public static class SmallSharpMvuEmitter
         if (el.Equals("ActivityIndicator", StringComparison.OrdinalIgnoreCase))
             return EmitActivityIndicatorAsBusyLabel(node, ctx, diagnostics);
 
-        // AvatarView → Card + Label chrome (size / cornerRadius / border); Image/Gravatar later.
-        if (el.Equals("AvatarView", StringComparison.OrdinalIgnoreCase))
-            return EmitAvatarViewAsComposedCard(node, ctx, diagnostics);
-
         // CameraView → dark Card preview chrome (no native camera host in MVP).
         if (el.Equals("CameraView", StringComparison.OrdinalIgnoreCase))
             return EmitCameraViewAsPreviewCard(node, ctx, diagnostics);
@@ -896,7 +892,9 @@ public static class SmallSharpMvuEmitter
             "ContentView" or "DockLayout" or "UniformItemsLayout" or "SemanticOrderView" => "VerticalStack",
             "FlexLayout" => "HorizontalStack",
             "Label" => "Label",
-            "Button" or "ImageButton" => "Button",
+            "Button" => "Button",
+            "ImageButton" => "ImageButton",
+            "AvatarView" => "AvatarView",
             "Entry" or "Editor" or "SearchBar" => "TextField",
             "DatePicker" => "DatePicker",
             "Switch" or "CheckBox" or "RadioButton" => "Switch",
@@ -984,7 +982,11 @@ public static class SmallSharpMvuEmitter
                     btnEnabled.Equals("False", StringComparison.OrdinalIgnoreCase))
                     cascades.Add("enabled: false");
 
-                if (node.Attributes.TryGetValue("Source", out var btnImgSrc) ||
+                if (TryEmitGravatarSource(node, ctx, cascades, propName: "imageSource"))
+                {
+                    // GravatarImageSource on Button.ImageSource
+                }
+                else if (node.Attributes.TryGetValue("Source", out var btnImgSrc) ||
                     node.Attributes.TryGetValue("ImageSource", out btnImgSrc))
                     cascades.Add($"imageSource: {MauiNaming.EscapeSmalltalkString(btnImgSrc)}");
                 if (TryExtractColor(node, "tintColor", out var btnTint) ||
@@ -1329,6 +1331,72 @@ public static class SmallSharpMvuEmitter
                 break;
             }
 
+            case "ImageButton":
+            {
+                // MAUI ImageButton — image-only; same source path as Image.
+                if (TryEmitGravatarSource(node, ctx, cascades))
+                {
+                    // GravatarImageSource → source:
+                }
+                else if (node.Bindings.TryGetValue("Source", out var imgBtnSrc) && imgBtnSrc.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(imgBtnSrc.Path);
+                    cascades.Insert(0, $"source: (model at: #{prop.Key}) asString");
+                }
+                else if (node.Attributes.TryGetValue("Source", out var imgBtnLit))
+                    cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(imgBtnLit)}");
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
+                AppendHoistedAnimations(node, cascades);
+                break;
+            }
+
+            case "AvatarView":
+            {
+                if (TryEmitGravatarSource(node, ctx, cascades))
+                {
+                    // Gravatar on AvatarView.ImageSource
+                }
+                else if (node.Attributes.TryGetValue("Source", out var avSrc) ||
+                         node.Attributes.TryGetValue("ImageSource", out avSrc))
+                    cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(avSrc)}");
+
+                // Replace Truncated cornerRadius from AppendCommonVisualProps with full MAUI string.
+                cascades.RemoveAll(c => c.StartsWith("cornerRadius:", StringComparison.Ordinal));
+                if (node.Attributes.TryGetValue("CornerRadius", out var avCorners) &&
+                    !string.IsNullOrWhiteSpace(avCorners))
+                {
+                    cascades.Add(avCorners.Contains(',')
+                        ? $"cornerRadius: {MauiNaming.EscapeSmalltalkString(avCorners.Trim())}"
+                        : $"cornerRadius: {avCorners.Trim()}");
+                }
+                else
+                    cascades.Add("cornerRadius: 32");
+
+                if (TryExtractFirstNumber(node, "BorderWidth", out var avBw))
+                    cascades.Add($"borderWidth: {avBw}");
+                else
+                    cascades.Add("borderWidth: 2");
+
+                if (node.Attributes.TryGetValue("ssStrokeStart", out var strokeStart) &&
+                    node.Attributes.TryGetValue("ssStrokeEnd", out var strokeEnd))
+                {
+                    cascades.Add($"borderBrushStart: {MauiNaming.EscapeSmalltalkString(strokeStart)}");
+                    cascades.Add($"borderBrushEnd: {MauiNaming.EscapeSmalltalkString(strokeEnd)}");
+                }
+                else if (TryExtractColor(node, "BorderColor", out var avBorder) ||
+                         TryExtractColor(node, "Stroke", out avBorder))
+                    cascades.Add($"borderColor: {avBorder}");
+
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    "AvatarView",
+                    "MAUI <AvatarView> emitted as first-class AvatarView (source / cornerRadius / stroke).",
+                    "Live + desktop hosts clip the image and paint solid or gradient stroke."));
+                break;
+            }
+
             case "Spacer":
             {
                 if (TryExtractFirstNumber(node, "HeightRequest", out var h))
@@ -1659,68 +1727,6 @@ public static class SmallSharpMvuEmitter
             "Keep busy state in update:model:; optional later: first-class ActivityIndicator/Progress host widget."));
 
         return "Label new " + string.Join("; ", cascades) + "; yourself";
-    }
-
-    /// <summary>
-    /// Compose MAUI <c>AvatarView</c> as a sized <c>Card</c> with a caption Label
-    /// (declarative stand-in until Image/Gravatar sources are first-class).
-    /// </summary>
-    private static string EmitAvatarViewAsComposedCard(
-        MauiXamlNode node,
-        PageEmitContext ctx,
-        List<MauiMigrationDiagnostic> diagnostics)
-    {
-        ctx.WidgetsMapped++;
-        var cascades = new List<string>();
-
-        if (TryExtractFirstNumber(node, "WidthRequest", out var width))
-            cascades.Add($"width: {width}");
-        else
-            cascades.Add("width: 128");
-
-        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
-            cascades.Add($"height: {height}");
-        else
-            cascades.Add("height: 128");
-
-        if (TryExtractFirstNumber(node, "CornerRadius", out var radius))
-            cascades.Add($"cornerRadius: {radius}");
-        else
-            cascades.Add("cornerRadius: 32");
-
-        if (TryExtractColor(node, "BorderColor", out var border) ||
-            TryExtractColor(node, "Stroke", out border))
-            cascades.Add($"borderColor: {border}");
-        else
-            cascades.Add("borderColor: '#2196F3'");
-
-        cascades.Add("backgroundColor: '#E3F2FD'");
-        cascades.Add("padding: 8");
-
-        AppendCommonVisualProps(node, cascades, diagnostics);
-
-        var caption = "'Avatar'";
-        if (ctx.PropsByKey.ContainsKey("email"))
-            caption = "(model at: #email) asString";
-        else if (ctx.PropsByKey.ContainsKey("text"))
-            caption = "(model at: #text) asString";
-
-        diagnostics.Add(new MauiMigrationDiagnostic(
-            MauiDiagnosticSeverity.Info,
-            node.SourceFile,
-            node.Line,
-            "AvatarView",
-            "MAUI <AvatarView> composed as Card + Label (no native AvatarView widget yet).",
-            "Prefer Card/Image cornerRadius/borderColor; optional later: Image source: with Gravatar URL."));
-
-        var inner =
-            "VerticalStack new spacing: 4; " +
-            "add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); " +
-            $"add: (Label new text: {caption}; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); " +
-            "yourself";
-
-        return "Card new " + string.Join("; ", cascades) +
-               $"; add: ({inner}); yourself";
     }
 
     /// <summary>
@@ -2869,12 +2875,13 @@ public static class SmallSharpMvuEmitter
     }
 
     /// <summary>
-    /// Emit Image <c>source:</c> from stamped <c>GravatarImageSource</c> Email/Image bindings.
+    /// Emit Image/Button <c>source:</c> or <c>imageSource:</c> from stamped <c>GravatarImageSource</c>.
     /// </summary>
     private static bool TryEmitGravatarSource(
         MauiXamlNode node,
         PageEmitContext ctx,
-        List<string> cascades)
+        List<string> cascades,
+        string propName = "source")
     {
         if (!node.Attributes.TryGetValue("ssGravatar", out var flag) ||
             !flag.Equals("true", StringComparison.OrdinalIgnoreCase))
@@ -2883,8 +2890,9 @@ public static class SmallSharpMvuEmitter
         var emailPath = node.Attributes.GetValueOrDefault("ssGravatarEmailPath") ?? "Email";
         var defaultPath = node.Attributes.GetValueOrDefault("ssGravatarDefaultPath") ?? "DefaultGravatarSelected";
         var emailProp = ctx.EnsureProperty(emailPath);
-        if (string.IsNullOrWhiteSpace(emailProp.SmallSharpDefault) || emailProp.SmallSharpDefault == "''")
-            emailProp.SmallSharpDefault = MauiNaming.EscapeSmalltalkString("dsiegel@avantipoint.com");
+        // Empty email keeps Gravatar d= so Default Image visibly switches.
+        if (string.IsNullOrWhiteSpace(emailProp.SmallSharpDefault))
+            emailProp.SmallSharpDefault = "''";
         var defaultProp = ctx.EnsureProperty(defaultPath);
         if (string.IsNullOrWhiteSpace(defaultProp.SmallSharpDefault) || defaultProp.SmallSharpDefault == "''")
             defaultProp.SmallSharpDefault = MauiNaming.EscapeSmalltalkString("MysteryPerson");
@@ -2897,7 +2905,7 @@ public static class SmallSharpMvuEmitter
         }
 
         cascades.Insert(0,
-            $"source: (((model at: #{emailProp.Key}) asString) gravatarUrlDefault: ((model at: #{defaultProp.Key}) asString))");
+            $"{propName}: (((model at: #{emailProp.Key}) asString) gravatarUrlDefault: ((model at: #{defaultProp.Key}) asString))");
         return true;
     }
 

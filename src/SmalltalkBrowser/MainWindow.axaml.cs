@@ -1501,32 +1501,53 @@ public class LiveDesktopAppWindow : Window
                 var borderBrush = isWhiteFill
                     ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
                     : Brushes.Transparent;
-                var label = new TextBlock
-                {
-                    Text = GetProp(node, "text")?.ToString() ?? "Button",
-                    Foreground = fgBrush,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                Control btnContent = label;
+                var btnText = GetProp(node, "text")?.ToString() ?? "Button";
                 var imageSource = PropAsString(GetProp(node, "imageSource"));
-                if (!string.IsNullOrWhiteSpace(imageSource))
+                var hasImage = !string.IsNullOrWhiteSpace(imageSource);
+                Control btnContent;
+                if (hasImage)
                 {
+                    // MAUI Button sizes itself toward its ImageSource; default ~48 (was 28 — looked broken).
+                    var iconW = TryGetDoubleProp(node, "imageWidth", out var iw) ? iw : 48;
+                    var iconH = TryGetDoubleProp(node, "imageHeight", out var ih) ? ih : 48;
                     var icon = BuildImageVisual(
                         imageSource!,
-                        width: TryGetDoubleProp(node, "imageWidth", out var iw) ? iw : 28,
-                        height: TryGetDoubleProp(node, "imageHeight", out var ih) ? ih : 28,
+                        width: iconW,
+                        height: iconH,
                         tint: ParseBrush(GetProp(node, "tintColor")));
-                    var row = new StackPanel
+                    if (string.IsNullOrWhiteSpace(btnText))
                     {
-                        Orientation = Orientation.Horizontal,
-                        Spacing = 10,
+                        btnContent = icon;
+                    }
+                    else
+                    {
+                        var label = new TextBlock
+                        {
+                            Text = btnText,
+                            Foreground = fgBrush,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                        var row = new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 10,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                        row.Children.Add(icon);
+                        row.Children.Add(label);
+                        btnContent = row;
+                    }
+                }
+                else
+                {
+                    btnContent = new TextBlock
+                    {
+                        Text = btnText,
+                        Foreground = fgBrush,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     };
-                    row.Children.Add(icon);
-                    row.Children.Add(label);
-                    btnContent = row;
                 }
                 var btn = new Border
                 {
@@ -1542,8 +1563,11 @@ public class LiveDesktopAppWindow : Window
                     Padding = TryGetDoubleProp(node, "padding", out var pad)
                         ? new Avalonia.Thickness(Math.Max(pad, 12), 12)
                         : new Avalonia.Thickness(12, 12),
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    MinHeight = 44,
+                    // ImageSource buttons hug content like MAUI; text-only stays stretchable.
+                    HorizontalAlignment = hasImage
+                        ? ResolveHorizontalAlignment(node, HorizontalAlignment.Left)
+                        : ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
+                    MinHeight = hasImage ? 0 : 44,
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                     Child = btnContent
                 };
@@ -1556,6 +1580,19 @@ public class LiveDesktopAppWindow : Window
                     onTap: GetProp(node, "onTap") ?? node.OnTap,
                     animateOnTap: GetProp(node, "animateOnTap"));
                 control = btn;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ImageButton":
+            {
+                // MAUI ImageButton — image-only hit target (no filled Button chrome).
+                control = BuildImageControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "AvatarView":
+            {
+                control = BuildAvatarViewControl(node);
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -2878,6 +2915,94 @@ public class LiveDesktopAppWindow : Window
             ? d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
             : "";
 
+    /// <summary>
+    /// MAUI CommunityToolkit <c>AvatarView</c> — clipped image with optional asymmetric
+    /// corner radii and solid/gradient stroke (GravatarImageSource sample chrome).
+    /// </summary>
+    private Control BuildAvatarViewControl(StWidgetNode node)
+    {
+        var src = ResolveThemedString(PropAsString(GetProp(node, "source") ?? GetProp(node, "imageSource")) ?? "");
+        var w = TryGetDoubleProp(node, "width", out var width) ? width : 128;
+        var h = TryGetDoubleProp(node, "height", out var height) ? height : 128;
+        var borderWidth = TryGetDoubleProp(node, "borderWidth", out var bw) ? Math.Max(0, bw) : 2;
+        var corners = ParseCornerRadiusProp(GetProp(node, "cornerRadius"), fallback: 32);
+        var stroke = ParseAvatarStrokeBrush(node);
+        // Fill the content box; BorderThickness insets the child automatically.
+        var bmp = TryResolveBitmap(src);
+        Control child = bmp is null
+            ? BuildImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2), tint: null)
+            : new Avalonia.Controls.Image
+            {
+                Source = bmp,
+                Stretch = Stretch.UniformToFill,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+        return new Border
+        {
+            Width = w,
+            Height = h,
+            BorderThickness = new Avalonia.Thickness(borderWidth),
+            BorderBrush = stroke,
+            CornerRadius = corners,
+            Background = ParseBrush(GetProp(node, "backgroundColor")) ?? Brushes.Transparent,
+            ClipToBounds = true,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Child = child
+        };
+    }
+
+    private IBrush ParseAvatarStrokeBrush(StWidgetNode node)
+    {
+        var start = PropAsString(GetProp(node, "borderBrushStart") ?? GetProp(node, "strokeStart"));
+        var end = PropAsString(GetProp(node, "borderBrushEnd") ?? GetProp(node, "strokeEnd"));
+        if (!string.IsNullOrWhiteSpace(start) && !string.IsNullOrWhiteSpace(end) &&
+            ParseBrush(start) is SolidColorBrush startBrush &&
+            ParseBrush(end) is SolidColorBrush endBrush)
+        {
+            return new LinearGradientBrush
+            {
+                StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
+                EndPoint = new Avalonia.RelativePoint(0, 1, Avalonia.RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(startBrush.Color, 0.1),
+                    new GradientStop(endBrush.Color, 1.0)
+                }
+            };
+        }
+
+        return ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"))
+               ?? new SolidColorBrush(Color.Parse("#2196F3"));
+    }
+
+    private static Avalonia.CornerRadius ParseCornerRadiusProp(object? raw, double fallback)
+    {
+        if (raw is null)
+            return new Avalonia.CornerRadius(fallback);
+        if (raw is double or float or int or long or decimal)
+            return new Avalonia.CornerRadius(Convert.ToDouble(raw));
+        var s = raw is StSymbol sym ? sym.Name : raw.ToString() ?? "";
+        s = s.Trim().Trim('\'', '"');
+        if (string.IsNullOrWhiteSpace(s))
+            return new Avalonia.CornerRadius(fallback);
+        var parts = s.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1 && double.TryParse(parts[0], System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var uniform))
+            return new Avalonia.CornerRadius(uniform);
+        if (parts.Length >= 4 &&
+            double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tl) &&
+            double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tr) &&
+            double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var br) &&
+            double.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bl))
+        {
+            // MAUI CornerRadius order: TopLeft, TopRight, BottomRight, BottomLeft.
+            return new Avalonia.CornerRadius(tl, tr, br, bl);
+        }
+
+        return new Avalonia.CornerRadius(fallback);
+    }
+
     private Control BuildImageControl(StWidgetNode node)
     {
         var src = ResolveThemedString(PropAsString(GetProp(node, "source")) ?? "");
@@ -3278,6 +3403,8 @@ public class LiveDesktopAppWindow : Window
             return new SolidColorBrush(Color.Parse("#FFFFFF"));
         if (string.Equals(raw, "Red", StringComparison.OrdinalIgnoreCase))
             return new SolidColorBrush(Color.Parse("#FF0000"));
+        if (string.Equals(raw, "Blue", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#0000FF"));
         if (string.Equals(raw, "Green", StringComparison.OrdinalIgnoreCase))
             return new SolidColorBrush(Color.Parse("#008000"));
         if (string.Equals(raw, "Purple", StringComparison.OrdinalIgnoreCase))

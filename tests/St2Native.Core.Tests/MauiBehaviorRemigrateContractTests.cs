@@ -1747,6 +1747,27 @@ public class MauiBehaviorRemigrateContractTests
                                 <mct:GravatarImageSource Email="{Binding Email}" Image="{Binding DefaultGravatarSelected}" />
                             </Image.Source>
                         </Image>
+                        <Button Text="Button">
+                            <Button.ImageSource>
+                                <mct:GravatarImageSource Email="{Binding Email}" Image="{Binding DefaultGravatarSelected}" />
+                            </Button.ImageSource>
+                        </Button>
+                        <ImageButton HeightRequest="73" WidthRequest="72">
+                            <ImageButton.Source>
+                                <mct:GravatarImageSource Email="{Binding Email}" Image="{Binding DefaultGravatarSelected}" />
+                            </ImageButton.Source>
+                        </ImageButton>
+                        <mct:AvatarView BorderWidth="2" CornerRadius="32,0,0,32" HeightRequest="128" WidthRequest="128">
+                            <mct:AvatarView.Stroke>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Blue" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Stroke>
+                            <mct:AvatarView.ImageSource>
+                                <mct:GravatarImageSource Email="{Binding Email}" Image="{Binding DefaultGravatarSelected}" />
+                            </mct:AvatarView.ImageSource>
+                        </mct:AvatarView>
                         <Entry Text="{Binding Email}" />
                         <Picker ItemsSource="{Binding DefaultGravatarItems}" SelectedItem="{Binding DefaultGravatarSelected}" />
                     </VerticalStackLayout>

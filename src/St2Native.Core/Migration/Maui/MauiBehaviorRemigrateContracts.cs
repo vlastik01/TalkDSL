@@ -294,7 +294,10 @@ public static class MauiBehaviorRemigrateContracts
                 "gravatarUrlDefault:",
                 "MysteryPerson",
                 "setEmail",
-                "Picker new"
+                "Picker new",
+                "ImageButton new",
+                "AvatarView new",
+                "imageSource:"
             ],
             ["setEmail"]),
         new(

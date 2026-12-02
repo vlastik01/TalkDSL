@@ -851,7 +851,7 @@ public static class BuiltInClassCatalog
             Name: "Button",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text onTap imageSource tintColor",
+            InstanceVariableNames: "text onTap imageSource imageWidth imageHeight tintColor",
             Comment: "Interactive button that invokes an MVU dispatch block on tap/click.",
             IsWidget: true,
             Methods: new[]
@@ -862,6 +862,12 @@ public static class BuiltInClassCatalog
                 M("Button", "imageSource:", "content", false,
                     "\"Optional leading image asset name or URI (MAUI Button.ImageSource).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "assetOrUrl"),
+                M("Button", "imageWidth:", "layout", false,
+                    "\"Optional ImageSource width (default 48 when imageSource: is set).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "width"),
+                M("Button", "imageHeight:", "layout", false,
+                    "\"Optional ImageSource height (default 48 when imageSource: is set).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "height"),
                 M("Button", "tintColor:", "styling", false,
                     "\"Optional image tint (MAUI IconTintColorBehavior on ImageButton).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color"),
@@ -977,6 +983,55 @@ public static class BuiltInClassCatalog
                     "actionBlock"),
                 M("Image", "aspectFit", "layout", false,
                     "\"Scale the image uniformly to fit within its bounds.\"\n    <primitive: #widgetFlag>\n    ^ self")
+            }),
+
+        new(
+            Name: "ImageButton",
+            SuperclassName: "Image",
+            PackageName: UiPackage,
+            InstanceVariableNames: "",
+            Comment: "MAUI ImageButton — image-only tap target (same props as Image: source:/width:/height:/onTap:).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("ImageButton", "source:", "content", false,
+                    "\"Set asset name or URI of the image.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "assetOrUrl"),
+                M("ImageButton", "onTap:", "events", false,
+                    "\"Tap handler.\"\n    <primitive: #widgetOnTap>\n    ^ self",
+                    "actionBlock")
+            }),
+
+        new(
+            Name: "AvatarView",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "source cornerRadius borderWidth borderColor borderBrushStart borderBrushEnd",
+            Comment: "MAUI CommunityToolkit AvatarView — clipped image with stroke (solid or vertical gradient).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("AvatarView", "source:", "content", false,
+                    "\"Image URI / Gravatar URL.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "assetOrUrl"),
+                M("AvatarView", "imageSource:", "content", false,
+                    "\"Alias of source:.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "assetOrUrl"),
+                M("AvatarView", "cornerRadius:", "styling", false,
+                    "\"Uniform number or MAUI 'tl,tr,br,bl' string.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "radius"),
+                M("AvatarView", "borderWidth:", "styling", false,
+                    "\"Stroke thickness.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "width"),
+                M("AvatarView", "borderColor:", "styling", false,
+                    "\"Solid stroke color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("AvatarView", "borderBrushStart:", "styling", false,
+                    "\"Gradient stroke start (with borderBrushEnd:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("AvatarView", "borderBrushEnd:", "styling", false,
+                    "\"Gradient stroke end.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color")
             }),
 
         new(

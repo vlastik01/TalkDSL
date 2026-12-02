@@ -6218,26 +6218,23 @@ GravatarImageSourcePageApp >> view: model dispatch: dispatch [
             add: (Button new
                 text: 'Button';
                 imageSource: gravatarSrc;
-                imageWidth: 28;
-                imageHeight: 28;
-                padding: 14;
+                padding: 12;
                 cornerRadius: 8;
                 backgroundColor: '#1976D2';
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
-                alignment: #stretch;
                 yourself);
             add: (Label new text: 'with ImageButton control'; color: #black; yourself);
-            add: (Image new source: gravatarSrc; width: 72; height: 72; yourself);
+            add: (ImageButton new source: gravatarSrc; width: 72; height: 73; yourself);
             add: (Label new text: 'with AvatarView Control'; color: #black; yourself);
-            add: (Card new
+            add: (AvatarView new
+                source: gravatarSrc;
                 width: 128;
                 height: 128;
-                cornerRadius: 32;
-                borderColor: '#2196F3';
-                backgroundColor: '#E3F2FD';
-                padding: 8;
-                add: (Image new source: gravatarSrc; width: 112; height: 112; yourself);
+                cornerRadius: '32,0,0,32';
+                borderWidth: 2;
+                borderBrushStart: 'Blue';
+                borderBrushEnd: 'Red';
                 yourself);
             add: (Label new text: 'Email:'; color: #black; yourself);
             add: (TextField new
