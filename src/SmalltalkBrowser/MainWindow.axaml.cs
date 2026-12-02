@@ -1546,8 +1546,8 @@ public class LiveDesktopAppWindow : Window
                         {
                             Orientation = Orientation.Horizontal,
                             Spacing = 10,
-                            // MAUI ImageSource buttons left-align content inside a stretch bar.
-                            HorizontalAlignment = HorizontalAlignment.Left,
+                            // MAUI Button HorizontalContentAlignment defaults to Center.
+                            HorizontalAlignment = HorizontalAlignment.Center,
                             VerticalAlignment = VerticalAlignment.Center
                         };
                         row.Children.Add(icon);

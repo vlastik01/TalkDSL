@@ -875,8 +875,9 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     Padding = node.TryGetDoubleProp("padding", out var pad)
                         ? new Thickness(pad)
                         : new Thickness(8, 6),
-                    HorizontalAlignment = hasImage ? HorizontalAlignment.Left : HorizontalAlignment.Stretch,
-                    MinHeight = hasImage ? 0 : 44,
+                    // MAUI Button stretches; ImageSource content is centered inside.
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    MinHeight = hasImage ? 56 : 44,
                     Cursor = new Cursor(StandardCursorType.Hand),
                     Child = btnContent
                 };

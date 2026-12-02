@@ -6224,6 +6224,7 @@ GravatarImageSourcePageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
+                animateOnTap: Anim fadePulse;
                 yourself);
             add: (Label new text: 'with ImageButton control'; color: #black; yourself);
             add: (ImageButton new source: gravatarSrc; width: 72; height: 73; yourself);

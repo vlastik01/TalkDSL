@@ -21,6 +21,10 @@ add: (Image new
 add: (Button new
     text: 'Button';
     imageSource: (((model at: #email) asString) gravatarUrlDefault: ((model at: #defaultGravatarSelected) asString));
+    imageWidth: 56;
+    imageHeight: 56;
+    alignment: #stretch;
+    animateOnTap: Anim fadePulse;
     yourself).
 
 add: (ImageButton new
