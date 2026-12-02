@@ -1197,7 +1197,9 @@ MaxLengthReachedBehaviorPageApp >> init [
     ^ #{
         #commandExecutionText -> ''.
         #status -> ''.
-        #value -> ''
+        #maxLength -> 10.
+        #value -> ''.
+        #shouldDismissKeyboard -> false
     }
 ]
 
@@ -1208,19 +1210,44 @@ MaxLengthReachedBehaviorPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #maxLengthReached -> [
-    | next line text |
-    text := (msg at: #value) ifNil: [ '' ] ifNotNil: [ (msg at: #value) asString ].
-    line := 'MaxLength reached with value: ''', text, '''.'.
-    next := model at: #commandExecutionText putImmutable: line , ' ' , (model at: #commandExecutionText) asString.
-    next at: #status putImmutable: 'MaxLengthReached'
-].
+            | next line text |
+            text := ((msg at: #value) == nil) ifTrue: [ '' ] ifFalse: [ (msg at: #value) asString ].
+            line := 'MaxLength reached with value: ' , text , '.'.
+            next := model at: #commandExecutionText putImmutable: (line , ' ' , (model at: #commandExecutionText) asString).
+            next at: #status putImmutable: 'MaxLengthReached'
+        ].
         #behavior_MaxLengthReachedBehavior -> [
-| next |
-next := model at: #status putImmutable: 'MaxLengthReachedBehavior validated'.
-next at: #isValid putImmutable: true
-].
-        #todoGap -> [
-            model at: #status putImmutable: 'todo Gap'
+            | next |
+            next := model at: #status putImmutable: 'MaxLengthReachedBehavior validated'.
+            next at: #isValid putImmutable: true
+        ].
+        #incMaxLength -> [
+            | next n |
+            n := ((model at: #maxLength) asNumber asInteger) + 1.
+            (n > 40) ifTrue: [ n := 40 ].
+            next := model at: #maxLength putImmutable: n.
+            next at: #status putImmutable: ('MaxLength ' , n asString)
+        ].
+        #decMaxLength -> [
+            | next n |
+            n := ((model at: #maxLength) asNumber asInteger) - 1.
+            (n < 1) ifTrue: [ n := 1 ].
+            next := model at: #maxLength putImmutable: n.
+            next at: #status putImmutable: ('MaxLength ' , n asString)
+        ].
+        #setShouldDismissKeyboard -> [
+            model at: #shouldDismissKeyboard putImmutable: (msg at: #value)
+        ].
+        #setValue -> [
+            | next text max |
+            text := (msg at: #value) asString.
+            max := (model at: #maxLength) asNumber asInteger.
+            next := model at: #value putImmutable: text.
+            (text size >= max) ifTrue: [
+                next := next at: #commandExecutionText putImmutable: (('MaxLength reached with value: ' , text , '. ') , (model at: #commandExecutionText) asString).
+                ^ next at: #status putImmutable: 'MaxLengthReached'
+            ].
+            next at: #status putImmutable: ('Length ' , (text size) asString)
         ].
         #_ -> [ model ]
     }
@@ -1239,40 +1266,41 @@ MaxLengthReachedBehaviorPageApp >> view: model dispatch: dispatch [
                     spacing: 24;
                     add: (HorizontalStack new
                         spacing: 8;
-                        add: (Label new text: ('MaxLength setting on Entry field: ', (model at: #value) asString); alignment: #end; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                        add: (HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '0'; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
+                        add: (Label new text: ('MaxLength setting on Entry field: ' , (model at: #maxLength) asString); alignment: #end; fontSize: 14; color: '#1C1C1E'; yourself);
+                        add: (HorizontalStack new
+                            spacing: 8;
+                            add: (Button new text: '−'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #decMaxLength ]; yourself);
+                            add: (Label new text: (model at: #maxLength) asString; yourself);
+                            add: (Button new text: '+'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #incMaxLength ]; yourself);
+                            yourself);
                         yourself);
                     add: (HorizontalStack new
                         spacing: 8;
-                        add: (Label new text: 'Should dismiss keyboard automatically'; alignment: #end; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                        add: (Switch new isOn: false; alignment: #start; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
+                        add: (Label new text: 'Should dismiss keyboard automatically'; alignment: #end; fontSize: 14; color: '#1C1C1E'; yourself);
+                        add: (Switch new isOn: (model at: #shouldDismissKeyboard); alignment: #start; onChange: [ :val | dispatch value: #{ #type -> #setShouldDismissKeyboard. #value -> val } ]; yourself);
                         yourself);
                     yourself);
                 yourself);
             add: (Label new text: 'When the MaxLength of the first Entry has been reached, the focus will be set to the next Entry field.'; padding: 20; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
             add: (TextField new
                 padding: 20;
-                backgroundColor: #transparent;
+                text: (model at: #value) asString;
+                backgroundColor: '#FAFAFA';
                 placeholder: 'Start typing until MaxLength is reached...';
                 fontSize: 14;
-                foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}';
+                foregroundColor: '#000000';
+                onChange: [ :val | dispatch value: #{ #type -> #setValue. #value -> val } ];
                 yourself);
             add: (TextField new
                 padding: 20;
-                backgroundColor: #transparent;
+                backgroundColor: '#FAFAFA';
                 placeholder: 'This Entry will then get focus...';
                 fontSize: 14;
-                foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}';
+                foregroundColor: '#000000';
                 yourself);
-            add: (Label new text: 'When the MaxLength of this Entry is reached, a Command is executed. Below are all Command executions shown.'; padding: 20; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new
-                padding: 20;
-                backgroundColor: #transparent;
-                placeholder: 'Start typing until MaxLength is reached...';
-                fontSize: 14;
-                foregroundColor: '{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}';
-                yourself);
-            add: (Label new text: (model at: #commandExecutionText) asString; padding: 20; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (Label new text: 'When the MaxLength of this Entry is reached, a Command is executed. Below are all Command executions shown.'; padding: 20; fontSize: 14; color: '#1C1C1E'; yourself);
+            add: (Label new text: (model at: #commandExecutionText) asString; padding: 20; fontSize: 14; color: '#1C1C1E'; yourself);
+            add: (Label new text: (model at: #status) asString; padding: 20; fontSize: 14; color: '#1C1C1E'; yourself);
             yourself);
         yourself
 ]
@@ -7386,12 +7414,9 @@ CameraViewPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #todoGap -> [
-    model at: #hasLazyViewLoaded putImmutable: 'true'
-].
         #tapped -> [
-        model at: #status putImmutable: 'tapped'
-    ].
+            model at: #status putImmutable: 'tapped'
+        ].
         #setIsTorchOn -> [
             model at: #isTorchOn putImmutable: (msg at: #value)
         ].
@@ -8062,9 +8087,6 @@ MediaElementFromStreamPageApp >> update: msg model: model [
             next := next at: #position putImmutable: '0:00'.
             next at: #status putImmutable: 'Stopped'
         ].
-        #todoGap -> [
-            model at: #status putImmutable: 'todo Gap'
-        ].
         #volumeMinusClicked -> [
             model at: #status putImmutable: 'Volume -'
         ].
@@ -8160,7 +8182,7 @@ MediaElementFromStreamPageApp >> view: model dispatch: dispatch [
                         });
                     yourself);
                 yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
+            add: (HorizontalStack new spacing: 8; add: (Button new text: 'Vol -'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #volumeMinusClicked ]; yourself); add: (Label new text: 'Volume'; alignment: #center; yourself); add: (Button new text: 'Vol +'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #volumePlusClicked ]; yourself); yourself);
             add: (VerticalStack new
                 spacing: 8;
                 add: (HorizontalStack new
@@ -8372,9 +8394,6 @@ MediaElementPageApp >> update: msg model: model [
             next := next at: #position putImmutable: '0:00'.
             next at: #status putImmutable: 'Stopped'
         ].
-        #todoGap -> [
-            model at: #status putImmutable: 'todo Gap'
-        ].
         #volumeMinusClicked -> [
             | next vol |
             vol := (model at: #volume) - 0.1.
@@ -8488,7 +8507,7 @@ MediaElementPageApp >> view: model dispatch: dispatch [
                         yourself);
                     yourself);
                 yourself);
-            add: (HorizontalStack new spacing: 8; add: (Button new text: '-'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '—'; alignment: #center; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
+            add: (HorizontalStack new spacing: 8; add: (Button new text: 'Vol -'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #volumeMinusClicked ]; yourself); add: (Label new text: 'Volume'; alignment: #center; yourself); add: (Button new text: 'Vol +'; padding: 8; cornerRadius: 6; backgroundColor: '#1976D2'; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #volumePlusClicked ]; yourself); yourself);
             add: (VerticalStack new
                 spacing: 8;
                 add: (HorizontalStack new
