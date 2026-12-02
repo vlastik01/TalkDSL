@@ -5010,31 +5010,36 @@ VariableMultiValueConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setIsAllGroupSwitch1On -> [
-            model at: #isAllGroupSwitch1On putImmutable: (msg at: #value)
+            model at: #isAllGroupSwitch1On putImmutable: ((msg at: #value) == true)
         ].
         #setIsAllGroupSwitch2On -> [
-            model at: #isAllGroupSwitch2On putImmutable: (msg at: #value)
+            model at: #isAllGroupSwitch2On putImmutable: ((msg at: #value) == true)
         ].
         #setIsAnyGroupSwitch1On -> [
-            model at: #isAnyGroupSwitch1On putImmutable: (msg at: #value)
+            model at: #isAnyGroupSwitch1On putImmutable: ((msg at: #value) == true)
         ].
         #setIsAnyGroupSwitch2On -> [
-            model at: #isAnyGroupSwitch2On putImmutable: (msg at: #value)
+            model at: #isAnyGroupSwitch2On putImmutable: ((msg at: #value) == true)
         ].
         #setIsGreaterThanGroupSwitch1On -> [
-            model at: #isGreaterThanGroupSwitch1On putImmutable: (msg at: #value)
+            model at: #isGreaterThanGroupSwitch1On putImmutable: ((msg at: #value) == true)
         ].
         #setIsGreaterThanGroupSwitch2On -> [
-            model at: #isGreaterThanGroupSwitch2On putImmutable: (msg at: #value)
+            model at: #isGreaterThanGroupSwitch2On putImmutable: ((msg at: #value) == true)
         ].
         #setIsGreaterThanGroupSwitch3On -> [
-            model at: #isGreaterThanGroupSwitch3On putImmutable: (msg at: #value)
+            model at: #isGreaterThanGroupSwitch3On putImmutable: ((msg at: #value) == true)
         ].
         #setIsGreaterThanGroupSwitch4On -> [
-            model at: #isGreaterThanGroupSwitch4On putImmutable: (msg at: #value)
+            model at: #isGreaterThanGroupSwitch4On putImmutable: ((msg at: #value) == true)
         ].
         #_ -> [ model ]
     }
+]
+
+VariableMultiValueConverterPageApp >> isOn: value [
+    <protocol: 'mvu-lifecycle'>
+    ^ value == true
 ]
 
 VariableMultiValueConverterPageApp >> flagBox: isOn [
@@ -5047,18 +5052,38 @@ VariableMultiValueConverterPageApp >> flagBox: isOn [
         yourself
 ]
 
+VariableMultiValueConverterPageApp >> allConditionOn: model [
+    "True only when every All-group switch is on."
+    <protocol: 'mvu-lifecycle'>
+    ^ ((self isOn: (model at: #isAllGroupSwitch1On))
+        and: [ self isOn: (model at: #isAllGroupSwitch2On) ])
+]
+
+VariableMultiValueConverterPageApp >> anyConditionOn: model [
+    "True when any Any-group switch is on."
+    <protocol: 'mvu-lifecycle'>
+    ^ ((self isOn: (model at: #isAnyGroupSwitch1On))
+        or: [ self isOn: (model at: #isAnyGroupSwitch2On) ])
+]
+
+VariableMultiValueConverterPageApp >> greaterThanConditionOn: model [
+    "True when more than two GreaterThan-group switches are on."
+    <protocol: 'mvu-lifecycle'>
+    | count |
+    count := 0.
+    (self isOn: (model at: #isGreaterThanGroupSwitch1On)) ifTrue: [ count := count + 1 ].
+    (self isOn: (model at: #isGreaterThanGroupSwitch2On)) ifTrue: [ count := count + 1 ].
+    (self isOn: (model at: #isGreaterThanGroupSwitch3On)) ifTrue: [ count := count + 1 ].
+    (self isOn: (model at: #isGreaterThanGroupSwitch4On)) ifTrue: [ count := count + 1 ].
+    ^ count > 2
+]
+
 VariableMultiValueConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | allOk anyOk gtOk allVals anyVals gtVals |
-    allVals := (#( ) addImmutable: (model at: #isAllGroupSwitch1On)) addImmutable: (model at: #isAllGroupSwitch2On).
-    anyVals := (#( ) addImmutable: (model at: #isAnyGroupSwitch1On)) addImmutable: (model at: #isAnyGroupSwitch2On).
-    gtVals := (((#( ) addImmutable: (model at: #isGreaterThanGroupSwitch1On))
-        addImmutable: (model at: #isGreaterThanGroupSwitch2On))
-        addImmutable: (model at: #isGreaterThanGroupSwitch3On))
-        addImmutable: (model at: #isGreaterThanGroupSwitch4On).
-    allOk := allVals variableMultiAll.
-    anyOk := anyVals variableMultiAny.
-    gtOk := gtVals variableMultiGreaterThan: 2.
+    | allOk anyOk gtOk |
+    allOk := self allConditionOn: model.
+    anyOk := self anyConditionOn: model.
+    gtOk := self greaterThanConditionOn: model.
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 8;
@@ -5071,8 +5096,8 @@ VariableMultiValueConverterPageApp >> view: model dispatch: dispatch [
                 add: (self flagBox: allOk);
                 add: (Label new text: allOk asString; color: #black; yourself);
                 yourself);
-            add: (Switch new isOn: (model at: #isAllGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch1On. #value -> val } ]; yourself);
-            add: (Switch new isOn: (model at: #isAllGroupSwitch2On); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch2On. #value -> val } ]; yourself);
+            add: (Switch new isOn: (self isOn: (model at: #isAllGroupSwitch1On)); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch1On. #value -> (val == true) } ]; yourself);
+            add: (Switch new isOn: (self isOn: (model at: #isAllGroupSwitch2On)); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch2On. #value -> (val == true) } ]; yourself);
             add: (Label new text: 'The Any Condition Type'; fontSize: 18; color: #black; yourself);
             add: (Label new text: 'The box and label below will change when any of the following switches are set to on.'; color: '#888888'; yourself);
             add: (HorizontalStack new
@@ -5080,8 +5105,8 @@ VariableMultiValueConverterPageApp >> view: model dispatch: dispatch [
                 add: (self flagBox: anyOk);
                 add: (Label new text: anyOk asString; color: #black; yourself);
                 yourself);
-            add: (Switch new isOn: (model at: #isAnyGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch1On. #value -> val } ]; yourself);
-            add: (Switch new isOn: (model at: #isAnyGroupSwitch2On); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch2On. #value -> val } ]; yourself);
+            add: (Switch new isOn: (self isOn: (model at: #isAnyGroupSwitch1On)); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch1On. #value -> (val == true) } ]; yourself);
+            add: (Switch new isOn: (self isOn: (model at: #isAnyGroupSwitch2On)); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch2On. #value -> (val == true) } ]; yourself);
             add: (Label new text: 'The Greater Than Condition Type'; fontSize: 18; color: #black; yourself);
             add: (Label new text: 'The box and label below will change when more than two of the following switches are set to on.'; color: '#888888'; yourself);
             add: (HorizontalStack new
@@ -5089,10 +5114,10 @@ VariableMultiValueConverterPageApp >> view: model dispatch: dispatch [
                 add: (self flagBox: gtOk);
                 add: (Label new text: gtOk asString; color: #black; yourself);
                 yourself);
-            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch1On. #value -> val } ]; yourself);
-            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch2On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch2On. #value -> val } ]; yourself);
-            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch3On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch3On. #value -> val } ]; yourself);
-            add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch4On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch4On. #value -> val } ]; yourself);
+            add: (Switch new isOn: (self isOn: (model at: #isGreaterThanGroupSwitch1On)); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch1On. #value -> (val == true) } ]; yourself);
+            add: (Switch new isOn: (self isOn: (model at: #isGreaterThanGroupSwitch2On)); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch2On. #value -> (val == true) } ]; yourself);
+            add: (Switch new isOn: (self isOn: (model at: #isGreaterThanGroupSwitch3On)); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch3On. #value -> (val == true) } ]; yourself);
+            add: (Switch new isOn: (self isOn: (model at: #isGreaterThanGroupSwitch4On)); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch4On. #value -> (val == true) } ]; yourself);
             yourself);
         yourself
 ]

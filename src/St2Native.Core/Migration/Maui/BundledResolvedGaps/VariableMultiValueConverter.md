@@ -8,22 +8,58 @@
 ## Implemented Smalltalk
 
 ```smalltalk
-| allOk anyOk gtOk allVals anyVals gtVals |
-allVals := (#( ) addImmutable: (model at: #isAllGroupSwitch1On)) addImmutable: (model at: #isAllGroupSwitch2On).
-anyVals := (#( ) addImmutable: (model at: #isAnyGroupSwitch1On)) addImmutable: (model at: #isAnyGroupSwitch2On).
-gtVals := (((#( ) addImmutable: (model at: #isGreaterThanGroupSwitch1On))
-    addImmutable: (model at: #isGreaterThanGroupSwitch2On))
-    addImmutable: (model at: #isGreaterThanGroupSwitch3On))
-    addImmutable: (model at: #isGreaterThanGroupSwitch4On).
-allOk := allVals variableMultiAll.
-anyOk := anyVals variableMultiAny.
-gtOk := gtVals variableMultiGreaterThan: 2.
+#setIsAllGroupSwitch1On -> [
+    model at: #isAllGroupSwitch1On putImmutable: ((msg at: #value) == true)
+].
+#setIsAllGroupSwitch2On -> [
+    model at: #isAllGroupSwitch2On putImmutable: ((msg at: #value) == true)
+].
+#setIsAnyGroupSwitch1On -> [
+    model at: #isAnyGroupSwitch1On putImmutable: ((msg at: #value) == true)
+].
+#setIsAnyGroupSwitch2On -> [
+    model at: #isAnyGroupSwitch2On putImmutable: ((msg at: #value) == true)
+].
+#setIsGreaterThanGroupSwitch1On -> [
+    model at: #isGreaterThanGroupSwitch1On putImmutable: ((msg at: #value) == true)
+].
+#setIsGreaterThanGroupSwitch2On -> [
+    model at: #isGreaterThanGroupSwitch2On putImmutable: ((msg at: #value) == true)
+].
+#setIsGreaterThanGroupSwitch3On -> [
+    model at: #isGreaterThanGroupSwitch3On putImmutable: ((msg at: #value) == true)
+].
+#setIsGreaterThanGroupSwitch4On -> [
+    model at: #isGreaterThanGroupSwitch4On putImmutable: ((msg at: #value) == true)
+].
+```
+
+Live view helpers (All / Any / GreaterThan matching the page labels):
+
+```smalltalk
+allConditionOn: model [
+    ^ ((self isOn: (model at: #isAllGroupSwitch1On))
+        and: [ self isOn: (model at: #isAllGroupSwitch2On) ])
+].
+
+anyConditionOn: model [
+    ^ ((self isOn: (model at: #isAnyGroupSwitch1On))
+        or: [ self isOn: (model at: #isAnyGroupSwitch2On) ])
+].
+
+greaterThanConditionOn: model [
+    | count |
+    count := 0.
+    (self isOn: (model at: #isGreaterThanGroupSwitch1On)) ifTrue: [ count := count + 1 ].
+    (self isOn: (model at: #isGreaterThanGroupSwitch2On)) ifTrue: [ count := count + 1 ].
+    (self isOn: (model at: #isGreaterThanGroupSwitch3On)) ifTrue: [ count := count + 1 ].
+    (self isOn: (model at: #isGreaterThanGroupSwitch4On)) ifTrue: [ count := count + 1 ].
+    ^ count > 2
+].
 ```
 
 ## Host / emitter notes
 
-- Interpreter: `variableMultiAll` / `variableMultiAny` / `variableMultiGreaterThan:`.
-- Array literals must close at the matching `#(` `)` — `#( ) addImmutable: (model at: #x)` must not be treated as one array because the arg ends with `)`.
-- Parser stamps MultiBinding keys + ConditionType from StaticResource key heuristics (`AllTrueConverter`, …).
-- Hoister copies VariableMulti DataTriggers onto BoxView; emitter sets `backgroundColor:` and Label `asString`.
-- Keep GreaterThan chaining paren-balanced — an extra `(` blanks the Live view.
+- Prefer explicit All / Any / count>2 helpers over `#( ) addImmutable:` chains in Live samples.
+- Interpreter array literals must close at the matching `#(` `)` so `#( ) addImmutable: (x)` is not one array.
+- Parser/hoister/emitter may still stamp MultiBinding keys + `variableMultiAll` / `variableMultiAny` / `variableMultiGreaterThan:` on remigrate.
