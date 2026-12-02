@@ -193,5 +193,14 @@ public static class MauiBehaviorRemigrateContracts
             "SelectedItemEventArgsConverter",
             ["onSelect:", "handleItemSelected", "has been selected", "Item 0"],
             ["handleItemSelected"]),
+        new(
+            "StateToBooleanConverter",
+            [
+                "isEqualTo: 'Success'",
+                "The supplied value of LayoutState is Success:",
+                "layoutState -> 'None'",
+                "changeLayout"
+            ],
+            ["changeLayout"]),
     ];
 }

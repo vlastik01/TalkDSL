@@ -1388,8 +1388,15 @@ public static class MauiViewModelAnalyzer
             if (lit.IsKind(SyntaxKind.FalseLiteralExpression)) return "false";
             if (lit.IsKind(SyntaxKind.NullLiteralExpression)) return "nil";
         }
-        if (expr is MemberAccessExpressionSyntax ma && ma.ToString() == "string.Empty")
-            return "''";
+        if (expr is MemberAccessExpressionSyntax ma)
+        {
+            if (ma.ToString() == "string.Empty")
+                return "''";
+            // Enum / static member defaults (LayoutState.None → 'None').
+            var member = ma.Name.Identifier.Text;
+            if (member.Length > 0 && char.IsLetter(member[0]))
+                return MauiNaming.EscapeSmalltalkString(member);
+        }
         if (expr is PrefixUnaryExpressionSyntax pre && pre.IsKind(SyntaxKind.UnaryMinusExpression) &&
             pre.Operand is LiteralExpressionSyntax numLit && numLit.IsKind(SyntaxKind.NumericLiteralExpression))
         {

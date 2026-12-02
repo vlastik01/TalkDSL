@@ -4818,8 +4818,7 @@ SmalltalkMVUApp subclass: #StateToBooleanConverterPageApp
 StateToBooleanConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #layoutState -> ''.
-        #status -> ''
+        #layoutState -> 'None'
     }
 ]
 
@@ -4830,13 +4829,11 @@ StateToBooleanConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #changeLayout -> [
-    | next state isSuccess |
-    state := (model at: #layoutState) asString.
-    state := (state == 'Success') ifTrue: [ 'None' ] ifFalse: [ 'Success' ].
-    isSuccess := state == 'Success'.
-    next := model at: #layoutState putImmutable: state.
-    next at: #status putImmutable: ('LayoutState is Success: ' , isSuccess asString)
-].
+            | state |
+            state := (model at: #layoutState) asString.
+            state := (state == 'Success') ifTrue: [ 'None' ] ifFalse: [ 'Success' ].
+            model at: #layoutState putImmutable: state
+        ].
         #_ -> [ model ]
     }
 ]
@@ -4857,7 +4854,11 @@ StateToBooleanConverterPageApp >> view: model dispatch: dispatch [
             foregroundColor: '#FFFFFF';
             onTap: [ dispatch value: #changeLayout ];
             yourself);
-        add: (Label new text: ('The supplied value of LayoutState is Success: ', (model at: #layoutState) asString); alignment: #center; color: #black; yourself);
+        add: (Label new
+            text: ('The supplied value of LayoutState is Success: ' , ((((model at: #layoutState) asString) isEqualTo: 'Success') asString));
+            alignment: #center;
+            color: #black;
+            yourself);
         yourself
 ]
 

@@ -11,15 +11,13 @@
 "In update:model:"
 #todoGap -> [ model ].
 #changeLayout -> [
-    | next state isSuccess |
+    | state |
     state := (model at: #layoutState) asString.
     state := (state == 'Success') ifTrue: [ 'None' ] ifFalse: [ 'Success' ].
-    isSuccess := state == 'Success'.
-    next := model at: #layoutState putImmutable: state.
-    next at: #status putImmutable: ('LayoutState is Success: ' , isSuccess asString)
+    model at: #layoutState putImmutable: state
 ].
 ```
 
 ## Host / emitter notes
 
-- Prefer declarative `#layoutState` string toggle; mirror StateToBoolean by comparing to `'Success'` in the view.
+- Prefer declarative `#layoutState` string toggle; StateToBoolean compares to `'Success'` in the view.

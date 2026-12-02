@@ -116,6 +116,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("MultiConverter", subjects);
         Assert.Contains("MultiMathExpressionConverter", subjects);
         Assert.Contains("SelectedItemEventArgsConverter", subjects);
+        Assert.Contains("StateToBooleanConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1298,6 +1299,43 @@ public class MauiBehaviorRemigrateContractTests
                             LabelText = text + " has been selected";
                             ItemSelected = null;
                         }
+                    }
+                }
+                """),
+
+            "StateToBooleanConverter" => (
+                "StateToBooleanConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StateToBooleanConverterPage"
+                             x:DataType="local:StateToBooleanConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:StateToBooleanConverter x:Key="StateToBooleanConverter" StateToCompare="Success" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="12">
+                        <Button Command="{Binding ChangeLayoutCommand}" Text="Change LayoutState" />
+                        <Label Text="{Binding LayoutState, Converter={StaticResource StateToBooleanConverter}, StringFormat='The supplied value of LayoutState is Success: {0}'}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Maui.Converters;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class StateToBooleanConverterViewModel {
+                    public LayoutState LayoutState { get; set; } = LayoutState.None;
+                    [RelayCommand]
+                    public void ChangeLayout() {
+                        LayoutState = LayoutState switch {
+                            LayoutState.None => LayoutState.Success,
+                            _ => LayoutState.None
+                        };
                     }
                 }
                 """),

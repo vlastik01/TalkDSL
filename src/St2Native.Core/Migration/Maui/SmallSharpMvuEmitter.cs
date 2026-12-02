@@ -2028,6 +2028,9 @@ public static class SmallSharpMvuEmitter
             if (TryEmitMultiOrTextCaseConverterExpr(binding, ctx, out var multiExpr))
                 return multiExpr;
 
+            if (TryEmitStateToBooleanConverterExpr(binding, ctx, out var stateBoolExpr))
+                return stateBoolExpr;
+
             var prop = ctx.EnsureProperty(binding.Path);
             // DateTimeOffsetConverter demo Label shows "M/d/yyyy h:mm:ss tt +00:00".
             if (ctx.DateTimeOffsetKeys.Contains(prop.Key))
@@ -2554,6 +2557,49 @@ public static class SmallSharpMvuEmitter
         foreach (var key in keys)
             valuesExpr = $"({valuesExpr} addImmutable: ((model at: #{key}) asNumber))";
         return valuesExpr;
+    }
+
+    /// <summary>
+    /// Lower <c>StateToBooleanConverter</c> Text bindings (optional StringFormat).
+    /// </summary>
+    private static bool TryEmitStateToBooleanConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("StateToBooleanConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        if (string.IsNullOrWhiteSpace(prop.SmallSharpDefault) || prop.SmallSharpDefault == "''")
+            prop.SmallSharpDefault = MauiNaming.EscapeSmalltalkString("None");
+
+        var state = "Success";
+        var stateMatch = Regex.Match(
+            raw,
+            @"StateToCompare\s*=\s*(?<v>[A-Za-z0-9_]+)",
+            RegexOptions.IgnoreCase);
+        if (stateMatch.Success)
+            state = stateMatch.Groups["v"].Value;
+        else
+        {
+            var paramMatch = Regex.Match(
+                raw,
+                @"ConverterParameter\s*=\s*(?<v>'[^']*'|""[^""]*""|[^\s,}]+)",
+                RegexOptions.IgnoreCase);
+            if (paramMatch.Success)
+                state = paramMatch.Groups["v"].Value.Trim('\'', '"');
+        }
+
+        var boolExpr =
+            $"(((model at: #{prop.Key}) asString) isEqualTo: {MauiNaming.EscapeSmalltalkString(state)})";
+        if (!string.IsNullOrEmpty(binding.StringFormat))
+            expr = BuildFormattedStringExpression(binding.StringFormat, $"({boolExpr}) asString");
+        else
+            expr = $"({boolExpr}) asString";
+        return true;
     }
 
     /// <summary>
