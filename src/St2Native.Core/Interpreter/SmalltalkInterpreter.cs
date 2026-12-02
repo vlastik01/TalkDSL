@@ -562,6 +562,15 @@ public class SmalltalkInterpreter
             // MAUI EnumToBoolConverter — true when receiver is in TrueValues list.
             if (selector == "enumToBoolTrueValues:" && args.Length == 1)
                 return EvalEnumToBoolTrueValues(str, args[0]);
+            // MAUI EnumToIntConverter sample — IssueState names (Enum.GetNames).
+            if (selector == "mauiIssueStateNames")
+                return new List<object?>
+                {
+                    "None", "New", "Open", "Waiting", "Developing", "WantFix", "Rejected", "Resolved"
+                };
+            // MAUI EnumToIntConverter — 0-based index of receiver in names list (= underlying int for contiguous enums).
+            if (selector == "enumToIntIn:" && args.Length == 1)
+                return EvalEnumToIntIn(str, args[0]);
             // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
             if (selector == "colorConverterMetrics")
                 return MauiColorConverterSupport.MetricsFor(str);
@@ -1250,6 +1259,29 @@ public class SmalltalkInterpreter
         var existing = dict.Keys.FirstOrDefault(k => (k is StSymbol ks ? ks.Name : k.ToString()) == keyStr);
         if (existing is not null) dict[existing] = val;
         else dict[key] = val;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>EnumToIntConverter</c> stand-in: 0-based index in ordered enum names
+    /// (matches contiguous <c>IssueState</c> underlying ints).
+    /// </summary>
+    private static int EvalEnumToIntIn(string value, object? namesRaw)
+    {
+        var needle = value?.Trim() ?? "";
+        var names = namesRaw switch
+        {
+            List<object?> list => list,
+            IEnumerable<object?> enumerable => enumerable.ToList(),
+            _ => null
+        };
+        if (names is null || names.Count == 0)
+            return 0;
+        for (var i = 0; i < names.Count; i++)
+        {
+            if (string.Equals(names[i]?.ToString(), needle, StringComparison.Ordinal))
+                return i;
+        }
+        return 0;
     }
 
     /// <summary>

@@ -125,6 +125,8 @@ public static class SmallSharpMvuEmitter
         public HashSet<string> EditableKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
         /// <summary>Property keys bound through <c>DateTimeOffsetConverter</c> (Label shows offset display).</summary>
         public HashSet<string> DateTimeOffsetKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Enum name keys shown via <c>EnumToIntConverter</c> (Label shows 0-based index).</summary>
+        public HashSet<string> EnumToIntKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
         public int WidgetsMapped { get; set; }
         public int PropertiesEmitted => OrderedProps.Count;
         public int CommandsEmitted => CommandsByName.Count;
@@ -1883,6 +1885,17 @@ public static class SmallSharpMvuEmitter
             if (ctx.DateTimeOffsetKeys.Contains(prop.Key))
                 return $"((model at: #{prop.Key}) asString asDateTimeOffsetDisplay)";
 
+            // EnumToIntConverter Label — underlying int (= index in AllStates for IssueState).
+            var rawText = binding.RawExpression ?? "";
+            if (rawText.Contains("EnumToIntConverter", StringComparison.OrdinalIgnoreCase) ||
+                ctx.EnumToIntKeys.Contains(prop.Key))
+            {
+                ctx.EnumToIntKeys.Add(prop.Key);
+                var states = ctx.EnsureProperty("AllStates", isCollection: true);
+                states.SmallSharpDefault = "'' mauiIssueStateNames";
+                return $"(((model at: #{prop.Key}) asString) enumToIntIn: (model at: #allStates)) asString";
+            }
+
             var valExpr = $"(model at: #{prop.Key}) asString";
 
             if (!string.IsNullOrEmpty(binding.StringFormat))
@@ -1904,7 +1917,8 @@ public static class SmallSharpMvuEmitter
     }
 
     /// <summary>
-    /// Seed MVU props for MAUI <c>Picker</c>: EnumToBool platforms, ColorsConverter, or generic ItemsSource.
+    /// Seed MVU props for MAUI <c>Picker</c>: EnumToBool platforms, EnumToInt states,
+    /// ColorsConverter, or generic ItemsSource.
     /// </summary>
     private static void SeedPickerBindings(MauiXamlNode node, PageEmitContext ctx)
     {
@@ -1921,6 +1935,24 @@ public static class SmallSharpMvuEmitter
                 ctx,
                 "SelectPlatformCommand",
                 "selectPlatform",
+                new SetPropertyOp(selected.Key, "(msg at: #value) asString"));
+            return;
+        }
+
+        if (IsEnumToIntStatePicker(node))
+        {
+            var allStates = ctx.EnsureProperty("AllStates", isCollection: true);
+            allStates.SmallSharpDefault = "'' mauiIssueStateNames";
+            var selected = ctx.EnsureProperty(
+                node.Bindings.TryGetValue("SelectedIndex", out var idx) && idx.Path != "."
+                    ? idx.Path
+                    : "SelectedState");
+            selected.SmallSharpDefault = "'None'";
+            ctx.EnumToIntKeys.Add(selected.Key);
+            EnsureFlyoutCommand(
+                ctx,
+                "SelectStateCommand",
+                "selectState",
                 new SetPropertyOp(selected.Key, "(msg at: #value) asString"));
             return;
         }
@@ -1970,6 +2002,17 @@ public static class SmallSharpMvuEmitter
         return false;
     }
 
+    private static bool IsEnumToIntStatePicker(MauiXamlNode node)
+    {
+        if (node.Bindings.TryGetValue("SelectedIndex", out var idx) &&
+            (idx.RawExpression ?? "").Contains("EnumToIntConverter", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (node.Bindings.TryGetValue("ItemsSource", out var items) &&
+            items.Path.Contains("AllStates", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
     private static void EmitPickerCascades(
         MauiXamlNode node,
         PageEmitContext ctx,
@@ -1991,6 +2034,27 @@ public static class SmallSharpMvuEmitter
                 new SetPropertyOp(selectedKey, "(msg at: #value) asString"));
             cascades.Add(
                 "onSelect: [ :item | dispatch value: #{ #type -> #selectPlatform. #value -> item asString } ]");
+            return;
+        }
+
+        if (IsEnumToIntStatePicker(node))
+        {
+            var allStates = ctx.EnsureProperty("AllStates", isCollection: true);
+            allStates.SmallSharpDefault = "'' mauiIssueStateNames";
+            var selectedProp = node.Bindings.TryGetValue("SelectedIndex", out var idx) && idx.Path != "."
+                ? ctx.EnsureProperty(idx.Path)
+                : ctx.EnsureProperty("SelectedState");
+            selectedProp.SmallSharpDefault = "'None'";
+            ctx.EnumToIntKeys.Add(selectedProp.Key);
+            cascades.Insert(0, "items: (model at: #allStates)");
+            cascades.Add($"selectedItem: (model at: #{selectedProp.Key})");
+            EnsureFlyoutCommand(
+                ctx,
+                "SelectStateCommand",
+                "selectState",
+                new SetPropertyOp(selectedProp.Key, "(msg at: #value) asString"));
+            cascades.Add(
+                "onSelect: [ :item | dispatch value: #{ #type -> #selectState. #value -> item asString } ]");
             return;
         }
 

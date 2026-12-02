@@ -109,5 +109,9 @@ public static class MauiBehaviorRemigrateContracts
             "EnumToBoolConverter",
             ["Picker new", "mauiDevicePlatformNames", "enumToBoolTrueValues:", "selectPlatform", "visible:"],
             ["selectPlatform"]),
+        new(
+            "EnumToIntConverter",
+            ["Picker new", "mauiIssueStateNames", "enumToIntIn:", "selectState", "allStates"],
+            ["selectState"]),
     ];
 }

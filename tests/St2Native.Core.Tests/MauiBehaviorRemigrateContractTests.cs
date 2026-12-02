@@ -95,6 +95,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("DateTimeOffsetConverter", subjects);
         Assert.Contains("DoubleToIntConverter", subjects);
         Assert.Contains("EnumToBoolConverter", subjects);
+        Assert.Contains("EnumToIntConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -532,6 +533,38 @@ public class MauiBehaviorRemigrateContractTests
                     public MyDevicePlatform SelectedPlatform { get; set; } = MyDevicePlatform.MacCatalyst;
                     public System.Collections.Generic.IReadOnlyCollection<MyDevicePlatform> Platforms { get; } =
                         (MyDevicePlatform[])System.Enum.GetValues(typeof(MyDevicePlatform));
+                }
+                """),
+
+            "EnumToIntConverter" => (
+                "EnumToIntConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             xmlns:vm="clr-namespace:Test"
+                             x:Class="Test.EnumToIntConverterPage"
+                             x:DataType="local:EnumToIntConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:EnumToIntConverter x:Key="EnumToIntConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Picker ItemsSource="{Binding AllStates}" SelectedIndex="{Binding SelectedState, Converter={StaticResource EnumToIntConverter}, ConverterParameter={x:Type vm:IssueState}}" />
+                        <Label Text="{Binding Path=SelectedState, Converter={StaticResource EnumToIntConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public enum IssueState { None = 0, New = 1, Open = 2, Waiting = 3, Developing = 4, WantFix = 5, Rejected = 6, Resolved = 7 }
+                public partial class EnumToIntConverterViewModel {
+                    public IssueState SelectedState { get; set; } = IssueState.None;
+                    public System.Collections.Generic.IReadOnlyList<string> AllStates { get; } =
+                        (string[])System.Enum.GetNames(typeof(IssueState));
                 }
                 """),
 

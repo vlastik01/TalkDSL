@@ -3733,8 +3733,8 @@ SmalltalkMVUApp subclass: #EnumToIntConverterPageApp
 EnumToIntConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #selectedState -> ''.
-        #allStates -> #( )
+        #allStates -> ('' mauiIssueStateNames).
+        #selectedState -> 'None'
     }
 ]
 
@@ -3744,20 +3744,32 @@ EnumToIntConverterPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #selectState -> [
+            model at: #selectedState putImmutable: (msg at: #value) asString
+        ].
         #_ -> [ model ]
     }
 ]
 
 EnumToIntConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | state |
+    state := (model at: #selectedState) asString.
     ^ VerticalStack new
         padding: 10;
         spacing: 10;
         add: (Label new text: 'The EnumToIntConverter is a converter that allows users to convert a standard enum (extending int) to its underlying primitive int type.'; color: '#888888'; yourself);
         add: (Label new text: 'Selecting a value from the picker will change the enum property in the view model'; color: '#888888'; yourself);
-        add: (ListView new items: #( ); spacing: 4; yourself);
+        add: (Picker new
+            items: (model at: #allStates);
+            selectedItem: state;
+            onSelect: [ :item | dispatch value: #{ #type -> #selectState. #value -> item asString } ];
+            yourself);
         add: (Label new text: 'The label below binds to the same enum property. The Picker and the label both use EnumToIntConverter, so the view model needs no int property.'; color: '#888888'; yourself);
-        add: (Label new text: (model at: #selectedState) asString; color: '#888888'; yourself);
+        add: (Label new
+            text: (state enumToIntIn: (model at: #allStates)) asString;
+            color: '#888888';
+            yourself);
         yourself
 ]
 
