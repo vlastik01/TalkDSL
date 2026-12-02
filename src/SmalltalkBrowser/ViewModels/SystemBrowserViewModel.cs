@@ -842,13 +842,55 @@ public partial class SystemBrowserViewModel : ObservableObject
             return;
         }
 
+        NavigateToMethod(method);
+        StatusMessage = $"Device halt at {className}>>{selector}";
+    }
+
+    /// <summary>
+    /// Select <paramref name="method"/> in the System Browser (package / class / protocol / method).
+    /// </summary>
+    public void NavigateToMethod(MethodNode method)
+    {
+        SelectedTabIndex = 0;
+
+        if (method.FilePath == "<built-in>")
+        {
+            if (BuiltInClassCatalog.TryGet(method.ClassName, out var spec) &&
+                Packages.Contains(spec.PackageName))
+            {
+                ShowBuiltInClasses = true;
+                SelectedPackage = spec.PackageName;
+            }
+            else if (Packages.Contains(AllPackagesLabel))
+            {
+                ShowBuiltInClasses = true;
+                SelectedPackage = AllPackagesLabel;
+            }
+        }
+        else if (!string.IsNullOrEmpty(method.PackageName) && Packages.Contains(method.PackageName))
+        {
+            SelectedPackage = method.PackageName;
+        }
+        else if (Packages.Contains(AllPackagesLabel))
+        {
+            SelectedPackage = AllPackagesLabel;
+        }
+
         IsClassSide = method.IsClassSide;
-        var item = ClassHierarchy.FirstOrDefault(c => c.Name == className && c.ClassNode is not null);
+
+        var item = ClassHierarchy.FirstOrDefault(c => c.Name == method.ClassName);
         if (item is not null)
             SelectedClassItem = item;
-        SelectedProtocol = string.IsNullOrEmpty(method.Protocol) ? AllProtocolsLabel : method.Protocol;
-        SelectedMethod = Methods.FirstOrDefault(m => m.Selector == selector && m.IsClassSide == method.IsClassSide) ?? method;
-        StatusMessage = $"Device halt at {className}>>{selector}";
+
+        var protocol = string.IsNullOrEmpty(method.Protocol) ? AllProtocolsLabel : method.Protocol;
+        if (!Protocols.Contains(protocol))
+            protocol = AllProtocolsLabel;
+        SelectedProtocol = protocol;
+
+        SelectedMethod = Methods.FirstOrDefault(m =>
+            m.Selector == method.Selector && m.IsClassSide == method.IsClassSide) ?? method;
+
+        StatusMessage = $"Browsing {method.ClassName}{(method.IsClassSide ? " class" : "")}>>{method.Selector}";
     }
 
     partial void OnSelectedMethodChanged(MethodNode? value)

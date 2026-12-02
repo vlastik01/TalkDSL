@@ -97,7 +97,89 @@ public partial class MainWindow : Window
                 vm.ShowClassDefinition();
         };
 
+        InstallSelectorBrowseContextMenu();
+
         DataContextChanged += (_, _) => BindViewModel(DataContext as SystemBrowserViewModel);
+    }
+
+    private void InstallSelectorBrowseContextMenu()
+    {
+        var implementorsItem = new MenuItem { Header = "implementors" };
+        var sendersItem = new MenuItem { Header = "senders" };
+        string? pendingSelector = null;
+
+        var menu = new ContextMenu();
+        menu.Items.Add(implementorsItem);
+        menu.Items.Add(sendersItem);
+
+        menu.Opening += (_, _) =>
+        {
+            pendingSelector = ResolveSelectorFromSmalltalkEditor();
+            var enabled = !string.IsNullOrEmpty(pendingSelector);
+            implementorsItem.IsEnabled = enabled;
+            sendersItem.IsEnabled = enabled;
+            implementorsItem.Header = enabled
+                ? $"implementors of #{pendingSelector}"
+                : "implementors";
+            sendersItem.Header = enabled
+                ? $"senders of #{pendingSelector}"
+                : "senders";
+        };
+
+        implementorsItem.Click += (_, _) =>
+        {
+            var selector = pendingSelector ?? ResolveSelectorFromSmalltalkEditor();
+            if (!string.IsNullOrEmpty(selector))
+                ShowSelectorBrowseResults(selector, senders: false);
+        };
+        sendersItem.Click += (_, _) =>
+        {
+            var selector = pendingSelector ?? ResolveSelectorFromSmalltalkEditor();
+            if (!string.IsNullOrEmpty(selector))
+                ShowSelectorBrowseResults(selector, senders: true);
+        };
+
+        SmalltalkEditor.ContextMenu = menu;
+    }
+
+    private string? ResolveSelectorFromSmalltalkEditor()
+    {
+        var text = SmalltalkEditor.Text ?? string.Empty;
+        var selected = SmalltalkEditor.SelectedText;
+        var caret = SmalltalkEditor.CaretOffset;
+        return SelectorBrowser.ResolveSelector(text, selected, caret);
+    }
+
+    private void ShowSelectorBrowseResults(string selector, bool senders)
+    {
+        if (DataContext is not SystemBrowserViewModel vm)
+            return;
+
+        var methods = senders
+            ? SelectorBrowser.FindSenders(vm.Workspace, selector)
+            : SelectorBrowser.FindImplementors(vm.Workspace, selector);
+
+        var kind = senders ? "Senders" : "Implementors";
+        if (methods.Count == 0)
+        {
+            vm.StatusMessage = $"{kind} of #{selector}: none found";
+            return;
+        }
+
+        vm.StatusMessage = $"{kind} of #{selector}: {methods.Count}";
+        var win = new MessageBrowseWindow(
+            title: $"{kind} of #{selector}",
+            subtitle: $"{methods.Count} method{(methods.Count == 1 ? "" : "s")}",
+            methods: methods,
+            navigate: method =>
+            {
+                if (DataContext is SystemBrowserViewModel current)
+                {
+                    current.NavigateToMethod(method);
+                    Activate();
+                }
+            });
+        win.Show(this);
     }
 
     private Action<string>? _vmCopyHandler;
