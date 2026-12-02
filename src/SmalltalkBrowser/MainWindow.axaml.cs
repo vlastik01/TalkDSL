@@ -660,7 +660,8 @@ public class LiveDesktopAppWindow : Window
         _onCycleFinished = onCycleFinished;
         Title = $"Live SmallSharp App — {appClass.Name}";
         Width = 520;
-        Height = 420;
+        // Tall enough that SampleMAUI pages (Gravatar + cache controls) can scroll usefully.
+        Height = 720;
 
         _instance = _workspace.Interpreter.Instantiate(appClass.Name);
         _effectRunner = new StEffectRunner(
@@ -1388,8 +1389,14 @@ public class LiveDesktopAppWindow : Window
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch,
-                    HorizontalScrollBarVisibility = isHoriz ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                    VerticalScrollBarVisibility = isHoriz ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = isHoriz
+                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    // Always show a vertical bar when content can overflow (SampleMAUI Gravatar
+                    // Enable cache / Slider sit below the fold in the Live window).
+                    VerticalScrollBarVisibility = isHoriz
+                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Visible,
                     Content = sp
                 };
                 ApplyRetainedScrollOffset(scrollView);
@@ -1809,8 +1816,11 @@ public class LiveDesktopAppWindow : Window
             }
             case "Slider":
             {
-                var min = GetDoubleProp(node, "min", 0);
-                var max = GetDoubleProp(node, "max", 1);
+                // Accept min:/max: and MAUI-style minimum:/maximum:.
+                var min = TryGetDoubleProp(node, "min", out var minV) ? minV
+                    : GetDoubleProp(node, "minimum", 0);
+                var max = TryGetDoubleProp(node, "max", out var maxV) ? maxV
+                    : GetDoubleProp(node, "maximum", 1);
                 if (max < min) (min, max) = (max, min);
                 var value = Math.Clamp(GetDoubleProp(node, "value", min), min, max);
                 var slider = new Slider

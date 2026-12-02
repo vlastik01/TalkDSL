@@ -6181,20 +6181,17 @@ GravatarImageSourcePageApp >> update: msg model: model [
         #setEmail -> [
             | next |
             next := model at: #email putImmutable: (msg at: #value).
-            next := next at: #cacheBust putImmutable: (((model at: #cacheBust) asInteger) + 1).
-            next at: #status putImmutable: 'Email updated'
+            next at: #cacheBust putImmutable: (((model at: #cacheBust) asInteger) + 1)
         ].
         #setEnableCache -> [
             | next |
             next := model at: #enableCache putImmutable: (msg at: #value).
-            next := next at: #cacheBust putImmutable: (((model at: #cacheBust) asInteger) + 1).
-            next at: #status putImmutable: (((msg at: #value) == true) ifTrue: [ 'Cache enabled' ] ifFalse: [ 'Cache disabled' ])
+            next at: #cacheBust putImmutable: (((model at: #cacheBust) asInteger) + 1)
         ].
         #selectDefaultGravatar -> [
             | next |
             next := model at: #defaultGravatarSelected putImmutable: (msg at: #value) asString.
-            next := next at: #cacheBust putImmutable: (((model at: #cacheBust) asInteger) + 1).
-            next at: #status putImmutable: ''
+            next at: #cacheBust putImmutable: (((model at: #cacheBust) asInteger) + 1)
         ].
         #setCacheValidityInDays -> [
             model at: #cacheValidityInDays putImmutable: (msg at: #value) asNumber
@@ -6207,11 +6204,12 @@ GravatarImageSourcePageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | gravatarSrc |
     gravatarSrc := self gravatarSource: model.
+    "Mirror MAUI GravatarImageSourcePage layout (ScrollView + VerticalStack)."
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
+            padding: 12;
             add: (Label new text: 'GravatarImageSource allows you to use as an Image source, a users Gravatar registered image via their email address.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
-            add: (Label new text: 'Default Image applies when Email is empty or has no Gravatar. Try dsiegel@avantipoint.com for a registered avatar.'; fontSize: 12; color: '#666666'; yourself);
             add: (Label new text: 'with Image control'; color: #black; yourself);
             add: (Image new source: gravatarSrc; width: 128; height: 128; yourself);
             add: (Label new text: 'with Button control'; color: #black; yourself);
@@ -6261,11 +6259,10 @@ GravatarImageSourcePageApp >> view: model dispatch: dispatch [
                 yourself);
             add: (Slider new
                 value: (model at: #cacheValidityInDays) asNumber;
-                minimum: 1;
-                maximum: 365;
+                min: 1;
+                max: 365;
                 onChange: [ :val | dispatch value: #{ #type -> #setCacheValidityInDays. #value -> val } ];
                 yourself);
-            add: (Label new text: (model at: #status) asString; color: '#666666'; yourself);
             yourself);
         yourself
 ]
