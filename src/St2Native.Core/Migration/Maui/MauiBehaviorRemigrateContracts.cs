@@ -173,5 +173,9 @@ public static class MauiBehaviorRemigrateContracts
             "ItemTappedEventArgsConverter",
             ["John Doe", "onSelect:", "itemTapped", "Item Tapped:"],
             ["itemTapped"]),
+        new(
+            "ListToStringConverter",
+            ["listToStringSeparator:", "ListToStringConverter", "itemSource"],
+            []),
     ];
 }

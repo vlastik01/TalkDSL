@@ -4564,7 +4564,7 @@ ListToStringConverterPageApp >> view: model dispatch: dispatch [
         spacing: 16;
         add: (Label new text: 'The ListToStringConverter is a converter that allows users to convert an incoming binding that implements IEnumerable to a single string value. The Separator property is used to join the items in the IEnumerable.'; color: '#888888'; yourself);
         add: (Label new text: 'Output:'; color: '#888888'; yourself);
-        add: (Label new text: (model at: #itemSource) asString; color: '#888888'; yourself);
+        add: (Label new text: ((model at: #itemSource) listToStringSeparator: ' '); color: '#888888'; yourself);
         yourself
 ]
 

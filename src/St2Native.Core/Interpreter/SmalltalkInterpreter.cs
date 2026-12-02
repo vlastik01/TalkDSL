@@ -648,6 +648,15 @@ public class SmalltalkInterpreter
             if (selector == "size") return list.Count;
             if (selector == "isEmpty") return list.Count == 0;
             if (selector == "notEmpty") return list.Count > 0;
+            // MAUI ListToStringConverter — join non-blank items with Separator.
+            if (selector == "listToStringSeparator:" && args.Length == 1)
+            {
+                var sep = args[0]?.ToString() ?? "";
+                var parts = list
+                    .Select(x => x?.ToString() ?? "")
+                    .Where(s => !string.IsNullOrWhiteSpace(s));
+                return string.Join(sep, parts);
+            }
             if (selector == "at:" && args.Length > 0)
             {
                 var idx = Convert.ToInt32(args[0]) - 1;

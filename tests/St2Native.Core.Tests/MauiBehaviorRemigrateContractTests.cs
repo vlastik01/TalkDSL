@@ -111,6 +111,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("IsStringNotNullOrWhiteSpaceConverter", subjects);
         Assert.Contains("IsStringNullOrWhiteSpaceConverter", subjects);
         Assert.Contains("ItemTappedEventArgsConverter", subjects);
+        Assert.Contains("ListToStringConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1085,6 +1086,37 @@ public class MauiBehaviorRemigrateContractTests
                         ItemSelected = null;
                         await Microsoft.Maui.Controls.Application.Current.MainPage.DisplayAlertAsync("Item Tapped", person.Name, "Ok");
                     }
+                }
+                """),
+
+            "ListToStringConverter" => (
+                "ListToStringConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ListToStringConverterPage"
+                             x:DataType="local:ListToStringConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:ListToStringConverter x:Key="ListToStringConverter" Separator=" " />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="16">
+                        <Label Text="Output:" />
+                        <Label Text="{Binding ItemSource, Converter={StaticResource ListToStringConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.Generic;
+                public partial class ListToStringConverterViewModel {
+                    public IReadOnlyList<string> ItemSource { get; } = new List<string> {
+                        "This", "Is", "The", "ListToStringConverter"
+                    };
                 }
                 """),
 

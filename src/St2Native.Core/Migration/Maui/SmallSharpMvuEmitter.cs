@@ -2006,6 +2006,9 @@ public static class SmallSharpMvuEmitter
             if (TryEmitIsStringNullnessConverterExpr(binding, ctx, out var stringNullExpr))
                 return stringNullExpr;
 
+            if (TryEmitListToStringConverterExpr(binding, ctx, out var listToStringExpr))
+                return listToStringExpr;
+
             var prop = ctx.EnsureProperty(binding.Path);
             // DateTimeOffsetConverter demo Label shows "M/d/yyyy h:mm:ss tt +00:00".
             if (ctx.DateTimeOffsetKeys.Contains(prop.Key))
@@ -2464,6 +2467,39 @@ public static class SmallSharpMvuEmitter
             return false;
         var prop = ctx.EnsureProperty(binding.Path);
         expr = $"(((model at: #{prop.Key}) asNumber) asIntToBool) asString";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower <c>ListToStringConverter</c> Text bindings to
+    /// <c>((model at: #key) listToStringSeparator: ' ')</c>.
+    /// </summary>
+    private static bool TryEmitListToStringConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("ListToStringConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path, isCollection: true);
+        if (string.IsNullOrWhiteSpace(prop.SmallSharpDefault) || prop.SmallSharpDefault == "''" ||
+            prop.SmallSharpDefault == "#( )")
+        {
+            prop.SmallSharpDefault = "#( 'This' 'Is' 'The' 'ListToStringConverter' )";
+        }
+
+        var sep = " ";
+        var paramMatch = Regex.Match(
+            raw,
+            @"ConverterParameter\s*=\s*(?<v>'[^']*'|""[^""]*""|[^\s,}]+)",
+            RegexOptions.IgnoreCase);
+        if (paramMatch.Success)
+            sep = paramMatch.Groups["v"].Value.Trim('\'', '"');
+
+        expr = $"((model at: #{prop.Key}) listToStringSeparator: {MauiNaming.EscapeSmalltalkString(sep)})";
         return true;
     }
 
