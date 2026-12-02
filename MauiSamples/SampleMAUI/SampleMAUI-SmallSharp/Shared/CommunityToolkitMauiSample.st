@@ -5037,58 +5037,56 @@ VariableMultiValueConverterPageApp >> update: msg model: model [
     }
 ]
 
+VariableMultiValueConverterPageApp >> flagBox: isOn [
+    <protocol: 'ui-views'>
+    ^ Card new
+        width: 40;
+        height: 40;
+        cornerRadius: 4;
+        backgroundColor: (isOn ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]);
+        yourself
+]
+
 VariableMultiValueConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | allOk anyOk gtOk |
-    allOk := (((#( ) addImmutable: (model at: #isAllGroupSwitch1On)) addImmutable: (model at: #isAllGroupSwitch2On)) variableMultiAll).
-    anyOk := (((#( ) addImmutable: (model at: #isAnyGroupSwitch1On)) addImmutable: (model at: #isAnyGroupSwitch2On)) variableMultiAny).
-    gtOk := ((((((
-        #( ) addImmutable: (model at: #isGreaterThanGroupSwitch1On))
+    | allOk anyOk gtOk allVals anyVals gtVals |
+    allVals := (#( ) addImmutable: (model at: #isAllGroupSwitch1On)) addImmutable: (model at: #isAllGroupSwitch2On).
+    anyVals := (#( ) addImmutable: (model at: #isAnyGroupSwitch1On)) addImmutable: (model at: #isAnyGroupSwitch2On).
+    gtVals := (((#( ) addImmutable: (model at: #isGreaterThanGroupSwitch1On))
         addImmutable: (model at: #isGreaterThanGroupSwitch2On))
         addImmutable: (model at: #isGreaterThanGroupSwitch3On))
-        addImmutable: (model at: #isGreaterThanGroupSwitch4On)) variableMultiGreaterThan: 2).
+        addImmutable: (model at: #isGreaterThanGroupSwitch4On).
+    allOk := allVals variableMultiAll.
+    anyOk := anyVals variableMultiAny.
+    gtOk := gtVals variableMultiGreaterThan: 2.
     ^ ScrollView new
         add: (VerticalStack new
-            spacing: 4;
+            spacing: 8;
+            padding: 12;
             add: (Label new text: 'The VariableMultiValueConverter is a converter that allows users to convert multiple bool value bindings to a single bool. It does this by enabling them to specify whether All, Any, None or a specific number of values are true as specified in ConditionType. This is useful when combined with MultiBinding.'; color: '#888888'; yourself);
-            add: (Label new text: 'The All Condition Type'; padding: 0; fontSize: 18; color: #black; yourself);
+            add: (Label new text: 'The All Condition Type'; fontSize: 18; color: #black; yourself);
             add: (Label new text: 'The box and label below will change when all the following switches are set to on.'; color: '#888888'; yourself);
             add: (HorizontalStack new
                 spacing: 12;
-                add: (Spacer new
-                    width: 40;
-                    height: 40;
-                    minLength: 40;
-                    backgroundColor: (allOk ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]);
-                    yourself);
+                add: (self flagBox: allOk);
                 add: (Label new text: allOk asString; color: #black; yourself);
                 yourself);
             add: (Switch new isOn: (model at: #isAllGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch1On. #value -> val } ]; yourself);
             add: (Switch new isOn: (model at: #isAllGroupSwitch2On); onChange: [ :val | dispatch value: #{ #type -> #setIsAllGroupSwitch2On. #value -> val } ]; yourself);
-            add: (Label new text: 'The Any Condition Type'; padding: 0; fontSize: 18; color: #black; yourself);
+            add: (Label new text: 'The Any Condition Type'; fontSize: 18; color: #black; yourself);
             add: (Label new text: 'The box and label below will change when any of the following switches are set to on.'; color: '#888888'; yourself);
             add: (HorizontalStack new
                 spacing: 12;
-                add: (Spacer new
-                    width: 40;
-                    height: 40;
-                    minLength: 40;
-                    backgroundColor: (anyOk ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]);
-                    yourself);
+                add: (self flagBox: anyOk);
                 add: (Label new text: anyOk asString; color: #black; yourself);
                 yourself);
             add: (Switch new isOn: (model at: #isAnyGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch1On. #value -> val } ]; yourself);
             add: (Switch new isOn: (model at: #isAnyGroupSwitch2On); onChange: [ :val | dispatch value: #{ #type -> #setIsAnyGroupSwitch2On. #value -> val } ]; yourself);
-            add: (Label new text: 'The Greater Than Condition Type'; padding: 0; fontSize: 18; color: #black; yourself);
+            add: (Label new text: 'The Greater Than Condition Type'; fontSize: 18; color: #black; yourself);
             add: (Label new text: 'The box and label below will change when more than two of the following switches are set to on.'; color: '#888888'; yourself);
             add: (HorizontalStack new
                 spacing: 12;
-                add: (Spacer new
-                    width: 40;
-                    height: 40;
-                    minLength: 40;
-                    backgroundColor: (gtOk ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]);
-                    yourself);
+                add: (self flagBox: gtOk);
                 add: (Label new text: gtOk asString; color: #black; yourself);
                 yourself);
             add: (Switch new isOn: (model at: #isGreaterThanGroupSwitch1On); onChange: [ :val | dispatch value: #{ #type -> #setIsGreaterThanGroupSwitch1On. #value -> val } ]; yourself);

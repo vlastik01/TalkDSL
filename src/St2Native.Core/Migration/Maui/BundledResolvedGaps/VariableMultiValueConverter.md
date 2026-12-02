@@ -8,12 +8,16 @@
 ## Implemented Smalltalk
 
 ```smalltalk
-| allOk |
-allOk := (((#( ) addImmutable: (model at: #isAllGroupSwitch1On)) addImmutable: (model at: #isAllGroupSwitch2On)) variableMultiAll).
-add: (Spacer new
-    backgroundColor: (allOk ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]);
-    yourself).
-add: (Label new text: allOk asString; yourself).
+| allOk anyOk gtOk allVals anyVals gtVals |
+allVals := (#( ) addImmutable: (model at: #isAllGroupSwitch1On)) addImmutable: (model at: #isAllGroupSwitch2On).
+anyVals := (#( ) addImmutable: (model at: #isAnyGroupSwitch1On)) addImmutable: (model at: #isAnyGroupSwitch2On).
+gtVals := (((#( ) addImmutable: (model at: #isGreaterThanGroupSwitch1On))
+    addImmutable: (model at: #isGreaterThanGroupSwitch2On))
+    addImmutable: (model at: #isGreaterThanGroupSwitch3On))
+    addImmutable: (model at: #isGreaterThanGroupSwitch4On).
+allOk := allVals variableMultiAll.
+anyOk := anyVals variableMultiAny.
+gtOk := gtVals variableMultiGreaterThan: 2.
 ```
 
 ## Host / emitter notes
@@ -21,3 +25,4 @@ add: (Label new text: allOk asString; yourself).
 - Interpreter: `variableMultiAll` / `variableMultiAny` / `variableMultiGreaterThan:`.
 - Parser stamps MultiBinding keys + ConditionType from StaticResource key heuristics (`AllTrueConverter`, …).
 - Hoister copies VariableMulti DataTriggers onto BoxView; emitter sets `backgroundColor:` and Label `asString`.
+- Keep GreaterThan chaining paren-balanced — an extra `(` blanks the Live view.
