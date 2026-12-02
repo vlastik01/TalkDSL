@@ -2177,8 +2177,9 @@ public static class SmallSharpMvuEmitter
     }
 
     /// <summary>
-    /// Label + DataTrigger with <c>IsEqualConverter</c> (sample: equals "MAUI").
+    /// Label + DataTrigger with <c>IsEqualConverter</c> / <c>IsNotEqualConverter</c>.
     /// Uses hoisted <see cref="MauiXamlNode.IsEqualBindingPath"/> because Triggers are stripped.
+    /// Equal branch = base Text/TextColor; not-equal branch = Triggered setters.
     /// </summary>
     private static bool TryEmitIsEqualTriggerLabel(
         MauiXamlNode node,
@@ -2191,10 +2192,13 @@ public static class SmallSharpMvuEmitter
 
         var comparePath = node.IsEqualBindingPath;
         var compareTo = node.IsEqualCompareTo ?? "MAUI";
-        string falseText = "No, it doesn't";
-        string falseColor = "#FF0000";
-        string trueText = "Yes, it does!";
-        string trueColor = "#008000";
+        var negated = node.IsEqualNegated;
+
+        // Equal → base attrs; not-equal → Triggered setters (same for IsEqual and IsNotEqual samples).
+        string equalText = negated ? "No, it does not" : "Yes, it does!";
+        string equalColor = negated ? "#FF0000" : "#008000";
+        string notEqualText = negated ? "Yes, it does!" : "No, it doesn't";
+        string notEqualColor = negated ? "#008000" : "#FF0000";
 
         // Fallback: Triggers still present (pre-strip / tests).
         if (string.IsNullOrWhiteSpace(comparePath))
@@ -2212,9 +2216,11 @@ public static class SmallSharpMvuEmitter
                     if (trigger.Bindings.TryGetValue("Binding", out var b))
                         bind = b;
                     var raw = bind?.RawExpression ?? trigger.Attributes.GetValueOrDefault("Binding") ?? "";
-                    if (!raw.Contains("IsEqualConverter", StringComparison.OrdinalIgnoreCase) ||
-                        raw.Contains("IsNotEqualConverter", StringComparison.OrdinalIgnoreCase))
+                    var isNotEq = raw.Contains("IsNotEqualConverter", StringComparison.OrdinalIgnoreCase);
+                    var isEq = raw.Contains("IsEqualConverter", StringComparison.OrdinalIgnoreCase) && !isNotEq;
+                    if (!isEq && !isNotEq)
                         continue;
+                    negated = isNotEq;
                     comparePath = bind?.Path;
                     var paramMatch = Regex.Match(
                         raw,
@@ -2228,9 +2234,9 @@ public static class SmallSharpMvuEmitter
                         if (!setter.Attributes.TryGetValue("Property", out var prop)) continue;
                         if (!setter.Attributes.TryGetValue("Value", out var val)) continue;
                         if (prop.Equals("Text", StringComparison.OrdinalIgnoreCase))
-                            falseText = val;
+                            notEqualText = val;
                         if (prop.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
-                            falseColor = val.Equals("Red", StringComparison.OrdinalIgnoreCase) ? "#FF0000" : val;
+                            notEqualColor = NormalizeNamedColor(val);
                     }
                 }
             }
@@ -2242,36 +2248,35 @@ public static class SmallSharpMvuEmitter
         if (node.VisualStateSetters.TryGetValue("Triggered", out var triggered))
         {
             if (triggered.TryGetValue("Text", out var t) && !string.IsNullOrWhiteSpace(t))
-                falseText = t;
+                notEqualText = t;
             if (triggered.TryGetValue("TextColor", out var tc) && !string.IsNullOrWhiteSpace(tc))
-                falseColor = tc.Equals("Red", StringComparison.OrdinalIgnoreCase) ? "#FF0000" : tc;
+                notEqualColor = NormalizeNamedColor(tc);
         }
 
         if (node.Attributes.TryGetValue("Text", out var baseText) && !string.IsNullOrWhiteSpace(baseText))
-            trueText = baseText;
-        if (node.Attributes.TryGetValue("TextColor", out var baseColor))
-        {
-            if (baseColor.Equals("Green", StringComparison.OrdinalIgnoreCase))
-                trueColor = "#008000";
-            else if (!string.IsNullOrWhiteSpace(baseColor))
-                trueColor = baseColor;
-        }
+            equalText = baseText;
+        if (node.Attributes.TryGetValue("TextColor", out var baseColor) && !string.IsNullOrWhiteSpace(baseColor))
+            equalColor = NormalizeNamedColor(baseColor);
 
         var key = MauiNaming.ToCamelCase(comparePath!);
-        var trueTextLit = MauiNaming.EscapeSmalltalkString(trueText);
-        var falseTextLit = MauiNaming.EscapeSmalltalkString(falseText);
+        var equalTextLit = MauiNaming.EscapeSmalltalkString(equalText);
+        var notEqualTextLit = MauiNaming.EscapeSmalltalkString(notEqualText);
         var compareLit = MauiNaming.EscapeSmalltalkString(compareTo);
-        var trueColorLit = MauiNaming.EscapeSmalltalkString(trueColor);
-        var falseColorLit = MauiNaming.EscapeSmalltalkString(falseColor);
+        var equalColorLit = MauiNaming.EscapeSmalltalkString(equalColor);
+        var notEqualColorLit = MauiNaming.EscapeSmalltalkString(notEqualColor);
         var fontSize = cascades.FirstOrDefault(c => c.StartsWith("fontSize:", StringComparison.Ordinal)) ?? "fontSize: 24";
 
-        // Prefer single Label with dynamic text/color (matches hand-tuned Shared).
         expr =
-            $"Label new text: ((((model at: #{key}) asString) isEqualTo: {compareLit}) ifTrue: [ {trueTextLit} ] ifFalse: [ {falseTextLit} ]); " +
+            $"Label new text: ((((model at: #{key}) asString) isEqualTo: {compareLit}) ifTrue: [ {equalTextLit} ] ifFalse: [ {notEqualTextLit} ]); " +
             $"alignment: #stretch; {fontSize}; " +
-            $"color: ((((model at: #{key}) asString) isEqualTo: {compareLit}) ifTrue: [ {trueColorLit} ] ifFalse: [ {falseColorLit} ]); yourself";
+            $"color: ((((model at: #{key}) asString) isEqualTo: {compareLit}) ifTrue: [ {equalColorLit} ] ifFalse: [ {notEqualColorLit} ]); yourself";
         return true;
     }
+
+    private static string NormalizeNamedColor(string val) =>
+        val.Equals("Red", StringComparison.OrdinalIgnoreCase) ? "#FF0000" :
+        val.Equals("Green", StringComparison.OrdinalIgnoreCase) ? "#008000" :
+        val;
 
     private static bool IsIndexToArrayItemList(MauiXamlNode node)
     {

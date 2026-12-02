@@ -1195,12 +1195,14 @@ public static class MauiInteractionHoister
                             setters[prop] = val;
                         }
 
-                        // IsEqualConverter: stamp compare metadata for the emitter (Triggers are stripped).
+                        // IsEqual / IsNotEqual: stamp compare metadata for the emitter (Triggers stripped).
                         var raw = bindingRaw ?? "";
-                        if (raw.Contains("IsEqualConverter", StringComparison.OrdinalIgnoreCase) &&
-                            !raw.Contains("IsNotEqualConverter", StringComparison.OrdinalIgnoreCase))
+                        var isNotEqual = raw.Contains("IsNotEqualConverter", StringComparison.OrdinalIgnoreCase);
+                        var isEqual = raw.Contains("IsEqualConverter", StringComparison.OrdinalIgnoreCase) && !isNotEqual;
+                        if (isEqual || isNotEqual)
                         {
                             node.IsEqualBindingPath = bindingPath;
+                            node.IsEqualNegated = isNotEqual;
                             var compareTo = "MAUI";
                             var paramMatch = System.Text.RegularExpressions.Regex.Match(
                                 raw,
@@ -1228,16 +1230,17 @@ public static class MauiInteractionHoister
                                 "Normal",
                                 new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
                             // Skip hollow *Trigger flag — emitter emits live isEqualTo:.
+                            var kindName = isNotEqual ? "IsNotEqualConverter" : "IsEqualConverter";
                             Record(project, vm, new MauiHoistedInteraction
                             {
                                 Kind = "Trigger",
-                                SourceType = "IsEqualConverter",
+                                SourceType = kindName,
                                 SourceFile = page.XamlFilePath,
                                 Line = trigger.Line,
                                 ControlElement = node.ElementName,
                                 ModelKey = srcKey,
                                 Summary =
-                                    $"IsEqualConverter DataTrigger on {bindingPath} vs '{compareTo}' → isEqualTo:."
+                                    $"{kindName} DataTrigger on {bindingPath} vs '{compareTo}' → isEqualTo:."
                             });
                         }
                         else

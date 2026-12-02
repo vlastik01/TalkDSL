@@ -141,5 +141,9 @@ public static class MauiBehaviorRemigrateContracts
             "IsListNullOrEmptyConverter",
             ["isEmpty", "stringItemSource", "clearCollection", "True when the list is null or empty"],
             ["clearCollection"]),
+        new(
+            "IsNotEqualConverter",
+            ["isEqualTo:", "No, it does not", "Yes, it does!", "setInputValue"],
+            ["setInputValue"]),
     ];
 }

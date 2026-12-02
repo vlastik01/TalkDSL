@@ -103,6 +103,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("IsEqualConverter", subjects);
         Assert.Contains("IsListNotNullOrEmptyConverter", subjects);
         Assert.Contains("IsListNullOrEmptyConverter", subjects);
+        Assert.Contains("IsNotEqualConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -808,6 +809,43 @@ public class MauiBehaviorRemigrateContractTests
                         ClearCollectionCommand = new Command(ClearCollection);
                     }
                     void ClearCollection() { StringItemSource.Clear(); }
+                }
+                """),
+
+            "IsNotEqualConverter" => (
+                "IsNotEqualConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsNotEqualConverterPage"
+                             x:DataType="local:IsNotEqualConverterViewModel">
+                    <ContentPage.Resources>
+                        <x:String x:Key="MAUI">MAUI</x:String>
+                        <mct:IsNotEqualConverter x:Key="IsNotEqualConverter" />
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="10">
+                        <Entry Text="{Binding InputValue}" />
+                        <Label Text="Does the entry text not equal &quot;MAUI&quot;?" />
+                        <Label FontSize="24" Text="No, it does not" TextColor="Red">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label"
+                                    Binding="{Binding InputValue, Converter={StaticResource IsNotEqualConverter}, ConverterParameter={StaticResource MAUI}}"
+                                    Value="true">
+                                    <Setter Property="Text" Value="Yes, it does!" />
+                                    <Setter Property="TextColor" Value="Green" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsNotEqualConverterViewModel {
+                    public string InputValue { get; set; } = "";
                 }
                 """),
 
