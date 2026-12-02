@@ -10,9 +10,10 @@
 #pickFolderInstance -> [
     ((model at: #permissionsGranted) == true)
         ifTrue: [
-            (model
-                at: #pickedFolder putImmutable: '~/Documents')
-                at: #status putImmutable: 'Folder is picked: ~/Documents'
+            model withCmd: ((FolderPicker pick)
+                toCmdKey: #pickFolderInstance
+                onSuccess: [ :folder | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPicked. #folder -> folder. #includeFileCount -> false } } ]
+                onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPickFailed. #error -> err } } ])
         ]
         ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
 ].

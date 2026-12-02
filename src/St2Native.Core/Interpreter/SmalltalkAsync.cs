@@ -122,6 +122,60 @@ public sealed class StTask
         return new StTask(task, cts, $"Http getBytes: {url}", originSummary);
     }
 
+    /// <summary>
+    /// Host registers a UI-thread folder picker (Avalonia <c>StorageProvider.OpenFolderPickerAsync</c>).
+    /// Returns <c>(ok, name, path, error)</c>; <c>ok=false</c> becomes a rejected task.
+    /// </summary>
+    public static Func<string?, CancellationToken, Task<(bool Ok, string Name, string Path, string? Error)>>?
+        FolderPickAsyncHost { get; set; }
+
+    /// <summary>
+    /// CommunityToolkit-style folder pick. <paramref name="initialPathOrHint"/> may be an absolute
+    /// path, <c>userProfile</c>, <c>DCIM</c>, or empty for the default location.
+    /// Success value is a dictionary <c>#{ #name -> …. #path -> … }</c>.
+    /// </summary>
+    public static StTask FolderPick(string? initialPathOrHint = null, string? originSummary = null, CancellationToken externalToken = default)
+    {
+        var cts = externalToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(externalToken)
+            : new CancellationTokenSource();
+
+        var task = RunFolderPickAsync(initialPathOrHint, cts.Token);
+        return new StTask(task, cts, $"FolderPicker pick: {initialPathOrHint ?? "(default)"}", originSummary);
+    }
+
+    private static async Task<object?> RunFolderPickAsync(string? initialPathOrHint, CancellationToken ct)
+    {
+        var host = FolderPickAsyncHost;
+        if (host is null)
+            throw new StTaskException("FolderPicker is not available on this host.");
+
+        var (ok, name, path, error) = await host(initialPathOrHint, ct).ConfigureAwait(false);
+        if (!ok)
+            throw new StTaskException(string.IsNullOrWhiteSpace(error) ? "Folder is not picked" : error);
+
+        return new Dictionary<object, object?>
+        {
+            [new StSymbol("name")] = name,
+            [new StSymbol("path")] = path
+        };
+    }
+
+    /// <summary>Match MAUI sample <c>CountFiles</c> — file count or a scoped-storage / error message.</summary>
+    public static string CountFilesInFolder(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
+            return "not available";
+        try
+        {
+            return Directory.EnumerateFiles(folderPath).Count().ToString();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"not available, {e.Message}";
+        }
+    }
+
     private static async Task<object?> RunHttpGetAsync(string url, CancellationToken ct)
     {
         using var response = await SharedHttpClient.GetAsync(url, ct).ConfigureAwait(false);

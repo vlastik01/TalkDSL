@@ -5403,42 +5403,79 @@ FolderPickerPageApp >> init [
     ^ #{
         #status -> ''.
         #pickedFolder -> ''.
-        #permissionsGranted -> true
+        #permissionsGranted -> true.
+        #isAlertOpen -> false.
+        #alertTitle -> ''.
+        #alertBody -> ''
     }
 ]
 
 FolderPickerPageApp >> update: msg model: model [
+    "Opens a native folder dialog (FolderPicker pickInitial:/pick); success shows an alert Overlay like MAUI DisplayAlert."
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #pickFolder -> [
             ((model at: #permissionsGranted) == true)
                 ifTrue: [
-                    (model
-                        at: #pickedFolder putImmutable: '~/UserProfile/DCIM')
-                        at: #status putImmutable: 'Folder is picked: ~/UserProfile/DCIM'
+                    model withCmd: ((FolderPicker pickInitial: 'userProfile')
+                        toCmdKey: #pickFolder
+                        onSuccess: [ :folder | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPicked. #folder -> folder. #includeFileCount -> false } } ]
+                        onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPickFailed. #error -> err } } ])
                 ]
                 ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
         ].
         #pickFolderStatic -> [
             ((model at: #permissionsGranted) == true)
                 ifTrue: [
-                    (model
-                        at: #pickedFolder putImmutable: '/DCIM')
-                        at: #status putImmutable: 'Folder is picked: /DCIM'
+                    model withCmd: ((FolderPicker pickInitial: 'DCIM')
+                        toCmdKey: #pickFolderStatic
+                        onSuccess: [ :folder | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPicked. #folder -> folder. #includeFileCount -> true } } ]
+                        onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPickFailed. #error -> err } } ])
                 ]
                 ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
         ].
         #pickFolderInstance -> [
             ((model at: #permissionsGranted) == true)
                 ifTrue: [
-                    (model
-                        at: #pickedFolder putImmutable: '~/Documents')
-                        at: #status putImmutable: 'Folder is picked: ~/Documents'
+                    model withCmd: ((FolderPicker pick)
+                        toCmdKey: #pickFolderInstance
+                        onSuccess: [ :folder | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPicked. #folder -> folder. #includeFileCount -> false } } ]
+                        onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPickFailed. #error -> err } } ])
                 ]
                 ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
+        ].
+        #folderPicked -> [
+            | folder name path body next count |
+            folder := msg at: #folder.
+            name := ((folder at: #name) == nil) ifTrue: [ '' ] ifFalse: [ (folder at: #name) asString ].
+            path := ((folder at: #path) == nil) ifTrue: [ '' ] ifFalse: [ (folder at: #path) asString ].
+            body := 'Name: ' , name , '
+Path: ' , path.
+            ((msg at: #includeFileCount) == true) ifTrue: [
+                count := FolderPicker countFiles: path.
+                body := body , '
+Files count: ' , count asString
+            ].
+            next := model at: #pickedFolder putImmutable: path.
+            next := next at: #status putImmutable: ('Folder is picked: ' , path).
+            next := next at: #alertTitle putImmutable: 'Folder picked'.
+            next := next at: #alertBody putImmutable: body.
+            next at: #isAlertOpen putImmutable: true
+        ].
+        #folderPickFailed -> [
+            | next err |
+            err := ((msg at: #error) == nil) ifTrue: [ 'Folder is not picked' ] ifFalse: [ (msg at: #error) asString ].
+            next := model at: #status putImmutable: ('Folder is not picked, ' , err).
+            next := next at: #alertTitle putImmutable: 'Folder is not picked'.
+            next := next at: #alertBody putImmutable: err.
+            next at: #isAlertOpen putImmutable: true
+        ].
+        #closeAlert -> [
+            model at: #isAlertOpen putImmutable: false
         ].
         #_ -> [ model ]
     }
@@ -5446,8 +5483,10 @@ FolderPickerPageApp >> update: msg model: model [
 
 FolderPickerPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ VerticalStack new
+    | body |
+    body := VerticalStack new
         spacing: 12;
+        padding: 12;
         add: (Label new text: 'FolderPicker allows you to pick a folder from the device'; alignment: #center; color: #black; yourself);
         add: (Button new
             text: 'Pick Folder using FolderPicker from DI Container';
@@ -5479,7 +5518,33 @@ FolderPickerPageApp >> view: model dispatch: dispatch [
             foregroundColor: '#FFFFFF';
             onTap: [ dispatch value: #pickFolderInstance ];
             yourself);
-        add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+        yourself.
+    ((model at: #isAlertOpen) == true) ifFalse: [ ^ body ].
+    ^ Overlay new
+        add: body;
+        add: (ModalLayer new
+            backgroundColor: '#66000000';
+            add: (Card new
+                padding: 20;
+                cornerRadius: 12;
+                backgroundColor: '#FFFFFF';
+                width: 360;
+                add: (VerticalStack new
+                    spacing: 12;
+                    add: (Label new text: (model at: #alertTitle) asString; fontSize: 18; bold; color: #black; yourself);
+                    add: (Label new text: (model at: #alertBody) asString; fontSize: 14; color: #black; yourself);
+                    add: (Button new
+                        text: 'OK';
+                        padding: 12;
+                        cornerRadius: 8;
+                        backgroundColor: '#1976D2';
+                        foregroundColor: '#FFFFFF';
+                        alignment: #stretch;
+                        onTap: [ dispatch value: #closeAlert ];
+                        yourself);
+                    yourself);
+                yourself);
+            yourself);
         yourself
 ]
 

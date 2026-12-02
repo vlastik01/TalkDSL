@@ -595,6 +595,7 @@ public class LiveDesktopAppWindow : Window
     private readonly Channel<Action> _mvuQueue = Channel.CreateUnbounded<Action>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private volatile bool _isClosed;
+    private Func<string?, CancellationToken, Task<(bool Ok, string Name, string Path, string? Error)>>? _folderPickHost;
     private int _pendingCount;
     /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
     private bool _flyoutDismissArmed;
@@ -671,6 +672,9 @@ public class LiveDesktopAppWindow : Window
                     PlayWidgetAnimation(entry.Control, entry.Spec);
             });
         };
+        // CommunityToolkit FolderPicker → Avalonia StorageProvider (UI thread).
+        _folderPickHost = PickFolderViaStorageProviderAsync;
+        StTask.FolderPickAsyncHost = _folderPickHost;
 
         // Light content canvas so migrated MAUI Flyout pages match system ContentPage chrome.
         // App shell is Dark Fluent; without this, TextField :pointerover/:focus use near-black fills.
@@ -708,6 +712,9 @@ public class LiveDesktopAppWindow : Window
         Closed += (_, _) =>
         {
             _isClosed = true;
+            if (ReferenceEquals(StTask.FolderPickAsyncHost, _folderPickHost))
+                StTask.FolderPickAsyncHost = null;
+            _folderPickHost = null;
             _workspace.Interpreter.Debugger.Paused -= OnDebuggerPaused;
             _effectRunner.StateChanged -= RefreshStateBar;
             _effectRunner.Dispose();
@@ -829,6 +836,79 @@ public class LiveDesktopAppWindow : Window
         _workspace.Interpreter.Debugger.ResetStepState();
         RenderCurrentModel();
         _effectRunner.Execute(nextCmd);
+    }
+
+    /// <summary>
+    /// Avalonia folder dialog for <c>FolderPicker pick</c> / <c>pickInitial:</c>.
+    /// Must run on the UI thread; called from StTask background work via Dispatcher.
+    /// </summary>
+    private async Task<(bool Ok, string Name, string Path, string? Error)> PickFolderViaStorageProviderAsync(
+        string? initialPathOrHint,
+        CancellationToken ct)
+    {
+        if (_isClosed)
+            return (false, "", "", "Live window closed");
+
+        return await Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            (bool Ok, string Name, string Path, string? Error) fail(string err) => (false, "", "", err);
+
+            if (_isClosed)
+                return fail("Live window closed");
+
+            ct.ThrowIfCancellationRequested();
+
+            IStorageFolder? start = null;
+            var hint = (initialPathOrHint ?? "").Trim();
+            string? startPath = null;
+            if (hint.Equals("userProfile", StringComparison.OrdinalIgnoreCase) ||
+                hint.Equals("~", StringComparison.OrdinalIgnoreCase))
+            {
+                startPath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            }
+            else if (hint.Equals("DCIM", StringComparison.OrdinalIgnoreCase))
+            {
+                var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                var dcim = Path.Combine(profile, "DCIM");
+                startPath = Directory.Exists(dcim) ? dcim : profile;
+            }
+            else if (!string.IsNullOrWhiteSpace(hint) && Directory.Exists(hint))
+            {
+                startPath = hint;
+            }
+
+            if (!string.IsNullOrWhiteSpace(startPath))
+            {
+                try
+                {
+                    start = await StorageProvider.TryGetFolderFromPathAsync(startPath);
+                }
+                catch
+                {
+                    start = null;
+                }
+            }
+
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Pick a folder",
+                AllowMultiple = false,
+                SuggestedStartLocation = start
+            });
+
+            ct.ThrowIfCancellationRequested();
+
+            var selected = folders.FirstOrDefault();
+            if (selected is null)
+                return fail("Folder is not picked");
+
+            var path = selected.TryGetLocalPath() ?? selected.Path?.LocalPath ?? selected.Name;
+            var name = selected.Name;
+            if (string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(path))
+                name = System.IO.Path.GetFileName(path.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar));
+
+            return (true, name ?? "", path ?? "", null);
+        });
     }
 
     private void ReconcileSubscriptions()

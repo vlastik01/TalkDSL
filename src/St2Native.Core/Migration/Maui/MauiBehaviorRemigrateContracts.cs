@@ -239,7 +239,10 @@ public static class MauiBehaviorRemigrateContracts
             "FolderPicker",
             [
                 "permissionsGranted -> true",
-                "Folder is picked:",
+                "FolderPicker pickInitial:",
+                "FolderPicker pick",
+                "withCmd:",
+                "folderPicked",
                 "pickFolder",
                 "pickFolderStatic",
                 "pickFolderInstance"

@@ -1546,14 +1546,26 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 """
                 namespace Test;
+                using CommunityToolkit.Maui.Storage;
                 using CommunityToolkit.Mvvm.Input;
                 public partial class FolderPickerViewModel {
                     public string Status { get; set; } = "";
                     public string PickedFolder { get; set; } = "";
                     public bool PermissionsGranted { get; set; } = true;
-                    [RelayCommand] void PickFolder() { Status = "Folder is picked: ~/UserProfile/DCIM"; PickedFolder = "~/UserProfile/DCIM"; }
-                    [RelayCommand] void PickFolderStatic() { Status = "Folder is picked: /DCIM"; PickedFolder = "/DCIM"; }
-                    [RelayCommand] void PickFolderInstance() { Status = "Folder is picked: ~/Documents"; PickedFolder = "~/Documents"; }
+                    [RelayCommand] async Task PickFolder(CancellationToken cancellationToken)
+                    {
+                        var initialFolder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                        var folderPickerResult = await FolderPicker.Default.PickAsync(initialFolder, cancellationToken);
+                    }
+                    [RelayCommand] async Task PickFolderStatic(CancellationToken cancellationToken)
+                    {
+                        var folderResult = await FolderPicker.PickAsync("DCIM", cancellationToken);
+                    }
+                    [RelayCommand] async Task PickFolderInstance(CancellationToken cancellationToken)
+                    {
+                        var folderPickerInstance = new FolderPickerImplementation();
+                        var folderPickerResult = await folderPickerInstance.PickAsync(cancellationToken);
+                    }
                 }
                 """),
 

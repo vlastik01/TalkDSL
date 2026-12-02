@@ -1262,6 +1262,22 @@ public class SmalltalkInterpreter
             };
         }
 
+        if (name == "FolderPicker")
+        {
+            return selector switch
+            {
+                "pick" => StTask.FolderPick(
+                    null,
+                    Debugger.CaptureOriginSummary()),
+                "pickInitial:" => StTask.FolderPick(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    Debugger.CaptureOriginSummary()),
+                "countFiles:" => StTask.CountFilesInFolder(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty),
+                _ => null
+            };
+        }
+
         if (name == "Cmd")
         {
             return selector switch

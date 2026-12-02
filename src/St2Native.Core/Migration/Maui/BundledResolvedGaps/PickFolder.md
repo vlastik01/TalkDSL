@@ -8,14 +8,20 @@
 ## Implemented Smalltalk
 
 ```smalltalk
+"In init:"
 #permissionsGranted -> true.
+#isAlertOpen -> false.
+#alertTitle -> ''.
+#alertBody -> ''.
 
+"In update:model:"
 #pickFolder -> [
     ((model at: #permissionsGranted) == true)
         ifTrue: [
-            (model
-                at: #pickedFolder putImmutable: '~/UserProfile/DCIM')
-                at: #status putImmutable: 'Folder is picked: ~/UserProfile/DCIM'
+            model withCmd: ((FolderPicker pickInitial: 'userProfile')
+                toCmdKey: #pickFolder
+                onSuccess: [ :folder | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPicked. #folder -> folder. #includeFileCount -> false } } ]
+                onError: [ :err | #{ #type -> #sampleMsg. #msg -> #{ #type -> #folderPickFailed. #error -> err } } ])
         ]
         ifFalse: [ model at: #status putImmutable: 'Storage permission is not granted.' ]
 ].
@@ -23,4 +29,5 @@
 
 ## Host / emitter notes
 
-- Desktop Live assumes permission granted; show `#status` Label.
+- Live / desktop host registers `StTask.FolderPickAsyncHost` → Avalonia `StorageProvider.OpenFolderPickerAsync`.
+- Success opens an alert Overlay (`#folderPicked`); cancel/error uses `#folderPickFailed`.

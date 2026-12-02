@@ -272,6 +272,25 @@ public static class BuiltInClassCatalog
                     "urlString")
             }),
 
+        new(
+            Name: "FolderPicker",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "Built-in folder picker (CommunityToolkit FolderPicker). Host opens a native folder dialog; Task resolves to #{ #name -> …. #path -> … }.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("FolderPicker", "pick", "essentials", isClassSide: true,
+                    "\"Open a native folder picker at the default location and return a Task of #{ #name -> …. #path -> … }.\"\n    <primitive: #folderPick>\n    ^ self"),
+                M("FolderPicker", "pickInitial:", "essentials", isClassSide: true,
+                    "\"Open a native folder picker starting at initialPathOrHint ('userProfile', 'DCIM', or an absolute path).\"\n    <primitive: #folderPickInitial>\n    ^ self",
+                    "initialPathOrHint"),
+                M("FolderPicker", "countFiles:", "essentials", isClassSide: true,
+                    "\"Return a string with the file count in folderPath, or a scoped-storage / error message.\"\n    <primitive: #folderCountFiles>\n    ^ self",
+                    "folderPath")
+            }),
+
         // --- SmallSharp-Monads: F#-style Computation Expressions & Monads ---
         new(
             Name: "Option",
