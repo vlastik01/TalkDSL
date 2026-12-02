@@ -100,6 +100,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("IndexToArrayItemConverter", subjects);
         Assert.Contains("IntToBoolConverter", subjects);
         Assert.Contains("InvertedBoolConverter", subjects);
+        Assert.Contains("IsEqualConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -694,6 +695,43 @@ public class MauiBehaviorRemigrateContractTests
                 namespace Test;
                 public partial class InvertedBoolConverterViewModel {
                     public bool IsToggled { get; set; }
+                }
+                """),
+
+            "IsEqualConverter" => (
+                "IsEqualConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsEqualConverterPage"
+                             x:DataType="local:IsEqualConverterViewModel">
+                    <ContentPage.Resources>
+                        <x:String x:Key="MAUI">MAUI</x:String>
+                        <mct:IsEqualConverter x:Key="IsEqualConverter" />
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="10">
+                        <Entry Text="{Binding InputValue}" />
+                        <Label Text="Does the entry text equal &quot;MAUI&quot;?" />
+                        <Label FontSize="24" Text="Yes, it does!" TextColor="Green">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label"
+                                    Binding="{Binding InputValue, Converter={StaticResource IsEqualConverter}, ConverterParameter={StaticResource MAUI}}"
+                                    Value="False">
+                                    <Setter Property="Text" Value="No, it doesn't" />
+                                    <Setter Property="TextColor" Value="Red" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsEqualConverterViewModel {
+                    public string InputValue { get; set; } = "";
                 }
                 """),
 

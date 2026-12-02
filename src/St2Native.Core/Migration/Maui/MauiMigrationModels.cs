@@ -87,6 +87,15 @@ public sealed class MauiXamlNode
 
     /// <summary>When set, <c>animateOnTap:</c> is gated by this boolean model key (Switch-bound AnimateOnTap).</summary>
     public string? AnimateOnTapGateKey { get; set; }
+
+    /// <summary>
+    /// Label DataTrigger with <c>IsEqualConverter</c>: binding path compared via <c>isEqualTo:</c>.
+    /// Stamped by the hoister before Triggers are stripped.
+    /// </summary>
+    public string? IsEqualBindingPath { get; set; }
+
+    /// <summary>ConverterParameter / StaticResource value for <see cref="IsEqualBindingPath"/>.</summary>
+    public string? IsEqualCompareTo { get; set; }
 }
 
 /// <summary>Declarative Live/host animation for migrated AnimationBehavior AnimationType.</summary>

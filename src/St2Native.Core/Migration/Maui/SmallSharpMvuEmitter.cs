@@ -1268,6 +1268,10 @@ public static class SmallSharpMvuEmitter
             }
         }
 
+        // IsEqualConverter DataTrigger → live ifTrue:ifFalse: (avoid hollow *Trigger flags).
+        if (TryEmitIsEqualTriggerLabel(node, cascades, out var isEqualExpr))
+            return isEqualExpr;
+
         // VSM / DataTrigger: wrap widget in a match: on the hoisted model key.
         if (!string.IsNullOrWhiteSpace(node.VisualStateModelKey) && node.VisualStateSetters.Count > 0)
             return EmitVisualStateWrappedWidget(widgetClass, cascades, node, pad, indentLevel);
@@ -2167,6 +2171,103 @@ public static class SmallSharpMvuEmitter
             new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
         cascades.Add(
             "onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ]");
+    }
+
+    /// <summary>
+    /// Label + DataTrigger with <c>IsEqualConverter</c> (sample: equals "MAUI").
+    /// Uses hoisted <see cref="MauiXamlNode.IsEqualBindingPath"/> because Triggers are stripped.
+    /// </summary>
+    private static bool TryEmitIsEqualTriggerLabel(
+        MauiXamlNode node,
+        List<string> cascades,
+        out string expr)
+    {
+        expr = "";
+        if (!node.ElementName.Equals("Label", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var comparePath = node.IsEqualBindingPath;
+        var compareTo = node.IsEqualCompareTo ?? "MAUI";
+        string falseText = "No, it doesn't";
+        string falseColor = "#FF0000";
+        string trueText = "Yes, it does!";
+        string trueColor = "#008000";
+
+        // Fallback: Triggers still present (pre-strip / tests).
+        if (string.IsNullOrWhiteSpace(comparePath))
+        {
+            foreach (var child in node.Children)
+            {
+                if (!child.ElementName.EndsWith("Triggers", StringComparison.OrdinalIgnoreCase) &&
+                    !child.ElementName.Equals("Triggers", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                foreach (var trigger in child.Children)
+                {
+                    if (!trigger.ElementName.Equals("DataTrigger", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    MauiBinding? bind = null;
+                    if (trigger.Bindings.TryGetValue("Binding", out var b))
+                        bind = b;
+                    var raw = bind?.RawExpression ?? trigger.Attributes.GetValueOrDefault("Binding") ?? "";
+                    if (!raw.Contains("IsEqualConverter", StringComparison.OrdinalIgnoreCase) ||
+                        raw.Contains("IsNotEqualConverter", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    comparePath = bind?.Path;
+                    var paramMatch = Regex.Match(
+                        raw,
+                        @"ConverterParameter\s*=\s*\{StaticResource\s+(?<k>[A-Za-z0-9_]+)\}",
+                        RegexOptions.IgnoreCase);
+                    if (paramMatch.Success)
+                        compareTo = paramMatch.Groups["k"].Value;
+                    foreach (var setter in trigger.Children.Where(c =>
+                                 c.ElementName.Equals("Setter", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        if (!setter.Attributes.TryGetValue("Property", out var prop)) continue;
+                        if (!setter.Attributes.TryGetValue("Value", out var val)) continue;
+                        if (prop.Equals("Text", StringComparison.OrdinalIgnoreCase))
+                            falseText = val;
+                        if (prop.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
+                            falseColor = val.Equals("Red", StringComparison.OrdinalIgnoreCase) ? "#FF0000" : val;
+                    }
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(comparePath))
+            return false;
+
+        if (node.VisualStateSetters.TryGetValue("Triggered", out var triggered))
+        {
+            if (triggered.TryGetValue("Text", out var t) && !string.IsNullOrWhiteSpace(t))
+                falseText = t;
+            if (triggered.TryGetValue("TextColor", out var tc) && !string.IsNullOrWhiteSpace(tc))
+                falseColor = tc.Equals("Red", StringComparison.OrdinalIgnoreCase) ? "#FF0000" : tc;
+        }
+
+        if (node.Attributes.TryGetValue("Text", out var baseText) && !string.IsNullOrWhiteSpace(baseText))
+            trueText = baseText;
+        if (node.Attributes.TryGetValue("TextColor", out var baseColor))
+        {
+            if (baseColor.Equals("Green", StringComparison.OrdinalIgnoreCase))
+                trueColor = "#008000";
+            else if (!string.IsNullOrWhiteSpace(baseColor))
+                trueColor = baseColor;
+        }
+
+        var key = MauiNaming.ToCamelCase(comparePath!);
+        var trueTextLit = MauiNaming.EscapeSmalltalkString(trueText);
+        var falseTextLit = MauiNaming.EscapeSmalltalkString(falseText);
+        var compareLit = MauiNaming.EscapeSmalltalkString(compareTo);
+        var trueColorLit = MauiNaming.EscapeSmalltalkString(trueColor);
+        var falseColorLit = MauiNaming.EscapeSmalltalkString(falseColor);
+        var fontSize = cascades.FirstOrDefault(c => c.StartsWith("fontSize:", StringComparison.Ordinal)) ?? "fontSize: 24";
+
+        // Prefer single Label with dynamic text/color (matches hand-tuned Shared).
+        expr =
+            $"Label new text: ((((model at: #{key}) asString) isEqualTo: {compareLit}) ifTrue: [ {trueTextLit} ] ifFalse: [ {falseTextLit} ]); " +
+            $"alignment: #stretch; {fontSize}; " +
+            $"color: ((((model at: #{key}) asString) isEqualTo: {compareLit}) ifTrue: [ {trueColorLit} ] ifFalse: [ {falseColorLit} ]); yourself";
+        return true;
     }
 
     private static bool IsIndexToArrayItemList(MauiXamlNode node)

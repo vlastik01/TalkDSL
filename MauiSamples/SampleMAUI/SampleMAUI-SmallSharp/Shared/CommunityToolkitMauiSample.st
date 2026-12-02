@@ -3988,8 +3988,7 @@ SmalltalkMVUApp subclass: #IsEqualConverterPageApp
 IsEqualConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #inputValue -> ''.
-        #inputValueTrigger -> false
+        #inputValue -> ''
     }
 ]
 
@@ -4000,7 +3999,7 @@ IsEqualConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #setInputValue -> [
-            model at: #inputValue putImmutable: (msg at: #value)
+            model at: #inputValue putImmutable: (msg at: #value) asString
         ].
         #_ -> [ model ]
     }
@@ -4008,35 +4007,26 @@ IsEqualConverterPageApp >> update: msg model: model [
 
 IsEqualConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | equal |
+    equal := ((model at: #inputValue) asString) isEqualTo: 'MAUI'.
     ^ VerticalStack new
         spacing: 10;
         add: (Label new text: 'The IsEqualConverter is a converter that allows users to convert any value binding to a bool depending on whether or not it is equal to a different value. The initial binding contains the object that will be compared and the ConverterParameter contains the object to compare it to.'; color: #black; yourself);
         add: (TextField new
             text: (model at: #inputValue) asString;
             padding: 0;
-            backgroundColor: '#FAFAFA';
+            backgroundColor: '#FFFFFF';
             alignment: #stretch;
             onChange: [ :val | dispatch value: #{ #type -> #setInputValue. #value -> val } ];
-            foregroundColor: '#000000';
+            foregroundColor: '#1C1C1E';
             yourself);
         add: (Label new text: 'Does the entry text equal "MAUI"?'; color: #black; yourself);
-        add: ((model at: #inputValueTrigger) match: #{
-                #Normal -> [
-                    Label new text: 'Yes, it does!'; alignment: #stretch; fontSize: 24; color: #green; yourself
-                ].
-                #Triggered -> [
-                    Label new
-                        text: 'Yes, it does!';
-                        alignment: #stretch;
-                        fontSize: 24;
-                        foregroundColor: #red;
-                        color: #red;
-                        yourself
-                ].
-                #_ -> [
-                    Label new text: 'Yes, it does!'; alignment: #stretch; fontSize: 24; color: #green; yourself
-                ]
-            });
+        add: (Label new
+            text: (equal ifTrue: [ 'Yes, it does!' ] ifFalse: [ 'No, it doesn''t' ]);
+            alignment: #stretch;
+            fontSize: 24;
+            color: (equal ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]);
+            yourself);
         yourself
 ]
 

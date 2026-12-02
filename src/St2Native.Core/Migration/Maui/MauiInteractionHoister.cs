@@ -1163,11 +1163,18 @@ public static class MauiInteractionHoister
                 {
                     // Binding + Value → derived bool key; setters applied when true via view match.
                     string? bindingPath = null;
+                    string? bindingRaw = null;
                     if (trigger.Bindings.TryGetValue("Binding", out var b))
+                    {
                         bindingPath = b.Path;
+                        bindingRaw = b.RawExpression;
+                    }
                     else if (trigger.Attributes.TryGetValue("Binding", out var rawBind) &&
                              MauiXamlParser.TryParseBinding(rawBind, out var parsed))
+                    {
                         bindingPath = parsed.Path;
+                        bindingRaw = parsed.RawExpression ?? rawBind;
+                    }
 
                     trigger.Attributes.TryGetValue("Value", out var expected);
                     expected ??= "True";
@@ -1176,8 +1183,6 @@ public static class MauiInteractionHoister
                     {
                         var srcKey = MauiNaming.ToCamelCase(bindingPath!);
                         EnsureStateProperty(vm, srcKey, "false", page.XamlFilePath, trigger.Line);
-                        var flagKey = srcKey + "Trigger";
-                        EnsureStateProperty(vm, flagKey, "false", page.XamlFilePath, trigger.Line);
 
                         // Store triggered setters under a synthetic visual state name.
                         var setters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -1190,21 +1195,74 @@ public static class MauiInteractionHoister
                             setters[prop] = val;
                         }
 
-                        node.VisualStateModelKey ??= flagKey;
-                        node.VisualStateSetters["Triggered"] = setters;
-                        // Also keep Normal empty so view can branch.
-                        node.VisualStateSetters.TryAdd("Normal", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
-
-                        Record(project, vm, new MauiHoistedInteraction
+                        // IsEqualConverter: stamp compare metadata for the emitter (Triggers are stripped).
+                        var raw = bindingRaw ?? "";
+                        if (raw.Contains("IsEqualConverter", StringComparison.OrdinalIgnoreCase) &&
+                            !raw.Contains("IsNotEqualConverter", StringComparison.OrdinalIgnoreCase))
                         {
-                            Kind = "Trigger",
-                            SourceType = kind,
-                            SourceFile = page.XamlFilePath,
-                            Line = trigger.Line,
-                            ControlElement = node.ElementName,
-                            ModelKey = flagKey,
-                            Summary = $"DataTrigger on {bindingPath}=={expected} → #{flagKey} / view match."
-                        });
+                            node.IsEqualBindingPath = bindingPath;
+                            var compareTo = "MAUI";
+                            var paramMatch = System.Text.RegularExpressions.Regex.Match(
+                                raw,
+                                @"ConverterParameter\s*=\s*\{StaticResource\s+(?<k>[A-Za-z0-9_]+)\}",
+                                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                            if (paramMatch.Success)
+                            {
+                                compareTo = paramMatch.Groups["k"].Value;
+                                if (project.StyleCatalog?.TryResolveResource(compareTo, out var cmpResolved) == true)
+                                    compareTo = cmpResolved;
+                            }
+                            else
+                            {
+                                var litMatch = System.Text.RegularExpressions.Regex.Match(
+                                    raw,
+                                    @"ConverterParameter\s*=\s*(?<v>'[^']*'|""[^""]*""|[^\s,}]+)",
+                                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                                if (litMatch.Success)
+                                    compareTo = litMatch.Groups["v"].Value.Trim('\'', '"');
+                            }
+
+                            node.IsEqualCompareTo = compareTo;
+                            node.VisualStateSetters["Triggered"] = setters;
+                            node.VisualStateSetters.TryAdd(
+                                "Normal",
+                                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+                            // Skip hollow *Trigger flag — emitter emits live isEqualTo:.
+                            Record(project, vm, new MauiHoistedInteraction
+                            {
+                                Kind = "Trigger",
+                                SourceType = "IsEqualConverter",
+                                SourceFile = page.XamlFilePath,
+                                Line = trigger.Line,
+                                ControlElement = node.ElementName,
+                                ModelKey = srcKey,
+                                Summary =
+                                    $"IsEqualConverter DataTrigger on {bindingPath} vs '{compareTo}' → isEqualTo:."
+                            });
+                        }
+                        else
+                        {
+                            var flagKey = srcKey + "Trigger";
+                            EnsureStateProperty(vm, flagKey, "false", page.XamlFilePath, trigger.Line);
+
+                            node.VisualStateModelKey ??= flagKey;
+                            node.VisualStateSetters["Triggered"] = setters;
+                            // Also keep Normal empty so view can branch.
+                            node.VisualStateSetters.TryAdd(
+                                "Normal",
+                                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+                            Record(project, vm, new MauiHoistedInteraction
+                            {
+                                Kind = "Trigger",
+                                SourceType = kind,
+                                SourceFile = page.XamlFilePath,
+                                Line = trigger.Line,
+                                ControlElement = node.ElementName,
+                                ModelKey = flagKey,
+                                Summary = $"DataTrigger on {bindingPath}=={expected} → #{flagKey} / view match."
+                            });
+                        }
                     }
                     else
                     {

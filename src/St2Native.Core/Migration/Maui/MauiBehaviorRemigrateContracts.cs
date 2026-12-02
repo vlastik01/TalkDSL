@@ -129,5 +129,9 @@ public static class MauiBehaviorRemigrateContracts
             "InvertedBoolConverter",
             ["(model at: #isToggled) not", "enabled: false", "setIsToggled", "Switch new"],
             ["setIsToggled"]),
+        new(
+            "IsEqualConverter",
+            ["isEqualTo:", "Yes, it does!", "No, it doesn", "setInputValue"],
+            ["setInputValue"]),
     ];
 }

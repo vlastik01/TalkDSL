@@ -577,6 +577,9 @@ public class SmalltalkInterpreter
             // MAUI IndexToArrayItemConverter ConvertBack — item → 0-based index in array.
             if (selector == "arrayItemIndexIn:" && args.Length == 1)
                 return EvalArrayItemIndexIn(str, args[0]);
+            // MAUI IsEqualConverter — string equality vs ConverterParameter.
+            if (selector == "isEqualTo:" && args.Length == 1)
+                return string.Equals(str, args[0]?.ToString() ?? "", StringComparison.Ordinal);
             // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
             if (selector == "colorConverterMetrics")
                 return MauiColorConverterSupport.MetricsFor(str);
