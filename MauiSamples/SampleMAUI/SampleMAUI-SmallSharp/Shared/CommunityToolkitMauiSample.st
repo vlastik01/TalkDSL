@@ -9362,11 +9362,24 @@ SmalltalkMVUApp subclass: #RatingViewShowcasePageApp
 RatingViewShowcasePageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #stepperValueMaximumRatings -> 1.
-        #reviewSummaryAverage -> 0.
+        #stepperValueMaximumRatings -> 5.
+        #reviewSummaryAverage -> 0.0.
         #ratingViewShapePadding -> ''.
-        #reviewSummaryCount -> 0
+        #reviewSummaryCount -> 0.
+        #userRating -> 0.
+        #status -> ''
     }
+]
+
+RatingViewShowcasePageApp >> ratingStars: value [
+    <protocol: 'ui-views'>
+    | n filled empty |
+    n := value asNumber asInteger.
+    (n < 0) ifTrue: [ n := 0 ].
+    (n > 5) ifTrue: [ n := 5 ].
+    filled := #( '' '★' '★★' '★★★' '★★★★' '★★★★★' ) at: (n + 1).
+    empty := #( '☆☆☆☆☆' '☆☆☆☆' '☆☆☆' '☆☆' '☆' '' ) at: (n + 1).
+    ^ filled , empty
 ]
 
 RatingViewShowcasePageApp >> update: msg model: model [
@@ -9375,6 +9388,16 @@ RatingViewShowcasePageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #setUserRating -> [
+            | next rating count avg |
+            rating := (msg at: #value) asNumber.
+            count := ((model at: #reviewSummaryCount) asNumber) + 1.
+            avg := ((((model at: #reviewSummaryAverage) asNumber) * (count - 1)) + rating) / count.
+            next := model at: #userRating putImmutable: rating.
+            next := next at: #reviewSummaryCount putImmutable: count.
+            next := next at: #reviewSummaryAverage putImmutable: avg.
+            next at: #status putImmutable: ('Rated ' , rating asString)
+        ].
         #_ -> [ model ]
     }
 ]
@@ -9392,15 +9415,25 @@ RatingViewShowcasePageApp >> view: model dispatch: dispatch [
             add: (VerticalStack new
                 spacing: 8;
                 add: (Label new text: '.NET MAUI Community Toolkit'; fontSize: 12; color: #black; yourself);
-                add: (Label new text: 'Reviews:| Average'; color: #black; yourself);
+                add: (Label new text: ('Reviews: ' , (model at: #reviewSummaryCount) asString , ' | Average'); color: #black; yourself);
                 add: (HorizontalStack new
                     spacing: 8;
-                    add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
+                    add: (Label new text: (self ratingStars: (model at: #reviewSummaryAverage)); alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
                     add: (Label new text: ((model at: #reviewSummaryAverage) asString); alignment: #center; color: #black; yourself);
                     yourself);
                 yourself);
             add: (Label new text: 'Provide a rating:'; alignment: #center; color: #black; yourself);
-            add: (Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
+            add: (HorizontalStack new
+                spacing: 8;
+                alignment: #center;
+                add: (Button new text: '1'; onTap: [ dispatch value: #{ #type -> #setUserRating. #value -> 1 } ]; yourself);
+                add: (Button new text: '2'; onTap: [ dispatch value: #{ #type -> #setUserRating. #value -> 2 } ]; yourself);
+                add: (Button new text: '3'; onTap: [ dispatch value: #{ #type -> #setUserRating. #value -> 3 } ]; yourself);
+                add: (Button new text: '4'; onTap: [ dispatch value: #{ #type -> #setUserRating. #value -> 4 } ]; yourself);
+                add: (Button new text: '5'; onTap: [ dispatch value: #{ #type -> #setUserRating. #value -> 5 } ]; yourself);
+                yourself);
+            add: (Label new text: (self ratingStars: (model at: #userRating)); alignment: #center; fontSize: 18; color: '#F9A825'; yourself);
+            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
             add: (Spacer new height: 1; yourself);
             add: (Label new text: 'RatingView styled like a trusted review.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
             add: (Spacer new height: 1; yourself);
@@ -9482,7 +9515,9 @@ RatingViewsPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #handleRatingViewCsharpButtonClicked -> [
-            model at: #status putImmutable: 'Rating View Csharp'
+            | next |
+            next := model at: #status putImmutable: 'Open RatingViewXaml'.
+            next at: #navigateTo putImmutable: 'RatingViewXaml'
         ].
         #handleRatingViewShowcaseButtonClicked -> [
             | next |
