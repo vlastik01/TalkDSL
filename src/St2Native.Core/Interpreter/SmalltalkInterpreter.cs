@@ -574,6 +574,9 @@ public class SmalltalkInterpreter
             // MAUI ImageResourceConverter — embedded id → leaf file name (…Embedded.XCT.png → XCT.png).
             if (selector == "asImageResourceFileName")
                 return ToImageResourceFileName(str);
+            // MAUI IndexToArrayItemConverter ConvertBack — item → 0-based index in array.
+            if (selector == "arrayItemIndexIn:" && args.Length == 1)
+                return EvalArrayItemIndexIn(str, args[0]);
             // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
             if (selector == "colorConverterMetrics")
                 return MauiColorConverterSupport.MetricsFor(str);
@@ -600,6 +603,9 @@ public class SmalltalkInterpreter
             // MAUI DoubleToIntConverter — (int)Math.Round(value * ratio).
             if (selector == "doubleToIntRatio:" && args.Length == 1)
                 return EvalDoubleToInt(Convert.ToDouble(receiver), args[0]);
+            // MAUI IndexToArrayItemConverter ConvertFrom — index → array item.
+            if (selector == "indexToArrayItem:" && args.Length == 1)
+                return EvalIndexToArrayItem(Convert.ToInt32(receiver), args[0]);
             // MAUI CompareConverter — value compareConverter: op comparingValue: threshold [trueObject: t falseObject: f]
             if (selector == "compareConverter:comparingValue:" && args.Length == 2)
                 return EvalCompareConverter(Convert.ToDouble(receiver), args[0], Convert.ToDouble(args[1] ?? 0), null, null);
@@ -1262,6 +1268,42 @@ public class SmalltalkInterpreter
         var existing = dict.Keys.FirstOrDefault(k => (k is StSymbol ks ? ks.Name : k.ToString()) == keyStr);
         if (existing is not null) dict[existing] = val;
         else dict[key] = val;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>IndexToArrayItemConverter.ConvertFrom</c>.
+    /// </summary>
+    private static object? EvalIndexToArrayItem(int index, object? arrayRaw)
+    {
+        var list = arrayRaw switch
+        {
+            List<object?> l => l,
+            IEnumerable<object?> e => e.ToList(),
+            _ => null
+        };
+        if (list is null || index < 0 || index >= list.Count)
+            return list is { Count: > 0 } ? list[0] : "";
+        return list[index];
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>IndexToArrayItemConverter.ConvertBackTo</c>.
+    /// </summary>
+    private static int EvalArrayItemIndexIn(string value, object? arrayRaw)
+    {
+        var list = arrayRaw switch
+        {
+            List<object?> l => l,
+            IEnumerable<object?> e => e.ToList(),
+            _ => null
+        };
+        if (list is null) return 0;
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (string.Equals(list[i]?.ToString(), value, StringComparison.Ordinal))
+                return i;
+        }
+        return 0;
     }
 
     /// <summary>

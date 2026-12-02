@@ -117,5 +117,9 @@ public static class MauiBehaviorRemigrateContracts
             "ImageResourceConverter",
             ["asImageResourceFileName", "XCT.png", "MCT.png", "Image new"],
             []),
+        new(
+            "IndexToArrayItemConverter",
+            ["indexToArrayItem:", "arrayItemIndexIn:", "Stepper new", "selectArrayItem", "stringArray"],
+            ["setSelectedIndex", "selectArrayItem"]),
     ];
 }

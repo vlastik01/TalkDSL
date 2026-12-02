@@ -97,6 +97,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("EnumToBoolConverter", subjects);
         Assert.Contains("EnumToIntConverter", subjects);
         Assert.Contains("ImageResourceConverter", subjects);
+        Assert.Contains("IndexToArrayItemConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -595,6 +596,46 @@ public class MauiBehaviorRemigrateContractTests
                 public partial class ImageResourceConverterViewModel {
                     public string XamarinImageResource { get; } = "CommunityToolkit.Maui.Sample.Resources.Embedded.XCT.png";
                     public string MauiImageResource { get; } = "CommunityToolkit.Maui.Sample.Resources.Embedded.MCT.png";
+                }
+                """),
+
+            "IndexToArrayItemConverter" => (
+                "IndexToArrayItemConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IndexToArrayItemConverterPage"
+                             x:DataType="local:IndexToArrayItemConverterViewModel">
+                    <ContentPage.Resources>
+                        <mct:IndexToArrayItemConverter x:Key="IndexToArrayItemConverter" />
+                        <x:Array x:Key="StringArray" Type="{x:Type x:String}">
+                            <x:String>Value 0</x:String>
+                            <x:String>Value 1</x:String>
+                            <x:String>Value 2</x:String>
+                            <x:String>Value 3</x:String>
+                            <x:String>Value 4</x:String>
+                            <x:String>Value 5</x:String>
+                            <x:String>Value 6</x:String>
+                            <x:String>Value 7</x:String>
+                        </x:Array>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout>
+                        <Stepper Minimum="0" Maximum="7" Value="{Binding SelectedIndex}" Increment="1" />
+                        <Label Text="{Binding SelectedIndex, StringFormat='Selected index: {0}'}" />
+                        <CollectionView
+                            SelectionMode="Single"
+                            SelectedItem="{Binding SelectedIndex, Converter={StaticResource IndexToArrayItemConverter}, ConverterParameter={StaticResource StringArray}, Mode=TwoWay}"
+                            ItemsSource="{StaticResource StringArray}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IndexToArrayItemConverterViewModel {
+                    public int SelectedIndex { get; set; }
                 }
                 """),
 

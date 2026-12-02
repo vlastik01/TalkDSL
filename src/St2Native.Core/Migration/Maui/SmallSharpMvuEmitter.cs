@@ -310,6 +310,29 @@ public static class SmallSharpMvuEmitter
             {
                 SeedPickerBindings(node, ctx);
             }
+            else if (IsIndexToArrayItemList(node))
+            {
+                var arrayProp = ctx.EnsureProperty("StringArray", isCollection: true);
+                arrayProp.SmallSharpDefault =
+                    "#( 'Value 0' 'Value 1' 'Value 2' 'Value 3' 'Value 4' 'Value 5' 'Value 6' 'Value 7' )";
+                var indexPath = node.Bindings.TryGetValue("SelectedItem", out var idxSel) && idxSel.Path != "."
+                    ? idxSel.Path
+                    : "SelectedIndex";
+                var indexProp = ctx.EnsureProperty(indexPath);
+                indexProp.SmallSharpDefault = "0";
+                EnsureFlyoutCommand(
+                    ctx,
+                    "SetSelectedIndexCommand",
+                    "setSelectedIndex",
+                    new SetPropertyOp(indexProp.Key, "(msg at: #value) asNumber"));
+                EnsureFlyoutCommand(
+                    ctx,
+                    "SelectArrayItemCommand",
+                    "selectArrayItem",
+                    new SetPropertyOp(
+                        indexProp.Key,
+                        $"((msg at: #value) asString arrayItemIndexIn: (model at: #{arrayProp.Key}))"));
+            }
             else if (node.Bindings.TryGetValue("ItemsSource", out var ib) && ib.Path != ".")
             {
                 ctx.EnsureProperty(ib.Path, isCollection: true);
@@ -1060,7 +1083,11 @@ public static class SmallSharpMvuEmitter
 
             case "ListView":
             {
-                if (node.Bindings.TryGetValue("ItemsSource", out var itemsBinding) && itemsBinding.Path != ".")
+                if (TryEmitIndexToArrayItemListView(node, ctx, cascades))
+                {
+                    // IndexToArrayItemConverter sample — items/selectedItem/onSelect wired.
+                }
+                else if (node.Bindings.TryGetValue("ItemsSource", out var itemsBinding) && itemsBinding.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(itemsBinding.Path, isCollection: true);
                     cascades.Insert(0, $"items: (model at: #{prop.Key})");
@@ -1070,32 +1097,39 @@ public static class SmallSharpMvuEmitter
                     cascades.Insert(0, "items: #( )");
                 }
 
-                if (!node.Attributes.ContainsKey("Spacing"))
+                if (!cascades.Any(c => c.StartsWith("spacing:", StringComparison.Ordinal)) &&
+                    !node.Attributes.ContainsKey("Spacing"))
                     cascades.Add("spacing: 8");
 
                 // Highlight the active route like MAUI ListView selection.
-                if (ctx.PropsByKey.ContainsKey("route"))
-                    cascades.Add("selectedItem: (model at: #route)");
-                else if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
+                if (!cascades.Any(c => c.StartsWith("selectedItem:", StringComparison.Ordinal)))
                 {
-                    ctx.EnsureProperty("SelectedItem");
-                    cascades.Add("selectedItem: (model at: #selectedItem)");
+                    if (ctx.PropsByKey.ContainsKey("route"))
+                        cascades.Add("selectedItem: (model at: #route)");
+                    else if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ctx.EnsureProperty("SelectedItem");
+                        cascades.Add("selectedItem: (model at: #selectedItem)");
+                    }
                 }
 
                 // Make rows tappable in the live desktop host / emitters that honor onSelect:.
-                if (ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
+                if (!cascades.Any(c => c.StartsWith("onSelect:", StringComparison.Ordinal)))
                 {
-                    cascades.Add(
-                        "onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]");
-                }
-                else if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
-                {
-                    cascades.Add(
-                        "onSelect: [ :item | dispatch value: #{ #type -> #selectCarouselItem. #value -> item asString } ]");
-                }
-                else
-                {
-                    AppendHoistedEvents(node, cascades, ctx, prefer: "onSelect");
+                    if (ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
+                    {
+                        cascades.Add(
+                            "onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]");
+                    }
+                    else if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
+                    {
+                        cascades.Add(
+                            "onSelect: [ :item | dispatch value: #{ #type -> #selectCarouselItem. #value -> item asString } ]");
+                    }
+                    else
+                    {
+                        AppendHoistedEvents(node, cascades, ctx, prefer: "onSelect");
+                    }
                 }
 
                 if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
@@ -2117,6 +2151,65 @@ public static class SmallSharpMvuEmitter
             new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
         cascades.Add(
             "onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ]");
+    }
+
+    private static bool IsIndexToArrayItemList(MauiXamlNode node)
+    {
+        if (node.Bindings.TryGetValue("SelectedItem", out var sel) &&
+            (sel.RawExpression ?? "").Contains("IndexToArrayItemConverter", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return node.Attributes.TryGetValue("ItemsSource", out var itemsAttr) &&
+               itemsAttr.Contains("StringArray", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>IndexToArrayItemConverter</c> CollectionView/ListView:
+    /// items from StringArray sample + selectedItem via index ↔ item helpers.
+    /// </summary>
+    private static bool TryEmitIndexToArrayItemListView(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<string> cascades)
+    {
+        MauiBinding? selBind = null;
+        var selectedRaw = "";
+        if (node.Bindings.TryGetValue("SelectedItem", out var sb))
+        {
+            selBind = sb;
+            selectedRaw = sb.RawExpression ?? "";
+        }
+        if (!selectedRaw.Contains("IndexToArrayItemConverter", StringComparison.OrdinalIgnoreCase) &&
+            !(node.Attributes.TryGetValue("ItemsSource", out var itemsAttr) &&
+              itemsAttr.Contains("StringArray", StringComparison.OrdinalIgnoreCase)))
+            return false;
+
+        var arrayProp = ctx.EnsureProperty("StringArray", isCollection: true);
+        arrayProp.SmallSharpDefault =
+            "#( 'Value 0' 'Value 1' 'Value 2' 'Value 3' 'Value 4' 'Value 5' 'Value 6' 'Value 7' )";
+        var indexProp = ctx.EnsureProperty(
+            selBind is { Path: not "." } ? selBind.Path : "SelectedIndex");
+        indexProp.SmallSharpDefault = "0";
+
+        EnsureFlyoutCommand(
+            ctx,
+            "SetSelectedIndexCommand",
+            "setSelectedIndex",
+            new SetPropertyOp(indexProp.Key, "(msg at: #value) asNumber"));
+        EnsureFlyoutCommand(
+            ctx,
+            "SelectArrayItemCommand",
+            "selectArrayItem",
+            new SetPropertyOp(
+                indexProp.Key,
+                $"((msg at: #value) asString arrayItemIndexIn: (model at: #{arrayProp.Key}))"));
+
+        cascades.Insert(0, $"items: (model at: #{arrayProp.Key})");
+        cascades.Add(
+            $"selectedItem: (((model at: #{indexProp.Key}) asNumber) indexToArrayItem: (model at: #{arrayProp.Key}))");
+        cascades.Add("spacing: 0");
+        cascades.Add(
+            "onSelect: [ :item | dispatch value: #{ #type -> #selectArrayItem. #value -> item asString } ]");
+        return true;
     }
 
     /// <summary>

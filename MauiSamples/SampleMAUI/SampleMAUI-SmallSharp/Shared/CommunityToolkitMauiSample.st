@@ -3826,21 +3826,25 @@ SmalltalkMVUApp subclass: #IndexToArrayItemConverterPageApp
     classVariableNames: ''.
 
 IndexToArrayItemConverterPageApp >> init [
+    <protocol: 'mvu-lifecycle'>
     ^ #{
         #selectedIndex -> 0.
-        #value -> ''.
-        #status -> ''.
+        #stringArray -> #( 'Value 0' 'Value 1' 'Value 2' 'Value 3' 'Value 4' 'Value 5' 'Value 6' 'Value 7' )
     }
 ]
 
 IndexToArrayItemConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType idx |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #todoGap -> [
-            model at: #status putImmutable: 'todo Gap'
+        #setSelectedIndex -> [
+            model at: #selectedIndex putImmutable: (msg at: #value) asNumber
+        ].
+        #selectArrayItem -> [
+            idx := ((msg at: #value) asString) arrayItemIndexIn: (model at: #stringArray).
+            model at: #selectedIndex putImmutable: idx
         ].
         #_ -> [ model ]
     }
@@ -3848,17 +3852,31 @@ IndexToArrayItemConverterPageApp >> update: msg model: model [
 
 IndexToArrayItemConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    | idx items |
+    idx := (model at: #selectedIndex) asNumber.
+    items := model at: #stringArray.
     ^ VerticalStack new
         spacing: 8;
         add: (Label new text: 'The IndexToArrayItemConverter is a converter that allows users to convert a int value binding to an item in an array. The int value being data bound represents the indexer used to access the array. The array is passed in through the ConverterParameter.'; alignment: #stretch; color: #black; yourself);
         add: (Label new text: 'Change SelectedIndex to change SelectedItem'; padding: 0; italic; color: #black; yourself);
         add: (HorizontalStack new
             spacing: 12;
-            add: (HorizontalStack new spacing: 8; add: (Button new text: '−'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); add: (Label new text: '0'; yourself); add: (Button new text: '+'; padding: 8; onTap: [ dispatch value: #todoGap ]; yourself); yourself);
-            add: (Label new text: ('Selected index: ', (model at: #value) asString); alignment: #center; bold; color: #black; yourself);
+            add: (Stepper new
+                value: idx;
+                min: 0;
+                max: 7;
+                increment: 1;
+                onChange: [ :val | dispatch value: #{ #type -> #setSelectedIndex. #value -> val } ];
+                yourself);
+            add: (Label new text: ('Selected index: ', idx asString); alignment: #center; bold; color: #black; yourself);
             yourself);
         add: (Label new text: 'Change SelectedItem to change SelectedIndex'; padding: 0; italic; color: #black; yourself);
-        add: (ListView new items: #( ); spacing: 8; yourself);
+        add: (ListView new
+            items: items;
+            selectedItem: (idx indexToArrayItem: items);
+            spacing: 0;
+            onSelect: [ :item | dispatch value: #{ #type -> #selectArrayItem. #value -> item asString } ];
+            yourself);
         yourself
 ]
 
