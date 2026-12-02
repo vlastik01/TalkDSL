@@ -77,6 +77,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("SetFocusOnEntryCompletedBehavior", subjects);
         Assert.Contains("IconTintColorBehavior", subjects);
         Assert.Contains("EmailValidationBehavior", subjects);
+        Assert.Contains("UriValidationBehavior", subjects);
+        Assert.Contains("UserStoppedTypingBehavior", subjects);
         Assert.Contains("MaskedBehavior", subjects);
         Assert.Contains("NumericValidationBehavior", subjects);
         Assert.Contains("MultiValidationBehavior", subjects);
@@ -174,6 +176,12 @@ public class MauiBehaviorRemigrateContractTests
 
             "EmailValidationBehavior" => BehaviorEntryPage(
                 "EmailValidationBehavior", "EmailValidationBehavior"),
+
+            "UriValidationBehavior" => BehaviorEntryPage(
+                "UriValidationBehavior", "UriValidationBehavior"),
+
+            "UserStoppedTypingBehavior" => BehaviorEntryPage(
+                "UserStoppedTypingBehavior", "UserStoppedTypingBehavior"),
 
             "MaskedBehavior" => BehaviorEntryPage(
                 "MaskedBehavior", "MaskedBehavior"),

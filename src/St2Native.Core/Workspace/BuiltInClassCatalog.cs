@@ -843,6 +843,29 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "CheckBox",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isChecked text onChange",
+            Comment: "MAUI CheckBox parity — boolean box toggle (Avalonia CheckBox).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("CheckBox", "isChecked:", "content", false,
+                    "\"Set whether the box is checked (true or false).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("CheckBox", "isOn:", "content", false,
+                    "\"Alias of isChecked: for Switch-like call sites.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("CheckBox", "text:", "content", false,
+                    "\"Optional caption beside the box.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aString"),
+                M("CheckBox", "onChange:", "events", false,
+                    "\"One-arg block with the new boolean when toggled.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock")
+            }),
+
+        new(
             Name: "Image",
             SuperclassName: "View",
             PackageName: UiPackage,

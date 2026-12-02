@@ -3,31 +3,27 @@
 - **Category:** `Behavior`
 - **Source:** `Maui/samples/CommunityToolkit.Maui.Sample/Pages/Behaviors/UserStoppedTypingBehaviorPage.xaml:72`
 - **Message:** Custom Behavior 'UserStoppedTypingBehavior' on <SearchBar> was hoisted to ViewModel stub #behavior_UserStoppedTypingBehavior.
-- **Summary:** Port platform drawing/handlers into Platforms/*.st or smallsharp.interop.json.
 - **Status:** Resolved (bundled SmallSharp catalog).
 
 ## Implemented Smalltalk
 
+Debounce via `Cmd cancel:` + delay (`StoppedTypingTimeThreshold`), then append `Performed search for: …`.
+
 ```smalltalk
-"In update:model:"
 #behavior_UserStoppedTypingBehavior -> [
-    | terms next |
-    terms := (msg at: #value) asString.
-    terms := (terms == nil) ifTrue: [ '' ] ifFalse: [ terms ].
-    next := model at: #performedSearches putImmutable: ('Performed search for: ' , terms , String crlf , (model at: #performedSearches) asString).
-    next at: #status putImmutable: 'User stopped typing'
+    | text next ms minLen |
+    text := (msg at: #value) asString.
+    next := model at: #searchQuery putImmutable: text.
+    minLen := (model at: #minimumLength) asString asInteger.
+    (text size < minLen) ifTrue: [ ^ next withCmd: (Cmd cancel: #stoppedTyping) ].
+    ms := (model at: #timeThresholdMs) asString asInteger.
+    next withCmd: (Cmd batch: #(
+        (Cmd cancel: #stoppedTyping)
+        (Cmd delay: ms key: #stoppedTyping msg: #{ #type -> #sampleMsg. #msg -> #{ #type -> #search. #value -> text } })
+    ))
 ].
 ```
 
-## Host / emitter notes
-
-- onChange dispatches search terms in #value.
-
 ## Agent prompt (paste into Cursor)
 
-SmallSharp MAUI migration gap (Behavior).
-Source: /Users/vlastik01/FabulousProjects/SampleMAUI/Maui/samples/CommunityToolkit.Maui.Sample/Pages/Behaviors/UserStoppedTypingBehaviorPage.xaml:72
-MAUI type: UserStoppedTypingBehavior on <SearchBar>
-Suggested message: #behavior_UserStoppedTypingBehavior
-Implement the suggested Smalltalk in Shared/*.st update:model: / view:dispatch:, and any host or Platforms/*.st notes in the MigrationGaps/*.md file. Prefer declarative widget props over custom native code when possible.
-
+Resolved — see `BundledResolvedGaps/UserStoppedTypingBehavior.md` in TalkDSL for the canonical pattern. Do not re-edit Shared/*.st in parallel batches.

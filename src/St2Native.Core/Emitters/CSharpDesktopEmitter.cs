@@ -1078,6 +1078,23 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "CheckBox":
+            {
+                var isChecked = node.BoolProp("isChecked") || node.BoolProp("isOn");
+                var cb = new CheckBox
+                {
+                    IsChecked = isChecked,
+                    Content = node.StringProp("text", "")
+                };
+                var cbFg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
+                if (cbFg is not null) cb.Foreground = cbFg;
+                var cbChange = node.GetProp("onChange");
+                if (cbChange is not null)
+                    cb.IsCheckedChanged += (_, _) => SmallSharpRuntime.CallBlock(cbChange, cb.IsChecked == true);
+                control = cb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ListView":
             {
                 var sp = new StackPanel { Spacing = 0 };

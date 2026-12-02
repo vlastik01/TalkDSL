@@ -7,15 +7,19 @@
 
 ## Implemented Smalltalk
 
-On text change, set `#isValidUri` from a simple absolute-URI check (`://` in text); tint `TextField` `foregroundColor:` like other validation behaviors.
+On text change, validate with `isValidUriKind:` (MAUI `Uri.IsWellFormedUriString` + `UriKind`); tint `TextField` `foregroundColor:` green/red like `ValidEntryStyle` / `InvalidEntryStyle`.
 
 ```smalltalk
 "In update:model:"
 #behavior_UriValidationBehavior -> [
-    | text valid next |
-    text := (msg at: #value) asString.
-    valid := (text includesSubstring: '://') or: [ text beginsWith: 'http' ].
+    | text kind valid next |
+    text := ((msg at: #value) asString) trimmed.
+    kind := (msg at: #kind).
+    kind := ((kind == nil) ifTrue: [ 'Absolute' ] ifFalse: [ kind asString ]).
+    (kind size = 0) ifTrue: [ kind := 'Absolute' ].
+    valid := text isValidUriKind: kind.
     next := model at: #uriText putImmutable: text.
+    next := next at: #uriKind putImmutable: kind.
     next := next at: #isValidUri putImmutable: valid.
     next at: #status putImmutable: (valid ifTrue: [ 'Valid URI' ] ifFalse: [ 'Invalid URI' ])
 ].
@@ -25,12 +29,14 @@ On text change, set `#isValidUri` from a simple absolute-URI check (`://` in tex
 tint := ((model at: #isValidUri) == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ].
 add: (TextField new
     text: (model at: #uriText) asString;
+    placeholder: 'UriKind: Absolute';
     foregroundColor: tint;
-    onChange: [ :val | dispatch value: #{ #type -> #behavior_UriValidationBehavior. #value -> val } ];
+    onChange: [ :val | dispatch value: #{ #type -> #behavior_UriValidationBehavior. #kind -> 'Absolute'. #value -> val } ];
     yourself).
 ```
 
 ## Host / emitter notes
 
-- MVP uses substring check; refine per `UriKind` (Absolute/Relative) with separate fields if needed.
+- Interpreter: `String>>isValidUriKind:` → `Uri.IsWellFormedUriString` for Absolute / Relative / RelativeOrAbsolute.
+- Sample page uses three fields (one per `UriKind`); pass `#kind` on the dispatch message.
 - Prefer declarative tint over Platforms/*.st.

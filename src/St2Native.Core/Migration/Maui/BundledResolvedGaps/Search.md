@@ -12,7 +12,7 @@
 #search -> [
     | next terms line |
     terms := (msg at: #value) ifNil: [ '' ] ifNotNil: [ (msg at: #value) asString ].
-    line := 'Performed search for ''', terms, '''.'.
+    line := 'Performed search for: ' , terms.
     next := model at: #performedSearches putImmutable: line , ' ' , (model at: #performedSearches) asString.
     next at: #status putImmutable: line
 ].
@@ -20,5 +20,5 @@
 
 ## Host / emitter notes
 
-- Debounced `TextField` `onChange:` → `#search` with `#value` (UserStoppedTyping delay approximated in UI).
+- Debounced `TextField` `onChange:` → `#behavior_UserStoppedTypingBehavior` then delayed `#search` with `#value` (`Cmd delay:key:msg:`).
 - Prefer append log in `#performedSearches` over native behavior.

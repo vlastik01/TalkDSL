@@ -2883,22 +2883,62 @@ SmalltalkMVUApp subclass: #UriValidationBehaviorPageApp
 
 UriValidationBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    "MAUI UriValidationBehavior Flags=ValidateOnValueChanged; ValidStyle=Green InvalidStyle=Red."
     ^ #{
+        #absoluteText -> ''.
+        #absoluteValid -> false.
+        #relativeText -> ''.
+        #relativeValid -> false.
+        #relativeOrAbsoluteText -> ''.
+        #relativeOrAbsoluteValid -> false.
         #status -> ''
+    }
+]
+
+UriValidationBehaviorPageApp >> tintFor: valid [
+    <protocol: 'ui-views'>
+    ^ (valid == true) ifTrue: [ '#008000' ] ifFalse: [ '#CD5C5C' ]
+]
+
+UriValidationBehaviorPageApp >> textKeyForKind: kind [
+    <protocol: 'mvu-lifecycle'>
+    ^ kind asString match: #{
+        'Absolute' -> [ #absoluteText ].
+        'Relative' -> [ #relativeText ].
+        'RelativeOrAbsolute' -> [ #relativeOrAbsoluteText ].
+        #_ -> [ #absoluteText ]
+    }
+]
+
+UriValidationBehaviorPageApp >> validKeyForKind: kind [
+    <protocol: 'mvu-lifecycle'>
+    ^ kind asString match: #{
+        'Absolute' -> [ #absoluteValid ].
+        'Relative' -> [ #relativeValid ].
+        'RelativeOrAbsolute' -> [ #relativeOrAbsoluteValid ].
+        #_ -> [ #absoluteValid ]
     }
 ]
 
 UriValidationBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next text kind textKey validKey valid |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #behavior_UriValidationBehavior -> [
-| next |
-next := model at: #status putImmutable: 'UriValidationBehavior validated'.
-next at: #isValid putImmutable: true
-].
+            text := (msg at: #value) asString.
+            kind := (msg at: #kind).
+            kind := ((kind == nil) ifTrue: [ 'Absolute' ] ifFalse: [ kind asString ]).
+            (kind size = 0) ifTrue: [ kind := 'Absolute' ].
+            textKey := self textKeyForKind: kind.
+            validKey := self validKeyForKind: kind.
+            (((text asString) = ((model at: textKey) asString)) ifTrue: [ ^ model ]).
+            next := model at: textKey putImmutable: text.
+            valid := (text asString trimmed) isValidUriKind: kind.
+            next := next at: validKey putImmutable: valid.
+            next at: #status putImmutable: (valid ifTrue: [ 'Valid URI' ] ifFalse: [ 'Invalid URI' ])
+        ].
         #_ -> [ model ]
     }
 ]
@@ -2910,11 +2950,43 @@ UriValidationBehaviorPageApp >> view: model dispatch: dispatch [
             padding: 20;
             spacing: 50;
             alignment: #start;
-            add: (Label new text: 'The UriValidationBehavior is a behavior that allows users to determine whether or not text input is a valid URI. For example, an Entry control can be styled differently depending on whether a valid or an invalid URI is provided. Additional properties handling validation are inherited from ValidationBehavior'; fontSize: 14; color: '#888888'; yourself);
-            add: (Label new text: 'Text color will change accordingly to the style that is configured when a invalid URI is entered.'; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-            add: (TextField new backgroundColor: '#FAFAFA'; placeholder: 'UriKind: Absolute'; foregroundColor: '#000000'; yourself);
-            add: (TextField new backgroundColor: '#FAFAFA'; placeholder: 'UriKind: Relative'; foregroundColor: '#000000'; yourself);
-            add: (TextField new backgroundColor: '#FAFAFA'; placeholder: 'UriKind: RelativeOrAbsolute'; foregroundColor: '#000000'; yourself);
+            add: (Label new
+                text: 'The UriValidationBehavior is a behavior that allows users to determine whether or not text input is a valid URI. For example, an Entry control can be styled differently depending on whether a valid or an invalid URI is provided. Additional properties handling validation are inherited from ValidationBehavior';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'Text color will change accordingly to the style that is configured when a invalid URI is entered.';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
+            add: (TextField new
+                text: (model at: #absoluteText) asString;
+                backgroundColor: #transparent;
+                alignment: #stretch;
+                placeholder: 'UriKind: Absolute';
+                fontSize: 14;
+                foregroundColor: (self tintFor: (model at: #absoluteValid));
+                onChange: [ :val | dispatch value: #{ #type -> #behavior_UriValidationBehavior. #kind -> 'Absolute'. #value -> val } ];
+                yourself);
+            add: (TextField new
+                text: (model at: #relativeText) asString;
+                backgroundColor: #transparent;
+                alignment: #stretch;
+                placeholder: 'UriKind: Relative';
+                fontSize: 14;
+                foregroundColor: (self tintFor: (model at: #relativeValid));
+                onChange: [ :val | dispatch value: #{ #type -> #behavior_UriValidationBehavior. #kind -> 'Relative'. #value -> val } ];
+                yourself);
+            add: (TextField new
+                text: (model at: #relativeOrAbsoluteText) asString;
+                backgroundColor: #transparent;
+                alignment: #stretch;
+                placeholder: 'UriKind: RelativeOrAbsolute';
+                fontSize: 14;
+                foregroundColor: (self tintFor: (model at: #relativeOrAbsoluteValid));
+                onChange: [ :val | dispatch value: #{ #type -> #behavior_UriValidationBehavior. #kind -> 'RelativeOrAbsolute'. #value -> val } ];
+                yourself);
             yourself);
         yourself
 ]
@@ -2926,30 +2998,73 @@ SmalltalkMVUApp subclass: #UserStoppedTypingBehaviorPageApp
 
 UserStoppedTypingBehaviorPageApp >> init [
     <protocol: 'mvu-lifecycle'>
+    "MAUI defaults: StoppedTypingTimeThreshold=1000, MinimumLengthThreshold=0."
     ^ #{
+        #timeThresholdMs -> '1000'.
+        #minimumLength -> '0'.
+        #dismissKeyboard -> false.
+        #searchQuery -> ''.
         #performedSearches -> ''.
         #status -> ''
     }
 ]
 
+UserStoppedTypingBehaviorPageApp >> sampleDelay: ms key: key msg: inner [
+    <protocol: 'mvu-lifecycle'>
+    "AppShell forwards timed msgs through #sampleMsg."
+    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+]
+
+UserStoppedTypingBehaviorPageApp >> parseNonNegative: text fallback: fallback [
+    <protocol: 'mvu-lifecycle'>
+    | n |
+    n := (text asString) asInteger.
+    (n < 0) ifTrue: [ ^ fallback ].
+    ^ n
+]
+
 UserStoppedTypingBehaviorPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next text ms minLen line terms |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
-        #search -> [
-    | next terms line |
-    terms := (msg at: #value) ifNil: [ '' ] ifNotNil: [ (msg at: #value) asString ].
-    line := 'Performed search for ''', terms, '''.'.
-    next := model at: #performedSearches putImmutable: line , ' ' , (model at: #performedSearches) asString.
-    next at: #status putImmutable: line
-].
+        #setTimeThreshold -> [
+            next := model at: #timeThresholdMs putImmutable: (msg at: #value) asString.
+            next at: #status putImmutable: ''
+        ].
+        #setMinimumLength -> [
+            next := model at: #minimumLength putImmutable: (msg at: #value) asString.
+            next at: #status putImmutable: ''
+        ].
+        #setDismissKeyboard -> [
+            next := model at: #dismissKeyboard putImmutable: ((msg at: #value) == true).
+            next at: #status putImmutable: ''
+        ].
         #behavior_UserStoppedTypingBehavior -> [
-| next |
-next := model at: #status putImmutable: 'UserStoppedTypingBehavior validated'.
-next at: #isValid putImmutable: true
-].
+            "Debounce: cancel prior timer; fire #search after StoppedTypingTimeThreshold when length OK."
+            text := (msg at: #value) asString.
+            next := model at: #searchQuery putImmutable: text.
+            minLen := self parseNonNegative: (model at: #minimumLength) fallback: 0.
+            (text size < minLen) ifTrue: [
+                ^ next withCmd: (Cmd cancel: #stoppedTyping)
+            ].
+            ms := self parseNonNegative: (model at: #timeThresholdMs) fallback: 1000.
+            next withCmd: (Cmd batch: #(
+                (Cmd cancel: #stoppedTyping)
+                (self sampleDelay: ms key: #stoppedTyping msg: #{ #type -> #search. #value -> text })
+            ))
+        ].
+        #search -> [
+            terms := (msg at: #value).
+            terms := ((terms == nil) ifTrue: [ (model at: #searchQuery) asString ] ifFalse: [ terms asString ]).
+            minLen := self parseNonNegative: (model at: #minimumLength) fallback: 0.
+            (terms size < minLen) ifTrue: [ ^ model ].
+            line := 'Performed search for: ' , terms.
+            next := model at: #performedSearches putImmutable: (line , '
+' , (model at: #performedSearches) asString).
+            next at: #status putImmutable: line
+        ].
         #_ -> [ model ]
     }
 ]
@@ -2959,31 +3074,88 @@ UserStoppedTypingBehaviorPageApp >> view: model dispatch: dispatch [
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 20;
-            add: (Label new text: 'The UserStoppedTypingBehavior is a behavior that allows the user to trigger an action when a user has stopped data input any InputView derivate like Entry or SearchBar. Examples of its usage include triggering a search when a user has stopped entering their search query.'; padding: 20; fontSize: 14; color: '#888888'; yourself);
-            add: (Label new text: 'This behavior waits for the user to stop typing and then executes a Command. The waiting threshold is adjustable, as well as there is an option to dismiss the keyboard after the user has stopped typing.'; padding: 20; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            padding: 20;
+            backgroundColor: '#FFFFFF';
+            add: (Label new
+                text: 'The UserStoppedTypingBehavior is a behavior that allows the user to trigger an action when a user has stopped data input any InputView derivate like Entry or SearchBar. Examples of its usage include triggering a search when a user has stopped entering their search query.';
+                fontSize: 14;
+                color: '#888888';
+                yourself);
+            add: (Label new
+                text: 'This behavior waits for the user to stop typing and then executes a Command. The waiting threshold is adjustable, as well as there is an option to dismiss the keyboard after the user has stopped typing.';
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
             add: (Card new
-                padding: 20;
+                padding: 16;
+                cornerRadius: 10;
+                backgroundColor: '#FFFFFF';
+                borderColor: '#C6C6C8';
                 add: (VerticalStack new
                     spacing: 8;
-                    add: (HorizontalStack new
-                        spacing: 8;
-                        add: (Label new text: 'User stopped typing time threshold (in ms)'; alignment: #center; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                        add: (TextField new text: '1000'; backgroundColor: '#FAFAFA'; alignment: #center; foregroundColor: '#000000'; yourself);
+                    add: (DockPanel new
+                        add: (TextField new
+                            dock: #right;
+                            width: 120;
+                            text: (model at: #timeThresholdMs) asString;
+                            backgroundColor: '#FAFAFA';
+                            alignment: #center;
+                            foregroundColor: '#000000';
+                            onChange: [ :val | dispatch value: #{ #type -> #setTimeThreshold. #value -> val } ];
+                            yourself);
+                        add: (Label new
+                            text: 'User stopped typing time threshold (in ms)';
+                            alignment: #start;
+                            fontSize: 14;
+                            color: '#1C1C1E';
+                            yourself);
                         yourself);
-                    add: (HorizontalStack new
-                        spacing: 8;
-                        add: (Label new text: 'Minimum length threshold (number of characters)'; alignment: #center; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                        add: (TextField new text: '0'; backgroundColor: '#FAFAFA'; alignment: #center; foregroundColor: '#000000'; yourself);
+                    add: (DockPanel new
+                        add: (TextField new
+                            dock: #right;
+                            width: 120;
+                            text: (model at: #minimumLength) asString;
+                            backgroundColor: '#FAFAFA';
+                            alignment: #center;
+                            foregroundColor: '#000000';
+                            onChange: [ :val | dispatch value: #{ #type -> #setMinimumLength. #value -> val } ];
+                            yourself);
+                        add: (Label new
+                            text: 'Minimum length threshold (number of characters)';
+                            alignment: #start;
+                            fontSize: 14;
+                            color: '#1C1C1E';
+                            yourself);
                         yourself);
-                    add: (HorizontalStack new
-                        spacing: 8;
-                        add: (Label new text: 'Should dismiss keyboard automatically'; alignment: #center; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-                        add: (Switch new isOn: false; alignment: #end; foregroundColor: '{AppThemeBinding Light={StaticResource AccentColor}, Dark={StaticResource White}}'; yourself);
+                    add: (DockPanel new
+                        add: (Switch new
+                            dock: #right;
+                            isOn: (model at: #dismissKeyboard);
+                            alignment: #end;
+                            onChange: [ :val | dispatch value: #{ #type -> #setDismissKeyboard. #value -> val } ];
+                            yourself);
+                        add: (Label new
+                            text: 'Should dismiss keyboard automatically';
+                            alignment: #start;
+                            fontSize: 14;
+                            color: '#1C1C1E';
+                            yourself);
                         yourself);
                     yourself);
                 yourself);
-            add: (TextField new placeholder: 'Search…'; backgroundColor: '#FAFAFA'; yourself);
-            add: (Label new text: (model at: #performedSearches) asString; padding: 20; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
+            add: (TextField new
+                text: (model at: #searchQuery) asString;
+                placeholder: 'Start searching...';
+                backgroundColor: '#FAFAFA';
+                alignment: #stretch;
+                foregroundColor: '#000000';
+                onChange: [ :val | dispatch value: #{ #type -> #behavior_UserStoppedTypingBehavior. #value -> val } ];
+                yourself);
+            add: (Label new
+                text: (model at: #performedSearches) asString;
+                fontSize: 14;
+                color: '#1C1C1E';
+                yourself);
             yourself);
         yourself
 ]
@@ -2994,17 +3166,39 @@ SmalltalkMVUApp subclass: #BoolToObjectConverterPageApp
     classVariableNames: ''.
 
 BoolToObjectConverterPageApp >> init [
+    <protocol: 'mvu-lifecycle'>
+    "MAUI CheckBox starts unchecked → FalseObject (Red). TrueObject=Green FalseObject=Red."
     ^ #{
+        #isTrue -> false.
         #status -> ''
     }
 ]
 
+BoolToObjectConverterPageApp >> objectColor: model [
+    <protocol: 'ui-views'>
+    "BoolToObjectConverter: true → Green, false → Red."
+    ^ ((model at: #isTrue) == true) ifTrue: [ '#008000' ] ifFalse: [ '#FF0000' ]
+]
+
 BoolToObjectConverterPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    | rawType msgType |
+    | rawType msgType next |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #setBool -> [
+            next := model at: #isTrue putImmutable: ((msg at: #value) == true).
+            next at: #status putImmutable: (((next at: #isTrue) == true) ifTrue: [ 'True (Green)' ] ifFalse: [ 'False (Red)' ])
+        ].
+        #setTrueColor -> [
+            "MAUI OnButtonClicked sets Ellipse.Fill → ConvertBack updates CheckBox."
+            next := model at: #isTrue putImmutable: true.
+            next at: #status putImmutable: 'True (Green)'
+        ].
+        #setFalseColor -> [
+            next := model at: #isTrue putImmutable: false.
+            next at: #status putImmutable: 'False (Red)'
+        ].
         #buttonClicked -> [
             model at: #status putImmutable: 'button'
         ].
@@ -3016,41 +3210,66 @@ BoolToObjectConverterPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
         spacing: 5;
-        add: (Label new text: 'The BoolToObjectConverter is a converter that allows users to convert a bool value binding to a specific object. By providing both a TrueObject and a FalseObject in the converter the appropriate object will be used depending on the value of the binding.'; alignment: #stretch; fontSize: 14; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-        add: (Card new width: 100; height: 100; cornerRadius: 50; backgroundColor: '#90CAF9'; yourself);
+        padding: 10;
+        backgroundColor: '#FFFFFF';
+        add: (Label new
+            text: 'The BoolToObjectConverter is a converter that allows users to convert a bool value binding to a specific object. By providing both a TrueObject and a FalseObject in the converter the appropriate object will be used depending on the value of the binding.';
+            alignment: #stretch;
+            fontSize: 14;
+            color: '#1C1C1E';
+            yourself);
+        add: (Card new
+            width: 100;
+            height: 100;
+            cornerRadius: 50;
+            padding: 0;
+            borderThickness: 0;
+            alignment: #center;
+            backgroundColor: (self objectColor: model);
+            yourself);
         add: (HorizontalStack new
             spacing: 5;
-            add: (Switch new isOn: false; yourself);
+            alignment: #start;
+            add: (CheckBox new
+                isChecked: ((model at: #isTrue) == true);
+                onChange: [ :val | dispatch value: #{ #type -> #setBool. #value -> val } ];
+                yourself);
             add: (Label new
                 text: 'Change bool value to change object.';
                 alignment: #start;
                 fontSize: 14;
                 italic;
-                color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}';
+                color: '#1C1C1E';
                 yourself);
             yourself);
-        add: (Label new text: 'Or change object to change bool value.'; fontSize: 14; italic; color: '{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource White}}'; yourself);
-        add: (HorizontalStack new
-            spacing: 5;
+        add: (Label new
+            text: 'Or change object to change bool value.';
+            fontSize: 14;
+            italic;
+            color: '#1C1C1E';
+            yourself);
+        add: (DockPanel new
             add: (Button new
-                text: 'False color';
-                padding: 14;
-                cornerRadius: 23;
-                backgroundColor: #red;
-                alignment: #stretch;
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                onTap: [ dispatch value: #buttonClicked ];
-                yourself);
-            add: (Button new
+                
                 text: 'True color';
                 padding: 14;
                 cornerRadius: 23;
-                backgroundColor: #green;
-                alignment: #stretch;
+                backgroundColor: '#008000';
+                
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
-                onTap: [ dispatch value: #buttonClicked ];
+                onTap: [ dispatch value: #setTrueColor ];
+                yourself);
+            add: (Button new
+                
+                text: 'False color';
+                padding: 28;
+                cornerRadius: 23;
+                backgroundColor: '#FF0000';
+                
+                fontSize: 14;
+                foregroundColor: '#FFFFFF';
+                onTap: [ dispatch value: #setFalseColor ];
                 yourself);
             yourself);
         yourself

@@ -21,7 +21,7 @@
 #search -> [
     | terms |
     terms := (model at: #searchQuery) asString.
-    model at: #performedSearches putImmutable: ('Performed search for ''' , terms , '''')
+    model at: #performedSearches putImmutable: ('Performed search for: ' , terms)
 ].
 
 "In view:dispatch:"

@@ -484,6 +484,12 @@ public class SmalltalkInterpreter
             // MAUI EmailValidationBehavior: ^[^@\s]+@[^@\s]+\.[^@\s]+$ (IgnoreCase) after Trim.
             if (selector == "isValidEmail")
                 return IsValidEmailAddress(str);
+            // MAUI UriValidationBehavior: Uri.IsWellFormedUriString(value, UriKind).
+            if (selector == "isValidUriKind:" && args.Length > 0)
+            {
+                var kindName = args[0] is StSymbol uk ? uk.Name : args[0]?.ToString() ?? "Absolute";
+                return IsWellFormedUriString(str, kindName);
+            }
             // MAUI TextValidationBehavior — digits-only sample / RegexPattern parity.
             if (selector == "isAllDigits")
                 return str.Length > 0 && str.All(char.IsDigit);
@@ -1272,6 +1278,22 @@ public class SmalltalkInterpreter
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>UriValidationBehavior</c> /
+    /// <see cref="Uri.IsWellFormedUriString(string?, UriKind)"/>.
+    /// </summary>
+    private static bool IsWellFormedUriString(string text, string kindName)
+    {
+        var trimmed = text.Trim();
+        var kind = kindName.Trim() switch
+        {
+            "Relative" => UriKind.Relative,
+            "RelativeOrAbsolute" => UriKind.RelativeOrAbsolute,
+            _ => UriKind.Absolute,
+        };
+        return Uri.IsWellFormedUriString(trimmed, kind);
     }
 
     /// <summary>

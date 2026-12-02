@@ -38,6 +38,14 @@ public static class MauiBehaviorRemigrateContracts
             [],
             ["behavior_EmailValidationBehavior"]),
         new(
+            "UriValidationBehavior",
+            ["isValidUriKind:"],
+            ["behavior_UriValidationBehavior"]),
+        new(
+            "UserStoppedTypingBehavior",
+            ["Cmd cancel:", "stoppedTyping", "withCmd:"],
+            ["behavior_UserStoppedTypingBehavior"]),
+        new(
             "MaskedBehavior",
             [],
             ["behavior_MaskedBehavior"]),

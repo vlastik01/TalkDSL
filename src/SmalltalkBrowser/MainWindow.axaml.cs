@@ -1469,6 +1469,29 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "CheckBox":
+            {
+                // MAUI CheckBox — prefer Avalonia CheckBox over ToggleSwitch for converter samples.
+                var checkedProp = GetProp(node, "isChecked") ?? GetProp(node, "isOn");
+                var isChecked = checkedProp is true ||
+                                (checkedProp is not null && !Equals(checkedProp, false) &&
+                                 (HasFlag(node, "isChecked") || HasFlag(node, "isOn")));
+                if (Equals(checkedProp, false)) isChecked = false;
+                var cb = new CheckBox
+                {
+                    IsChecked = isChecked,
+                    Content = GetProp(node, "text")?.ToString() ?? "",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Left)
+                };
+                var cbFg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (cbFg is not null) cb.Foreground = cbFg;
+                if (GetProp(node, "onChange") is StBlock cbChange)
+                    cb.IsCheckedChanged += (_, _) => EnqueueMvuWork(() => cbChange.Value(cb.IsChecked == true));
+                control = cb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Slider":
             {
                 var min = GetDoubleProp(node, "min", 0);
