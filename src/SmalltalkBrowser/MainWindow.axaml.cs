@@ -1507,9 +1507,9 @@ public class LiveDesktopAppWindow : Window
                 Control btnContent;
                 if (hasImage)
                 {
-                    // MAUI Button sizes itself toward its ImageSource; default ~48 (was 28 — looked broken).
-                    var iconW = TryGetDoubleProp(node, "imageWidth", out var iw) ? iw : 48;
-                    var iconH = TryGetDoubleProp(node, "imageHeight", out var ih) ? ih : 48;
+                    // MAUI Button ImageSource is visually ~56–64 on Catalyst/desktop samples.
+                    var iconW = TryGetDoubleProp(node, "imageWidth", out var iw) ? iw : 56;
+                    var iconH = TryGetDoubleProp(node, "imageHeight", out var ih) ? ih : 56;
                     var icon = BuildImageVisual(
                         imageSource!,
                         width: iconW,
@@ -2927,28 +2927,47 @@ public class LiveDesktopAppWindow : Window
         var borderWidth = TryGetDoubleProp(node, "borderWidth", out var bw) ? Math.Max(0, bw) : 2;
         var corners = ParseCornerRadiusProp(GetProp(node, "cornerRadius"), fallback: 32);
         var stroke = ParseAvatarStrokeBrush(node);
-        // Fill the content box; BorderThickness insets the child automatically.
+        var innerW = Math.Max(1, w - borderWidth * 2);
+        var innerH = Math.Max(1, h - borderWidth * 2);
+        // Shrink inner corner radii so the image follows the outer clip.
+        var innerCorners = new Avalonia.CornerRadius(
+            Math.Max(0, corners.TopLeft - borderWidth),
+            Math.Max(0, corners.TopRight - borderWidth),
+            Math.Max(0, corners.BottomRight - borderWidth),
+            Math.Max(0, corners.BottomLeft - borderWidth));
         var bmp = TryResolveBitmap(src);
-        Control child = bmp is null
-            ? BuildImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2), tint: null)
+        Control image = bmp is null
+            ? BuildImageVisual(src, innerW, innerH, tint: null)
             : new Avalonia.Controls.Image
             {
                 Source = bmp,
-                Stretch = Stretch.UniformToFill,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch
+                Width = innerW,
+                Height = innerH,
+                Stretch = Stretch.UniformToFill
             };
+        // Paint stroke as an outer filled frame (Avalonia BorderBrush gradients are easy to miss
+        // at 2px). Inner border hosts the clipped image — matches MAUI AvatarView chrome.
+        var inner = new Border
+        {
+            Width = innerW,
+            Height = innerH,
+            CornerRadius = innerCorners,
+            ClipToBounds = true,
+            Background = ParseBrush(GetProp(node, "backgroundColor")) ?? Brushes.Transparent,
+            Child = image,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         return new Border
         {
             Width = w,
             Height = h,
-            BorderThickness = new Avalonia.Thickness(borderWidth),
-            BorderBrush = stroke,
             CornerRadius = corners,
-            Background = ParseBrush(GetProp(node, "backgroundColor")) ?? Brushes.Transparent,
+            Background = stroke,
             ClipToBounds = true,
+            Padding = new Avalonia.Thickness(borderWidth),
             HorizontalAlignment = HorizontalAlignment.Left,
-            Child = child
+            Child = inner
         };
     }
 

@@ -6218,6 +6218,8 @@ GravatarImageSourcePageApp >> view: model dispatch: dispatch [
             add: (Button new
                 text: 'Button';
                 imageSource: gravatarSrc;
+                imageWidth: 56;
+                imageHeight: 56;
                 padding: 12;
                 cornerRadius: 8;
                 backgroundColor: '#1976D2';
