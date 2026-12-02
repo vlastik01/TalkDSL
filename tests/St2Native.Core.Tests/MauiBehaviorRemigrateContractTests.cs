@@ -101,6 +101,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("IntToBoolConverter", subjects);
         Assert.Contains("InvertedBoolConverter", subjects);
         Assert.Contains("IsEqualConverter", subjects);
+        Assert.Contains("IsListNotNullOrEmptyConverter", subjects);
+        Assert.Contains("IsListNullOrEmptyConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -732,6 +734,80 @@ public class MauiBehaviorRemigrateContractTests
                 namespace Test;
                 public partial class IsEqualConverterViewModel {
                     public string InputValue { get; set; } = "";
+                }
+                """),
+
+            "IsListNotNullOrEmptyConverter" => (
+                "IsListNotNullOrEmptyConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsListNotNullOrEmptyConverterPage"
+                             x:DataType="local:IsListNotNullOrEmptyConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsListNotNullOrEmptyConverter x:Key="IsListNotNullOrEmptyConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Label Text="The label below is True when the list is not null and not empty" />
+                        <Label Text="{Binding StringItemSource, Converter={StaticResource IsListNotNullOrEmptyConverter}}" FontAttributes="Bold" TextColor="Red" />
+                        <Button Text="Clear List" Command="{Binding ClearCollectionCommand}" />
+                        <CollectionView ItemsSource="{Binding StringItemSource}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.ObjectModel;
+                using System.Windows.Input;
+                public partial class IsListNotNullOrEmptyConverterViewModel {
+                    public ObservableCollection<string> StringItemSource { get; } = new() { "Item 0", "Item 1", "Item 2", "Item 3", "Item 4", "Item 5" };
+                    public ICommand ClearCollectionCommand { get; }
+                    public IsListNotNullOrEmptyConverterViewModel() {
+                        ClearCollectionCommand = new Command(ClearCollection);
+                    }
+                    void ClearCollection() { StringItemSource.Clear(); }
+                }
+                """),
+
+            "IsListNullOrEmptyConverter" => (
+                "IsListNullOrEmptyConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsListNullOrEmptyConverterPage"
+                             x:DataType="local:IsListNullOrEmptyConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsListNullOrEmptyConverter x:Key="IsListNullOrEmptyConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Label Text="The label below is True when the list is null or empty" />
+                        <Label Text="{Binding StringItemSource, Converter={StaticResource IsListNullOrEmptyConverter}}" FontAttributes="Bold" TextColor="Red" />
+                        <Button Text="Clear List" Command="{Binding ClearCollectionCommand}" />
+                        <CollectionView ItemsSource="{Binding StringItemSource}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.ObjectModel;
+                using System.Windows.Input;
+                public partial class IsListNullOrEmptyConverterViewModel {
+                    public ObservableCollection<string> StringItemSource { get; } = new() { "Item 0", "Item 1", "Item 2", "Item 3", "Item 4", "Item 5" };
+                    public ICommand ClearCollectionCommand { get; }
+                    public IsListNullOrEmptyConverterViewModel() {
+                        ClearCollectionCommand = new Command(ClearCollection);
+                    }
+                    void ClearCollection() { StringItemSource.Clear(); }
                 }
                 """),
 

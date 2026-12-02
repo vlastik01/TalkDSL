@@ -4050,10 +4050,8 @@ IsListNotNullOrEmptyConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #clearCollection -> [
-| next |
-next := model at: #items putImmutable: #( ).
-next at: #status putImmutable: 'Cleared'
-].
+            model at: #stringItemSource putImmutable: #( )
+        ].
         #_ -> [ model ]
     }
 ]
@@ -4066,7 +4064,7 @@ IsListNotNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
         add: (Label new text: 'The IsListNotNullOrEmptyConverter is a converter that allows users to convert an incoming binding that implements IEnumerable to a bool value. This value represents if the incoming binding value is not null or an empty list.'; color: '#888888'; yourself);
         add: (Spacer new height: 20; backgroundColor: #transparent; minLength: 20; yourself);
         add: (Label new text: 'The label below is True when the list is not null and not empty'; color: '#888888'; yourself);
-        add: (Label new text: (model at: #stringItemSource) asString; bold; color: #red; yourself);
+        add: (Label new text: ((model at: #stringItemSource) notEmpty) asString; bold; color: #red; yourself);
         add: (Button new
             text: 'Clear List';
             padding: 14;
@@ -4089,7 +4087,7 @@ SmalltalkMVUApp subclass: #IsListNullOrEmptyConverterPageApp
 IsListNullOrEmptyConverterPageApp >> init [
     <protocol: 'mvu-lifecycle'>
     ^ #{
-        #stringItemSource -> ''.
+        #stringItemSource -> #( 'Item 0' 'Item 1' 'Item 2' 'Item 3' 'Item 4' 'Item 5' ).
         #status -> ''
     }
 ]
@@ -4101,10 +4099,8 @@ IsListNullOrEmptyConverterPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #clearCollection -> [
-| next |
-next := model at: #items putImmutable: #( ).
-next at: #status putImmutable: 'Cleared'
-].
+            model at: #stringItemSource putImmutable: #( )
+        ].
         #_ -> [ model ]
     }
 ]
@@ -4117,7 +4113,7 @@ IsListNullOrEmptyConverterPageApp >> view: model dispatch: dispatch [
         add: (Label new text: 'The IsListNullOrEmptyConverter is a converter that allows users to convert an incoming binding that implements IEnumerable to a bool value. This value represents if the incoming binding value is null or an empty list.'; color: '#888888'; yourself);
         add: (Spacer new height: 20; backgroundColor: #transparent; minLength: 20; yourself);
         add: (Label new text: 'The label below is True when the list is null or empty'; color: '#888888'; yourself);
-        add: (Label new text: (model at: #stringItemSource) asString; bold; color: #red; yourself);
+        add: (Label new text: ((model at: #stringItemSource) isEmpty) asString; bold; color: #red; yourself);
         add: (Button new
             text: 'Clear List';
             padding: 14;
