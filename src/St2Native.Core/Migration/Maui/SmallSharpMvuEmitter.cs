@@ -335,7 +335,21 @@ public static class SmallSharpMvuEmitter
             }
             else if (node.Bindings.TryGetValue("ItemsSource", out var ib) && ib.Path != ".")
             {
-                ctx.EnsureProperty(ib.Path, isCollection: true);
+                var rawItems = ib.RawExpression ?? "";
+                if (rawItems.Contains("StringToListConverter", StringComparison.OrdinalIgnoreCase))
+                {
+                    // String binding split into list rows — keep as string property.
+                    var labelProp = ctx.EnsureProperty(ib.Path, isCollection: false);
+                    if (string.IsNullOrWhiteSpace(labelProp.SmallSharpDefault) ||
+                        labelProp.SmallSharpDefault == "''" ||
+                        labelProp.SmallSharpDefault == "#( )")
+                        labelProp.SmallSharpDefault =
+                            MauiNaming.EscapeSmalltalkString("Item 1,Item 2,Item 3");
+                }
+                else
+                {
+                    ctx.EnsureProperty(ib.Path, isCollection: true);
+                }
             }
 
             if (el is "CarouselView")
@@ -1108,7 +1122,12 @@ public static class SmallSharpMvuEmitter
                 {
                     // IndexToArrayItemConverter sample — items/selectedItem/onSelect wired.
                 }
-                else if (node.Bindings.TryGetValue("ItemsSource", out var itemsBinding) && itemsBinding.Path != ".")
+                else if (node.Bindings.TryGetValue("ItemsSource", out var itemsBinding) &&
+                         TryEmitStringToListConverterExpr(itemsBinding, ctx, out var stringToListItems))
+                {
+                    cascades.Insert(0, $"items: {stringToListItems}");
+                }
+                else if (node.Bindings.TryGetValue("ItemsSource", out itemsBinding) && itemsBinding.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(itemsBinding.Path, isCollection: true);
                     cascades.Insert(0, $"items: (model at: #{prop.Key})");
@@ -2681,6 +2700,46 @@ public static class SmallSharpMvuEmitter
             expr = math;
         }
 
+        return true;
+    }
+
+    /// <summary>
+    /// Lower <c>StringToListConverter</c> ItemsSource bindings to
+    /// <c>((model at: #key) asString stringToListSeparators: #( ',' '.' ';' ))</c>.
+    /// </summary>
+    private static bool TryEmitStringToListConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("StringToListConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path, isCollection: false);
+        if (string.IsNullOrWhiteSpace(prop.SmallSharpDefault) || prop.SmallSharpDefault == "''" ||
+            prop.SmallSharpDefault == "#( )")
+            prop.SmallSharpDefault = MauiNaming.EscapeSmalltalkString("Item 1,Item 2,Item 3");
+
+        // Sample code-behind: Separators = [",", ".", ";"], SplitOptions = RemoveEmptyEntries.
+        var seps = "#( ',' '.' ';' )";
+        var sepMatch = Regex.Match(
+            raw,
+            @"Separators\s*=\s*\[(?<v>[^\]]*)\]",
+            RegexOptions.IgnoreCase);
+        if (sepMatch.Success)
+        {
+            var parts = sepMatch.Groups["v"].Value
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(p => MauiNaming.EscapeSmalltalkString(p.Trim('"', '\'')))
+                .Where(p => p.Length > 2)
+                .ToList();
+            if (parts.Count > 0)
+                seps = "#( " + string.Join(" ", parts) + " )";
+        }
+
+        expr = $"((model at: #{prop.Key}) asString stringToListSeparators: {seps})";
         return true;
     }
 

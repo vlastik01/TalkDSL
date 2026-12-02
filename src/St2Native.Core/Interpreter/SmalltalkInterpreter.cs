@@ -610,6 +610,19 @@ public class SmalltalkInterpreter
             // MAUI IsEqualConverter — string equality vs ConverterParameter.
             if (selector == "isEqualTo:" && args.Length == 1)
                 return string.Equals(str, args[0]?.ToString() ?? "", StringComparison.Ordinal);
+            // MAUI StringToListConverter — split by separator list (RemoveEmptyEntries).
+            if (selector == "stringToListSeparators:" && args.Length == 1)
+            {
+                var seps = (args[0] as List<object?> ?? new List<object?>())
+                    .Select(x => x?.ToString() ?? "")
+                    .Where(s => s.Length > 0)
+                    .ToArray();
+                if (seps.Length == 0)
+                    seps = [" "];
+                return str.Split(seps, StringSplitOptions.RemoveEmptyEntries)
+                    .Cast<object?>()
+                    .ToList();
+            }
             // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
             if (selector == "colorConverterMetrics")
                 return MauiColorConverterSupport.MetricsFor(str);

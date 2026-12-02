@@ -4901,7 +4901,10 @@ StringToListConverterPageApp >> view: model dispatch: dispatch [
             fontSize: 12;
             foregroundColor: '#000000';
             yourself);
-        add: (ListView new items: (model at: #labelText); spacing: 8; yourself);
+        add: (ListView new
+            items: ((model at: #labelText) asString stringToListSeparators: #( ',' '.' ';' ));
+            spacing: 8;
+            yourself);
         yourself
 ]
 

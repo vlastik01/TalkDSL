@@ -202,5 +202,14 @@ public static class MauiBehaviorRemigrateContracts
                 "changeLayout"
             ],
             ["changeLayout"]),
+        new(
+            "StringToListConverter",
+            [
+                "stringToListSeparators:",
+                "#( ',' '.' ';' )",
+                "Item 1,Item 2,Item 3",
+                "setLabelText"
+            ],
+            ["setLabelText"]),
     ];
 }

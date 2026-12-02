@@ -117,6 +117,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("MultiMathExpressionConverter", subjects);
         Assert.Contains("SelectedItemEventArgsConverter", subjects);
         Assert.Contains("StateToBooleanConverter", subjects);
+        Assert.Contains("StringToListConverter", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -1337,6 +1338,40 @@ public class MauiBehaviorRemigrateContractTests
                             _ => LayoutState.None
                         };
                     }
+                }
+                """),
+
+            "StringToListConverter" => (
+                "StringToListConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StringToListConverterPage"
+                             x:DataType="local:StringToListConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:StringToListConverter x:Key="StringToListConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="8">
+                        <Entry Text="{Binding LabelText, Mode=TwoWay}" Placeholder="Enter some text separated by ',' or '.' or ';'" />
+                        <CollectionView ItemsSource="{Binding LabelText, Mode=OneWay, Converter={StaticResource StringToListConverter}}">
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Label Text="{Binding .}" />
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class StringToListConverterViewModel {
+                    public string LabelText { get; set; } = "Item 1,Item 2,Item 3";
                 }
                 """),
 
