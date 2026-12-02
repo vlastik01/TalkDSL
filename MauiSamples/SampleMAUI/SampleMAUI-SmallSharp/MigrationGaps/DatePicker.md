@@ -26,4 +26,4 @@ add: (Label new text: ((model at: #theDate) asString asDateTimeOffsetDisplay); y
 
 ## Host / emitter notes
 
-Live Avalonia `CalendarDatePicker`; `asDateTimeOffsetDisplay` for DateTimeOffset Label.
+Live composed date field + `Calendar` popup (not `CalendarDatePicker`); `asDateTimeOffsetDisplay` for DateTimeOffset Label.

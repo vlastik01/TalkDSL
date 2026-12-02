@@ -3607,6 +3607,7 @@ DateTimeOffsetConverterPageApp >> view: model dispatch: dispatch [
         add: (DatePicker new
             value: (model at: #theDate) asString;
             alignment: #center;
+            width: 260;
             onChange: [ :val | dispatch value: #{ #type -> #setTheDate. #value -> val } ];
             yourself);
         add: (Label new

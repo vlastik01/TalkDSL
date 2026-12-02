@@ -33,6 +33,6 @@ add: (Label new
 
 ## Host / emitter notes
 
-- Live + desktop: Avalonia `CalendarDatePicker`.
+- Live + desktop: composed date field (`M/d/yyyy`) + light-dismiss `Popup`/`Calendar` (not `CalendarDatePicker`, which collapses under StackPanel).
 - Interpreter: `todayDateString`, `asDateTimeOffsetDisplay` (en-US `DateTimeOffset` midnight UTC).
 - `Date` binding with `DateTimeOffsetConverter` marks the model key for offset Label text.

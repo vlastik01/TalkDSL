@@ -2264,12 +2264,6 @@ public class LiveDesktopAppWindow : Window
                 BorderThickness = new Avalonia.Thickness(1),
                 CornerRadius = new Avalonia.CornerRadius(8),
                 Padding = new Avalonia.Thickness(4),
-                BoxShadow = new BoxShadows(new BoxShadow
-                {
-                    Blur = 12,
-                    OffsetY = 4,
-                    Color = Color.FromArgb(0x40, 0, 0, 0)
-                }),
                 Child = calendar
             }
         };

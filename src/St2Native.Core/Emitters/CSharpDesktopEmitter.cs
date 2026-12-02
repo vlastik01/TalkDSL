@@ -223,6 +223,7 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using Avalonia;");
         sb.AppendLine("using Avalonia.Controls;");
         sb.AppendLine("using Avalonia.Controls.ApplicationLifetimes;");
+        sb.AppendLine("using Avalonia.Controls.Primitives;");
         sb.AppendLine("using Avalonia.Input;");
         sb.AppendLine("using Avalonia.Layout;");
         sb.AppendLine("using Avalonia.Controls.Shapes;");
@@ -866,37 +867,110 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
             }
             case "DatePicker":
             {
+                // Composed field + Calendar popup (CalendarDatePicker collapses under StackPanel).
                 var raw = node.StringProp("value", "") is { Length: > 0 } v
                     ? v
                     : node.StringProp("date", "");
-                var picker = new CalendarDatePicker
-                {
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    MinHeight = 40,
-                    Width = 220
-                };
+                DateTime? selected = null;
                 if (DateTime.TryParseExact(
                         raw.Trim(),
                         new[] { "yyyy-MM-dd", "M/d/yyyy", "MM/dd/yyyy" },
                         System.Globalization.CultureInfo.InvariantCulture,
                         System.Globalization.DateTimeStyles.None,
-                        out var selected) ||
+                        out var parsed) ||
                     DateTime.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.None, out selected))
-                    picker.SelectedDate = selected;
-                var onChange = node.GetProp("onChange");
-                if (onChange is not null)
+                        System.Globalization.DateTimeStyles.None, out parsed))
+                    selected = parsed.Date;
+                var enUs = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+                var display = new TextBlock
                 {
-                    var last = picker.SelectedDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "";
-                    picker.SelectedDateChanged += (_, _) =>
-                    {
-                        var now = picker.SelectedDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "";
-                        if (string.Equals(now, last, StringComparison.Ordinal)) return;
-                        last = now;
-                        SmallSharpRuntime.CallBlock(onChange, now);
-                    };
+                    Text = selected is { } d ? d.ToString("M/d/yyyy", enUs) : "",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontSize = 14,
+                    Foreground = new SolidColorBrush(Color.Parse("#1C1C1E")),
+                    TextWrapping = TextWrapping.NoWrap
+                };
+                var caret = new TextBlock
+                {
+                    Text = "▾",
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.Parse("#3A3A3C")),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0, 0, 0)
+                };
+                DockPanel.SetDock(caret, Dock.Right);
+                var row = new DockPanel { LastChildFill = true };
+                row.Children.Add(caret);
+                row.Children.Add(display);
+                var calendar = new Calendar
+                {
+                    SelectionMode = CalendarSelectionMode.SingleDate,
+                    Width = 280,
+                    Height = 300
+                };
+                if (selected is { } sel)
+                {
+                    calendar.SelectedDate = sel;
+                    calendar.DisplayDate = sel;
                 }
-                control = picker;
+                var popup = new Avalonia.Controls.Primitives.Popup
+                {
+                    Placement = PlacementMode.Bottom,
+                    IsLightDismissEnabled = true,
+                    Child = new Border
+                    {
+                        Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                        BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(8),
+                        Padding = new Thickness(4),
+                        Child = calendar
+                    }
+                };
+                var field = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                    BorderBrush = new SolidColorBrush(Color.Parse("#8E8E93")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(12, 8),
+                    MinHeight = 40,
+                    MinWidth = 220,
+                    Width = 260,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(16, 8),
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                    Child = row
+                };
+                popup.PlacementTarget = field;
+                var root = new Panel
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Children = { field, popup }
+                };
+                field.PointerPressed += (_, e) =>
+                {
+                    popup.IsOpen = !popup.IsOpen;
+                    e.Handled = true;
+                };
+                var onChange = node.GetProp("onChange");
+                var last = selected?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                calendar.SelectedDatesChanged += (_, _) =>
+                {
+                    var nowDate = calendar.SelectedDate;
+                    var now = nowDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                    if (string.Equals(now, last, StringComparison.Ordinal))
+                    {
+                        popup.IsOpen = false;
+                        return;
+                    }
+                    last = now;
+                    display.Text = nowDate is { } nd ? nd.ToString("M/d/yyyy", enUs) : "";
+                    popup.IsOpen = false;
+                    if (onChange is not null)
+                        SmallSharpRuntime.CallBlock(onChange, now);
+                };
+                control = root;
                 handlesOwnBoxStyles = true;
                 break;
             }
