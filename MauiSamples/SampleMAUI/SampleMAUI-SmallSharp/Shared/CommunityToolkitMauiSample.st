@@ -7126,15 +7126,57 @@ AvatarViewBordersPageApp >> update: msg model: model [
 
 AvatarViewBordersPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    "Mirror CommunityToolkit AvatarViewBordersPage.xaml styles (ZS on black, border variants)."
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
+            alignment: #center;
             add: (Label new text: 'AvatarView supports all border properties.'; padding: 4; alignment: #center; color: '#1C1C1E'; yourself);
             add: (Spacer new height: 1; yourself);
-            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: '#2196F3'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: #red; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: '#2E7D32'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
-            add: (Card new width: 64; height: 64; cornerRadius: 32; borderColor: '#2196F3'; backgroundColor: '#E3F2FD'; padding: 8; cornerRadius: 32; width: 64; height: 64; backgroundColor: '#212121'; add: (VerticalStack new spacing: 4; add: (Label new text: 'Avatar'; alignment: #center; fontSize: 14; bold; color: '#1565C0'; yourself); add: (Label new text: 'Avatar'; alignment: #center; fontSize: 10; color: '#1C1C1E'; yourself); yourself); yourself);
+            add: (AvatarView new
+                text: 'ZS';
+                textColor: 'White';
+                backgroundColor: 'Black';
+                borderWidth: 0;
+                width: 64;
+                height: 64;
+                cornerRadius: 32;
+                alignment: #center;
+                yourself);
+            add: (AvatarView new
+                text: 'ZS';
+                textColor: 'White';
+                backgroundColor: 'Black';
+                borderWidth: 1;
+                borderColor: 'Red';
+                width: 64;
+                height: 64;
+                cornerRadius: 32;
+                alignment: #center;
+                yourself);
+            add: (AvatarView new
+                text: 'ZS';
+                textColor: 'White';
+                backgroundColor: 'Black';
+                borderWidth: 5;
+                borderColor: 'Green';
+                width: 64;
+                height: 64;
+                cornerRadius: 32;
+                alignment: #center;
+                yourself);
+            add: (AvatarView new
+                text: 'ZS';
+                textColor: 'White';
+                backgroundColor: 'Black';
+                borderWidth: 3;
+                borderBrushStart: 'Blue';
+                borderBrushEnd: 'Red';
+                width: 64;
+                height: 64;
+                cornerRadius: 32;
+                alignment: #center;
+                yourself);
             yourself);
         yourself
 ]

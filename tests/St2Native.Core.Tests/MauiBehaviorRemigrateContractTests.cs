@@ -128,6 +128,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("KeyboardExtensions", subjects);
         Assert.Contains("GravatarImageSource", subjects);
         Assert.Contains("AvatarViewBindableProperties", subjects);
+        Assert.Contains("AvatarViewBorders", subjects);
         Assert.Contains("StylePopup", subjects);
         Assert.Contains("PopupSizingIssues", subjects);
         Assert.Contains("ShowPopupInOnAppearing", subjects);
@@ -1819,6 +1820,40 @@ public class MauiBehaviorRemigrateContractTests
                 </ContentPage>
                 """,
                 "namespace Test;\npublic partial class AvatarViewBindablePropertiesViewModel { }\n"),
+
+            "AvatarViewBorders" => (
+                "AvatarViewBordersPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewBordersPage"
+                             x:DataType="local:AvatarViewBordersViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView supports all border properties." />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black"
+                                        BorderWidth="0" WidthRequest="64" HeightRequest="64" CornerRadius="32" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black"
+                                        BorderWidth="1" BorderColor="Red"
+                                        WidthRequest="64" HeightRequest="64" CornerRadius="32" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black"
+                                        BorderWidth="5" BorderColor="Green"
+                                        WidthRequest="64" HeightRequest="64" CornerRadius="32" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black"
+                                        BorderWidth="3" WidthRequest="64" HeightRequest="64" CornerRadius="32">
+                            <mct:AvatarView.Stroke>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Blue" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Stroke>
+                        </mct:AvatarView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewBordersViewModel { }\n"),
 
             "StylePopup" => (
                 "StylePopupPage",

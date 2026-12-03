@@ -1,38 +1,39 @@
 # Migration gap — AvatarView
 
-- **Category:** `Other`
-- **Source:** MAUI `AvatarView` / Gravatar pages
-- **Message:** No first-class AvatarView widget in MVP; was a placeholder Label / Card stand-in.
-- **Status:** Resolved (bundled SmallSharp catalog + `AvatarView` host widget). Sibling `AvatarView_*` gaps share subject.
+- **Category:** `Views`
+- **Source:** CommunityToolkit `AvatarView` samples (Borders, BindableProperties, Gravatar, …)
+- **Status:** Resolved — first-class TalkDSL `AvatarView` (Live + desktop emitter). Do **not** emit Card placeholders.
 
 ## Implemented Smalltalk
 
 ```smalltalk
-add: (AvatarView new
-    source: (((model at: #email) asString) gravatarUrlDefault: ((model at: #defaultGravatarSelected) asString));
-    width: 128;
-    height: 128;
-    cornerRadius: '32,0,0,32';
-    borderWidth: 2;
+AvatarView new
+    text: 'ZS';
+    textColor: 'White';
+    backgroundColor: 'Black';
+    borderWidth: 1;
+    borderColor: 'Red';
+    width: 64;
+    height: 64;
+    cornerRadius: 32;
+    yourself.
+
+"Gradient stroke (AvatarViewBorders last sample / Gravatar):"
+AvatarView new
+    text: 'ZS';
+    textColor: 'White';
+    backgroundColor: 'Black';
+    borderWidth: 3;
     borderBrushStart: 'Blue';
     borderBrushEnd: 'Red';
-    yourself).
-
-add: (AvatarView new
-    text: 'SW';
-    textColor: 'Yellow';
-    backgroundColor: 'Green';
-    borderWidth: 3;
-    width: 48;
+    width: 64;
     height: 64;
-    cornerRadius: '16,16,0,0';
-    borderColor: 'Pink';
-    bold: true;
-    yourself).
+    cornerRadius: 32;
+    yourself.
 ```
 
 ## Host / emitter notes
 
-- Live / desktop: clipped image **or** initials `text:` when source empty; solid `borderColor:` or vertical `borderBrushStart:`/`borderBrushEnd:` gradient.
-- Emitter maps MAUI `AvatarView` → TalkDSL `AvatarView` (Text/TextColor/FontSize/FontAttributes + multi-corner `CornerRadius`, Stroke).
-- Do not compose as Card + Label; do not add Platforms/*.st for avatar chrome.
+- Emit `<AvatarView>` as `AvatarView`, not `Card`/`Label`.
+- Props: `text:`, `textColor:`, `backgroundColor:`, `borderWidth:`, `borderColor:`, `borderBrushStart:`/`borderBrushEnd:`, `source:`/`imageSource:`, `cornerRadius:`, size.
+- Live `BuildAvatarViewControl` and desktop emitter share the same chrome (solid border vs gradient ring). Never parent the same content twice.

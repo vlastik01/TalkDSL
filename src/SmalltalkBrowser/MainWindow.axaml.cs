@@ -2995,15 +2995,8 @@ public class LiveDesktopAppWindow : Window
             };
         }
 
-        var inner = new Border
-        {
-            CornerRadius = innerCorners,
-            ClipToBounds = true,
-            Background = fill,
-            Padding = contentPad > 0 ? new Avalonia.Thickness(contentPad) : new Avalonia.Thickness(0),
-            Child = content
-        };
-
+        // Only parent `content` once. Gradient stroke uses an outer ring + inner fill;
+        // solid stroke puts content directly on the bordered surface.
         if (hasGradientStroke)
         {
             return new Border
@@ -3015,7 +3008,14 @@ public class LiveDesktopAppWindow : Window
                 ClipToBounds = true,
                 Padding = new Avalonia.Thickness(borderWidth),
                 HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
-                Child = inner
+                Child = new Border
+                {
+                    CornerRadius = innerCorners,
+                    ClipToBounds = true,
+                    Background = fill,
+                    Padding = contentPad > 0 ? new Avalonia.Thickness(contentPad) : new Avalonia.Thickness(0),
+                    Child = content
+                }
             };
         }
 

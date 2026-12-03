@@ -311,6 +311,17 @@ public static class MauiBehaviorRemigrateContracts
             ],
             []),
         new(
+            "AvatarViewBorders",
+            [
+                "AvatarView new",
+                "text: 'ZS'",
+                "borderWidth:",
+                "borderColor: #red",
+                "borderBrushStart:",
+                "borderBrushEnd:"
+            ],
+            []),
+        new(
             "StylePopup",
             [
                 "isPopupOpen",
