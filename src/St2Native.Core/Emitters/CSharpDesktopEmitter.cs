@@ -389,6 +389,9 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
     private int _scrollRestoreGeneration;
     /// <summary>TalkDSL userAppTheme: — resolve AppThemeBinding without flipping Fluent chrome.</summary>
     private bool _userAppThemeIsDark;
+    /// <summary>DrawingView canvases survive MVU rebuilds (pointer capture / strokes must not reset mid-drag).</summary>
+    private readonly Dictionary<string, DesktopDrawingSurfaceState> _drawingSurfaces =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public SmallSharpMvuWindow(string projectName, string initialApp)
     {
@@ -657,16 +660,53 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
             }
             case "Overlay":
             {
+                // Sized Overlay = MAUI same-cell Grid (AvatarView badges).
+                // Unsized Overlay = full-bleed z-stack (page + ModalLayer).
+                var hasSize = node.TryGetDoubleProp("width", out var ow) |
+                              node.TryGetDoubleProp("height", out var oh);
                 var grid = new Grid
                 {
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch
+                    ClipToBounds = false,
+                    HorizontalAlignment = hasSize
+                        ? HorizontalAlignment.Center
+                        : HorizontalAlignment.Stretch,
+                    VerticalAlignment = hasSize ? VerticalAlignment.Center : VerticalAlignment.Stretch
                 };
+                if (node.TryGetDoubleProp("width", out ow)) grid.Width = ow;
+                if (node.TryGetDoubleProp("height", out oh)) grid.Height = oh;
                 foreach (var c in node.Children)
                 {
                     var layer = BuildControl(c);
-                    layer.HorizontalAlignment = HorizontalAlignment.Stretch;
-                    layer.VerticalAlignment = VerticalAlignment.Stretch;
+                    if (hasSize)
+                    {
+                        var alignRaw = c.GetProp("alignment") is SmallSharpSymbol asym
+                            ? asym.Name
+                            : c.GetProp("alignment")?.ToString()?.TrimStart('#');
+                        layer.HorizontalAlignment = (alignRaw ?? "").ToLowerInvariant() switch
+                        {
+                            "end" or "trailing" or "right" => HorizontalAlignment.Right,
+                            "start" or "leading" or "left" => HorizontalAlignment.Left,
+                            "center" => HorizontalAlignment.Center,
+                            _ => HorizontalAlignment.Stretch
+                        };
+                        var valignRaw = c.GetProp("verticalAlignment") is SmallSharpSymbol vsym
+                            ? vsym.Name
+                            : (c.GetProp("verticalAlignment") ?? c.GetProp("vAlign"))?.ToString()?.TrimStart('#');
+                        layer.VerticalAlignment = (valignRaw ?? "").ToLowerInvariant() switch
+                        {
+                            "top" or "start" => VerticalAlignment.Top,
+                            "bottom" or "end" => VerticalAlignment.Bottom,
+                            "center" => VerticalAlignment.Center,
+                            _ => VerticalAlignment.Stretch
+                        };
+                    }
+                    else
+                    {
+                        layer.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        layer.VerticalAlignment = VerticalAlignment.Stretch;
+                    }
+                    Grid.SetRow(layer, 0);
+                    Grid.SetColumn(layer, 0);
                     grid.Children.Add(layer);
                 }
                 control = grid;
@@ -922,7 +962,28 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                 var borderWidth = Math.Max(0, node.DoubleProp("borderWidth", 2));
                 var contentPad = Math.Max(0, node.DoubleProp("padding", 0));
                 var corners = ParseDesktopCornerRadius(node.GetProp("cornerRadius"), 32);
-                var fill = ParseBrush(node.GetProp("backgroundColor")) ?? Brushes.Transparent;
+                IBrush fill;
+                var fillStartRaw = node.StringProp("backgroundBrushStart", "");
+                var fillEndRaw = node.StringProp("backgroundBrushEnd", "");
+                if (!string.IsNullOrWhiteSpace(fillStartRaw) && !string.IsNullOrWhiteSpace(fillEndRaw) &&
+                    ParseBrush(fillStartRaw) is SolidColorBrush fillStartBrush &&
+                    ParseBrush(fillEndRaw) is SolidColorBrush fillEndBrush)
+                {
+                    fill = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                        GradientStops =
+                        {
+                            new GradientStop(fillStartBrush.Color, 0.1),
+                            new GradientStop(fillEndBrush.Color, 1.0)
+                        }
+                    };
+                }
+                else
+                {
+                    fill = ParseBrush(node.GetProp("backgroundColor")) ?? Brushes.Transparent;
+                }
                 var startRaw = node.StringProp("borderBrushStart", "");
                 var endRaw = node.StringProp("borderBrushEnd", "");
                 var hasGradient = !string.IsNullOrWhiteSpace(startRaw) && !string.IsNullOrWhiteSpace(endRaw);
@@ -949,16 +1010,11 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     stroke = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"))
                              ?? new SolidColorBrush(Color.Parse("#2196F3"));
                 }
-                Control content;
-                if (!string.IsNullOrWhiteSpace(src))
-                {
-                    content = BuildDesktopImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2));
-                }
-                else
+                Control BuildInitials()
                 {
                     var bold = node.GetProp("bold") is true or "true" or "True";
                     var italic = node.GetProp("italic") is true or "true" or "True";
-                    content = new TextBlock
+                    return new TextBlock
                     {
                         Text = text,
                         FontSize = node.DoubleProp("fontSize", 14),
@@ -969,8 +1025,20 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center,
                         TextAlignment = TextAlignment.Center,
-                        TextWrapping = TextWrapping.Wrap
+                        TextWrapping = TextWrapping.NoWrap
                     };
+                }
+
+                Control content;
+                if (!string.IsNullOrWhiteSpace(src))
+                {
+                    var visual = BuildDesktopImageVisual(src, Math.Max(1, w - borderWidth * 2), Math.Max(1, h - borderWidth * 2));
+                    // Placeholder Border = unresolved source; prefer initials like Live AvatarView.
+                    content = visual is Border ? BuildInitials() : visual;
+                }
+                else
+                {
+                    content = BuildInitials();
                 }
                 if (hasGradient)
                 {
@@ -1014,6 +1082,61 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                         Child = content
                     };
                 }
+
+                var strokeShape = node.StringProp("strokeShape", "");
+                if (string.IsNullOrWhiteSpace(strokeShape))
+                    strokeShape = node.StringProp("StrokeShape", "");
+                Geometry? shapeClip = null;
+                if (TryBuildDesktopPolylineGeometry(strokeShape, out var polyClip))
+                    shapeClip = polyClip;
+                if (node.TryGetDoubleProp("clipWidth", out var clipW) && clipW > 0 && clipW < w)
+                {
+                    var half = new RectangleGeometry(new Rect(0, 0, clipW, h));
+                    shapeClip = shapeClip is null
+                        ? half
+                        : new CombinedGeometry(GeometryCombineMode.Intersect, shapeClip, half);
+                }
+                if (shapeClip is not null && control is Border clipBorder)
+                    clipBorder.Clip = shapeClip;
+
+                if (TryBuildDesktopAvatarBoxShadow(node, out var boxShadow) && control is Border face)
+                {
+                    face.Width = w;
+                    face.Height = h;
+                    face.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    face.VerticalAlignment = VerticalAlignment.Stretch;
+                    control = new Border
+                    {
+                        Width = w,
+                        Height = h,
+                        Background = Brushes.Transparent,
+                        CornerRadius = corners,
+                        BoxShadow = boxShadow,
+                        ClipToBounds = false,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Child = face
+                    };
+                }
+
+                if (node.TryGetDoubleProp("rotation", out var degrees) && Math.Abs(degrees) > 0.01)
+                {
+                    control.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+                    control.RenderTransform = new RotateTransform(degrees);
+                }
+
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "DrawingView":
+            case "CanvasView":
+            {
+                control = BuildDesktopDrawingView(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "DrawingPreview":
+            {
+                control = BuildDesktopDrawingPreview(node);
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -1772,6 +1895,482 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
         return null;
     }
 
+    private static bool TryBuildDesktopAvatarBoxShadow(SmallSharpWidget node, out BoxShadows shadows)
+    {
+        shadows = default;
+        var colorRaw = node.StringProp("shadowColor", "");
+        if (string.IsNullOrWhiteSpace(colorRaw))
+            colorRaw = node.StringProp("ssShadowBrush", "");
+        if (string.IsNullOrWhiteSpace(colorRaw))
+            colorRaw = node.StringProp("shadowBrush", "");
+        var hasRadius = node.TryGetDoubleProp("shadowRadius", out var radius) ||
+                        node.TryGetDoubleProp("ssShadowRadius", out radius);
+        var hasOpacity = node.TryGetDoubleProp("shadowOpacity", out var opacity) ||
+                         node.TryGetDoubleProp("ssShadowOpacity", out opacity);
+        var offsetRaw = node.StringProp("shadowOffset", "");
+        if (string.IsNullOrWhiteSpace(offsetRaw))
+            offsetRaw = node.StringProp("ssShadowOffset", "");
+        var hasOffsetX = node.TryGetDoubleProp("shadowOffsetX", out var ox);
+        var hasOffsetY = node.TryGetDoubleProp("shadowOffsetY", out var oy);
+        if (string.IsNullOrWhiteSpace(colorRaw) && !hasRadius && !hasOpacity &&
+            string.IsNullOrWhiteSpace(offsetRaw) && !hasOffsetX && !hasOffsetY)
+            return false;
+
+        if (!hasRadius) radius = 10;
+        if (!hasOpacity) opacity = 0.5;
+        if (!string.IsNullOrWhiteSpace(offsetRaw))
+        {
+            var parts = offsetRaw.Split(new[] { ',', ' ' },
+                StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 &&
+                double.TryParse(parts[0], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var px) &&
+                double.TryParse(parts[1], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var py))
+            {
+                ox = px;
+                oy = py;
+                hasOffsetX = hasOffsetY = true;
+            }
+        }
+        if (!hasOffsetX) ox = 10;
+        if (!hasOffsetY) oy = 10;
+
+        var baseColor = Colors.Black;
+        if (!string.IsNullOrWhiteSpace(colorRaw))
+        {
+            if (string.Equals(colorRaw, "Brown", StringComparison.OrdinalIgnoreCase))
+                baseColor = Color.Parse("#A52A2A");
+            else if (string.Equals(colorRaw, "Teal", StringComparison.OrdinalIgnoreCase))
+                baseColor = Color.Parse("#008080");
+            else if (string.Equals(colorRaw, "Red", StringComparison.OrdinalIgnoreCase))
+                baseColor = Color.Parse("#FF0000");
+            else if (string.Equals(colorRaw, "Green", StringComparison.OrdinalIgnoreCase))
+                baseColor = Color.Parse("#008000");
+            else if (string.Equals(colorRaw, "Blue", StringComparison.OrdinalIgnoreCase))
+                baseColor = Color.Parse("#0000FF");
+            else if (Color.TryParse(colorRaw, out var parsed))
+                baseColor = parsed;
+        }
+        var alpha = (byte)Math.Clamp((int)Math.Round(Math.Clamp(opacity, 0, 1) * baseColor.A), 0, 255);
+        shadows = new BoxShadows(new BoxShadow
+        {
+            OffsetX = ox,
+            OffsetY = oy,
+            Blur = Math.Max(0, radius),
+            Spread = 0,
+            Color = Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B)
+        });
+        return true;
+    }
+
+    private sealed class DesktopDrawingSurfaceState
+    {
+        public required Border Root { get; init; }
+        public required Canvas Canvas { get; init; }
+        public required Border PreviewRoot { get; init; }
+        public required Avalonia.Controls.Image PreviewImage { get; init; }
+        public Polyline? Current { get; set; }
+        public IBrush LineBrush { get; set; } = Brushes.Green;
+        public double LineWidth { get; set; } = 5;
+        public bool MultiLine { get; set; } = true;
+        public bool ClearOnFinish { get; set; }
+        public int ClearEpoch { get; set; }
+        public int SeedNonce { get; set; }
+        public int PreviewNonce { get; set; }
+        public object? OnLineStarted { get; set; }
+        public object? OnLineCompleted { get; set; }
+        public object? OnLineCancelled { get; set; }
+        public object? OnPoint { get; set; }
+        public bool HandlersWired { get; set; }
+    }
+
+    private static void DetachDesktopFromVisualParent(Control control)
+    {
+        switch (control.Parent)
+        {
+            case Panel panel:
+                panel.Children.Remove(control);
+                break;
+            case Decorator decorator when ReferenceEquals(decorator.Child, control):
+                decorator.Child = null;
+                break;
+            case ContentControl content when ReferenceEquals(content.Content, control):
+                content.Content = null;
+                break;
+        }
+    }
+
+    private Control BuildDesktopDrawingView(SmallSharpWidget node)
+    {
+        var key = node.StringProp("drawingKey", "drawing").Trim().TrimStart('#');
+        if (string.IsNullOrWhiteSpace(key)) key = "drawing";
+
+        var w = node.DoubleProp("width", 300);
+        var h = node.DoubleProp("height", 200);
+        var lineWidth = Math.Max(1, node.DoubleProp("lineWidth", 5));
+        var lineBrush = ParseBrush(node.GetProp("lineColor") ?? node.GetProp("stroke")) ?? Brushes.Green;
+        var clearEpoch = (int)node.DoubleProp("clearEpoch", node.DoubleProp("canvasEpoch", 0));
+        var seedNonce = (int)node.DoubleProp("seedNonce", 0);
+        var previewNonce = (int)node.DoubleProp("previewNonce", 0);
+        var previewMode = node.StringProp("previewMode", "snapshot").Trim().TrimStart('#');
+        var multiLineRaw = node.GetProp("multiLine") ?? node.GetProp("isMultiLineModeEnabled");
+        var multiLine = multiLineRaw is null || SmallSharpRuntime.Bool(multiLineRaw);
+        var clearOnFinish = node.BoolProp("clearOnFinish") || node.BoolProp("shouldClearOnFinish");
+
+        IBrush fill = Brushes.White;
+        var fillStartRaw = node.StringProp("backgroundBrushStart", "");
+        var fillEndRaw = node.StringProp("backgroundBrushEnd", "");
+        if (!string.IsNullOrWhiteSpace(fillStartRaw) && !string.IsNullOrWhiteSpace(fillEndRaw) &&
+            ParseBrush(fillStartRaw) is SolidColorBrush fillStartBrush &&
+            ParseBrush(fillEndRaw) is SolidColorBrush fillEndBrush)
+        {
+            fill = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(fillStartBrush.Color, 0.1),
+                    new GradientStop(fillEndBrush.Color, 1.0)
+                }
+            };
+        }
+        else
+        {
+            fill = ParseBrush(node.GetProp("backgroundColor"))
+                   ?? new SolidColorBrush(Color.Parse("#FAFAFA"));
+        }
+
+        if (!_drawingSurfaces.TryGetValue(key, out var state))
+        {
+            var canvas = new Canvas
+            {
+                Width = w,
+                Height = h,
+                Background = Brushes.Transparent,
+                ClipToBounds = true
+            };
+            var root = new Border
+            {
+                Width = w,
+                Height = h,
+                Background = fill,
+                CornerRadius = new CornerRadius(0),
+                BorderBrush = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                ClipToBounds = true,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Child = canvas
+            };
+            var previewImage = new Avalonia.Controls.Image { Stretch = Stretch.Uniform };
+            var previewRoot = new Border
+            {
+                Width = w,
+                Height = h,
+                Background = new SolidColorBrush(Color.Parse("#9E9E9E")),
+                ClipToBounds = true,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Child = previewImage
+            };
+            state = new DesktopDrawingSurfaceState
+            {
+                Root = root,
+                Canvas = canvas,
+                PreviewRoot = previewRoot,
+                PreviewImage = previewImage
+            };
+            _drawingSurfaces[key] = state;
+        }
+
+        DetachDesktopFromVisualParent(state.Root);
+        state.Root.Width = w;
+        state.Root.Height = h;
+        state.Root.Background = fill;
+        state.Canvas.Width = w;
+        state.Canvas.Height = h;
+        state.PreviewRoot.Width = w;
+        state.PreviewRoot.Height = h;
+        state.LineBrush = lineBrush;
+        state.LineWidth = lineWidth;
+        state.MultiLine = multiLine;
+        state.ClearOnFinish = clearOnFinish;
+        state.OnLineStarted = node.GetProp("onLineStarted");
+        state.OnLineCompleted = node.GetProp("onLineCompleted");
+        state.OnLineCancelled = node.GetProp("onLineCancelled");
+        state.OnPoint = node.GetProp("onPoint") ?? node.GetProp("onPointDrawn");
+
+        if (state.ClearEpoch != clearEpoch)
+        {
+            state.Canvas.Children.Clear();
+            state.Current = null;
+            state.ClearEpoch = clearEpoch;
+        }
+
+        if (state.SeedNonce != seedNonce)
+        {
+            var delta = seedNonce - state.SeedNonce;
+            state.SeedNonce = seedNonce;
+            if (seedNonce > 0 && delta > 0)
+            {
+                var count = Math.Clamp(delta, 1, 8);
+                for (var i = 0; i < count; i++)
+                    SeedDesktopDrawingLine(state, w, h, randomColor: true);
+            }
+        }
+
+        if (state.PreviewNonce != previewNonce)
+        {
+            state.PreviewNonce = previewNonce;
+            if (previewNonce > 0)
+            {
+                if (string.Equals(previewMode, "random", StringComparison.OrdinalIgnoreCase))
+                    RenderDesktopRandomLinesToPreview(state, w, h);
+                else
+                    SnapshotDesktopDrawingCanvasToPreview(state);
+            }
+        }
+
+        if (!state.HandlersWired)
+        {
+            WireDesktopDrawingSurface(state);
+            state.HandlersWired = true;
+        }
+
+        return state.Root;
+    }
+
+    private Control BuildDesktopDrawingPreview(SmallSharpWidget node)
+    {
+        var key = node.StringProp("drawingKey", node.StringProp("previewKey", "drawing")).Trim().TrimStart('#');
+        if (string.IsNullOrWhiteSpace(key)) key = "drawing";
+        var w = node.DoubleProp("width", 300);
+        var h = node.DoubleProp("height", 200);
+        var fill = ParseBrush(node.GetProp("backgroundColor")) ?? new SolidColorBrush(Color.Parse("#9E9E9E"));
+        if (!_drawingSurfaces.TryGetValue(key, out var state))
+        {
+            var canvas = new Canvas { Width = w, Height = h, Background = Brushes.Transparent, ClipToBounds = true };
+            var root = new Border { Width = w, Height = h, Child = canvas, ClipToBounds = true };
+            var previewImage = new Avalonia.Controls.Image { Stretch = Stretch.Uniform };
+            var previewRoot = new Border
+            {
+                Width = w,
+                Height = h,
+                Background = fill,
+                ClipToBounds = true,
+                Child = previewImage
+            };
+            state = new DesktopDrawingSurfaceState
+            {
+                Root = root,
+                Canvas = canvas,
+                PreviewRoot = previewRoot,
+                PreviewImage = previewImage
+            };
+            _drawingSurfaces[key] = state;
+        }
+        DetachDesktopFromVisualParent(state.PreviewRoot);
+        state.PreviewRoot.Width = w;
+        state.PreviewRoot.Height = h;
+        state.PreviewRoot.Background = fill;
+        return state.PreviewRoot;
+    }
+
+    private static void WireDesktopDrawingSurface(DesktopDrawingSurfaceState state)
+    {
+        var canvas = state.Canvas;
+        canvas.Cursor = new Cursor(StandardCursorType.Cross);
+
+        canvas.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(canvas).Properties.IsLeftButtonPressed)
+                return;
+            e.Handled = true;
+            e.Pointer.Capture(canvas);
+            var pt = e.GetPosition(canvas);
+            if (!state.MultiLine)
+                canvas.Children.Clear();
+            state.Current = new Polyline
+            {
+                Stroke = state.LineBrush,
+                StrokeThickness = state.LineWidth,
+                StrokeLineCap = PenLineCap.Round,
+                StrokeJoin = PenLineJoin.Round,
+                Points = new List<Avalonia.Point> { pt }
+            };
+            canvas.Children.Add(state.Current);
+            // Skip mid-stroke MVU dispatch — rebuild reparents the cached Border and drops capture.
+        };
+
+        canvas.PointerMoved += (_, e) =>
+        {
+            if (state.Current is null) return;
+            if (!e.GetCurrentPoint(canvas).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            state.Current.Points.Add(e.GetPosition(canvas));
+        };
+
+        canvas.PointerReleased += (_, e) =>
+        {
+            var stroke = state.Current;
+            if (stroke is null) return;
+            e.Handled = true;
+            // Clear Current before Capture(null) — release fires CaptureLost, which must not NRE / cancel.
+            var count = stroke.Points?.Count ?? 0;
+            state.Current = null;
+            e.Pointer.Capture(null);
+            if (state.ClearOnFinish)
+                canvas.Children.Clear();
+            SnapshotDesktopDrawingCanvasToPreview(state);
+            if (state.OnLineCompleted is not null)
+                Dispatcher.UIThread.Post(() => SmallSharpRuntime.CallBlock(state.OnLineCompleted, count));
+        };
+
+        canvas.PointerCaptureLost += (_, _) =>
+        {
+            if (state.Current is null) return;
+            state.Current = null;
+            if (state.OnLineCancelled is not null)
+                Dispatcher.UIThread.Post(() => SmallSharpRuntime.CallBlock(state.OnLineCancelled));
+        };
+    }
+
+    private static void SeedDesktopDrawingLine(DesktopDrawingSurfaceState state, double w, double h, bool randomColor = false)
+    {
+        var pts = new List<Avalonia.Point>(10);
+        var padW = Math.Max(1, w - 10);
+        var padH = Math.Max(1, h - 10);
+        for (var i = 0; i < 10; i++)
+        {
+            pts.Add(new Avalonia.Point(
+                1 + Random.Shared.NextDouble() * padW,
+                1 + Random.Shared.NextDouble() * padH));
+        }
+        IBrush stroke = state.LineBrush;
+        if (randomColor)
+        {
+            stroke = new SolidColorBrush(Color.FromRgb(
+                (byte)Random.Shared.Next(40, 230),
+                (byte)Random.Shared.Next(40, 230),
+                (byte)Random.Shared.Next(40, 230)));
+        }
+        state.Canvas.Children.Add(new Polyline
+        {
+            Stroke = stroke,
+            StrokeThickness = Math.Max(state.LineWidth, 10),
+            StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round,
+            Points = pts
+        });
+    }
+
+    private static void SnapshotDesktopDrawingCanvasToPreview(DesktopDrawingSurfaceState state)
+    {
+        try
+        {
+            var root = state.Root;
+            var pixelW = Math.Max(1, (int)Math.Ceiling(Math.Max(root.Bounds.Width, root.Width > 0 ? root.Width : 300)));
+            var pixelH = Math.Max(1, (int)Math.Ceiling(Math.Max(root.Bounds.Height, root.Height > 0 ? root.Height : 200)));
+            var bitmap = new RenderTargetBitmap(new PixelSize(pixelW, pixelH), new Vector(96, 96));
+            root.Measure(new Size(pixelW, pixelH));
+            root.Arrange(new Rect(0, 0, pixelW, pixelH));
+            bitmap.Render(root);
+            state.PreviewImage.Source = bitmap;
+        }
+        catch { /* preview best-effort */ }
+    }
+
+    private static void RenderDesktopRandomLinesToPreview(DesktopDrawingSurfaceState state, double w, double h)
+    {
+        try
+        {
+            var pixelW = Math.Max(1, (int)Math.Ceiling(w > 0 ? w : 300));
+            var pixelH = Math.Max(1, (int)Math.Ceiling(h > 0 ? h : 200));
+            var canvas = new Canvas
+            {
+                Width = pixelW,
+                Height = pixelH,
+                Background = new SolidColorBrush(Color.Parse("#9E9E9E"))
+            };
+            for (var line = 0; line < 2; line++)
+            {
+                var pts = new List<Avalonia.Point>(10);
+                var padW = Math.Max(1, pixelW - 10);
+                var padH = Math.Max(1, pixelH - 10);
+                for (var i = 0; i < 10; i++)
+                {
+                    pts.Add(new Avalonia.Point(
+                        1 + Random.Shared.NextDouble() * padW,
+                        1 + Random.Shared.NextDouble() * padH));
+                }
+                canvas.Children.Add(new Polyline
+                {
+                    Stroke = new SolidColorBrush(Color.FromRgb(
+                        (byte)Random.Shared.Next(40, 230),
+                        (byte)Random.Shared.Next(40, 230),
+                        (byte)Random.Shared.Next(40, 230))),
+                    StrokeThickness = 10,
+                    StrokeLineCap = PenLineCap.Round,
+                    StrokeJoin = PenLineJoin.Round,
+                    Points = pts
+                });
+            }
+            var host = new Border
+            {
+                Width = pixelW,
+                Height = pixelH,
+                Background = new SolidColorBrush(Color.Parse("#9E9E9E")),
+                Child = canvas
+            };
+            var bitmap = new RenderTargetBitmap(new PixelSize(pixelW, pixelH), new Vector(96, 96));
+            host.Measure(new Size(pixelW, pixelH));
+            host.Arrange(new Rect(0, 0, pixelW, pixelH));
+            bitmap.Render(host);
+            state.PreviewImage.Source = bitmap;
+        }
+        catch { /* preview best-effort */ }
+    }
+
+    private static bool TryBuildDesktopPolylineGeometry(string? raw, out Geometry? geometry)
+    {
+        geometry = null;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+        raw = raw.Trim().Trim('\'', '"');
+        const string prefix = "Polyline";
+        if (!raw.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+        var body = raw[prefix.Length..].Trim();
+        var tokens = body.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Length < 4 || tokens.Length % 2 != 0)
+            return false;
+        var points = new List<Avalonia.Point>(tokens.Length / 2);
+        for (var i = 0; i + 1 < tokens.Length; i += 2)
+        {
+            if (!double.TryParse(tokens[i], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var x) ||
+                !double.TryParse(tokens[i + 1], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var y))
+                return false;
+            points.Add(new Avalonia.Point(x, y));
+        }
+
+        if (points.Count < 3)
+            return false;
+
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(points[0], isFilled: true);
+            for (var i = 1; i < points.Count; i++)
+                ctx.LineTo(points[i]);
+            ctx.EndFigure(isClosed: true);
+        }
+
+        geometry = geo;
+        return true;
+    }
+
     private static Control BuildDesktopImageVisual(string source, double width, double height)
     {
         Bitmap? bmp = null;
@@ -1842,20 +2441,20 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
     {
         if (raw is null) return new CornerRadius(fallback);
         if (raw is double or float or int or long or decimal)
-            return new CornerRadius(Convert.ToDouble(raw));
+            return new CornerRadius(Math.Max(0, Convert.ToDouble(raw)));
         var s = raw is SmallSharpSymbol sym ? sym.Name : raw.ToString() ?? "";
         s = s.Trim().Trim('\'', '"');
         if (string.IsNullOrWhiteSpace(s)) return new CornerRadius(fallback);
-        var parts = s.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var parts = s.Split(new[] { ',', ' ' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 1 && double.TryParse(parts[0], System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var uniform))
-            return new CornerRadius(uniform);
+            return new CornerRadius(Math.Max(0, uniform));
         if (parts.Length >= 4 &&
             double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tl) &&
             double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tr) &&
             double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var br) &&
             double.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bl))
-            return new CornerRadius(tl, tr, br, bl);
+            return new CornerRadius(Math.Max(0, tl), Math.Max(0, tr), Math.Max(0, br), Math.Max(0, bl));
         return new CornerRadius(fallback);
     }
 

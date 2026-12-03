@@ -20,4 +20,4 @@
 ## Host / emitter notes
 
 - Same `#logs` string pattern as `#addNewLine`, `#drawingLineStarted`, etc.
-- DrawingView surface remains a separate control gap.
+- DrawingView host wires `onLineCancelled:` when the pointer capture is lost mid-stroke.

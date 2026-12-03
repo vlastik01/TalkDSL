@@ -129,6 +129,14 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("GravatarImageSource", subjects);
         Assert.Contains("AvatarViewBindableProperties", subjects);
         Assert.Contains("AvatarViewBorders", subjects);
+        Assert.Contains("AvatarViewColors", subjects);
+        Assert.Contains("AvatarViewDayOfWeek", subjects);
+        Assert.Contains("AvatarViewImages", subjects);
+        Assert.Contains("AvatarViewKeyboard", subjects);
+        Assert.Contains("AvatarViewRating", subjects);
+        Assert.Contains("AvatarViewShadows", subjects);
+        Assert.Contains("AvatarViewShapes", subjects);
+        Assert.Contains("AvatarViewSizes", subjects);
         Assert.Contains("StylePopup", subjects);
         Assert.Contains("PopupSizingIssues", subjects);
         Assert.Contains("ShowPopupInOnAppearing", subjects);
@@ -1855,6 +1863,300 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic partial class AvatarViewBordersViewModel { }\n"),
 
+            "AvatarViewColors" => (
+                "AvatarViewColorsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewColorsPage"
+                             x:DataType="local:AvatarViewColorsViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView supports all colour properties for border, background and text." />
+                        <mct:AvatarView Text="ZS" TextColor="Green" BackgroundColor="Red" BorderColor="Yellow"
+                                        BorderWidth="1" WidthRequest="48" HeightRequest="48" CornerRadius="24" />
+                        <mct:AvatarView Text="ZS" TextColor="Blue" BackgroundColor="Green" BorderColor="Red"
+                                        BorderWidth="1" WidthRequest="48" HeightRequest="48" CornerRadius="24" />
+                        <mct:AvatarView Text="ZS" TextColor="Yellow" BackgroundColor="Blue" BorderColor="Black"
+                                        BorderWidth="1" WidthRequest="48" HeightRequest="48" CornerRadius="24" />
+                        <mct:AvatarView Text="ZS" TextColor="Black" BorderColor="Yellow"
+                                        BorderWidth="1" WidthRequest="48" HeightRequest="48" CornerRadius="24">
+                            <mct:AvatarView.Background>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStopCollection>
+                                        <GradientStop Offset="0.1" Color="Gold" />
+                                        <GradientStop Offset="1.0" Color="Red" />
+                                    </GradientStopCollection>
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Background>
+                        </mct:AvatarView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewColorsViewModel { }\n"),
+
+            "AvatarViewDayOfWeek" => (
+                "AvatarViewDayOfWeekPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewDayOfWeekPage"
+                             x:DataType="local:AvatarViewDayOfWeekViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView sample as a Day of the Week." />
+                        <mct:AvatarView Text="MON" TextColor="Black" BackgroundColor="#ABDEE6" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="TUE" TextColor="Black" BackgroundColor="#CBAACB" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="WED" TextColor="Black" BackgroundColor="#FFFF85" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="THU" TextColor="Black" BackgroundColor="#FFCC86" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="FRI" TextColor="Black" BackgroundColor="#F3B0C3" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="SAT" TextColor="Black" BackgroundColor="#CCE2CB" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="SUN" TextColor="Black" BackgroundColor="#97C1A9" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewDayOfWeekViewModel { }\n"),
+
+            "AvatarViewImages" => (
+                "AvatarViewImagesPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewImagesPage"
+                             x:DataType="local:AvatarViewImagesViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView can use local or URL image sources." />
+                        <Button Text="Set Image Source" Command="{Binding SetImageSourceButtonClickedCommand}" />
+                        <mct:AvatarView Text="AV" ImageSource="avatar_icon.png" WidthRequest="32" HeightRequest="32" CornerRadius="16" />
+                        <mct:AvatarView Text="ZS" ImageSource="avatar_icon.png" WidthRequest="32" HeightRequest="32" CornerRadius="16" />
+                        <mct:AvatarView Text="ZS" ImageSource="https://aka.ms/campus.jpg" WidthRequest="48" HeightRequest="48" CornerRadius="24" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class AvatarViewImagesViewModel {
+                    public string Status { get; set; } = "";
+                    public string DelayedSource { get; set; } = "";
+                    [RelayCommand] void SetImageSourceButtonClicked() { DelayedSource = "avatar_icon.png"; }
+                }
+                """),
+
+            "AvatarViewKeyboard" => (
+                "AvatarViewKeyboardPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewKeyboardPage"
+                             x:DataType="local:AvatarViewKeyboardViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <VerticalStackLayout.Resources>
+                            <ResourceDictionary>
+                                <Style x:Key="AvatarViewSamplesBase" TargetType="mct:AvatarView">
+                                    <Setter Property="BackgroundColor" Value="Black" />
+                                    <Setter Property="Text" Value="ZS" />
+                                    <Setter Property="TextColor" Value="White" />
+                                    <Setter Property="BorderColor" Value="White" />
+                                </Style>
+                                <Style x:Key="KeyboardKey" BasedOn="{StaticResource AvatarViewSamplesBase}" TargetType="mct:AvatarView">
+                                    <Setter Property="CornerRadius" Value="24,24,24,24" />
+                                    <Setter Property="WidthRequest" Value="48" />
+                                    <Setter Property="HeightRequest" Value="32" />
+                                    <Setter Property="BorderColor" Value="White" />
+                                    <Setter Property="TextColor" Value="White" />
+                                </Style>
+                                <Style x:Key="KeyboardKeyNumber" BasedOn="{StaticResource KeyboardKey}" TargetType="mct:AvatarView">
+                                    <Setter Property="BackgroundColor" Value="#80AA0000" />
+                                </Style>
+                                <Style x:Key="KeyboardKeyChar" BasedOn="{StaticResource KeyboardKey}" TargetType="mct:AvatarView">
+                                    <Setter Property="BackgroundColor" Value="#30AA0000" />
+                                </Style>
+                                <Style x:Key="SampleKeyboard" TargetType="Grid">
+                                    <Setter Property="Padding" Value="4" />
+                                    <Setter Property="BackgroundColor" Value="Red" />
+                                    <Setter Property="ColumnSpacing" Value="4" />
+                                    <Setter Property="RowSpacing" Value="4" />
+                                </Style>
+                            </ResourceDictionary>
+                        </VerticalStackLayout.Resources>
+                        <Label Text="AvatarView sample as a Keyboard." />
+                        <Grid Style="{StaticResource SampleKeyboard}"
+                              RowDefinitions="40,40,40,40" ColumnDefinitions="56,56,56">
+                            <mct:AvatarView Grid.Row="0" Grid.Column="0" Text="1" Style="{StaticResource KeyboardKeyNumber}" WidthRequest="48" HeightRequest="32" />
+                            <mct:AvatarView Grid.Row="0" Grid.Column="1" Text="2" Style="{StaticResource KeyboardKeyNumber}" WidthRequest="48" HeightRequest="32" />
+                            <mct:AvatarView Grid.Row="0" Grid.Column="2" Text="3" Style="{StaticResource KeyboardKeyNumber}" WidthRequest="48" HeightRequest="32" />
+                            <mct:AvatarView Grid.Row="3" Grid.Column="0" Text="," Style="{StaticResource KeyboardKeyChar}" WidthRequest="48" HeightRequest="32" />
+                            <mct:AvatarView Grid.Row="3" Grid.Column="1" Text="0" Style="{StaticResource KeyboardKeyNumber}" WidthRequest="48" HeightRequest="32" />
+                            <mct:AvatarView Grid.Row="3" Grid.Column="2" Text="." Style="{StaticResource KeyboardKeyChar}" WidthRequest="48" HeightRequest="32" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewKeyboardViewModel { }\n"),
+
+            "AvatarViewRating" => (
+                "AvatarViewRatingPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewRatingPage"
+                             x:DataType="local:AvatarViewRatingViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView sample as a Ratings." />
+                        <mct:AvatarView Text="1" TextColor="Black" BorderColor="Silver" WidthRequest="48" HeightRequest="48"
+                                        StrokeShape="Polyline 24,0 29,16 48,18 34,30 38,48 24,37 10,48 14,30 0,18 19,16">
+                            <mct:AvatarView.Background>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Gold" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Background>
+                        </mct:AvatarView>
+                        <mct:AvatarView Text="5" TextColor="Black" BorderColor="Silver" WidthRequest="48" HeightRequest="48"
+                                        StrokeShape="Polyline 24,0 29,16 48,18 34,30 38,48 24,37 10,48 14,30 0,18 19,16">
+                            <mct:AvatarView.Background>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Gold" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Background>
+                            <mct:AvatarView.Clip>
+                                <RectangleGeometry Rect="0,0,24,48" />
+                            </mct:AvatarView.Clip>
+                        </mct:AvatarView>
+                        <mct:AvatarView Text="1" ImageSource="avatar_icon.png" WidthRequest="48" HeightRequest="48"
+                                        StrokeShape="Polyline 24,0 29,16 48,18 34,30 38,48 24,37 10,48 14,30 0,18 19,16">
+                            <mct:AvatarView.Background>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Gold" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Background>
+                        </mct:AvatarView>
+                        <mct:AvatarView Text="2" ImageSource="https://aka.ms/campus.jpg" WidthRequest="48" HeightRequest="48"
+                                        StrokeShape="Polyline 24,0 29,16 48,18 34,30 38,48 24,37 10,48 14,30 0,18 19,16">
+                            <mct:AvatarView.Background>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Gold" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Background>
+                        </mct:AvatarView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewRatingViewModel { }\n"),
+
+            "AvatarViewShadows" => (
+                "AvatarViewShadowsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewShadowsPage"
+                             x:DataType="local:AvatarViewShadowsViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView supports the Shadow property." />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="32" BorderWidth="1">
+                            <mct:AvatarView.Shadow>
+                                <Shadow Brush="Red" Opacity="0.5" Radius="10" Offset="10,10" />
+                            </mct:AvatarView.Shadow>
+                        </mct:AvatarView>
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="16" BorderWidth="1">
+                            <mct:AvatarView.Shadow>
+                                <Shadow Brush="Green" Opacity="0.5" Radius="10" Offset="10,10" />
+                            </mct:AvatarView.Shadow>
+                        </mct:AvatarView>
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="32,32,32,0" BorderWidth="1"
+                                        Rotation="45">
+                            <mct:AvatarView.Shadow>
+                                <Shadow Brush="Teal" Opacity="0.5" Radius="10" Offset="10,10" />
+                            </mct:AvatarView.Shadow>
+                        </mct:AvatarView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewShadowsViewModel { }\n"),
+
+            "AvatarViewShapes" => (
+                "AvatarViewShapesPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewShapesPage"
+                             x:DataType="local:AvatarViewShapesViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView supports the .NET MAUI CornerRadius property to modify its shape." />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="24" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="12" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="24,24,0,0" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="24,24,24,0" BorderWidth="1"
+                                        Rotation="45" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewShapesViewModel { }\n"),
+
+            "AvatarViewSizes" => (
+                "AvatarViewSizesPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewSizesPage"
+                             x:DataType="local:AvatarViewSizesViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView can be set to any size and supports font properties." />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="16" HeightRequest="16" CornerRadius="8" FontSize="6" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="32" HeightRequest="32" CornerRadius="16" FontSize="8"
+                                        FontAttributes="Italic" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="64" HeightRequest="64" CornerRadius="32" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="128" HeightRequest="128" CornerRadius="64" FontSize="24"
+                                        FontAttributes="Bold" BorderWidth="1" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewSizesViewModel { }\n"),
+
             "StylePopup" => (
                 "StylePopupPage",
                 """
@@ -2058,6 +2360,7 @@ public class MauiBehaviorRemigrateContractTests
                 <?xml version="1.0" encoding="utf-8" ?>
                 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
                              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
                              xmlns:local="clr-namespace:Test"
                              x:Class="Test.DrawingViewPage"
                              x:DataType="local:DrawingViewViewModel">
@@ -2066,6 +2369,7 @@ public class MauiBehaviorRemigrateContractTests
                         <Button Text="Add new line" Command="{Binding AddNewLineCommand}" />
                         <Button Text="Clear all lines" Command="{Binding ClearLinesCommand}" />
                         <Button Text="Load points" Command="{Binding LoadPointsButtonClickedCommand}" />
+                        <mct:DrawingView LineColor="Green" LineWidth="5" WidthRequest="300" HeightRequest="200" />
                     </VerticalStackLayout>
                 </ContentPage>
                 """,

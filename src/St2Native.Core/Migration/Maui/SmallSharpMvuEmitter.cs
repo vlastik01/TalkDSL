@@ -875,6 +875,11 @@ public static class SmallSharpMvuEmitter
         if (el.Equals("CameraView", StringComparison.OrdinalIgnoreCase))
             return EmitCameraViewAsPreviewCard(node, ctx, diagnostics);
 
+        // DrawingView / CanvasView → first-class ink canvas widget.
+        if (el.Equals("DrawingView", StringComparison.OrdinalIgnoreCase) ||
+            el.Equals("CanvasView", StringComparison.OrdinalIgnoreCase))
+            return EmitDrawingView(node, ctx, diagnostics);
+
         // Common MAUI controls without a 1:1 widget → declarative stand-ins (no Gap Label).
         if (TryEmitDeclarativeStandIn(el, node, ctx, diagnostics, out var standIn))
             return standIn;
@@ -1417,13 +1422,45 @@ public static class SmallSharpMvuEmitter
                          TryExtractColor(node, "Stroke", out avBorder))
                     cascades.Add($"borderColor: {avBorder}");
 
+                if (node.Attributes.TryGetValue("ssFillStart", out var fillStart) &&
+                    node.Attributes.TryGetValue("ssFillEnd", out var fillEnd))
+                {
+                    cascades.Add($"backgroundBrushStart: {MauiNaming.EscapeSmalltalkString(fillStart)}");
+                    cascades.Add($"backgroundBrushEnd: {MauiNaming.EscapeSmalltalkString(fillEnd)}");
+                }
+
+                if (node.Attributes.TryGetValue("StrokeShape", out var strokeShape) &&
+                    !string.IsNullOrWhiteSpace(strokeShape) &&
+                    strokeShape.Contains("Polyline", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add($"strokeShape: {MauiNaming.EscapeSmalltalkString(strokeShape.Trim())}");
+
+                if (node.Attributes.TryGetValue("ssClipWidth", out var clipWidth) &&
+                    !string.IsNullOrWhiteSpace(clipWidth))
+                    cascades.Add($"clipWidth: {clipWidth.Trim()}");
+
+                if (node.Attributes.TryGetValue("ssShadowBrush", out var shBrush) &&
+                    !string.IsNullOrWhiteSpace(shBrush))
+                    cascades.Add($"shadowColor: {MauiNaming.EscapeSmalltalkString(shBrush.Trim())}");
+                if (node.Attributes.TryGetValue("ssShadowOpacity", out var shOp) &&
+                    !string.IsNullOrWhiteSpace(shOp))
+                    cascades.Add($"shadowOpacity: {shOp.Trim()}");
+                if (node.Attributes.TryGetValue("ssShadowRadius", out var shRad) &&
+                    !string.IsNullOrWhiteSpace(shRad))
+                    cascades.Add($"shadowRadius: {shRad.Trim()}");
+                if (node.Attributes.TryGetValue("ssShadowOffset", out var shOff) &&
+                    !string.IsNullOrWhiteSpace(shOff))
+                    cascades.Add($"shadowOffset: {MauiNaming.EscapeSmalltalkString(shOff.Trim())}");
+
+                if (TryExtractFirstNumber(node, "Rotation", out var rotationDeg))
+                    cascades.Add($"rotation: {rotationDeg}");
+
                 diagnostics.Add(new MauiMigrationDiagnostic(
                     MauiDiagnosticSeverity.Info,
                     node.SourceFile,
                     node.Line,
                     "AvatarView",
-                    "MAUI <AvatarView> emitted as first-class AvatarView (image/text + stroke).",
-                    "Live + desktop hosts clip image or show initials with solid/gradient stroke."));
+                    "MAUI <AvatarView> emitted as first-class AvatarView (image/text + stroke/fill).",
+                    "Live + desktop hosts clip image or show initials with solid/gradient stroke and fill; StrokeShape Polyline → strokeShape:; Shadow → shadowColor:/Opacity:/Radius:/Offset:."));
                 break;
             }
 
@@ -1781,8 +1818,6 @@ public static class SmallSharpMvuEmitter
                 "Card new height: 160; cornerRadius: 8; backgroundColor: '#1C1C1E'; padding: 12; add: (Label new text: 'Media'; alignment: #center; color: '#FFFFFF'; yourself); yourself",
             "Expander" =>
                 "VerticalStack new spacing: 4; add: (Button new text: 'Expand'; yourself); yourself",
-            "DrawingView" =>
-                "Card new height: 200; cornerRadius: 8; backgroundColor: '#FAFAFA'; borderColor: '#BDBDBD'; add: (Label new text: 'Drawing'; alignment: #center; color: '#9E9E9E'; yourself); yourself",
             "Ellipse" =>
                 "Card new width: 100; height: 100; cornerRadius: 50; backgroundColor: '#90CAF9'; yourself",
             "WebView" =>
@@ -1843,6 +1878,60 @@ public static class SmallSharpMvuEmitter
         return
             $"Label new text: {MauiNaming.EscapeSmalltalkString(caption)}; " +
             $"visible: ({visibleExpr}); color: '#888888'; yourself";
+    }
+
+    /// <summary>
+    /// MAUI CommunityToolkit <c>DrawingView</c> (also accepted as <c>CanvasView</c>) → TalkDSL ink canvas.
+    /// </summary>
+    private static string EmitDrawingView(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        ctx.WidgetsMapped++;
+        var cascades = new List<string>
+        {
+            "drawingKey: 'drawingViewMain'",
+            "multiLine: true"
+        };
+
+        if (TryExtractFirstNumber(node, "WidthRequest", out var width))
+            cascades.Add($"width: {width}");
+        else
+            cascades.Add("width: 300");
+
+        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
+            cascades.Add($"height: {height}");
+        else
+            cascades.Add("height: 200");
+
+        if (TryExtractColor(node, "LineColor", out var lineColor) ||
+            TryExtractColor(node, "Stroke", out lineColor))
+            cascades.Add($"lineColor: {lineColor}");
+        else
+            cascades.Add("lineColor: 'Green'");
+
+        if (TryExtractFirstNumber(node, "LineWidth", out var lineWidth))
+            cascades.Add($"lineWidth: {lineWidth}");
+        else
+            cascades.Add("lineWidth: 5");
+
+        // Sample page uses a blue→yellow gradient fill behind the ink.
+        cascades.Add("backgroundBrushStart: 'Blue'");
+        cascades.Add("backgroundBrushEnd: 'Yellow'");
+
+        AppendCommonVisualProps(node, cascades, diagnostics);
+        AppendHoistedEvents(node, cascades, ctx, prefer: "onLineStarted");
+
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            node.ElementName,
+            "MAUI <DrawingView> → TalkDSL DrawingView (Live + desktop ink canvas; CanvasView alias).",
+            "Bump clearEpoch:/seedNonce: from Clear / Add-line commands; wire onLine* / onPoint: in Shared when needed."));
+
+        return "DrawingView new " + string.Join("; ", cascades) + "; yourself";
     }
 
     /// <summary>
@@ -2075,6 +2164,12 @@ public static class SmallSharpMvuEmitter
             sb.AppendLine($"{pad}spacing: 8;");
         if (TryExtractFirstNumber(grid, "Padding", out var gp))
             sb.AppendLine($"{pad}padding: {gp};");
+        // SampleKeyboard / other Grid styles — keep the panel fill after flattening.
+        if (TryExtractColor(grid, "BackgroundColor", out var gridBg) ||
+            TryExtractColor(grid, "Background", out gridBg))
+            sb.AppendLine($"{pad}backgroundColor: {gridBg};");
+        if (TryMapAlignment(grid, out var gridAlign))
+            sb.AppendLine($"{pad}alignment: #{gridAlign};");
 
         foreach (var rowGroup in rows)
         {

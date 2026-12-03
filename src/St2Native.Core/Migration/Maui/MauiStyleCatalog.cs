@@ -198,17 +198,30 @@ public sealed class MauiStyleCatalog
     }
 
     private void ApplyStyleSetters(MauiXamlNode node, MauiStyleInfo style, List<MauiMigrationDiagnostic> diagnostics)
+        => ApplyStyleSetters(node, style, diagnostics, inlineKeys: null);
+
+    private void ApplyStyleSetters(
+        MauiXamlNode node,
+        MauiStyleInfo style,
+        List<MauiMigrationDiagnostic> diagnostics,
+        HashSet<string>? inlineKeys)
     {
-        // BasedOn first, then local setters; inline attrs still win.
+        // Snapshot XAML inline attrs/bindings once. Derived Style setters must override BasedOn
+        // (KeyboardKeyNumber.BackgroundColor=#80AA0000 over AvatarViewSamplesBase Black).
+        // True inline attributes still win over every Style layer.
+        inlineKeys ??= new HashSet<string>(
+            node.Attributes.Keys.Concat(node.Bindings.Keys),
+            StringComparer.OrdinalIgnoreCase);
+
         if (!string.IsNullOrWhiteSpace(style.BasedOnKey) &&
             _styles.TryGetValue(style.BasedOnKey, out var baseStyle))
         {
-            ApplyStyleSetters(node, baseStyle, diagnostics);
+            ApplyStyleSetters(node, baseStyle, diagnostics, inlineKeys);
         }
 
         foreach (var setter in style.Setters)
         {
-            if (node.Attributes.ContainsKey(setter.Property) || node.Bindings.ContainsKey(setter.Property))
+            if (inlineKeys.Contains(setter.Property))
                 continue;
 
             var value = setter.Value;
@@ -292,11 +305,24 @@ public sealed class MauiStyleCatalog
         {
             var prop = setter.Attribute("Property")?.Value
                        ?? setter.Attributes().FirstOrDefault(a => a.Name.LocalName == "Property")?.Value;
+            if (string.IsNullOrWhiteSpace(prop))
+                continue;
             var val = setter.Attribute("Value")?.Value
                       ?? setter.Attributes().FirstOrDefault(a => a.Name.LocalName == "Value")?.Value;
-            if (string.IsNullOrWhiteSpace(prop) || val is null)
+            if (val is not null)
+            {
+                style.Setters.Add(new MauiStyleSetter(prop.Trim(), val.Trim()));
                 continue;
-            style.Setters.Add(new MauiStyleSetter(prop.Trim(), val.Trim()));
+            }
+
+            // Complex Setter.Value (e.g. Shadow Brush/Opacity/Radius/Offset).
+            if (prop.Equals("Shadow", StringComparison.OrdinalIgnoreCase))
+            {
+                var scratch = new MauiXamlNode { ElementName = "AvatarView" };
+                MauiXamlParser.StampShadowAttributes(scratch, setter);
+                foreach (var kv in scratch.Attributes)
+                    style.Setters.Add(new MauiStyleSetter(kv.Key, kv.Value));
+            }
         }
 
         return style;

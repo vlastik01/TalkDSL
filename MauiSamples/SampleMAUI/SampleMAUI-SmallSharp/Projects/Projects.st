@@ -11,6 +11,6 @@ CommunityToolkitMauiSampleProject class >> spec [
         #targets -> #( #swift #kotlin #csharp #csharpDesktop ).
         #excludeProtocols -> #( 'tests' 'dev-playground' 'project-spec' ).
         #interopLibraries -> #( ).
-        #assets -> #( 'shield.png' 'dotnet_bot.png' )
+        #assets -> #( 'shield.png' 'dotnet_bot.png' 'avatar_icon.png' )
     }
 ]

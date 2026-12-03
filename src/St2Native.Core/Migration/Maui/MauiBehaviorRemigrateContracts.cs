@@ -322,6 +322,95 @@ public static class MauiBehaviorRemigrateContracts
             ],
             []),
         new(
+            "AvatarViewColors",
+            [
+                "AvatarView new",
+                "text: 'ZS'",
+                "textColor:",
+                "backgroundColor:",
+                "borderColor:",
+                "backgroundBrushStart:",
+                "backgroundBrushEnd:"
+            ],
+            []),
+        new(
+            "AvatarViewDayOfWeek",
+            [
+                "AvatarView new",
+                "text: 'MON'",
+                "text: 'SUN'",
+                "#ABDEE6",
+                "cornerRadius: 12",
+                "borderColor:"
+            ],
+            []),
+        new(
+            "AvatarViewImages",
+            [
+                "AvatarView new",
+                "avatar_icon.png",
+                "https://aka.ms/campus.jpg",
+                "Set Image Source"
+            ],
+            ["setImageSourceButtonClicked"]),
+        new(
+            "AvatarViewKeyboard",
+            [
+                "AvatarView new",
+                "text: '1'",
+                "text: '0'",
+                "#80AA0000",
+                "#30AA0000",
+                "backgroundColor: #red",
+                "cornerRadius:",
+                "borderColor:"
+            ],
+            []),
+        new(
+            "AvatarViewRating",
+            [
+                "AvatarView new",
+                "strokeShape:",
+                "backgroundBrushStart:",
+                "avatar_icon.png",
+                "https://aka.ms/campus.jpg",
+                "clipWidth:"
+            ],
+            []),
+        new(
+            "AvatarViewShadows",
+            [
+                "AvatarView new",
+                "text: 'ZS'",
+                "shadowColor:",
+                "shadowRadius:",
+                "rotation:",
+                "cornerRadius:"
+            ],
+            []),
+        new(
+            "AvatarViewShapes",
+            [
+                "AvatarView new",
+                "text: 'ZS'",
+                "cornerRadius: 24",
+                "cornerRadius: 12",
+                "24,24,0,0",
+                "rotation:"
+            ],
+            []),
+        new(
+            "AvatarViewSizes",
+            [
+                "AvatarView new",
+                "text: 'ZS'",
+                "fontSize: 6",
+                "fontSize: 24",
+                "italic:",
+                "bold:"
+            ],
+            []),
+        new(
             "StylePopup",
             [
                 "isPopupOpen",
@@ -378,9 +467,10 @@ public static class MauiBehaviorRemigrateContracts
         new(
             "DrawingView",
             [
+                "DrawingView new",
                 "addNewLine",
                 "Cleared lines",
-                "Loaded 3 sample lines"
+                "lineColor:"
             ],
             ["addNewLine", "clearLines", "loadPointsButtonClicked"]),
         new(

@@ -1,31 +1,38 @@
 # Migration gap — DrawingView
 
-- **Category:** `Other`
-- **Source:** MAUI `<DrawingView>`
-- **Message:** MAUI control <DrawingView> does not have a direct built-in SmallSharp widget in MVP; emitted a placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Category:** `Views`
+- **Source:** MAUI CommunityToolkit `<DrawingView>` (also referred to as canvas)
+- **Status:** Resolved — first-class TalkDSL `DrawingView` (Live host; `CanvasView` alias).
 
 ## Implemented Smalltalk
 
-Card canvas + `#lines` `ListView` (see `AddNewLineCommand` catalog).
-
 ```smalltalk
-"In update:model:"
-#todoGap -> [ model ].
-
-"In view:dispatch:"
-add: (Card new
-    width: 200;
-    height: 200;
-    backgroundColor: '#FFFFFF';
-    borderColor: '#9E9E9E';
-    padding: 4;
-    add: (Label new text: 'Draw here (MVP)'; alignment: #center; color: '#757575'; yourself);
-    yourself);
-add: (ListView new items: (model at: #lines); spacing: 8; yourself);
+DrawingView new
+    drawingKey: 'drawingViewMain';
+    width: (model at: #canvasWidth);
+    height: (model at: #canvasHeight);
+    lineColor: 'Green';
+    lineWidth: 5;
+    multiLine: (model at: #multiLineMode);
+    clearOnFinish: (model at: #clearOnFinish);
+    clearEpoch: (model at: #canvasEpoch);
+    seedNonce: (model at: #seedNonce);
+    backgroundBrushStart: 'Blue';
+    backgroundBrushEnd: 'Yellow';
+    onLineStarted: [ dispatch value: #drawingLineStarted ];
+    onLineCompleted: [ :n | dispatch value: #{ #type -> #drawingLineCompleted. #value -> n } ];
+    onLineCancelled: [ dispatch value: #drawingLineCancelled ];
+    onPoint: [ :x :y | dispatch value: #{ #type -> #pointDrawn. #x -> x. #y -> y } ];
+    yourself.
 ```
+
+Clear all lines bumps `#canvasEpoch`. Add new line bumps `#seedNonce` (host appends a seeded stroke).
 
 ## Host / emitter notes
 
-- Prefer declarative MVU in `DrawingViewPageApp` over Platforms/*.st.
-- Catalog symbol: `#todoGap` (also ` #todoGap` when subject matches).
+- Live + desktop Avalonia hosts cache the canvas by `drawingKey:` so MVU rebuilds do not wipe in-progress ink.
+- Cached Border must be detached from its old visual parent before re-inserting (otherwise Avalonia throws “already has a visual parent”).
+- Do not dispatch `onLineStarted:` / `onPoint:` mid-stroke — rebuild would drop pointer capture; log on `onLineCompleted:`.
+- Pair with `DrawingPreview new drawingKey: …` (MAUI GestureImage). Bump `previewNonce:` / `previewMode: #snapshot|#random` for Display current / Generate Image.
+- Fresh migrate emits `DrawingView new` with `lineColor:` / size from XAML (`EmitDrawingView`).
+- Prefer `DrawingView` over Card `"Drawing"` stubs.
