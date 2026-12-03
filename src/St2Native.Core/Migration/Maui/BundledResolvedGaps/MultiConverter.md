@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `MultiConverterPage` TextCase Upper + IsNotEqual MAUI chain; disabled MultiBinding button
 - **Message:** Labels mirrored raw text; button stayed enabled.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

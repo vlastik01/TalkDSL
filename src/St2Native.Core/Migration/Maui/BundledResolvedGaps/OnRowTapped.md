@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `TouchBehaviorCollectionViewMultipleSelectionViewModel.OnRowTapped`
 - **Message:** Unsupported `Trace.TraceInformation` statement.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

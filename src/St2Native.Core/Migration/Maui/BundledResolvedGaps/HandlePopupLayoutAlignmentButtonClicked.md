@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `PopupsPage` gallery navigation button
 - **Message:** Popup sample chooser button needs declarative drill-in instead of imperative navigation.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `HandlePopup*ButtonClicked` handlers that open sample pages share the same pattern.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `HandlePopup*ButtonClicked` handlers that open sample pages share the same pattern.
 
 ## Implemented Smalltalk
 

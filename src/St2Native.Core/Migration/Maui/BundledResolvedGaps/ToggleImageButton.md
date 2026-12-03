@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `IconTintColorBehaviorViewModel` image switch expression
 - **Message:** Unsupported `ToggleableImageSource` switch between assets.
-- **Status:** Resolved (bundled SmallSharp catalog). Complements bundled `ChangeColor.md`.
+- **Status:** Resolved (bundled TalkDSL catalog). Complements bundled `ChangeColor.md`.
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** See SampleMAUI `MigrationGaps/OnFinish.md`
 - **Message:** UpdatingPopupViewModel OnFinish page guard
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

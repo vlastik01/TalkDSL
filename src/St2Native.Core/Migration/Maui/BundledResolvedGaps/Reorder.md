@@ -2,7 +2,7 @@
 
 - **Category:** `Other`
 - **Source:** `SemanticOrderViewPage` accessibility order toggle
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

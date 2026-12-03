@@ -12,7 +12,7 @@ build/
 xcuserdata/
 *.xcuserstate
 
-# Rebuildable SmallSharp emit output (do not push)
+# Rebuildable TalkDSL emit output (do not push)
 **/Generated/
 
 # Regenerable migrate report (large; remigrate recreates it)

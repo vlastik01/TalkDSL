@@ -1,6 +1,6 @@
 # Bundled MAUI resolved gaps
 
-Status: Resolved markdown shipped with St2Native.Core and merged into every MAUI → SmallSharp migrate (unless `SMALLSHARP_MAUI_RESOLVED_GAPS` isolates the catalog for tests).
+Status: Resolved markdown shipped with St2Native.Core and merged into every MAUI → TalkDSL migrate (unless `TALKDSL_MAUI_RESOLVED_GAPS` isolates the catalog for tests).
 
 Add a new `*.md` here when a gap fix should help **other** projects:
 
@@ -17,4 +17,4 @@ Resolved gaps that participate in `MauiBehaviorRemigrateContracts` (batch-1 Live
 
 Enforcement: `tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs`. When you fix a new behavior, add a registry entry + contract test — do not rely on `.cursor/rules` alone.
 
-Emitter-level compositions (e.g. `ActivityIndicator`, `AvatarView` in `SmallSharpMvuEmitter`) still belong in C#; these files demote Gaps UI noise and fill hollow `#todoGap` / command stubs via `ApplyCatalogImplementations`.
+Emitter-level compositions (e.g. `ActivityIndicator`, `AvatarView` in `TalkDSLMvuEmitter`) still belong in C#; these files demote Gaps UI noise and fill hollow `#todoGap` / command stubs via `ApplyCatalogImplementations`.

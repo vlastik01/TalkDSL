@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** See SampleMAUI `MigrationGaps/DrawingLineCompletedCommand.md`
 - **Message:** Unsupported C# Logs line points count
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling DrawingLineCompletedCommand_* share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling DrawingLineCompletedCommand_* share subject.
 
 ## Implemented Smalltalk
 

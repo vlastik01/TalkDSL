@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `AnimationBehaviorViewModel` `AnimateFromViewModelCommand`
 - **Message:** Unsupported `ICommand.Execute(CancellationToken.None)`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `OnTriggerAnimation_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `OnTriggerAnimation_*` share subject.
 
 ## Implemented Smalltalk
 

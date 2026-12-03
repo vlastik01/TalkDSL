@@ -16,13 +16,13 @@ public static class KotlinAndroidEmitter
         IReadOnlyList<ClassNode> classes,
         ResolvedProjectSpec? spec)
     {
-        var projectName = spec?.Definition.Name ?? "SmallSharpApp";
+        var projectName = spec?.Definition.Name ?? "TalkDSLApp";
         var entryClass = spec?.Definition.EntryClass
             ?? classes.FirstOrDefault(c => IsMvu(classes, c))?.Name
             ?? "CounterApp";
-        var appId = "com.smallsharp." + Sanitize(projectName);
+        var appId = "com.talkdsl." + Sanitize(projectName);
 
-        var srcDir = Path.Combine(androidDir, "app", "src", "main", "java", "com", "smallsharp", "generated");
+        var srcDir = Path.Combine(androidDir, "app", "src", "main", "java", "com", "talkdsl", "generated");
         Directory.CreateDirectory(srcDir);
         Directory.CreateDirectory(Path.Combine(androidDir, "app", "src", "main", "res", "values"));
         Directory.CreateDirectory(Path.Combine(androidDir, "gradle", "wrapper"));
@@ -71,14 +71,14 @@ public static class KotlinAndroidEmitter
             @"val httpClient: HttpClient = HttpClient\.newBuilder\(\)[\s\S]*?\.build\(\)\n",
             "");
 
-        // Replace SmallSharpHttp.get body.
+        // Replace TalkDSLHttp.get body.
         s = RegexReplace(s,
-            @"object SmallSharpHttp \{[\s\S]*?\n\}\n\nsealed class SmallSharpCmd",
-            AndroidHttpObject + "\n\nsealed class SmallSharpCmd");
+            @"object TalkDSLHttp \{[\s\S]*?\n\}\n\nsealed class TalkDSLCmd",
+            AndroidHttpObject + "\n\nsealed class TalkDSLCmd");
 
         // Replace DevInspector with Android-safe stub (OkHttp-free; browser resume via LAN can come later).
         s = RegexReplace(s,
-            @"object SmallSharpDevInspector \{[\s\S]*\}\s*\z",
+            @"object TalkDSLDevInspector \{[\s\S]*\}\s*\z",
             AndroidDevInspectorStub);
 
         return s;
@@ -89,8 +89,8 @@ public static class KotlinAndroidEmitter
             System.Text.RegularExpressions.RegexOptions.Multiline);
 
     private const string AndroidHttpObject =
-@"object SmallSharpHttp {
-    fun get(urlObj: Any?): SmallSharpTask {
+@"object TalkDSLHttp {
+    fun get(urlObj: Any?): TalkDSLTask {
         val url = ssAsString(urlObj)
         return try {
             val fut = CompletableFuture.supplyAsync({
@@ -100,24 +100,24 @@ public static class KotlinAndroidEmitter
                     requestMethod = ""GET""
                 }
                 val code = conn.responseCode
-                if (code >= 400) throw SmallSharpTaskException(""HTTP $code ($url)"")
+                if (code >= 400) throw TalkDSLTaskException(""HTTP $code ($url)"")
                 conn.inputStream.bufferedReader().use { it.readText() } as Any?
-            }, SmallSharpAsyncPools.workers)
-            SmallSharpTask(fut)
+            }, TalkDSLAsyncPools.workers)
+            TalkDSLTask(fut)
         } catch (ex: Throwable) {
-            SmallSharpTask.rejected(ex.message ?: ex.toString())
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
         }
     }
 }";
 
     private const string AndroidDevInspectorStub =
-@"object SmallSharpDevInspector {
+@"object TalkDSLDevInspector {
     fun connect(hostIp: String = ""10.0.2.2"", port: Int = 5199) {
-        System.err.println(""SmallSharpDevInspector: Android stub connect ($hostIp:$port)"")
+        System.err.println(""TalkDSLDevInspector: Android stub connect ($hostIp:$port)"")
     }
 
     fun halt(location: String, file: String, line: Int) {
-        System.err.println(""SmallSharpDevInspector: Android stub halt at $location ($file:$line)"")
+        System.err.println(""TalkDSLDevInspector: Android stub halt at $location ($file:$line)"")
     }
 
     fun sendTransition(app: String, msg: String, modelSummary: String) {
@@ -173,7 +173,7 @@ include("":app"")
 }}
 
 android {{
-    namespace = ""com.smallsharp.generated""
+    namespace = ""com.talkdsl.generated""
     compileSdk = 35
 
     defaultConfig {{
@@ -241,7 +241,7 @@ dependencies {{
 </manifest>
 ";
 
-    private static string EmitMainActivity(string entryClass, string projectName) => $@"package com.smallsharp.generated
+    private static string EmitMainActivity(string entryClass, string projectName) => $@"package com.talkdsl.generated
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -269,25 +269,25 @@ class MainActivity : ComponentActivity() {{
     override fun onCreate(savedInstanceState: Bundle?) {{
         super.onCreate(savedInstanceState)
         try {{
-            SmallSharpDevInspector.connect(hostIp = intent?.getStringExtra(""inspectorHost"") ?: ""10.0.2.2"")
+            TalkDSLDevInspector.connect(hostIp = intent?.getStringExtra(""inspectorHost"") ?: ""10.0.2.2"")
         }} catch (_: Throwable) {{
         }}
         setContent {{
             MaterialTheme {{
-                SmallSharpRoot(entryApp = ""{entryClass}"")
+                TalkDSLRoot(entryApp = ""{entryClass}"")
             }}
         }}
     }}
 }}
 
 @Composable
-fun SmallSharpRoot(entryApp: String) {{
+fun TalkDSLRoot(entryApp: String) {{
     val app = remember {{ ssCreateMvuApp(entryApp) }}
     if (app == null) {{
         Text(""No MVU app named '$entryApp'"")
         return
     }}
-    val store = remember {{ SmallSharpMVUStore(app) }}
+    val store = remember {{ TalkDSLMVUStore(app) }}
     var model by remember {{ mutableStateOf(store.model) }}
     var tree by remember {{ mutableStateOf(store.render()) }}
 
@@ -337,11 +337,11 @@ fun SmallSharpRoot(entryApp: String) {{
             .Distinct(StringComparer.Ordinal)
             .ToList();
         var sb = new StringBuilder();
-        sb.AppendLine("package com.smallsharp.generated");
+        sb.AppendLine("package com.talkdsl.generated");
         sb.AppendLine();
         sb.AppendLine($"val ssAndroidAvailableApps = listOf({string.Join(", ", mvuApps.Select(a => $"\"{a}\""))})");
         sb.AppendLine();
-        sb.AppendLine("fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {");
+        sb.AppendLine("fun ssCreateMvuApp(name: String): TalkDSLMVUApp? = when (name) {");
         foreach (var app in mvuApps)
             sb.AppendLine($"    \"{app}\" -> {app}()");
         sb.AppendLine("    else -> null");
@@ -349,7 +349,7 @@ fun SmallSharpRoot(entryApp: String) {{
         return sb.ToString();
     }
 
-    private static string EmitComposeWidgets() => @"package com.smallsharp.generated
+    private static string EmitComposeWidgets() => @"package com.talkdsl.generated
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -416,7 +416,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 @Composable
-fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
+fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
     when (node.kind) {
         ""ScrollView"" -> {
             Column(
@@ -712,8 +712,8 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
                 }
             }
         }
-        ""DockPanel"" -> SmallSharpDock(node, onChanged)
-        ""Flyout"" -> SmallSharpFlyout(node, onChanged)
+        ""DockPanel"" -> TalkDSLDock(node, onChanged)
+        ""Flyout"" -> TalkDSLFlyout(node, onChanged)
         else -> {
             // Unknown widgets still paint children so pages aren't blank (e.g. future containers).
             if (node.children.isNotEmpty()) {
@@ -728,7 +728,7 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
 }
 
 @Composable
-fun SmallSharpFlyout(node: SmallSharpWidget, onChanged: () -> Unit) {
+fun TalkDSLFlyout(node: TalkDSLWidget, onChanged: () -> Unit) {
     val isOpen = node.boolProp(""isOpen"")
     val paneWidth = node.doubleProp(""paneWidth"", 250.0).dp
     val pane = node.children.getOrNull(0)
@@ -788,17 +788,17 @@ fun SmallSharpFlyout(node: SmallSharpWidget, onChanged: () -> Unit) {
     }
 }
 
-private fun SmallSharpWidget.boxSize(): Modifier {
+private fun TalkDSLWidget.boxSize(): Modifier {
     var m: Modifier = Modifier
     if (prop(""width"") != null) m = m.width(doubleProp(""width"").dp)
     if (prop(""height"") != null) m = m.height(doubleProp(""height"").dp)
     return m
 }
 
-private fun SmallSharpWidget.dockEdge(): String? {
+private fun TalkDSLWidget.dockEdge(): String? {
     val raw = prop(""dock"") ?: return null
     val name = when (raw) {
-        is SmallSharpSymbol -> raw.name
+        is TalkDSLSymbol -> raw.name
         else -> ssAsString(raw).removePrefix(""#"")
     }.lowercase()
     return when (name) {
@@ -808,7 +808,7 @@ private fun SmallSharpWidget.dockEdge(): String? {
 }
 
 @Composable
-fun SmallSharpDock(node: SmallSharpWidget, onChanged: () -> Unit) {
+fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
     val lastFill = node.prop(""lastChildFill"")?.let { ssBool(it) } ?: true
     val gap = node.doubleProp(""spacing"", 0.0)
     val hGap = node.doubleProp(""horizontalSpacing"", if (gap > 0.0) gap else 15.0).dp
@@ -910,7 +910,7 @@ private fun Any?.dpSizePx(scope: androidx.compose.ui.layout.MeasureScope): Int {
     return with(scope) { dp.roundToPx() }
 }
 
-private fun parseComposeColor(color: SmallSharpColor?): Color? {
+private fun parseComposeColor(color: TalkDSLColor?): Color? {
     if (color == null) return null
     val a = ((color.argb ushr 24) and 0xFF).toInt()
     val r = ((color.argb ushr 16) and 0xFF).toInt()

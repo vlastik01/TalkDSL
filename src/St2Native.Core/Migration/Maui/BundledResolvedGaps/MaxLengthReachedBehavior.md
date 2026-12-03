@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** MAUI `MaxLengthReachedBehavior` on `Entry`
 - **Message:** Hoisted stub `#behavior_MaxLengthReachedBehavior`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `MaxLengthReachedBehavior_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `MaxLengthReachedBehavior_*` share subject.
 
 ## Implemented Smalltalk
 

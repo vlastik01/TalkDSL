@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `ToastPage.ShowToastButtonClicked`
 - **Message:** Native `Toast.Make(...).Show(...)` host not available in MVP.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

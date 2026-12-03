@@ -12,7 +12,7 @@
 TextField new focusKey: #entry1; nextFocusKey: #entry2; yourself.
 ```
 
-`SmallSharpMvuEmitter` emits those cascades on `TextField`. Live Enter/Return focuses `nextFocusKey:`.
+`TalkDSLMvuEmitter` emits those cascades on `TextField`. Live Enter/Return focuses `nextFocusKey:`.
 
 ## Implemented Smalltalk
 

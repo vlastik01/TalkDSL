@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** See SampleMAUI `MigrationGaps/DisplayStyleClassPopup.md`
 - **Message:** Local new StyleClassPopup()
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

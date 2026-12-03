@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `StylePopupViewModel` / `ExplicitStylePopup`
 - **Message:** Unsupported `new ExplicitStylePopup()` + `ShowPopupAsync`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `DisplayExplicitStylePopup_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `DisplayExplicitStylePopup_*` share subject.
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `InvertedBoolConverterPage` dual Switch with `InvertedBoolConverter`
 - **Message:** Both switches bound the same way; mirror was not inverted / disabled.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

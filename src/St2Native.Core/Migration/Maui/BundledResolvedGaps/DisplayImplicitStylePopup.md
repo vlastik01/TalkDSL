@@ -2,7 +2,7 @@
 
 - **Category:** `Other`
 - **Source:** `StylePopupPage` style demo buttons
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `ActivityIndicator`
 - **Message:** No first-class spinner widget in MVP.
-- **Status:** Resolved (bundled SmallSharp catalog + `SmallSharpMvuEmitter` Label composition).
+- **Status:** Resolved (bundled TalkDSL catalog + `TalkDSLMvuEmitter` Label composition).
 
 ## Implemented Smalltalk
 

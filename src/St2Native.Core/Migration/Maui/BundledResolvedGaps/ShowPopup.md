@@ -2,7 +2,7 @@
 
 - **Category:** `Other`
 - **Source:** `PopupSizingIssuesPage` Show Popup command
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `OfflineSpeechToTextViewModel.StartListen` / `SpeechToTextViewModel`
 - **Message:** Unsupported `await ArePermissionsGranted` + STT start.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

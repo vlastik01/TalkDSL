@@ -288,7 +288,7 @@ public partial class MainWindow : Window
 
         var outDir = Path.Combine(
             Directory.GetParent(mauiPath)?.FullName ?? Directory.GetCurrentDirectory(),
-            new DirectoryInfo(mauiPath).Name + "-SmallSharp");
+            new DirectoryInfo(mauiPath).Name + "-TalkDSL");
 
         try
         {
@@ -665,7 +665,7 @@ public class LiveDesktopAppWindow : Window
         _workspace = workspace;
         _appClass = appClass;
         _onCycleFinished = onCycleFinished;
-        Title = $"Live SmallSharp App — {appClass.Name}";
+        Title = $"Live TalkDSL App — {appClass.Name}";
         Width = 520;
         // Tall enough that SampleMAUI pages (Gravatar + cache controls) can scroll usefully.
         Height = 720;

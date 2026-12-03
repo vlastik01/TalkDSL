@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `ProgressBarAnimationBehaviorViewModel.SetProgress(0)`
 - **Message:** Unsupported `SetProgress(0)` call.
-- **Status:** Resolved (bundled SmallSharp catalog). Pair with bundled `ProgressBarAnimationBehavior.md`.
+- **Status:** Resolved (bundled TalkDSL catalog). Pair with bundled `ProgressBarAnimationBehavior.md`.
 
 ## Implemented Smalltalk
 

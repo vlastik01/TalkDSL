@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `ColorAnimationExtensionsPage` code-behind `BackgroundColorTo` / `TextColorTo`
 - **Message:** Imperative color animation Clicked handler.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

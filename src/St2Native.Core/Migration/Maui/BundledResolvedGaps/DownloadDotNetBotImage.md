@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `ByteArrayToImageSourceConverterViewModel`
 - **Message:** Unsupported `TimeSpan`, `Task.Delay`, `HttpClient.GetByteArrayAsync`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling gaps share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling gaps share subject.
 
 ## Implemented Smalltalk
 

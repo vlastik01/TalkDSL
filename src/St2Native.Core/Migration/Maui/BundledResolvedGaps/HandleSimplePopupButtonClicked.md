@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `PopupsPage` Simple Popup button / sibling popup openers
 - **Message:** Imperative `ShowPopupAsync` not available in MVP.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `Handle*Popup*` openers share this shell.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `Handle*Popup*` openers share this shell.
 
 ## Implemented Smalltalk
 

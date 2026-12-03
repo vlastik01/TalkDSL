@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** See SampleMAUI `MigrationGaps/SetLocales.md`
 - **Message:** GetLocalesAsync locale list
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

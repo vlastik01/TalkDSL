@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** MAUI `UriValidationBehavior` on `Entry`
 - **Message:** Hoisted stub `#behavior_UriValidationBehavior`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `UriValidationBehavior_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `UriValidationBehavior_*` share subject.
 
 ## Implemented Smalltalk
 

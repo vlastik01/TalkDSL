@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `SearchBar` on behavior samples
 - **Message:** No first-class `SearchBar` widget; placeholder Label emitted.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `SearchBar_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `SearchBar_*` share subject.
 
 ## Implemented Smalltalk
 

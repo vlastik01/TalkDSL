@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `WebView` (`Source` URI / HTML)
 - **Message:** No first-class WebView widget in MVP; was a placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `WebView_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `WebView_*` share subject.
 
 ## Implemented Smalltalk
 

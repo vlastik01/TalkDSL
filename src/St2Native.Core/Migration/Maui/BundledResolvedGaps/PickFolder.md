@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `FolderPickerViewModel.PickFolder`
 - **Message:** Permissions + FolderPicker platform API.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `OfflineSpeechToTextViewModel` / `SpeechToTextViewModel.StopListenAsync`
 - **Message:** Unsupported `await speechToText.StopListenAsync(token)`.
-- **Status:** Resolved (bundled SmallSharp catalog). Complements bundled `StartListen.md`.
+- **Status:** Resolved (bundled TalkDSL catalog). Complements bundled `StartListen.md`.
 
 ## Implemented Smalltalk
 

@@ -28,5 +28,5 @@ sourceSets {
 }
 
 application {
-    mainClass.set("com.smallsharp.generated.MainKt")
+    mainClass.set("com.talkdsl.generated.MainKt")
 }

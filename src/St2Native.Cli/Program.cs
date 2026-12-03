@@ -32,7 +32,7 @@ if (args.Length >= 1 && args[0] == "migrate-maui")
         ? Path.GetFullPath(positional[1])
         : Path.Combine(
             Directory.GetParent(mauiDir)?.FullName ?? Directory.GetCurrentDirectory(),
-            new DirectoryInfo(mauiDir).Name + "-SmallSharp");
+            new DirectoryInfo(mauiDir).Name + "-TalkDSL");
 
     var result = MauiMigrator.Migrate(mauiDir, outDir, buildNativeTargets: buildTargets);
 

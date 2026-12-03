@@ -1,4 +1,4 @@
-// Auto-generated SmallSharp Swift Executable Entry Point
+// Auto-generated TalkDSL Swift Executable Entry Point
 import Foundation
 #if canImport(SwiftUI)
 import SwiftUI
@@ -9,16 +9,16 @@ import AppKit
 
 let ssAvailableApps: [String] = ["AsyncDemoApp"]
 
-func ssCreateMvuApp(_ name: String) -> SmallSharpMVUApp? {
+func ssCreateMvuApp(_ name: String) -> TalkDSLMVUApp? {
     switch name {
     case "AsyncDemoApp": return AsyncDemoApp()
     default: return nil
     }
 }
 
-func ssFindLastButton(_ node: SmallSharpWidget?) -> SmallSharpWidget? {
+func ssFindLastButton(_ node: TalkDSLWidget?) -> TalkDSLWidget? {
     guard let node else { return nil }
-    var found: SmallSharpWidget? = node.kind == "Button" ? node : nil
+    var found: TalkDSLWidget? = node.kind == "Button" ? node : nil
     for child in node.children {
         if let b = ssFindLastButton(child) { found = b }
     }
@@ -27,13 +27,13 @@ func ssFindLastButton(_ node: SmallSharpWidget?) -> SmallSharpWidget? {
 
 func ssRunSmokeTest(_ appName: String) {
     if let app = ssCreateMvuApp(appName) {
-        var (model, _) = SmallSharpTransition.unwrap(app.initModel())
+        var (model, _) = TalkDSLTransition.unwrap(app.initModel())
         let dispatch: (Any?) -> Any? = { msg in
-            let (nextModel, _) = SmallSharpTransition.unwrap(app.update(msg, model: model))
+            let (nextModel, _) = TalkDSLTransition.unwrap(app.update(msg, model: model))
             model = nextModel
             return nil
         }
-        let tree = app.view(model, dispatch: dispatch) as? SmallSharpWidget
+        let tree = app.view(model, dispatch: dispatch) as? TalkDSLWidget
         print("[Swift:\(appName)] init=\(ssAsString(model)) root=\(ssAsString(tree))")
         if let btn = ssFindLastButton(tree) {
             _ = ssCallBlock(btn.props["onTap"] ?? nil)
@@ -50,7 +50,7 @@ if smokeTest || ssCreateMvuApp(selectedApp) == nil {
     ssRunSmokeTest(selectedApp)
 } else {
 #if canImport(AppKit) && canImport(SwiftUI)
-    struct SmallSharpLauncherView: View {
+    struct TalkDSLLauncherView: View {
         @State private var currentName: String
         init(initial: String) { _currentName = State(initialValue: initial) }
         var body: some View {
@@ -63,7 +63,7 @@ if smokeTest || ssCreateMvuApp(selectedApp) == nil {
                     .padding(.horizontal)
                 }
                 if let app = ssCreateMvuApp(currentName) {
-                    SmallSharpMVUHostView(app: app).id(currentName)
+                    TalkDSLMVUHostView(app: app).id(currentName)
                 }
             }
             .padding(20)
@@ -71,7 +71,7 @@ if smokeTest || ssCreateMvuApp(selectedApp) == nil {
         }
     }
 
-    final class SmallSharpAppDelegate: NSObject, NSApplicationDelegate {
+    final class TalkDSLAppDelegate: NSObject, NSApplicationDelegate {
         var window: NSWindow?
         func applicationDidFinishLaunching(_ notification: Notification) {
             let win = NSWindow(
@@ -80,7 +80,7 @@ if smokeTest || ssCreateMvuApp(selectedApp) == nil {
                 backing: .buffered,
                 defer: false)
             win.title = "AsyncDemoApp — Native SwiftUI (\(selectedApp))"
-            win.contentView = NSHostingView(rootView: SmallSharpLauncherView(initial: selectedApp))
+            win.contentView = NSHostingView(rootView: TalkDSLLauncherView(initial: selectedApp))
             win.center()
             win.makeKeyAndOrderFront(nil)
             self.window = win
@@ -90,7 +90,7 @@ if smokeTest || ssCreateMvuApp(selectedApp) == nil {
     }
 
     let app = NSApplication.shared
-    let delegate = SmallSharpAppDelegate()
+    let delegate = TalkDSLAppDelegate()
     app.setActivationPolicy(.regular)
     app.delegate = delegate
     app.run()

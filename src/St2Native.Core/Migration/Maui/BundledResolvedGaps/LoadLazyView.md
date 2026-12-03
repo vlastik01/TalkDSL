@@ -2,7 +2,7 @@
 
 - **Category:** `Other`
 - **Source:** `LazyViewPage` Load View Now
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

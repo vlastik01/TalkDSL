@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** See SampleMAUI `MigrationGaps/FlexLayout.md`
 - **Message:** MAUI FlexLayout has no direct widget
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling FlexLayout_* share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling FlexLayout_* share subject.
 
 ## Implemented Smalltalk
 

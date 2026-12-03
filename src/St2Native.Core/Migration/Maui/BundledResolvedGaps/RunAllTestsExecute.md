@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `TestAssemblyViewModel` `IsBusy = true`
 - **Message:** Unsupported C# statement: `IsBusy = true;`
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

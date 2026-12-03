@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** MAUI `ImageTouchBehavior` on `Image`
 - **Message:** Hoisted stub `#behavior_ImageTouchBehavior`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `ImageTouchBehavior_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `ImageTouchBehavior_*` share subject.
 
 ## Implemented Smalltalk
 

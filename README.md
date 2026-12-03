@@ -4,7 +4,7 @@
 
 Write declarative UI and deterministic `update:model:` logic in `.st` sources. The same app can be explored in the Live host, migrated from .NET MAUI, and emitted to Swift, Kotlin, or C#.
 
-> Formerly developed as *SmallSharp* / *st2native*. The language and toolchain are TalkDSL; some package and solution names still say SmallSharp while the rename lands.
+> Formerly developed as *TalkDSL* / *st2native*. The language and toolchain are TalkDSL; some package and solution names still say TalkDSL while the rename lands.
 
 ## What you get
 
@@ -63,7 +63,7 @@ git clone https://github.com/vlastik01/TalkDSL.git
 cd TalkDSL
 
 # Build
-dotnet build SmallSharp.sln
+dotnet build TalkDSL.sln
 
 # Live preview (Smalltalk Browser)
 dotnet run --project src/SmalltalkBrowser

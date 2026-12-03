@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `IsStringNullOrEmptyConverterPage` Entry + Label + NullableBoolComponentWithLabel
 - **Message:** Label mirrored raw text; nullable caption was a inert Switch stub.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

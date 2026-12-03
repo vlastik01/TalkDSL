@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** Converter sample custom `NullableBoolComponentWithLabel`
 - **Message:** No direct widget; was a Switch stub.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `NullableBoolComponentWithLabel_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `NullableBoolComponentWithLabel_*` share subject.
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `VariableMultiValueConverterPage` MultiBinding All / Any / GreaterThan + BoxView DataTriggers
 - **Message:** MultiBinding bool conditions and BoxView colors were stubs.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

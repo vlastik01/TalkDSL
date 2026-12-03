@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `UserStoppedTypingBehaviorViewModel.Search`
 - **Message:** Unsupported `PerformedSearches +=` string build.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `Search_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `Search_*` share subject.
 
 ## Implemented Smalltalk
 

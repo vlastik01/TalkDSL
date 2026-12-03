@@ -1,4 +1,4 @@
-// Auto-generated SmallSharp NativeAOT C# Entry Point
+// Auto-generated TalkDSL NativeAOT C# Entry Point
 #nullable enable
 using System;
 using System.Collections.Concurrent;
@@ -8,17 +8,17 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace SmallSharp.Generated;
+namespace TalkDSL.Generated;
 
 public static class Program
 {
     public static void Main(string[] args)
     {
-        Console.WriteLine("=== SmallSharp C# NativeAOT Runner: AsyncTimerApp (Entry: AsyncTimerApp) ===");
+        Console.WriteLine("=== TalkDSL C# NativeAOT Runner: AsyncTimerApp (Entry: AsyncTimerApp) ===");
         var appName = args.FirstOrDefault(a => !a.StartsWith("--")) ?? "AsyncTimerApp";
         var smokeTest = args.Contains("--smoke-test");
 
-        SmallSharpMVUApp? CreateMvuApp(string name) => name switch
+        TalkDSLMVUApp? CreateMvuApp(string name) => name switch
         {
             "AsyncTimerApp" => new AsyncTimerApp(),
             _ => null
@@ -33,28 +33,28 @@ public static class Program
         RunMvuConsole(new AsyncTimerApp(), "AsyncTimerApp", smokeTest);
     }
 
-    private static void RunMvuConsole(SmallSharpMVUApp app, string name, bool smokeTest)
+    private static void RunMvuConsole(TalkDSLMVUApp app, string name, bool smokeTest)
     {
         var mvuLock = new object();
         object? model = null;
-        SmallSharpCmdRunner? runner = null;
+        TalkDSLCmdRunner? runner = null;
         Func<object?, object?> dispatch = null!;
         dispatch = msg =>
         {
-            SmallSharpCmd nextCmd;
+            TalkDSLCmd nextCmd;
             object? nextSub;
             lock (mvuLock)
             {
-                (model, nextCmd) = SmallSharpTransition.Unwrap(app.UpdateModel(msg, model));
+                (model, nextCmd) = TalkDSLTransition.Unwrap(app.UpdateModel(msg, model));
                 nextSub = app.Subscriptions(model);
             }
             runner?.ReconcileSubscriptions(nextSub);
             runner?.Execute(nextCmd);
             return null;
         };
-        using var cmdRunner = new SmallSharpCmdRunner(msg => _ = dispatch(msg));
+        using var cmdRunner = new TalkDSLCmdRunner(msg => _ = dispatch(msg));
         runner = cmdRunner;
-        var (initModel, initCmd) = SmallSharpTransition.Unwrap(app.Init());
+        var (initModel, initCmd) = TalkDSLTransition.Unwrap(app.Init());
         model = initModel;
         cmdRunner.ReconcileSubscriptions(app.Subscriptions(model));
         cmdRunner.Execute(initCmd);
@@ -63,20 +63,20 @@ public static class Program
         {
             object? snap;
             lock (mvuLock) snap = model;
-            Console.WriteLine($"[{name}] {label} -> {SmallSharpRuntime.FormatValue(snap)}");
-            if (app.ViewDispatch(snap, dispatch) is SmallSharpWidget root)
+            Console.WriteLine($"[{name}] {label} -> {TalkDSLRuntime.FormatValue(snap)}");
+            if (app.ViewDispatch(snap, dispatch) is TalkDSLWidget root)
                 PrintWidget(root, 1);
         }
 
         PrintState("init");
-        var buttons = CollectButtons(app.ViewDispatch(model, dispatch) as SmallSharpWidget);
+        var buttons = CollectButtons(app.ViewDispatch(model, dispatch) as TalkDSLWidget);
         if (smokeTest || Console.IsInputRedirected)
         {
             if (buttons.Count > 0)
             {
                 var btn = buttons[^1];
                 Console.WriteLine($"Triggering button '{btn.StringProp("text", "Button")}'...");
-                SmallSharpRuntime.CallBlock(btn.GetProp("onTap"));
+                TalkDSLRuntime.CallBlock(btn.GetProp("onTap"));
                 PrintState("after tap");
             }
             return;
@@ -84,33 +84,33 @@ public static class Program
 
         while (true)
         {
-            buttons = CollectButtons(app.ViewDispatch(model, dispatch) as SmallSharpWidget);
+            buttons = CollectButtons(app.ViewDispatch(model, dispatch) as TalkDSLWidget);
             Console.WriteLine("Actions: " + string.Join(", ", buttons.Select((b, i) => $"[{i + 1}] {b.StringProp("text", "Button")}")) + ", [q] quit");
             Console.Write("> ");
             var input = Console.ReadLine()?.Trim();
             if (string.IsNullOrEmpty(input) || input.Equals("q", StringComparison.OrdinalIgnoreCase)) break;
             if (int.TryParse(input, out var idx) && idx >= 1 && idx <= buttons.Count)
             {
-                SmallSharpRuntime.CallBlock(buttons[idx - 1].GetProp("onTap"));
+                TalkDSLRuntime.CallBlock(buttons[idx - 1].GetProp("onTap"));
                 PrintState("updated");
             }
         }
     }
 
-    private static List<SmallSharpWidget> CollectButtons(SmallSharpWidget? node)
+    private static List<TalkDSLWidget> CollectButtons(TalkDSLWidget? node)
     {
-        var list = new List<SmallSharpWidget>();
+        var list = new List<TalkDSLWidget>();
         if (node is null) return list;
         if (node.Kind == "Button") list.Add(node);
         foreach (var child in node.Children) list.AddRange(CollectButtons(child));
         return list;
     }
 
-    private static void PrintWidget(SmallSharpWidget node, int depth)
+    private static void PrintWidget(TalkDSLWidget node, int depth)
     {
         var indent = new string(' ', depth * 2);
         var props = node.Props.Where(kv => kv.Key != "onTap" && kv.Key != "onChange")
-            .Select(kv => $"{kv.Key}={SmallSharpRuntime.FormatValue(kv.Value)}");
+            .Select(kv => $"{kv.Key}={TalkDSLRuntime.FormatValue(kv.Value)}");
         var propText = string.Join(", ", props);
         Console.WriteLine($"{indent}{node.Kind}({propText})");
         foreach (var child in node.Children) PrintWidget(child, depth + 1);

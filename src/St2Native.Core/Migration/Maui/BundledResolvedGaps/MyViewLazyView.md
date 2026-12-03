@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `MyViewLazyView` / CommunityToolkit LazyView
 - **Message:** No lazy host widget in MVP; placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `MyViewLazyView_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `MyViewLazyView_*` share subject.
 
 ## Implemented Smalltalk
 

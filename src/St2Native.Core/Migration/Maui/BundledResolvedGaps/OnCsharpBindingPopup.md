@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `PopupsViewModel` C# binding popup (`Dictionary<string, object>` query attributes)
 - **Message:** Unsupported local dictionary initializer.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

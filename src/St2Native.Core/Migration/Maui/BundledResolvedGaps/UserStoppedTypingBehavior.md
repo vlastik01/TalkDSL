@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** MAUI `UserStoppedTypingBehavior` on `SearchBar` / `Entry`
 - **Message:** Hoisted `#behavior_UserStoppedTypingBehavior`
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

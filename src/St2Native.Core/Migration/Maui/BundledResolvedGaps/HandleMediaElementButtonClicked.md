@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `MediaElementsPage` gallery navigation button
 - **Message:** Imperative page navigation from a sample chooser page is not automatically wired in MVP.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `HandleMediaElement*ButtonClicked` handlers share the same pattern.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `HandleMediaElement*ButtonClicked` handlers share the same pattern.
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `ColorsConverterPage` Picker + `ColorTo*Converter` bindings / code-behind `HandleSelectedIndexChanged`
 - **Message:** Picker ItemsSource from `typeof(Colors)` + ColorTo* converters not lowered from XAML alone.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

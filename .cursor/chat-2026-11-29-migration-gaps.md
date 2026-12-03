@@ -34,12 +34,12 @@ Pasted pack (CommunityToolkit ByteArrayToImageSourceConverterPage.xaml:33):
 - Category **Other**, message `#todoGap`.
 - That is an **old migrate**: `<ActivityIndicator>` was unsupported; builder fell through because the message didn’t match Handler/control heuristics.
 
-**Current migrator:** `SmallSharpMvuEmitter` composes ActivityIndicator as busy `Label` + `opacity:` from `IsRunning`/`IsVisible`. Diagnostic is **Info**, not Gap. Test: `tests/St2Native.Core.Tests/MauiActivityIndicatorMigrationTests.cs`.
+**Current migrator:** `TalkDSLMvuEmitter` composes ActivityIndicator as busy `Label` + `opacity:` from `IsRunning`/`IsVisible`. Diagnostic is **Info**, not Gap. Test: `tests/St2Native.Core.Tests/MauiActivityIndicatorMigrationTests.cs`.
 
 **Do not** spend agent tokens on that prompt. Re-migrate (or delete old `MigrationGaps/ActivityIndicator*.md`). Expect `Downloading…` + `opacity:` / `isDownloadingImage`, not `[Unsupported MAUI control: ActivityIndicator]`.
 
 ## Code pointers
 
 - `src/St2Native.Core/Migration/Maui/MauiGapSuggestionBuilder.cs` — templates, `WriteGapFiles`, `AgentPromptFor`, `UniqueFileName`
-- `src/St2Native.Core/Migration/Maui/SmallSharpMvuEmitter.cs` — `EmitActivityIndicatorAsBusyLabel`
+- `src/St2Native.Core/Migration/Maui/TalkDSLMvuEmitter.cs` — `EmitActivityIndicatorAsBusyLabel`
 - `src/SmalltalkBrowser/ViewModels/SystemBrowserViewModel.cs` — Migration Gaps tab / copy commands

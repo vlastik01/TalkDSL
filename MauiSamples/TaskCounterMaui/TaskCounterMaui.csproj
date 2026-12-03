@@ -7,7 +7,7 @@
     <SingleProject>true</SingleProject>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <DefaultItemExcludes>$(DefaultItemExcludes);TaskCounterMaui-SmallSharp/**;**/TaskCounterMaui-SmallSharp/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);TaskCounterMaui-TalkDSL/**;**/TaskCounterMaui-TalkDSL/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,9 +16,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="TaskCounterMaui-SmallSharp/**" />
-    <None Remove="TaskCounterMaui-SmallSharp/**" />
-    <EmbeddedResource Remove="TaskCounterMaui-SmallSharp/**" />
-    <MauiXaml Remove="TaskCounterMaui-SmallSharp/**" />
+    <Compile Remove="TaskCounterMaui-TalkDSL/**" />
+    <None Remove="TaskCounterMaui-TalkDSL/**" />
+    <EmbeddedResource Remove="TaskCounterMaui-TalkDSL/**" />
+    <MauiXaml Remove="TaskCounterMaui-TalkDSL/**" />
   </ItemGroup>
 </Project>

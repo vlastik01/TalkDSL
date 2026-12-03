@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `DatePicker` on converter / binding pages
 - **Message:** No first-class `DatePicker` widget in MVP; placeholder Label emitted.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `DatePicker_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `DatePicker_*` share subject.
 
 ## Implemented Smalltalk
 

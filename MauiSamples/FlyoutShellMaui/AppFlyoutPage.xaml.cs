@@ -8,7 +8,7 @@ public partial class AppFlyoutPage : FlyoutPage
         BindingContext = new ViewModels.FlyoutShellViewModel();
 
         // Mac Catalyst / tablet idioms require NavigationPage as Detail for IsPresented toggles.
-        // Applied here so XAML stays free of x:Arguments (which the SmallSharp migrator would treat as a control).
+        // Applied here so XAML stays free of x:Arguments (which the TalkDSL migrator would treat as a control).
         // Also force a visible nav bar — Android often drops the Flyout hamburger otherwise.
         if (Detail is ContentPage detailPage && Detail is not NavigationPage)
         {

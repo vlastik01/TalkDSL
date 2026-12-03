@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `Picker` (e.g. CharactersValidationBehaviorPage)
 - **Message:** No Picker widget in MVP; placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `Picker_*` gaps share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `Picker_*` gaps share subject.
 
 ## Implemented Smalltalk
 

@@ -2,7 +2,7 @@
 
 - **Category:** `Other`
 - **Source:** `UniformItemsLayoutPage` Add Color Box button
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

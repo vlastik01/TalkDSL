@@ -2,8 +2,8 @@
 
 - **Category:** `Other`
 - **Source:** MAUI custom `<MyView>` / LazyView samples
-- **Message:** MAUI control <MyView> does not have a direct built-in SmallSharp widget in MVP; emitted a placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Message:** MAUI control <MyView> does not have a direct built-in TalkDSL widget in MVP; emitted a placeholder Label.
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

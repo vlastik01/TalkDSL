@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `Expander` (Header / Content)
 - **Message:** No Expander widget in MVP; placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `Expander_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `Expander_*` share subject.
 
 ## Implemented Smalltalk
 

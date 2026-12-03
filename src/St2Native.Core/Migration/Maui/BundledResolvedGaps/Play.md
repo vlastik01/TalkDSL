@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `SpeechToTextViewModel.Play` (`CancellationTokenSource` + `SpeakAsync`)
 - **Message:** Unsupported timeout token + TTS await.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

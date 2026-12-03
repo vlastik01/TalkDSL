@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `SelectedItemEventArgsConverterPage` ListView + EventToCommandBehavior ItemSelected
 - **Message:** Need onSelect with row value → handleItemSelected; clear selection after tap.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

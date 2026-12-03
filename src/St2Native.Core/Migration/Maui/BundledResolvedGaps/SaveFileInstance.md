@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `FileSaverViewModel.SaveFileInstance` (`ArePermissionsGranted` guard)
 - **Message:** Unsupported permission await early-return.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

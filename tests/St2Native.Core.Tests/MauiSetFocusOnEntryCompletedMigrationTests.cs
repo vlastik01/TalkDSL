@@ -109,7 +109,7 @@ public class MauiSetFocusOnEntryCompletedMigrationTests
                 """);
 
             var project = MauiProjectScanner.Scan(dir);
-            var emitted = SmallSharpMvuEmitter.Emit(project);
+            var emitted = TalkDSLMvuEmitter.Emit(project);
             Assert.Contains("focusKey: #entry1", emitted.AppStSource, StringComparison.Ordinal);
             Assert.Contains("nextFocusKey: #entry2", emitted.AppStSource, StringComparison.Ordinal);
             Assert.Contains("focusKey: #entry4", emitted.AppStSource, StringComparison.Ordinal);

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `ImageButton` (Icon, tint, source bindings)
 - **Message:** No first-class `ImageButton` in MVP; placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). See also `ChangeColor.md` for tint cycle. Sibling `ImageButton_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). See also `ChangeColor.md` for tint cycle. Sibling `ImageButton_*` share subject.
 
 ## Implemented Smalltalk
 

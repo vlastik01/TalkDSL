@@ -8,15 +8,15 @@ namespace St2Native.Core.Migration.Maui;
 /// <item>Per-output <c>MigrationGaps/*.md</c> with <c>Status: Resolved</c></item>
 /// <item>Bundled catalog embedded in St2Native.Core
 /// (<c>Migration/Maui/BundledResolvedGaps/*.md</c>) — ships with the repo</item>
-/// <item>User catalog <c>~/.smallsharp/maui-resolved-gaps/</c> (override with
-/// <c>SMALLSHARP_MAUI_RESOLVED_GAPS</c>) so machine-local publish still wins</item>
+/// <item>User catalog <c>~/.talkdsl/maui-resolved-gaps/</c> (override with
+/// <c>TALKDSL_MAUI_RESOLVED_GAPS</c>) so machine-local publish still wins</item>
 /// </list>
-/// When <c>SMALLSHARP_MAUI_RESOLVED_GAPS</c> is set, only that directory is loaded
+/// When <c>TALKDSL_MAUI_RESOLVED_GAPS</c> is set, only that directory is loaded
 /// (tests / CI isolation). Otherwise: bundled ∪ user home (user overrides bundled).
 /// </summary>
 public static class MauiResolvedGapStore
 {
-    public const string CatalogEnvVar = "SMALLSHARP_MAUI_RESOLVED_GAPS";
+    public const string CatalogEnvVar = "TALKDSL_MAUI_RESOLVED_GAPS";
 
     /// <summary>Manifest resource name fragment for bundled gap markdown.</summary>
     public const string BundledResourceMarker = "BundledResolvedGaps";
@@ -53,7 +53,7 @@ public static class MauiResolvedGapStore
     }
 
     /// <summary>
-    /// Global catalog directory shared across all MAUI → SmallSharp migrations.
+    /// Global catalog directory shared across all MAUI → TalkDSL migrations.
     /// </summary>
     public static string GetCatalogDirectory()
     {
@@ -62,7 +62,7 @@ public static class MauiResolvedGapStore
             return Path.GetFullPath(env.Trim());
         return Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".smallsharp",
+            ".talkdsl",
             "maui-resolved-gaps");
     }
 
@@ -195,7 +195,7 @@ public static class MauiResolvedGapStore
             {
                 Severity = MauiDiagnosticSeverity.Info,
                 Suggestion =
-                    "Previously resolved (local MigrationGaps, bundled repo catalog, and/or ~/.smallsharp/maui-resolved-gaps).",
+                    "Previously resolved (local MigrationGaps, bundled repo catalog, and/or ~/.talkdsl/maui-resolved-gaps).",
                 GapSuggestion = null
             };
         }
@@ -472,7 +472,7 @@ public static class MauiResolvedGapStore
         // Keep Status: Resolved; note global reuse.
         if (markdown.Contains("**Status:**", StringComparison.OrdinalIgnoreCase))
             return markdown;
-        return markdown.TrimEnd() + "\n\n- **Status:** Resolved (published to SmallSharp maui-resolved-gaps catalog).\n";
+        return markdown.TrimEnd() + "\n\n- **Status:** Resolved (published to TalkDSL maui-resolved-gaps catalog).\n";
     }
 
     private static string SanitizeFileStem(string subject)

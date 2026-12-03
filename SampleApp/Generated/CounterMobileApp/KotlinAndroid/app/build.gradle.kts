@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.smallsharp.generated"
+    namespace = "com.talkdsl.generated"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.smallsharp.countermobileapp"
+        applicationId = "com.talkdsl.countermobileapp"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

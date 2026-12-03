@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `SpeechToTextViewModel` canceled token StopListenAsync
 - **Message:** Local declaration uses unsupported C# expression: `using var canceledTokenSource = new CancellationTokenSource();`
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

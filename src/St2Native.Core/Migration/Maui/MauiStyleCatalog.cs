@@ -5,7 +5,7 @@ namespace St2Native.Core.Migration.Maui;
 
 /// <summary>
 /// Collects MAUI ResourceDictionary Colors/Styles and resolves Static/DynamicResource + Style setters
-/// onto XAML nodes before SmallSharp emission.
+/// onto XAML nodes before TalkDSL emission.
 /// </summary>
 public sealed class MauiStyleCatalog
 {
@@ -438,7 +438,7 @@ public sealed class MauiStyleCatalog
         var parts = rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return parts.Any(p => p.Equals("bin", StringComparison.OrdinalIgnoreCase)
                               || p.Equals("obj", StringComparison.OrdinalIgnoreCase)
-                              || p.EndsWith("-SmallSharp", StringComparison.OrdinalIgnoreCase)
+                              || p.EndsWith("-TalkDSL", StringComparison.OrdinalIgnoreCase)
                               || p.Equals("Generated", StringComparison.OrdinalIgnoreCase));
     }
 }

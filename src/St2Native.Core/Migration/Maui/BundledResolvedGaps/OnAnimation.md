@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `AnimationBehaviorViewModel` `AnimationCommand` / Snackbar
 - **Message:** Unsupported `Snackbar.Make(…).Show`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `OnAnimation_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `OnAnimation_*` share subject.
 
 ## Implemented Smalltalk
 

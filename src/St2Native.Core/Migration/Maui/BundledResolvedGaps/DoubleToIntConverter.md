@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `DoubleToIntConverterPage` Entry + Label with `DoubleToIntConverter`
 - **Message:** Binding converters not lowered into Smalltalk; Label mirrored raw Input.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

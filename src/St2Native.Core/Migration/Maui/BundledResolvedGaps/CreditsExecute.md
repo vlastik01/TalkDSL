@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** See SampleMAUI `MigrationGaps/CreditsExecute.md`
 - **Message:** Unsupported await NavigateTo(PageType.Credits)
-- **Status:** Resolved (bundled SmallSharp catalog). Device-test runners share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Device-test runners share subject.
 
 ## Implemented Smalltalk
 

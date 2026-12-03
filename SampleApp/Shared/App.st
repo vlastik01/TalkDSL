@@ -44,7 +44,7 @@ SmalltalkMVUApp subclass: #TodoApp
 
 TodoApp >> init [
     <protocol: 'mvu-lifecycle'>
-    ^ #{ #items -> #( 'Design SmallSharp AST' 'Extract Native Project' 'Ship Zero-Bridge App' ) }
+    ^ #{ #items -> #( 'Design TalkDSL AST' 'Extract Native Project' 'Ship Zero-Bridge App' ) }
 ]
 
 TodoApp >> update: msg model: model [
@@ -63,7 +63,7 @@ TodoApp >> view: model dispatch: dispatch [
     ^ VerticalStack new
         spacing: 14;
         padding: 20;
-        add: (Label new text: 'SmallSharp Todo List'; fontSize: 24; bold);
+        add: (Label new text: 'TalkDSL Todo List'; fontSize: 24; bold);
         add: (HorizontalStack new
             spacing: 10;
             add: (Button new text: '+ Add Task'; onTap: [ dispatch value: #addSample ]);
@@ -156,7 +156,7 @@ AsyncDemoApp >> view: model dispatch: dispatch [
     ^ VerticalStack new
         spacing: 14;
         padding: 20;
-        add: (Label new text: 'SmallSharp Async MVU Demo'; fontSize: 24; bold);
+        add: (Label new text: 'TalkDSL Async MVU Demo'; fontSize: 24; bold);
         add: (Label new text: ('Status: ', (model at: #status) asString); fontSize: 16);
         add: (Label new text: ('Completed Timers: ', (model at: #ticks) asString); fontSize: 16);
         add: (Label new text: ('Response: ', (model at: #response) asString); fontSize: 14);
@@ -234,7 +234,7 @@ AsyncTimerApp >> view: model dispatch: dispatch [
     ^ VerticalStack new
         spacing: 14;
         padding: 20;
-        add: (Label new text: 'SmallSharp Multitasking (Cmd + Sub)'; fontSize: 22; bold);
+        add: (Label new text: 'TalkDSL Multitasking (Cmd + Sub)'; fontSize: 22; bold);
         add: (Label new text: ('Elapsed Seconds: ', (model at: #seconds) asString); fontSize: 18);
         add: (Label new text: ('Banner: ', (model at: #banner) asString); fontSize: 15);
         add: (Label new text: ('Last Job Result: ', (model at: #result) asString); fontSize: 15);

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `EnumToIntConverterPage` Picker `SelectedIndex` + Label via `EnumToIntConverter`
 - **Message:** Empty ListView stub; Label mirrored enum name instead of underlying int.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

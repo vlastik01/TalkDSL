@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** State / layout converter ViewModels (`ChangeLayoutCommand`)
 - **Message:** Unsupported C# `switch` toggling layout enum (`None` ↔ `Success`).
-- **Status:** Resolved (bundled SmallSharp catalog). No interop / Platforms/*.st.
+- **Status:** Resolved (bundled TalkDSL catalog). No interop / Platforms/*.st.
 
 ## Implemented Smalltalk
 

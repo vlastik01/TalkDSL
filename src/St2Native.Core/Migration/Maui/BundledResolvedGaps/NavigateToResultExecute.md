@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `TestAssemblyViewModel.NavigateToResultExecute`
 - **Message:** Complex conditional `if (testCase == null) return;`
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `NavigateToResultExecute_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `NavigateToResultExecute_*` share subject.
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `ListToStringConverterPage` Label with `ListToStringConverter` Separator=" "
 - **Message:** Label mirrored raw list instead of joined string.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

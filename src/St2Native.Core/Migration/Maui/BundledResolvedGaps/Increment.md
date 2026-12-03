@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `BadgeViewModel` increment (`count++` / `badge.SetCount`)
 - **Message:** Unsupported C# increment statement.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

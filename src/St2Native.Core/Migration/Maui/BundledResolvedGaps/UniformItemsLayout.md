@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `UniformItemsLayout` layout page
 - **Message:** No first-class uniform grid widget; placeholder Label emitted.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `UniformItemsLayout_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `UniformItemsLayout_*` share subject.
 
 ## Implemented Smalltalk
 

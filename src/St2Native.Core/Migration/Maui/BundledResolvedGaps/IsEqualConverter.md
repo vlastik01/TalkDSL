@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `IsEqualConverterPage` Entry + Label DataTrigger with `IsEqualConverter`
 - **Message:** Hollow `inputValueTrigger` match; equality never evaluated.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

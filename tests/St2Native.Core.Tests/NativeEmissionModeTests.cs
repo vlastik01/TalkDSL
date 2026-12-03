@@ -39,7 +39,7 @@ public class NativeEmissionModeTests
         Assert.DoesNotContain("st2native", swift, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("// Source:", kotlin, StringComparison.Ordinal);
         Assert.DoesNotContain("st2native", kotlin, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("SmallSharpDevInspector", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("TalkDSLDevInspector", kotlin, StringComparison.Ordinal);
         Assert.DoesNotContain("#line ", csharp, StringComparison.Ordinal);
         Assert.DoesNotContain("st2native", csharp, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("#line ", desktop, StringComparison.Ordinal);
@@ -60,7 +60,7 @@ public class NativeEmissionModeTests
             Directory.CreateDirectory(System.IO.Path.Combine(path, "Shared"));
             Directory.CreateDirectory(System.IO.Path.Combine(path, "Projects"));
             File.WriteAllText(System.IO.Path.Combine(path, "Projects", "Projects.st"), """
-SmallSharpProject subclass: #CounterMobileProject
+TalkDSLProject subclass: #CounterMobileProject
     instanceVariableNames: ''
     classVariableNames: ''.
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `StateContainerViewModel` NotFoundState switch
 - **Message:** Unsupported switch assigning `NotFoundState`.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

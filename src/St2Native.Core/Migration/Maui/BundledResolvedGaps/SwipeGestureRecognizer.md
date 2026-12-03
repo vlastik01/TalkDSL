@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** MAUI `SwipeGestureRecognizer` on views
 - **Message:** Hoisted stub `#gesture_SwipeGestureRecognizer`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `SwipeGestureRecognizer_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `SwipeGestureRecognizer_*` share subject.
 
 ## Implemented Smalltalk
 

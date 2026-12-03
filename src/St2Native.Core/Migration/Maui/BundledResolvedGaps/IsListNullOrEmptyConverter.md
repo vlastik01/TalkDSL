@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `IsListNullOrEmptyConverterPage` Label + Clear List + CollectionView
 - **Message:** Label mirrored raw list; Clear wrote `#items` instead of `#stringItemSource`.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** See SampleMAUI `MigrationGaps/RatingView.md`
 - **Message:** MAUI RatingView placeholder
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling RatingView_* share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling RatingView_* share subject.
 
 ## Implemented Smalltalk
 

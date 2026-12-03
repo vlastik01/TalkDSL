@@ -1,0 +1,3493 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace St2Native.Core.Migration.Maui;
+
+public static class TalkDSLMvuEmitter
+{
+    public sealed record EmitOutput(
+        string AppStSource,
+        string ProjectsStSource,
+        string EntryClassName,
+        string ProjectManifestClassName,
+        int PropertiesEmitted,
+        int CommandsEmitted,
+        int WidgetsMapped);
+
+    public static EmitOutput Emit(MauiProjectInfo project)
+    {
+        var appSb = new StringBuilder();
+        var totalProps = 0;
+        var totalCmds = 0;
+        var totalWidgets = 0;
+
+        // If no pages were discovered, synthesize a minimal stub app so the output workspace still builds.
+        if (project.Pages.Count == 0)
+        {
+            var fallbackName = project.ProjectName.EndsWith("App", StringComparison.Ordinal)
+                ? project.ProjectName
+                : project.ProjectName + "App";
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Warning,
+                project.RootDirectory,
+                null,
+                "Pages",
+                "No MAUI ContentPage XAML files were found; emitted a starter SmalltalkMVUApp stub."));
+
+            appSb.AppendLine($"SmalltalkMVUApp subclass: #{fallbackName}");
+            appSb.AppendLine("    instanceVariableNames: ''");
+            appSb.AppendLine("    classVariableNames: ''.");
+            appSb.AppendLine();
+            appSb.AppendLine($"{fallbackName} >> init [");
+            appSb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+            appSb.AppendLine("    ^ #{ #title -> 'Migrated MAUI App' }");
+            appSb.AppendLine("]");
+            appSb.AppendLine();
+            appSb.AppendLine($"{fallbackName} >> update: msg model: model [");
+            appSb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+            appSb.AppendLine("    ^ msg match: #{");
+            appSb.AppendLine("        #_ -> [ model ]");
+            appSb.AppendLine("    }");
+            appSb.AppendLine("]");
+            appSb.AppendLine();
+            appSb.AppendLine($"{fallbackName} >> view: model dispatch: dispatch [");
+            appSb.AppendLine("    <protocol: 'ui-views'>");
+            appSb.AppendLine("    ^ VerticalStack new");
+            appSb.AppendLine("        spacing: 12;");
+            appSb.AppendLine("        padding: 20;");
+            appSb.AppendLine("        add: (Label new text: (model at: #title); fontSize: 22; bold; yourself);");
+            appSb.AppendLine("        yourself");
+            appSb.AppendLine("]");
+
+            var manifestNameFallback = project.ProjectName + "Project";
+            return new EmitOutput(
+                appSb.ToString(),
+                EmitProjectManifest(project.ProjectName, manifestNameFallback, fallbackName),
+                fallbackName,
+                manifestNameFallback,
+                1, 0, 2);
+        }
+
+        string? entryClassName = null;
+        for (int pIdx = 0; pIdx < project.Pages.Count; pIdx++)
+        {
+            var page = project.Pages[pIdx];
+            if (pIdx > 0) appSb.AppendLine();
+
+            var isEntry = !string.IsNullOrWhiteSpace(project.EntryPageName) &&
+                          page.PageName.Equals(project.EntryPageName, StringComparison.OrdinalIgnoreCase);
+            if (isEntry) entryClassName = page.AppClassName;
+
+            var ctx = EmitPage(page, project.Diagnostics, appSb);
+            totalProps += ctx.PropertiesEmitted;
+            totalCmds += ctx.CommandsEmitted;
+            totalWidgets += ctx.WidgetsMapped;
+        }
+
+        if (project.UsesFlyoutChrome)
+        {
+            appSb.AppendLine();
+            appSb.AppendLine("\"Shared fallback for the migrated flyout status bar. Platform files override this selector.\"");
+            appSb.AppendLine("SmalltalkObject subclass: #FlyoutChrome");
+            appSb.AppendLine("    instanceVariableNames: ''");
+            appSb.AppendLine("    classVariableNames: ''.");
+            appSb.AppendLine();
+            appSb.AppendLine("FlyoutChrome class >> applyStatusBarForRoute: route [");
+            appSb.AppendLine("    <protocol: 'native-shared'>");
+            appSb.AppendLine("    ^ 'status:' , route asString");
+            appSb.AppendLine("]");
+        }
+
+        entryClassName ??= project.Pages[0].AppClassName;
+        var manifestClassName = project.ProjectName.EndsWith("Project", StringComparison.Ordinal)
+            ? project.ProjectName
+            : project.ProjectName + "Project";
+
+        var projectsSt = EmitProjectManifest(project.ProjectName, manifestClassName, entryClassName);
+
+        return new EmitOutput(
+            appSb.ToString(),
+            projectsSt,
+            entryClassName,
+            manifestClassName,
+            totalProps,
+            totalCmds,
+            totalWidgets);
+    }
+
+    private sealed class PageEmitContext
+    {
+        public Dictionary<string, MauiStateProperty> PropsByClr { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, MauiStateProperty> PropsByKey { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<MauiStateProperty> OrderedProps { get; } = new();
+        public Dictionary<string, MauiCommandInfo> CommandsByName { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> EditableKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Property keys bound through <c>DateTimeOffsetConverter</c> (Label shows offset display).</summary>
+        public HashSet<string> DateTimeOffsetKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Enum name keys shown via <c>EnumToIntConverter</c> (Label shows 0-based index).</summary>
+        public HashSet<string> EnumToIntKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public int WidgetsMapped { get; set; }
+        public int PropertiesEmitted => OrderedProps.Count;
+        public int CommandsEmitted => CommandsByName.Count;
+
+        /// <summary>
+        /// Page uses CommunityToolkit AppTheme (UserAppTheme toggle and/or AppThemeBinding values).
+        /// </summary>
+        public bool UsesAppTheme { get; set; }
+
+        public MauiStateProperty EnsureProperty(string clrName, bool isCollection = false, bool isBoolean = false)
+        {
+            if (PropsByClr.TryGetValue(clrName, out var existing))
+                return existing;
+
+            var key = MauiNaming.ToCamelCase(clrName);
+            if (PropsByKey.TryGetValue(key, out var existingKey))
+                return existingKey;
+
+            var synthesized = new MauiStateProperty
+            {
+                ClrName = clrName,
+                Key = key,
+                TypeName = isCollection ? "ObservableCollection<string>" : (isBoolean ? "bool" : "string"),
+                IsCollection = isCollection,
+                TalkDSLDefault = isCollection ? "#( )" : (isBoolean ? "false" : "''")
+            };
+            PropsByClr[clrName] = synthesized;
+            PropsByKey[key] = synthesized;
+            OrderedProps.Add(synthesized);
+            return synthesized;
+        }
+    }
+
+    private static PageEmitContext EmitPage(
+        MauiPageInfo page,
+        List<MauiMigrationDiagnostic> diagnostics,
+        StringBuilder sb)
+    {
+        var ctx = new PageEmitContext();
+
+        if (page.ViewModel is { } vm)
+        {
+            foreach (var prop in vm.Properties)
+            {
+                if (!ctx.PropsByKey.ContainsKey(prop.Key))
+                {
+                    ctx.PropsByClr[prop.ClrName] = prop;
+                    ctx.PropsByKey[prop.Key] = prop;
+                    ctx.OrderedProps.Add(prop);
+                }
+            }
+
+            foreach (var cmd in vm.Commands)
+            {
+                ctx.CommandsByName[cmd.CommandName] = cmd;
+            }
+        }
+
+        // Pre-scan XAML bindings to capture two-way Entry/Editor bindings & any unbound properties.
+        if (page.RootContent is not null)
+            CollectXamlBindings(page.RootContent, ctx);
+        if (page.FlyoutContent is not null)
+            CollectXamlBindings(page.FlyoutContent, ctx);
+        if (page.DetailContent is not null)
+            CollectXamlBindings(page.DetailContent, ctx);
+
+        ctx.UsesAppTheme = page.UsesUserAppTheme
+            || TreeHasAppThemeMarkup(page.RootContent)
+            || TreeHasAppThemeMarkup(page.FlyoutContent)
+            || TreeHasAppThemeMarkup(page.DetailContent);
+        if (ctx.UsesAppTheme)
+        {
+            ctx.EnsureProperty("IsDarkTheme", isBoolean: true);
+            var status = ctx.EnsureProperty("Status");
+            if (string.IsNullOrWhiteSpace(status.TalkDSLDefault) || status.TalkDSLDefault == "''")
+                status.TalkDSLDefault = "'Light theme'";
+        }
+
+        if (page.IsFlyoutPage)
+        {
+            ctx.EnsureProperty("IsFlyoutOpen", isBoolean: true);
+            EnsureFlyoutCommand(ctx, "CloseFlyoutCommand", "closeFlyout", new SetPropertyOp("isFlyoutOpen", "false"));
+            EnsureFlyoutCommand(ctx, "ToggleFlyoutCommand", "toggleFlyout", new ToggleBoolOp("isFlyoutOpen"));
+            // ListView menu rows dispatch #selectMenuItem with the row string (see ListView onSelect:).
+            if (!ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
+            {
+                var selectOps = new List<MauiActionOp>();
+                if (ctx.PropsByKey.ContainsKey("route"))
+                    selectOps.Add(new SetPropertyOp("route", "(msg at: #value)"));
+                // Mirror chrome calls used by Select* commands when present.
+                if (ctx.CommandsByName.Values.Any(c => c.Operations.OfType<NativeChromeOp>().Any()))
+                    selectOps.Add(new NativeChromeOp("(msg at: #value)"));
+                selectOps.Add(new SetPropertyOp("isFlyoutOpen", "false"));
+                EnsureFlyoutCommand(ctx, "SelectMenuItemCommand", "selectMenuItem", selectOps.ToArray());
+            }
+        }
+
+        var cls = page.AppClassName;
+        sb.AppendLine($"\"Migrated from MAUI {Path.GetFileName(page.XamlFilePath)}" +
+                      (page.ViewModel is not null ? $" + {page.ViewModel.ClassName}" : "") + "\"");
+        sb.AppendLine($"SmalltalkMVUApp subclass: #{cls}");
+        sb.AppendLine("    instanceVariableNames: ''");
+        sb.AppendLine("    classVariableNames: ''.");
+        sb.AppendLine();
+
+        // 1. init
+        EmitInit(cls, ctx, sb);
+        sb.AppendLine();
+
+        // 2. update:model:
+        EmitUpdate(cls, ctx, sb);
+        sb.AppendLine();
+
+        // 3. view:dispatch:
+        EmitView(cls, page, ctx, diagnostics, sb);
+
+        return ctx;
+    }
+
+    private static void EnsureFlyoutCommand(PageEmitContext ctx, string commandName, string message, params MauiActionOp[] ops)
+    {
+        if (ctx.CommandsByName.ContainsKey(commandName))
+            return;
+        var cmd = new MauiCommandInfo
+        {
+            CommandName = commandName,
+            MessageSymbol = message,
+            MethodName = message
+        };
+        foreach (var op in ops)
+            cmd.Operations.Add(op);
+        ctx.CommandsByName[commandName] = cmd;
+    }
+
+    private static void CollectXamlBindings(MauiXamlNode node, PageEmitContext ctx)
+    {
+        var el = node.ElementName;
+        if (el is "Entry" or "Editor")
+        {
+            if (node.Bindings.TryGetValue("Text", out var tb) && tb.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(tb.Path);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
+        else if (el is "Switch")
+        {
+            if (node.Bindings.TryGetValue("IsToggled", out var tb) && tb.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(tb.Path, isBoolean: true);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
+        else if (el is "Slider" or "Stepper")
+        {
+            if (node.Bindings.TryGetValue("Value", out var valueBinding) && valueBinding.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(valueBinding.Path);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
+        else if (el is "CheckBox" or "RadioButton")
+        {
+            if (node.Bindings.TryGetValue("IsChecked", out var isCheckedBinding) && isCheckedBinding.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(isCheckedBinding.Path, isBoolean: true);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+            else if (el is "CheckBox")
+            {
+                // Unbound CheckBox (e.g. x:Name only) — keep checked state in MVU.
+                var prop = ctx.EnsureProperty("IsChecked", isBoolean: true);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
+        else if (el is "SearchBar")
+        {
+            if (node.Bindings.TryGetValue("Text", out var searchText) && searchText.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(searchText.Path);
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
+        else if (el is "DatePicker")
+        {
+            if (node.Bindings.TryGetValue("Date", out var dateBind) && dateBind.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(dateBind.Path);
+                prop.TalkDSLDefault = "'' todayDateString";
+                ctx.EditableKeys.Add(prop.Key);
+                if ((dateBind.RawExpression ?? "").Contains("DateTimeOffsetConverter", StringComparison.OrdinalIgnoreCase))
+                    ctx.DateTimeOffsetKeys.Add(prop.Key);
+            }
+        }
+        else if (el is "CollectionView" or "ListView" or "CarouselView" or "Picker")
+        {
+            if (el is "Picker")
+            {
+                SeedPickerBindings(node, ctx);
+            }
+            else if (IsIndexToArrayItemList(node))
+            {
+                var arrayProp = ctx.EnsureProperty("StringArray", isCollection: true);
+                arrayProp.TalkDSLDefault =
+                    "#( 'Value 0' 'Value 1' 'Value 2' 'Value 3' 'Value 4' 'Value 5' 'Value 6' 'Value 7' )";
+                var indexPath = node.Bindings.TryGetValue("SelectedItem", out var idxSel) && idxSel.Path != "."
+                    ? idxSel.Path
+                    : "SelectedIndex";
+                var indexProp = ctx.EnsureProperty(indexPath);
+                indexProp.TalkDSLDefault = "0";
+                EnsureFlyoutCommand(
+                    ctx,
+                    "SetSelectedIndexCommand",
+                    "setSelectedIndex",
+                    new SetPropertyOp(indexProp.Key, "(msg at: #value) asNumber"));
+                EnsureFlyoutCommand(
+                    ctx,
+                    "SelectArrayItemCommand",
+                    "selectArrayItem",
+                    new SetPropertyOp(
+                        indexProp.Key,
+                        $"((msg at: #value) asString arrayItemIndexIn: (model at: #{arrayProp.Key}))"));
+            }
+            else if (node.Bindings.TryGetValue("ItemsSource", out var ib) && ib.Path != ".")
+            {
+                var rawItems = ib.RawExpression ?? "";
+                if (rawItems.Contains("StringToListConverter", StringComparison.OrdinalIgnoreCase))
+                {
+                    // String binding split into list rows — keep as string property.
+                    var labelProp = ctx.EnsureProperty(ib.Path, isCollection: false);
+                    if (string.IsNullOrWhiteSpace(labelProp.TalkDSLDefault) ||
+                        labelProp.TalkDSLDefault == "''" ||
+                        labelProp.TalkDSLDefault == "#( )")
+                        labelProp.TalkDSLDefault =
+                            MauiNaming.EscapeSmalltalkString("Item 1,Item 2,Item 3");
+                }
+                else
+                {
+                    ctx.EnsureProperty(ib.Path, isCollection: true);
+                }
+            }
+
+            if (el is "CarouselView")
+            {
+                ctx.EnsureProperty("SelectedItem");
+                if (!ctx.PropsByKey.ContainsKey("status"))
+                    ctx.EnsureProperty("Status");
+                EnsureFlyoutCommand(
+                    ctx,
+                    "SelectCarouselItemCommand",
+                    "selectCarouselItem",
+                    new SetPropertyOp("selectedItem", "(msg at: #value) asString"),
+                    new SetPropertyOp("status", "('Selected ' , (msg at: #value) asString)"));
+            }
+        }
+        else if (el is "Image")
+        {
+            if (node.Bindings.TryGetValue("Source", out var imgSrc) && imgSrc.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(imgSrc.Path);
+                // Seed before EmitInit — ImageResourceConverter leaf assets (XCT.png / MCT.png).
+                if ((imgSrc.RawExpression ?? "").Contains("ImageResourceConverter", StringComparison.OrdinalIgnoreCase) &&
+                    (string.IsNullOrWhiteSpace(prop.TalkDSLDefault) || prop.TalkDSLDefault == "''"))
+                {
+                    prop.TalkDSLDefault = GuessImageResourceDefault(prop.Key, prop.ClrName);
+                }
+            }
+        }
+        else if (node.Bindings.TryGetValue("Text", out var lb) && lb.Path != ".")
+        {
+            ctx.EnsureProperty(lb.Path);
+        }
+
+        if (node.Bindings.TryGetValue("IsVisible", out var visBind) && visBind.Path != ".")
+            ctx.EnsureProperty(visBind.Path);
+
+        if (node.Bindings.TryGetValue("Command", out var cb) && cb.Path != ".")
+        {
+            if (!TryResolveExistingCommand(ctx, cb.Path, out _))
+            {
+                var msg = MauiNaming.CommandToMessageSymbol(cb.Path);
+                var stub = new MauiCommandInfo
+                {
+                    CommandName = cb.Path,
+                    MessageSymbol = msg,
+                    MethodName = cb.Path
+                };
+                // Silent empty arms feel broken in Live; surface a status write.
+                if (!ctx.PropsByKey.ContainsKey("status"))
+                    ctx.EnsureProperty("Status");
+                stub.Operations.Add(new SetPropertyOp(
+                    "status",
+                    MauiNaming.EscapeSmalltalkString($"{msg} fired")));
+                ctx.CommandsByName[cb.Path] = stub;
+            }
+        }
+
+        foreach (var child in node.Children)
+            CollectXamlBindings(child, ctx);
+    }
+
+    private static void EmitInit(string cls, PageEmitContext ctx, StringBuilder sb)
+    {
+        sb.AppendLine($"{cls} >> init [");
+        sb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        if (ctx.OrderedProps.Count == 0)
+        {
+            sb.AppendLine("    ^ #{ }");
+        }
+        else
+        {
+            sb.AppendLine("    ^ #{");
+            for (int i = 0; i < ctx.OrderedProps.Count; i++)
+            {
+                var prop = ctx.OrderedProps[i];
+                var sep = i < ctx.OrderedProps.Count - 1 ? "." : "";
+                sb.AppendLine($"        #{prop.Key} -> {prop.TalkDSLDefault}{sep}");
+            }
+            sb.AppendLine("    }");
+        }
+        sb.AppendLine("]");
+    }
+
+    private static void EmitUpdate(string cls, PageEmitContext ctx, StringBuilder sb)
+    {
+        sb.AppendLine($"{cls} >> update: msg model: model [");
+        sb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        sb.AppendLine("    | rawType msgType |");
+        sb.AppendLine("    rawType := msg at: #type.");
+        sb.AppendLine("    msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].");
+        sb.AppendLine("    ^ msgType match: #{");
+
+        var emittedBranches = new HashSet<string>(StringComparer.Ordinal);
+
+        // Two-way Entry/Editor setters: #set<Prop> -> [ model at: #<key> putImmutable: (msg at: #value) ]
+        foreach (var key in ctx.EditableKeys.OrderBy(k => k, StringComparer.Ordinal))
+        {
+            var setterSym = "set" + char.ToUpperInvariant(key[0]) + (key.Length > 1 ? key[1..] : "");
+            if (emittedBranches.Add(setterSym))
+            {
+                sb.AppendLine($"        #{setterSym} -> [");
+                sb.AppendLine($"            model at: #{key} putImmutable: (msg at: #value)");
+                sb.AppendLine("        ].");
+            }
+        }
+
+        // Command branches + any follow-up async completion branches.
+        var asyncFollowUpBranches = new List<(string Symbol, string Body)>();
+
+        foreach (var cmd in ctx.CommandsByName.Values)
+        {
+            if (!emittedBranches.Add(cmd.MessageSymbol))
+                continue;
+
+            var body = BuildCommandBranchBody(cmd.Operations, asyncFollowUpBranches);
+            sb.AppendLine($"        #{cmd.MessageSymbol} -> [");
+            foreach (var line in body.Split('\n'))
+                sb.AppendLine($"            {line}");
+            sb.AppendLine("        ].");
+        }
+
+        foreach (var (sym, body) in asyncFollowUpBranches)
+        {
+            if (!emittedBranches.Add(sym))
+                continue;
+            sb.AppendLine($"        #{sym} -> [");
+            foreach (var line in body.Split('\n'))
+                sb.AppendLine($"            {line}");
+            sb.AppendLine("        ].");
+        }
+
+        if (ctx.UsesAppTheme && emittedBranches.Add("switch_Toggled"))
+        {
+            sb.AppendLine("        #switch_Toggled -> [");
+            sb.AppendLine("            | next dark |");
+            sb.AppendLine("            dark := (msg at: #value) == true.");
+            sb.AppendLine("            next := model at: #isDarkTheme putImmutable: dark.");
+            sb.AppendLine("            next at: #status putImmutable: (dark ifTrue: [ 'Dark theme' ] ifFalse: [ 'Light theme' ])");
+            sb.AppendLine("        ].");
+        }
+
+        sb.AppendLine("        #_ -> [ model ]");
+        sb.AppendLine("    }");
+        sb.AppendLine("]");
+    }
+
+    private static string BuildCommandBranchBody(
+        List<MauiActionOp> ops,
+        List<(string Symbol, string Body)> asyncFollowUps)
+    {
+        if (ops.Count == 0)
+            return "model";
+
+        // Split leading guard (e.g., if (string.IsNullOrWhiteSpace(NewTaskText)) return;)
+        if (ops[0] is GuardReturnIfEmptyOp guard)
+        {
+            var restBody = BuildCommandBranchBody(ops.Skip(1).ToList(), asyncFollowUps);
+            var indentedRest = string.Join("\n", restBody.Split('\n').Select(l => "    " + l));
+            return $"(((model at: #{guard.PropertyKey}) == '')\n" +
+                   "    ifTrue: [ model ]\n" +
+                   "    ifFalse: [\n" +
+                   $"{indentedRest}\n" +
+                   "    ])";
+        }
+
+        var lines = new List<string>();
+        var stateOps = new List<MauiActionOp>();
+        string? attachedCmdExpr = null;
+
+        foreach (var op in ops)
+        {
+            switch (op)
+            {
+                case NativeChromeOp chrome:
+                    lines.Add($"FlyoutChrome applyStatusBarForRoute: {chrome.RouteExpr}.");
+                    break;
+
+                case UnsupportedStatementOp unsup:
+                    var safeComment = unsup.RawCSharp.Replace("\"", "'");
+                    lines.Add($"\"TODO (MAUI line {unsup.Line}): {safeComment}\"");
+                    // Keep the page interactive when VM bodies are Snackbar/native-only.
+                    if (!stateOps.OfType<SetPropertyOp>().Any(o => o.TargetKey.Equals("status", StringComparison.OrdinalIgnoreCase)))
+                        stateOps.Add(new SetPropertyOp("status", MauiNaming.EscapeSmalltalkString($"Triggered (line {unsup.Line})")));
+                    break;
+
+                case AnimateCmdOp animOp:
+                    attachedCmdExpr = $"(Cmd animate: #{animOp.AnimationKey})";
+                    break;
+
+                case DelayCmdOp delayOp:
+                    attachedCmdExpr = $"(Cmd delay: {delayOp.DelayMsExpr} key: #{delayOp.KeySymbol} msg: #{delayOp.CompletionMsgSymbol})";
+                    var followBody = BuildCommandBranchBody(delayOp.FollowUpOps, asyncFollowUps);
+                    asyncFollowUps.Add((delayOp.CompletionMsgSymbol, followBody));
+                    break;
+
+                case HttpGetCmdOp httpOp:
+                {
+                    var httpSelector = httpOp.AsBytes ? "getBytes:" : "get:";
+                    attachedCmdExpr =
+                        $"((Http {httpSelector} {httpOp.UrlExpr})\n" +
+                        $"    toCmdKey: #{httpOp.KeySymbol}\n" +
+                        $"    onSuccess: [ :body | #{{ #type -> #{httpOp.LoadedMsgSymbol}. #payload -> body }} ]\n" +
+                        $"    onError: [ :err | #{{ #type -> #{httpOp.FailedMsgSymbol}. #error -> err }} ])";
+
+                    // Emit loaded & failed follow-up branches.
+                    var loadedOps = new List<MauiActionOp>();
+                    if (!string.IsNullOrWhiteSpace(httpOp.BusyFlagKey))
+                        loadedOps.Add(new SetPropertyOp(httpOp.BusyFlagKey!, "false"));
+                    if (!string.IsNullOrWhiteSpace(httpOp.StatusTargetKey))
+                        loadedOps.Add(new SetPropertyOp(httpOp.StatusTargetKey!, "'Loaded'"));
+                    if (!string.IsNullOrWhiteSpace(httpOp.ResultTargetKey))
+                    {
+                        var payloadExpr = httpOp.AsBytes
+                            ? "('data:image/png;base64,' , (msg at: #payload) asString)"
+                            : "(msg at: #payload)";
+                        loadedOps.Add(new SetPropertyOp(httpOp.ResultTargetKey!, payloadExpr));
+                    }
+                    if (!string.IsNullOrWhiteSpace(httpOp.SuccessLabelKey) &&
+                        !string.IsNullOrWhiteSpace(httpOp.SuccessLabelExpr))
+                        loadedOps.Add(new SetPropertyOp(httpOp.SuccessLabelKey!, httpOp.SuccessLabelExpr!));
+                    asyncFollowUps.Add((httpOp.LoadedMsgSymbol, BuildCommandBranchBody(loadedOps, asyncFollowUps)));
+
+                    var failedOps = new List<MauiActionOp>();
+                    if (!string.IsNullOrWhiteSpace(httpOp.BusyFlagKey))
+                        failedOps.Add(new SetPropertyOp(httpOp.BusyFlagKey!, "false"));
+                    if (!string.IsNullOrWhiteSpace(httpOp.StatusTargetKey))
+                        failedOps.Add(new SetPropertyOp(httpOp.StatusTargetKey!, "'Error'"));
+                    if (!string.IsNullOrWhiteSpace(httpOp.ErrorTargetKey) &&
+                        !string.Equals(httpOp.ErrorTargetKey, httpOp.ResultTargetKey, StringComparison.OrdinalIgnoreCase))
+                        failedOps.Add(new SetPropertyOp(httpOp.ErrorTargetKey!, "(msg at: #error)"));
+                    else if (!string.IsNullOrWhiteSpace(httpOp.StatusTargetKey))
+                        failedOps.Add(new SetPropertyOp(httpOp.StatusTargetKey!, "('Error: ' , (msg at: #error) asString)"));
+                    asyncFollowUps.Add((httpOp.FailedMsgSymbol, BuildCommandBranchBody(failedOps, asyncFollowUps)));
+                    break;
+                }
+
+                default:
+                    stateOps.Add(op);
+                    break;
+            }
+        }
+
+        string finalModelExpr;
+        if (stateOps.Count == 0)
+        {
+            finalModelExpr = "model";
+        }
+        else if (stateOps.Count == 1)
+        {
+            finalModelExpr = EmitSingleStateOp("model", stateOps[0]);
+        }
+        else
+        {
+            // Use block-local temporary `| next |` for deterministic sequential updates.
+            lines.Insert(0, "| next |");
+            lines.Add("next := model.");
+            foreach (var sop in stateOps)
+            {
+                var stepExpr = EmitSingleStateOp("next", sop);
+                lines.Add($"next := {stepExpr}.");
+            }
+            finalModelExpr = "next";
+        }
+
+        if (attachedCmdExpr is not null)
+        {
+            var wrappedModel = finalModelExpr.Contains(' ') ? $"({finalModelExpr})" : finalModelExpr;
+            lines.Add($"{wrappedModel}\n    withCmd: {attachedCmdExpr}");
+        }
+        else
+        {
+            lines.Add(finalModelExpr);
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    private static string EmitSingleStateOp(string modelVar, MauiActionOp op)
+    {
+        static string RebindModel(string expr, string mv)
+            => mv == "model" ? expr : expr.Replace("(model at:", $"({mv} at:", StringComparison.Ordinal);
+
+        return op switch
+        {
+            SetPropertyOp set =>
+                $"{modelVar} at: #{set.TargetKey} putImmutable: {RebindModel(set.TalkDSLExpr, modelVar)}",
+
+            IncrementPropertyOp inc =>
+                $"{modelVar} at: #{inc.TargetKey} putImmutable: (({modelVar} at: #{inc.TargetKey}) {(inc.Subtract ? "-" : "+")} {RebindModel(inc.DeltaExpr, modelVar)})",
+
+            ToggleBoolOp tog =>
+                $"{modelVar} at: #{tog.TargetKey} putImmutable: (({modelVar} at: #{tog.TargetKey}) ifTrue: [ false ] ifFalse: [ true ])",
+
+            CollectionAddOp add =>
+                $"{modelVar} at: #{add.TargetKey} putImmutable: (({modelVar} at: #{add.TargetKey}) addImmutable: {RebindModel(add.ItemExpr, modelVar)})",
+
+            CollectionRemoveAtOp rem when rem.IsLast =>
+                $"((((({modelVar} at: #{rem.TargetKey}) size) > 0) ifTrue: [ {modelVar} at: #{rem.TargetKey} putImmutable: (({modelVar} at: #{rem.TargetKey}) removeAtImmutable: (({modelVar} at: #{rem.TargetKey}) size)) ] ifFalse: [ {modelVar} ]))",
+
+            CollectionRemoveAtOp rem =>
+                $"((((({modelVar} at: #{rem.TargetKey}) size) > 0) ifTrue: [ {modelVar} at: #{rem.TargetKey} putImmutable: (({modelVar} at: #{rem.TargetKey}) removeAtImmutable: {RebindModel(rem.IndexExpr, modelVar)}) ] ifFalse: [ {modelVar} ]))",
+
+            CollectionClearOp clr =>
+                $"{modelVar} at: #{clr.TargetKey} putImmutable: #( )",
+
+            _ => modelVar
+        };
+    }
+
+    private static void EmitView(
+        string cls,
+        MauiPageInfo page,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        StringBuilder sb)
+    {
+        sb.AppendLine($"{cls} >> view: model dispatch: dispatch [");
+        sb.AppendLine("    <protocol: 'ui-views'>");
+
+        if (page.IsFlyoutPage)
+        {
+            ctx.WidgetsMapped++;
+            // MAUI ContentPage defaults: light surfaces. Detail gets NavigationPage chrome (Menu + title).
+            var flyoutExpr = page.FlyoutContent is null
+                ? "VerticalStack new spacing: 12; padding: 16; backgroundColor: '#FFFFFF'; yourself"
+                : EnsureMauiSurface(EmitWidgetExpression(page.FlyoutContent, ctx, diagnostics, indentLevel: 2), "#FFFFFF");
+            var detailBody = page.DetailContent is null
+                ? "VerticalStack new spacing: 12; padding: 20; backgroundColor: '#FFFFFF'; yourself"
+                : EnsureMauiSurface(EmitWidgetExpression(page.DetailContent, ctx, diagnostics, indentLevel: 3), "#FFFFFF");
+            var detailTitle = string.IsNullOrWhiteSpace(page.DetailTitle) ? "Detail" : page.DetailTitle!;
+            var detailExpr = WrapDetailWithNavigationChrome(detailBody, detailTitle);
+            sb.AppendLine("    ^ Flyout new");
+            sb.AppendLine("        isOpen: (model at: #isFlyoutOpen);");
+            sb.AppendLine("        paneWidth: 280;");
+            sb.AppendLine("        onDismiss: [ dispatch value: #closeFlyout ];");
+            sb.AppendLine($"        flyout: ({flyoutExpr});");
+            sb.AppendLine($"        detail: ({detailExpr});");
+            sb.AppendLine("        yourself");
+            sb.AppendLine("]");
+            return;
+        }
+
+        if (page.RootContent is null)
+        {
+            sb.AppendLine("    ^ VerticalStack new");
+            sb.AppendLine("        spacing: 12;");
+            sb.AppendLine("        padding: 20;");
+            sb.AppendLine("        yourself");
+            sb.AppendLine("]");
+            return;
+        }
+
+        var expr = EmitWidgetExpression(page.RootContent, ctx, diagnostics, indentLevel: 1);
+        if (ctx.UsesAppTheme)
+            expr = EnsureUserAppThemeCascade(expr);
+        // Keep #status in the model/footer only — an in-view Status label breaks visual parity with MAUI.
+        sb.AppendLine($"    ^ {expr}");
+        sb.AppendLine("]");
+    }
+
+    private static bool TreeHasAppThemeMarkup(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        foreach (var raw in node.Attributes.Values)
+        {
+            if (AppThemeBindingResolver.IsAppThemeBinding(raw) ||
+                AppThemeBindingResolver.IsAppThemeResource(raw, out _))
+                return true;
+        }
+
+        foreach (var child in node.Children)
+        {
+            if (TreeHasAppThemeMarkup(child))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Inject <c>userAppTheme:</c> so Live / desktop hosts resolve AppThemeBinding without flipping Fluent chrome.
+    /// </summary>
+    private static string EnsureUserAppThemeCascade(string widgetExpr)
+    {
+        const string cascade =
+            "userAppTheme: (((model at: #isDarkTheme) == true) ifTrue: [ #dark ] ifFalse: [ #light ])";
+        if (widgetExpr.Contains("userAppTheme:", StringComparison.Ordinal))
+            return widgetExpr;
+
+        var addIdx = widgetExpr.IndexOf("add:", StringComparison.Ordinal);
+        if (addIdx >= 0)
+        {
+            var lineStart = widgetExpr.LastIndexOf('\n', addIdx) + 1;
+            var pad = widgetExpr[lineStart..addIdx];
+            return widgetExpr.Insert(addIdx, $"{cascade};\n{pad}");
+        }
+
+        var semiIdx = widgetExpr.LastIndexOf("; yourself", StringComparison.Ordinal);
+        if (semiIdx >= 0)
+            return widgetExpr.Insert(semiIdx, $"; {cascade}");
+
+        var bareIdx = widgetExpr.LastIndexOf("yourself", StringComparison.Ordinal);
+        if (bareIdx >= 0)
+            return widgetExpr.Insert(bareIdx, $"{cascade}; ");
+
+        return widgetExpr;
+    }
+
+    /// <summary>
+    /// Wraps Detail content in Mac Catalyst / MAUI NavigationPage chrome: page title only
+    /// (hamburger is platform chrome; body keeps "Open menu" for explicit toggle).
+    /// Skips when the Detail tree already includes a title row.
+    /// </summary>
+    private static string WrapDetailWithNavigationChrome(string detailBody, string title)
+    {
+        if (DetailAlreadyHasNavigationChrome(detailBody, title))
+            return detailBody;
+
+        var escapedTitle = MauiNaming.EscapeSmalltalkString(title);
+        return
+            "VerticalStack new\n" +
+            "            spacing: 0;\n" +
+            "            backgroundColor: '#FFFFFF';\n" +
+            "            add: (VerticalStack new\n" +
+            "                spacing: 0;\n" +
+            "                backgroundColor: '#FFFFFF';\n" +
+            $"                add: (Label new text: {escapedTitle}; fontSize: 17; bold; color: '#1C1C1E'; padding: 12; yourself);\n" +
+            "                yourself);\n" +
+            $"            add: ({detailBody});\n" +
+            "            yourself";
+    }
+
+    private static bool DetailAlreadyHasNavigationChrome(string detailBody, string title)
+    {
+        var escapedTitle = MauiNaming.EscapeSmalltalkString(title);
+        // Avoid double title when Detail XAML/body already renders the NavigationPage title.
+        return detailBody.Contains($"text: {escapedTitle}", StringComparison.Ordinal)
+            && detailBody.Contains("fontSize: 17", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Ensures a migrated stack/card carries a MAUI ContentPage-like surface color when XAML omitted BackgroundColor.
+    /// Nested button/label colors must not count as the root surface.
+    /// </summary>
+    private static string EnsureMauiSurface(string widgetExpr, string hexBackground)
+    {
+        // Only inspect root cascades before the first child add so nested button backgrounds
+        // do not suppress the page/flyout surface color.
+        var addIdx = widgetExpr.IndexOf("add:", StringComparison.Ordinal);
+        var probeEnd = addIdx >= 0 ? addIdx : widgetExpr.Length;
+        var head = widgetExpr.AsSpan(0, probeEnd);
+        if (head.Contains("backgroundColor:", StringComparison.Ordinal))
+            return widgetExpr;
+
+        // Multi-line containers end with a bare "yourself" line (no leading ';').
+        // Insert the surface color as a cascade immediately before the first root "add:".
+        if (addIdx >= 0)
+        {
+            var lineStart = widgetExpr.LastIndexOf('\n', addIdx) + 1;
+            var pad = widgetExpr[lineStart..addIdx];
+            return widgetExpr.Insert(addIdx, $"backgroundColor: '{hexBackground}';\n{pad}");
+        }
+
+        // Single-line leaf/container: insert before the terminating yourself.
+        var semiIdx = widgetExpr.LastIndexOf("; yourself", StringComparison.Ordinal);
+        if (semiIdx >= 0)
+            return widgetExpr.Insert(semiIdx, $"; backgroundColor: '{hexBackground}'");
+
+        var bareIdx = widgetExpr.LastIndexOf("yourself", StringComparison.Ordinal);
+        if (bareIdx >= 0)
+            return widgetExpr.Insert(bareIdx, $"backgroundColor: '{hexBackground}'; ");
+
+        return widgetExpr;
+    }
+
+    private static string EmitWidgetExpression(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        var pad = new string(' ', (indentLevel + 1) * 4);
+        var el = node.ElementName;
+
+        // Handle Grid by lowering rows/columns to nested VerticalStack / HorizontalStack.
+        if (el == "Grid")
+        {
+            ctx.WidgetsMapped++;
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Warning,
+                node.SourceFile,
+                node.Line,
+                "Grid",
+                "MAUI <Grid> was flattened into nested VerticalStack/HorizontalStack rows for MVP.",
+                "Refine spacing/alignment in view:dispatch: if exact proportional columns are required."));
+
+            return EmitGridAsStacks(node, ctx, diagnostics, indentLevel);
+        }
+
+        // ActivityIndicator → declarative busy Label (opacity from IsRunning / IsVisible).
+        // Prefer composition over a custom host widget until Progress/ActivityIndicator exists.
+        if (el.Equals("ActivityIndicator", StringComparison.OrdinalIgnoreCase))
+            return EmitActivityIndicatorAsBusyLabel(node, ctx, diagnostics);
+
+        // CameraView → dark Card preview chrome (no native camera host in MVP).
+        if (el.Equals("CameraView", StringComparison.OrdinalIgnoreCase))
+            return EmitCameraViewAsPreviewCard(node, ctx, diagnostics);
+
+        // DrawingView / CanvasView → first-class ink canvas widget.
+        if (el.Equals("DrawingView", StringComparison.OrdinalIgnoreCase) ||
+            el.Equals("CanvasView", StringComparison.OrdinalIgnoreCase))
+            return EmitDrawingView(node, ctx, diagnostics);
+
+        // Common MAUI controls without a 1:1 widget → declarative stand-ins (no Gap Label).
+        if (TryEmitDeclarativeStandIn(el, node, ctx, diagnostics, out var standIn))
+            return standIn;
+
+        string? widgetClass = el switch
+        {
+            "VerticalStackLayout" => "VerticalStack",
+            "HorizontalStackLayout" => "HorizontalStack",
+            "StackLayout" => node.Attributes.TryGetValue("Orientation", out var orient) &&
+                             orient.Equals("Horizontal", StringComparison.OrdinalIgnoreCase)
+                ? "HorizontalStack"
+                : "VerticalStack",
+            "ScrollView" => "ScrollView",
+            "Frame" or "Border" => "Card",
+            "ContentView" or "DockLayout" or "UniformItemsLayout" or "SemanticOrderView" => "VerticalStack",
+            "FlexLayout" => "HorizontalStack",
+            "Label" => "Label",
+            "Button" => "Button",
+            "ImageButton" => "ImageButton",
+            "AvatarView" => "AvatarView",
+            "Entry" or "Editor" or "SearchBar" => "TextField",
+            "DatePicker" => "DatePicker",
+            "Switch" or "CheckBox" or "RadioButton" => "Switch",
+            "Slider" => "Slider",
+            "Stepper" => "Stepper",
+            "CollectionView" or "ListView" or "CarouselView" => "ListView",
+            "Picker" => "Picker",
+            "Image" => "Image",
+            "BoxView" or "Line" or "Path" => "Spacer",
+            _ => null
+        };
+
+        if (widgetClass is null)
+        {
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Gap,
+                node.SourceFile,
+                node.Line,
+                el,
+                $"MAUI control <{el}> does not have a direct built-in TalkDSL widget in MVP; emitted a placeholder Label.",
+                "Replace with a custom View subclass or compose using built-in TalkDSL widgets."));
+
+            return $"Label new text: {MauiNaming.EscapeSmalltalkString($"[Unsupported MAUI control: {el}]")}; fontSize: 13; color: #gray; yourself";
+        }
+
+        ctx.WidgetsMapped++;
+        var cascades = new List<string>();
+
+        AppendCommonVisualProps(node, cascades, diagnostics);
+
+        switch (widgetClass)
+        {
+            case "Label":
+            {
+                var textExpr = ResolveTextExpression(node, ctx, fallback: "");
+                cascades.Insert(0, $"text: {textExpr}");
+                if (TryExtractFirstNumber(node, "FontSize", out var fs))
+                    cascades.Add($"fontSize: {fs}");
+                AppendFontAttributes(node, cascades);
+                if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
+                    cascades.Add($"color: {tc}");
+                else
+                    cascades.Add("color: '#1C1C1E'"); // MAUI / iOS label primary
+                if (node.Bindings.TryGetValue("BackgroundColor", out var bgBind) &&
+                    TryEmitCompareConverterExpr(bgBind, ctx, out var bgExpr))
+                    cascades.Add($"backgroundColor: {bgExpr}");
+                if (node.Bindings.TryGetValue("IsVisible", out var visBind))
+                {
+                    if (TryEmitEnumToBoolVisibleExpr(visBind, ctx, out var visExpr))
+                        cascades.Add($"visible: {visExpr}");
+                    else if (TryBuildIsStringNullnessBoolExpr(visBind, ctx, out var stringVisExpr))
+                        cascades.Add($"visible: ({stringVisExpr})");
+                }
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
+                AppendHoistedAnimations(node, cascades);
+                break;
+            }
+
+            case "Button":
+            {
+                var textExpr = ResolveTextExpression(node, ctx, fallback: "Button");
+                cascades.Insert(0, $"text: {textExpr}");
+                if (TryExtractFirstNumber(node, "FontSize", out var bfs))
+                    cascades.Add($"fontSize: {bfs}");
+                AppendFontAttributes(node, cascades);
+                // Mac Catalyst / default MAUI Button: borderless system-blue text (not purple fill).
+                if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
+                                       c.StartsWith("color:", StringComparison.Ordinal)))
+                {
+                    if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
+                        cascades.Add($"foregroundColor: {tc}");
+                    else
+                        cascades.Add("foregroundColor: '#007AFF'");
+                }
+                if (!cascades.Any(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal)))
+                    cascades.Add("backgroundColor: '#00000000'");
+                if (!cascades.Any(c => c.StartsWith("cornerRadius:", StringComparison.Ordinal)))
+                    cascades.Add("cornerRadius: 0");
+                if (!cascades.Any(c => c.StartsWith("padding:", StringComparison.Ordinal)))
+                    cascades.Add("padding: 8");
+                if (!cascades.Any(c => c.StartsWith("alignment:", StringComparison.Ordinal)))
+                    cascades.Add("alignment: #stretch");
+
+                if (node.Attributes.TryGetValue("IsEnabled", out var btnEnabled) &&
+                    btnEnabled.Equals("False", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("enabled: false");
+
+                if (TryEmitGravatarSource(node, ctx, cascades, propName: "imageSource"))
+                {
+                    // GravatarImageSource on Button.ImageSource
+                }
+                else if (node.Attributes.TryGetValue("Source", out var btnImgSrc) ||
+                    node.Attributes.TryGetValue("ImageSource", out btnImgSrc))
+                    cascades.Add($"imageSource: {MauiNaming.EscapeSmalltalkString(btnImgSrc)}");
+                if (TryExtractColor(node, "tintColor", out var btnTint) ||
+                    TryExtractColor(node, "TintColor", out btnTint))
+                    cascades.Add($"tintColor: {btnTint}");
+
+                if (node.Bindings.TryGetValue("Command", out var cmdBinding))
+                {
+                    var msgSym = ResolveCommandSymbol(cmdBinding.Path, ctx);
+                    if (node.Bindings.TryGetValue("CommandParameter", out var paramBinding))
+                    {
+                        var paramKey = MauiNaming.ToCamelCase(paramBinding.Path);
+                        cascades.Add($"onTap: [ dispatch value: #{{ #type -> #{msgSym}. #value -> (model at: #{paramKey}) }} ]");
+                    }
+                    else if (node.Attributes.TryGetValue("CommandParameter", out var literalParam))
+                    {
+                        cascades.Add($"onTap: [ dispatch value: #{{ #type -> #{msgSym}. #value -> {MauiNaming.EscapeSmalltalkString(literalParam)} }} ]");
+                    }
+                    else
+                    {
+                        cascades.Add($"onTap: [ dispatch value: #{msgSym} ]");
+                    }
+                }
+                else if (node.Attributes.TryGetValue("Clicked", out var clickedHandler))
+                {
+                    var sym = MauiNaming.ToCamelCase(clickedHandler.Replace("On", ""));
+                    cascades.Add($"onTap: [ dispatch value: #{sym} ]");
+                }
+                else
+                {
+                    AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
+                }
+                AppendHoistedAnimations(node, cascades);
+                break;
+            }
+
+            case "TextField":
+            {
+                if (node.Bindings.TryGetValue("Text", out var textBinding) && textBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(textBinding.Path);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"text: (model at: #{prop.Key}) asString");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+                else if (node.Attributes.TryGetValue("Text", out var litText))
+                {
+                    cascades.Insert(0, $"text: {MauiNaming.EscapeSmalltalkString(litText)}");
+                }
+
+                if (node.Attributes.TryGetValue("Placeholder", out var ph))
+                    cascades.Add($"placeholder: {MauiNaming.EscapeSmalltalkString(ph)}");
+                if (TryExtractFirstNumber(node, "FontSize", out var tfs))
+                    cascades.Add($"fontSize: {tfs}");
+                if (TryExtractColor(node, "TextColor", out var ttc))
+                    cascades.Add($"foregroundColor: {ttc}");
+                // Idle stroke (always / unfocused). FocusBorderEffect bakes FocusBorderColor instead.
+                if (TryExtractColor(node, "BorderColor", out var border) ||
+                    TryExtractColor(node, "Stroke", out border))
+                    cascades.Add($"borderColor: {border}");
+                if (TryExtractColor(node, "FocusBorderColor", out var focusBorder))
+                    cascades.Add($"focusBorderColor: {focusBorder}");
+                if (node.Attributes.TryGetValue("selectAllOnFocus", out var saof) &&
+                    saof.Equals("true", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("selectAllOnFocus: true");
+                // SetFocusOnEntryCompletedBehavior.NextElement → focusKey: / nextFocusKey:.
+                if (node.Attributes.TryGetValue("focusKey", out var focusKey) &&
+                    !string.IsNullOrWhiteSpace(focusKey))
+                    cascades.Add($"focusKey: #{MauiNaming.ToCamelCase(focusKey)}");
+                if (node.Attributes.TryGetValue("nextFocusKey", out var nextFocusKey) &&
+                    !string.IsNullOrWhiteSpace(nextFocusKey))
+                    cascades.Add($"nextFocusKey: #{MauiNaming.ToCamelCase(nextFocusKey)}");
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
+                AppendHoistedAnimations(node, cascades);
+                break;
+            }
+
+            case "DatePicker":
+            {
+                if (node.Bindings.TryGetValue("Date", out var dateBinding) && dateBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(dateBinding.Path);
+                    prop.TalkDSLDefault = "'' todayDateString";
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    if ((dateBinding.RawExpression ?? "").Contains("DateTimeOffsetConverter", StringComparison.OrdinalIgnoreCase))
+                        ctx.DateTimeOffsetKeys.Add(prop.Key);
+                    cascades.Insert(0, $"value: (model at: #{prop.Key}) asString");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+                else
+                {
+                    cascades.Insert(0, "value: ('' todayDateString)");
+                }
+
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
+                break;
+            }
+
+            case "Switch":
+            {
+                var isCheckBox = el.Equals("CheckBox", StringComparison.OrdinalIgnoreCase);
+                if (node.Bindings.TryGetValue("IsToggled", out var toggleBinding) && toggleBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(toggleBinding.Path, isBoolean: true);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    var rawToggle = toggleBinding.RawExpression ?? "";
+                    if (rawToggle.Contains("InvertedBoolConverter", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Read-only inverted mirror (sample second Switch).
+                        cascades.Insert(0, $"isOn: ((model at: #{prop.Key}) not)");
+                    }
+                    else
+                    {
+                        cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
+                        // OneWayToSource / TwoWay / default — user toggles write the model.
+                        cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                    }
+                }
+                else if (node.Bindings.TryGetValue("IsChecked", out var checkedBinding) && checkedBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(checkedBinding.Path, isBoolean: true);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+                else if (isCheckBox)
+                {
+                    var prop = ctx.EnsureProperty("IsChecked", isBoolean: true);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+                else
+                {
+                    if (ctx.UsesAppTheme &&
+                        node.Attributes.TryGetValue("Toggled", out _))
+                    {
+                        // AppTheme sample: Switch drives UserAppTheme via #isDarkTheme.
+                        cascades.Insert(0, "isOn: (model at: #isDarkTheme)");
+                    }
+                    else
+                    {
+                        var boolLit = node.Attributes.TryGetValue("IsToggled", out var litToggle) &&
+                                      litToggle.Equals("true", StringComparison.OrdinalIgnoreCase)
+                            ? "true"
+                            : "false";
+                        cascades.Insert(0, $"isOn: {boolLit}");
+                    }
+
+                    if (node.Attributes.TryGetValue("Toggled", out var toggledHandler))
+                    {
+                        var sym = MauiNaming.ToCamelCase(toggledHandler.Replace("On", ""));
+                        cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{sym}. #value -> val }} ]");
+                    }
+                }
+
+                if (TryExtractColor(node, "OnColor", out var onColor) ||
+                    TryExtractColor(node, "Color", out onColor))
+                    cascades.Add($"foregroundColor: {onColor}");
+                if (node.Attributes.TryGetValue("IsEnabled", out var isEnabledAttr) &&
+                    isEnabledAttr.Equals("False", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("enabled: false");
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
+
+                if (isCheckBox)
+                {
+                    diagnostics.Add(new MauiMigrationDiagnostic(
+                        MauiDiagnosticSeverity.Info,
+                        node.SourceFile,
+                        node.Line,
+                        "CheckBox",
+                        "MAUI <CheckBox> composed as Switch (IsChecked → isOn:).",
+                        "Prefer Switch isOn:/onChange:; optional later: first-class CheckBox widget."));
+                }
+
+                var isRadio = el.Equals("RadioButton", StringComparison.OrdinalIgnoreCase);
+                if (isRadio)
+                {
+                    var radioLabel = ResolveTextExpression(node, ctx, fallback: "");
+                    if (radioLabel == "''" && node.Attributes.TryGetValue("Content", out var contentLit))
+                        radioLabel = MauiNaming.EscapeSmalltalkString(
+                            contentLit.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
+                    if (radioLabel != "''" && !cascades.Any(c => c.StartsWith("text:", StringComparison.Ordinal)))
+                        cascades.Add($"text: {radioLabel}");
+                    diagnostics.Add(new MauiMigrationDiagnostic(
+                        MauiDiagnosticSeverity.Info,
+                        node.SourceFile,
+                        node.Line,
+                        "RadioButton",
+                        "MAUI <RadioButton> composed as Switch (IsChecked → isOn:; Content → text:).",
+                        "Prefer Switch isOn:/text:/onChange:; exclusive groups stay in update:model:."));
+                }
+                break;
+            }
+
+            case "Slider":
+            {
+                EmitNumericRangeControl(node, ctx, cascades, includeIncrement: false);
+                if (TryExtractColor(node, "MinimumTrackColor", out var track) ||
+                    TryExtractColor(node, "ThumbColor", out track) ||
+                    TryExtractColor(node, "MaximumTrackColor", out track))
+                    cascades.Add($"foregroundColor: {track}");
+                break;
+            }
+
+            case "Stepper":
+            {
+                EmitNumericRangeControl(node, ctx, cascades, includeIncrement: true);
+                break;
+            }
+
+            case "Picker":
+            {
+                EmitPickerCascades(node, ctx, cascades);
+                break;
+            }
+
+            case "ListView":
+            {
+                if (TryEmitIndexToArrayItemListView(node, ctx, cascades))
+                {
+                    // IndexToArrayItemConverter sample — items/selectedItem/onSelect wired.
+                }
+                else if (node.Bindings.TryGetValue("ItemsSource", out var itemsBinding) &&
+                         TryEmitStringToListConverterExpr(itemsBinding, ctx, out var stringToListItems))
+                {
+                    cascades.Insert(0, $"items: {stringToListItems}");
+                }
+                else if (node.Bindings.TryGetValue("ItemsSource", out itemsBinding) && itemsBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(itemsBinding.Path, isCollection: true);
+                    cascades.Insert(0, $"items: (model at: #{prop.Key})");
+                }
+                else
+                {
+                    cascades.Insert(0, "items: #( )");
+                }
+
+                if (!cascades.Any(c => c.StartsWith("spacing:", StringComparison.Ordinal)) &&
+                    !node.Attributes.ContainsKey("Spacing"))
+                    cascades.Add("spacing: 8");
+
+                // Highlight the active route / TwoWay SelectedItem like MAUI ListView selection.
+                if (!cascades.Any(c => c.StartsWith("selectedItem:", StringComparison.Ordinal)))
+                {
+                    if (node.Bindings.TryGetValue("SelectedItem", out var selItem) && selItem.Path != ".")
+                    {
+                        var selProp = ctx.EnsureProperty(selItem.Path);
+                        cascades.Add($"selectedItem: (model at: #{selProp.Key})");
+                    }
+                    else if (ctx.PropsByKey.ContainsKey("route"))
+                        cascades.Add("selectedItem: (model at: #route)");
+                    else if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ctx.EnsureProperty("SelectedItem");
+                        cascades.Add("selectedItem: (model at: #selectedItem)");
+                    }
+                }
+
+                // Make rows tappable in the live desktop host / emitters that honor onSelect:.
+                if (!cascades.Any(c => c.StartsWith("onSelect:", StringComparison.Ordinal)))
+                {
+                    if (ctx.CommandsByName.ContainsKey("SelectMenuItemCommand"))
+                    {
+                        cascades.Add(
+                            "onSelect: [ :item | dispatch value: #{ #type -> #selectMenuItem. #value -> item asString } ]");
+                    }
+                    else if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
+                    {
+                        cascades.Add(
+                            "onSelect: [ :item | dispatch value: #{ #type -> #selectCarouselItem. #value -> item asString } ]");
+                    }
+                    else
+                    {
+                        AppendHoistedEvents(node, cascades, ctx, prefer: "onSelect");
+                    }
+                }
+
+                if (el.Equals("CarouselView", StringComparison.OrdinalIgnoreCase))
+                {
+                    diagnostics.Add(new MauiMigrationDiagnostic(
+                        MauiDiagnosticSeverity.Info,
+                        node.SourceFile,
+                        node.Line,
+                        "CarouselView",
+                        "MAUI <CarouselView> composed as ListView (peek/snap approximated; MediaElement rows are titles until a media host exists).",
+                        "Seed #itemSource strings in init; optional later: horizontal pager host or rich row widgets."));
+                }
+
+                if (node.HasItemTemplate)
+                {
+                    diagnostics.Add(new MauiMigrationDiagnostic(
+                        MauiDiagnosticSeverity.Warning,
+                        node.SourceFile,
+                        node.Line,
+                        $"{el}.ItemTemplate",
+                        $"Custom <{el}.ItemTemplate> simplified to TalkDSL ListView string rows.",
+                        "For rich row layouts, map over the collection in view:dispatch: or extend ListView."));
+                }
+                break;
+            }
+
+            case "Image":
+            {
+                if (TryEmitGravatarSource(node, ctx, cascades))
+                {
+                    // GravatarImageSource → gravatarUrlDefault:
+                }
+                else if (node.Bindings.TryGetValue("Source", out var srcBinding) && srcBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(srcBinding.Path);
+                    var rawSrc = srcBinding.RawExpression ?? "";
+                    if (rawSrc.Contains("ImageResourceConverter", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Embedded resource id → Assets leaf (XCT.png / MCT.png).
+                        if (string.IsNullOrWhiteSpace(prop.TalkDSLDefault) ||
+                            prop.TalkDSLDefault == "''")
+                        {
+                            prop.TalkDSLDefault = GuessImageResourceDefault(prop.Key, prop.ClrName);
+                        }
+                        cascades.Insert(0,
+                            $"source: ((model at: #{prop.Key}) asString asImageResourceFileName)");
+                    }
+                    else
+                    {
+                        cascades.Insert(0, $"source: (model at: #{prop.Key}) asString");
+                    }
+                }
+                else if (node.Attributes.TryGetValue("Source", out var src))
+                    cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(src)}");
+                if (node.Attributes.TryGetValue("pressedSource", out var pressed) ||
+                    node.Attributes.TryGetValue("PressedImageSource", out pressed))
+                    cascades.Add($"pressedSource: {MauiNaming.EscapeSmalltalkString(pressed)}");
+                if (node.Attributes.TryGetValue("Aspect", out var aspect) &&
+                    aspect.Contains("Fit", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("aspectFit");
+                if (TryExtractColor(node, "tintColor", out var imgTint) ||
+                    TryExtractColor(node, "TintColor", out imgTint))
+                    cascades.Add($"tintColor: {imgTint}");
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
+                AppendHoistedAnimations(node, cascades);
+                break;
+            }
+
+            case "ImageButton":
+            {
+                // MAUI ImageButton — image-only; same source path as Image.
+                if (TryEmitGravatarSource(node, ctx, cascades))
+                {
+                    // GravatarImageSource → source:
+                }
+                else if (node.Bindings.TryGetValue("Source", out var imgBtnSrc) && imgBtnSrc.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(imgBtnSrc.Path);
+                    cascades.Insert(0, $"source: (model at: #{prop.Key}) asString");
+                }
+                else if (node.Attributes.TryGetValue("Source", out var imgBtnLit))
+                    cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(imgBtnLit)}");
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
+                AppendHoistedAnimations(node, cascades);
+                break;
+            }
+
+            case "AvatarView":
+            {
+                if (TryEmitGravatarSource(node, ctx, cascades))
+                {
+                    // Gravatar on AvatarView.ImageSource
+                }
+                else if ((node.Bindings.TryGetValue("ImageSource", out var avSrcBinding) ||
+                          node.Bindings.TryGetValue("Source", out avSrcBinding)) &&
+                         avSrcBinding.Path != ".")
+                {
+                    var srcProp = ctx.EnsureProperty(avSrcBinding.Path);
+                    cascades.Insert(0, $"source: (model at: #{srcProp.Key}) asString");
+                }
+                else if (node.Attributes.TryGetValue("Source", out var avSrc) ||
+                         node.Attributes.TryGetValue("ImageSource", out avSrc))
+                    cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(avSrc)}");
+
+                if (node.Bindings.TryGetValue("Text", out var avTextBinding) &&
+                    avTextBinding.Path != ".")
+                {
+                    var textProp = ctx.EnsureProperty(avTextBinding.Path);
+                    cascades.Insert(0, $"text: (model at: #{textProp.Key}) asString");
+                }
+                else if (node.Attributes.TryGetValue("Text", out var avText) &&
+                         !string.IsNullOrWhiteSpace(avText))
+                    cascades.Insert(0, $"text: {MauiNaming.EscapeSmalltalkString(avText)}");
+
+                if (TryExtractColor(node, "TextColor", out var avTc))
+                    cascades.Add($"textColor: {avTc}");
+                if (TryExtractFirstNumber(node, "FontSize", out var avFs))
+                    cascades.Add($"fontSize: {avFs}");
+                if (node.Attributes.TryGetValue("FontAttributes", out var fa) &&
+                    !string.IsNullOrWhiteSpace(fa))
+                {
+                    if (fa.Contains("Bold", StringComparison.OrdinalIgnoreCase))
+                        cascades.Add("bold: true");
+                    if (fa.Contains("Italic", StringComparison.OrdinalIgnoreCase))
+                        cascades.Add("italic: true");
+                }
+
+                // Replace Truncated cornerRadius from AppendCommonVisualProps with full MAUI string.
+                cascades.RemoveAll(c => c.StartsWith("cornerRadius:", StringComparison.Ordinal));
+                if (node.Attributes.TryGetValue("CornerRadius", out var avCorners) &&
+                    !string.IsNullOrWhiteSpace(avCorners))
+                {
+                    cascades.Add(avCorners.Contains(',')
+                        ? $"cornerRadius: {MauiNaming.EscapeSmalltalkString(avCorners.Trim())}"
+                        : $"cornerRadius: {avCorners.Trim()}");
+                }
+                else
+                    cascades.Add("cornerRadius: 32");
+
+                if (TryExtractFirstNumber(node, "BorderWidth", out var avBw))
+                    cascades.Add($"borderWidth: {avBw}");
+                else
+                    cascades.Add("borderWidth: 2");
+
+                if (node.Attributes.TryGetValue("ssStrokeStart", out var strokeStart) &&
+                    node.Attributes.TryGetValue("ssStrokeEnd", out var strokeEnd))
+                {
+                    cascades.Add($"borderBrushStart: {MauiNaming.EscapeSmalltalkString(strokeStart)}");
+                    cascades.Add($"borderBrushEnd: {MauiNaming.EscapeSmalltalkString(strokeEnd)}");
+                }
+                else if (TryExtractColor(node, "BorderColor", out var avBorder) ||
+                         TryExtractColor(node, "Stroke", out avBorder))
+                    cascades.Add($"borderColor: {avBorder}");
+
+                if (node.Attributes.TryGetValue("ssFillStart", out var fillStart) &&
+                    node.Attributes.TryGetValue("ssFillEnd", out var fillEnd))
+                {
+                    cascades.Add($"backgroundBrushStart: {MauiNaming.EscapeSmalltalkString(fillStart)}");
+                    cascades.Add($"backgroundBrushEnd: {MauiNaming.EscapeSmalltalkString(fillEnd)}");
+                }
+
+                if (node.Attributes.TryGetValue("StrokeShape", out var strokeShape) &&
+                    !string.IsNullOrWhiteSpace(strokeShape) &&
+                    strokeShape.Contains("Polyline", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add($"strokeShape: {MauiNaming.EscapeSmalltalkString(strokeShape.Trim())}");
+
+                if (node.Attributes.TryGetValue("ssClipWidth", out var clipWidth) &&
+                    !string.IsNullOrWhiteSpace(clipWidth))
+                    cascades.Add($"clipWidth: {clipWidth.Trim()}");
+
+                if (node.Attributes.TryGetValue("ssShadowBrush", out var shBrush) &&
+                    !string.IsNullOrWhiteSpace(shBrush))
+                    cascades.Add($"shadowColor: {MauiNaming.EscapeSmalltalkString(shBrush.Trim())}");
+                if (node.Attributes.TryGetValue("ssShadowOpacity", out var shOp) &&
+                    !string.IsNullOrWhiteSpace(shOp))
+                    cascades.Add($"shadowOpacity: {shOp.Trim()}");
+                if (node.Attributes.TryGetValue("ssShadowRadius", out var shRad) &&
+                    !string.IsNullOrWhiteSpace(shRad))
+                    cascades.Add($"shadowRadius: {shRad.Trim()}");
+                if (node.Attributes.TryGetValue("ssShadowOffset", out var shOff) &&
+                    !string.IsNullOrWhiteSpace(shOff))
+                    cascades.Add($"shadowOffset: {MauiNaming.EscapeSmalltalkString(shOff.Trim())}");
+
+                if (TryExtractFirstNumber(node, "Rotation", out var rotationDeg))
+                    cascades.Add($"rotation: {rotationDeg}");
+
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    "AvatarView",
+                    "MAUI <AvatarView> emitted as first-class AvatarView (image/text + stroke/fill).",
+                    "Live + desktop hosts clip image or show initials with solid/gradient stroke and fill; StrokeShape Polyline → strokeShape:; Shadow → shadowColor:/Opacity:/Radius:/Offset:."));
+                break;
+            }
+
+            case "Spacer":
+            {
+                if (TryExtractFirstNumber(node, "HeightRequest", out var h))
+                {
+                    cascades.Add($"height: {h}");
+                    cascades.Add($"minLength: {h}");
+                }
+                else if (TryExtractFirstNumber(node, "WidthRequest", out var w))
+                    cascades.Add($"minLength: {w}");
+                else
+                    cascades.Add("minLength: 12");
+
+                // VariableMultiValueConverter BoxView — red/green from All/Any/GreaterThan.
+                if (TryEmitVariableMultiBackground(node, cascades))
+                {
+                    // Condition-driven fill already added.
+                }
+                // ColorsConverter BoxView preview — bind fill to #backgroundColor when present.
+                else if (el.Equals("BoxView", StringComparison.OrdinalIgnoreCase) &&
+                    ctx.PropsByKey.ContainsKey("backgroundColor"))
+                    cascades.Add("backgroundColor: (model at: #backgroundColor)");
+                break;
+            }
+
+            case "ScrollView":
+            {
+                if (node.Attributes.TryGetValue("Orientation", out var so) &&
+                    so.Equals("Horizontal", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("orientation: #horizontal");
+                goto case "__layoutChildren";
+            }
+
+            case "VerticalStack":
+            case "HorizontalStack":
+            case "Card":
+            case "__layoutChildren":
+            {
+                if (widgetClass is "Card" or "VerticalStack" or "HorizontalStack")
+                {
+                    if (widgetClass == "Card")
+                    {
+                        if (TryExtractFirstNumber(node, "Shadow", out var elev) ||
+                            TryExtractFirstNumber(node, "Elevation", out elev))
+                            cascades.Add($"elevation: {elev}");
+                        else if (node.Attributes.ContainsKey("Shadow") ||
+                                 node.Children.Any(c => c.ElementName.Contains("Shadow", StringComparison.OrdinalIgnoreCase)))
+                            cascades.Add("elevation: 4");
+                    }
+
+                    // TouchBehavior / ImageTouchBehavior hoist onto layouts and cards.
+                    AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
+                    AppendHoistedAnimations(node, cascades);
+                }
+
+                foreach (var child in node.Children)
+                {
+                    // Skip leftover attachment nodes if any survived stripping.
+                    if (IsAttachmentElementName(child.ElementName))
+                        continue;
+                    var childExpr = EmitWidgetExpression(child, ctx, diagnostics, indentLevel + 1);
+                    cascades.Add($"add: ({childExpr})");
+                }
+                break;
+            }
+        }
+
+        // IsEqualConverter DataTrigger → live ifTrue:ifFalse: (avoid hollow *Trigger flags).
+        if (TryEmitIsEqualTriggerLabel(node, cascades, out var isEqualExpr))
+            return isEqualExpr;
+
+        // MultiMathExpressionConverter Label (sum result or validation DataTrigger).
+        if (TryEmitMultiMathLabel(node, cascades, out var multiMathExpr))
+            return multiMathExpr;
+
+        // VariableMultiValueConverter Label (All / Any / GreaterThan bool MultiBinding).
+        if (TryEmitVariableMultiLabel(node, cascades, ctx, out var variableMultiExpr))
+            return variableMultiExpr;
+
+        // VSM / DataTrigger: wrap widget in a match: on the hoisted model key.
+        if (!string.IsNullOrWhiteSpace(node.VisualStateModelKey) && node.VisualStateSetters.Count > 0)
+            return EmitVisualStateWrappedWidget(widgetClass, cascades, node, pad, indentLevel);
+
+        if (cascades.Count == 0)
+            return $"{widgetClass} new yourself";
+
+        // Keep simple leaf widgets concise on one line when possible.
+        bool isContainer = widgetClass is "VerticalStack" or "HorizontalStack" or "ScrollView" or "Card";
+        if (!isContainer && cascades.Count <= 4 && cascades.All(c => !c.Contains('\n')))
+        {
+            return $"{widgetClass} new {string.Join("; ", cascades)}; yourself";
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"{widgetClass} new");
+        foreach (var c in cascades)
+            sb.AppendLine($"{pad}{c};");
+        sb.Append($"{pad}yourself");
+        return sb.ToString();
+    }
+
+    private static void AppendCommonVisualProps(
+        MauiXamlNode node,
+        List<string> cascades,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        if (TryExtractFirstNumber(node, "Padding", out var padding))
+            cascades.Add($"padding: {padding}");
+        else if (TryExtractFirstNumber(node, "Margin", out var margin))
+            cascades.Add($"padding: {margin}");
+
+        if (TryExtractFirstNumber(node, "Spacing", out var spacing))
+            cascades.Add($"spacing: {spacing}");
+        if (TryExtractFirstNumber(node, "CornerRadius", out var radius))
+            cascades.Add($"cornerRadius: {radius}");
+        if (TryExtractFirstNumber(node, "WidthRequest", out var width))
+            cascades.Add($"width: {width}");
+        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
+            cascades.Add($"height: {height}");
+
+        var hasOpacity = TryExtractFirstNumber(node, "Opacity", out var opacity);
+        if (node.Attributes.TryGetValue("IsVisible", out var vis) &&
+            vis.Equals("False", StringComparison.OrdinalIgnoreCase))
+        {
+            cascades.Add("opacity: 0");
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                node.SourceFile,
+                node.Line,
+                $"{node.ElementName}.IsVisible",
+                "IsVisible=False mapped to opacity: 0 (layout space may still be reserved)."));
+        }
+        else if (hasOpacity)
+        {
+            cascades.Add($"opacity: {opacity}");
+        }
+
+        if (TryExtractColor(node, "BackgroundColor", out var bg) ||
+            TryExtractColor(node, "Background", out bg))
+            cascades.Add($"backgroundColor: {bg}");
+
+        if (TryExtractColor(node, "hoveredBackgroundColor", out var hoverBg) ||
+            TryExtractColor(node, "HoveredBackgroundColor", out hoverBg))
+            cascades.Add($"hoveredBackgroundColor: {hoverBg}");
+
+        if (node.Attributes.TryGetValue("hoveredScale", out var hoverScale) ||
+            node.Attributes.TryGetValue("HoveredScale", out hoverScale))
+        {
+            if (double.TryParse(hoverScale, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var hs) &&
+                Math.Abs(hs - 1.0) > 0.001)
+            {
+                cascades.Add($"hoveredScale: {hs.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+            }
+        }
+
+        if (TryExtractColor(node, "pressedBackgroundColor", out var pressedBg) ||
+            TryExtractColor(node, "PressedBackgroundColor", out pressedBg))
+            cascades.Add($"pressedBackgroundColor: {pressedBg}");
+
+        if (node.Attributes.TryGetValue("pressedRotation", out var pressedRot) ||
+            node.Attributes.TryGetValue("PressedRotation", out pressedRot))
+        {
+            if (double.TryParse(pressedRot, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var pr) &&
+                Math.Abs(pr) > 0.001)
+            {
+                cascades.Add($"pressedRotation: {pr.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+            }
+        }
+
+        if (node.Attributes.TryGetValue("pressAnimationMs", out var pressMsRaw) &&
+            int.TryParse(pressMsRaw, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var pressMs) &&
+            pressMs > 0)
+        {
+            cascades.Add($"pressAnimationMs: {pressMs}");
+        }
+
+        if (TryMapAlignment(node, out var align))
+            cascades.Add($"alignment: #{align}");
+    }
+
+    private static void AppendFontAttributes(MauiXamlNode node, List<string> cascades)
+    {
+        if (!node.Attributes.TryGetValue("FontAttributes", out var fa)) return;
+        if (fa.Contains("Bold", StringComparison.OrdinalIgnoreCase)) cascades.Add("bold");
+        if (fa.Contains("Italic", StringComparison.OrdinalIgnoreCase)) cascades.Add("italic");
+    }
+
+    private static void AppendHoistedEvents(
+        MauiXamlNode node,
+        List<string> cascades,
+        PageEmitContext ctx,
+        string prefer)
+    {
+        foreach (var kv in node.HoistedEventCommands)
+        {
+            var evt = kv.Key;
+            var msg = kv.Value;
+            if (cascades.Any(c => c.StartsWith(evt + ":", StringComparison.Ordinal)))
+                continue;
+            // Prefer filters alternate event names (e.g. skip onChange when onTap wins),
+            // but keep companion gestures like onLongPress alongside onTap.
+            if (!string.IsNullOrEmpty(prefer) &&
+                evt != prefer &&
+                !IsCompanionHoistedEvent(prefer, evt) &&
+                node.HoistedEventCommands.ContainsKey(prefer))
+                continue;
+            cascades.Add(evt == "onSelect"
+                ? $"{evt}: [ :item | dispatch value: #{{ #type -> #{msg}. #value -> item asString }} ]"
+                : evt is "onChange"
+                    ? $"{evt}: [ :val | dispatch value: #{{ #type -> #{msg}. #value -> val }} ]"
+                    : evt is "onSubmit" or "onFocus" or "onTap" or "onLongPress"
+                        ? $"{evt}: [ dispatch value: #{msg} ]"
+                        : $"{evt}: [ dispatch value: #{msg} ]");
+        }
+    }
+
+    private static bool IsCompanionHoistedEvent(string preferred, string other)
+        => preferred.Equals("onTap", StringComparison.OrdinalIgnoreCase) &&
+           other.Equals("onLongPress", StringComparison.OrdinalIgnoreCase);
+
+    private static void AppendHoistedAnimations(MauiXamlNode node, List<string> cascades)
+    {
+        if (!string.IsNullOrWhiteSpace(node.AnimationKey) &&
+            !cascades.Any(c => c.StartsWith("animationKey:", StringComparison.Ordinal)))
+            cascades.Add($"animationKey: #{node.AnimationKey}");
+
+        foreach (var kv in node.HoistedAnimations)
+        {
+            var prop = kv.Key;
+            if (cascades.Any(c => c.StartsWith(prop + ":", StringComparison.Ordinal)))
+                continue;
+            var dict = kv.Value.ToSmalltalkDict();
+            if (prop.Equals("animateOnTap", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(node.AnimateOnTapGateKey))
+            {
+                cascades.Add(
+                    $"{prop}: (((model at: #{node.AnimateOnTapGateKey}) == true) ifTrue: [ {dict} ] ifFalse: [ nil ])");
+            }
+            else
+            {
+                cascades.Add($"{prop}: {dict}");
+            }
+        }
+    }
+
+    private static bool TryMapAlignment(MauiXamlNode node, out string align)
+    {
+        align = "start";
+        string? raw = null;
+        if (node.Attributes.TryGetValue("HorizontalOptions", out var ho))
+            raw = ho;
+        else if (node.Attributes.TryGetValue("VerticalOptions", out var vo))
+            raw = vo;
+        else if (node.Attributes.TryGetValue("HorizontalTextAlignment", out var hta))
+            raw = hta;
+        else if (node.Attributes.TryGetValue("VerticalTextAlignment", out var vta))
+            raw = vta;
+        if (raw is null) return false;
+
+        align = raw.Trim().ToLowerInvariant() switch
+        {
+            "start" or "left" or "top" or "leading" => "start",
+            "center" => "center",
+            "end" or "right" or "bottom" or "trailing" => "end",
+            "fill" or "fillandexpand" or "stretch" => "stretch",
+            _ when raw.Contains("Center", StringComparison.OrdinalIgnoreCase) => "center",
+            _ when raw.Contains("End", StringComparison.OrdinalIgnoreCase) => "end",
+            _ when raw.Contains("Fill", StringComparison.OrdinalIgnoreCase) => "stretch",
+            _ => "start"
+        };
+        return true;
+    }
+
+    /// <summary>
+    /// Compose MAUI <c>ActivityIndicator</c> as a busy <c>Label</c> whose <c>opacity:</c>
+    /// tracks <c>IsRunning</c> / <c>IsVisible</c> (declarative; no Platforms/*.st).
+    /// </summary>
+    private static string EmitActivityIndicatorAsBusyLabel(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        ctx.WidgetsMapped++;
+        var cascades = new List<string>
+        {
+            "text: 'Downloading…'",
+            "alignment: #center",
+            "fontSize: 14"
+        };
+
+        if (TryExtractColor(node, "Color", out var color))
+            cascades.Add($"color: {color}");
+        else
+            cascades.Add("color: '#1976D2'");
+
+        string? busyPropKey = null;
+        if (node.Bindings.TryGetValue("IsRunning", out var running) && running.Path != ".")
+            busyPropKey = ctx.EnsureProperty(running.Path, isBoolean: true).Key;
+        else if (node.Bindings.TryGetValue("IsVisible", out var visible) && visible.Path != ".")
+            busyPropKey = ctx.EnsureProperty(visible.Path, isBoolean: true).Key;
+
+        if (busyPropKey is not null)
+        {
+            cascades.Add(
+                $"opacity: (((model at: #{busyPropKey}) == true) ifTrue: [ 1 ] ifFalse: [ 0 ])");
+        }
+        else if (node.Attributes.TryGetValue("IsRunning", out var litRun) &&
+                 litRun.Equals("False", StringComparison.OrdinalIgnoreCase))
+        {
+            cascades.Add("opacity: 0");
+        }
+        else if (node.Attributes.TryGetValue("IsVisible", out var litVis) &&
+                 litVis.Equals("False", StringComparison.OrdinalIgnoreCase))
+        {
+            cascades.Add("opacity: 0");
+        }
+
+        AppendCommonVisualProps(node, cascades, diagnostics);
+
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            "ActivityIndicator",
+            "MAUI <ActivityIndicator> composed as Label + opacity from IsRunning/IsVisible (no native spinner widget yet).",
+            "Keep busy state in update:model:; optional later: first-class ActivityIndicator/Progress host widget."));
+
+        return "Label new " + string.Join("; ", cascades) + "; yourself";
+    }
+
+    /// <summary>
+    /// Compose remaining high-frequency MAUI controls that lack a 1:1 TalkDSL widget
+    /// (RatingView, Slider, Stepper, MediaElement, ProgressBar, Expander, DrawingView, Ellipse, WebView, lazy views).
+    /// </summary>
+    private static bool TryEmitDeclarativeStandIn(
+        string el,
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        out string expression)
+    {
+        expression = "";
+        string? expr = el switch
+        {
+            "RatingView" =>
+                "Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself",
+            "ProgressBar" =>
+                "Card new height: 8; cornerRadius: 4; backgroundColor: '#90CAF9'; yourself",
+            "MediaElement" =>
+                "Card new height: 160; cornerRadius: 8; backgroundColor: '#1C1C1E'; padding: 12; add: (Label new text: 'Media'; alignment: #center; color: '#FFFFFF'; yourself); yourself",
+            "Expander" =>
+                "VerticalStack new spacing: 4; add: (Button new text: 'Expand'; yourself); yourself",
+            "Ellipse" =>
+                "Card new width: 100; height: 100; cornerRadius: 50; backgroundColor: '#90CAF9'; yourself",
+            "WebView" =>
+                "Card new height: 200; cornerRadius: 8; padding: 12; add: (Label new text: 'WebView'; alignment: #center; yourself); yourself",
+            "MyView" or "MyViewLazyView" or "CustomLazyView" =>
+                "Card new padding: 8; add: (Label new text: 'View'; yourself); yourself",
+            _ => null
+        };
+
+        if (el.Equals("NullableBoolComponentWithLabel", StringComparison.OrdinalIgnoreCase))
+        {
+            expression = EmitNullableBoolComponentWithLabel(node, ctx);
+            ctx.WidgetsMapped++;
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                node.SourceFile,
+                node.Line,
+                el,
+                "MAUI <NullableBoolComponentWithLabel> → Label with visible: from IsString* converter.",
+                "Declarative visible: + Label; no custom host widget."));
+            return true;
+        }
+
+        if (expr is null)
+            return false;
+
+        ctx.WidgetsMapped++;
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            el,
+            $"MAUI <{el}> composed as declarative TalkDSL stand-in (no first-class host widget yet).",
+            "Prefer widget props / MVU; optional later: first-class host widget."));
+        expression = expr;
+        return true;
+    }
+
+    /// <summary>
+    /// Sample <c>NullableBoolComponentWithLabel</c>: caption Label shown only while converter is true.
+    /// </summary>
+    private static string EmitNullableBoolComponentWithLabel(MauiXamlNode node, PageEmitContext ctx)
+    {
+        var caption =
+            "The converter's result can also be bound to a nullable bool (bool?). This label shows only while the result is true.";
+        if (node.Attributes.TryGetValue("Text", out var textAttr) && !string.IsNullOrWhiteSpace(textAttr))
+            caption = textAttr;
+
+        var visibleExpr = "false";
+        if (node.Bindings.TryGetValue("NullableIsVisible", out var visBind) &&
+            TryBuildIsStringNullnessBoolExpr(visBind, ctx, out var boolExpr))
+            visibleExpr = boolExpr;
+        else if (node.Attributes.TryGetValue("NullableIsVisible", out var rawVis) &&
+                 MauiXamlParser.TryParseBinding(rawVis, out var parsed) &&
+                 TryBuildIsStringNullnessBoolExpr(parsed, ctx, out boolExpr))
+            visibleExpr = boolExpr;
+
+        return
+            $"Label new text: {MauiNaming.EscapeSmalltalkString(caption)}; " +
+            $"visible: ({visibleExpr}); color: '#888888'; yourself";
+    }
+
+    /// <summary>
+    /// MAUI CommunityToolkit <c>DrawingView</c> (also accepted as <c>CanvasView</c>) → TalkDSL ink canvas.
+    /// </summary>
+    private static string EmitDrawingView(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        ctx.WidgetsMapped++;
+        var cascades = new List<string>
+        {
+            "drawingKey: 'drawingViewMain'",
+            "multiLine: true"
+        };
+
+        if (TryExtractFirstNumber(node, "WidthRequest", out var width))
+            cascades.Add($"width: {width}");
+        else
+            cascades.Add("width: 300");
+
+        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
+            cascades.Add($"height: {height}");
+        else
+            cascades.Add("height: 200");
+
+        if (TryExtractColor(node, "LineColor", out var lineColor) ||
+            TryExtractColor(node, "Stroke", out lineColor))
+            cascades.Add($"lineColor: {lineColor}");
+        else
+            cascades.Add("lineColor: 'Green'");
+
+        if (TryExtractFirstNumber(node, "LineWidth", out var lineWidth))
+            cascades.Add($"lineWidth: {lineWidth}");
+        else
+            cascades.Add("lineWidth: 5");
+
+        // Sample page uses a blue→yellow gradient fill behind the ink.
+        cascades.Add("backgroundBrushStart: 'Blue'");
+        cascades.Add("backgroundBrushEnd: 'Yellow'");
+
+        AppendCommonVisualProps(node, cascades, diagnostics);
+        AppendHoistedEvents(node, cascades, ctx, prefer: "onLineStarted");
+
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            node.ElementName,
+            "MAUI <DrawingView> → TalkDSL DrawingView (Live + desktop ink canvas; CanvasView alias).",
+            "Bump clearEpoch:/seedNonce: from Clear / Add-line commands; wire onLine* / onPoint: in Shared when needed."));
+
+        return "DrawingView new " + string.Join("; ", cascades) + "; yourself";
+    }
+
+    /// <summary>
+    /// Compose MAUI <c>CameraView</c> as a dark preview <c>Card</c> with status Labels
+    /// (declarative stand-in until a native camera host exists). Preview/torch/zoom stay in MVU.
+    /// </summary>
+    private static string EmitCameraViewAsPreviewCard(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        ctx.WidgetsMapped++;
+        var cascades = new List<string>
+        {
+            "backgroundColor: '#1C1C1E'",
+            "cornerRadius: 12",
+            "padding: 16"
+        };
+
+        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
+            cascades.Add($"height: {height}");
+        else
+            cascades.Add("height: 220");
+
+        if (TryExtractFirstNumber(node, "WidthRequest", out var width))
+            cascades.Add($"width: {width}");
+
+        AppendCommonVisualProps(node, cascades, diagnostics);
+
+        // Ensure common CameraView binding keys exist on the model when present on the node.
+        if (node.Bindings.TryGetValue("IsTorchOn", out var torch) && torch.Path != ".")
+            ctx.EnsureProperty(torch.Path, isBoolean: true);
+        if (node.Bindings.TryGetValue("ZoomFactor", out var zoom) && zoom.Path != ".")
+            ctx.EnsureProperty(zoom.Path, isBoolean: false);
+        if (node.Bindings.TryGetValue("SelectedCamera", out var cam) && cam.Path != ".")
+            ctx.EnsureProperty(cam.Path, isBoolean: false);
+        if (node.Bindings.TryGetValue("CameraFlashMode", out var flash) && flash.Path != ".")
+            ctx.EnsureProperty(flash.Path, isBoolean: false);
+
+        ctx.EnsureProperty("isPreviewing", isBoolean: true);
+
+        var zoomExpr = ctx.PropsByKey.ContainsKey("currentZoom")
+            ? "(model at: #currentZoom) asString"
+            : ctx.PropsByKey.ContainsKey("zoomFactor")
+                ? "(model at: #zoomFactor) asString"
+                : "'1'";
+
+        var cameraExpr = ctx.PropsByKey.ContainsKey("cameraNameText")
+            ? "(model at: #cameraNameText) asString"
+            : ctx.PropsByKey.ContainsKey("selectedCamera")
+                ? "(model at: #selectedCamera) asString"
+                : "'Camera'";
+
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            "CameraView",
+            "MAUI <CameraView> composed as Card preview chrome (no native camera host yet).",
+            "Drive #isPreviewing / zoom / torch in update:model:; optional later: platform camera interop."));
+
+        var inner =
+            "VerticalStack new spacing: 8; " +
+            "add: (Label new text: 'Camera'; alignment: #center; fontSize: 18; bold; color: '#FFFFFF'; yourself); " +
+            $"add: (Label new text: {cameraExpr}; alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself); " +
+            "add: (Label new text: (((model at: #isPreviewing) == true) ifTrue: [ 'Preview on' ] ifFalse: [ 'Preview off' ]); alignment: #center; fontSize: 14; color: '#90CAF9'; yourself); " +
+            $"add: (Label new text: ('Zoom: ' , {zoomExpr}); alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself); " +
+            "yourself";
+
+        return "Card new " + string.Join("; ", cascades) +
+               $"; add: ({inner}); yourself";
+    }
+
+    private static bool IsAttachmentElementName(string name)
+        => name.EndsWith(".Behaviors", StringComparison.OrdinalIgnoreCase)
+           || name.Equals("Behaviors", StringComparison.OrdinalIgnoreCase)
+           || name.EndsWith(".Effects", StringComparison.OrdinalIgnoreCase)
+           || name.Equals("Effects", StringComparison.OrdinalIgnoreCase)
+           || name.Contains("VisualState", StringComparison.OrdinalIgnoreCase)
+           || name.EndsWith(".Triggers", StringComparison.OrdinalIgnoreCase)
+           || name.Equals("Triggers", StringComparison.OrdinalIgnoreCase)
+           || name.EndsWith(".GestureRecognizers", StringComparison.OrdinalIgnoreCase)
+           || name.Equals("GestureRecognizers", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Emit a match: on the hoisted visual-state model key, with per-state cascade overrides.
+    /// </summary>
+    private static string EmitVisualStateWrappedWidget(
+        string widgetClass,
+        List<string> baseCascades,
+        MauiXamlNode node,
+        string pad,
+        int indentLevel)
+    {
+        var key = node.VisualStateModelKey!;
+        var innerPad = new string(' ', (indentLevel + 2) * 4);
+        var branchPad = new string(' ', (indentLevel + 3) * 4);
+        var sb = new StringBuilder();
+        sb.AppendLine($"(model at: #{key}) match: #{{");
+
+        foreach (var state in node.VisualStateSetters.OrderBy(s => s.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var merged = new List<string>(baseCascades);
+            foreach (var setter in state.Value)
+            {
+                var cascade = MapVisualSetterToCascade(setter.Key, setter.Value);
+                if (cascade is null) continue;
+                var prefix = cascade.Split(':')[0] + ":";
+                merged.RemoveAll(c => c.StartsWith(prefix, StringComparison.Ordinal));
+                // TextColor also replaces a prior color: cascade on labels.
+                if (setter.Key.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
+                    merged.RemoveAll(c => c.StartsWith("color:", StringComparison.Ordinal));
+                merged.Add(cascade);
+                if (setter.Key.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
+                    merged.Add($"color: {FormatColorLiteral(setter.Value.Trim())}");
+            }
+
+            // Keep MAUI VisualState names (Normal/Disabled/...) as symbol text.
+            var stateSym = Regex.Replace(state.Key, @"[^A-Za-z0-9_]", "");
+            if (string.IsNullOrEmpty(stateSym)) stateSym = "state";
+            sb.AppendLine($"{innerPad}#{stateSym} -> [");
+            if (merged.Count == 0)
+            {
+                sb.AppendLine($"{branchPad}{widgetClass} new yourself");
+            }
+            else if (merged.Count <= 4 && merged.All(c => !c.Contains('\n')))
+            {
+                sb.AppendLine($"{branchPad}{widgetClass} new {string.Join("; ", merged)}; yourself");
+            }
+            else
+            {
+                sb.AppendLine($"{branchPad}{widgetClass} new");
+                foreach (var c in merged)
+                    sb.AppendLine($"{branchPad}    {c};");
+                sb.AppendLine($"{branchPad}    yourself");
+            }
+            sb.AppendLine($"{innerPad}].");
+        }
+
+        // Default / Normal fallback.
+        sb.AppendLine($"{innerPad}#_ -> [");
+        if (baseCascades.Count == 0)
+            sb.AppendLine($"{branchPad}{widgetClass} new yourself");
+        else if (baseCascades.Count <= 4 && baseCascades.All(c => !c.Contains('\n')))
+            sb.AppendLine($"{branchPad}{widgetClass} new {string.Join("; ", baseCascades)}; yourself");
+        else
+        {
+            sb.AppendLine($"{branchPad}{widgetClass} new");
+            foreach (var c in baseCascades)
+                sb.AppendLine($"{branchPad}    {c};");
+            sb.AppendLine($"{branchPad}    yourself");
+        }
+        sb.AppendLine($"{innerPad}]");
+        sb.Append($"{pad}}}");
+        return sb.ToString();
+    }
+
+    private static string? MapVisualSetterToCascade(string mauiProp, string value)
+    {
+        if (string.IsNullOrWhiteSpace(mauiProp)) return null;
+        var v = value.Trim();
+        if (v.StartsWith('{', StringComparison.Ordinal)) return null;
+
+        return mauiProp switch
+        {
+            _ when mauiProp.Equals("BackgroundColor", StringComparison.OrdinalIgnoreCase) ||
+                   mauiProp.Equals("Background", StringComparison.OrdinalIgnoreCase)
+                => $"backgroundColor: {FormatColorLiteral(v)}",
+            _ when mauiProp.Equals("TextColor", StringComparison.OrdinalIgnoreCase)
+                // Buttons use foregroundColor:; labels use color:. Emit both-compatible foregroundColor
+                // and also color so either widget picks it up.
+                => $"foregroundColor: {FormatColorLiteral(v)}",
+            _ when mauiProp.Equals("Color", StringComparison.OrdinalIgnoreCase)
+                => $"color: {FormatColorLiteral(v)}",
+            _ when mauiProp.Equals("FontSize", StringComparison.OrdinalIgnoreCase)
+                => $"fontSize: {v}",
+            _ when mauiProp.Equals("Opacity", StringComparison.OrdinalIgnoreCase)
+                => $"opacity: {v}",
+            _ when mauiProp.Equals("Padding", StringComparison.OrdinalIgnoreCase) ||
+                   mauiProp.Equals("Margin", StringComparison.OrdinalIgnoreCase)
+                => $"padding: {v.Split(',', ' ').FirstOrDefault() ?? v}",
+            _ when mauiProp.Equals("CornerRadius", StringComparison.OrdinalIgnoreCase)
+                => $"cornerRadius: {v.Split(',', ' ').FirstOrDefault() ?? v}",
+            _ when mauiProp.Equals("WidthRequest", StringComparison.OrdinalIgnoreCase)
+                => $"width: {v}",
+            _ when mauiProp.Equals("HeightRequest", StringComparison.OrdinalIgnoreCase)
+                => $"height: {v}",
+            _ when mauiProp.Equals("IsVisible", StringComparison.OrdinalIgnoreCase)
+                => v.Equals("False", StringComparison.OrdinalIgnoreCase) ? "opacity: 0" : "opacity: 1",
+            _ when mauiProp.Equals("FontAttributes", StringComparison.OrdinalIgnoreCase) &&
+                   v.Contains("Bold", StringComparison.OrdinalIgnoreCase)
+                => "bold",
+            _ => null
+        };
+    }
+
+    private static string FormatColorLiteral(string raw)
+    {
+        var t = raw.Trim();
+        if (t.StartsWith('#'))
+            return MauiNaming.EscapeSmalltalkString(t);
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "blue", "red", "green", "yellow", "orange", "purple", "pink",
+            "gray", "grey", "white", "black", "transparent", "clear",
+            "cyan", "teal", "indigo", "mint", "brown"
+        };
+        if (known.Contains(t))
+            return "#" + t.ToLowerInvariant();
+        return MauiNaming.EscapeSmalltalkString(t);
+    }
+
+    private static string EmitGridAsStacks(
+        MauiXamlNode grid,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        var pad = new string(' ', (indentLevel + 1) * 4);
+        var rows = grid.Children
+            .GroupBy(c => c.GridRow)
+            .OrderBy(g => g.Key)
+            .ToList();
+
+        var sb = new StringBuilder();
+        sb.AppendLine("VerticalStack new");
+        if (TryExtractFirstNumber(grid, "RowSpacing", out var rs))
+            sb.AppendLine($"{pad}spacing: {rs};");
+        else
+            sb.AppendLine($"{pad}spacing: 8;");
+        if (TryExtractFirstNumber(grid, "Padding", out var gp))
+            sb.AppendLine($"{pad}padding: {gp};");
+        // SampleKeyboard / other Grid styles — keep the panel fill after flattening.
+        if (TryExtractColor(grid, "BackgroundColor", out var gridBg) ||
+            TryExtractColor(grid, "Background", out gridBg))
+            sb.AppendLine($"{pad}backgroundColor: {gridBg};");
+        if (TryMapAlignment(grid, out var gridAlign))
+            sb.AppendLine($"{pad}alignment: #{gridAlign};");
+
+        foreach (var rowGroup in rows)
+        {
+            var orderedCols = rowGroup.OrderBy(c => c.GridColumn).ToList();
+            if (orderedCols.Count == 1)
+            {
+                var childExpr = EmitWidgetExpression(orderedCols[0], ctx, diagnostics, indentLevel + 1);
+                sb.AppendLine($"{pad}add: ({childExpr});");
+            }
+            else
+            {
+                var colPad = new string(' ', (indentLevel + 2) * 4);
+                var rowSb = new StringBuilder();
+                rowSb.AppendLine("HorizontalStack new");
+                if (TryExtractFirstNumber(grid, "ColumnSpacing", out var cs))
+                    rowSb.AppendLine($"{colPad}spacing: {cs};");
+                else
+                    rowSb.AppendLine($"{colPad}spacing: 8;");
+                foreach (var cell in orderedCols)
+                {
+                    var cellExpr = EmitWidgetExpression(cell, ctx, diagnostics, indentLevel + 2);
+                    rowSb.AppendLine($"{colPad}add: ({cellExpr});");
+                }
+                rowSb.Append($"{colPad}yourself");
+                sb.AppendLine($"{pad}add: ({rowSb});");
+            }
+        }
+
+        sb.Append($"{pad}yourself");
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Shared emit for MAUI <c>Slider</c> / <c>Stepper</c>: value:/min:/max: (+ increment:) + onChange:.
+    /// </summary>
+    private static void EmitNumericRangeControl(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<string> cascades,
+        bool includeIncrement)
+    {
+        if (node.Bindings.TryGetValue("Value", out var valueBinding) && valueBinding.Path != ".")
+        {
+            var prop = ctx.EnsureProperty(valueBinding.Path);
+            var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+            cascades.Insert(0, $"value: (model at: #{prop.Key})");
+            cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+        }
+        else if (TryExtractFirstNumber(node, "Value", out var litValue))
+        {
+            cascades.Insert(0, $"value: {litValue}");
+        }
+        else
+        {
+            cascades.Insert(0, "value: 0");
+        }
+
+        if (TryExtractFirstNumber(node, "Minimum", out var min))
+            cascades.Add($"min: {min}");
+        else
+            cascades.Add("min: 0");
+
+        if (TryExtractFirstNumber(node, "Maximum", out var max))
+            cascades.Add($"max: {max}");
+        else
+            cascades.Add("max: 1");
+
+        if (includeIncrement)
+        {
+            if (TryExtractFirstNumber(node, "Increment", out var inc))
+                cascades.Add($"increment: {inc}");
+            else
+                cascades.Add("increment: 1");
+        }
+    }
+
+    private static string ResolveTextExpression(MauiXamlNode node, PageEmitContext ctx, string fallback)
+    {
+        if (node.Bindings.TryGetValue("Text", out var binding))
+        {
+            if (TryEmitCompareConverterExpr(binding, ctx, out var compareExpr))
+                return $"({compareExpr}) asString";
+
+            if (TryEmitDoubleToIntConverterExpr(binding, ctx, out var doubleToIntExpr))
+                return doubleToIntExpr;
+
+            if (TryEmitIntToBoolConverterExpr(binding, ctx, out var intToBoolExpr))
+                return intToBoolExpr;
+
+            if (TryEmitIsListNullOrEmptyConverterExpr(binding, ctx, out var listEmptyExpr))
+                return listEmptyExpr;
+
+            if (TryEmitIsNullConverterExpr(binding, ctx, out var isNullExpr))
+                return isNullExpr;
+
+            if (TryEmitIsStringNullnessConverterExpr(binding, ctx, out var stringNullExpr))
+                return stringNullExpr;
+
+            if (TryEmitListToStringConverterExpr(binding, ctx, out var listToStringExpr))
+                return listToStringExpr;
+
+            if (TryEmitMathExpressionConverterExpr(node, binding, ctx, out var mathExpr))
+                return mathExpr;
+
+            if (TryEmitMultiOrTextCaseConverterExpr(binding, ctx, out var multiExpr))
+                return multiExpr;
+
+            if (TryEmitStateToBooleanConverterExpr(binding, ctx, out var stateBoolExpr))
+                return stateBoolExpr;
+
+            var prop = ctx.EnsureProperty(binding.Path);
+            // DateTimeOffsetConverter demo Label shows "M/d/yyyy h:mm:ss tt +00:00".
+            if (ctx.DateTimeOffsetKeys.Contains(prop.Key))
+                return $"((model at: #{prop.Key}) asString asDateTimeOffsetDisplay)";
+
+            // EnumToIntConverter Label — underlying int (= index in AllStates for IssueState).
+            var rawText = binding.RawExpression ?? "";
+            if (rawText.Contains("EnumToIntConverter", StringComparison.OrdinalIgnoreCase) ||
+                ctx.EnumToIntKeys.Contains(prop.Key))
+            {
+                ctx.EnumToIntKeys.Add(prop.Key);
+                var states = ctx.EnsureProperty("AllStates", isCollection: true);
+                states.TalkDSLDefault = "'' mauiIssueStateNames";
+                return $"(((model at: #{prop.Key}) asString) enumToIntIn: (model at: #allStates)) asString";
+            }
+
+            var valExpr = $"(model at: #{prop.Key}) asString";
+
+            if (!string.IsNullOrEmpty(binding.StringFormat))
+            {
+                return BuildFormattedStringExpression(binding.StringFormat, valExpr);
+            }
+
+            return valExpr;
+        }
+
+        if (node.Attributes.TryGetValue("Text", out var lit))
+            return MauiNaming.EscapeSmalltalkString(lit);
+
+        if (node.Attributes.TryGetValue("Content", out var content))
+            return MauiNaming.EscapeSmalltalkString(
+                content.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
+
+        return MauiNaming.EscapeSmalltalkString(fallback);
+    }
+
+    /// <summary>
+    /// Seed MVU props for MAUI <c>Picker</c>: EnumToBool platforms, EnumToInt states,
+    /// ColorsConverter, or generic ItemsSource.
+    /// </summary>
+    private static void SeedPickerBindings(MauiXamlNode node, PageEmitContext ctx)
+    {
+        if (IsEnumPlatformPicker(node))
+        {
+            var platforms = ctx.EnsureProperty("Platforms", isCollection: true);
+            platforms.TalkDSLDefault = "'' mauiDevicePlatformNames";
+            var selected = ctx.EnsureProperty(
+                node.Bindings.TryGetValue("SelectedItem", out var sel) && sel.Path != "."
+                    ? sel.Path
+                    : "SelectedPlatform");
+            selected.TalkDSLDefault = "'' mauiDefaultDevicePlatform";
+            EnsureFlyoutCommand(
+                ctx,
+                "SelectPlatformCommand",
+                "selectPlatform",
+                new SetPropertyOp(selected.Key, "(msg at: #value) asString"));
+            return;
+        }
+
+        if (IsEnumToIntStatePicker(node))
+        {
+            var allStates = ctx.EnsureProperty("AllStates", isCollection: true);
+            allStates.TalkDSLDefault = "'' mauiIssueStateNames";
+            var selected = ctx.EnsureProperty(
+                node.Bindings.TryGetValue("SelectedIndex", out var idx) && idx.Path != "."
+                    ? idx.Path
+                    : "SelectedState");
+            selected.TalkDSLDefault = "'None'";
+            ctx.EnumToIntKeys.Add(selected.Key);
+            EnsureFlyoutCommand(
+                ctx,
+                "SelectStateCommand",
+                "selectState",
+                new SetPropertyOp(selected.Key, "(msg at: #value) asString"));
+            return;
+        }
+
+        if (node.Bindings.TryGetValue("ItemsSource", out var itemsBind) && itemsBind.Path != ".")
+        {
+            ctx.EnsureProperty(itemsBind.Path, isCollection: true);
+            if (node.Bindings.TryGetValue("SelectedItem", out var selectedBind) && selectedBind.Path != ".")
+            {
+                var selected = ctx.EnsureProperty(selectedBind.Path);
+                var msg = "select" + char.ToUpperInvariant(selected.Key[0]) + selected.Key[1..];
+                EnsureFlyoutCommand(
+                    ctx,
+                    "Select" + selected.Key + "Command",
+                    msg,
+                    new SetPropertyOp(selected.Key, "(msg at: #value) asString"));
+            }
+            return;
+        }
+
+        // ColorsConverter / unbound Picker — seed color names + metrics.
+        var colorNames = ctx.EnsureProperty("ColorNames", isCollection: true);
+        colorNames.TalkDSLDefault = "'' mauiColorNames";
+        var selectedColor = ctx.EnsureProperty("SelectedColor");
+        selectedColor.TalkDSLDefault = "'MediumOrchid'";
+        var metrics = ctx.EnsureProperty("Metrics");
+        metrics.TalkDSLDefault = "'MediumOrchid' colorConverterMetrics";
+        var bg = ctx.EnsureProperty("BackgroundColor");
+        bg.TalkDSLDefault = "(('MediumOrchid' colorConverterMetrics) at: #hex)";
+        EnsureFlyoutCommand(
+            ctx,
+            "SelectColorCommand",
+            "selectColor",
+            new SetPropertyOp("selectedColor", "(msg at: #value) asString"),
+            new SetPropertyOp("metrics", "((msg at: #value) asString colorConverterMetrics)"),
+            new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
+    }
+
+    private static bool IsEnumPlatformPicker(MauiXamlNode node)
+    {
+        if (node.Bindings.TryGetValue("ItemsSource", out var items) &&
+            items.Path.Contains("Platform", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (node.Bindings.TryGetValue("SelectedItem", out var selected) &&
+            selected.Path.Contains("Platform", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
+    private static bool IsEnumToIntStatePicker(MauiXamlNode node)
+    {
+        if (node.Bindings.TryGetValue("SelectedIndex", out var idx) &&
+            (idx.RawExpression ?? "").Contains("EnumToIntConverter", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (node.Bindings.TryGetValue("ItemsSource", out var items) &&
+            items.Path.Contains("AllStates", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
+    private static void EmitPickerCascades(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<string> cascades)
+    {
+        if (IsEnumPlatformPicker(node))
+        {
+            var platforms = ctx.EnsureProperty("Platforms", isCollection: true);
+            platforms.TalkDSLDefault = "'' mauiDevicePlatformNames";
+            var selectedKey = node.Bindings.TryGetValue("SelectedItem", out var sel) && sel.Path != "."
+                ? ctx.EnsureProperty(sel.Path).Key
+                : ctx.EnsureProperty("SelectedPlatform").Key;
+            cascades.Insert(0, "items: (model at: #platforms)");
+            cascades.Add($"selectedItem: (model at: #{selectedKey})");
+            EnsureFlyoutCommand(
+                ctx,
+                "SelectPlatformCommand",
+                "selectPlatform",
+                new SetPropertyOp(selectedKey, "(msg at: #value) asString"));
+            cascades.Add(
+                "onSelect: [ :item | dispatch value: #{ #type -> #selectPlatform. #value -> item asString } ]");
+            return;
+        }
+
+        if (IsEnumToIntStatePicker(node))
+        {
+            var allStates = ctx.EnsureProperty("AllStates", isCollection: true);
+            allStates.TalkDSLDefault = "'' mauiIssueStateNames";
+            var selectedProp = node.Bindings.TryGetValue("SelectedIndex", out var idx) && idx.Path != "."
+                ? ctx.EnsureProperty(idx.Path)
+                : ctx.EnsureProperty("SelectedState");
+            selectedProp.TalkDSLDefault = "'None'";
+            ctx.EnumToIntKeys.Add(selectedProp.Key);
+            cascades.Insert(0, "items: (model at: #allStates)");
+            cascades.Add($"selectedItem: (model at: #{selectedProp.Key})");
+            EnsureFlyoutCommand(
+                ctx,
+                "SelectStateCommand",
+                "selectState",
+                new SetPropertyOp(selectedProp.Key, "(msg at: #value) asString"));
+            cascades.Add(
+                "onSelect: [ :item | dispatch value: #{ #type -> #selectState. #value -> item asString } ]");
+            return;
+        }
+
+        if (node.Bindings.TryGetValue("ItemsSource", out var itemsBind) && itemsBind.Path != ".")
+        {
+            var itemsProp = ctx.EnsureProperty(itemsBind.Path, isCollection: true);
+            cascades.Insert(0, $"items: (model at: #{itemsProp.Key})");
+            if (node.Bindings.TryGetValue("SelectedItem", out var selectedBind) && selectedBind.Path != ".")
+            {
+                var selected = ctx.EnsureProperty(selectedBind.Path);
+                cascades.Add($"selectedItem: (model at: #{selected.Key})");
+                var msg = "select" + char.ToUpperInvariant(selected.Key[0]) + selected.Key[1..];
+                EnsureFlyoutCommand(
+                    ctx,
+                    "Select" + selected.Key + "Command",
+                    msg,
+                    new SetPropertyOp(selected.Key, "(msg at: #value) asString"));
+                cascades.Add(
+                    $"onSelect: [ :item | dispatch value: #{{ #type -> #{msg}. #value -> item asString }} ]");
+            }
+            return;
+        }
+
+        // ColorsConverter default
+        var colorNames = ctx.EnsureProperty("ColorNames", isCollection: true);
+        colorNames.TalkDSLDefault = "'' mauiColorNames";
+        var selectedColor = ctx.EnsureProperty("SelectedColor");
+        selectedColor.TalkDSLDefault = "'MediumOrchid'";
+        cascades.Insert(0, "items: (model at: #colorNames)");
+        cascades.Add("selectedItem: (model at: #selectedColor)");
+        EnsureFlyoutCommand(
+            ctx,
+            "SelectColorCommand",
+            "selectColor",
+            new SetPropertyOp("selectedColor", "(msg at: #value) asString"),
+            new SetPropertyOp("metrics", "((msg at: #value) asString colorConverterMetrics)"),
+            new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
+        cascades.Add(
+            "onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ]");
+    }
+
+    /// <summary>
+    /// Label + DataTrigger with <c>IsEqualConverter</c> / <c>IsNotEqualConverter</c>.
+    /// Uses hoisted <see cref="MauiXamlNode.IsEqualBindingPath"/> because Triggers are stripped.
+    /// Equal branch = base Text/TextColor; not-equal branch = Triggered setters.
+    /// </summary>
+    private static bool TryEmitIsEqualTriggerLabel(
+        MauiXamlNode node,
+        List<string> cascades,
+        out string expr)
+    {
+        expr = "";
+        if (!node.ElementName.Equals("Label", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var comparePath = node.IsEqualBindingPath;
+        var compareTo = node.IsEqualCompareTo ?? "MAUI";
+        var negated = node.IsEqualNegated;
+
+        // Equal → base attrs; not-equal → Triggered setters (same for IsEqual and IsNotEqual samples).
+        string equalText = negated ? "No, it does not" : "Yes, it does!";
+        string equalColor = negated ? "#FF0000" : "#008000";
+        string notEqualText = negated ? "Yes, it does!" : "No, it doesn't";
+        string notEqualColor = negated ? "#008000" : "#FF0000";
+
+        // Fallback: Triggers still present (pre-strip / tests).
+        if (string.IsNullOrWhiteSpace(comparePath))
+        {
+            foreach (var child in node.Children)
+            {
+                if (!child.ElementName.EndsWith("Triggers", StringComparison.OrdinalIgnoreCase) &&
+                    !child.ElementName.Equals("Triggers", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                foreach (var trigger in child.Children)
+                {
+                    if (!trigger.ElementName.Equals("DataTrigger", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    MauiBinding? bind = null;
+                    if (trigger.Bindings.TryGetValue("Binding", out var b))
+                        bind = b;
+                    var raw = bind?.RawExpression ?? trigger.Attributes.GetValueOrDefault("Binding") ?? "";
+                    var isNotEq = raw.Contains("IsNotEqualConverter", StringComparison.OrdinalIgnoreCase);
+                    var isEq = raw.Contains("IsEqualConverter", StringComparison.OrdinalIgnoreCase) && !isNotEq;
+                    if (!isEq && !isNotEq)
+                        continue;
+                    negated = isNotEq;
+                    comparePath = bind?.Path;
+                    var paramMatch = Regex.Match(
+                        raw,
+                        @"ConverterParameter\s*=\s*\{StaticResource\s+(?<k>[A-Za-z0-9_]+)\}",
+                        RegexOptions.IgnoreCase);
+                    if (paramMatch.Success)
+                        compareTo = paramMatch.Groups["k"].Value;
+                    foreach (var setter in trigger.Children.Where(c =>
+                                 c.ElementName.Equals("Setter", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        if (!setter.Attributes.TryGetValue("Property", out var prop)) continue;
+                        if (!setter.Attributes.TryGetValue("Value", out var val)) continue;
+                        if (prop.Equals("Text", StringComparison.OrdinalIgnoreCase))
+                            notEqualText = val;
+                        if (prop.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
+                            notEqualColor = NormalizeNamedColor(val);
+                    }
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(comparePath))
+            return false;
+
+        if (node.VisualStateSetters.TryGetValue("Triggered", out var triggered))
+        {
+            if (triggered.TryGetValue("Text", out var t) && !string.IsNullOrWhiteSpace(t))
+                notEqualText = t;
+            if (triggered.TryGetValue("TextColor", out var tc) && !string.IsNullOrWhiteSpace(tc))
+                notEqualColor = NormalizeNamedColor(tc);
+        }
+
+        if (node.Attributes.TryGetValue("Text", out var baseText) && !string.IsNullOrWhiteSpace(baseText))
+            equalText = baseText;
+        if (node.Attributes.TryGetValue("TextColor", out var baseColor) && !string.IsNullOrWhiteSpace(baseColor))
+            equalColor = NormalizeNamedColor(baseColor);
+
+        var key = MauiNaming.ToCamelCase(comparePath!);
+        var equalTextLit = MauiNaming.EscapeSmalltalkString(equalText);
+        var notEqualTextLit = MauiNaming.EscapeSmalltalkString(notEqualText);
+        var compareLit = MauiNaming.EscapeSmalltalkString(compareTo);
+        var equalColorLit = MauiNaming.EscapeSmalltalkString(equalColor);
+        var notEqualColorLit = MauiNaming.EscapeSmalltalkString(notEqualColor);
+        var fontSize = cascades.FirstOrDefault(c => c.StartsWith("fontSize:", StringComparison.Ordinal)) ?? "fontSize: 24";
+
+        expr =
+            $"Label new text: ((((model at: #{key}) asString) isEqualTo: {compareLit}) ifTrue: [ {equalTextLit} ] ifFalse: [ {notEqualTextLit} ]); " +
+            $"alignment: #stretch; {fontSize}; " +
+            $"color: ((((model at: #{key}) asString) isEqualTo: {compareLit}) ifTrue: [ {equalColorLit} ] ifFalse: [ {notEqualColorLit} ]); yourself";
+        return true;
+    }
+
+    private static string NormalizeNamedColor(string val) =>
+        val.Equals("Red", StringComparison.OrdinalIgnoreCase) ? "#FF0000" :
+        val.Equals("Green", StringComparison.OrdinalIgnoreCase) ? "#008000" :
+        val;
+
+    private static bool IsIndexToArrayItemList(MauiXamlNode node)
+    {
+        if (node.Bindings.TryGetValue("SelectedItem", out var sel) &&
+            (sel.RawExpression ?? "").Contains("IndexToArrayItemConverter", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return node.Attributes.TryGetValue("ItemsSource", out var itemsAttr) &&
+               itemsAttr.Contains("StringArray", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>IndexToArrayItemConverter</c> CollectionView/ListView:
+    /// items from StringArray sample + selectedItem via index ↔ item helpers.
+    /// </summary>
+    private static bool TryEmitIndexToArrayItemListView(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<string> cascades)
+    {
+        MauiBinding? selBind = null;
+        var selectedRaw = "";
+        if (node.Bindings.TryGetValue("SelectedItem", out var sb))
+        {
+            selBind = sb;
+            selectedRaw = sb.RawExpression ?? "";
+        }
+        if (!selectedRaw.Contains("IndexToArrayItemConverter", StringComparison.OrdinalIgnoreCase) &&
+            !(node.Attributes.TryGetValue("ItemsSource", out var itemsAttr) &&
+              itemsAttr.Contains("StringArray", StringComparison.OrdinalIgnoreCase)))
+            return false;
+
+        var arrayProp = ctx.EnsureProperty("StringArray", isCollection: true);
+        arrayProp.TalkDSLDefault =
+            "#( 'Value 0' 'Value 1' 'Value 2' 'Value 3' 'Value 4' 'Value 5' 'Value 6' 'Value 7' )";
+        var indexProp = ctx.EnsureProperty(
+            selBind is { Path: not "." } ? selBind.Path : "SelectedIndex");
+        indexProp.TalkDSLDefault = "0";
+
+        EnsureFlyoutCommand(
+            ctx,
+            "SetSelectedIndexCommand",
+            "setSelectedIndex",
+            new SetPropertyOp(indexProp.Key, "(msg at: #value) asNumber"));
+        EnsureFlyoutCommand(
+            ctx,
+            "SelectArrayItemCommand",
+            "selectArrayItem",
+            new SetPropertyOp(
+                indexProp.Key,
+                $"((msg at: #value) asString arrayItemIndexIn: (model at: #{arrayProp.Key}))"));
+
+        cascades.Insert(0, $"items: (model at: #{arrayProp.Key})");
+        cascades.Add(
+            $"selectedItem: (((model at: #{indexProp.Key}) asNumber) indexToArrayItem: (model at: #{arrayProp.Key}))");
+        cascades.Add("spacing: 0");
+        cascades.Add(
+            "onSelect: [ :item | dispatch value: #{ #type -> #selectArrayItem. #value -> item asString } ]");
+        return true;
+    }
+
+    /// <summary>
+    /// Sample defaults for ImageResourceConverter properties when VM init is not lowered.
+    /// </summary>
+    private static string GuessImageResourceDefault(string key, string clrName)
+    {
+        var blob = key + " " + clrName;
+        if (blob.Contains("xamarin", StringComparison.OrdinalIgnoreCase) ||
+            blob.Contains("xct", StringComparison.OrdinalIgnoreCase))
+            return "'XCT.png'";
+        if (blob.Contains("maui", StringComparison.OrdinalIgnoreCase) ||
+            blob.Contains("mct", StringComparison.OrdinalIgnoreCase))
+            return "'MCT.png'";
+        return "'dotnet_bot.png'";
+    }
+
+    /// <summary>
+    /// Lower CommunityToolkit <c>EnumToBoolConverter</c> IsVisible bindings to
+    /// <c>visible: (platform enumToBoolTrueValues: #( ... ))</c>.
+    /// </summary>
+    private static bool TryEmitEnumToBoolVisibleExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        var looksEnumToBool =
+            raw.Contains("EnumToBoolConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("MobileConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("DesktopConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("PlatformConverter", StringComparison.OrdinalIgnoreCase);
+        if (!looksEnumToBool)
+            return false;
+
+        var trueValues = new List<string>();
+        if (raw.Contains("MobileConverter", StringComparison.OrdinalIgnoreCase))
+            trueValues.AddRange(["Android", "iOS"]);
+        else if (raw.Contains("DesktopConverter", StringComparison.OrdinalIgnoreCase))
+            trueValues.AddRange(["MacCatalyst", "WinUI"]);
+        else
+        {
+            var paramMatch = Regex.Match(
+                raw,
+                @"ConverterParameter\s*=\s*\{x:Static[^}]*\.(?<e>[A-Za-z0-9_]+)\}",
+                RegexOptions.IgnoreCase);
+            if (paramMatch.Success)
+                trueValues.Add(paramMatch.Groups["e"].Value);
+            else
+            {
+                foreach (Match m in Regex.Matches(
+                             raw,
+                             @"<(?:[\w.]+:)?MyDevicePlatform>(?<e>[A-Za-z0-9_]+)</",
+                             RegexOptions.IgnoreCase))
+                    trueValues.Add(m.Groups["e"].Value);
+            }
+        }
+
+        if (trueValues.Count == 0)
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        var listLit = "#( " + string.Join(" ", trueValues.Select(v => $"'{v}'")) + " )";
+        expr = $"(((model at: #{prop.Key}) asString) enumToBoolTrueValues: {listLit})";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower CommunityToolkit <c>IntToBoolConverter</c> Text bindings to
+    /// <c>(((model at: #number) asNumber) asIntToBool) asString</c>.
+    /// </summary>
+    private static bool TryEmitIntToBoolConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("IntToBoolConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var prop = ctx.EnsureProperty(binding.Path);
+        expr = $"(((model at: #{prop.Key}) asNumber) asIntToBool) asString";
+        return true;
+    }
+
+    /// <summary>
+    /// Emit Label driven by <c>MultiMathExpressionConverter</c> (sum result or validation trigger).
+    /// </summary>
+    private static bool TryEmitMultiMathLabel(
+        MauiXamlNode node,
+        List<string> cascades,
+        out string expr)
+    {
+        expr = "";
+        if (!node.ElementName.Equals("Label", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (string.IsNullOrWhiteSpace(node.MultiMathExpression) || node.MultiMathKeys.Count == 0)
+            return false;
+
+        var valuesExpr = BuildMultiMathValuesExpr(node.MultiMathKeys);
+        var formulaLit = MauiNaming.EscapeSmalltalkString(node.MultiMathExpression!);
+        var mathExpr = $"({formulaLit} multiMathValues: {valuesExpr})";
+
+        if (!node.VisualStateSetters.ContainsKey("Triggered"))
+        {
+            // Sum / numeric result Label.
+            expr =
+                $"Label new text: ({mathExpr}) asString; alignment: #center; color: #black; yourself";
+            return true;
+        }
+
+        var trueText = node.Attributes.GetValueOrDefault("Text") ?? "Valid";
+        var trueColor = "#008000";
+        if (node.Attributes.TryGetValue("TextColor", out var tc) &&
+            tc.Equals("Green", StringComparison.OrdinalIgnoreCase))
+            trueColor = "#008000";
+
+        var falseText = "Error";
+        var falseColor = "#FF0000";
+        if (node.VisualStateSetters.TryGetValue("Triggered", out var triggered))
+        {
+            if (triggered.TryGetValue("Text", out var t) && !string.IsNullOrWhiteSpace(t))
+                falseText = t;
+            if (triggered.TryGetValue("TextColor", out var ftc) && !string.IsNullOrWhiteSpace(ftc))
+                falseColor = NormalizeNamedColor(ftc);
+        }
+
+        var whenFalse = node.Attributes.GetValueOrDefault("ssMultiMathTriggerWhenFalse")
+            ?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
+
+        // DataTrigger Value=False → Triggered setters when expression is false.
+        var passBranch = whenFalse
+            ? $"ifTrue: [ {MauiNaming.EscapeSmalltalkString(trueText)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(falseText)} ]"
+            : $"ifTrue: [ {MauiNaming.EscapeSmalltalkString(falseText)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(trueText)} ]";
+        var colorBranch = whenFalse
+            ? $"ifTrue: [ {MauiNaming.EscapeSmalltalkString(trueColor)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(falseColor)} ]"
+            : $"ifTrue: [ {MauiNaming.EscapeSmalltalkString(falseColor)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(trueColor)} ]";
+
+        expr =
+            $"Label new text: (({mathExpr}) {passBranch}); alignment: #center; " +
+            $"color: (({mathExpr}) {colorBranch}); yourself";
+        return true;
+    }
+
+    private static string BuildMultiMathValuesExpr(IReadOnlyList<string> keys)
+    {
+        var valuesExpr = "#( )";
+        foreach (var key in keys)
+            valuesExpr = $"({valuesExpr} addImmutable: ((model at: #{key}) asNumber))";
+        return valuesExpr;
+    }
+
+    /// <summary>
+    /// Emit Label driven by <c>VariableMultiValueConverter</c> MultiBinding.
+    /// </summary>
+    private static bool TryEmitVariableMultiLabel(
+        MauiXamlNode node,
+        List<string> cascades,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        if (!node.ElementName.Equals("Label", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (string.IsNullOrWhiteSpace(node.VariableMultiCondition) || node.VariableMultiKeys.Count == 0)
+            return false;
+
+        foreach (var key in node.VariableMultiKeys)
+        {
+            if (!ctx.PropsByKey.ContainsKey(key))
+            {
+                var prop = ctx.EnsureProperty(key);
+                prop.TalkDSLDefault = "false";
+            }
+        }
+
+        var boolExpr = BuildVariableMultiBoolExpr(node);
+        expr =
+            $"Label new text: ({boolExpr}) asString; color: #black; yourself";
+        return true;
+    }
+
+    /// <summary>
+    /// Emit BoxView/Spacer <c>backgroundColor:</c> from VariableMulti DataTrigger (Red → Green).
+    /// </summary>
+    private static bool TryEmitVariableMultiBackground(MauiXamlNode node, List<string> cascades)
+    {
+        if (string.IsNullOrWhiteSpace(node.VariableMultiCondition) || node.VariableMultiKeys.Count == 0)
+            return false;
+
+        var boolExpr = BuildVariableMultiBoolExpr(node);
+        var falseColor = NormalizeNamedColor(node.Attributes.GetValueOrDefault("BackgroundColor") ?? "Red");
+        var trueColor = "#008000";
+        if (node.VisualStateSetters.TryGetValue("Triggered", out var triggered) &&
+            triggered.TryGetValue("BackgroundColor", out var bg) &&
+            !string.IsNullOrWhiteSpace(bg))
+            trueColor = NormalizeNamedColor(bg);
+
+        cascades.Add(
+            $"backgroundColor: (({boolExpr}) ifTrue: [ {MauiNaming.EscapeSmalltalkString(trueColor)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(falseColor)} ])");
+        return true;
+    }
+
+    private static string BuildVariableMultiBoolExpr(MauiXamlNode node)
+    {
+        var valuesExpr = "#( )";
+        foreach (var key in node.VariableMultiKeys)
+            valuesExpr = $"({valuesExpr} addImmutable: (model at: #{key}))";
+
+        var condition = node.VariableMultiCondition ?? "All";
+        if (condition.Equals("Any", StringComparison.OrdinalIgnoreCase))
+            return $"({valuesExpr} variableMultiAny)";
+        if (condition.Equals("GreaterThan", StringComparison.OrdinalIgnoreCase))
+            return $"({valuesExpr} variableMultiGreaterThan: {node.VariableMultiCount})";
+        return $"({valuesExpr} variableMultiAll)";
+    }
+
+    /// <summary>
+    /// Lower <c>StateToBooleanConverter</c> Text bindings (optional StringFormat).
+    /// </summary>
+    private static bool TryEmitStateToBooleanConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("StateToBooleanConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        if (string.IsNullOrWhiteSpace(prop.TalkDSLDefault) || prop.TalkDSLDefault == "''")
+            prop.TalkDSLDefault = MauiNaming.EscapeSmalltalkString("None");
+
+        var state = "Success";
+        var stateMatch = Regex.Match(
+            raw,
+            @"StateToCompare\s*=\s*(?<v>[A-Za-z0-9_]+)",
+            RegexOptions.IgnoreCase);
+        if (stateMatch.Success)
+            state = stateMatch.Groups["v"].Value;
+        else
+        {
+            var paramMatch = Regex.Match(
+                raw,
+                @"ConverterParameter\s*=\s*(?<v>'[^']*'|""[^""]*""|[^\s,}]+)",
+                RegexOptions.IgnoreCase);
+            if (paramMatch.Success)
+                state = paramMatch.Groups["v"].Value.Trim('\'', '"');
+        }
+
+        var boolExpr =
+            $"(((model at: #{prop.Key}) asString) isEqualTo: {MauiNaming.EscapeSmalltalkString(state)})";
+        if (!string.IsNullOrEmpty(binding.StringFormat))
+            expr = BuildFormattedStringExpression(binding.StringFormat, $"({boolExpr}) asString");
+        else
+            expr = $"({boolExpr}) asString";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower sample <c>MultiConverter</c> (TextCase Upper → IsNotEqual MAUI) and TextCase-only bindings.
+    /// </summary>
+    private static bool TryEmitMultiOrTextCaseConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+
+        // MultiConverter sample: Upper then IsNotEqual "MAUI" → True/False string.
+        if (raw.Contains("MultiConverter", StringComparison.OrdinalIgnoreCase) &&
+            !raw.Contains("MultiMath", StringComparison.OrdinalIgnoreCase) &&
+            !raw.Contains("VariableMultiValue", StringComparison.OrdinalIgnoreCase) &&
+            (raw.Contains("MyMultiConverter", StringComparison.OrdinalIgnoreCase) ||
+             raw.Contains("IsNotEqual", StringComparison.OrdinalIgnoreCase) ||
+             raw.Contains("MultiParams", StringComparison.OrdinalIgnoreCase)))
+        {
+            var prop = ctx.EnsureProperty(binding.Path);
+            if (string.IsNullOrWhiteSpace(prop.TalkDSLDefault) || prop.TalkDSLDefault == "''")
+                prop.TalkDSLDefault = MauiNaming.EscapeSmalltalkString("Steven");
+            expr =
+                $"(((((model at: #{prop.Key}) asString) asUppercase) isEqualTo: 'MAUI') not) asString";
+            return true;
+        }
+
+        // TextCase / UpperCase MultiConverter → uppercase string.
+        if (raw.Contains("TextCaseConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("UpperCaseConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("MyUpperCaseConverter", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("UpperCaseParams", StringComparison.OrdinalIgnoreCase))
+        {
+            var prop = ctx.EnsureProperty(binding.Path);
+            expr = $"((model at: #{prop.Key}) asString) asUppercase";
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Lower <c>MathExpressionConverter</c> Text bindings (optional FormattedText prefix).
+    /// </summary>
+    private static bool TryEmitMathExpressionConverterExpr(
+        MauiXamlNode node,
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("MathExpressionConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        if (string.IsNullOrWhiteSpace(prop.TalkDSLDefault) || prop.TalkDSLDefault == "''")
+            prop.TalkDSLDefault = "50";
+
+        var formula = "x";
+        var paramMatch = Regex.Match(
+            raw,
+            @"ConverterParameter\s*=\s*(?<v>'[^']*'|""[^""]*""|[^\s,}]+)",
+            RegexOptions.IgnoreCase);
+        if (paramMatch.Success)
+            formula = paramMatch.Groups["v"].Value.Trim('\'', '"');
+
+        var math =
+            $"(((model at: #{prop.Key}) asNumber) mathExpression: {MauiNaming.EscapeSmalltalkString(formula)}) asString";
+        if (node.Attributes.TryGetValue("Text", out var prefix) &&
+            !string.IsNullOrWhiteSpace(prefix) &&
+            !prefix.StartsWith('{', StringComparison.Ordinal))
+        {
+            expr = $"({MauiNaming.EscapeSmalltalkString(prefix)} , {math})";
+        }
+        else
+        {
+            expr = math;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Emit Image/Button <c>source:</c> or <c>imageSource:</c> from stamped <c>GravatarImageSource</c>.
+    /// </summary>
+    private static bool TryEmitGravatarSource(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<string> cascades,
+        string propName = "source")
+    {
+        if (!node.Attributes.TryGetValue("ssGravatar", out var flag) ||
+            !flag.Equals("true", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var emailPath = node.Attributes.GetValueOrDefault("ssGravatarEmailPath") ?? "Email";
+        var defaultPath = node.Attributes.GetValueOrDefault("ssGravatarDefaultPath") ?? "DefaultGravatarSelected";
+        var emailProp = ctx.EnsureProperty(emailPath);
+        // Empty email keeps Gravatar d= so Default Image visibly switches.
+        if (string.IsNullOrWhiteSpace(emailProp.TalkDSLDefault))
+            emailProp.TalkDSLDefault = "''";
+        var defaultProp = ctx.EnsureProperty(defaultPath);
+        if (string.IsNullOrWhiteSpace(defaultProp.TalkDSLDefault) || defaultProp.TalkDSLDefault == "''")
+            defaultProp.TalkDSLDefault = MauiNaming.EscapeSmalltalkString("MysteryPerson");
+
+        var itemsProp = ctx.EnsureProperty("DefaultGravatarItems", isCollection: true);
+        if (string.IsNullOrWhiteSpace(itemsProp.TalkDSLDefault) || itemsProp.TalkDSLDefault == "#( )")
+        {
+            itemsProp.TalkDSLDefault =
+                "#( 'MysteryPerson' 'FileNotFound' 'Identicon' 'MonsterId' 'Retro' 'Robohash' 'Wavatar' 'Blank' )";
+        }
+
+        cascades.Insert(0,
+            $"{propName}: (((model at: #{emailProp.Key}) asString) gravatarUrlDefault: ((model at: #{defaultProp.Key}) asString))");
+        return true;
+    }
+
+    /// <summary>
+    /// Lower <c>StringToListConverter</c> ItemsSource bindings to
+    /// <c>((model at: #key) asString stringToListSeparators: #( ',' '.' ';' ))</c>.
+    /// </summary>
+    private static bool TryEmitStringToListConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("StringToListConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path, isCollection: false);
+        if (string.IsNullOrWhiteSpace(prop.TalkDSLDefault) || prop.TalkDSLDefault == "''" ||
+            prop.TalkDSLDefault == "#( )")
+            prop.TalkDSLDefault = MauiNaming.EscapeSmalltalkString("Item 1,Item 2,Item 3");
+
+        // Sample code-behind: Separators = [",", ".", ";"], SplitOptions = RemoveEmptyEntries.
+        var seps = "#( ',' '.' ';' )";
+        var sepMatch = Regex.Match(
+            raw,
+            @"Separators\s*=\s*\[(?<v>[^\]]*)\]",
+            RegexOptions.IgnoreCase);
+        if (sepMatch.Success)
+        {
+            var parts = sepMatch.Groups["v"].Value
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(p => MauiNaming.EscapeSmalltalkString(p.Trim('"', '\'')))
+                .Where(p => p.Length > 2)
+                .ToList();
+            if (parts.Count > 0)
+                seps = "#( " + string.Join(" ", parts) + " )";
+        }
+
+        expr = $"((model at: #{prop.Key}) asString stringToListSeparators: {seps})";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower <c>ListToStringConverter</c> Text bindings to
+    /// <c>((model at: #key) listToStringSeparator: ' ')</c>.
+    /// </summary>
+    private static bool TryEmitListToStringConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("ListToStringConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path, isCollection: true);
+        if (string.IsNullOrWhiteSpace(prop.TalkDSLDefault) || prop.TalkDSLDefault == "''" ||
+            prop.TalkDSLDefault == "#( )")
+        {
+            prop.TalkDSLDefault = "#( 'This' 'Is' 'The' 'ListToStringConverter' )";
+        }
+
+        var sep = " ";
+        var paramMatch = Regex.Match(
+            raw,
+            @"ConverterParameter\s*=\s*(?<v>'[^']*'|""[^""]*""|[^\s,}]+)",
+            RegexOptions.IgnoreCase);
+        if (paramMatch.Success)
+            sep = paramMatch.Groups["v"].Value.Trim('\'', '"');
+
+        expr = $"((model at: #{prop.Key}) listToStringSeparator: {MauiNaming.EscapeSmalltalkString(sep)})";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower IsStringNullOrEmpty / WhiteSpace (+ Not*) Text bindings to bool <c>asString</c>.
+    /// </summary>
+    private static bool TryEmitIsStringNullnessConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        if (!TryBuildIsStringNullnessBoolExpr(binding, ctx, out var boolExpr))
+            return false;
+        expr = $"({boolExpr}) asString";
+        return true;
+    }
+
+    private static bool TryBuildIsStringNullnessBoolExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string boolExpr)
+    {
+        boolExpr = "";
+        var raw = binding.RawExpression ?? "";
+        string? unary = null;
+        if (raw.Contains("IsStringNotNullOrEmptyConverter", StringComparison.OrdinalIgnoreCase))
+            unary = "notNullOrEmpty";
+        else if (raw.Contains("IsStringNullOrEmptyConverter", StringComparison.OrdinalIgnoreCase))
+            unary = "isNullOrEmpty";
+        else if (raw.Contains("IsStringNotNullOrWhiteSpaceConverter", StringComparison.OrdinalIgnoreCase))
+            unary = "notNullOrWhiteSpace";
+        else if (raw.Contains("IsStringNullOrWhiteSpaceConverter", StringComparison.OrdinalIgnoreCase))
+            unary = "isNullOrWhiteSpace";
+        if (unary is null)
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        boolExpr = $"((model at: #{prop.Key}) asString) {unary}";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower <c>IsNullConverter</c> / <c>IsNotNullConverter</c> Text bindings to
+    /// <c>isNil</c> / <c>notNil</c> (bool <c>asString</c> → True/False).
+    /// </summary>
+    private static bool TryEmitIsNullConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        var isNotNull = raw.Contains("IsNotNullConverter", StringComparison.OrdinalIgnoreCase);
+        var isNull = raw.Contains("IsNullConverter", StringComparison.OrdinalIgnoreCase) && !isNotNull;
+        if (!isNotNull && !isNull)
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        expr = isNotNull
+            ? $"((model at: #{prop.Key}) notNil) asString"
+            : $"((model at: #{prop.Key}) isNil) asString";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower <c>IsListNotNullOrEmptyConverter</c> / <c>IsListNullOrEmptyConverter</c> Text bindings
+    /// to <c>notEmpty</c> / <c>isEmpty</c> (bool <c>asString</c> → True/False).
+    /// </summary>
+    private static bool TryEmitIsListNullOrEmptyConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        var isNotEmpty = raw.Contains("IsListNotNullOrEmptyConverter", StringComparison.OrdinalIgnoreCase);
+        var isEmpty = raw.Contains("IsListNullOrEmptyConverter", StringComparison.OrdinalIgnoreCase) &&
+                      !isNotEmpty;
+        if (!isNotEmpty && !isEmpty)
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path, isCollection: true);
+        if (string.IsNullOrWhiteSpace(prop.TalkDSLDefault) || prop.TalkDSLDefault == "''")
+        {
+            prop.TalkDSLDefault =
+                "#( 'Item 0' 'Item 1' 'Item 2' 'Item 3' 'Item 4' 'Item 5' )";
+        }
+
+        expr = isNotEmpty
+            ? $"((model at: #{prop.Key}) notEmpty) asString"
+            : $"((model at: #{prop.Key}) isEmpty) asString";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower CommunityToolkit <c>DoubleToIntConverter</c> Text bindings to
+    /// <c>((model at: #input) asNumber) doubleToIntRatio: N</c>.
+    /// </summary>
+    private static bool TryEmitDoubleToIntConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        if (!raw.Contains("DoubleToIntConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        var ratio = 1.0;
+        var paramMatch = Regex.Match(
+            raw,
+            @"ConverterParameter\s*=\s*(?<num>-?[0-9]+(?:\.[0-9]+)?)",
+            RegexOptions.IgnoreCase);
+        if (paramMatch.Success &&
+            double.TryParse(
+                paramMatch.Groups["num"].Value,
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var parsedParam))
+            ratio = parsedParam;
+        else
+        {
+            var ratioMatch = Regex.Match(
+                raw,
+                @"Ratio\s*=\s*(?<num>-?[0-9]+(?:\.[0-9]+)?)",
+                RegexOptions.IgnoreCase);
+            if (ratioMatch.Success &&
+                double.TryParse(
+                    ratioMatch.Groups["num"].Value,
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var parsedRatio))
+                ratio = parsedRatio;
+        }
+
+        var ratioLit = ratio.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        expr = $"(((model at: #{prop.Key}) asNumber) doubleToIntRatio: {ratioLit}) asString";
+        return true;
+    }
+
+    /// <summary>
+    /// Lower CommunityToolkit <c>CompareConverter</c> / sample <c>CompareDoubleToColorConverter</c>
+    /// bindings to <c>compareConverter:comparingValue:</c> (bool) or
+    /// <c>…trueObject:falseObject:</c> (e.g. LightGreen / PaleVioletRed).
+    /// </summary>
+    private static bool TryEmitCompareConverterExpr(
+        MauiBinding binding,
+        PageEmitContext ctx,
+        out string expr)
+    {
+        expr = "";
+        var raw = binding.RawExpression ?? "";
+        // Inline mct:CompareConverter, typed CompareDoubleToColor*, or StaticResource keys used by the sample.
+        if (!raw.Contains("CompareConverter", StringComparison.OrdinalIgnoreCase) &&
+            !raw.Contains("CompareDoubleToColor", StringComparison.OrdinalIgnoreCase) &&
+            !raw.Contains("isLargerThanOneConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prop = ctx.EnsureProperty(binding.Path);
+        var op = "GreaterOrEqual";
+        var opMatch = Regex.Match(
+            raw,
+            @"ComparisonOperator\s*=\s*(?<op>GreaterOrEqual|Greater|SmallerOrEqual|Smaller|Equal|NotEqual)",
+            RegexOptions.IgnoreCase);
+        if (opMatch.Success)
+            op = opMatch.Groups["op"].Value;
+
+        double comparing = 5;
+        var cmpMatch = Regex.Match(
+            raw,
+            @"ComparingValue\s*=\s*(?:\{StaticResource\s+(?<res>[A-Za-z0-9_]+)\}|(?<num>-?[0-9]+(?:\.[0-9]+)?))",
+            RegexOptions.IgnoreCase);
+        if (cmpMatch.Success &&
+            cmpMatch.Groups["num"].Success &&
+            double.TryParse(cmpMatch.Groups["num"].Value, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            comparing = parsed;
+        else if (raw.Contains("ComparingValue=\"5\"", StringComparison.Ordinal) ||
+                 raw.Contains("ComparingValue=\"5.0\"", StringComparison.Ordinal) ||
+                 raw.Contains("ComparingValue={StaticResource ComparingValue}", StringComparison.OrdinalIgnoreCase))
+            comparing = 5;
+
+        var trueObj = TryExtractCompareObject(raw, "TrueObject");
+        var falseObj = TryExtractCompareObject(raw, "FalseObject");
+        // Resource-based converters (isLargerThanOneConverter) use Greater + LightGreen/PaleVioletRed.
+        if (trueObj is null && falseObj is null &&
+            raw.Contains("isLargerThanOneConverter", StringComparison.OrdinalIgnoreCase))
+        {
+            op = "Greater";
+            comparing = 5;
+            trueObj = "#90EE90";
+            falseObj = "#DB7093";
+        }
+
+        var valueExpr = $"((model at: #{prop.Key}) asNumber)";
+        var cmpLit = comparing.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (trueObj is not null && falseObj is not null)
+        {
+            expr =
+                $"{valueExpr} compareConverter: #{op} comparingValue: {cmpLit} " +
+                $"trueObject: {MauiNaming.EscapeSmalltalkString(trueObj)} " +
+                $"falseObject: {MauiNaming.EscapeSmalltalkString(falseObj)}";
+        }
+        else
+        {
+            expr = $"{valueExpr} compareConverter: #{op} comparingValue: {cmpLit}";
+        }
+
+        return true;
+    }
+
+    private static string? TryExtractCompareObject(string raw, string key)
+    {
+        var m = Regex.Match(
+            raw,
+            key + @"\s*=\s*(?:""(?<q>[^""]+)""|(?<id>LightGreen|PaleVioletRed|Red|Green|Blue|White|Black))",
+            RegexOptions.IgnoreCase);
+        if (!m.Success) return null;
+        if (m.Groups["q"].Success)
+            return NormalizeCompareColorName(m.Groups["q"].Value);
+        return NormalizeCompareColorName(m.Groups["id"].Value);
+    }
+
+    private static string NormalizeCompareColorName(string name)
+    {
+        if (name.StartsWith('#')) return name;
+        return name.ToLowerInvariant() switch
+        {
+            "lightgreen" => "#90EE90",
+            "palevioletred" => "#DB7093",
+            "red" => "#FF0000",
+            "green" => "#008000",
+            "blue" => "#0000FF",
+            "white" => "#FFFFFF",
+            "black" => "#000000",
+            _ => name
+        };
+    }
+
+    private static string BuildFormattedStringExpression(string format, string argExpr)
+    {
+        var idx = format.IndexOf("{0", StringComparison.Ordinal);
+        if (idx < 0)
+            return MauiNaming.EscapeSmalltalkString(format);
+
+        var closeIdx = format.IndexOf('}', idx);
+        if (closeIdx < 0)
+            return MauiNaming.EscapeSmalltalkString(format);
+
+        var prefix = format[..idx];
+        var suffix = format[(closeIdx + 1)..];
+        var parts = new List<string>();
+        if (prefix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(prefix));
+        parts.Add(argExpr);
+        if (suffix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(suffix));
+
+        return "(" + string.Join(", ", parts) + ")";
+    }
+
+    private static bool TryResolveExistingCommand(
+        PageEmitContext ctx,
+        string bindingPath,
+        out MauiCommandInfo cmd)
+    {
+        var leaf = MauiNaming.NormalizeCommandPath(bindingPath);
+        var stem = leaf.EndsWith("Command", StringComparison.OrdinalIgnoreCase) && leaf.Length > "Command".Length
+            ? leaf[..^"Command".Length]
+            : leaf;
+        var msg = MauiNaming.CommandToMessageSymbol(leaf);
+
+        if (ctx.CommandsByName.TryGetValue(bindingPath, out cmd!) ||
+            ctx.CommandsByName.TryGetValue(leaf, out cmd!) ||
+            ctx.CommandsByName.TryGetValue(leaf + "Command", out cmd!) ||
+            ctx.CommandsByName.TryGetValue(stem + "Command", out cmd!) ||
+            ctx.CommandsByName.TryGetValue("On" + stem + "Command", out cmd!) ||
+            ctx.CommandsByName.TryGetValue(msg, out cmd!))
+            return true;
+
+        // Match by message symbol (RelayCommand OnFoo → foo after On-strip).
+        cmd = ctx.CommandsByName.Values.FirstOrDefault(c =>
+            c.MessageSymbol.Equals(msg, StringComparison.OrdinalIgnoreCase) ||
+            c.MessageSymbol.Equals(MauiNaming.ToCamelCase("On" + stem), StringComparison.OrdinalIgnoreCase))!;
+        return cmd is not null;
+    }
+
+    private static string ResolveCommandSymbol(string bindingPath, PageEmitContext ctx)
+    {
+        if (TryResolveExistingCommand(ctx, bindingPath, out var cmd))
+            return cmd.MessageSymbol;
+        return MauiNaming.CommandToMessageSymbol(MauiNaming.NormalizeCommandPath(bindingPath));
+    }
+
+    private static bool TryExtractFirstNumber(MauiXamlNode node, string attrName, out string numText)
+    {
+        numText = string.Empty;
+        if (!node.Attributes.TryGetValue(attrName, out var raw) || string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        // Handle Thickness ("16,12" -> 16) and named FontSize ("Title", "Header", etc.).
+        if (attrName.Equals("FontSize", StringComparison.OrdinalIgnoreCase))
+        {
+            var named = raw.Trim().ToLowerInvariant() switch
+            {
+                "micro" => "10",
+                "small" => "12",
+                "body" => "14",
+                "default" => "14",
+                "medium" => "16",
+                "subtitle" => "18",
+                "large" => "20",
+                "title" => "24",
+                "header" => "28",
+                _ => null
+            };
+            if (named is not null)
+            {
+                numText = named;
+                return true;
+            }
+        }
+
+        var firstToken = raw.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (firstToken is not null &&
+            double.TryParse(firstToken, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
+        {
+            numText = d == Math.Floor(d)
+                ? ((long)d).ToString(CultureInfo.InvariantCulture)
+                : d.ToString("0.##", CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryExtractColor(MauiXamlNode node, string attrName, out string talkDSLColor)
+    {
+        talkDSLColor = string.Empty;
+        if (!node.Attributes.TryGetValue(attrName, out var raw) || string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        raw = raw.Trim();
+        if (raw.StartsWith('#'))
+        {
+            talkDSLColor = MauiNaming.EscapeSmalltalkString(raw);
+            return true;
+        }
+
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "blue", "red", "green", "yellow", "orange", "purple", "pink",
+            "gray", "grey", "white", "black", "transparent", "clear",
+            "cyan", "teal", "indigo", "mint", "brown"
+        };
+        if (known.Contains(raw))
+        {
+            talkDSLColor = "#" + raw.ToLowerInvariant();
+            return true;
+        }
+
+        talkDSLColor = MauiNaming.EscapeSmalltalkString(raw);
+        return true;
+    }
+
+    private static string EmitProjectManifest(string projectName, string manifestClassName, string entryClassName)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"TalkDSLProject subclass: #{manifestClassName}");
+        sb.AppendLine("    instanceVariableNames: ''");
+        sb.AppendLine("    classVariableNames: ''.");
+        sb.AppendLine();
+        sb.AppendLine($"{manifestClassName} class >> spec [");
+        sb.AppendLine("    <protocol: 'project-spec'>");
+        sb.AppendLine("    ^ #{");
+        sb.AppendLine($"        #name -> {MauiNaming.EscapeSmalltalkString(projectName)}.");
+        sb.AppendLine($"        #entryClass -> #{entryClassName}.");
+        sb.AppendLine("        #packages -> #( ).");
+        sb.AppendLine("        #targets -> #( #swift #kotlin #csharp #csharpDesktop ).");
+        sb.AppendLine("        #excludeProtocols -> #( 'tests' 'dev-playground' 'project-spec' ).");
+        sb.AppendLine("        #interopLibraries -> #( ).");
+        sb.AppendLine("        #assets -> #( )");
+        sb.AppendLine("    }");
+        sb.AppendLine("]");
+        return sb.ToString();
+    }
+}

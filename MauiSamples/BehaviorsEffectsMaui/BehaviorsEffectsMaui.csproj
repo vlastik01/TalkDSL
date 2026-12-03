@@ -8,13 +8,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationTitle>BehaviorsEffectsMaui</ApplicationTitle>
-    <ApplicationId>com.smallsharp.behaviorseffectsmaui</ApplicationId>
+    <ApplicationId>com.talkdsl.behaviorseffectsmaui</ApplicationId>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">17.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
-    <DefaultItemExcludes>$(DefaultItemExcludes);BehaviorsEffectsMaui-SmallSharp/**;**/BehaviorsEffectsMaui-SmallSharp/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);BehaviorsEffectsMaui-TalkDSL/**;**/BehaviorsEffectsMaui-TalkDSL/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,9 +24,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="BehaviorsEffectsMaui-SmallSharp/**" />
-    <None Remove="BehaviorsEffectsMaui-SmallSharp/**" />
-    <EmbeddedResource Remove="BehaviorsEffectsMaui-SmallSharp/**" />
-    <MauiXaml Remove="BehaviorsEffectsMaui-SmallSharp/**" />
+    <Compile Remove="BehaviorsEffectsMaui-TalkDSL/**" />
+    <None Remove="BehaviorsEffectsMaui-TalkDSL/**" />
+    <EmbeddedResource Remove="BehaviorsEffectsMaui-TalkDSL/**" />
+    <MauiXaml Remove="BehaviorsEffectsMaui-TalkDSL/**" />
   </ItemGroup>
 </Project>

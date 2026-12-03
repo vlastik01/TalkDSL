@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** Device test runner `HomeViewModel.RunEverything`
 - **Message:** Unsupported `IsBusy = true` / test runner await.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling gaps share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling gaps share subject.
 
 ## Implemented Smalltalk
 

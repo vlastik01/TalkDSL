@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `IsNullConverterPage` grid of default-value null checks
 - **Message:** Labels mirrored raw values instead of True/False from nullability.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

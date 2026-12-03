@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `Slider` on behavior / converter pages
 - **Message:** No first-class `Slider` widget; placeholder Label emitted.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `Slider_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `Slider_*` share subject.
 
 ## Implemented Smalltalk
 

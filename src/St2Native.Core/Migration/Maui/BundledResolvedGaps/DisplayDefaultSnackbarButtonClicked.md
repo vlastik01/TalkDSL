@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `SnackbarPage.DisplayDefaultSnackbarButtonClicked`
 - **Message:** Native `DisplaySnackbar(...)` helper / toolkit Snackbar host not available in MVP.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

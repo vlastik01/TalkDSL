@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `IsStringNullOrWhiteSpaceConverterPage` Entry + Label
 - **Message:** Label mirrored raw text instead of True/False from IsNullOrWhiteSpace.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

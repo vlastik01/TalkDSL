@@ -2,7 +2,7 @@
 
 - **Category:** `Other`
 - **Source:** `RatingViewsPage` navigation buttons
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

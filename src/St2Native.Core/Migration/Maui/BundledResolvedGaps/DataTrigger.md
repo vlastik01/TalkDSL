@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** MAUI `DataTrigger` on bindings / VSM
 - **Message:** Hoisted stub `#trigger_DataTrigger` or flag key from binding path.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `DataTrigger_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `DataTrigger_*` share subject.
 
 ## Implemented Smalltalk
 

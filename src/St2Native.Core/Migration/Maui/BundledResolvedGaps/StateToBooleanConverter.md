@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `StateToBooleanConverterPage` Label Text + `StateToBooleanConverter` (`StateToCompare=Success`)
 - **Message:** One-way LayoutState → bool; StringFormat shows Success true/false.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

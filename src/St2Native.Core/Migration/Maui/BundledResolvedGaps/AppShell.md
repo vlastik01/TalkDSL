@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `AppShell.xaml` (`Shell` / `FlyoutItem` routes)
 - **Message:** Multi-page Shell navigation is not automatically wired in MVP.
-- **Status:** Resolved (bundled SmallSharp catalog). Compose routes as a root `Flyout` MVU; set `Projects.st` `#entryClass`.
+- **Status:** Resolved (bundled TalkDSL catalog). Compose routes as a root `Flyout` MVU; set `Projects.st` `#entryClass`.
 
 ## Implemented Smalltalk
 

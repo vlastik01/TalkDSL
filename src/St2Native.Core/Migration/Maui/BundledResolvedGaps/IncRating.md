@@ -2,7 +2,7 @@
 
 - **Category:** `Other`
 - **Source:** `RatingViewXamlPage` rating steppers
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

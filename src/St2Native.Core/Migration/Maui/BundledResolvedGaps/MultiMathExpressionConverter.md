@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `MultiMathExpressionConverterPage` MultiBinding sum + DataTrigger `>= 60`
 - **Message:** Sum Label empty; validation Label always green; hollow DataTrigger stub.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

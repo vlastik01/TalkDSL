@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** MAUI `CharactersValidationBehavior` on `Entry`
 - **Message:** Hoisted stub `#behavior_CharactersValidationBehavior`; no native validator in MVP.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `CharactersValidationBehavior_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `CharactersValidationBehavior_*` share subject.
 
 ## Implemented Smalltalk
 

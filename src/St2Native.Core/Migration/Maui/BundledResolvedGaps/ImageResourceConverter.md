@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `ImageResourceConverterPage` Images bound through `ImageResourceConverter`
 - **Message:** Empty Image widgets; embedded resource IDs not mapped to assets.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

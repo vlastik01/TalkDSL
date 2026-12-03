@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `DrawingViewViewModel` `DrawingLineCancelledCommand`
 - **Message:** Unsupported log prepend statement.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

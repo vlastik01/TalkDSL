@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** `AvatarViewGesturesPage` Pan on `AvatarView`
 - **Message:** Hoisted stub `#gesture_PanGestureRecognizer`.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

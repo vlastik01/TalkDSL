@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `DrawingViewViewModel` / `DrawingLineStartedCommand`
 - **Message:** Unsupported log assignment with point coordinates.
-- **Status:** Resolved (bundled SmallSharp catalog). Pair with bundled `AddNewLineCommand.md`.
+- **Status:** Resolved (bundled TalkDSL catalog). Pair with bundled `AddNewLineCommand.md`.
 
 ## Implemented Smalltalk
 

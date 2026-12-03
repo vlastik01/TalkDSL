@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** See SampleMAUI `MigrationGaps/PinchGestureRecognizer.md`
 - **Message:** Hoisted #gesture_PinchGestureRecognizer
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

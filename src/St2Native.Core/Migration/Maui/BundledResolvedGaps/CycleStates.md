@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `StateContainerViewModel.CycleStates`
 - **Message:** Unsupported C# statement: `CurrentState = StateKey.Loading;`
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

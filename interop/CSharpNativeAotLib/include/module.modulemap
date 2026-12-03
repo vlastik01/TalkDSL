@@ -1,4 +1,4 @@
-module SmallSharpAot {
-    header "smallsharp_aot.h"
+module TalkDSLAot {
+    header "talkdsl_aot.h"
     export *
 }

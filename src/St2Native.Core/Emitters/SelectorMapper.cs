@@ -40,7 +40,7 @@ public class SelectorMapper
 
     public static SelectorMapper LoadFromDirectory(string projectRoot)
     {
-        var path = Path.Combine(projectRoot, "smallsharp.interop.json");
+        var path = Path.Combine(projectRoot, "talkdsl.interop.json");
         if (!File.Exists(path))
             return new SelectorMapper(new InteropConfig());
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `EnumToBoolConverterPage` Picker + `IsVisible` via `EnumToBoolConverter`
 - **Message:** Empty ListView stub; all labels always visible.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `TouchBehaviorViewModel.ChildClicked` (`DisplayAlertAsync`)
 - **Message:** Unsupported C# statement: `DisplayAlertAsync("Child Clicked", token);`
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `ChildClicked_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `ChildClicked_*` share subject.
 
 ## Implemented Smalltalk
 
@@ -22,5 +22,5 @@ add: (Label new text: (model at: #status) asString; yourself);
 
 ## Host / emitter notes
 
-- Prefer `#childClicked` + `#status` over `smallsharp.interop.json` for sample parity.
+- Prefer `#childClicked` + `#status` over `talkdsl.interop.json` for sample parity.
 - Parent/child touch routing stays declarative (`onTap:` on nested `Card`/`Label`).

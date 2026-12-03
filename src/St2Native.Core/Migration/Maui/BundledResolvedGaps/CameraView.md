@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI CommunityToolkit `CameraView`
 - **Message:** No first-class camera preview widget in MVP; was a placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog + `SmallSharpMvuEmitter` Card composition).
+- **Status:** Resolved (bundled TalkDSL catalog + `TalkDSLMvuEmitter` Card composition).
 
 ## Implemented Smalltalk
 

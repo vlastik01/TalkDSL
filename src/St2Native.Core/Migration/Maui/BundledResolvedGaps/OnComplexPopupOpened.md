@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `PopupsViewModel` overlay color `while` loop
 - **Message:** Unsupported `WhileStatement` animating `PageOverlayBackgroundColor`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `OnComplexPopupOpened_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `OnComplexPopupOpened_*` share subject.
 
 ## Implemented Smalltalk
 

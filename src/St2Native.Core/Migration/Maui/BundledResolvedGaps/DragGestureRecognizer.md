@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** MAUI `DragGestureRecognizer` on `AvatarView`
 - **Message:** Gesture hoisted to stub `#gesture_DragGestureRecognizer`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `DragGestureRecognizer_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `DragGestureRecognizer_*` share subject.
 
 ## Implemented Smalltalk
 

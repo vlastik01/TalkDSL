@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `StylePopupViewModel` `new DynamicStylePopup()`
 - **Message:** Local declaration uses unsupported C# expression: `var popup = new DynamicStylePopup();`
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

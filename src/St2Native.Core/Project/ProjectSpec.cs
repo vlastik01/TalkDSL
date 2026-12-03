@@ -4,10 +4,10 @@ using St2Native.Core.Emitters;
 
 namespace St2Native.Core.Project;
 
-public class SmallSharpProjectDefinition
+public class TalkDSLProjectDefinition
 {
     public string ProjectClassName { get; set; } = string.Empty;
-    public string Name { get; set; } = "SmallSharpApp";
+    public string Name { get; set; } = "TalkDSLApp";
     public string EntryClass { get; set; } = string.Empty;
     public List<string> Packages { get; set; } = new();
     public List<string> Targets { get; set; } = new() { "swift", "kotlin", "csharp", "csharpDesktop" };
@@ -26,7 +26,7 @@ public class ExtractionDiagnostic
 
 public class ResolvedProjectSpec
 {
-    public SmallSharpProjectDefinition Definition { get; set; } = new();
+    public TalkDSLProjectDefinition Definition { get; set; } = new();
     public List<ClassNode> Classes { get; set; } = new();
     public List<MethodNode> Methods { get; set; } = new();
     public List<InteropLibrary> RequiredLibraries { get; set; } = new();

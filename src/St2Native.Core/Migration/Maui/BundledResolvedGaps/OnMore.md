@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `UpdatingPopupViewModel.OnMore`
 - **Message:** Unsupported `Application.Current?.Windows[0].Page` guard / nested popup navigation.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `OnMore_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `OnMore_*` share subject.
 
 ## Implemented Smalltalk
 

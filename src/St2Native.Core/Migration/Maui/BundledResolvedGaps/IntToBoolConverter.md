@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `IntToBoolConverterPage` Entry + Label with `IntToBoolConverter`
 - **Message:** Label mirrored raw Number instead of True/False.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

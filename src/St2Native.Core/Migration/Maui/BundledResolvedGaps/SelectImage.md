@@ -2,7 +2,7 @@
 
 - **Category:** `Other`
 - **Source:** `ImageViewPage` image picker buttons
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

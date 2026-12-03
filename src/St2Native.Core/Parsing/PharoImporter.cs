@@ -27,7 +27,7 @@ public static class PharoImporter
     public static bool IsChunkFormat(string content) =>
         !IsTonelFormat(content) && content.Contains('!') && ChunkMethodsHeaderRegex.IsMatch(content.Replace("!", "\n"));
 
-    public static string ConvertToSmallSharp(string rawContent)
+    public static string ConvertToTalkDSL(string rawContent)
     {
         if (IsTonelFormat(rawContent)) return ConvertTonel(rawContent);
         if (IsChunkFormat(rawContent)) return ConvertChunk(rawContent);

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI CommunityToolkit `LazyView` / `CustomLazyView`
 - **Message:** No first-class LazyView widget in MVP; was a placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `CustomLazyView_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `CustomLazyView_*` share subject.
 
 ## Implemented Smalltalk
 

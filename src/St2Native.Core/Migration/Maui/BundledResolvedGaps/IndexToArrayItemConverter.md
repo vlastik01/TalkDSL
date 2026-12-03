@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `IndexToArrayItemConverterPage` Stepper + CollectionView via `IndexToArrayItemConverter`
 - **Message:** Hollow stepper buttons / empty ListView; no index↔item sync.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

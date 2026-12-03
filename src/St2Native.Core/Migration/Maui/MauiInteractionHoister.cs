@@ -210,7 +210,7 @@ public static class MauiInteractionHoister
                     attachment.Line,
                     typeName,
                     $"Custom {(isEffect ? "Effect" : "Behavior")} '{typeName}' on <{node.ElementName}> was hoisted to ViewModel stub #{stubMsg}.",
-                    "Port platform drawing/handlers into Platforms/*.st or smallsharp.interop.json.",
+                    "Port platform drawing/handlers into Platforms/*.st or talkdsl.interop.json.",
                     gap.GapSuggestion));
             }
         }
@@ -715,7 +715,7 @@ public static class MauiInteractionHoister
             ClrName = char.ToUpperInvariant(key[0]) + key[1..],
             Key = key,
             TypeName = "bool",
-            SmallSharpDefault = defaultExpr,
+            TalkDSLDefault = defaultExpr,
             SourceFile = vm.FilePath,
             Line = 0
         });
@@ -802,7 +802,7 @@ public static class MauiInteractionHoister
             ClrName = "Status",
             Key = "status",
             TypeName = "string",
-            SmallSharpDefault = "''",
+            TalkDSLDefault = "''",
             SourceFile = vm.FilePath,
             Line = 0
         });
@@ -964,7 +964,7 @@ public static class MauiInteractionHoister
             eventName ??= InferDefaultEvent(host.ElementName);
             commandPath ??= "HoistedCommand";
             var msg = ResolveOrCreateCommand(vm, commandPath, page.XamlFilePath, attachment.Line);
-            var ssEvent = MapMauiEventToSmallSharp(eventName, host.ElementName);
+            var ssEvent = MapMauiEventToTalkDSL(eventName, host.ElementName);
             host.HoistedEventCommands[ssEvent] = msg;
 
             // Prefer the resolved leaf command name so emitters don't invent #bindingContextFoo.
@@ -1357,7 +1357,7 @@ public static class MauiInteractionHoister
                     var eventName = trigger.Attributes.GetValueOrDefault("Event") ?? "Clicked";
                     var msg = MauiNaming.ToCamelCase("on" + eventName);
                     EnsureStubCommand(vm, msg, kind, page.XamlFilePath, trigger.Line);
-                    var ssEvent = MapMauiEventToSmallSharp(eventName, node.ElementName);
+                    var ssEvent = MapMauiEventToTalkDSL(eventName, node.ElementName);
                     node.HoistedEventCommands[ssEvent] = msg;
                     Record(project, vm, new MauiHoistedInteraction
                     {
@@ -1674,7 +1674,7 @@ public static class MauiInteractionHoister
             ClrName = char.ToUpperInvariant(key[0]) + key[1..],
             Key = key,
             TypeName = defaultExpr is "true" or "false" ? "bool" : "string",
-            SmallSharpDefault = defaultExpr,
+            TalkDSLDefault = defaultExpr,
             SourceFile = sourceFile,
             Line = line
         });
@@ -1758,7 +1758,7 @@ public static class MauiInteractionHoister
         _ => "Tapped"
     };
 
-    private static string MapMauiEventToSmallSharp(string mauiEvent, string elementName)
+    private static string MapMauiEventToTalkDSL(string mauiEvent, string elementName)
     {
         if (mauiEvent.Contains("Complete", StringComparison.OrdinalIgnoreCase) ||
             mauiEvent.Contains("Submit", StringComparison.OrdinalIgnoreCase) ||

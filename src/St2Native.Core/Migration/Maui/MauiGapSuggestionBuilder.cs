@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace St2Native.Core.Migration.Maui;
 
 /// <summary>
-/// Deterministic templates that turn migration gaps into copy-pasteable SmallSharp stubs.
+/// Deterministic templates that turn migration gaps into copy-pasteable TalkDSL stubs.
 /// </summary>
 public static class MauiGapSuggestionBuilder
 {
@@ -234,7 +234,7 @@ public static class MauiGapSuggestionBuilder
         return new MauiGapSuggestion(
             MauiGapCategory.Other,
             $"\"TODO migration gap: {subject}\"\n\"{d.Message}\"\n^ model",
-            d.Suggestion ?? "Review the MAUI source and lower into MVU props, messages, or Platforms/*.st / smallsharp.interop.json.",
+            d.Suggestion ?? "Review the MAUI source and lower into MVU props, messages, or Platforms/*.st / talkdsl.interop.json.",
             null,
             AgentPromptFor(MauiGapCategory.Other, subject, "View", "todoGap", d.SourceFile, d.Line ?? 0));
     }
@@ -262,7 +262,7 @@ public static class MauiGapSuggestionBuilder
         return new MauiGapSuggestion(
             MauiGapCategory.NuGet,
             st,
-            $"Package '{package}' is not migrated. Port needed APIs into smallsharp.interop.json / CSharpNativeAotLib, then call them from update: via Cmd/Task.",
+            $"Package '{package}' is not migrated. Port needed APIs into talkdsl.interop.json / CSharpNativeAotLib, then call them from update: via Cmd/Task.",
             interop,
             AgentPromptFor(MauiGapCategory.NuGet, package, "App", $"call{MauiNaming.ToPascalCase(safe)}", d.SourceFile, d.Line ?? 0));
     }
@@ -271,7 +271,7 @@ public static class MauiGapSuggestionBuilder
     {
         var st =
             "\"Platform-specific MAUI code was detected under Platforms/.\"\n" +
-            "\"Port each custom file into matching SmallSharp platform extensions:\"\n" +
+            "\"Port each custom file into matching TalkDSL platform extensions:\"\n" +
             "\"  Platforms/iOS/*.ios.st\"\n" +
             "\"  Platforms/Android/*.android.st\"\n" +
             "\"  Platforms/macOS/*.macos.st\"\n" +
@@ -292,7 +292,7 @@ public static class MauiGapSuggestionBuilder
         return new MauiGapSuggestion(
             MauiGapCategory.Platform,
             st,
-            "SmallSharp does not run MAUI Platform*.cs. Re-implement needed native hooks as .ios.st / .android.st / .macos.st / .win.st or interop.",
+            "TalkDSL does not run MAUI Platform*.cs. Re-implement needed native hooks as .ios.st / .android.st / .macos.st / .win.st or interop.",
             interop,
             AgentPromptFor(MauiGapCategory.Platform, "PlatformFiles", "App", "platformPort", d.SourceFile, d.Line ?? 0));
     }
@@ -304,7 +304,7 @@ public static class MauiGapSuggestionBuilder
         var st =
             $"\"Unmapped MAUI control/handler '{subject}' → declare a widget kind and host case.\"\n" +
             $"add: ({kind} new\n" +
-            $"    \"TODO: map MAUI bindable properties to SmallSharp cascades\"\n" +
+            $"    \"TODO: map MAUI bindable properties to TalkDSL cascades\"\n" +
             $"    yourself);";
 
         var host =
@@ -345,7 +345,7 @@ public static class MauiGapSuggestionBuilder
     {
         var loc = line > 0 ? $"{sourceFile}:{line}" : sourceFile;
         return
-            $"SmallSharp MAUI migration gap ({category}).\n" +
+            $"TalkDSL MAUI migration gap ({category}).\n" +
             $"Source: {loc}\n" +
             $"MAUI type: {sourceType} on <{control}>\n" +
             $"Suggested message: #{msg}\n" +

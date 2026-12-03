@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `KeyboardExtensionsPage` Show/Hide/IsSoftKeyboardShowing
 - **Message:** Soft keyboard platform APIs.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

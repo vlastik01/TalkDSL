@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `ToastPage.DisplayToastInModalButtonClicked` / `PushModalAsync`
 - **Message:** Native modal navigation + Toast host not available in MVP.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

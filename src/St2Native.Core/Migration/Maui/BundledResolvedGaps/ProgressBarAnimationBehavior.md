@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** MAUI `ProgressBarAnimationBehavior` on `ProgressBar`
 - **Message:** Hoisted stub `#behavior_ProgressBarAnimationBehavior`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `ProgressBarAnimationBehavior_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `ProgressBarAnimationBehavior_*` share subject.
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `Path` (SVG geometry beside AvatarView fallbacks)
 - **Message:** No first-class Path widget in MVP; was a placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `Path_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `Path_*` share subject.
 
 ## Implemented Smalltalk
 

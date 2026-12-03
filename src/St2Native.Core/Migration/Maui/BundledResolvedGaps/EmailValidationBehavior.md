@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** MAUI `EmailValidationBehavior` on `Entry`
 - **Message:** Hoisted stub `#behavior_EmailValidationBehavior`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `EmailValidationBehavior_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `EmailValidationBehavior_*` share subject.
 
 ## Implemented Smalltalk
 

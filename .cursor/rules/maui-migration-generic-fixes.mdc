@@ -12,7 +12,7 @@ alwaysApply: true
 2. **Interpreter helpers** when many pages need the same string/number/mask logic (`isValidEmail`, `applyInputMask:`, `tryParseFloat`, …).
 3. **BuiltInClassCatalog** — declare new widget props (`selectAllOnFocus:`, `nextFocusKey:`, …).
 4. **MauiInteractionHoister** — bake XAML Behaviors / attached props into node attributes (do not leave stub gaps if a declarative prop exists).
-5. **SmallSharpMvuEmitter** — emit those attributes as TalkDSL cascades.
+5. **TalkDSLMvuEmitter** — emit those attributes as TalkDSL cascades.
 6. **BundledResolvedGaps/`<Name>.md`** — Status Resolved + Implemented Smalltalk `#msg -> [ … ]` so `ApplyCatalogImplementations` fills hollow update stubs on remigrate.
 7. **Remigrate contract** — add an entry to `MauiBehaviorRemigrateContracts` + assert in `MauiBehaviorRemigrateContractTests` (CI). Agent rules are not the distribution channel.
 
@@ -23,7 +23,7 @@ alwaysApply: true
 - When you fix a Behavior for Live, **also** land hoister/emitter/catalog + a contract test so remigrate stays green without agent luck.
 
 ## Sample Shared `.st`
-- Hand-tune `SampleMAUI-SmallSharp/Shared/*.st` for Live demos, but **do not stop there**.
+- Hand-tune `SampleMAUI-TalkDSL/Shared/*.st` for Live demos, but **do not stop there**.
 - If a fix only lives in Shared `.st`, future MAUI apps will not get it on remigrate.
 
 ## Do not

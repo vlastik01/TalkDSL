@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `ProgressBar` / `ProgressBarAnimationBehavior`
 - **Message:** No first-class `ProgressBar` in MVP; placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `ProgressBar_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `ProgressBar_*` share subject.
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `StateContainerViewModel.ToggleFullPageState` (switch Loading ↔ null)
 - **Message:** Unsupported switch expression assignment.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `SpeechToText` RecognitionResultUpdated
 - **Message:** Partial transcript from Live SpeechToText host.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

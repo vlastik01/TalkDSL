@@ -7,7 +7,7 @@
 
 ## Implemented Smalltalk
 
-`MauiInteractionHoister` copies `IconTintColorBehavior.TintColor` onto the host as `tintColor:`; `SmallSharpMvuEmitter` emits the cascade on `Image` / `Button` (ImageButton).
+`MauiInteractionHoister` copies `IconTintColorBehavior.TintColor` onto the host as `tintColor:`; `TalkDSLMvuEmitter` emits the cascade on `Image` / `Button` (ImageButton).
 
 ```smalltalk
 Image new source: 'shield.png'; width: 56; height: 56; tintColor: '#FF0000'; yourself.

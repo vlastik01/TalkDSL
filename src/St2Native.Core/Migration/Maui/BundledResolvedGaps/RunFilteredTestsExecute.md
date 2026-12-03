@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `TestAssemblyViewModel.RunFilteredTestsExecute`
 - **Message:** Unsupported `IsBusy = true;`
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `RunFilteredTestsExecute_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `RunFilteredTestsExecute_*` share subject.
 
 ## Implemented Smalltalk
 

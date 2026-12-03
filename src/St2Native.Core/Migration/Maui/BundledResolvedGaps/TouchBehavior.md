@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** CommunityToolkit `TouchBehavior` on layouts / ContentView / Border
 - **Message:** Hoisted stub `#behavior_TouchBehavior`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `TouchBehavior_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `TouchBehavior_*` share subject.
 
 ## Implemented Smalltalk
 

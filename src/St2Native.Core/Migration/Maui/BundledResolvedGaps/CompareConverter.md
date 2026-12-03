@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `CompareConverterPage` Slider + `CompareConverter` / `CompareDoubleToColorConverter`
 - **Message:** Binding converters not lowered into Smalltalk; Slider previously stubbed as ± buttons.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

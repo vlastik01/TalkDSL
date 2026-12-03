@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `StylePopupViewModel` / `DynamicStyleInheritancePopup`
 - **Message:** Unsupported `new DynamicStyleInheritancePopup()` + `ShowPopupAsync`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `DisplayDynamicStyleInheritancePopup_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `DisplayDynamicStyleInheritancePopup_*` share subject.
 
 ## Implemented Smalltalk
 
@@ -16,4 +16,4 @@
 
 ## Host / emitter notes
 
-- Declarative status/overlay stub; no `smallsharp.interop.json` for popup construction.
+- Declarative status/overlay stub; no `talkdsl.interop.json` for popup construction.

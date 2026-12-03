@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `GravatarImageSourcePage` Image/Button/ImageButton/AvatarView + Email/DefaultImage
 - **Message:** Nested GravatarImageSource not lowered to TalkDSL Image source URLs.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

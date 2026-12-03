@@ -3,7 +3,7 @@
 - **Category:** `Behavior`
 - **Source:** MAUI `TextValidationBehavior` on `Entry`
 - **Message:** Hoisted stub `#behavior_TextValidationBehavior`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `TextValidationBehavior_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `TextValidationBehavior_*` share subject.
 
 ## Implemented Smalltalk
 

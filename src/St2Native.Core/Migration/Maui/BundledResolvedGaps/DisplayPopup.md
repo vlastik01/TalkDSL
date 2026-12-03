@@ -2,7 +2,7 @@
 
 - **Category:** `Other`
 - **Source:** `PopupPositionPage` position arrows
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

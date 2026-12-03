@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `CheckBox` (`IsChecked`)
 - **Message:** No first-class CheckBox widget in MVP; was a placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog + `SmallSharpMvuEmitter` Switch mapping). Sibling `CheckBox_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog + `TalkDSLMvuEmitter` Switch mapping). Sibling `CheckBox_*` share subject.
 
 ## Implemented Smalltalk
 

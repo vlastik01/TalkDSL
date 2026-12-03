@@ -1,0 +1,13 @@
+{
+  "libraries": [],
+  "mappings": [
+    {
+      "receiverType": "FlyoutChrome",
+      "selector": "applyStatusBarForRoute:",
+      "swiftTemplate": "ssConcat(\"ios-status:\", {0})",
+      "kotlinTemplate": "ssConcat(\"android-status:\", {0})",
+      "csharpTemplate": "TalkDSLRuntime.Concat(\"aot-status:\", {0})",
+      "csharpDesktopTemplate": "TalkDSLRuntime.Concat(\"desktop-status:\", {0})"
+    }
+  ]
+}

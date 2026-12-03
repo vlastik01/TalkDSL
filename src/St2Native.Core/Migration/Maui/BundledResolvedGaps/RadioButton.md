@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `RadioButton` (e.g. StatusBarBehaviorPage)
 - **Message:** No RadioButton widget in MVP; placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `RadioButton_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `RadioButton_*` share subject.
 
 ## Implemented Smalltalk
 

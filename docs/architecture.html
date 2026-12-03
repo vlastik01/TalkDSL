@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SmallSharp (st2native) — Architecture Documentation</title>
+  <title>TalkDSL (st2native) — Architecture Documentation</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -142,7 +142,7 @@
   <header>
     <div class="container">
       <span class="badge">Architecture Specification</span>
-      <h1>SmallSharp (st2native) System Architecture</h1>
+      <h1>TalkDSL (st2native) System Architecture</h1>
       <p class="subtitle">
         A Smalltalk-inspired language, live Avalonia System Browser with interactive step debugger,
         AST tree-walking interpreter, F#-style computation expressions, declarative MVU multitasking
@@ -179,7 +179,7 @@
     <section id="overview">
       <h2>1. Dual Execution Model (No Bytecode VM)</h2>
       <p>
-        SmallSharp avoids maintaining a custom Smalltalk bytecode format or virtual machine. Instead, it separates
+        TalkDSL avoids maintaining a custom Smalltalk bytecode format or virtual machine. Instead, it separates
         interactive development from production compilation while preserving behavioral parity across both paths:
       </p>
       <div class="grid-2">
@@ -274,17 +274,17 @@
           <tr>
             <td><code>BuiltInClassCatalog.cs</code></td>
             <td>Virtual Core Hierarchy</td>
-            <td>Publishes four built-in packages to the System Browser inheritance tree: <code>SmallSharp-Kernel</code> (<code>SmalltalkObject</code>, <code>SmalltalkMVUApp</code>, <code>SmallSharpProject</code>), <code>SmallSharp-Async</code> (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>, <code>Transition</code>, <code>Http</code>), <code>SmallSharp-Monads</code> (<code>Option</code>, <code>Result</code>, <code>ComputationBuilder</code>, <code>OptionBuilder</code>, <code>ResultBuilder</code>, <code>ListBuilder</code>), and <code>SmallSharp-UI</code> (<code>View</code>, <code>Layout</code>, <code>VerticalStack</code>, <code>HorizontalStack</code>, <code>ResponsiveStack</code>, <code>Card</code>, <code>ScrollView</code>, <code>ListView</code>, <code>Label</code>, <code>Button</code>, <code>TextField</code>, <code>Image</code>, <code>Spacer</code>).</td>
+            <td>Publishes four built-in packages to the System Browser inheritance tree: <code>TalkDSL-Kernel</code> (<code>SmalltalkObject</code>, <code>SmalltalkMVUApp</code>, <code>TalkDSLProject</code>), <code>TalkDSL-Async</code> (<code>Task</code>, <code>Cmd</code>, <code>Sub</code>, <code>Transition</code>, <code>Http</code>), <code>TalkDSL-Monads</code> (<code>Option</code>, <code>Result</code>, <code>ComputationBuilder</code>, <code>OptionBuilder</code>, <code>ResultBuilder</code>, <code>ListBuilder</code>), and <code>TalkDSL-UI</code> (<code>View</code>, <code>Layout</code>, <code>VerticalStack</code>, <code>HorizontalStack</code>, <code>ResponsiveStack</code>, <code>Card</code>, <code>ScrollView</code>, <code>ListView</code>, <code>Label</code>, <code>Button</code>, <code>TextField</code>, <code>Image</code>, <code>Spacer</code>).</td>
           </tr>
           <tr>
             <td><code>PharoImporter.cs</code></td>
             <td>Pharo Interop Import</td>
-            <td>Auto-detects and converts Pharo <strong>Tonel</strong> (<code>Class { ... }</code>) and <strong>Chunk</strong> (<code>!</code>-delimited <code>methodsFor:</code>) source files into SmallSharp <code>.st</code> syntax, mapping <code>Object</code> to <code>SmalltalkObject</code>.</td>
+            <td>Auto-detects and converts Pharo <strong>Tonel</strong> (<code>Class { ... }</code>) and <strong>Chunk</strong> (<code>!</code>-delimited <code>methodsFor:</code>) source files into TalkDSL <code>.st</code> syntax, mapping <code>Object</code> to <code>SmalltalkObject</code>.</td>
           </tr>
           <tr>
             <td><code>SmalltalkWorkspace.cs</code></td>
             <td>Image &amp; Build Coordinator</td>
-            <td>Maintains workspace classes and methods, discovers <code>SmallSharpProject</code> specs (with debugger suspended), performs surgical updates (<code>SaveMethodSource</code>, <code>SaveClassDefinition</code>), supports dynamic authoring (<code>CreateClass</code>, <code>CreateMethod</code>), and orchestrates <code>RebuildAllTargets()</code>.</td>
+            <td>Maintains workspace classes and methods, discovers <code>TalkDSLProject</code> specs (with debugger suspended), performs surgical updates (<code>SaveMethodSource</code>, <code>SaveClassDefinition</code>), supports dynamic authoring (<code>CreateClass</code>, <code>CreateMethod</code>), and orchestrates <code>RebuildAllTargets()</code>.</td>
           </tr>
         </tbody>
       </table>
@@ -293,7 +293,7 @@
     <section id="multitasking">
       <h2>3. MVU Multitasking &amp; Declarative Effect Architecture</h2>
       <p>
-        SmallSharp enforces pure, deterministic MVU boundaries in <code>update:model:</code> and
+        TalkDSL enforces pure, deterministic MVU boundaries in <code>update:model:</code> and
         <code>view:dispatch:</code> while providing first-class concurrency through three cooperating primitives
         implemented in <code>SmalltalkAsync.cs</code> and <code>SmalltalkEffects.cs</code> (and mirrored in all
         four native target runtimes):
@@ -394,11 +394,11 @@
     <section id="extractor">
       <h2>7. Declarative Projects &amp; Tree-Shaking Extractor</h2>
       <p>
-        Projects are declared as subclasses of <code>SmallSharpProject</code> with a class-side <code>spec</code>
+        Projects are declared as subclasses of <code>TalkDSLProject</code> with a class-side <code>spec</code>
         method returning a dictionary of settings (<code>#name</code>, <code>#entryClass</code>, <code>#packages</code>,
         <code>#targets</code>, <code>#excludeProtocols</code>, <code>#interopLibraries</code>, <code>#assets</code>).
       </p>
-      <pre>SmallSharpProject subclass: #AsyncTimerProject
+      <pre>TalkDSLProject subclass: #AsyncTimerProject
     instanceVariableNames: ''
     classVariableNames: ''.
 
@@ -416,17 +416,17 @@ AsyncTimerProject class &gt;&gt; spec [
 ]</pre>
       <h3>Extraction Pipeline (<code>ProjectExtractor.Extract</code>)</h3>
       <ol>
-        <li><strong>Root Seeding:</strong> Seeds reachability from <code>#entryClass</code> and any classes belonging to declared <code>#packages</code> (excluding <code>SmallSharpProject</code> spec classes and built-in globals).</li>
+        <li><strong>Root Seeding:</strong> Seeds reachability from <code>#entryClass</code> and any classes belonging to declared <code>#packages</code> (excluding <code>TalkDSLProject</code> spec classes and built-in globals).</li>
         <li><strong>Transitive Reference Walk:</strong> Traverses superclass chains and method bodies (stripping comments and strings) to discover referenced classes, symbol class names, platform extensions, external receivers, and <code>Asset</code> lookups.</li>
         <li><strong>Protocol &amp; Scratchpad Pruning:</strong> Removes methods whose <code>&lt;protocol&gt;</code> matches <code>#excludeProtocols</code> (such as <code>dev-playground</code> or <code>tests</code>), prunes unreachable classes, and prunes package-included scratchpad classes whose every method was excluded.</li>
-        <li><strong>Library, Asset &amp; Async Scoping:</strong> Resolves required libraries from <code>smallsharp.interop.json</code>, collects referenced assets into <code>Generated/&lt;Name&gt;/Resources/</code>, and sets <code>ResolvedProjectSpec.UsesAsync</code> whenever extracted methods reference <code>Task</code>, <code>Cmd</code>, <code>Sub</code>, <code>Http</code>, <code>Transition</code>, <code>withCmd:</code>, or <code>subscriptions:</code>.</li>
+        <li><strong>Library, Asset &amp; Async Scoping:</strong> Resolves required libraries from <code>talkdsl.interop.json</code>, collects referenced assets into <code>Generated/&lt;Name&gt;/Resources/</code>, and sets <code>ResolvedProjectSpec.UsesAsync</code> whenever extracted methods reference <code>Task</code>, <code>Cmd</code>, <code>Sub</code>, <code>Http</code>, <code>Transition</code>, <code>withCmd:</code>, or <code>subscriptions:</code>.</li>
       </ol>
     </section>
 
     <section id="emitters">
       <h2>8. Target Emitters &amp; Interop Mapping</h2>
       <p>
-        <code>SelectorMapper</code> loads <code>smallsharp.interop.json</code> to map Smalltalk receiver/selector
+        <code>SelectorMapper</code> loads <code>talkdsl.interop.json</code> to map Smalltalk receiver/selector
         pairs to per-target call templates (<code>swiftTemplate</code>, <code>kotlinTemplate</code>,
         <code>csharpTemplate</code>, <code>csharpDesktopTemplate</code>) and declare external libraries
         (<code>swift-spm</code>, <code>kmp-gradle</code>, <code>csharp-aot</code>, and <code>nuget</code>).
@@ -445,7 +445,7 @@ AsyncTimerProject class &gt;&gt; spec [
           <tr>
             <td><code>SwiftEmitter</code></td>
             <td><code>Swift/&lt;Name&gt;.swift</code>, <code>main.swift</code>, <code>Package.swift</code></td>
-            <td>Targets Swift 5.9+ (<code>iOS 16+</code> / <code>macOS 13+</code>) with <code>#sourceLocation</code> traceability, <code>SmallSharpMVUHostView</code> (SwiftUI/AppKit window with app picker on macOS, including <code>TextField</code> and <code>Spacer</code> widget rendering), <code>--smoke-test</code> / <code>--headless</code> CLI mode, async <code>Task</code>/<code>URLSession</code>/<code>Cmd</code>/<code>Sub</code> runtime, and scoped SPM dependencies.</td>
+            <td>Targets Swift 5.9+ (<code>iOS 16+</code> / <code>macOS 13+</code>) with <code>#sourceLocation</code> traceability, <code>TalkDSLMVUHostView</code> (SwiftUI/AppKit window with app picker on macOS, including <code>TextField</code> and <code>Spacer</code> widget rendering), <code>--smoke-test</code> / <code>--headless</code> CLI mode, async <code>Task</code>/<code>URLSession</code>/<code>Cmd</code>/<code>Sub</code> runtime, and scoped SPM dependencies.</td>
           </tr>
           <tr>
             <td><code>KotlinEmitter</code></td>
@@ -459,7 +459,7 @@ AsyncTimerProject class &gt;&gt; spec [
           </tr>
           <tr>
             <td><code>CSharpDesktopEmitter</code></td>
-            <td><code>CSharpDesktop/&lt;Name&gt;.g.cs</code>, <code>&lt;Name&gt;.csproj</code>, <code>SmallSharpDesktopRuntime.cs</code></td>
+            <td><code>CSharpDesktop/&lt;Name&gt;.g.cs</code>, <code>&lt;Name&gt;.csproj</code>, <code>TalkDSLDesktopRuntime.cs</code></td>
             <td>Targets non-AOT .NET 11 CLR/JIT (<code>&lt;PublishAot&gt;false&lt;/PublishAot&gt;</code>, tiered compilation &amp; PGO), Avalonia 11.2.3 desktop UI host, platform guards (<code>OperatingSystem.IsWindows()</code> / <code>IsMacOS()</code>), dynamic CLR dispatch, NuGet <code>&lt;PackageReference&gt;</code> injection, and <code>--smoke-test</code>.</td>
           </tr>
         </tbody>
@@ -469,7 +469,7 @@ AsyncTimerProject class &gt;&gt; spec [
     <section id="flyout">
       <h2>6. <code>Flyout</code> Widget (SplitView-Backed)</h2>
       <p>
-        <code>Flyout</code> is a first-class <code>SmallSharp-UI</code> layout. Parser and interpreter recognition
+        <code>Flyout</code> is a first-class <code>TalkDSL-UI</code> layout. Parser and interpreter recognition
         go through <code>SmalltalkParser.IsUiWidgetClass</code>. Cascades map <code>flyout:</code> to
         <code>Children[0]</code> and <code>detail:</code> to <code>Children[1]</code> (order-independent), while
         <code>isOpen:</code>, <code>paneWidth:</code>, and <code>onDismiss:</code> stay on properties. Cascades end
@@ -500,11 +500,11 @@ AsyncTimerProject class &gt;&gt; spec [
           </tr>
           <tr>
             <td><code>KotlinEmitter</code></td>
-            <td>Compose mapping via <code>ModalNavigationDrawer</code> / <code>ModalDrawerSheet</code>; Swing host uses a light-dismiss scrim (not a detail mouse listener). <code>self halt</code> emits <code>SmallSharpDevInspector.halt</code>; runtime calls <code>connect(10.0.2.2:5199)</code> at startup and no-ops halt when disconnected.</td>
+            <td>Compose mapping via <code>ModalNavigationDrawer</code> / <code>ModalDrawerSheet</code>; Swing host uses a light-dismiss scrim (not a detail mouse listener). <code>self halt</code> emits <code>TalkDSLDevInspector.halt</code>; runtime calls <code>connect(10.0.2.2:5199)</code> at startup and no-ops halt when disconnected.</td>
           </tr>
           <tr>
             <td><code>CSharpEmitter</code> (NativeAOT)</td>
-            <td>Static <code>SmallSharpFlyoutBindings.Describe</code> (no Avalonia package, no <code>Type.GetType</code>).</td>
+            <td>Static <code>TalkDSLFlyoutBindings.Describe</code> (no Avalonia package, no <code>Type.GetType</code>).</td>
           </tr>
         </tbody>
       </table>
@@ -514,7 +514,7 @@ AsyncTimerProject class &gt;&gt; spec [
       <h2>9. .NET MAUI Migration Pipeline &amp; Flyout Routing</h2>
       <p>
         <code>St2Native.Core/Migration/Maui/</code> provides an automated vertical-slice migrator that converts
-        .NET MAUI XAML + MVVM applications (including <code>FlyoutPage</code>) into deterministic SmallSharp MVU
+        .NET MAUI XAML + MVVM applications (including <code>FlyoutPage</code>) into deterministic TalkDSL MVU
         workspaces with structured gap reporting and post-migration validation. It uses
         <code>System.Xml.Linq</code> (<code>XDocument</code>) for <code>.csproj</code> / <code>.xaml</code> parsing
         and Roslyn (<code>Microsoft.CodeAnalysis.CSharp</code>) for syntax-accurate C# ViewModel analysis.
@@ -524,7 +524,7 @@ AsyncTimerProject class &gt;&gt; spec [
   --&gt; MauiXamlParser (ContentPage + FlyoutPage.Flyout / FlyoutPage.Detail)
   --&gt; MauiViewModelAnalyzer (Roslyn AST: [ObservableProperty], [RelayCommand], NativeChromeOp, ...)
   --&gt; FlyoutMigrationRouter.Classify (Deterministic vs FlyoutAgent + human-readable reasons)
-  --&gt; SmallSharpMvuEmitter (Shared/&lt;Name&gt;.st + Projects/Projects.st; MigratedFlyoutApp when applicable)
+  --&gt; TalkDSLMvuEmitter (Shared/&lt;Name&gt;.st + Projects/Projects.st; MigratedFlyoutApp when applicable)
   --&gt; Verification gate (SmalltalkParser + init/view, St2Native.Cli emission markers, dotnet build)
   --&gt; MIGRATION_REPORT.md + FLYOUT_ROUTE.md (when a FlyoutPage is present)</pre>
       <div class="callout">
@@ -571,14 +571,14 @@ AsyncTimerProject class &gt;&gt; spec [
             <td>Extracts <code>CommunityToolkit.Mvvm</code> (<code>[ObservableProperty]</code>, <code>[RelayCommand]</code>) and classic <code>INotifyPropertyChanged</code> / <code>ObservableCollection&lt;T&gt;</code> / <code>ICommand</code> patterns. Lowers scalar updates, collection edits, empty/count guards, <code>Task.Delay</code> (to <code>Cmd delay:</code>), and <code>HttpClient.GetStringAsync</code> (to <code>Http get:</code> + <code>toCmdKey:onSuccess:onError:</code>). Unrecognized C# statements are recorded as <code>Gap</code> diagnostics and emitted as safe comments.</td>
           </tr>
           <tr>
-            <td><code>SmallSharpMvuEmitter.cs</code></td>
+            <td><code>TalkDSLMvuEmitter.cs</code></td>
             <td>MVU DSL &amp; Manifest Codegen</td>
             <td>Emits <code>SmalltalkMVUApp</code> subclasses with deterministic <code>init</code>, <code>update:model:</code> (<code>match:</code> with <code>#_</code> wildcard, immutable updates, parenthesized value-returning conditionals for cross-emitter parity), and <code>view:dispatch:</code> (widget cascades ending in <code>; yourself</code>), plus <code>Projects/Projects.st</code>. Flyout pages emit <code>MigratedFlyoutApp</code> with <code>Flyout new</code> (<code>isOpen:</code>, <code>paneWidth: 260</code>, <code>onDismiss:</code>, <code>flyout:</code>/<code>detail:</code>). Maps layouts, <code>Frame</code>/<code>Border</code> (<code>Card</code>), <code>Entry</code>/<code>Editor</code> (<code>TextField</code>), <code>Switch</code>, <code>CollectionView</code>/<code>ListView</code>, <code>Image</code>, <code>BoxView</code> (<code>Spacer</code>), flattens <code>Grid</code> with a <code>Warning</code>, and emits placeholder <code>Label</code> + <code>Gap</code> for unsupported controls.</td>
           </tr>
           <tr>
             <td><code>MauiMigrator.cs</code></td>
             <td>Orchestrator, Gate &amp; Reports</td>
-            <td>Writes generated <code>.st</code> files (and Flyout platform extensions / <code>smallsharp.interop.json</code> when chrome is present), validates with <code>SmalltalkParser</code> + live <code>init</code>/<code>view:dispatch:</code>, runs emission + <code>dotnet build</code> gates for Flyout pages, and writes <code>MIGRATION_REPORT.md</code> / <code>FLYOUT_ROUTE.md</code>.</td>
+            <td>Writes generated <code>.st</code> files (and Flyout platform extensions / <code>talkdsl.interop.json</code> when chrome is present), validates with <code>SmalltalkParser</code> + live <code>init</code>/<code>view:dispatch:</code>, runs emission + <code>dotnet build</code> gates for Flyout pages, and writes <code>MIGRATION_REPORT.md</code> / <code>FLYOUT_ROUTE.md</code>.</td>
           </tr>
         </tbody>
       </table>
@@ -588,7 +588,7 @@ AsyncTimerProject class &gt;&gt; spec [
       <h2>10. Two-Way Visual Designer (<code>St2Native.Core/Designer</code> &amp; <code>SmalltalkBrowser</code>)</h2>
       <p>
         The integrated <strong>Visual Designer</strong> tab inside <code>SmalltalkBrowser</code> provides two-way
-        synchronization between SmallSharp <code>view:dispatch:</code> widget cascades and an interactive Avalonia
+        synchronization between TalkDSL <code>view:dispatch:</code> widget cascades and an interactive Avalonia
         design surface without introducing any separate layout file format:
       </p>
       <table>
@@ -603,16 +603,16 @@ AsyncTimerProject class &gt;&gt; spec [
           <tr>
             <td><code>DesignerWidgetNode.cs</code></td>
             <td>Editable Widget Tree IR &amp; Palette</td>
-            <td>Stores widget kind, raw Smalltalk property expressions, unary flags (<code>bold</code>, <code>italic</code>, <code>aspectFit</code>), nested children, deep cloning for Undo/Redo, and defaults for built-in <code>SmallSharp-UI</code> widgets including <code>Flyout</code> (<code>flyout:</code>/<code>detail:</code> child slots).</td>
+            <td>Stores widget kind, raw Smalltalk property expressions, unary flags (<code>bold</code>, <code>italic</code>, <code>aspectFit</code>), nested children, deep cloning for Undo/Redo, and defaults for built-in <code>TalkDSL-UI</code> widgets including <code>Flyout</code> (<code>flyout:</code>/<code>detail:</code> child slots).</td>
           </tr>
           <tr>
             <td><code>ViewTreeParser.cs</code></td>
             <td><code>view:dispatch:</code> Parser &amp; MVU Metadata</td>
-            <td>Token-aware balanced parser for SmallSharp widget cascades (<code>;</code>, <code>add: (...)</code>, strings, blocks, dicts) plus MVU discovery of model keys (from <code>init</code>) and message symbols (from <code>update:model:</code>). Gracefully detects dynamic <code>super view:</code> overrides.</td>
+            <td>Token-aware balanced parser for TalkDSL widget cascades (<code>;</code>, <code>add: (...)</code>, strings, blocks, dicts) plus MVU discovery of model keys (from <code>init</code>) and message symbols (from <code>update:model:</code>). Gracefully detects dynamic <code>super view:</code> overrides.</td>
           </tr>
           <tr>
             <td><code>ViewTreeEmitter.cs</code></td>
-            <td>Clean SmallSharp <code>.st</code> Serializer</td>
+            <td>Clean TalkDSL <code>.st</code> Serializer</td>
             <td>Emits deterministic, indented <code>view: model dispatch: dispatch</code> methods with every cascade terminated by <code>; yourself</code> for full interpreter and native emitter parity.</td>
           </tr>
           <tr>
@@ -640,7 +640,7 @@ AsyncTimerProject class &gt;&gt; spec [
   </main>
 
   <footer>
-    SmallSharp (st2native) Architecture Documentation
+    TalkDSL (st2native) Architecture Documentation
   </footer>
 </body>
 </html>

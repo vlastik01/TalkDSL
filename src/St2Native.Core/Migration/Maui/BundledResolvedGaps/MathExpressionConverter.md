@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `MathExpressionConverterPage` Stepper + FormattedText Spans with `x/2` and `x*5`
 - **Message:** Stepper was a ± Button stub; math labels had no results.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

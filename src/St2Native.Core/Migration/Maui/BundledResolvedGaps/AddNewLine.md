@@ -2,7 +2,7 @@
 
 - **Category:** `Other`
 - **Source:** `DrawingViewPage` Add new line
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

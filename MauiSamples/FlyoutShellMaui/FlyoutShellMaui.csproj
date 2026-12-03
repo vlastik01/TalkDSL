@@ -8,14 +8,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationTitle>FlyoutShellMaui</ApplicationTitle>
-    <ApplicationId>com.smallsharp.flyoutshellmaui</ApplicationId>
+    <ApplicationId>com.talkdsl.flyoutshellmaui</ApplicationId>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">17.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
-    <!-- Migrated SmallSharp workspace + Generated emitters must not compile into this MAUI app. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);FlyoutShellMaui-SmallSharp/**;**/FlyoutShellMaui-SmallSharp/**</DefaultItemExcludes>
+    <!-- Migrated TalkDSL workspace + Generated emitters must not compile into this MAUI app. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);FlyoutShellMaui-TalkDSL/**;**/FlyoutShellMaui-TalkDSL/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,9 +24,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="FlyoutShellMaui-SmallSharp/**" />
-    <None Remove="FlyoutShellMaui-SmallSharp/**" />
-    <EmbeddedResource Remove="FlyoutShellMaui-SmallSharp/**" />
-    <MauiXaml Remove="FlyoutShellMaui-SmallSharp/**" />
+    <Compile Remove="FlyoutShellMaui-TalkDSL/**" />
+    <None Remove="FlyoutShellMaui-TalkDSL/**" />
+    <EmbeddedResource Remove="FlyoutShellMaui-TalkDSL/**" />
+    <MauiXaml Remove="FlyoutShellMaui-TalkDSL/**" />
   </ItemGroup>
 </Project>

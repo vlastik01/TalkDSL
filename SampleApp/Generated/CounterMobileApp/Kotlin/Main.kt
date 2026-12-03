@@ -1,5 +1,5 @@
-// Auto-generated SmallSharp Kotlin Runnable Entry Point
-package com.smallsharp.generated
+// Auto-generated TalkDSL Kotlin Runnable Entry Point
+package com.talkdsl.generated
 
 import java.awt.BorderLayout
 import java.awt.Color
@@ -30,7 +30,7 @@ import javax.swing.event.DocumentListener
 
 private val ssAvailableApps = listOf("CounterApp", "TodoApp", "MyCounterApp", "AsyncDemoApp", "AsyncTimerApp", "FlyoutMenuApp")
 
-private fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {
+private fun ssCreateMvuApp(name: String): TalkDSLMVUApp? = when (name) {
     "CounterApp" -> CounterApp()
     "TodoApp" -> TodoApp()
     "MyCounterApp" -> MyCounterApp()
@@ -40,9 +40,9 @@ private fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {
     else -> null
 }
 
-private fun ssFindLastButton(node: SmallSharpWidget?): SmallSharpWidget? {
+private fun ssFindLastButton(node: TalkDSLWidget?): TalkDSLWidget? {
     if (node == null) return null
-    var found: SmallSharpWidget? = if (node.kind == "Button") node else null
+    var found: TalkDSLWidget? = if (node.kind == "Button") node else null
     for (child in node.children) {
         ssFindLastButton(child)?.let { found = it }
     }
@@ -51,7 +51,7 @@ private fun ssFindLastButton(node: SmallSharpWidget?): SmallSharpWidget? {
 
 private fun ssRunSmokeTest(appName: String) {
     ssCreateMvuApp(appName)?.let { app ->
-        val store = SmallSharpMVUStore(app)
+        val store = TalkDSLMVUStore(app)
         try {
             val tree = store.render()
             println("[Kotlin:$appName] init=${store.model} root=$tree")
@@ -69,7 +69,7 @@ private fun ssRunSmokeTest(appName: String) {
     println("[Kotlin:CheckoutService] total=${checkout.lastTotal} receipt=$receipt android=$androidReceipt")
 }
 
-private fun toAwtColor(color: SmallSharpColor?): Color? {
+private fun toAwtColor(color: TalkDSLColor?): Color? {
     if (color == null) return null
     val a = ((color.argb ushr 24) and 0xFF).toInt()
     val r = ((color.argb ushr 16) and 0xFF).toInt()
@@ -78,7 +78,7 @@ private fun toAwtColor(color: SmallSharpColor?): Color? {
     return Color(r, g, b, a)
 }
 
-private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
+private fun buildSwingWidget(node: TalkDSLWidget): JComponent {
     val comp: JComponent = when (node.kind) {
         "VerticalStack", "Card" -> JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
@@ -235,10 +235,10 @@ private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
     return comp
 }
 
-private fun ssFlyoutChild(node: SmallSharpWidget, index: Int): SmallSharpWidget? =
+private fun ssFlyoutChild(node: TalkDSLWidget, index: Int): TalkDSLWidget? =
     node.children.getOrNull(index)?.takeIf { it.kind.isNotEmpty() }
 
-private fun ssBuildFlyout(node: SmallSharpWidget): JComponent {
+private fun ssBuildFlyout(node: TalkDSLWidget): JComponent {
     val isOpen = node.boolProp("isOpen")
     val paneWidth = node.doubleProp("paneWidth", 250.0).toInt().coerceAtLeast(0)
     val pane = ssFlyoutChild(node, 0)
@@ -292,11 +292,11 @@ private fun ssBuildFlyout(node: SmallSharpWidget): JComponent {
  * paneWidth sizes ModalDrawerSheet. Dismissing the drawer runs onDismiss.
  */
 @Suppress("unused")
-private const val SmallSharpFlyoutCompose = """
+private const val TalkDSLFlyoutCompose = """
 @Composable
-fun SmallSharpFlyout(
-    node: SmallSharpWidget,
-    renderChild: @Composable (SmallSharpWidget) -> Unit
+fun TalkDSLFlyout(
+    node: TalkDSLWidget,
+    renderChild: @Composable (TalkDSLWidget) -> Unit
 ) {
     val isOpen = node.boolProp("isOpen")
     val paneWidth = node.doubleProp("paneWidth", 250.0).dp
@@ -338,7 +338,7 @@ fun main(args: Array<String>) {
     val inspectorHost = args.firstOrNull { it.startsWith("--inspector-host=") }?.substringAfter("=")
     if (!smokeTest) {
         // Emulator loopback to host is 10.0.2.2; override with --inspector-host= for device/LAN.
-        SmallSharpDevInspector.connect(hostIp = inspectorHost ?: "10.0.2.2")
+        TalkDSLDevInspector.connect(hostIp = inspectorHost ?: "10.0.2.2")
     }
     if (smokeTest || GraphicsEnvironment.isHeadless() || ssCreateMvuApp(selectedApp) == null) {
         ssRunSmokeTest(selectedApp)
@@ -360,14 +360,14 @@ fun main(args: Array<String>) {
             border = BorderFactory.createEmptyBorder(8, 14, 8, 14)
         }
 
-        var currentStore: SmallSharpMVUStore? = null
+        var currentStore: TalkDSLMVUStore? = null
         fun mount(appName: String) {
             currentStore?.dispose()
             val app = ssCreateMvuApp(appName) ?: return
-            val store = SmallSharpMVUStore(app)
+            val store = TalkDSLMVUStore(app)
             currentStore = store
             frame.title = "CounterMobileApp — Native Kotlin ($appName)"
-            fun repaintTree(model: Any?, tree: SmallSharpWidget?) {
+            fun repaintTree(model: Any?, tree: TalkDSLWidget?) {
                 host.removeAll()
                 if (tree != null) host.add(buildSwingWidget(tree), BorderLayout.NORTH)
                 stateBar.text = "State: $model"

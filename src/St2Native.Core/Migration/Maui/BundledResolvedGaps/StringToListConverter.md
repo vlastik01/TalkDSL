@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `StringToListConverterPage` CollectionView ItemsSource + `StringToListConverter` (Separators `,` `.` `;`)
 - **Message:** ItemsSource was bound to raw string instead of split substrings.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

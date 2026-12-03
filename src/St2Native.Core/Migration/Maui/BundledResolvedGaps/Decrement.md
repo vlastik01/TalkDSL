@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `BadgeViewModel` decrement (`if (count > 0) { count--; badge.SetCount(count); }`)
 - **Message:** Complex conditional decrement.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

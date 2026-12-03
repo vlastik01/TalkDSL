@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `SelectedItemEventArgsConverterViewModel.HandleItemSelected`
 - **Message:** Unsupported null-check + `LabelText` / `ItemSelected` assignment.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

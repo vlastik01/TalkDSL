@@ -104,7 +104,7 @@ public static class MauiViewModelAnalyzer
                     Key = MauiNaming.ToCamelCase(clrName),
                     TypeName = typeStr,
                     IsCollection = isCol,
-                    SmallSharpDefault = defaultVal,
+                    TalkDSLDefault = defaultVal,
                     SourceFile = relativePath,
                     Line = GetLine(field)
                 }, fieldName);
@@ -146,7 +146,7 @@ public static class MauiViewModelAnalyzer
                 Key = MauiNaming.ToCamelCase(propName),
                 TypeName = typeStr,
                 IsCollection = isCol,
-                SmallSharpDefault = defaultVal,
+                TalkDSLDefault = defaultVal,
                 SourceFile = relativePath,
                 Line = GetLine(prop)
             }, backingField);
@@ -803,7 +803,7 @@ public static class MauiViewModelAnalyzer
                     }
                     if (TryTranslateExpr(inv.ArgumentList.Arguments[0].Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var idxExpr))
                     {
-                        // SmallSharp removeAtImmutable: is 1-based.
+                        // TalkDSL removeAtImmutable: is 1-based.
                         cmd.Operations.Add(new CollectionRemoveAtOp(colProp.Key, $"(({idxExpr}) + 1)", IsLast: false));
                         return true;
                     }
@@ -987,16 +987,16 @@ public static class MauiViewModelAnalyzer
         Dictionary<string, MauiStateProperty> backingFieldToProp,
         Dictionary<string, string> locals,
         string? paramName,
-        out string smallSharpExpr)
+        out string talkDSLExpr)
     {
-        smallSharpExpr = string.Empty;
+        talkDSLExpr = string.Empty;
 
         switch (expr)
         {
             case ParenthesizedExpressionSyntax paren:
                 if (TryTranslateExpr(paren.Expression, propByClr, backingFieldToProp, locals, paramName, out var inner))
                 {
-                    smallSharpExpr = $"({inner})";
+                    talkDSLExpr = $"({inner})";
                     return true;
                 }
                 return false;
@@ -1004,17 +1004,17 @@ public static class MauiViewModelAnalyzer
             case LiteralExpressionSyntax lit:
                 if (lit.IsKind(SyntaxKind.StringLiteralExpression))
                 {
-                    smallSharpExpr = MauiNaming.EscapeSmalltalkString(lit.Token.ValueText);
+                    talkDSLExpr = MauiNaming.EscapeSmalltalkString(lit.Token.ValueText);
                     return true;
                 }
                 if (lit.IsKind(SyntaxKind.NumericLiteralExpression))
                 {
-                    smallSharpExpr = lit.Token.Text.TrimEnd('m', 'M', 'f', 'F', 'd', 'D', 'l', 'L');
+                    talkDSLExpr = lit.Token.Text.TrimEnd('m', 'M', 'f', 'F', 'd', 'D', 'l', 'L');
                     return true;
                 }
-                if (lit.IsKind(SyntaxKind.TrueLiteralExpression)) { smallSharpExpr = "true"; return true; }
-                if (lit.IsKind(SyntaxKind.FalseLiteralExpression)) { smallSharpExpr = "false"; return true; }
-                if (lit.IsKind(SyntaxKind.NullLiteralExpression)) { smallSharpExpr = "nil"; return true; }
+                if (lit.IsKind(SyntaxKind.TrueLiteralExpression)) { talkDSLExpr = "true"; return true; }
+                if (lit.IsKind(SyntaxKind.FalseLiteralExpression)) { talkDSLExpr = "false"; return true; }
+                if (lit.IsKind(SyntaxKind.NullLiteralExpression)) { talkDSLExpr = "nil"; return true; }
                 return false;
 
             case InterpolatedStringExpressionSyntax interp:
@@ -1034,7 +1034,7 @@ public static class MauiViewModelAnalyzer
                         parts.Add($"({holeExpr}) asString");
                     }
                 }
-                smallSharpExpr = parts.Count == 0 ? "''" : "(" + string.Join(", ", parts) + ")";
+                talkDSLExpr = parts.Count == 0 ? "''" : "(" + string.Join(", ", parts) + ")";
                 return true;
             }
 
@@ -1043,18 +1043,18 @@ public static class MauiViewModelAnalyzer
                 var name = id.Identifier.Text;
                 if (paramName is not null && name == paramName)
                 {
-                    smallSharpExpr = "(msg at: #value)";
+                    talkDSLExpr = "(msg at: #value)";
                     return true;
                 }
                 if (locals.TryGetValue(name, out var localExpr))
                 {
-                    smallSharpExpr = localExpr;
+                    talkDSLExpr = localExpr;
                     return true;
                 }
                 var prop = ResolveProperty(id, propByClr, backingFieldToProp);
                 if (prop is not null)
                 {
-                    smallSharpExpr = $"(model at: #{prop.Key})";
+                    talkDSLExpr = $"(model at: #{prop.Key})";
                     return true;
                 }
                 return false;
@@ -1064,7 +1064,7 @@ public static class MauiViewModelAnalyzer
             {
                 if (ma.ToString() == "string.Empty")
                 {
-                    smallSharpExpr = "''";
+                    talkDSLExpr = "''";
                     return true;
                 }
                 if (ma.Expression is ThisExpressionSyntax)
@@ -1072,7 +1072,7 @@ public static class MauiViewModelAnalyzer
                     var prop = ResolveProperty(ma.Name, propByClr, backingFieldToProp);
                     if (prop is not null)
                     {
-                        smallSharpExpr = $"(model at: #{prop.Key})";
+                        talkDSLExpr = $"(model at: #{prop.Key})";
                         return true;
                     }
                 }
@@ -1081,7 +1081,7 @@ public static class MauiViewModelAnalyzer
                     var prop = ResolveProperty(ma.Expression, propByClr, backingFieldToProp);
                     if (prop is not null)
                     {
-                        smallSharpExpr = $"((model at: #{prop.Key}) size)";
+                        talkDSLExpr = $"((model at: #{prop.Key}) size)";
                         return true;
                     }
                 }
@@ -1100,18 +1100,18 @@ public static class MauiViewModelAnalyzer
                             out var emptyArg))
                         return false;
                     // Treat blank / whitespace-only as empty for MVU guards and ternaries.
-                    smallSharpExpr = $"(({emptyArg}) asString trim isEmpty)";
+                    talkDSLExpr = $"(({emptyArg}) asString trim isEmpty)";
                     return true;
                 }
                 if (methodName == "Trim" && inv.ArgumentList.Arguments.Count == 0)
                 {
-                    return TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out smallSharpExpr);
+                    return TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out talkDSLExpr);
                 }
                 if (methodName == "ToString" && inv.ArgumentList.Arguments.Count == 0)
                 {
                     if (TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out var toStrInner))
                     {
-                        smallSharpExpr = $"({toStrInner}) asString";
+                        talkDSLExpr = $"({toStrInner}) asString";
                         return true;
                     }
                 }
@@ -1140,7 +1140,7 @@ public static class MauiViewModelAnalyzer
                 };
                 if (op is null) return false;
 
-                smallSharpExpr = $"({lhs} {op} {rhs})";
+                talkDSLExpr = $"({lhs} {op} {rhs})";
                 return true;
             }
 
@@ -1151,7 +1151,7 @@ public static class MauiViewModelAnalyzer
                     !TryTranslateExpr(cond.WhenFalse, propByClr, backingFieldToProp, locals, paramName, out var f))
                     return false;
 
-                smallSharpExpr = $"({c} ifTrue: [ {t} ] ifFalse: [ {f} ])";
+                talkDSLExpr = $"({c} ifTrue: [ {t} ] ifFalse: [ {f} ])";
                 return true;
             }
 
@@ -1197,9 +1197,9 @@ public static class MauiViewModelAnalyzer
     private static bool TryLowerDrawingViewSizeLocal(
         ExpressionSyntax expr,
         Dictionary<string, MauiStateProperty> propByClr,
-        out string smallSharpExpr)
+        out string talkDSLExpr)
     {
-        smallSharpExpr = "";
+        talkDSLExpr = "";
         var text = expr.ToString().Replace(" ", "");
         var isWidth = text.Contains(".Width", StringComparison.Ordinal) &&
                       (text.Contains("IsNaN", StringComparison.Ordinal) || text.Contains("<=1", StringComparison.Ordinal));
@@ -1218,7 +1218,7 @@ public static class MauiViewModelAnalyzer
         else
             canvasKey = "canvasHeight";
 
-        smallSharpExpr =
+        talkDSLExpr =
             $"(((model at: #{canvasKey}) > 1) ifTrue: [ model at: #{canvasKey} ] ifFalse: [ 200 ])";
         return true;
     }
@@ -1248,7 +1248,7 @@ public static class MauiViewModelAnalyzer
             line,
             $"{cmd.MethodName}",
             $"{reason}: `{raw}`",
-            "Implement this transition manually in update:model: or wire a native service via smallsharp.interop.json."));
+            "Implement this transition manually in update:model: or wire a native service via talkdsl.interop.json."));
     }
 
     private static bool HasAttribute(SyntaxList<AttributeListSyntax> lists, string shortName)

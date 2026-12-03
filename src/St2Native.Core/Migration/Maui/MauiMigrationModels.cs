@@ -30,7 +30,7 @@ public sealed record FlyoutRouteDecision(
     IReadOnlyList<FlyoutRouteReason> Reasons,
     bool AppliesToFlyout);
 
-/// <summary>Copy-pasteable SmallSharp stubs for a migration gap.</summary>
+/// <summary>Copy-pasteable TalkDSL stubs for a migration gap.</summary>
 public sealed record MauiGapSuggestion(
     MauiGapCategory Category,
     string SuggestedSmalltalk,
@@ -72,7 +72,7 @@ public sealed class MauiXamlNode
     public Dictionary<string, Dictionary<string, string>> VisualStateSetters { get; } =
         new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Event name on the SmallSharp widget (onTap/onChange/onSelect) → command message symbol.</summary>
+    /// <summary>Event name on the TalkDSL widget (onTap/onChange/onSelect) → command message symbol.</summary>
     public Dictionary<string, string> HoistedEventCommands { get; } =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -160,14 +160,14 @@ public sealed class MauiStateProperty
     public string Key { get; set; } = string.Empty;
     public string TypeName { get; set; } = "string";
     public bool IsCollection { get; set; }
-    public string SmallSharpDefault { get; set; } = "''";
+    public string TalkDSLDefault { get; set; } = "''";
     public string SourceFile { get; set; } = string.Empty;
     public int Line { get; set; }
 }
 
 public abstract record MauiActionOp;
 
-public sealed record SetPropertyOp(string TargetKey, string SmallSharpExpr) : MauiActionOp;
+public sealed record SetPropertyOp(string TargetKey, string TalkDSLExpr) : MauiActionOp;
 
 public sealed record IncrementPropertyOp(string TargetKey, string DeltaExpr, bool Subtract) : MauiActionOp;
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `ProgressBarAnimationBehaviorViewModel.SetProgress(1)`
 - **Message:** Unsupported C# statement: `SetProgress(1);`
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

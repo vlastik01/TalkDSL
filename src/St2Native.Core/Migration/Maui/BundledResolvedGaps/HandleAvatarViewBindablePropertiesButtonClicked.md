@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `AvatarViewsPage` gallery navigation button
 - **Message:** Imperative page navigation from a sample gallery button is not automatically wired in MVP.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `HandleAvatarView*ButtonClicked` handlers share the same pattern.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `HandleAvatarView*ButtonClicked` handlers share the same pattern.
 
 ## Implemented Smalltalk
 

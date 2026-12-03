@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `SpeechToText` start/listen errors
 - **Message:** Permission or recognizer failures.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

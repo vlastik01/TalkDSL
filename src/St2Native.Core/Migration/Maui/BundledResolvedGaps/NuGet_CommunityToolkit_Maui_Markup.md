@@ -3,7 +3,7 @@
 - **Category:** `NuGet`
 - **Source:** See SampleMAUI `MigrationGaps/NuGet_CommunityToolkit_Maui_Markup.md`
 - **Message:** External package not auto-migrated
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

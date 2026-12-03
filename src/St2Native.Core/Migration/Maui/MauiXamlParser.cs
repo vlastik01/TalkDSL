@@ -243,7 +243,7 @@ public static class MauiXamlParser
             relativePath,
             GetLine(root),
             pageName,
-            "MAUI FlyoutPage lowered to SmallSharp Flyout (Children[0] = flyout, Children[1] = detail). IsPresented becomes #isFlyoutOpen. No FlyoutPageHandler or Microsoft.Maui dependency is emitted."));
+            "MAUI FlyoutPage lowered to TalkDSL Flyout (Children[0] = flyout, Children[1] = detail). IsPresented becomes #isFlyoutOpen. No FlyoutPageHandler or Microsoft.Maui dependency is emitted."));
 
         if (flyout is null || detail is null)
         {

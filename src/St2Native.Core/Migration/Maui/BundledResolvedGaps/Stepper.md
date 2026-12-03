@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** See SampleMAUI `MigrationGaps/Stepper.md`
 - **Message:** MAUI Stepper placeholder
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling Stepper_* share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling Stepper_* share subject.
 
 ## Implemented Smalltalk
 

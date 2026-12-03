@@ -1,6 +1,6 @@
 # BehaviorsEffectsMaui
 
-MAUI sample that exercises **Behaviors** and **Effects** in XAML so SmallSharp migration can lower them into MVU.
+MAUI sample that exercises **Behaviors** and **Effects** in XAML so TalkDSL migration can lower them into MVU.
 
 | # | Feature | Migration result |
 |---|---------|------------------|
@@ -15,10 +15,10 @@ Migrate:
 
 ```bash
 dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/BehaviorsEffectsMaui \
-  MauiSamples/BehaviorsEffectsMaui/BehaviorsEffectsMaui-SmallSharp
+  MauiSamples/BehaviorsEffectsMaui/BehaviorsEffectsMaui-TalkDSL
 ```
 
-Open `BehaviorsEffectsMaui-SmallSharp` in Smalltalk Browser → **Run Desktop App** to exercise:
+Open `BehaviorsEffectsMaui-TalkDSL` in Smalltalk Browser → **Run Desktop App** to exercise:
 - `#incrementTap` / `#toggleHighlight` (EventToCommand → `onTap`)
 - `#submitEmail` (Completed → `onSubmit` / Enter)
 - `selectAllOnFocus: true` (SelectAllOnFocusBehavior)

@@ -3,11 +3,11 @@
 - **Category:** `Other`
 - **Source:** `DrawingViewViewModel` / DrawingView `AddNewLineCommand`
 - **Message:** Unsupported C# for canvas size (NaN/`<= 1` → 200) and `Lines.Add(new DrawingLine…)`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `AddNewLineCommand_2` / `_3` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `AddNewLineCommand_2` / `_3` share subject.
 
 ## Implemented Smalltalk
 
-MAUI reads `DrawingView` size (fallback 200), generates points, appends a `DrawingLine`. SmallSharp keeps `#lines` as string summaries (`#canvasWidth` / `#canvasHeight` with the same `> 1` fallback). DrawingView chrome is a separate control gap.
+MAUI reads `DrawingView` size (fallback 200), generates points, appends a `DrawingLine`. TalkDSL keeps `#lines` as string summaries (`#canvasWidth` / `#canvasHeight` with the same `> 1` fallback). DrawingView chrome is a separate control gap.
 
 ```smalltalk
 "In update:model:"

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `DrawingViewViewModel.PointDrawnCommand`
 - **Message:** Unsupported C# statement appending point coordinates to `Logs`.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

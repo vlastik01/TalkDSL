@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `Ellipse` shapes
 - **Message:** No first-class `Ellipse` widget in MVP; placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `Ellipse_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `Ellipse_*` share subject.
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `PopupsViewModel` `ShowPopupAsync<PopupContentViewModel>`
 - **Message:** Unsupported ReturnStatement from popup service.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

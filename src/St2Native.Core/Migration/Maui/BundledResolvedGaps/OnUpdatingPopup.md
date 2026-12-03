@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `PopupsViewModel` `ShowPopupAsync<UpdatingPopupViewModel>`
 - **Message:** Unsupported await show updating popup.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `OnUpdatingPopup_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `OnUpdatingPopup_*` share subject.
 
 ## Implemented Smalltalk
 

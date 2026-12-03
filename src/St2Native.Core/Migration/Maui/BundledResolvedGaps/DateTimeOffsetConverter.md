@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `DateTimeOffsetConverterPage` DatePicker + Label bound to `DateTimeOffset`
 - **Message:** DateTimeOffsetConverter + DatePicker not lowered.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

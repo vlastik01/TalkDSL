@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `MediaElement` pages
 - **Message:** No native media host in MVP; placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `MediaElement_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `MediaElement_*` share subject.
 
 ## Implemented Smalltalk
 

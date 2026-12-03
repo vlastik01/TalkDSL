@@ -24,10 +24,10 @@ public sealed record BuiltInClassSpec(
 
 public static class BuiltInClassCatalog
 {
-    public const string KernelPackage = "SmallSharp-Kernel";
-    public const string MonadsPackage = "SmallSharp-Monads";
-    public const string AsyncPackage = "SmallSharp-Async";
-    public const string UiPackage = "SmallSharp-UI";
+    public const string KernelPackage = "TalkDSL-Kernel";
+    public const string MonadsPackage = "TalkDSL-Monads";
+    public const string AsyncPackage = "TalkDSL-Async";
+    public const string UiPackage = "TalkDSL-UI";
 
     public static IReadOnlyList<BuiltInClassSpec> All { get; } = BuildCatalog();
 
@@ -63,13 +63,13 @@ public static class BuiltInClassCatalog
 
     private static IReadOnlyList<BuiltInClassSpec> BuildCatalog() => new List<BuiltInClassSpec>
     {
-        // --- SmallSharp-Kernel ---
+        // --- TalkDSL-Kernel ---
         new(
             Name: "SmalltalkObject",
             SuperclassName: null,
             PackageName: KernelPackage,
             InstanceVariableNames: "",
-            Comment: "Built-in root class of the SmallSharp object hierarchy.",
+            Comment: "Built-in root class of the TalkDSL object hierarchy.",
             IsWidget: false,
             Methods: new[]
             {
@@ -83,9 +83,9 @@ public static class BuiltInClassCatalog
                     "\"Match the receiver against a dictionary of case blocks (must include #_ wildcard).\"\n    <primitive: #match>\n    ^ self",
                     "caseDict"),
                 M("SmalltalkObject", "halt", "debugging", false,
-                    "\"Pause execution in the SmallSharp Debugger at this statement.\"\n    <primitive: #halt>\n    ^ self"),
+                    "\"Pause execution in the TalkDSL Debugger at this statement.\"\n    <primitive: #halt>\n    ^ self"),
                 M("SmalltalkObject", "haltIf:", "debugging", false,
-                    "\"Pause execution in the SmallSharp Debugger when condition is true.\"\n    <primitive: #haltIf>\n    ^ self",
+                    "\"Pause execution in the TalkDSL Debugger when condition is true.\"\n    <primitive: #haltIf>\n    ^ self",
                     "condition"),
                 M("SmalltalkObject", "inspect", "debugging", false,
                     "\"Write a formatted inspection of the receiver to the Transcript.\"\n    <primitive: #inspect>\n    ^ self"),
@@ -117,7 +117,7 @@ public static class BuiltInClassCatalog
             }),
 
         new(
-            Name: "SmallSharpProject",
+            Name: "TalkDSLProject",
             SuperclassName: "SmalltalkObject",
             PackageName: KernelPackage,
             InstanceVariableNames: "",
@@ -125,11 +125,11 @@ public static class BuiltInClassCatalog
             IsWidget: false,
             Methods: new[]
             {
-                M("SmallSharpProject", "spec", "project-spec", isClassSide: true,
+                M("TalkDSLProject", "spec", "project-spec", isClassSide: true,
                     "\"Return a dictionary describing #name, #entryClass, #packages, and #targets.\"\n    ^ #{ }")
             }),
 
-        // --- SmallSharp-Async: First-Class Tasks, Http, and MVU Cmd Effects ---
+        // --- TalkDSL-Async: First-Class Tasks, Http, and MVU Cmd Effects ---
         new(
             Name: "Task",
             SuperclassName: "SmalltalkObject",
@@ -326,7 +326,7 @@ public static class BuiltInClassCatalog
                     "text", "locale")
             }),
 
-        // --- SmallSharp-Monads: F#-style Computation Expressions & Monads ---
+        // --- TalkDSL-Monads: F#-style Computation Expressions & Monads ---
         new(
             Name: "Option",
             SuperclassName: "SmalltalkObject",
@@ -504,13 +504,13 @@ public static class BuiltInClassCatalog
                     "\"Return an empty list.\"\n    ^ #( )")
             }),
 
-        // --- SmallSharp-UI: Abstract View & Layout Hierarchy ---
+        // --- TalkDSL-UI: Abstract View & Layout Hierarchy ---
         new(
             Name: "View",
             SuperclassName: "SmalltalkObject",
             PackageName: UiPackage,
             InstanceVariableNames: "padding backgroundColor foregroundColor width height cornerRadius opacity visible",
-            Comment: "Abstract base class for all declarative SmallSharp UI views and layouts.",
+            Comment: "Abstract base class for all declarative TalkDSL UI views and layouts.",
             IsWidget: false,
             Methods: new[]
             {
@@ -601,7 +601,7 @@ public static class BuiltInClassCatalog
                     "alignSymbol")
             }),
 
-        // --- SmallSharp-UI: Concrete Layouts ---
+        // --- TalkDSL-UI: Concrete Layouts ---
         new(
             Name: "VerticalStack",
             SuperclassName: "Layout",
@@ -794,7 +794,7 @@ public static class BuiltInClassCatalog
                     "actionBlock")
             }),
 
-        // --- SmallSharp-UI: Leaf & Data Views ---
+        // --- TalkDSL-UI: Leaf & Data Views ---
         new(
             Name: "ListView",
             SuperclassName: "View",

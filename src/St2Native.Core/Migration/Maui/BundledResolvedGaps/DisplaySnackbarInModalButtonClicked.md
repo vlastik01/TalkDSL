@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `SnackbarPage.DisplaySnackbarInModalButtonClicked` / `PushModalAsync`
 - **Message:** Native modal navigation + anchored Snackbar host not available in MVP.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

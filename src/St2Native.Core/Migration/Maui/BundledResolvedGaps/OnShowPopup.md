@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `PopupSizingIssuesViewModel` (`new Popup()`, `ShowPopup`)
 - **Message:** Unsupported popup construction + `ShowPopup`.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

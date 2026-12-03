@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `FileSaverViewModel` static `FileSaver.SaveAsync`
 - **Message:** Complex conditional statement: `if (!await ArePermissionsGranted()) { return; }`
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

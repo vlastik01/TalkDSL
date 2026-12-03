@@ -14,8 +14,8 @@ public class SmalltalkWorkspace
     public string ProjectRoot { get; }
     public List<ClassNode> Classes { get; } = new();
     public List<MethodNode> AllMethods { get; } = new();
-    public List<SmallSharpProjectDefinition> DiscoveredProjects { get; } = new();
-    public SmallSharpProjectDefinition? ActiveProject { get; set; }
+    public List<TalkDSLProjectDefinition> DiscoveredProjects { get; } = new();
+    public TalkDSLProjectDefinition? ActiveProject { get; set; }
     public ResolvedProjectSpec? LastResolvedSpec { get; private set; }
     public SelectorMapper Mapper { get; }
     public SmalltalkInterpreter Interpreter { get; }
@@ -297,7 +297,7 @@ public class SmalltalkWorkspace
     public void RebuildAllTargets()
     {
         var resolved = RefreshResolvedProject();
-        var targetClasses = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "SmallSharpProject").ToList();
+        var targetClasses = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var targetMethods = resolved?.Methods ?? AllMethods;
         var outFolderName = resolved?.Definition.Name ?? "Default";
 
@@ -351,7 +351,7 @@ public class SmalltalkWorkspace
 
         File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.g.cs"), desktopEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.csproj"), desktopEmitter.EmitCsproj(resolved));
-        File.WriteAllText(Path.Combine(desktopDir, "SmallSharpDesktopRuntime.cs"), desktopEmitter.EmitDesktopRuntime(targetClasses, resolved));
+        File.WriteAllText(Path.Combine(desktopDir, "TalkDSLDesktopRuntime.cs"), desktopEmitter.EmitDesktopRuntime(targetClasses, resolved));
 
         if (resolved is not null && resolved.ResolvedAssets.Count > 0)
         {
@@ -370,7 +370,7 @@ public class SmalltalkWorkspace
     public string EmitSwift()
     {
         var resolved = RefreshResolvedProject();
-        var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "SmallSharpProject").ToList();
+        var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
         return new SwiftEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
     }
@@ -378,7 +378,7 @@ public class SmalltalkWorkspace
     public string EmitKotlin()
     {
         var resolved = RefreshResolvedProject();
-        var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "SmallSharpProject").ToList();
+        var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
         return new KotlinEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
     }
@@ -386,7 +386,7 @@ public class SmalltalkWorkspace
     public string EmitCSharp()
     {
         var resolved = RefreshResolvedProject();
-        var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "SmallSharpProject").ToList();
+        var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
         return new CSharpEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
     }
@@ -394,7 +394,7 @@ public class SmalltalkWorkspace
     public string EmitCSharpDesktop()
     {
         var resolved = RefreshResolvedProject();
-        var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "SmallSharpProject").ToList();
+        var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
         return new CSharpDesktopEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
     }
@@ -402,7 +402,7 @@ public class SmalltalkWorkspace
     public string EmitCSharpDesktopRuntime()
     {
         var resolved = RefreshResolvedProject();
-        var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "SmallSharpProject").ToList();
+        var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         return new CSharpDesktopEmitter(Mapper, EmissionMode).EmitDesktopRuntime(cls, resolved);
     }
 }

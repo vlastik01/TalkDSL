@@ -3,11 +3,11 @@
 - **Category:** `Other`
 - **Source:** MAUI `ContentView` (e.g. TouchBehaviorPage)
 - **Message:** No first-class ContentView widget in MVP; was a placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `ContentView_*` gaps share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `ContentView_*` gaps share subject.
 
 ## Implemented Smalltalk
 
-MAUI `ContentView` is a single-child container with optional touch routing. SmallSharp composes the child inside `Card` or `VerticalStack` (same padding/background as the XAML parent).
+MAUI `ContentView` is a single-child container with optional touch routing. TalkDSL composes the child inside `Card` or `VerticalStack` (same padding/background as the XAML parent).
 
 ```smalltalk
 "In view:dispatch: — substitute placeholder Label:"

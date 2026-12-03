@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `DrawingViewViewModel.Save` (`ImageLineOptions` ternary from `SelectedOutputOption`)
 - **Message:** Unsupported local options expression.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

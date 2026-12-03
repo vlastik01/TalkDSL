@@ -3,7 +3,7 @@
 - **Category:** `Views`
 - **Source:** `AvatarViewBindablePropertiesPage` CollectionView of bound `AvatarView`s
 - **Message:** Empty `#avatarList` + ListView string rows left the Live page blank.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

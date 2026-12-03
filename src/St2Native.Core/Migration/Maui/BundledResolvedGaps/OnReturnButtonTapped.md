@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `CollectionViewPopupViewModel.OnReturnButtonTapped`
 - **Message:** Unsupported `await popupService.ClosePopupAsync<string>(...)`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `OnReturnButtonTapped_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `OnReturnButtonTapped_*` share subject.
 
 ## Implemented Smalltalk
 

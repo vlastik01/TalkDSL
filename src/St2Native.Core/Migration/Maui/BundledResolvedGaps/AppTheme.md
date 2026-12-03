@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** CommunityToolkit.Maui AppThemeColor / AppThemeObject / AppThemeResource + UserAppTheme toggle
 - **Message:** switch_Toggled / UserAppTheme
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

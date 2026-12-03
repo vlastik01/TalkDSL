@@ -3,11 +3,11 @@
 - **Category:** `Other`
 - **Source:** IconTint / tint-cycle ViewModels (`ChangeColorCommand`)
 - **Message:** Unsupported enumerator `MoveNext` / `Reset` / `Current` for cycling tint colors.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `ChangeColor_*` gaps share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `ChangeColor_*` gaps share subject.
 
 ## Implemented Smalltalk
 
-MAUI cycles Red → Green → null via an enumerator. SmallSharp stores hex (or empty) and advances with `match:` — no Platforms/*.st.
+MAUI cycles Red → Green → null via an enumerator. TalkDSL stores hex (or empty) and advances with `match:` — no Platforms/*.st.
 
 ```smalltalk
 "In update:model:"

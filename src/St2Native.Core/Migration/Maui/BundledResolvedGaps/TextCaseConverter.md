@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `TextCaseConverterPage` Label Text + `TextCaseConverter` Type=Upper
 - **Message:** Label mirrored raw input instead of uppercased string.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

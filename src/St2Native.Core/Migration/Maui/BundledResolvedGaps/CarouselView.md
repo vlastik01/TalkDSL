@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI `CarouselView` / ItemsSource pages
 - **Message:** No first-class carousel pager in MVP; was a placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog + `SmallSharpMvuEmitter` ListView mapping). Sibling `CarouselView_*` gaps share subject.
+- **Status:** Resolved (bundled TalkDSL catalog + `TalkDSLMvuEmitter` ListView mapping). Sibling `CarouselView_*` gaps share subject.
 
 ## Implemented Smalltalk
 

@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** MAUI Shapes `Line` (separators in toolkit samples)
 - **Message:** No first-class Line/Shape widget in MVP; was a placeholder Label.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `Line_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `Line_*` share subject.
 
 ## Implemented Smalltalk
 

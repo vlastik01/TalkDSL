@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `StylePopupViewModel` / `StyleInheritancePopup`
 - **Message:** Unsupported `new StyleInheritancePopup()` + `ShowPopupAsync`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `DisplayStyleInheritancePopup_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `DisplayStyleInheritancePopup_*` share subject.
 
 ## Implemented Smalltalk
 

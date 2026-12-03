@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `MaxLengthReachedBehaviorViewModel` command body
 - **Message:** Unsupported string concatenate / `CommandExecutionText +=`.
-- **Status:** Resolved (bundled SmallSharp catalog). Sibling `MaxLengthReached_*` share subject.
+- **Status:** Resolved (bundled TalkDSL catalog). Sibling `MaxLengthReached_*` share subject.
 
 ## Implemented Smalltalk
 

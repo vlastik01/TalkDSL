@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `HomeViewModel` `NavigateToTestAssemblyExecute` (`if (vm == null) return;`)
 - **Message:** Complex conditional early return.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

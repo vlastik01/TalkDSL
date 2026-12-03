@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `ItemTappedEventArgsConverterPage` ListView + EventToCommandBehavior ItemTapped
 - **Message:** Empty `#items`; tap dispatched without row value; no alert/status.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

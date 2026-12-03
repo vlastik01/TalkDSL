@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `ExpanderPage` sample drill-in button
 - **Message:** Imperative sample navigation button not wired in MVP.
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

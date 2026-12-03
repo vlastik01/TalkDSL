@@ -3,7 +3,7 @@
 - **Category:** `Other`
 - **Source:** `KeyboardExtensionsViewModel` `IsSoftKeyboardShowing()`
 - **Message:** Complex conditional statement: `if (view.IsSoftKeyboardShowing()) { OperationResult = ...`
-- **Status:** Resolved (bundled SmallSharp catalog).
+- **Status:** Resolved (bundled TalkDSL catalog).
 
 ## Implemented Smalltalk
 

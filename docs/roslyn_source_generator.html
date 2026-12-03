@@ -97,7 +97,7 @@
 
   <div class="container">
     <h1>How Roslyn Source Generators Replace Reflection &amp; Dynamic Behaviors</h1>
-    <p class="muted">Move dynamic selector dispatch and AOT-unsafe reflection to compile-time generation. SmallSharp already follows that pattern in its emitters and MAUI ViewModel analyzer.</p>
+    <p class="muted">Move dynamic selector dispatch and AOT-unsafe reflection to compile-time generation. TalkDSL already follows that pattern in its emitters and MAUI ViewModel analyzer.</p>
 
     <div class="card">
       <h2>1. Why Replace Runtime Reflection?</h2>
@@ -117,18 +117,18 @@
         <tbody>
           <tr><td>When binding happens</td><td>At runtime during message send</td><td>At compile / emit time</td></tr>
           <tr><td>NativeAOT friendliness</td><td>Needs careful reflection roots</td><td>Generates direct, trim-safe C#</td></tr>
-          <tr><td>Flyout / SplitView</td><td><code>Type.GetType("Avalonia.Controls.SplitView")</code> is forbidden</td><td>Desktop emits <code>new SplitView</code>; AOT uses static <code>SmallSharpFlyoutBindings</code></td></tr>
+          <tr><td>Flyout / SplitView</td><td><code>Type.GetType("Avalonia.Controls.SplitView")</code> is forbidden</td><td>Desktop emits <code>new SplitView</code>; AOT uses static <code>TalkDSLFlyoutBindings</code></td></tr>
           <tr><td>MAUI ViewModels</td><td>Runtime attribute scanning</td><td><code>MauiViewModelAnalyzer</code> uses Roslyn syntax trees at migration time</td></tr>
         </tbody>
       </table>
     </div>
 
     <div class="card">
-      <h2>3. Applying This Pattern in SmallSharp</h2>
+      <h2>3. Applying This Pattern in TalkDSL</h2>
       <p>
         Static emitters (<code>CSharpEmitter</code>, <code>SwiftEmitter</code>, <code>KotlinEmitter</code>,
         <code>CSharpDesktopEmitter</code>) and the MAUI migrator inspect project specifications, classes, and
-        selector mappings up front. Interop templates in <code>smallsharp.interop.json</code> must stay static
+        selector mappings up front. Interop templates in <code>talkdsl.interop.json</code> must stay static
         (<code>Concat</code> / <code>ssConcat</code> expressions for migrated Flyout chrome—never
         <code>SendDynamic</code> / reflection—so NativeAOT and device builds remain trim-safe. Desktop JIT may keep
         convenience helpers, but Flyout rendering and AOT bindings do not use them.

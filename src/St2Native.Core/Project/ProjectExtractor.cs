@@ -9,7 +9,7 @@ public class ProjectExtractor
 {
     private static readonly HashSet<string> BuiltInGlobals = new(StringComparer.Ordinal)
     {
-        "SmalltalkObject", "SmalltalkMVUApp", "SmallSharpProject",
+        "SmalltalkObject", "SmalltalkMVUApp", "TalkDSLProject",
         "Task", "Cmd", "Sub", "Transition",
         "Option", "Result", "ComputationBuilder", "OptionBuilder", "ResultBuilder", "ListBuilder",
         "View", "Layout",
@@ -19,19 +19,19 @@ public class ProjectExtractor
         "DateTime", "Console", "Math", "OperatingSystem", "Convert", "Encoding", "SHA256"
     };
 
-    public static List<SmallSharpProjectDefinition> DiscoverProjects(
+    public static List<TalkDSLProjectDefinition> DiscoverProjects(
         IReadOnlyList<ClassNode> allClasses,
         IReadOnlyList<MethodNode> allMethods,
         SmalltalkInterpreter interpreter)
     {
-        var projects = new List<SmallSharpProjectDefinition>();
+        var projects = new List<TalkDSLProjectDefinition>();
         var projectClasses = allClasses
-            .Where(c => c.SuperclassName == "SmallSharpProject")
+            .Where(c => c.SuperclassName == "TalkDSLProject")
             .ToList();
 
         foreach (var projCls in projectClasses)
         {
-            var def = new SmallSharpProjectDefinition
+            var def = new TalkDSLProjectDefinition
             {
                 ProjectClassName = projCls.Name,
                 Name = projCls.Name.EndsWith("Project") ? projCls.Name[..^7] : projCls.Name,
@@ -84,7 +84,7 @@ public class ProjectExtractor
     }
 
     public static ResolvedProjectSpec Extract(
-        SmallSharpProjectDefinition definition,
+        TalkDSLProjectDefinition definition,
         IReadOnlyList<ClassNode> allClasses,
         IReadOnlyList<MethodNode> allMethods,
         SelectorMapper mapper,
@@ -93,7 +93,7 @@ public class ProjectExtractor
         var resolved = new ResolvedProjectSpec { Definition = definition };
 
         var candidateClasses = allClasses
-            .Where(c => c.SuperclassName != "SmallSharpProject" && c.Name != "SmallSharpProject")
+            .Where(c => c.SuperclassName != "TalkDSLProject" && c.Name != "TalkDSLProject")
             .ToList();
 
         var classByName = candidateClasses
@@ -299,7 +299,7 @@ public class ProjectExtractor
             resolved.Diagnostics.Add(new ExtractionDiagnostic
             {
                 Kind = "Async",
-                Item = "SmallSharp-Async Runtime",
+                Item = "TalkDSL-Async Runtime",
                 Reason = "Referenced Task, Cmd, Sub, Http, withCmd:, or subscriptions: in extracted methods"
             });
         }
