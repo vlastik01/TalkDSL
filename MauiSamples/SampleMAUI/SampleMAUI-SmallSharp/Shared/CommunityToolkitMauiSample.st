@@ -8650,12 +8650,38 @@ SmalltalkMVUApp subclass: #ExpanderPageApp
     classVariableNames: ''.
 
 ExpanderPageApp >> init [
+    <protocol: 'mvu-lifecycle'>
     ^ #{
-        #contentCreators -> #( 'Creator A' 'Creator B' 'Creator C' ).
+        #contentCreators -> #(
+            'Brandon Minnick'
+            'Gerald Versluis'
+            'Jay Cho'
+            'Kym Phillpotts'
+            'Pedro Jesus'
+            'Shaun Lawrence'
+        ).
+        #creatorResources -> #{
+            'Brandon Minnick' -> 'https://codetraveler.io/'.
+            'Gerald Versluis' -> 'https://blog.verslu.is/'.
+            'Jay Cho' -> 'https://github.com/JoonghyunCho'.
+            'Kym Phillpotts' -> 'https://kymphillpotts.com'.
+            'Pedro Jesus' -> 'https://github.com/pictos'.
+            'Shaun Lawrence' -> 'https://github.com/bijington'
+        }.
+        #creatorImages -> #{
+            'Brandon Minnick' -> 'https://avatars.githubusercontent.com/u/13558917'.
+            'Gerald Versluis' -> 'https://avatars.githubusercontent.com/u/939291'.
+            'Jay Cho' -> 'https://avatars.githubusercontent.com/u/14328614'.
+            'Kym Phillpotts' -> 'https://avatars.githubusercontent.com/u/1327346'.
+            'Pedro Jesus' -> 'https://avatars.githubusercontent.com/u/20712372'.
+            'Shaun Lawrence' -> 'https://avatars.githubusercontent.com/u/17139988'
+        }.
+        #expandedCreators -> #{ }.
         #simpleExpanded -> false.
         #nestedExpanded -> false.
         #nestedChildExpanded -> false.
-        #status -> ''
+        #status -> ''.
+        #navigateTo -> ''
     }
 ]
 
@@ -8666,33 +8692,75 @@ ExpanderPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         #goToCSharpSampleClicked -> [
-            model at: #status putImmutable: 'CSharp Sample'
+            | next |
+            next := model at: #status putImmutable: 'Open Expander C# sample'.
+            next at: #navigateTo putImmutable: 'ExpanderCSharp'
         ].
         #toggleSimpleExpanded -> [
-            model at: #simpleExpanded putImmutable: ((model at: #simpleExpanded) not)
+            model at: #simpleExpanded putImmutable: (((model at: #simpleExpanded) == true) not)
         ].
         #toggleNestedExpanded -> [
-            model at: #nestedExpanded putImmutable: ((model at: #nestedExpanded) not)
+            model at: #nestedExpanded putImmutable: (((model at: #nestedExpanded) == true) not)
         ].
         #toggleNestedChildExpanded -> [
-            model at: #nestedChildExpanded putImmutable: ((model at: #nestedChildExpanded) not)
+            model at: #nestedChildExpanded putImmutable: (((model at: #nestedChildExpanded) == true) not)
+        ].
+        #toggleCreator -> [
+            | name map next open |
+            name := (msg at: #value) asString.
+            map := model at: #expandedCreators.
+            open := ((map at: name) == true) not.
+            next := model at: #expandedCreators putImmutable: (map at: name putImmutable: open).
+            next at: #status putImmutable: ('Expander is ' , (open ifTrue: [ 'expanded' ] ifFalse: [ 'collapsed' ]))
         ].
         #_ -> [ model ]
     }
 ]
 
+ExpanderPageApp >> creatorRow: name model: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | open resource image |
+    open := (((model at: #expandedCreators) at: name) == true).
+    resource := ((model at: #creatorResources) at: name).
+    image := ((model at: #creatorImages) at: name).
+    ^ VerticalStack new
+        spacing: 4;
+        add: (Button new
+            text: name;
+            padding: 8;
+            cornerRadius: 0;
+            backgroundColor: #white;
+            foregroundColor: #black;
+            alignment: #stretch;
+            onTap: [ dispatch value: #{ #type -> #toggleCreator. #value -> name } ];
+            yourself);
+        add: (open
+            ifTrue: [
+                VerticalStack new
+                    spacing: 6;
+                    padding: 8;
+                    add: (Label new text: resource asString; alignment: #center; color: #black; yourself);
+                    add: (Image new source: image asString; width: 100; height: 100; yourself);
+                    yourself
+            ]
+            ifFalse: [ Spacer new height: 0; yourself ]);
+        yourself
+]
+
 ExpanderPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    "MAUI ExpanderPage — simple / nested expanders + CollectionView creator rows."
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 10;
+            padding: 12;
             add: (Button new
                 text: 'Navigate to C# Sample';
-                padding: 14;
+                padding: 10;
                 cornerRadius: 8;
-                backgroundColor: '#1976D2';
+                backgroundColor: #white;
                 fontSize: 14;
-                foregroundColor: '#FFFFFF';
+                foregroundColor: #black;
                 alignment: #stretch;
                 onTap: [ dispatch value: #goToCSharpSampleClicked ];
                 yourself);
@@ -8700,41 +8768,169 @@ ExpanderPageApp >> view: model dispatch: dispatch [
             add: (VerticalStack new
                 spacing: 4;
                 add: (Button new
-                    text: (((model at: #simpleExpanded) == true) ifTrue: [ 'Collapse' ] ifFalse: [ 'Expand' ]);
+                    text: 'Simple Expander (Tap Me)';
+                    padding: 8;
+                    cornerRadius: 0;
+                    backgroundColor: #white;
+                    foregroundColor: #black;
+                    bold;
+                    alignment: #stretch;
                     onTap: [ dispatch value: #toggleSimpleExpanded ];
                     yourself);
                 add: (((model at: #simpleExpanded) == true)
-                    ifTrue: [ Label new text: 'Expanded content for the simple expander.'; color: #black; yourself ]
+                    ifTrue: [
+                        VerticalStack new
+                            spacing: 4;
+                            padding: 8;
+                            add: (Label new text: 'Item 1'; color: #black; yourself);
+                            add: (Label new text: 'Item 2'; color: #black; yourself);
+                            yourself
+                    ]
                     ifFalse: [ Spacer new height: 0; yourself ]);
                 yourself);
             add: (Label new text: 'Multi-level expander'; fontSize: 24; bold; color: #black; yourself);
             add: (VerticalStack new
                 spacing: 4;
                 add: (Button new
-                    text: (((model at: #nestedExpanded) == true) ifTrue: [ 'Collapse' ] ifFalse: [ 'Expand' ]);
+                    text: 'Multi-Level Expander (Tap Me)';
+                    padding: 8;
+                    cornerRadius: 0;
+                    backgroundColor: #white;
+                    foregroundColor: #black;
+                    bold;
+                    alignment: #stretch;
                     onTap: [ dispatch value: #toggleNestedExpanded ];
                     yourself);
                 add: (((model at: #nestedExpanded) == true)
                     ifTrue: [
                         VerticalStack new
                             spacing: 4;
-                            add: (Label new text: 'Outer expanded content'; color: #black; yourself);
+                            backgroundColor: 'LightGray';
+                            padding: 8;
                             add: (Button new
-                                text: (((model at: #nestedChildExpanded) == true) ifTrue: [ 'Collapse nested' ] ifFalse: [ 'Expand nested' ]);
+                                text: 'Nested Expander (Tap Me)';
+                                padding: 8;
+                                cornerRadius: 0;
+                                backgroundColor: '#E0E0E0';
+                                foregroundColor: #black;
+                                bold;
+                                alignment: #stretch;
                                 onTap: [ dispatch value: #toggleNestedChildExpanded ];
                                 yourself);
                             add: (((model at: #nestedChildExpanded) == true)
-                                ifTrue: [ Label new text: 'Nested expanded content'; color: #black; yourself ]
+                                ifTrue: [ Label new text: 'Item 1'; color: #black; yourself ]
                                 ifFalse: [ Spacer new height: 0; yourself ]);
                             yourself
                     ]
                     ifFalse: [ Spacer new height: 0; yourself ]);
                 yourself);
             add: (Label new text: 'Expander in CollectionView with LinearItemsLayout'; fontSize: 24; bold; color: #black; yourself);
-            add: (ListView new items: (model at: #contentCreators); spacing: 8; yourself);
+            add: (VerticalStack new
+                spacing: 8;
+                add: (self creatorRow: 'Brandon Minnick' model: model dispatch: dispatch);
+                add: (self creatorRow: 'Gerald Versluis' model: model dispatch: dispatch);
+                add: (self creatorRow: 'Jay Cho' model: model dispatch: dispatch);
+                add: (self creatorRow: 'Kym Phillpotts' model: model dispatch: dispatch);
+                yourself);
             add: (Label new text: 'Expander in CollectionView with GridItemsLayout'; fontSize: 24; bold; color: #black; yourself);
-            add: (ListView new items: (model at: #contentCreators); spacing: 8; yourself);
+            add: (VerticalStack new
+                spacing: 8;
+                add: (self creatorRow: 'Pedro Jesus' model: model dispatch: dispatch);
+                add: (self creatorRow: 'Shaun Lawrence' model: model dispatch: dispatch);
+                yourself);
             add: (Label new text: (model at: #status) asString; color: #black; yourself);
+            yourself);
+        yourself
+]
+
+"Migrated from MAUI ExpanderPageCS.cs"
+SmalltalkMVUApp subclass: #ExpanderCSharpPageApp
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+ExpanderCSharpPageApp >> init [
+    <protocol: 'mvu-lifecycle'>
+    ^ #{
+        #directions -> #( 'Down' 'Up' ).
+        #selectedDirection -> 'Down'.
+        #isExpanded -> false.
+        #status -> ''
+    }
+]
+
+ExpanderCSharpPageApp >> update: msg model: model [
+    <protocol: 'mvu-lifecycle'>
+    | rawType msgType |
+    rawType := msg at: #type.
+    msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
+    ^ msgType match: #{
+        #setDirection -> [
+            model at: #selectedDirection putImmutable: (msg at: #value)
+        ].
+        #toggleExpanded -> [
+            model at: #isExpanded putImmutable: (((model at: #isExpanded) == true) not)
+        ].
+        #learnMore -> [
+            model at: #status putImmutable: 'Learn more: https://dot.net/maui'
+        ].
+        #_ -> [ model ]
+    }
+]
+
+ExpanderCSharpPageApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ ScrollView new
+        add: (VerticalStack new
+            spacing: 12;
+            padding: 12;
+            alignment: #center;
+            add: (Label new text: 'Expander C# Sample'; fontSize: 24; bold; alignment: #center; color: #black; yourself);
+            add: (HorizontalStack new
+                spacing: 8;
+                alignment: #center;
+                add: (Label new text: 'Direction'; color: #black; yourself);
+                add: (Picker new
+                    items: (model at: #directions);
+                    selectedItem: (model at: #selectedDirection);
+                    onSelect: [ :v | dispatch value: #{ #type -> #setDirection. #value -> v } ];
+                    yourself);
+                yourself);
+            add: (Button new
+                text: 'Expander (Tap Me)';
+                padding: 10;
+                cornerRadius: 0;
+                backgroundColor: #white;
+                foregroundColor: #black;
+                bold;
+                alignment: #stretch;
+                onTap: [ dispatch value: #toggleExpanded ];
+                yourself);
+            add: (((model at: #isExpanded) == true)
+                ifTrue: [
+                    VerticalStack new
+                        spacing: 10;
+                        padding: 10;
+                        add: (Image new
+                            source: 'https://avatars.githubusercontent.com/u/9011267?v=4';
+                            width: 120;
+                            height: 120;
+                            yourself);
+                        add: (Label new
+                            text: '.NET Multi-platform App UI (.NET MAUI) is a cross-platform framework for creating mobile and desktop apps with C# and XAML.';
+                            italic;
+                            color: #black;
+                            yourself);
+                        add: (Button new
+                            text: 'Learn more';
+                            padding: 10;
+                            backgroundColor: #white;
+                            foregroundColor: #black;
+                            onTap: [ dispatch value: #learnMore ];
+                            yourself);
+                        yourself
+                ]
+                ifFalse: [ Spacer new height: 0; yourself ]);
+            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
             yourself);
         yourself
 ]
@@ -11323,9 +11519,9 @@ AppShellApp >> samplesForSection: section [
         'Essentials' -> [ #( 'AppTheme' 'FileSaver' 'FolderPicker' 'OfflineSpeechToText' 'SpeechToText' ) ].
         'Extensions' -> [ #( 'ColorAnimationExtensions' 'KeyboardExtensions' ) ].
         'ImageSources' -> [ #( 'GravatarImageSource' ) ].
-        'Layouts' -> [ #( 'DockLayout' 'StateContainer' 'UniformItemsLayout' 'Expander' 'LazyView' 'SemanticOrderView' ) ].
+        'Layouts' -> [ #( 'DockLayout' 'StateContainer' 'UniformItemsLayout' 'LazyView' 'SemanticOrderView' ) ].
         'Platform-Specific' -> [ #( 'Badge' 'NavigationBar' 'OverflowingTitleView' ) ].
-        'Views' -> [ #( 'AvatarViews' 'AvatarViewBindableProperties' 'AvatarViewBorders' 'AvatarViewColors' 'AvatarViewDayOfWeek' 'AvatarViewGestures' 'AvatarViewImages' 'AvatarViewKeyboard' 'AvatarViewRating' 'AvatarViewShadows' 'AvatarViewShapes' 'AvatarViewSizes' 'CameraView' 'DrawingView' 'ImageView' 'MediaElement' 'MediaElementCarouselView' 'MediaElementCollectionView' 'MediaElementFromStream' 'MediaElements' 'RatingViews' 'RatingViewShowcase' 'RatingViewXaml' 'Popups' 'PopupLayoutAlignment' 'PopupPosition' 'PopupSizingIssues' 'ShowPopupInOnAppearing' 'StylePopup' ) ].
+        'Views' -> [ #( 'AvatarViews' 'AvatarViewBindableProperties' 'AvatarViewBorders' 'AvatarViewColors' 'AvatarViewDayOfWeek' 'AvatarViewGestures' 'AvatarViewImages' 'AvatarViewKeyboard' 'AvatarViewRating' 'AvatarViewShadows' 'AvatarViewShapes' 'AvatarViewSizes' 'CameraView' 'DrawingView' 'Expander' 'ImageView' 'MediaElement' 'MediaElementCarouselView' 'MediaElementCollectionView' 'MediaElementFromStream' 'MediaElements' 'RatingViews' 'RatingViewShowcase' 'RatingViewXaml' 'Popups' 'PopupLayoutAlignment' 'PopupPosition' 'PopupSizingIssues' 'ShowPopupInOnAppearing' 'StylePopup' ) ].
         #_ -> [ #( ) ]
     }
 ]
@@ -11398,6 +11594,7 @@ AppShellApp >> classForSample: sample [
         'StateContainer' -> [ StateContainerPageApp ].
         'UniformItemsLayout' -> [ UniformItemsLayoutPageApp ].
         'Expander' -> [ ExpanderPageApp ].
+        'ExpanderCSharp' -> [ ExpanderCSharpPageApp ].
         'LazyView' -> [ LazyViewPageApp ].
         'SemanticOrderView' -> [ SemanticOrderViewPageApp ].
         'AppTheme' -> [ AppThemePageApp ].
@@ -11466,7 +11663,7 @@ AppShellApp >> blurbForTitle: title [
         'ImageSources' -> [ 'Gravatar and custom image sources.' ].
         'Layouts' -> [ 'DockLayout, StateLayout, and related layouts.' ].
         'Platform-Specific' -> [ 'Platform-specific page samples.' ].
-        'Views' -> [ 'AvatarView, DrawingView, MediaElement, and other views.' ].
+        'Views' -> [ 'AvatarView, DrawingView, Expander, MediaElement, and other views.' ].
         #_ -> [ 'Gallery section.' ]
     }
 ]

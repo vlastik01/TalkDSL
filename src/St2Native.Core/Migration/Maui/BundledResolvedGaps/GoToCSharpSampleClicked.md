@@ -17,8 +17,8 @@
 "In update:model:"
 #goToCSharpSampleClicked -> [
     | next |
-    next := model at: #status putImmutable: 'Open Expander CSharp sample'.
-    next at: #navigateTo putImmutable: 'Expander'
+    next := model at: #status putImmutable: 'Open Expander C# sample'.
+    next at: #navigateTo putImmutable: 'ExpanderCSharp'
 ].
 ```
 
