@@ -1312,25 +1312,61 @@ public class LiveDesktopAppWindow : Window
             }
             case "ModalLayer":
             {
-                // Full-bleed scrim: page underneath stays visible through alpha fill.
-                // No onTap — outside clicks are absorbed and do not dismiss the sheet.
-                var scrim = ParseBrush(GetProp(node, "backgroundColor"))
+                // Full-bleed scrim + centered (or aligned) sheet as siblings so light-dismiss
+                // can fire on the scrim without swallowing sheet taps (MAUI Popup overlay).
+                var scrimBrush = ParseBrush(GetProp(node, "backgroundColor"))
                     ?? new SolidColorBrush(Color.Parse("#66000000"));
+                var root = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    ClipToBounds = false
+                };
                 var dim = new Border
                 {
-                    Background = scrim,
+                    Background = scrimBrush,
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch,
                     IsHitTestVisible = true
                 };
+                root.Children.Add(dim);
+                if (GetProp(node, "onDismiss") is StBlock dismissBlock)
+                {
+                    dim.PointerPressed += (_, e) =>
+                    {
+                        e.Handled = true;
+                        EnqueueMvuWork(() => dismissBlock.Value());
+                    };
+                }
                 if (node.Children.Count > 0)
                 {
-                    var sheet = BuildControl(node.Children[0]);
-                    sheet.HorizontalAlignment = HorizontalAlignment.Center;
-                    sheet.VerticalAlignment = VerticalAlignment.Center;
-                    dim.Child = sheet;
+                    var sheetNode = node.Children[0];
+                    var sheet = BuildControl(sheetNode);
+                    var hRaw = PropAsString(GetProp(node, "horizontalAlignment")
+                        ?? GetProp(node, "hAlign")
+                        ?? GetProp(sheetNode, "alignment")) ?? "center";
+                    var vRaw = PropAsString(GetProp(node, "verticalAlignment")
+                        ?? GetProp(node, "vAlign")
+                        ?? GetProp(sheetNode, "verticalAlignment")) ?? "center";
+                    sheet.HorizontalAlignment = hRaw.ToLowerInvariant() switch
+                    {
+                        "start" or "leading" or "left" => HorizontalAlignment.Left,
+                        "end" or "trailing" or "right" => HorizontalAlignment.Right,
+                        "stretch" => HorizontalAlignment.Stretch,
+                        _ => HorizontalAlignment.Center
+                    };
+                    sheet.VerticalAlignment = vRaw.ToLowerInvariant() switch
+                    {
+                        "start" or "top" => VerticalAlignment.Top,
+                        "end" or "bottom" => VerticalAlignment.Bottom,
+                        "stretch" => VerticalAlignment.Stretch,
+                        _ => VerticalAlignment.Center
+                    };
+                    // Keep sheet above scrim; absorb presses so they do not hit the dim layer.
+                    sheet.PointerPressed += (_, e) => e.Handled = true;
+                    root.Children.Add(sheet);
                 }
-                control = dim;
+                control = root;
                 handlesOwnBoxStyles = true;
                 break;
             }

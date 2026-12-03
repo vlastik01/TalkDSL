@@ -437,6 +437,15 @@ public static class MauiBehaviorRemigrateContracts
             ],
             ["showAppearingPopup", "closePopup"]),
         new(
+            "Popups",
+            [
+                "isPopupOpen",
+                "allowOutsideDismiss",
+                "handleSimplePopupButtonClicked",
+                "Simple Popup"
+            ],
+            ["handleSimplePopupButtonClicked", "closePopup", "closePopupOutside"]),
+        new(
             "AppTheme",
             [
                 "isDarkTheme",

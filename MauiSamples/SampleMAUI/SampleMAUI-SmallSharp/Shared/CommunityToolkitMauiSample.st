@@ -9906,7 +9906,13 @@ SmalltalkMVUApp subclass: #PopupLayoutAlignmentPageApp
     classVariableNames: ''.
 
 PopupLayoutAlignmentPageApp >> init [
+    <protocol: 'mvu-lifecycle'>
     ^ #{
+        #popupWidth -> '100'.
+        #popupHeight -> '100'.
+        #horizontal -> 'Start'.
+        #vertical -> 'Start'.
+        #isPopupOpen -> false.
         #status -> ''
     }
 ]
@@ -9917,67 +9923,106 @@ PopupLayoutAlignmentPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #setWidth -> [ model at: #popupWidth putImmutable: (msg at: #value) ].
+        #setHeight -> [ model at: #popupHeight putImmutable: (msg at: #value) ].
+        #setHorizontal -> [ model at: #horizontal putImmutable: (msg at: #value) ].
+        #setVertical -> [ model at: #vertical putImmutable: (msg at: #value) ].
         #showPopupButtonClicked -> [
-            model at: #status putImmutable: 'Popup'
+            | next |
+            next := model at: #isPopupOpen putImmutable: true.
+            next at: #status putImmutable: 'Popup'
+        ].
+        #closePopup -> [
+            (model
+                at: #isPopupOpen putImmutable: false)
+                at: #status putImmutable: 'Popup closed'
         ].
         #_ -> [ model ]
     }
 ]
 
+PopupLayoutAlignmentPageApp >> alignSymbol: name [
+    <protocol: 'ui-views'>
+    ^ name asString match: #{
+        'Start' -> [ #start ].
+        'Center' -> [ #center ].
+        'End' -> [ #end ].
+        #_ -> [ #center ]
+    }
+]
+
+PopupLayoutAlignmentPageApp >> optionButton: label selected: selected msg: msgSymbol value: value dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ Button new
+        text: label;
+        padding: 8;
+        cornerRadius: 6;
+        backgroundColor: (selected ifTrue: [ '#1976D2' ] ifFalse: [ '#E0E0E0' ]);
+        foregroundColor: (selected ifTrue: [ '#FFFFFF' ] ifFalse: [ '#000000' ]);
+        onTap: [ dispatch value: #{ #type -> msgSymbol. #value -> value } ];
+        yourself
+]
+
 PopupLayoutAlignmentPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ VerticalStack new
+    | body layer w h |
+    w := (model at: #popupWidth) asString.
+    h := (model at: #popupHeight) asString.
+    body := VerticalStack new
         spacing: 8;
+        padding: 20;
         add: (Label new text: 'Popup allows you to position it on the page using its HorizontalOptions and VerticalOptions'; alignment: #center; color: #black; yourself);
         add: (HorizontalStack new
             spacing: 5;
-            add: (Label new
-                text: 'Width';
-                alignment: #center;
-                fontSize: 12;
-                bold;
-                color: #black;
-                yourself);
-            add: (TextField new text: '100'; backgroundColor: '#FAFAFA'; alignment: #end; foregroundColor: '#000000'; yourself);
-            add: (Label new
-                text: 'Height';
-                alignment: #end;
-                fontSize: 12;
-                bold;
-                color: #black;
-                yourself);
-            add: (TextField new text: '100'; backgroundColor: '#FAFAFA'; alignment: #end; foregroundColor: '#000000'; yourself);
+            add: (Label new text: 'Width'; fontSize: 12; bold; color: #black; yourself);
+            add: (TextField new text: w; backgroundColor: '#FAFAFA'; foregroundColor: '#000000'; onChange: [ :v | dispatch value: #{ #type -> #setWidth. #value -> v } ]; yourself);
+            add: (Label new text: 'Height'; fontSize: 12; bold; color: #black; yourself);
+            add: (TextField new text: h; backgroundColor: '#FAFAFA'; foregroundColor: '#000000'; onChange: [ :v | dispatch value: #{ #type -> #setHeight. #value -> v } ]; yourself);
             yourself);
-        add: (Label new text: 'HorizontalOptions'; alignment: #end; bold; color: #black; yourself);
+        add: (Label new text: 'HorizontalOptions'; bold; color: #black; yourself);
         add: (HorizontalStack new
             spacing: 5;
-            add: (Label new text: 'Start'; alignment: #end; fontSize: 13; color: #black; yourself);
-            add: (Switch new isOn: false; yourself);
-            add: (Label new text: 'Center'; alignment: #center; fontSize: 13; color: #black; yourself);
-            add: (Switch new isOn: false; yourself);
-            add: (Label new text: 'End'; alignment: #end; fontSize: 13; color: #black; yourself);
-            add: (Switch new isOn: false; yourself);
+            add: (self optionButton: 'Start' selected: (((model at: #horizontal) asString) = 'Start') msg: #setHorizontal value: 'Start' dispatch: dispatch);
+            add: (self optionButton: 'Center' selected: (((model at: #horizontal) asString) = 'Center') msg: #setHorizontal value: 'Center' dispatch: dispatch);
+            add: (self optionButton: 'End' selected: (((model at: #horizontal) asString) = 'End') msg: #setHorizontal value: 'End' dispatch: dispatch);
             yourself);
-        add: (Label new text: 'VerticalOptions'; alignment: #end; bold; color: #black; yourself);
+        add: (Label new text: 'VerticalOptions'; bold; color: #black; yourself);
         add: (HorizontalStack new
             spacing: 5;
-            add: (Label new text: 'Start'; alignment: #end; fontSize: 13; color: #black; yourself);
-            add: (Switch new isOn: false; yourself);
-            add: (Label new text: 'Center'; alignment: #center; fontSize: 13; color: #black; yourself);
-            add: (Switch new isOn: false; yourself);
-            add: (Label new text: 'End'; alignment: #end; fontSize: 13; color: #black; yourself);
-            add: (Switch new isOn: false; yourself);
+            add: (self optionButton: 'Start' selected: (((model at: #vertical) asString) = 'Start') msg: #setVertical value: 'Start' dispatch: dispatch);
+            add: (self optionButton: 'Center' selected: (((model at: #vertical) asString) = 'Center') msg: #setVertical value: 'Center' dispatch: dispatch);
+            add: (self optionButton: 'End' selected: (((model at: #vertical) asString) = 'End') msg: #setVertical value: 'End' dispatch: dispatch);
             yourself);
         add: (Button new
             text: 'Show Popup';
             padding: 14;
             cornerRadius: 8;
             backgroundColor: #blue;
-            alignment: #start;
             fontSize: 14;
             foregroundColor: #white;
             onTap: [ dispatch value: #showPopupButtonClicked ];
             yourself);
+        add: (Label new text: (model at: #status) asString; color: #black; yourself);
+        yourself.
+    ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
+    layer := ModalLayer new
+        backgroundColor: '#66000000';
+        horizontalAlignment: (self alignSymbol: (model at: #horizontal));
+        verticalAlignment: (self alignSymbol: (model at: #vertical));
+        onDismiss: [ dispatch value: #closePopup ];
+        add: (Card new
+            width: (w asNumber asInteger);
+            height: (h asNumber asInteger);
+            padding: 8;
+            cornerRadius: 4;
+            backgroundColor: '#FFFFFF';
+            borderThickness: 0;
+            add: (Label new text: 'Popup'; alignment: #center; color: #black; yourself);
+            yourself);
+        yourself.
+    ^ Overlay new
+        add: body;
+        add: layer;
         yourself
 ]
 
@@ -10017,28 +10062,49 @@ PopupPositionPageApp >> update: msg model: model [
     }
 ]
 
+PopupPositionPageApp >> alignFor: pos [
+    <protocol: 'ui-views'>
+    ^ pos asString match: #{
+        'TopLeft' -> [ #{ #h -> #start. #v -> #top } ].
+        'Top' -> [ #{ #h -> #center. #v -> #top } ].
+        'TopRight' -> [ #{ #h -> #end. #v -> #top } ].
+        'Left' -> [ #{ #h -> #start. #v -> #center } ].
+        'Center' -> [ #{ #h -> #center. #v -> #center } ].
+        'Right' -> [ #{ #h -> #end. #v -> #center } ].
+        'BottomLeft' -> [ #{ #h -> #start. #v -> #bottom } ].
+        'Bottom' -> [ #{ #h -> #center. #v -> #bottom } ].
+        'BottomRight' -> [ #{ #h -> #end. #v -> #bottom } ].
+        #_ -> [ #{ #h -> #center. #v -> #center } ]
+    }
+]
+
 PopupPositionPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | body |
+    | body layer align |
     body := ScrollView new
         alignment: #stretch;
         add: (VerticalStack new
-            spacing: 8;
+            spacing: 12;
+            padding: 12;
+            alignment: #center;
             add: (Label new text: 'Popups can be positioned anywhere on the screen using VerticalOptions and HorizontalOptions. Tap the arrows below to see how this works.'; padding: 15; alignment: #center; color: #black; yourself);
             add: (HorizontalStack new
-                spacing: 8;
+                spacing: 12;
+                alignment: #center;
                 add: (Button new text: '↖'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'TopLeft' } ]; yourself);
                 add: (Button new text: '↑'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Top' } ]; yourself);
                 add: (Button new text: '↗'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'TopRight' } ]; yourself);
                 yourself);
             add: (HorizontalStack new
-                spacing: 8;
+                spacing: 12;
+                alignment: #center;
                 add: (Button new text: '←'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Left' } ]; yourself);
                 add: (Button new text: '⚬'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Center' } ]; yourself);
                 add: (Button new text: '→'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Right' } ]; yourself);
                 yourself);
             add: (HorizontalStack new
-                spacing: 8;
+                spacing: 12;
+                alignment: #center;
                 add: (Button new text: '↙'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'BottomLeft' } ]; yourself);
                 add: (Button new text: '↓'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'Bottom' } ]; yourself);
                 add: (Button new text: '↘'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 18; foregroundColor: '#FFFFFF'; onTap: [ dispatch value: #{ #type -> #displayPopup. #value -> 'BottomRight' } ]; yourself);
@@ -10047,12 +10113,17 @@ PopupPositionPageApp >> view: model dispatch: dispatch [
             yourself);
         yourself.
     ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
-    ^ Overlay new
+    align := self alignFor: (model at: #lastPopupPosition).
+    layer := ModalLayer new
         backgroundColor: '#66000000';
+        horizontalAlignment: (align at: #h);
+        verticalAlignment: (align at: #v);
+        onDismiss: [ dispatch value: #closePopup ];
         add: (Card new
             padding: 20;
             cornerRadius: 12;
             backgroundColor: '#FFFFFF';
+            borderThickness: 0;
             add: (VerticalStack new
                 spacing: 12;
                 add: (Label new text: ('Popup position: ' , (model at: #lastPopupPosition) asString); alignment: #center; color: #black; yourself);
@@ -10066,6 +10137,10 @@ PopupPositionPageApp >> view: model dispatch: dispatch [
                     yourself);
                 yourself);
             yourself);
+        yourself.
+    ^ Overlay new
+        add: body;
+        add: layer;
         yourself
 ]
 
@@ -10120,7 +10195,7 @@ PopupSizingIssuesPageApp >> update: msg model: model [
 
 PopupSizingIssuesPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | body selected pad marg |
+    | body selected pad marg layer |
     selected := (model at: #selectedContainer) asString.
     pad := (model at: #padding) asNumber asInteger.
     marg := (model at: #margin) asNumber asInteger.
@@ -10128,6 +10203,7 @@ PopupSizingIssuesPageApp >> view: model dispatch: dispatch [
         alignment: #stretch;
         add: (VerticalStack new
             spacing: 12;
+            padding: 12;
             add: (Label new text: 'Select a container to show a popup'; color: #black; yourself);
             add: (VerticalStack new
                 spacing: 6;
@@ -10155,12 +10231,14 @@ PopupSizingIssuesPageApp >> view: model dispatch: dispatch [
             yourself);
         yourself.
     ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
-    ^ Overlay new
+    layer := ModalLayer new
         backgroundColor: '#66000000';
+        onDismiss: [ dispatch value: #closePopup ];
         add: (Card new
             padding: pad;
             cornerRadius: 12;
             backgroundColor: '#FFFFFF';
+            borderThickness: 0;
             add: (VerticalStack new
                 spacing: 8;
                 add: (Label new text: ('Container: ' , selected); alignment: #center; bold; color: #black; yourself);
@@ -10176,6 +10254,10 @@ PopupSizingIssuesPageApp >> view: model dispatch: dispatch [
                     yourself);
                 yourself);
             yourself);
+        yourself.
+    ^ Overlay new
+        add: body;
+        add: layer;
         yourself
 ]
 
@@ -10185,24 +10267,44 @@ SmalltalkMVUApp subclass: #PopupsPageApp
     classVariableNames: ''.
 
 PopupsPageApp >> init [
+    <protocol: 'mvu-lifecycle'>
     ^ #{
-        #pageOverlayBackgroundColor -> ''.
+        #pageOverlayBackgroundColor -> '#33000000'.
         #status -> ''.
         #navigateTo -> ''.
         #isPopupOpen -> false.
+        #popupKind -> ''.
         #popupTitle -> ''.
         #popupBody -> ''.
-        #allowOutsideDismiss -> true
+        #allowOutsideDismiss -> true.
+        #popupWide -> false.
+        #popupEntry -> ''.
+        #popupProgress -> 0.
+        #popupUpdateCount -> 3.
+        #popupUpdateIndex -> 0.
+        #collectionItems -> #( 'Welcome, Program.' 'Initiating lightcycle…' 'End of line.' ).
+        #selectedCollectionItem -> ''.
+        #modalNavOpen -> false.
+        #themeMode -> 'System'.
+        #popupChrome -> '#FFFFFF'.
+        #complexOverlayIndex -> 0
     }
 ]
 
-PopupsPageApp >> openPopup: title body: body model: model [
+PopupsPageApp >> openKind: kind title: title body: body outside: outside model: model [
     <protocol: 'mvu-lifecycle'>
     | next |
     next := model at: #isPopupOpen putImmutable: true.
+    next := next at: #popupKind putImmutable: kind.
     next := next at: #popupTitle putImmutable: title.
     next := next at: #popupBody putImmutable: body.
-    next := next at: #allowOutsideDismiss putImmutable: true.
+    next := next at: #allowOutsideDismiss putImmutable: outside.
+    next := next at: #popupWide putImmutable: false.
+    next := next at: #popupEntry putImmutable: ''.
+    next := next at: #selectedCollectionItem putImmutable: ''.
+    next := next at: #popupProgress putImmutable: 0.
+    next := next at: #popupUpdateIndex putImmutable: 0.
+    next := next at: #pageOverlayBackgroundColor putImmutable: '#33000000'.
     ^ next at: #status putImmutable: title
 ]
 
@@ -10217,370 +10319,704 @@ PopupsPageApp >> update: msg model: model [
                 at: #isPopupOpen putImmutable: false)
                 at: #status putImmutable: 'Popup closed'
         ].
-        #csharpBindingPopup -> [
-            self openPopup: 'C# Binding Popup' body: 'Bound popup content.' model: model
+        #closePopupOutside -> [
+            | kind next |
+            kind := (model at: #popupKind) asString.
+            next := model at: #isPopupOpen putImmutable: false.
+            (kind = 'returnResult')
+                ifTrue: [ ^ next at: #status putImmutable: 'Popup Result Returned — Closed without the CLOSE button' ].
+            (kind = 'collection')
+                ifTrue: [ ^ next at: #status putImmutable: 'Popup closed' ].
+            next at: #status putImmutable: 'Popup closed'
         ].
-        #updatingPopup -> [
-            self openPopup: 'Updating Popup' body: 'Updating popup content.' model: model
+        #closeReturnResult -> [
+            (model
+                at: #isPopupOpen putImmutable: false)
+                at: #status putImmutable: 'Popup Result Returned — Result: Close button tapped'
         ].
-        #showPopupContent -> [
-            self openPopup: 'Popup Content' body: 'Shown popup content.' model: model
+        #closeCollectionResult -> [
+            | sel next |
+            sel := (model at: #selectedCollectionItem) asString.
+            next := model at: #isPopupOpen putImmutable: false.
+            (sel isEmpty)
+                ifTrue: [ ^ next at: #status putImmutable: 'Popup closed' ].
+            next at: #status putImmutable: ('You selected ' , sel)
         ].
-        #complexPopupOpened -> [
-            self openPopup: 'Complex Popup' body: 'Complex popup opened.' model: model
+        #closeComplexResult -> [
+            | text next |
+            text := (model at: #popupEntry) asString.
+            next := model at: #isPopupOpen putImmutable: false.
+            next at: #status putImmutable: ('You entered ' , text)
+        ].
+        #togglePopupSize -> [
+            model at: #popupWide putImmutable: (((model at: #popupWide) == true) not)
+        ].
+        #setPopupEntry -> [
+            model at: #popupEntry putImmutable: (msg at: #value)
+        ].
+        #selectCollectionItem -> [
+            model at: #selectedCollectionItem putImmutable: (msg at: #value)
+        ].
+        #openedEventTick -> [
+            | next |
+            ((model at: #isPopupOpen) == true) ifFalse: [ ^ model ].
+            (((model at: #popupKind) asString) = 'openedEvent') ifFalse: [ ^ model ].
+            next := model at: #popupTitle putImmutable: 'Opened Event Popup'.
+            next at: #popupBody putImmutable: 'The content of this popup was updated after the popup was rendered'
+        ].
+        #tickUpdatingPopup -> [
+            | next idx total |
+            ((model at: #isPopupOpen) == true) ifFalse: [ ^ model ].
+            (((model at: #popupKind) asString) = 'updating') ifFalse: [ ^ model ].
+            total := (model at: #popupUpdateCount) asNumber asInteger.
+            idx := ((model at: #popupUpdateIndex) asNumber asInteger) + 1.
+            (idx > total) ifTrue: [
+                next := model at: #popupProgress putImmutable: 1.
+                next := next at: #popupBody putImmutable: ('Completed ' , total asString , ' updates').
+                ^ next
+            ].
+            next := model at: #popupUpdateIndex putImmutable: idx.
+            next := next at: #popupProgress putImmutable: (idx / (total + 1)).
+            next := next at: #popupBody putImmutable: ('Updating ' , idx asString , ' of ' , total asString).
+            next withCmd: (Cmd delay: 1000 key: #updatingTick msg: #tickUpdatingPopup)
+        ].
+        #tickComplexOverlay -> [
+            | next colors idx color |
+            ((model at: #isPopupOpen) == true) ifFalse: [ ^ model ].
+            (((model at: #popupKind) asString) = 'complex') ifFalse: [ ^ model ].
+            colors := #( '#33FFA500' '#33800080' '#330080FF' '#3300AA00' '#33FF4444' '#330000AA' ).
+            idx := ((model at: #complexOverlayIndex) asNumber asInteger) + 1.
+            (idx > (colors size)) ifTrue: [ idx := 1 ].
+            color := colors at: idx.
+            next := model at: #complexOverlayIndex putImmutable: idx.
+            next := next at: #pageOverlayBackgroundColor putImmutable: color.
+            next withCmd: (Cmd delay: 1000 key: #complexOverlay msg: #tickComplexOverlay)
+        ].
+        #updatingMore -> [
+            | next |
+            next := model at: #popupUpdateIndex putImmutable: 0.
+            next := next at: #popupProgress putImmutable: 0.
+            next := next at: #popupBody putImmutable: 'Updating…'.
+            next withCmd: (Cmd delay: 200 key: #updatingTick msg: #tickUpdatingPopup)
+        ].
+        #setThemeMode -> [
+            | mode next bg |
+            mode := (msg at: #value) asString.
+            bg := mode match: #{
+                'Light' -> [ '#FFFFFFFF' ].
+                'Dark' -> [ '#FF212121' ].
+                #_ -> [ '#FFFAFAFA' ]
+            }.
+            next := model at: #themeMode putImmutable: mode.
+            next at: #popupChrome putImmutable: bg
+        ].
+        #openModalNav -> [
+            | next |
+            next := model at: #modalNavOpen putImmutable: true.
+            next at: #status putImmutable: 'Modal navigation page'
+        ].
+        #closeModalNav -> [
+            (model
+                at: #modalNavOpen putImmutable: false)
+                at: #status putImmutable: 'Modal page closed'
+        ].
+        #handleSimplePopupButtonClicked -> [
+            self openKind: 'simple' title: 'Simple Popup' body: 'This is a popup where this text is being passed in using IQueryAttributable' outside: true model: model
+        ].
+        #handleSelfClosingPopupButtonClicked -> [
+            | next |
+            next := self openKind: 'selfClosing' title: 'Self Closing Popup' body: 'This Popup Will Close Automatically in 2 Seconds' outside: false model: model.
+            next withCmd: (Cmd delay: 2000 key: #selfClosePopup msg: #closePopup)
         ].
         #handleButtonPopupButtonClicked -> [
-            self openPopup: 'Button Popup' body: 'Tap OK to dismiss.' model: model
-        ].
-        #handleCollectionViewPopupClicked -> [
-            self openPopup: 'Collection View Popup' body: 'Collection content placeholder.' model: model
-        ].
-        #handleComplexPopupClicked -> [
-            self openPopup: 'Complex Popup' body: 'Complex layout placeholder.' model: model
-        ].
-        #handleDisappearingPopupClicked -> [
-            self openPopup: 'Disappearing Popup' body: 'This popup can disappear.' model: model
-        ].
-        #handleModalPopupInCustomNavigationPage -> [
-            self openPopup: 'Modal Popup' body: 'Modal in custom navigation.' model: model
+            self openKind: 'button' title: 'Button Popup' body: 'This popup is a .NET MAUI view shown on a page above the current page, so you can use any .NET MAUI controls in it.' outside: true model: model
         ].
         #handleMultipleButtonPopupButtonClicked -> [
-            self openPopup: 'Multiple Button Popup' body: 'Choose an action.' model: model
+            self openKind: 'multiple' title: 'Multiple Button Popup' body: 'This popup is a .NET MAUI view shown on a page above the current page, so you can use any .NET MAUI controls in it.' outside: true model: model
         ].
         #handleNoOutsideTapDismissPopupClicked -> [
-            | next |
-            next := self openPopup: 'No Outside Dismiss' body: 'Outside tap does not dismiss.' model: model.
-            next at: #allowOutsideDismiss putImmutable: false
+            self openKind: 'noOutside' title: 'Simple Popup That Cannot Be Dismissed By Tapping Outside of the Popup' body: 'Tapping outside of this popup does not close it, and neither does the Android back button. Tap Close to close it.' outside: false model: model
+        ].
+        #handleToggleSizePopupButtonClicked -> [
+            self openKind: 'toggleSize' title: 'Toggle Size Popup' body: 'Tap Toggle Size to make this popup larger or smaller.' outside: true model: model
+        ].
+        #handleTransparentPopupButtonClicked -> [
+            self openKind: 'transparent' title: 'Transparent Popup' body: 'The background should be transparent' outside: true model: model
         ].
         #handleOpenedEventSimplePopupButtonClicked -> [
-            self openPopup: 'Opened Event Popup' body: 'Opened event fired.' model: model
-        ].
-        #handlePopupAppThemeButtonClicked -> [
-            self openPopup: 'App Theme Popup' body: 'Theme-aware popup.' model: model
-        ].
-        #handlePopupLayoutAlignmentButtonClicked -> [
             | next |
-            next := model at: #status putImmutable: 'Open PopupLayoutAlignment'.
-            next at: #navigateTo putImmutable: 'PopupLayoutAlignment'
+            next := self openKind: 'openedEvent' title: 'This Title Is About To Change' body: 'This sample changes the title and message one second after the Popup''s Opened event' outside: true model: model.
+            next withCmd: (Cmd delay: 1000 key: #openedEvent msg: #openedEventTick)
+        ].
+        #handleReturnResultPopupButtonClicked -> [
+            self openKind: 'returnResult' title: 'Return Result Popup' body: 'This popup returns a value when it is dismissed. The value varies depending if you tap on the CLOSE button or dismiss the popup by tapping outside its bounds.' outside: true model: model
+        ].
+        #handleXamlBindingPopupPopupButtonClicked -> [
+            self openKind: 'xamlBinding' title: 'Xaml Binding Popup' body: 'This popup''s XAML sets a view model as its BindingContext and binds the title and this message to it.' outside: true model: model
+        ].
+        #csharpBindingPopup -> [
+            self openKind: 'csharpBinding' title: 'C# Binding Popup' body: 'This message uses a ViewModel binding that was set using IQueryAttributable' outside: true model: model
+        ].
+        #updatingPopup -> [
+            | next |
+            next := self openKind: 'updating' title: 'Updating' body: 'Updating…' outside: true model: model.
+            next withCmd: (Cmd delay: 200 key: #updatingTick msg: #tickUpdatingPopup)
+        ].
+        #showPopupContent -> [
+            self openKind: 'content' title: 'Popup Content' body: 'Hello from Popup content.' outside: true model: model
+        ].
+        #handleModalPopupInCustomNavigationPage -> [
+            self openModalNavFrom: model
         ].
         #handlePopupPositionButtonClicked -> [
             | next |
             next := model at: #status putImmutable: 'Open PopupPosition'.
             next at: #navigateTo putImmutable: 'PopupPosition'
         ].
+        #handlePopupLayoutAlignmentButtonClicked -> [
+            | next |
+            next := model at: #status putImmutable: 'Open PopupLayoutAlignment'.
+            next at: #navigateTo putImmutable: 'PopupLayoutAlignment'
+        ].
         #handlePopupSizingIssuesButtonClicked -> [
             | next |
             next := model at: #status putImmutable: 'Open PopupSizingIssues'.
             next at: #navigateTo putImmutable: 'PopupSizingIssues'
-        ].
-        #handleReturnResultPopupButtonClicked -> [
-            self openPopup: 'Return Result Popup' body: 'Returns a result when closed.' model: model
-        ].
-        #handleSelfClosingPopupButtonClicked -> [
-            | next |
-            next := self openPopup: 'Self Closing Popup' body: 'Closes automatically.' model: model.
-            next withCmd: (Cmd delay: 2000 key: #selfClosePopup msg: #closePopup)
         ].
         #handleShowPopupInAppearingButtonClicked -> [
             | next |
             next := model at: #status putImmutable: 'Open ShowPopupInOnAppearing'.
             next at: #navigateTo putImmutable: 'ShowPopupInOnAppearing'
         ].
-        #handleSimplePopupButtonClicked -> [
-            self openPopup: 'Simple Popup' body: 'This is a simple popup.' model: model
-        ].
-        #handleSoftInputKeyboardPopupClicked -> [
-            self openPopup: 'Soft Input Popup' body: 'Keyboard-aware popup.' model: model
-        ].
         #handleStylePopupButtonClicked -> [
             | next |
             next := model at: #status putImmutable: 'Open StylePopup'.
             next at: #navigateTo putImmutable: 'StylePopup'
         ].
-        #handleToggleSizePopupButtonClicked -> [
-            self openPopup: 'Toggle Size Popup' body: 'Toggle size demo.' model: model
+        #handleDisappearingPopupClicked -> [
+            self openKind: 'disappearing' title: 'OnDisappearing Popup' body: 'This popup is shown from a modal page that observes disappearing.' outside: true model: model
         ].
-        #handleTransparentPopupButtonClicked -> [
-            self openPopup: 'Transparent Popup' body: 'Transparent chrome demo.' model: model
+        #handleComplexPopupClicked -> [
+            | next |
+            next := self openKind: 'complex' title: 'Complex Popup' body: 'This text will change upon the Opened event firing' outside: true model: model.
+            next := next at: #pageOverlayBackgroundColor putImmutable: '#33FFA500'.
+            next := next at: #popupBody putImmutable: 'Enter text then tap Return.'.
+            next withCmd: (Cmd delay: 1000 key: #complexOverlay msg: #tickComplexOverlay)
         ].
-        #handleXamlBindingPopupPopupButtonClicked -> [
-            self openPopup: 'XAML Binding Popup' body: 'Bound from XAML.' model: model
+        #handleCollectionViewPopupClicked -> [
+            self openKind: 'collection' title: 'Collection View Popup' body: 'Pick an item then tap Return.' outside: true model: model
+        ].
+        #handleSoftInputKeyboardPopupClicked -> [
+            self openKind: 'softInput' title: 'Keyboard for Entry' body: 'Click here to enter text...' outside: true model: model
+        ].
+        #handlePopupAppThemeButtonClicked -> [
+            | next |
+            next := self openKind: 'appTheme' title: 'Theme-aware Popup' body: 'Change the app theme to see the background update while the popup stays open.' outside: true model: model.
+            next at: #popupChrome putImmutable: '#FFFAFAFA'
         ].
         #_ -> [ model ]
     }
 ]
 
-PopupsPageApp >> view: model dispatch: dispatch [
+PopupsPageApp >> openModalNavFrom: model [
+    <protocol: 'mvu-lifecycle'>
+    | next |
+    next := model at: #modalNavOpen putImmutable: true.
+    next := next at: #isPopupOpen putImmutable: false.
+    ^ next at: #status putImmutable: 'Modal navigation page'
+]
+
+PopupsPageApp >> galleryButton: label msg: msgSymbol dispatch: dispatch [
     <protocol: 'ui-views'>
-    | body |
-    body := ScrollView new
+    ^ Button new
+        text: label;
+        padding: 14;
+        cornerRadius: 8;
+        backgroundColor: '#512BD4';
+        fontSize: 14;
+        foregroundColor: '#FFFFFF';
         alignment: #stretch;
+        onTap: [ dispatch value: msgSymbol ];
+        yourself
+]
+
+PopupsPageApp >> popupDivider [
+    <protocol: 'ui-views'>
+    ^ Card new
+        height: 1;
+        padding: 0;
+        cornerRadius: 0;
+        backgroundColor: '#C3C3C3';
+        borderThickness: 0;
+        yourself
+]
+
+PopupsPageApp >> standardSheet: title body: body bg: bg button: buttonLabel msg: msgSymbol dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ Card new
+        width: 320;
+        padding: 16;
+        cornerRadius: 4;
+        backgroundColor: bg;
+        borderThickness: 0;
         add: (VerticalStack new
-            spacing: 12;
-            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+            spacing: 6;
+            add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+            add: (self popupDivider);
+            add: (Label new text: body; color: #black; yourself);
             add: (Button new
-                text: 'Simple Popup';
-                padding: 14;
+                text: buttonLabel;
+                padding: 10;
                 cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
+                backgroundColor: '#512BD4';
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
-                onTap: [ dispatch value: #handleSimplePopupButtonClicked ];
+                onTap: [ dispatch value: msgSymbol ];
                 yourself);
+            yourself);
+        yourself
+]
+
+PopupsPageApp >> popupSheet: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | kind title body wide chrome |
+    kind := (model at: #popupKind) asString.
+    title := (model at: #popupTitle) asString.
+    body := (model at: #popupBody) asString.
+    wide := ((model at: #popupWide) == true).
+    chrome := (model at: #popupChrome).
+    (chrome == nil) ifTrue: [ chrome := '#FFFFFF' ].
+    ^ kind match: #{
+        'simple' -> [
+            Card new
+                width: 300;
+                padding: 16;
+                cornerRadius: 4;
+                backgroundColor: 'MediumPurple';
+                borderThickness: 0;
+                add: (VerticalStack new
+                    spacing: 6;
+                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                    add: (self popupDivider);
+                    add: (Label new text: body; alignment: #center; color: #black; yourself);
+                    yourself);
+                yourself
+        ].
+        'selfClosing' -> [
+            Card new
+                width: 300;
+                padding: 20;
+                cornerRadius: 4;
+                backgroundColor: '#FFFFFF';
+                borderThickness: 0;
+                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                yourself
+        ].
+        'button' -> [
+            self standardSheet: title body: body bg: 'LightCoral' button: 'OKAY' msg: #closePopup dispatch: dispatch
+        ].
+        'multiple' -> [
+            Card new
+                width: 320;
+                padding: 16;
+                cornerRadius: 4;
+                backgroundColor: '#FFFFFF';
+                borderThickness: 0;
+                add: (VerticalStack new
+                    spacing: 6;
+                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                    add: (self popupDivider);
+                    add: (Label new text: body; color: #black; yourself);
+                    add: (HorizontalStack new
+                        spacing: 20;
+                        alignment: #center;
+                        add: (Button new
+                            text: 'Cancel';
+                            padding: 10;
+                            cornerRadius: 8;
+                            backgroundColor: '#FFFFFF';
+                            borderColor: '#0000FF';
+                            borderThickness: 1;
+                            foregroundColor: '#0000FF';
+                            onTap: [ dispatch value: #closePopup ];
+                            yourself);
+                        add: (Button new
+                            text: 'OKAY';
+                            padding: 10;
+                            cornerRadius: 8;
+                            backgroundColor: '#512BD4';
+                            foregroundColor: '#FFFFFF';
+                            onTap: [ dispatch value: #closePopup ];
+                            yourself);
+                        yourself);
+                    yourself);
+                yourself
+        ].
+        'noOutside' -> [
+            self standardSheet: title body: body bg: '#FFFFFF' button: 'Close' msg: #closePopup dispatch: dispatch
+        ].
+        'toggleSize' -> [
+            Card new
+                width: (wide ifTrue: [ 375 ] ifFalse: [ 300 ]);
+                height: (wide ifTrue: [ 375 ] ifFalse: [ 300 ]);
+                padding: 16;
+                cornerRadius: 4;
+                backgroundColor: '#FFFFFF';
+                borderThickness: 0;
+                add: (VerticalStack new
+                    spacing: 6;
+                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                    add: (self popupDivider);
+                    add: (Label new text: body; color: #black; yourself);
+                    add: (Button new
+                        text: 'Toggle Size';
+                        padding: 10;
+                        cornerRadius: 8;
+                        backgroundColor: '#512BD4';
+                        foregroundColor: '#FFFFFF';
+                        alignment: #stretch;
+                        onTap: [ dispatch value: #togglePopupSize ];
+                        yourself);
+                    yourself);
+                yourself
+        ].
+        'transparent' -> [
+            Card new
+                width: 280;
+                height: 220;
+                padding: 16;
+                cornerRadius: 4;
+                backgroundColor: '#00000000';
+                borderThickness: 0;
+                add: (VerticalStack new
+                    spacing: 24;
+                    add: (Label new text: body; alignment: #center; color: #black; yourself);
+                    add: (Spacer new height: 40; yourself);
+                    add: (Button new
+                        text: 'Close';
+                        padding: 10;
+                        cornerRadius: 8;
+                        backgroundColor: '#512BD4';
+                        foregroundColor: '#FFFFFF';
+                        alignment: #stretch;
+                        onTap: [ dispatch value: #closePopup ];
+                        yourself);
+                    yourself);
+                yourself
+        ].
+        'openedEvent' -> [
+            Card new
+                width: 320;
+                padding: 16;
+                cornerRadius: 20;
+                backgroundColor: '#FFFFFF';
+                borderColor: '#0000FF';
+                borderThickness: 8;
+                add: (VerticalStack new
+                    spacing: 6;
+                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                    add: (self popupDivider);
+                    add: (Label new text: body; color: #black; yourself);
+                    yourself);
+                yourself
+        ].
+        'returnResult' -> [
+            self standardSheet: title body: body bg: '#FFFFFF' button: 'CLOSE' msg: #closeReturnResult dispatch: dispatch
+        ].
+        'xamlBinding' -> [
+            Card new
+                width: 300;
+                padding: 16;
+                cornerRadius: 4;
+                backgroundColor: '#FFFFFF';
+                borderThickness: 0;
+                add: (VerticalStack new
+                    spacing: 6;
+                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                    add: (self popupDivider);
+                    add: (Label new text: body; alignment: #center; color: #black; yourself);
+                    yourself);
+                yourself
+        ].
+        'csharpBinding' -> [
+            Card new
+                width: 300;
+                padding: 16;
+                cornerRadius: 4;
+                backgroundColor: '#FFFFFF';
+                borderThickness: 0;
+                add: (VerticalStack new
+                    spacing: 6;
+                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                    add: (self popupDivider);
+                    add: (Label new text: body; alignment: #center; color: #black; yourself);
+                    yourself);
+                yourself
+        ].
+        'updating' -> [
+            Card new
+                width: 300;
+                padding: 16;
+                cornerRadius: 4;
+                backgroundColor: '#FFFFFF';
+                borderThickness: 0;
+                add: (VerticalStack new
+                    spacing: 10;
+                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                    add: (self popupDivider);
+                    add: (Label new text: body; alignment: #center; color: #black; yourself);
+                    add: (Label new text: ('Progress ' , (((model at: #popupProgress) asNumber * 100) asInteger asString) , '%'); alignment: #center; color: #black; yourself);
+                    add: (Button new
+                        text: 'Load Another Popup';
+                        padding: 10;
+                        cornerRadius: 8;
+                        backgroundColor: '#512BD4';
+                        foregroundColor: '#FFFFFF';
+                        alignment: #stretch;
+                        onTap: [ dispatch value: #updatingMore ];
+                        yourself);
+                    add: (Button new
+                        text: 'Finish';
+                        padding: 10;
+                        cornerRadius: 8;
+                        backgroundColor: ((((model at: #popupProgress) asNumber) >= 1) ifTrue: [ '#512BD4' ] ifFalse: [ '#BDBDBD' ]);
+                        foregroundColor: '#FFFFFF';
+                        alignment: #stretch;
+                        onTap: [ dispatch value: #closePopup ];
+                        yourself);
+                    yourself);
+                yourself
+        ].
+        'content' -> [
+            Card new
+                width: 260;
+                padding: 20;
+                cornerRadius: 4;
+                backgroundColor: '#FFFFFF';
+                borderThickness: 0;
+                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                yourself
+        ].
+        'disappearing' -> [
+            self standardSheet: title body: body bg: '#FFFFFF' button: 'Close' msg: #closePopup dispatch: dispatch
+        ].
+        'complex' -> [
+            Card new
+                width: 320;
+                padding: 16;
+                cornerRadius: 4;
+                backgroundColor: '#FFFFFF';
+                borderColor: '#FFA500';
+                borderThickness: 6;
+                add: (VerticalStack new
+                    spacing: 12;
+                    add: (Label new text: title; fontSize: 24; bold; alignment: #center; color: #black; yourself);
+                    add: (Label new text: body; alignment: #center; color: #black; yourself);
+                    add: (TextField new
+                        text: (model at: #popupEntry) asString;
+                        placeholder: 'Enter text here then click Return';
+                        backgroundColor: '#FAFAFA';
+                        foregroundColor: '#000000';
+                        onChange: [ :v | dispatch value: #{ #type -> #setPopupEntry. #value -> v } ];
+                        yourself);
+                    add: (Button new
+                        text: 'Return';
+                        padding: 10;
+                        cornerRadius: 8;
+                        backgroundColor: '#512BD4';
+                        foregroundColor: '#FFFFFF';
+                        alignment: #stretch;
+                        onTap: [ dispatch value: #closeComplexResult ];
+                        yourself);
+                    yourself);
+                yourself
+        ].
+        'collection' -> [
+            Card new
+                width: 300;
+                padding: 16;
+                cornerRadius: 4;
+                backgroundColor: '#FFFFFF';
+                borderThickness: 0;
+                add: (VerticalStack new
+                    spacing: 8;
+                    add: (Label new text: title; fontSize: 24; bold; alignment: #center; color: #black; yourself);
+                    add: (VerticalStack new
+                        spacing: 4;
+                        add: (self collectionRow: 'Welcome, Program.' model: model dispatch: dispatch);
+                        add: (self collectionRow: 'Initiating lightcycle…' model: model dispatch: dispatch);
+                        add: (self collectionRow: 'End of line.' model: model dispatch: dispatch);
+                        yourself);
+                    add: (Button new
+                        text: 'Return';
+                        padding: 10;
+                        cornerRadius: 8;
+                        backgroundColor: '#512BD4';
+                        foregroundColor: '#FFFFFF';
+                        alignment: #stretch;
+                        onTap: [ dispatch value: #closeCollectionResult ];
+                        yourself);
+                    yourself);
+                yourself
+        ].
+        'softInput' -> [
+            Card new
+                width: 300;
+                padding: 16;
+                cornerRadius: 4;
+                backgroundColor: '#FFFFFF';
+                borderThickness: 0;
+                add: (VerticalStack new
+                    spacing: 12;
+                    add: (Label new text: title; fontSize: 18; bold; alignment: #center; color: #black; yourself);
+                    add: (TextField new
+                        text: (model at: #popupEntry) asString;
+                        placeholder: body;
+                        backgroundColor: '#FAFAFA';
+                        foregroundColor: '#000000';
+                        onChange: [ :v | dispatch value: #{ #type -> #setPopupEntry. #value -> v } ];
+                        yourself);
+                    add: (Button new
+                        text: 'Close';
+                        padding: 10;
+                        cornerRadius: 8;
+                        backgroundColor: '#512BD4';
+                        foregroundColor: '#FFFFFF';
+                        alignment: #stretch;
+                        onTap: [ dispatch value: #closePopup ];
+                        yourself);
+                    yourself);
+                yourself
+        ].
+        'appTheme' -> [
+            Card new
+                width: 280;
+                padding: 16;
+                cornerRadius: 4;
+                backgroundColor: chrome;
+                borderThickness: 0;
+                add: (VerticalStack new
+                    spacing: 12;
+                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                    add: (Label new text: body; color: #black; yourself);
+                    add: (Button new text: 'Light'; padding: 10; cornerRadius: 8; backgroundColor: '#EEEEEE'; foregroundColor: '#000000'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'Light' } ]; yourself);
+                    add: (Button new text: 'Dark'; padding: 10; cornerRadius: 8; backgroundColor: '#424242'; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'Dark' } ]; yourself);
+                    add: (Button new text: 'Use System Theme'; padding: 10; cornerRadius: 8; backgroundColor: '#BDBDBD'; foregroundColor: '#000000'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'System' } ]; yourself);
+                    add: (Button new text: 'Close'; padding: 10; cornerRadius: 8; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #closePopup ]; yourself);
+                    yourself);
+                yourself
+        ].
+        #_ -> [
+            self standardSheet: title body: body bg: '#FFFFFF' button: 'OK' msg: #closePopup dispatch: dispatch
+        ]
+    }
+]
+
+PopupsPageApp >> collectionRow: name model: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | selected |
+    selected := (((model at: #selectedCollectionItem) asString) = name).
+    ^ Button new
+        text: name;
+        padding: 8;
+        cornerRadius: 8;
+        backgroundColor: (selected ifTrue: [ '#90CAF9' ] ifFalse: [ '#D3D3D3' ]);
+        foregroundColor: '#000000';
+        alignment: #stretch;
+        onTap: [ dispatch value: #{ #type -> #selectCollectionItem. #value -> name } ];
+        yourself
+]
+
+PopupsPageApp >> modalNavSheet: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ Card new
+        width: 320;
+        padding: 24;
+        cornerRadius: 8;
+        backgroundColor: '#FFFFFF';
+        borderThickness: 0;
+        add: (VerticalStack new
+            spacing: 24;
+            alignment: #center;
+            add: (Label new text: 'Custom Navigation Page'; fontSize: 18; bold; alignment: #center; color: #black; yourself);
             add: (Button new
-                text: 'Self Closing Popup';
+                text: 'Show Popup';
                 padding: 14;
                 cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleSelfClosingPopupButtonClicked ];
-                yourself);
-            add: (Button new
-                text: 'Button Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
+                backgroundColor: '#512BD4';
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
                 onTap: [ dispatch value: #handleButtonPopupButtonClicked ];
                 yourself);
             add: (Button new
-                text: 'Multiple Button Popup';
+                text: 'Back';
                 padding: 14;
                 cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
+                backgroundColor: '#EEEEEE';
+                foregroundColor: '#000000';
                 alignment: #stretch;
-                onTap: [ dispatch value: #handleMultipleButtonPopupButtonClicked ];
+                onTap: [ dispatch value: #closeModalNav ];
                 yourself);
-            add: (Button new
-                text: 'Cannot Be Dismissed By Tapping Outside Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleNoOutsideTapDismissPopupClicked ];
-                yourself);
-            add: (Button new
-                text: 'Toggle Size Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleToggleSizePopupButtonClicked ];
-                yourself);
-            add: (Button new
-                text: 'Transparent Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleTransparentPopupButtonClicked ];
-                yourself);
-            add: (Button new
-                text: 'Opened Event Simple Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleOpenedEventSimplePopupButtonClicked ];
-                yourself);
-            add: (Button new
-                text: 'Handle Return Result Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleReturnResultPopupButtonClicked ];
-                yourself);
-            add: (Button new
-                text: 'XAML Binding Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleXamlBindingPopupPopupButtonClicked ];
-                yourself);
-            add: (Button new
-                text: 'C# Binding Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #csharpBindingPopup ];
-                yourself);
-            add: (Button new
-                text: 'Updating Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #updatingPopup ];
-                yourself);
-            add: (Button new
-                text: 'Show Popup content';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #showPopupContent ];
-                yourself);
-            add: (Button new
-                text: 'Show Popup in a Modal Page in a Custom Navigation Page';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleModalPopupInCustomNavigationPage ];
-                yourself);
-            add: (Button new
-                text: 'Custom Positioning Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handlePopupPositionButtonClicked ];
-                yourself);
-            add: (Button new
-                text: 'Popup Layout Page';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handlePopupLayoutAlignmentButtonClicked ];
-                yourself);
-            add: (Button new
-                text: 'Popup Sizing Issues Page';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handlePopupSizingIssuesButtonClicked ];
-                yourself);
-            add: (Button new
-                text: 'Show Popup in OnAppearing';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleShowPopupInAppearingButtonClicked ];
-                yourself);
-            add: (Button new
-                text: 'Popup Style Page';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleStylePopupButtonClicked ];
-                yourself);
-            add: (Button new
-                text: 'OnDisappearing Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleDisappearingPopupClicked ];
-                yourself);
-            add: (Button new
-                text: 'Complex Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleComplexPopupClicked ];
-                yourself);
-            add: (Button new
-                text: 'Collection View Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleCollectionViewPopupClicked ];
-                yourself);
-            add: (Button new
-                text: 'Software Input Keyboard Popup';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handleSoftInputKeyboardPopupClicked ];
-                yourself);
-            add: (Button new
-                text: 'Popup App Theme Initialization';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #handlePopupAppThemeButtonClicked ];
-                yourself);
+            yourself);
+        yourself
+]
+
+PopupsPageApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | body base layer |
+    body := ScrollView new
+        alignment: #stretch;
+        add: (VerticalStack new
+            spacing: 12;
+            padding: 12;
+            add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
+            add: (self galleryButton: 'Simple Popup' msg: #handleSimplePopupButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'Self Closing Popup' msg: #handleSelfClosingPopupButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'Button Popup' msg: #handleButtonPopupButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'Multiple Button Popup' msg: #handleMultipleButtonPopupButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'Cannot Be Dismissed By Tapping Outside Popup' msg: #handleNoOutsideTapDismissPopupClicked dispatch: dispatch);
+            add: (self galleryButton: 'Toggle Size Popup' msg: #handleToggleSizePopupButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'Transparent Popup' msg: #handleTransparentPopupButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'Opened Event Simple Popup' msg: #handleOpenedEventSimplePopupButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'Handle Return Result Popup' msg: #handleReturnResultPopupButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'XAML Binding Popup' msg: #handleXamlBindingPopupPopupButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'C# Binding Popup' msg: #csharpBindingPopup dispatch: dispatch);
+            add: (self galleryButton: 'Updating Popup' msg: #updatingPopup dispatch: dispatch);
+            add: (self galleryButton: 'Show Popup content' msg: #showPopupContent dispatch: dispatch);
+            add: (self galleryButton: 'Show Popup in a Modal Page in a Custom Navigation Page' msg: #handleModalPopupInCustomNavigationPage dispatch: dispatch);
+            add: (self galleryButton: 'Custom Positioning Popup' msg: #handlePopupPositionButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'Popup Layout Page' msg: #handlePopupLayoutAlignmentButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'Popup Sizing Issues Page' msg: #handlePopupSizingIssuesButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'Show Popup in OnAppearing' msg: #handleShowPopupInAppearingButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'Popup Style Page' msg: #handleStylePopupButtonClicked dispatch: dispatch);
+            add: (self galleryButton: 'OnDisappearing Popup' msg: #handleDisappearingPopupClicked dispatch: dispatch);
+            add: (self galleryButton: 'Complex Popup' msg: #handleComplexPopupClicked dispatch: dispatch);
+            add: (self galleryButton: 'Collection View Popup' msg: #handleCollectionViewPopupClicked dispatch: dispatch);
+            add: (self galleryButton: 'Software Input Keyboard Popup' msg: #handleSoftInputKeyboardPopupClicked dispatch: dispatch);
+            add: (self galleryButton: 'Popup App Theme Initialization' msg: #handlePopupAppThemeButtonClicked dispatch: dispatch);
             yourself);
         yourself.
-    ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
-    ^ Overlay new
-        backgroundColor: '#66000000';
-        add: (Card new
-            padding: 20;
-            cornerRadius: 12;
-            backgroundColor: '#FFFFFF';
-            add: (VerticalStack new
-                spacing: 12;
-                add: (Label new text: (model at: #popupTitle) asString; alignment: #center; bold; color: #black; yourself);
-                add: (Label new text: (model at: #popupBody) asString; alignment: #center; color: #black; yourself);
-                add: (Button new
-                    text: 'OK';
-                    padding: 12;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    foregroundColor: '#FFFFFF';
-                    onTap: [ dispatch value: #closePopup ];
-                    yourself);
+    base := body.
+    ((model at: #modalNavOpen) == true) ifTrue: [
+        base := Overlay new
+            add: body;
+            add: (ModalLayer new
+                backgroundColor: '#99000000';
+                add: (self modalNavSheet: model dispatch: dispatch);
                 yourself);
-            yourself);
+            yourself
+    ].
+    ((model at: #isPopupOpen) == true) ifFalse: [ ^ base ].
+    layer := ModalLayer new
+        backgroundColor: (model at: #pageOverlayBackgroundColor);
+        add: (self popupSheet: model dispatch: dispatch);
+        yourself.
+    ((model at: #allowOutsideDismiss) == true) ifTrue: [
+        layer onDismiss: [ dispatch value: #closePopupOutside ]
+    ].
+    ^ Overlay new
+        add: base;
+        add: layer;
         yourself
 ]
 
@@ -10622,21 +11058,24 @@ ShowPopupInOnAppearingPageApp >> update: msg model: model [
 
 ShowPopupInOnAppearingPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | body |
+    | body layer |
     body := VerticalStack new
         spacing: 12;
+        padding: 12;
         add: (Label new text: 'This page demonstrates that we now support showing a popup before the platform is even ready.'; color: #black; yourself);
         add: (Label new text: 'Be careful displaying Popup in OnAppearing because OnAppearing will fire again when the Popup is closed.'; color: #black; yourself);
         add: (Label new text: 'In this sample, we add hasPopupBeenShown to ensure we only display the Popup once in the OnAppearing method.'; color: #black; yourself);
         add: (Label new text: (model at: #status) asString; color: #black; yourself);
         yourself.
     ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
-    ^ Overlay new
+    layer := ModalLayer new
         backgroundColor: '#66000000';
+        onDismiss: [ dispatch value: #closePopup ];
         add: (Card new
             padding: 20;
             cornerRadius: 12;
             backgroundColor: '#FFFFFF';
+            borderThickness: 0;
             add: (VerticalStack new
                 spacing: 12;
                 add: (Label new text: 'Shown on appear'; alignment: #center; bold; color: #black; yourself);
@@ -10651,6 +11090,10 @@ ShowPopupInOnAppearingPageApp >> view: model dispatch: dispatch [
                     yourself);
                 yourself);
             yourself);
+        yourself.
+    ^ Overlay new
+        add: body;
+        add: layer;
         yourself
 ]
 
@@ -10718,93 +11161,33 @@ StylePopupPageApp >> update: msg model: model [
 
 StylePopupPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | body |
+    | body layer |
     body := ScrollView new
         alignment: #stretch;
         add: (VerticalStack new
             spacing: 5;
+            padding: 12;
             add: (Label new text: 'This sample demonstrates various ways of using applying a Style to a Popup'; alignment: #center; color: #black; yourself);
-            add: (Button new
-                text: 'Implicit Style';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #displayImplicitStylePopup ];
-                yourself);
-            add: (Button new
-                text: 'Explicit Style';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #displayExplicitStylePopup ];
-                yourself);
-            add: (Button new
-                text: 'Dynamic Style';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #displayDynamicStylePopup ];
-                yourself);
-            add: (Button new
-                text: 'ApplyToDerivedTypes';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #displayApplyToDerivedTypesPopup ];
-                yourself);
-            add: (Button new
-                text: 'Style Inheritance';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #displayStyleInheritancePopup ];
-                yourself);
-            add: (Button new
-                text: 'Dynamic Style Inheritance';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #displayDynamicStyleInheritancePopup ];
-                yourself);
-            add: (Button new
-                text: 'Style Class';
-                padding: 14;
-                cornerRadius: 8;
-                backgroundColor: '#1976D2';
-                fontSize: 14;
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: #displayStyleClassPopup ];
-                yourself);
+            add: (Button new text: 'Implicit Style'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayImplicitStylePopup ]; yourself);
+            add: (Button new text: 'Explicit Style'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayExplicitStylePopup ]; yourself);
+            add: (Button new text: 'Dynamic Style'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayDynamicStylePopup ]; yourself);
+            add: (Button new text: 'ApplyToDerivedTypes'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayApplyToDerivedTypesPopup ]; yourself);
+            add: (Button new text: 'Style Inheritance'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayStyleInheritancePopup ]; yourself);
+            add: (Button new text: 'Dynamic Style Inheritance'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayDynamicStyleInheritancePopup ]; yourself);
+            add: (Button new text: 'Style Class'; padding: 14; cornerRadius: 8; backgroundColor: '#1976D2'; fontSize: 14; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #displayStyleClassPopup ]; yourself);
             add: (Label new text: (model at: #status) asString; alignment: #center; color: #black; yourself);
             yourself);
         yourself.
     ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
-    ^ Overlay new
+    layer := ModalLayer new
         backgroundColor: '#66000000';
+        onDismiss: [ dispatch value: #closePopup ];
         add: (Card new
             padding: 20;
             cornerRadius: 12;
             backgroundColor: '#FFFFFF';
             borderColor: (model at: #popupAccent);
+            borderThickness: 3;
             add: (VerticalStack new
                 spacing: 12;
                 add: (Label new text: (model at: #popupTitle) asString; alignment: #center; bold; color: (model at: #popupAccent); yourself);
@@ -10819,6 +11202,10 @@ StylePopupPageApp >> view: model dispatch: dispatch [
                     yourself);
                 yourself);
             yourself);
+        yourself.
+    ^ Overlay new
+        add: body;
+        add: layer;
         yourself
 ]
 

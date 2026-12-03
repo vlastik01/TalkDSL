@@ -140,6 +140,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("StylePopup", subjects);
         Assert.Contains("PopupSizingIssues", subjects);
         Assert.Contains("ShowPopupInOnAppearing", subjects);
+        Assert.Contains("Popups", subjects);
         Assert.Contains("AppTheme", subjects);
         Assert.Contains("NavigationBar", subjects);
         Assert.Contains("MediaElement", subjects);
@@ -2248,6 +2249,40 @@ public class MauiBehaviorRemigrateContractTests
                     public string Status { get; set; } = "";
                     [RelayCommand] void ShowAppearingPopup() { }
                     [RelayCommand] void ClosePopup() { }
+                }
+                """),
+
+            "Popups" => (
+                "PopupsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.PopupsPage"
+                             x:DataType="local:PopupsViewModel">
+                    <ScrollView>
+                        <VerticalStackLayout Spacing="12">
+                            <Button Text="Simple Popup" Command="{Binding HandleSimplePopupButtonClickedCommand}" />
+                            <Button Text="Close" Command="{Binding ClosePopupCommand}" />
+                            <Button Text="Close Outside" Command="{Binding ClosePopupOutsideCommand}" />
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class PopupsViewModel {
+                    public bool IsPopupOpen { get; set; }
+                    public bool AllowOutsideDismiss { get; set; } = true;
+                    public string PopupKind { get; set; } = "";
+                    public string PopupTitle { get; set; } = "";
+                    public string PopupBody { get; set; } = "";
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void HandleSimplePopupButtonClicked() { }
+                    [RelayCommand] void ClosePopup() { }
+                    [RelayCommand] void ClosePopupOutside() { }
                 }
                 """),
 

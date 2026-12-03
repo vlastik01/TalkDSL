@@ -715,8 +715,15 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
             }
             case "ModalLayer":
             {
+                // Scrim + sheet as siblings so onDismiss light-dismiss does not swallow sheet taps.
                 var scrim = ParseBrush(node.GetProp("backgroundColor"))
                     ?? new SolidColorBrush(Color.Parse("#66000000"));
+                var root = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    ClipToBounds = false
+                };
                 var dim = new Border
                 {
                     Background = scrim,
@@ -724,14 +731,48 @@ public sealed class SmallSharpMvuWindow : Window, IDisposable
                     VerticalAlignment = VerticalAlignment.Stretch,
                     IsHitTestVisible = true
                 };
+                root.Children.Add(dim);
+                var onDismiss = node.GetProp("onDismiss");
+                if (onDismiss is not null)
+                {
+                    dim.PointerPressed += (_, e) =>
+                    {
+                        e.Handled = true;
+                        Dispatcher.UIThread.Post(() => SmallSharpRuntime.CallBlock(onDismiss));
+                    };
+                }
                 if (node.Children.Count > 0)
                 {
-                    var sheet = BuildControl(node.Children[0]);
-                    sheet.HorizontalAlignment = HorizontalAlignment.Center;
-                    sheet.VerticalAlignment = VerticalAlignment.Center;
-                    dim.Child = sheet;
+                    var sheetNode = node.Children[0];
+                    var sheet = BuildControl(sheetNode);
+                    static string? AlignName(object? raw) =>
+                        raw is SmallSharpSymbol sym ? sym.Name : raw?.ToString()?.TrimStart('#');
+                    var hRaw = (AlignName(node.GetProp("horizontalAlignment"))
+                        ?? AlignName(node.GetProp("hAlign"))
+                        ?? AlignName(sheetNode.GetProp("alignment"))
+                        ?? "center").ToLowerInvariant();
+                    var vRaw = (AlignName(node.GetProp("verticalAlignment"))
+                        ?? AlignName(node.GetProp("vAlign"))
+                        ?? AlignName(sheetNode.GetProp("verticalAlignment"))
+                        ?? "center").ToLowerInvariant();
+                    sheet.HorizontalAlignment = hRaw switch
+                    {
+                        "start" or "leading" or "left" => HorizontalAlignment.Left,
+                        "end" or "trailing" or "right" => HorizontalAlignment.Right,
+                        "stretch" => HorizontalAlignment.Stretch,
+                        _ => HorizontalAlignment.Center
+                    };
+                    sheet.VerticalAlignment = vRaw switch
+                    {
+                        "start" or "top" => VerticalAlignment.Top,
+                        "end" or "bottom" => VerticalAlignment.Bottom,
+                        "stretch" => VerticalAlignment.Stretch,
+                        _ => VerticalAlignment.Center
+                    };
+                    sheet.PointerPressed += (_, e) => e.Handled = true;
+                    root.Children.Add(sheet);
                 }
-                control = dim;
+                control = root;
                 handlesOwnBoxStyles = true;
                 break;
             }

@@ -25,3 +25,4 @@
 ## Host / emitter notes
 
 - Init should seed `#hasPopupBeenShown -> false` and schedule `Cmd delay` → `#showAppearingPopup`.
+- View: `Overlay` + page + `ModalLayer` (`onDismiss:` → `#closePopup`).

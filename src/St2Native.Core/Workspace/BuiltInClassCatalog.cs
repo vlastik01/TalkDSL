@@ -732,14 +732,23 @@ public static class BuiltInClassCatalog
             Name: "ModalLayer",
             SuperclassName: "Layout",
             PackageName: UiPackage,
-            InstanceVariableNames: "",
-            Comment: "Full-bleed dimming scrim that centers its single child. Blocks hits to content below; does not auto-dismiss.",
+            InstanceVariableNames: "onDismiss horizontalAlignment verticalAlignment",
+            Comment: "Full-bleed dimming scrim with an aligned sheet. Optional onDismiss: light-dismisses when the scrim is tapped (MAUI Popup CanBeDismissedByTappingOutsideOfPopup).",
             IsWidget: true,
             Methods: new[]
             {
                 M("ModalLayer", "add:", "children", false,
-                    "\"Install the centered modal sheet (typically one Card).\"\n    <primitive: #widgetAddChild>\n    ^ self",
-                    "sheetView")
+                    "\"Install the modal sheet (typically one Card).\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "sheetView"),
+                M("ModalLayer", "onDismiss:", "events", false,
+                    "\"Block run when the scrim is tapped (outside the sheet). Omit to absorb outside taps.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
+                M("ModalLayer", "horizontalAlignment:", "layout", false,
+                    "\"Sheet horizontal placement (#start #center #end).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol"),
+                M("ModalLayer", "verticalAlignment:", "layout", false,
+                    "\"Sheet vertical placement (#start/#top #center #end/#bottom).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
             }),
 
         new(

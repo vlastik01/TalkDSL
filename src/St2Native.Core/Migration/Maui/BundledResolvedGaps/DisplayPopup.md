@@ -23,4 +23,6 @@
 
 ## Host / emitter notes
 
-- Live uses `Overlay` + `Card` for the popup shell.
+- Keep the page under the popup: `Overlay` + page body + `ModalLayer` sheet.
+- Position with `ModalLayer` `horizontalAlignment:` / `verticalAlignment:` (`#start` `#center` `#end` / `#top` `#bottom`).
+- Optional `onDismiss:` → `#closePopup` for outside-tap dismiss (MAUI default).

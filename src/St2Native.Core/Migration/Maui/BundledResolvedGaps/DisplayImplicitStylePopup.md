@@ -38,7 +38,20 @@
     (model
         at: #isPopupOpen putImmutable: false)
         at: #status putImmutable: 'Popup closed'
-].
+]
+
+"View when open:"
+^ Overlay new
+    add: body;
+    add: (ModalLayer new
+        backgroundColor: '#66000000';
+        onDismiss: [ dispatch value: #closePopup ];
+        add: (Card new
+            borderColor: (model at: #popupAccent);
+            add: sheet;
+            yourself);
+        yourself);
+    yourself.
 ```
 
 ## Host / emitter notes

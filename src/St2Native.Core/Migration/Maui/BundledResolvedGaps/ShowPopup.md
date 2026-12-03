@@ -29,4 +29,5 @@
 
 ## Host / emitter notes
 
-- Live uses `Overlay` + `Card`; container name is shown in the popup body.
+- Render with `Overlay` (page) + `ModalLayer` (scrim + `Card`).
+- `onDismiss:` → `#closePopup` when outside tap should dismiss.
