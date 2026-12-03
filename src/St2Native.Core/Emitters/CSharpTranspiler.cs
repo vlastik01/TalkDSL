@@ -11,13 +11,14 @@ internal static class CSharpCodegenHelpers
 {
     internal static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
     {
-        "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
+        "spacing:", "padding:", "margin:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
         "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
-        "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:"
+        "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
+        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:"
     };
 
     internal static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)

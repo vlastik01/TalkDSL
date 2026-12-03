@@ -10308,6 +10308,12 @@ PopupsPageApp >> openKind: kind title: title body: body outside: outside model: 
     ^ next at: #status putImmutable: title
 ]
 
+PopupsPageApp >> sampleDelay: ms key: key msg: inner [
+    <protocol: 'mvu-lifecycle'>
+    "AppShell forwards timed msgs through #sampleMsg. A bare symbol never reaches this page."
+    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+]
+
 PopupsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -10378,7 +10384,7 @@ PopupsPageApp >> update: msg model: model [
             next := model at: #popupUpdateIndex putImmutable: idx.
             next := next at: #popupProgress putImmutable: (idx / (total + 1)).
             next := next at: #popupBody putImmutable: ('Updating ' , idx asString , ' of ' , total asString).
-            next withCmd: (Cmd delay: 1000 key: #updatingTick msg: #tickUpdatingPopup)
+            next withCmd: (self sampleDelay: 1000 key: #updatingTick msg: #tickUpdatingPopup)
         ].
         #tickComplexOverlay -> [
             | next colors idx color |
@@ -10390,14 +10396,14 @@ PopupsPageApp >> update: msg model: model [
             color := colors at: idx.
             next := model at: #complexOverlayIndex putImmutable: idx.
             next := next at: #pageOverlayBackgroundColor putImmutable: color.
-            next withCmd: (Cmd delay: 1000 key: #complexOverlay msg: #tickComplexOverlay)
+            next withCmd: (self sampleDelay: 1000 key: #complexOverlay msg: #tickComplexOverlay)
         ].
         #updatingMore -> [
             | next |
             next := model at: #popupUpdateIndex putImmutable: 0.
             next := next at: #popupProgress putImmutable: 0.
             next := next at: #popupBody putImmutable: 'Updating…'.
-            next withCmd: (Cmd delay: 200 key: #updatingTick msg: #tickUpdatingPopup)
+            next withCmd: (self sampleDelay: 200 key: #updatingTick msg: #tickUpdatingPopup)
         ].
         #setThemeMode -> [
             | mode next bg |
@@ -10426,7 +10432,9 @@ PopupsPageApp >> update: msg model: model [
         #handleSelfClosingPopupButtonClicked -> [
             | next |
             next := self openKind: 'selfClosing' title: 'Self Closing Popup' body: 'This Popup Will Close Automatically in 2 Seconds' outside: false model: model.
-            next withCmd: (Cmd delay: 2000 key: #selfClosePopup msg: #closePopup)
+            "MAUI ShowPopup uses the default overlay (black at 0.3), not the 0.2 gallery tint."
+            next := next at: #pageOverlayBackgroundColor putImmutable: '#4D000000'.
+            next withCmd: (self sampleDelay: 2000 key: #selfClosePopup msg: #closePopup)
         ].
         #handleButtonPopupButtonClicked -> [
             self openKind: 'button' title: 'Button Popup' body: 'This popup is a .NET MAUI view shown on a page above the current page, so you can use any .NET MAUI controls in it.' outside: true model: model
@@ -10446,7 +10454,7 @@ PopupsPageApp >> update: msg model: model [
         #handleOpenedEventSimplePopupButtonClicked -> [
             | next |
             next := self openKind: 'openedEvent' title: 'This Title Is About To Change' body: 'This sample changes the title and message one second after the Popup''s Opened event' outside: true model: model.
-            next withCmd: (Cmd delay: 1000 key: #openedEvent msg: #openedEventTick)
+            next withCmd: (self sampleDelay: 1000 key: #openedEvent msg: #openedEventTick)
         ].
         #handleReturnResultPopupButtonClicked -> [
             self openKind: 'returnResult' title: 'Return Result Popup' body: 'This popup returns a value when it is dismissed. The value varies depending if you tap on the CLOSE button or dismiss the popup by tapping outside its bounds.' outside: true model: model
@@ -10460,7 +10468,7 @@ PopupsPageApp >> update: msg model: model [
         #updatingPopup -> [
             | next |
             next := self openKind: 'updating' title: 'Updating' body: 'Updating…' outside: true model: model.
-            next withCmd: (Cmd delay: 200 key: #updatingTick msg: #tickUpdatingPopup)
+            next withCmd: (self sampleDelay: 200 key: #updatingTick msg: #tickUpdatingPopup)
         ].
         #showPopupContent -> [
             self openKind: 'content' title: 'Popup Content' body: 'Hello from Popup content.' outside: true model: model
@@ -10501,7 +10509,7 @@ PopupsPageApp >> update: msg model: model [
             next := self openKind: 'complex' title: 'Complex Popup' body: 'This text will change upon the Opened event firing' outside: true model: model.
             next := next at: #pageOverlayBackgroundColor putImmutable: '#33FFA500'.
             next := next at: #popupBody putImmutable: 'Enter text then tap Return.'.
-            next withCmd: (Cmd delay: 1000 key: #complexOverlay msg: #tickComplexOverlay)
+            next withCmd: (self sampleDelay: 1000 key: #complexOverlay msg: #tickComplexOverlay)
         ].
         #handleCollectionViewPopupClicked -> [
             self openKind: 'collection' title: 'Collection View Popup' body: 'Pick an item then tap Return.' outside: true model: model
@@ -10542,39 +10550,69 @@ PopupsPageApp >> galleryButton: label msg: msgSymbol dispatch: dispatch [
 
 PopupsPageApp >> popupDivider [
     <protocol: 'ui-views'>
+    "MAUI popup BoxView divider: height 1, margin 50,12, color #c3c3c3."
     ^ Card new
         height: 1;
         padding: 0;
         cornerRadius: 0;
         backgroundColor: '#C3C3C3';
         borderThickness: 0;
+        margin: '50,12';
+        yourself
+]
+
+PopupsPageApp >> popupFrame: bg content: content [
+    <protocol: 'ui-views'>
+    ^ self popupFrame: bg width: nil height: nil content: content
+]
+
+PopupsPageApp >> popupFrame: bg width: width height: height content: content [
+    <protocol: 'ui-views'>
+    "MAUI Popup defaults: padding 15, radius 20, LightGray stroke, shadow, 30pt margin."
+    | card |
+    card := Card new
+        padding: 15;
+        cornerRadius: 20;
+        backgroundColor: bg;
+        borderColor: '#D3D3D3';
+        borderThickness: 2;
+        shadowColor: '#000000';
+        shadowOpacity: 0.8;
+        shadowRadius: 40;
+        shadowOffset: '20,20';
+        alignment: ((width == nil) ifTrue: [ #stretch ] ifFalse: [ #center ]);
+        margin: 30;
+        add: content;
+        yourself.
+    (width == nil) ifFalse: [ card width: width ].
+    (height == nil) ifFalse: [ card height: height ].
+    ^ card
+]
+
+PopupsPageApp >> sampleButton: label align: align msg: msgSymbol dispatch: dispatch [
+    <protocol: 'ui-views'>
+    "Styles.xaml implicit Button: background #1976D2, white text, radius 8, padding 14, font 14."
+    ^ Button new
+        text: label;
+        padding: 14;
+        cornerRadius: 8;
+        backgroundColor: '#1976D2';
+        foregroundColor: '#FFFFFF';
+        fontSize: 14;
+        alignment: align;
+        onTap: [ dispatch value: msgSymbol ];
         yourself
 ]
 
 PopupsPageApp >> standardSheet: title body: body bg: bg button: buttonLabel msg: msgSymbol dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ Card new
-        width: 320;
-        padding: 16;
-        cornerRadius: 4;
-        backgroundColor: bg;
-        borderThickness: 0;
-        add: (VerticalStack new
-            spacing: 6;
-            add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-            add: (self popupDivider);
-            add: (Label new text: body; color: #black; yourself);
-            add: (Button new
-                text: buttonLabel;
-                padding: 10;
-                cornerRadius: 8;
-                backgroundColor: '#512BD4';
-                foregroundColor: '#FFFFFF';
-                alignment: #stretch;
-                onTap: [ dispatch value: msgSymbol ];
-                yourself);
-            yourself);
-        yourself
+    ^ self popupFrame: bg content: (VerticalStack new
+        spacing: 6;
+        add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+        add: (self popupDivider);
+        add: (Label new text: body; color: #black; yourself);
+        add: (self sampleButton: buttonLabel align: #stretch msg: msgSymbol dispatch: dispatch);
+        yourself)
 ]
 
 PopupsPageApp >> popupSheet: model dispatch: dispatch [
@@ -10588,323 +10626,179 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
     (chrome == nil) ifTrue: [ chrome := '#FFFFFF' ].
     ^ kind match: #{
         'simple' -> [
-            Card new
-                width: 300;
-                padding: 16;
-                cornerRadius: 4;
-                backgroundColor: 'MediumPurple';
-                borderThickness: 0;
-                add: (VerticalStack new
-                    spacing: 6;
-                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-                    add: (self popupDivider);
-                    add: (Label new text: body; alignment: #center; color: #black; yourself);
-                    yourself);
-                yourself
+            self popupFrame: 'MediumPurple' content: (VerticalStack new
+                spacing: 6;
+                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (self popupDivider);
+                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                yourself)
         ].
         'selfClosing' -> [
+            "MAUI ShowPopup(Label) uses default Popup chrome: padding 15, radius 20, LightGray stroke 2, drop shadow, text-sized."
             Card new
-                width: 300;
-                padding: 20;
-                cornerRadius: 4;
+                padding: 15;
+                cornerRadius: 20;
                 backgroundColor: '#FFFFFF';
-                borderThickness: 0;
-                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                borderColor: '#D3D3D3';
+                borderThickness: 2;
+                shadowColor: '#000000';
+                shadowOpacity: 0.8;
+                shadowRadius: 40;
+                shadowOffset: '20,20';
+                alignment: #center;
+                add: (Label new text: body; color: #black; wrap: false; yourself);
                 yourself
         ].
         'button' -> [
             self standardSheet: title body: body bg: 'LightCoral' button: 'OKAY' msg: #closePopup dispatch: dispatch
         ].
         'multiple' -> [
-            Card new
-                width: 320;
-                padding: 16;
-                cornerRadius: 4;
-                backgroundColor: '#FFFFFF';
-                borderThickness: 0;
-                add: (VerticalStack new
-                    spacing: 6;
-                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-                    add: (self popupDivider);
-                    add: (Label new text: body; color: #black; yourself);
-                    add: (HorizontalStack new
-                        spacing: 20;
+            self popupFrame: '#FFFFFF' content: (VerticalStack new
+                spacing: 6;
+                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (self popupDivider);
+                add: (Label new text: body; color: #black; yourself);
+                add: (HorizontalStack new
+                    spacing: 20;
+                    alignment: #center;
+                    margin: 8;
+                    add: (Button new
+                        text: 'Cancel';
+                        padding: 14;
+                        cornerRadius: 8;
+                        backgroundColor: '#FFFFFF';
+                        borderColor: '#0000FF';
+                        borderThickness: 1;
+                        foregroundColor: '#0000FF';
+                        fontSize: 14;
                         alignment: #center;
-                        add: (Button new
-                            text: 'Cancel';
-                            padding: 10;
-                            cornerRadius: 8;
-                            backgroundColor: '#FFFFFF';
-                            borderColor: '#0000FF';
-                            borderThickness: 1;
-                            foregroundColor: '#0000FF';
-                            onTap: [ dispatch value: #closePopup ];
-                            yourself);
-                        add: (Button new
-                            text: 'OKAY';
-                            padding: 10;
-                            cornerRadius: 8;
-                            backgroundColor: '#512BD4';
-                            foregroundColor: '#FFFFFF';
-                            onTap: [ dispatch value: #closePopup ];
-                            yourself);
+                        onTap: [ dispatch value: #closePopup ];
                         yourself);
+                    add: (self sampleButton: 'OKAY' align: #center msg: #closePopup dispatch: dispatch);
                     yourself);
-                yourself
+                yourself)
         ].
         'noOutside' -> [
             self standardSheet: title body: body bg: '#FFFFFF' button: 'Close' msg: #closePopup dispatch: dispatch
         ].
         'toggleSize' -> [
-            Card new
-                width: (wide ifTrue: [ 375 ] ifFalse: [ 300 ]);
-                height: (wide ifTrue: [ 375 ] ifFalse: [ 300 ]);
-                padding: 16;
-                cornerRadius: 4;
-                backgroundColor: '#FFFFFF';
-                borderThickness: 0;
-                add: (VerticalStack new
-                    spacing: 6;
-                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-                    add: (self popupDivider);
-                    add: (Label new text: body; color: #black; yourself);
-                    add: (Button new
-                        text: 'Toggle Size';
-                        padding: 10;
-                        cornerRadius: 8;
-                        backgroundColor: '#512BD4';
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        onTap: [ dispatch value: #togglePopupSize ];
-                        yourself);
-                    yourself);
-                yourself
+            self popupFrame: '#FFFFFF' width: (wide ifTrue: [ 375 ] ifFalse: [ 300 ]) height: (wide ifTrue: [ 375 ] ifFalse: [ 300 ]) content: (VerticalStack new
+                spacing: 6;
+                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (self popupDivider);
+                add: (Label new text: body; color: #black; yourself);
+                add: (self sampleButton: 'Toggle Size' align: #stretch msg: #togglePopupSize dispatch: dispatch);
+                yourself)
         ].
         'transparent' -> [
-            Card new
-                width: 280;
-                height: 220;
-                padding: 16;
-                cornerRadius: 4;
-                backgroundColor: '#00000000';
-                borderThickness: 0;
-                add: (VerticalStack new
-                    spacing: 24;
-                    add: (Label new text: body; alignment: #center; color: #black; yourself);
-                    add: (Spacer new height: 40; yourself);
-                    add: (Button new
-                        text: 'Close';
-                        padding: 10;
-                        cornerRadius: 8;
-                        backgroundColor: '#512BD4';
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        onTap: [ dispatch value: #closePopup ];
-                        yourself);
-                    yourself);
-                yourself
+            self popupFrame: '#00000000' content: (VerticalStack new
+                spacing: 24;
+                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                add: (Spacer new height: 40; yourself);
+                add: (self sampleButton: 'Close' align: #stretch msg: #closePopup dispatch: dispatch);
+                yourself)
         ].
         'openedEvent' -> [
-            Card new
-                width: 320;
-                padding: 16;
-                cornerRadius: 20;
-                backgroundColor: '#FFFFFF';
-                borderColor: '#0000FF';
-                borderThickness: 8;
-                add: (VerticalStack new
-                    spacing: 6;
-                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-                    add: (self popupDivider);
-                    add: (Label new text: body; color: #black; yourself);
-                    yourself);
-                yourself
+            self popupFrame: '#FFFFFF' content: (VerticalStack new
+                spacing: 6;
+                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (self popupDivider);
+                add: (Label new text: body; color: #black; yourself);
+                yourself)
         ].
         'returnResult' -> [
             self standardSheet: title body: body bg: '#FFFFFF' button: 'CLOSE' msg: #closeReturnResult dispatch: dispatch
         ].
         'xamlBinding' -> [
-            Card new
-                width: 300;
-                padding: 16;
-                cornerRadius: 4;
-                backgroundColor: '#FFFFFF';
-                borderThickness: 0;
-                add: (VerticalStack new
-                    spacing: 6;
-                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-                    add: (self popupDivider);
-                    add: (Label new text: body; alignment: #center; color: #black; yourself);
-                    yourself);
-                yourself
+            self popupFrame: '#FFFFFF' content: (VerticalStack new
+                spacing: 6;
+                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (self popupDivider);
+                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                yourself)
         ].
         'csharpBinding' -> [
-            Card new
-                width: 300;
-                padding: 16;
-                cornerRadius: 4;
-                backgroundColor: '#FFFFFF';
-                borderThickness: 0;
-                add: (VerticalStack new
-                    spacing: 6;
-                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-                    add: (self popupDivider);
-                    add: (Label new text: body; alignment: #center; color: #black; yourself);
-                    yourself);
-                yourself
+            self popupFrame: '#FFFFFF' content: (VerticalStack new
+                spacing: 6;
+                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (self popupDivider);
+                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                yourself)
         ].
         'updating' -> [
-            Card new
-                width: 300;
-                padding: 16;
-                cornerRadius: 4;
-                backgroundColor: '#FFFFFF';
-                borderThickness: 0;
-                add: (VerticalStack new
-                    spacing: 10;
-                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-                    add: (self popupDivider);
-                    add: (Label new text: body; alignment: #center; color: #black; yourself);
-                    add: (Label new text: ('Progress ' , (((model at: #popupProgress) asNumber * 100) asInteger asString) , '%'); alignment: #center; color: #black; yourself);
-                    add: (Button new
-                        text: 'Load Another Popup';
-                        padding: 10;
-                        cornerRadius: 8;
-                        backgroundColor: '#512BD4';
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        onTap: [ dispatch value: #updatingMore ];
-                        yourself);
-                    add: (Button new
-                        text: 'Finish';
-                        padding: 10;
-                        cornerRadius: 8;
-                        backgroundColor: ((((model at: #popupProgress) asNumber) >= 1) ifTrue: [ '#512BD4' ] ifFalse: [ '#BDBDBD' ]);
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        onTap: [ dispatch value: #closePopup ];
-                        yourself);
-                    yourself);
-                yourself
+            self popupFrame: '#FFFFFF' content: (VerticalStack new
+                spacing: 6;
+                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (self popupDivider);
+                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                add: (Label new text: ('Progress ' , (((model at: #popupProgress) asNumber * 100) asInteger asString) , '%'); alignment: #center; color: #black; yourself);
+                add: (self sampleButton: 'Load Another Popup' align: #center msg: #updatingMore dispatch: dispatch);
+                add: (self sampleButton: 'Finish' align: #center msg: #closePopup dispatch: dispatch);
+                yourself)
         ].
         'content' -> [
-            Card new
-                width: 260;
-                padding: 20;
-                cornerRadius: 4;
-                backgroundColor: '#FFFFFF';
-                borderThickness: 0;
-                add: (Label new text: body; alignment: #center; color: #black; yourself);
-                yourself
+            self popupFrame: '#FFFFFF' content: (Label new
+                text: body;
+                alignment: #center;
+                color: #black;
+                margin: 20;
+                yourself)
         ].
         'disappearing' -> [
             self standardSheet: title body: body bg: '#FFFFFF' button: 'Close' msg: #closePopup dispatch: dispatch
         ].
         'complex' -> [
-            Card new
-                width: 320;
-                padding: 16;
-                cornerRadius: 4;
-                backgroundColor: '#FFFFFF';
-                borderColor: '#FFA500';
-                borderThickness: 6;
-                add: (VerticalStack new
-                    spacing: 12;
-                    add: (Label new text: title; fontSize: 24; bold; alignment: #center; color: #black; yourself);
-                    add: (Label new text: body; alignment: #center; color: #black; yourself);
-                    add: (TextField new
-                        text: (model at: #popupEntry) asString;
-                        placeholder: 'Enter text here then click Return';
-                        backgroundColor: '#FAFAFA';
-                        foregroundColor: '#000000';
-                        onChange: [ :v | dispatch value: #{ #type -> #setPopupEntry. #value -> v } ];
-                        yourself);
-                    add: (Button new
-                        text: 'Return';
-                        padding: 10;
-                        cornerRadius: 8;
-                        backgroundColor: '#512BD4';
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        onTap: [ dispatch value: #closeComplexResult ];
-                        yourself);
+            self popupFrame: '#FFFFFF' content: (VerticalStack new
+                spacing: 12;
+                add: (Label new text: title; fontSize: 24; bold; alignment: #center; color: #black; yourself);
+                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                add: (TextField new
+                    text: (model at: #popupEntry) asString;
+                    placeholder: 'Enter text here then click Return';
+                    backgroundColor: '#FAFAFA';
+                    foregroundColor: '#000000';
+                    onChange: [ :v | dispatch value: #{ #type -> #setPopupEntry. #value -> v } ];
                     yourself);
-                yourself
+                add: (self sampleButton: 'Return' align: #stretch msg: #closeComplexResult dispatch: dispatch);
+                yourself)
         ].
         'collection' -> [
-            Card new
-                width: 300;
-                padding: 16;
-                cornerRadius: 4;
-                backgroundColor: '#FFFFFF';
-                borderThickness: 0;
+            self popupFrame: '#FFFFFF' content: (VerticalStack new
+                spacing: 8;
+                add: (Label new text: title; fontSize: 24; bold; alignment: #center; color: #black; yourself);
                 add: (VerticalStack new
-                    spacing: 8;
-                    add: (Label new text: title; fontSize: 24; bold; alignment: #center; color: #black; yourself);
-                    add: (VerticalStack new
-                        spacing: 4;
-                        add: (self collectionRow: 'Welcome, Program.' model: model dispatch: dispatch);
-                        add: (self collectionRow: 'Initiating lightcycle…' model: model dispatch: dispatch);
-                        add: (self collectionRow: 'End of line.' model: model dispatch: dispatch);
-                        yourself);
-                    add: (Button new
-                        text: 'Return';
-                        padding: 10;
-                        cornerRadius: 8;
-                        backgroundColor: '#512BD4';
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        onTap: [ dispatch value: #closeCollectionResult ];
-                        yourself);
+                    spacing: 4;
+                    add: (self collectionRow: 'Welcome, Program.' model: model dispatch: dispatch);
+                    add: (self collectionRow: 'Initiating lightcycle…' model: model dispatch: dispatch);
+                    add: (self collectionRow: 'End of line.' model: model dispatch: dispatch);
                     yourself);
-                yourself
+                add: (self sampleButton: 'Return' align: #stretch msg: #closeCollectionResult dispatch: dispatch);
+                yourself)
         ].
         'softInput' -> [
-            Card new
-                width: 300;
-                padding: 16;
-                cornerRadius: 4;
-                backgroundColor: '#FFFFFF';
-                borderThickness: 0;
-                add: (VerticalStack new
-                    spacing: 12;
-                    add: (Label new text: title; fontSize: 18; bold; alignment: #center; color: #black; yourself);
-                    add: (TextField new
-                        text: (model at: #popupEntry) asString;
-                        placeholder: body;
-                        backgroundColor: '#FAFAFA';
-                        foregroundColor: '#000000';
-                        onChange: [ :v | dispatch value: #{ #type -> #setPopupEntry. #value -> v } ];
-                        yourself);
-                    add: (Button new
-                        text: 'Close';
-                        padding: 10;
-                        cornerRadius: 8;
-                        backgroundColor: '#512BD4';
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        onTap: [ dispatch value: #closePopup ];
-                        yourself);
+            self popupFrame: '#FFFFFF' content: (VerticalStack new
+                spacing: 12;
+                add: (Label new text: title; fontSize: 18; bold; alignment: #center; color: #black; yourself);
+                add: (TextField new
+                    text: (model at: #popupEntry) asString;
+                    placeholder: body;
+                    backgroundColor: '#FAFAFA';
+                    foregroundColor: '#000000';
+                    onChange: [ :v | dispatch value: #{ #type -> #setPopupEntry. #value -> v } ];
                     yourself);
-                yourself
+                add: (self sampleButton: 'Close' align: #stretch msg: #closePopup dispatch: dispatch);
+                yourself)
         ].
         'appTheme' -> [
-            Card new
-                width: 280;
-                padding: 16;
-                cornerRadius: 4;
-                backgroundColor: chrome;
-                borderThickness: 0;
-                add: (VerticalStack new
-                    spacing: 12;
-                    add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-                    add: (Label new text: body; color: #black; yourself);
-                    add: (Button new text: 'Light'; padding: 10; cornerRadius: 8; backgroundColor: '#EEEEEE'; foregroundColor: '#000000'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'Light' } ]; yourself);
-                    add: (Button new text: 'Dark'; padding: 10; cornerRadius: 8; backgroundColor: '#424242'; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'Dark' } ]; yourself);
-                    add: (Button new text: 'Use System Theme'; padding: 10; cornerRadius: 8; backgroundColor: '#BDBDBD'; foregroundColor: '#000000'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'System' } ]; yourself);
-                    add: (Button new text: 'Close'; padding: 10; cornerRadius: 8; backgroundColor: '#512BD4'; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #closePopup ]; yourself);
-                    yourself);
-                yourself
+            self popupFrame: chrome width: 280 height: nil content: (VerticalStack new
+                spacing: 12;
+                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (Label new text: body; color: #black; yourself);
+                add: (Button new text: 'Light'; padding: 10; cornerRadius: 8; backgroundColor: '#EEEEEE'; foregroundColor: '#000000'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'Light' } ]; yourself);
+                add: (Button new text: 'Dark'; padding: 10; cornerRadius: 8; backgroundColor: '#424242'; foregroundColor: '#FFFFFF'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'Dark' } ]; yourself);
+                add: (Button new text: 'Use System Theme'; padding: 10; cornerRadius: 8; backgroundColor: '#BDBDBD'; foregroundColor: '#000000'; alignment: #stretch; onTap: [ dispatch value: #{ #type -> #setThemeMode. #value -> 'System' } ]; yourself);
+                add: (self sampleButton: 'Close' align: #stretch msg: #closePopup dispatch: dispatch);
+                yourself)
         ].
         #_ -> [
             self standardSheet: title body: body bg: '#FFFFFF' button: 'OK' msg: #closePopup dispatch: dispatch

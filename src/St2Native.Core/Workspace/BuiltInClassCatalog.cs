@@ -519,6 +519,9 @@ public static class BuiltInClassCatalog
                 M("View", "padding:", "styling", false,
                     "\"Set inner padding in logical pixels and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "pixels"),
+                M("View", "margin:", "styling", false,
+                    "\"Outer margin. A number is uniform; 'h,v' or 'l,t,r,b' is a thickness (MAUI Thickness).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "thickness"),
                 M("View", "backgroundColor:", "styling", false,
                     "\"Set the background color symbol or hex string and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color"),
@@ -705,7 +708,19 @@ public static class BuiltInClassCatalog
                     "childView"),
                 M("Card", "elevation:", "styling", false,
                     "\"Set visual drop-shadow elevation depth.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "depth")
+                    "depth"),
+                M("Card", "shadowColor:", "styling", false,
+                    "\"MAUI Shadow.Brush color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Card", "shadowOpacity:", "styling", false,
+                    "\"MAUI Shadow.Opacity (0..1).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "amount"),
+                M("Card", "shadowRadius:", "styling", false,
+                    "\"MAUI Shadow.Radius (blur).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "blur"),
+                M("Card", "shadowOffset:", "styling", false,
+                    "\"MAUI Shadow.Offset as 'x,y'.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "xy")
             }),
 
         new(
@@ -859,7 +874,10 @@ public static class BuiltInClassCatalog
                     "\"Render label text in italic style.\"\n    <primitive: #widgetFlag>\n    ^ self"),
                 M("Label", "color:", "styling", false,
                     "\"Set text color symbol or hex string.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "colorValue")
+                    "colorValue"),
+                M("Label", "wrap:", "typography", false,
+                    "\"When false, keep the text on one line so the host can shrink-wrap it (MAUI Popup label).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean")
             }),
 
         new(

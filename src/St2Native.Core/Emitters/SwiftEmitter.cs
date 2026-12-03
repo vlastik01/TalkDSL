@@ -15,13 +15,14 @@ public class SwiftEmitter
 
     private static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
     {
-        "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
+        "spacing:", "padding:", "margin:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
         "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "focusBorderColor:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
-        "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:"
+        "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
+        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:"
     };
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)

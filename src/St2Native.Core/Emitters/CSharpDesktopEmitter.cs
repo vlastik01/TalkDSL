@@ -796,10 +796,23 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                         ?? new SolidColorBrush(Color.Parse("#FFFFFF")),
                     Padding = new Thickness(node.DoubleProp("padding", 16)),
                     CornerRadius = new CornerRadius(node.DoubleProp("cornerRadius", 10)),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
-                    BorderThickness = new Thickness(1),
+                    BorderBrush = node.GetProp("borderColor") is null && node.GetProp("borderThickness") is null
+                        ? new SolidColorBrush(Color.Parse("#C6C6C8"))
+                        : ParseBrush(node.GetProp("borderColor")) ?? Brushes.Transparent,
+                    BorderThickness = new Thickness(node.TryGetDoubleProp("borderThickness", out var cardBt)
+                        ? cardBt
+                        : (node.GetProp("borderColor") is null ? 1 : 0)),
                     Child = sp
                 };
+                if (TryBuildDesktopAvatarBoxShadow(node, out var cardShadow) && control is Border cardFace)
+                {
+                    cardFace.BoxShadow = cardShadow;
+                    cardFace.ClipToBounds = false;
+                    if (TryParseDesktopThickness(node.GetProp("margin"), out var cardMargin))
+                        cardFace.Margin = cardMargin;
+                }
+                else if (control is Border cardEdge && TryParseDesktopThickness(node.GetProp("margin"), out var edgeMargin))
+                    cardEdge.Margin = edgeMargin;
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -837,8 +850,8 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     FontSize = node.DoubleProp("fontSize", 16),
                     FontWeight = node.BoolProp("bold") ? FontWeight.Bold : FontWeight.Normal,
                     FontStyle = node.BoolProp("italic") ? FontStyle.Italic : FontStyle.Normal,
-                    TextWrapping = TextWrapping.Wrap,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    TextWrapping = DesktopLabelWraps(node) ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    HorizontalAlignment = DesktopLabelWraps(node) ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
                     Foreground = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
@@ -1934,6 +1947,54 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         if (Color.TryParse(raw, out var color)) return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color)) return new SolidColorBrush(color);
         return null;
+    }
+
+    private static bool TryParseDesktopThickness(object? raw, out Thickness thickness)
+    {
+        thickness = default;
+        if (raw is null || raw is bool) return false;
+        try
+        {
+            if (raw is not string)
+            {
+                thickness = new Thickness(Convert.ToDouble(raw));
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        var parts = raw.ToString()!.Split(new[] { ',', ' ' },
+            StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        double P(string s) => double.Parse(s, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture);
+        try
+        {
+            thickness = parts.Length switch
+            {
+                1 => new Thickness(P(parts[0])),
+                2 => new Thickness(P(parts[0]), P(parts[1])),
+                4 => new Thickness(P(parts[0]), P(parts[1]), P(parts[2]), P(parts[3])),
+                _ => default
+            };
+            return parts.Length is 1 or 2 or 4;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool DesktopLabelWraps(TalkDSLWidget node)
+    {
+        if (!node.Props.TryGetValue("wrap", out var raw) || raw is null) return true;
+        if (raw is bool b) return b;
+        var text = raw.ToString()?.Trim().TrimStart('#') ?? "";
+        return !text.Equals("false", StringComparison.OrdinalIgnoreCase)
+               && !text.Equals("0", StringComparison.OrdinalIgnoreCase)
+               && !text.Equals("no", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool TryBuildDesktopAvatarBoxShadow(TalkDSLWidget node, out BoxShadows shadows)

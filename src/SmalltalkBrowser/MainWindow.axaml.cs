@@ -1434,6 +1434,13 @@ public class LiveDesktopAppWindow : Window
                     HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
                     Child = cardContent
                 };
+                if (TryBuildAvatarBoxShadow(node, out var cardShadow))
+                {
+                    card.BoxShadow = cardShadow;
+                    card.ClipToBounds = false;
+                }
+                if (TryParseThickness(GetProp(node, "margin"), out var cardMargin))
+                    card.Margin = cardMargin;
                 var cardTap = GetProp(node, "onTap") ?? node.OnTap;
                 var cardLongPress = GetProp(node, "onLongPress");
                 var cardAnim = GetProp(node, "animateOnTap");
@@ -1494,14 +1501,15 @@ public class LiveDesktopAppWindow : Window
                 break;
             case "Label":
             {
+                var wrapText = LabelWraps(node);
                 var tb = new TextBlock
                 {
                     Text = GetProp(node, "text")?.ToString() ?? "",
                     FontSize = GetDoubleProp(node, "fontSize", 16),
                     FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
                     FontStyle = HasFlag(node, "italic") ? FontStyle.Italic : FontStyle.Normal,
-                    TextWrapping = TextWrapping.Wrap,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    TextWrapping = wrapText ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    HorizontalAlignment = wrapText ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
                     // MAUI / iOS primary label color when unspecified.
                     Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
@@ -1590,9 +1598,14 @@ public class LiveDesktopAppWindow : Window
                 var fgBrush = fg ?? new SolidColorBrush(Color.Parse("#007AFF"));
                 var isTransparent = IsTransparentBrush(bgBrush);
                 var isWhiteFill = bgBrush is SolidColorBrush scb && IsNearWhite(scb.Color) && !isTransparent;
-                var borderBrush = isWhiteFill
-                    ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
-                    : Brushes.Transparent;
+                var declaredBorder = ParseBrush(GetProp(node, "borderColor"));
+                var borderBrush = declaredBorder
+                    ?? (isWhiteFill
+                        ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
+                        : Brushes.Transparent);
+                var borderThickness = TryGetDoubleProp(node, "borderThickness", out var declaredBt)
+                    ? declaredBt
+                    : (declaredBorder is not null || isWhiteFill ? 1 : 0);
                 var btnText = GetProp(node, "text")?.ToString() ?? "Button";
                 var imageSource = PropAsString(GetProp(node, "imageSource"));
                 var hasImage = !string.IsNullOrWhiteSpace(imageSource);
@@ -1638,6 +1651,7 @@ public class LiveDesktopAppWindow : Window
                     {
                         Text = btnText,
                         Foreground = fgBrush,
+                        FontSize = GetDoubleProp(node, "fontSize", 14),
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     };
@@ -1646,16 +1660,14 @@ public class LiveDesktopAppWindow : Window
                 {
                     Background = bgBrush,
                     BorderBrush = borderBrush,
-                    BorderThickness = isWhiteFill
-                        ? new Avalonia.Thickness(1)
-                        : new Avalonia.Thickness(0),
-                    // Filled MAUI/Material buttons are nearly square; keep rounding for link/clear buttons.
+                    BorderThickness = new Avalonia.Thickness(borderThickness),
+                    // Honor an explicit cornerRadius: (sample buttons use 8). Otherwise filled buttons stay nearly square.
                     CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
-                        ? new Avalonia.CornerRadius(isTransparent || isWhiteFill ? cr : Math.Min(cr, 4))
-                        : new Avalonia.CornerRadius(isWhiteFill || isTransparent ? 8 : 0),
+                        ? new Avalonia.CornerRadius(cr)
+                        : new Avalonia.CornerRadius(isWhiteFill || isTransparent ? 8 : 4),
                     Padding = TryGetDoubleProp(node, "padding", out var pad)
-                        ? new Avalonia.Thickness(Math.Max(pad, 12), 12)
-                        : new Avalonia.Thickness(12, 12),
+                        ? new Avalonia.Thickness(pad)
+                        : new Avalonia.Thickness(14, 10),
                     // Match MAUI Button: stretch full width (ImageSource or text).
                     HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
                     MinHeight = hasImage ? 56 : 44,
@@ -2227,6 +2239,8 @@ public class LiveDesktopAppWindow : Window
 
         if (TryGetDoubleProp(node, "width", out var width)) result.Width = width;
         if (TryGetDoubleProp(node, "height", out var height)) result.Height = height;
+        if (TryParseThickness(GetProp(node, "margin"), out var widgetMargin))
+            result.Margin = widgetMargin;
         if (TryGetDoubleProp(node, "opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
         // MAUI IsVisible — false collapses (no layout space). Prefer over opacity: 0.
         if (GetProp(node, "visible") is bool vis)
@@ -2817,6 +2831,19 @@ public class LiveDesktopAppWindow : Window
         return val is true || (val is not null && !Equals(val, false));
     }
 
+    /// <summary>Label wrap: defaults to true. wrap: false sizes the text to one line (MAUI Label in a shrink-wrapped Popup).</summary>
+    private static bool LabelWraps(StWidgetNode node)
+    {
+        var raw = GetProp(node, "wrap");
+        if (raw is null) return true;
+        if (raw is bool b) return b;
+        var text = PropAsString(raw);
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        return !text.Equals("false", StringComparison.OrdinalIgnoreCase)
+               && !text.Equals("0", StringComparison.OrdinalIgnoreCase)
+               && !text.Equals("no", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static double GetDoubleProp(StWidgetNode node, string key, double fallback)
         => TryGetDoubleProp(node, key, out var value) ? value : fallback;
 
@@ -2836,6 +2863,46 @@ public class LiveDesktopAppWindow : Window
         }
         value = 0;
         return false;
+    }
+
+    /// <summary>MAUI Thickness: a number, "h,v", or "l,t,r,b".</summary>
+    private static bool TryParseThickness(object? raw, out Avalonia.Thickness thickness)
+    {
+        thickness = default;
+        if (raw is null) return false;
+        if (raw is bool) return false;
+        try
+        {
+            if (raw is not string)
+            {
+                thickness = new Avalonia.Thickness(Convert.ToDouble(raw));
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        var parts = raw.ToString()!.Split(new[] { ',', ' ' },
+            StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        double P(string s) => double.Parse(s, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture);
+        try
+        {
+            thickness = parts.Length switch
+            {
+                1 => new Avalonia.Thickness(P(parts[0])),
+                2 => new Avalonia.Thickness(P(parts[0]), P(parts[1])),
+                4 => new Avalonia.Thickness(P(parts[0]), P(parts[1]), P(parts[2]), P(parts[3])),
+                _ => default
+            };
+            return parts.Length is 1 or 2 or 4;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>
