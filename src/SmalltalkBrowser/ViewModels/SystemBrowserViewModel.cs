@@ -20,7 +20,12 @@ public sealed record DebugSourceLine(
     string Text,
     bool IsCurrentLine,
     IBrush RowBackground,
-    IBrush TextForeground);
+    IBrush TextForeground,
+    bool IsBreakpoint = false,
+    string ClassName = "",
+    string Selector = "",
+    bool IsClassSide = false,
+    int MethodLine = 0);
 
 public sealed record ClassHierarchyItem(
     string Name,
@@ -53,6 +58,7 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     private static readonly IBrush NormalLineBg = Brushes.Transparent;
     private static readonly IBrush ActiveLineBg = new SolidColorBrush(Color.Parse("#313244"));
+    private static readonly IBrush BreakpointLineBg = new SolidColorBrush(Color.Parse("#4A2030"));
     private static readonly IBrush NormalLineFg = new SolidColorBrush(Color.Parse("#CDD6F4"));
     private static readonly IBrush ActiveLineFg = new SolidColorBrush(Color.Parse("#F9E2AF"));
     private static readonly IBrush ExternalClassFg = new SolidColorBrush(Color.Parse("#7F849C"));
@@ -162,6 +168,9 @@ public partial class SystemBrowserViewModel : ObservableObject
     partial void OnIsDeployBusyChanged(bool value) => CanDeployControls = !value;
 
     public event Action? DebuggerActivated;
+
+    /// <summary>Line breakpoints for the method open in the source editor changed.</summary>
+    public event Action? EditorBreakpointsChanged;
 
     public SystemBrowserViewModel(SmalltalkWorkspace workspace)
     {
@@ -449,6 +458,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     {
         var dbg = Workspace.Interpreter.Debugger;
         dbg.IsInteractiveAttached = true;
+        dbg.WaitForResume = WaitForDebuggerResume;
 
         dbg.Paused += snapshot => PostUi(() =>
         {
@@ -502,6 +512,41 @@ public partial class SystemBrowserViewModel : ObservableObject
         dbg.BreakpointsChanged += () => PostUi(RefreshBreakpoints);
     }
 
+    /// <summary>
+    /// <c>self halt</c> in the Live app runs on the UI thread. Waiting on that
+    /// thread freezes both windows, so the Debugger tab never appears. A nested
+    /// dispatcher frame keeps painting and accepts Continue / Step while paused.
+    /// </summary>
+    private static void WaitForDebuggerResume(ManualResetEventSlim gate, CancellationToken token)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            gate.Wait(token);
+            return;
+        }
+
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+        timer.Tick += (_, _) =>
+        {
+            if (gate.IsSet || token.IsCancellationRequested)
+                frame.Continue = false;
+        };
+        timer.Start();
+        try
+        {
+            using (token.Register(() => Dispatcher.UIThread.Post(() => frame.Continue = false)))
+                Dispatcher.UIThread.PushFrame(frame);
+        }
+        finally
+        {
+            timer.Stop();
+        }
+
+        if (token.IsCancellationRequested)
+            throw new OperationCanceledException(token);
+    }
+
     private static void PostUi(Action action)
     {
         if (Dispatcher.UIThread.CheckAccess())
@@ -535,48 +580,52 @@ public partial class SystemBrowserViewModel : ObservableObject
         SelectedFrameSource = source;
         CurrentDebugStatement = value.CurrentStatement;
 
-        foreach (var line in BuildSourceLines(source, value.CurrentStatement, value.StartLine))
+        foreach (var line in BuildSourceLines(source, value))
             FrameSourceLines.Add(line);
     }
 
-    private static List<DebugSourceLine> BuildSourceLines(string source, string currentStatement, int startLine)
+    private List<DebugSourceLine> BuildSourceLines(string source, DebugFrameSnapshot frame)
     {
         var rawLines = source.Replace("\r\n", "\n").Split('\n');
-        var firstStmtLine = currentStatement
-            .Replace("\r\n", "\n")
-            .Split('\n')
-            .Select(l => l.Trim().TrimEnd('.'))
-            .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? string.Empty;
+        var matchedIndex = frame.CurrentSourceLine > 0
+            ? frame.CurrentSourceLine - 1
+            : SmalltalkDebugger.FindStatementLine(source, frame.CurrentStatement) - 1;
 
-        int matchedIndex = -1;
-        if (!string.IsNullOrEmpty(firstStmtLine))
+        var breakpointLines = new HashSet<int>();
+        if (!string.IsNullOrEmpty(frame.ClassName))
         {
-            for (int i = 0; i < rawLines.Length; i++)
+            var methodKey = SmalltalkDebugger.MakeBreakpointKey(frame.ClassName, frame.Selector, frame.IsClassSide);
+            foreach (var bp in Workspace.Interpreter.Debugger.GetBreakpoints())
             {
-                var trimmed = rawLines[i].Trim();
-                if (trimmed.StartsWith('"') && trimmed.EndsWith('"')) continue;
-                if (trimmed.StartsWith("<protocol:", StringComparison.Ordinal)) continue;
-                if (trimmed.TrimEnd('.').Equals(firstStmtLine, StringComparison.Ordinal) ||
-                    trimmed.Contains(firstStmtLine, StringComparison.Ordinal))
-                {
-                    matchedIndex = i;
-                    break;
-                }
+                var line = SmalltalkDebugger.LineNumberOfBreakpoint(methodKey, bp);
+                if (line > 0)
+                    breakpointLines.Add(line);
+                else if (bp == methodKey)
+                    breakpointLines.Add(1);
             }
         }
 
-        int lineOffset = startLine > 0 ? startLine : 1;
+        int lineOffset = frame.StartLine > 0 ? frame.StartLine : 1;
         var result = new List<DebugSourceLine>(rawLines.Length);
         for (int i = 0; i < rawLines.Length; i++)
         {
             bool isActive = i == matchedIndex;
+            int methodLine = i + 1;
+            bool isBreakpoint = breakpointLines.Contains(methodLine);
             result.Add(new DebugSourceLine(
                 LineNumber: lineOffset + i,
-                Marker: isActive ? "▶" : " ",
+                Marker: isActive ? "▶" : (isBreakpoint ? "●" : " "),
                 Text: rawLines[i],
                 IsCurrentLine: isActive,
-                RowBackground: isActive ? ActiveLineBg : NormalLineBg,
-                TextForeground: isActive ? ActiveLineFg : NormalLineFg));
+                RowBackground: isActive
+                    ? ActiveLineBg
+                    : (isBreakpoint ? BreakpointLineBg : NormalLineBg),
+                TextForeground: isActive ? ActiveLineFg : NormalLineFg,
+                IsBreakpoint: isBreakpoint,
+                ClassName: frame.ClassName,
+                Selector: frame.Selector,
+                IsClassSide: frame.IsClassSide,
+                MethodLine: methodLine));
         }
         return result;
     }
@@ -587,6 +636,15 @@ public partial class SystemBrowserViewModel : ObservableObject
         foreach (var bp in Workspace.Interpreter.Debugger.GetBreakpoints())
             ActiveBreakpoints.Add(bp);
         UpdateBreakpointButtonLabel();
+        if (SelectedCallFrame is not null)
+        {
+            FrameSourceLines.Clear();
+            var source = string.IsNullOrWhiteSpace(SelectedCallFrame.MethodSource)
+                ? SelectedCallFrame.CurrentStatement
+                : SelectedCallFrame.MethodSource;
+            foreach (var line in BuildSourceLines(source, SelectedCallFrame))
+                FrameSourceLines.Add(line);
+        }
     }
 
     private void UpdateBreakpointButtonLabel()
@@ -594,6 +652,7 @@ public partial class SystemBrowserViewModel : ObservableObject
         if (SelectedMethod is null)
         {
             BreakpointButtonLabel = "○ Breakpoint";
+            EditorBreakpointsChanged?.Invoke();
             return;
         }
 
@@ -605,6 +664,63 @@ public partial class SystemBrowserViewModel : ObservableObject
         BreakpointButtonLabel = Workspace.Interpreter.Debugger.HasBreakpoint(key)
             ? "● Breakpoint"
             : "○ Breakpoint";
+        EditorBreakpointsChanged?.Invoke();
+    }
+
+    public IReadOnlyList<int> BreakpointLinesForSelectedMethod()
+    {
+        if (SelectedMethod is null || SelectedMethod.FilePath == "<built-in>")
+            return Array.Empty<int>();
+
+        var methodKey = SmalltalkDebugger.MakeBreakpointKey(
+            SelectedMethod.ClassName,
+            SelectedMethod.Selector,
+            SelectedMethod.IsClassSide);
+        var lines = new List<int>();
+        foreach (var bp in Workspace.Interpreter.Debugger.GetBreakpoints())
+        {
+            var line = SmalltalkDebugger.LineNumberOfBreakpoint(methodKey, bp);
+            if (line > 0)
+                lines.Add(line);
+        }
+        return lines;
+    }
+
+    public void ToggleLineBreakpoint(int methodLine)
+    {
+        if (SelectedMethod is null)
+        {
+            ToggleLineBreakpoint(string.Empty, string.Empty, false, methodLine);
+            return;
+        }
+
+        ToggleLineBreakpoint(
+            SelectedMethod.ClassName,
+            SelectedMethod.Selector,
+            SelectedMethod.IsClassSide,
+            methodLine,
+            SelectedMethod.FilePath == "<built-in>");
+    }
+
+    public void ToggleLineBreakpoint(string className, string selector, bool isClassSide, int methodLine, bool builtIn = false)
+    {
+        if (methodLine < 1 || string.IsNullOrEmpty(className) || string.IsNullOrEmpty(selector))
+        {
+            StatusMessage = "Click a line inside a method to set a breakpoint.";
+            return;
+        }
+
+        if (builtIn)
+        {
+            StatusMessage = $"Built-in method '{className}>>{selector}' cannot have breakpoints.";
+            return;
+        }
+
+        var key = SmalltalkDebugger.MakeLineBreakpointKey(className, selector, isClassSide, methodLine);
+        var added = Workspace.Interpreter.Debugger.ToggleBreakpoint(key);
+        StatusMessage = added
+            ? $"Breakpoint set on {key}."
+            : $"Breakpoint removed from {key}.";
     }
 
     public void RefreshProjectsAndPackages(

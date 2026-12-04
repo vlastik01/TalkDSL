@@ -17,12 +17,43 @@ using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using AvaloniaEdit.Rendering;
 using SmalltalkBrowser.ViewModels;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Migration.Maui;
 using St2Native.Core.Workspace;
 
 namespace SmalltalkBrowser;
+
+sealed class BreakpointLineRenderer : IBackgroundRenderer
+{
+    private readonly HashSet<int> _lines = new();
+    public KnownLayer Layer => KnownLayer.Background;
+
+    public void SetLines(IReadOnlyList<int> lines)
+    {
+        _lines.Clear();
+        foreach (var line in lines)
+            _lines.Add(line);
+    }
+
+    public void Draw(TextView textView, DrawingContext drawingContext)
+    {
+        var document = textView.Document;
+        if (document is null || _lines.Count == 0)
+            return;
+
+        var brush = new SolidColorBrush(Color.FromArgb(64, 243, 139, 168));
+        foreach (var lineNo in _lines)
+        {
+            if (lineNo < 1 || lineNo > document.LineCount)
+                continue;
+            var line = document.GetLineByNumber(lineNo);
+            foreach (var rect in BackgroundGeometryBuilder.GetRectsForSegment(textView, line))
+                drawingContext.DrawRectangle(brush, null, rect);
+        }
+    }
+}
 
 public partial class MainWindow : Window
 {
@@ -56,6 +87,13 @@ public partial class MainWindow : Window
         };
 
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+
+        SmalltalkEditor.TextArea.TextView.BackgroundRenderers.Add(_breakpointRenderer);
+        SmalltalkEditor.TextArea.AddHandler(
+            PointerPressedEvent,
+            OnEditorGutterPressed,
+            RoutingStrategies.Tunnel,
+            handledEventsToo: true);
 
         SmalltalkEditor.TextChanged += (_, _) =>
         {
@@ -183,6 +221,8 @@ public partial class MainWindow : Window
     }
 
     private Action<string>? _vmCopyHandler;
+    private Action? _vmEditorBreakpointsHandler;
+    private readonly BreakpointLineRenderer _breakpointRenderer = new();
 
     private void BindViewModel(SystemBrowserViewModel? vm)
     {
@@ -194,6 +234,8 @@ public partial class MainWindow : Window
                 _boundVm.DebuggerActivated -= _vmDebuggerActivatedHandler;
             if (_vmCopyHandler is not null)
                 _boundVm.CopyToClipboardRequested -= _vmCopyHandler;
+            if (_vmEditorBreakpointsHandler is not null)
+                _boundVm.EditorBreakpointsChanged -= _vmEditorBreakpointsHandler;
             _sourceWatcher?.Dispose();
             _sourceWatcher = null;
         }
@@ -213,7 +255,10 @@ public partial class MainWindow : Window
         _vmPropChangedHandler = (_, e) =>
         {
             if (e.PropertyName == nameof(vm.EditorText) && SmalltalkEditor.Text != vm.EditorText)
+            {
                 SmalltalkEditor.Text = vm.EditorText;
+                RefreshBreakpointMarkers();
+            }
             else if (e.PropertyName == nameof(vm.SwiftPreview))
                 SwiftEditor.Text = vm.SwiftPreview;
             else if (e.PropertyName == nameof(vm.KotlinPreview))
@@ -228,6 +273,17 @@ public partial class MainWindow : Window
                 Dispatcher.UIThread.Post(() => SmalltalkEditor.Focus());
         };
         vm.PropertyChanged += _vmPropChangedHandler;
+
+        _vmEditorBreakpointsHandler = () =>
+        {
+            if (_isClosed) return;
+            if (Dispatcher.UIThread.CheckAccess())
+                RefreshBreakpointMarkers();
+            else
+                Dispatcher.UIThread.Post(RefreshBreakpointMarkers);
+        };
+        vm.EditorBreakpointsChanged += _vmEditorBreakpointsHandler;
+        RefreshBreakpointMarkers();
 
         _vmDebuggerActivatedHandler = () =>
         {
@@ -577,6 +633,60 @@ public partial class MainWindow : Window
             current = vm.Workspace.Classes.FirstOrDefault(c => c.Name == current.SuperclassName);
         }
         return false;
+    }
+
+    private void OnEditorGutterPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(SmalltalkEditor.TextArea).Properties.IsLeftButtonPressed)
+            return;
+
+        var onMargin = false;
+        var source = e.Source as Visual;
+        while (source is not null && !ReferenceEquals(source, SmalltalkEditor.TextArea))
+        {
+            if (source is AvaloniaEdit.Editing.LineNumberMargin)
+                onMargin = true;
+            source = source.GetVisualParent();
+        }
+
+        var areaPoint = e.GetPosition(SmalltalkEditor.TextArea);
+        double marginWidth = 0;
+        foreach (var margin in SmalltalkEditor.TextArea.LeftMargins)
+            marginWidth += Math.Max(margin.Bounds.Width, margin.DesiredSize.Width);
+        if (marginWidth < 8)
+            marginWidth = 48;
+        if (!onMargin && areaPoint.X > marginWidth + 4)
+            return;
+
+        var textPoint = e.GetPosition(SmalltalkEditor.TextArea.TextView);
+        var pos = SmalltalkEditor.TextArea.TextView.GetPositionFloor(
+            new Point(0, Math.Max(0, textPoint.Y)));
+        if (pos is null || DataContext is not SystemBrowserViewModel vm)
+            return;
+
+        vm.ToggleLineBreakpoint(pos.Value.Location.Line);
+        e.Handled = true;
+    }
+
+    private void OnFrameSourceLinePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Control control || control.DataContext is not DebugSourceLine line)
+            return;
+        if (!e.GetCurrentPoint(control).Properties.IsLeftButtonPressed)
+            return;
+        if (DataContext is not SystemBrowserViewModel vm)
+            return;
+
+        vm.ToggleLineBreakpoint(line.ClassName, line.Selector, line.IsClassSide, line.MethodLine);
+        e.Handled = true;
+    }
+
+    private void RefreshBreakpointMarkers()
+    {
+        if (DataContext is not SystemBrowserViewModel vm)
+            return;
+        _breakpointRenderer.SetLines(vm.BreakpointLinesForSelectedMethod());
+        SmalltalkEditor.TextArea.TextView.InvalidateVisual();
     }
 }
 

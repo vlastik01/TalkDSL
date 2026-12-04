@@ -943,6 +943,7 @@ public class SmalltalkInterpreter
             .Where(s => !string.IsNullOrEmpty(s))
             .ToList();
         object? lastVal = null;
+        var statementRanges = Debugger.MapExecutingStatementRanges(statements);
 
         for (int i = 0; i < statements.Count; i++)
         {
@@ -956,7 +957,16 @@ public class SmalltalkInterpreter
                 if (string.IsNullOrEmpty(stmt)) continue;
             }
 
-            Debugger.OnBeforeStatement(stmt, i, statements.Count, env);
+            var range = i < statementRanges.Count ? statementRanges[i] : default;
+            bool cascade = SplitTopLevel(stmt, ';').Count > 1;
+            Debugger.OnBeforeStatement(
+                stmt,
+                i,
+                statements.Count,
+                env,
+                range.Start,
+                range.End,
+                entryOnly: cascade);
 
             bool isReturn = stmt.StartsWith('^');
             if (isReturn) stmt = stmt[1..].Trim();
@@ -1083,6 +1093,7 @@ public class SmalltalkInterpreter
         var cascadeParts = SplitTopLevel(expr, ';');
         if (cascadeParts.Count > 1)
         {
+            Debugger.OnBeforeStatement(cascadeParts[0].Trim(), 0, cascadeParts.Count, env, allowMethodBreakpoint: false);
             var (receiverExpr, firstMsg) = SplitReceiverAndMessage(cascadeParts[0]);
             var receiver = EvalExpression(receiverExpr, env);
             firstMsg = firstMsg.Trim();
@@ -1100,7 +1111,11 @@ public class SmalltalkInterpreter
 
             var lastResult = EvalSingleMessageChain(receiver, firstMsg, env);
             for (int i = 1; i < cascadeParts.Count; i++)
-                lastResult = EvalSingleMessageChain(receiver, cascadeParts[i].Trim(), env);
+            {
+                var part = cascadeParts[i].Trim();
+                Debugger.OnBeforeStatement(part, i, cascadeParts.Count, env, allowMethodBreakpoint: false);
+                lastResult = EvalSingleMessageChain(receiver, part, env);
+            }
             return lastResult;
         }
 

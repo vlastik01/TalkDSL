@@ -55,7 +55,7 @@
         <Button Content="{Binding BreakpointButtonLabel}"
                 Command="{Binding ToggleBreakpointForSelectedMethodCommand}"
                 Background="#F38BA8" Foreground="#11111B" FontWeight="SemiBold"
-                ToolTip.Tip="Toggle method breakpoint on the currently selected method"/>
+                ToolTip.Tip="Toggle a breakpoint on the whole method. Click a line number in the source to set more breakpoints on individual lines."/>
         <Button Name="DebugItButton"
                 Content="Debug It (Ctrl+D)"
                 Background="#FAB387" Foreground="#11111B" FontWeight="Bold"
@@ -721,7 +721,9 @@
                       <ItemsControl ItemsSource="{Binding FrameSourceLines}" Margin="4">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate>
-                            <Border Background="{Binding RowBackground}" CornerRadius="3" Padding="4,2">
+                            <Border Background="{Binding RowBackground}" CornerRadius="3" Padding="4,2"
+                                    PointerPressed="OnFrameSourceLinePressed"
+                                    ToolTip.Tip="Click to toggle a breakpoint on this line">
                               <Grid ColumnDefinitions="18, 36, *">
                                 <TextBlock Grid.Column="0"
                                            Text="{Binding Marker}"
