@@ -10287,7 +10287,9 @@ PopupsPageApp >> init [
         #modalNavOpen -> false.
         #themeMode -> 'System'.
         #popupChrome -> '#FFFFFF'.
-        #complexOverlayIndex -> 0
+        #complexOverlayIndex -> 0.
+        #xamlBindingTitle -> 'Xaml Binding Popup'.
+        #xamlBindingMessage -> 'This popup''s XAML sets a view model as its BindingContext and binds the title and this message to it.'
     }
 ]
 
@@ -10460,7 +10462,7 @@ PopupsPageApp >> update: msg model: model [
             self openKind: 'returnResult' title: 'Return Result Popup' body: 'This popup returns a value when it is dismissed. The value varies depending if you tap on the CLOSE button or dismiss the popup by tapping outside its bounds.' outside: true model: model
         ].
         #handleXamlBindingPopupPopupButtonClicked -> [
-            self openKind: 'xamlBinding' title: 'Xaml Binding Popup' body: 'This popup''s XAML sets a view model as its BindingContext and binds the title and this message to it.' outside: true model: model
+            self openKind: 'xamlBinding' title: '' body: '' outside: true model: model
         ].
         #csharpBindingPopup -> [
             self openKind: 'csharpBinding' title: 'C# Binding Popup' body: 'This message uses a ViewModel binding that was set using IQueryAttributable' outside: true model: model
@@ -10544,7 +10546,10 @@ PopupsPageApp >> galleryButton: label msg: msgSymbol dispatch: dispatch [
         fontSize: 14;
         foregroundColor: '#FFFFFF';
         alignment: #stretch;
-        onTap: [ dispatch value: msgSymbol ];
+        onTap: [ 
+                 self halt.
+                 dispatch value: msgSymbol 
+               ];
         yourself
 ]
 
@@ -10712,9 +10717,9 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
         'xamlBinding' -> [
             self popupFrame: '#FFFFFF' content: (VerticalStack new
                 spacing: 6;
-                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
+                add: (Label new text: (model at: #xamlBindingTitle); fontSize: 26; bold; alignment: #center; color: #black; yourself);
                 add: (self popupDivider);
-                add: (Label new text: body; alignment: #center; color: #black; yourself);
+                add: (Label new text: (model at: #xamlBindingMessage); alignment: #center; color: #black; yourself);
                 yourself)
         ].
         'csharpBinding' -> [
