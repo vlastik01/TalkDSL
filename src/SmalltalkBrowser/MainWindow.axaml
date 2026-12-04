@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:avaloniaEdit="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
         x:Class="SmalltalkBrowser.MainWindow"
-        Title="SmallSharp — System Browser &amp; Native Project Extractor"
+        Title="TalkDSL — System Browser &amp; Native Project Extractor"
         Width="1360" Height="860"
         Background="#121215">
   <DockPanel>
@@ -15,6 +15,12 @@
         <Button Content="Extract &amp; Build"
                 Command="{Binding ExtractAndBuildProjectCommand}"
                 Background="#89B4FA" Foreground="#11111B" FontWeight="Bold"/>
+        <TextBlock Text="Emit:" VerticalAlignment="Center" Foreground="#A6ADC8" FontSize="12"/>
+        <ComboBox x:Name="EmissionModeSelector"
+                  Width="190"
+                  ItemsSource="{Binding EmissionModeOptions}"
+                  SelectedItem="{Binding SelectedEmissionModeOption}"
+                  ToolTip.Tip="Existing keeps #sourceLocation / #line / // Source: maps back to .st; Pure Native emits clean native sources"/>
         <Button Content="Save (Ctrl+S)"
                 Command="{Binding SaveMethodCommand}"/>
         <Button Name="RunDesktopAppButton"
@@ -23,7 +29,7 @@
         <Button Name="ImportMauiButton"
                 Content="Import MAUI..."
                 Background="#CBA6F7" Foreground="#11111B" FontWeight="SemiBold"
-                ToolTip.Tip="Migrate a .NET MAUI (XAML + MVVM) project folder into SmallSharp MVU DSL and open it"/>
+                ToolTip.Tip="Migrate a .NET MAUI (XAML + MVVM) project folder into TalkDSL MVU DSL and open it"/>
         <Border Width="1" Background="#45475A" Margin="4,2"/>
         <TextBlock Text="Deploy:" VerticalAlignment="Center" Foreground="#A6ADC8" FontSize="12"/>
         <ComboBox Width="100"
@@ -49,7 +55,7 @@
         <Button Content="{Binding BreakpointButtonLabel}"
                 Command="{Binding ToggleBreakpointForSelectedMethodCommand}"
                 Background="#F38BA8" Foreground="#11111B" FontWeight="SemiBold"
-                ToolTip.Tip="Toggle method breakpoint on the currently selected method"/>
+                ToolTip.Tip="Toggle a breakpoint on the whole method. Click a line number in the source to set more breakpoints on individual lines."/>
         <Button Name="DebugItButton"
                 Content="Debug It (Ctrl+D)"
                 Background="#FAB387" Foreground="#11111B" FontWeight="Bold"
@@ -715,7 +721,9 @@
                       <ItemsControl ItemsSource="{Binding FrameSourceLines}" Margin="4">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate>
-                            <Border Background="{Binding RowBackground}" CornerRadius="3" Padding="4,2">
+                            <Border Background="{Binding RowBackground}" CornerRadius="3" Padding="4,2"
+                                    PointerPressed="OnFrameSourceLinePressed"
+                                    ToolTip.Tip="Click to toggle a breakpoint on this line">
                               <Grid ColumnDefinitions="18, 36, *">
                                 <TextBlock Grid.Column="0"
                                            Text="{Binding Marker}"
@@ -765,6 +773,11 @@
                 <Button Content="↻ Refresh"
                         Command="{Binding RefreshMigrationGapsCommand}"
                         FontSize="12" Padding="8,4"/>
+                <CheckBox Content="Show resolved"
+                          IsChecked="{Binding ShowResolvedMigrationGaps}"
+                          VerticalAlignment="Center"
+                          FontSize="12"
+                          ToolTip.Tip="Include MigrationGaps/*.md whose Status line starts with Resolved"/>
                 <Button Content="Copy Smalltalk"
                         Command="{Binding CopyMigrationGapSmalltalkCommand}"
                         Background="#A6E3A1" Foreground="#11111B" FontWeight="SemiBold"

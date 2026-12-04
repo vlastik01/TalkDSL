@@ -96,14 +96,14 @@
 </nav>
 
   <div class="container">
-    <h1>How Smalltalk Runs on Top of C# in SmallSharp</h1>
+    <h1>How Smalltalk Runs on Top of C# in TalkDSL</h1>
     <p class="muted">Two complementary .NET paths: interpreted AST execution for the live browser, and generated C# for desktop JIT and NativeAOT.</p>
 
     <div class="card">
       <h2>1. Two Execution Paths on .NET</h2>
       <ul>
         <li><strong>AST Interpreter (<code>SmalltalkInterpreter</code>):</strong> Evaluates message sends, blocks (<code>StBlock</code>), symbols (<code>StSymbol</code>), instances (<code>StInstance</code>), and widget trees (<code>StWidgetNode</code>) inside a .NET process. <code>Flyout new</code> is recognized via <code>SmalltalkParser.IsUiWidgetClass</code>; <code>flyout:</code>/<code>detail:</code> set child slots; <code>onDismiss:</code> keeps the block on <code>Props</code> and <code>OnDismiss</code>.</li>
-        <li><strong>Generated C# Emitters (<code>CSharpDesktopEmitter</code> &amp; <code>CSharpEmitter</code>):</strong> Emit C# classes and methods from <code>ClassNode</code> / <code>MethodNode</code> for Avalonia desktop JIT and trim-safe NativeAOT. Desktop owns disposable command runners via <code>IDisposable</code>; NativeAOT describes Flyout panes through static <code>SmallSharpFlyoutBindings</code> (no Avalonia package, no <code>Type.GetType</code>).</li>
+        <li><strong>Generated C# Emitters (<code>CSharpDesktopEmitter</code> &amp; <code>CSharpEmitter</code>):</strong> Emit C# classes and methods from <code>ClassNode</code> / <code>MethodNode</code> for Avalonia desktop JIT and trim-safe NativeAOT. Desktop owns disposable command runners via <code>IDisposable</code>; NativeAOT describes Flyout panes through static <code>TalkDSLFlyoutBindings</code> (no Avalonia package, no <code>Type.GetType</code>).</li>
       </ul>
     </div>
 
@@ -116,7 +116,7 @@
         <tbody>
           <tr><td>Messages &amp; Keywords</td><td>Method dispatch in <code>SmalltalkInterpreter</code> / generated C# methods</td><td>Selectors such as <code>update:model:</code> and <code>view:dispatch:</code> map to structured identifiers.</td></tr>
           <tr><td>Blocks (<code>[ :x | ... ]</code>)</td><td><code>StBlock</code> capturing an execution scope</td><td>Used for <code>onTap:</code>, <code>onDismiss:</code>, and MVU <code>dispatch</code>.</td></tr>
-          <tr><td>Widgets (<code>Flyout</code>, stacks, buttons)</td><td><code>StWidgetNode</code> / <code>SmallSharpWidget</code></td><td>Parser stores <code>flyout:</code>/<code>detail:</code> as ordered children; properties hold <code>isOpen</code>, <code>paneWidth</code>, <code>onDismiss</code>.</td></tr>
+          <tr><td>Widgets (<code>Flyout</code>, stacks, buttons)</td><td><code>StWidgetNode</code> / <code>TalkDSLWidget</code></td><td>Parser stores <code>flyout:</code>/<code>detail:</code> as ordered children; properties hold <code>isOpen</code>, <code>paneWidth</code>, <code>onDismiss</code>.</td></tr>
           <tr><td>Symbols &amp; Dictionaries</td><td><code>StSymbol</code>, immutable dictionaries/lists</td><td>MVU models use <code>at:putImmutable:</code>, <code>addImmutable:</code>, <code>removeAtImmutable:</code>.</td></tr>
         </tbody>
       </table>
@@ -125,10 +125,16 @@
     <div class="card">
       <h2>3. Live Desktop vs Generated Desktop</h2>
       <p>
-        The browser’s live host and the emitted <code>SmallSharpDesktopRuntime</code> both render <code>Flyout</code>
-        with Avalonia <code>SplitView</code> (<code>OpenPaneLength</code>, <code>CompactPaneLength = 0</code>,
-        inline vs overlay by viewport width, <code>PaneClosing</code> → <code>onDismiss</code>). NativeAOT builds
-        stay reflection-free and print a static SplitView description instead of hosting Avalonia.
+        The browser’s live host and the emitted desktop runtime both render <code>Flyout</code>
+        with Avalonia <code>SplitView</code> locked to <code>Overlay</code> and light-dismiss
+        (<code>OpenPaneLength</code> from <code>paneWidth</code>, <code>CompactPaneLength = 0</code>,
+        <code>PaneClosing</code> → <code>onDismiss</code>). A wide window does not switch the pane to <code>Inline</code>.
+        The two hosts are separate copies: a chrome fix in <code>MainWindow.axaml.cs</code> is not picked up by
+        <code>CSharpDesktopEmitter</code> until that emitter is changed and the desktop target is emitted again.
+        NativeAOT builds stay reflection-free and print a static SplitView description instead of hosting Avalonia.
+        Saving a <code>.st</code> file refreshes the Live interpreter only. The generated desktop project updates when
+        targets are rebuilt (<code>Cmd+S</code> in the browser does this; an external save reloads the interpreter and
+        leaves <code>Generated/</code> until the next extract).
       </p>
     </div>
   </div>

@@ -6,7 +6,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SmalltalkBrowser.Deploy;
 using St2Native.Core.Ast;
+using St2Native.Core.Emitters;
 using St2Native.Core.Interpreter;
+using St2Native.Core.Migration.Maui;
 using St2Native.Core.Project;
 using St2Native.Core.Workspace;
 
@@ -18,7 +20,12 @@ public sealed record DebugSourceLine(
     string Text,
     bool IsCurrentLine,
     IBrush RowBackground,
-    IBrush TextForeground);
+    IBrush TextForeground,
+    bool IsBreakpoint = false,
+    string ClassName = "",
+    string Selector = "",
+    bool IsClassSide = false,
+    int MethodLine = 0);
 
 public sealed record ClassHierarchyItem(
     string Name,
@@ -51,6 +58,7 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     private static readonly IBrush NormalLineBg = Brushes.Transparent;
     private static readonly IBrush ActiveLineBg = new SolidColorBrush(Color.Parse("#313244"));
+    private static readonly IBrush BreakpointLineBg = new SolidColorBrush(Color.Parse("#4A2030"));
     private static readonly IBrush NormalLineFg = new SolidColorBrush(Color.Parse("#CDD6F4"));
     private static readonly IBrush ActiveLineFg = new SolidColorBrush(Color.Parse("#F9E2AF"));
     private static readonly IBrush ExternalClassFg = new SolidColorBrush(Color.Parse("#7F849C"));
@@ -96,6 +104,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     private SourceEditorMode _editorMode = SourceEditorMode.ViewOrEdit;
     private string? _newClassTargetPackage;
     private bool _suppressEditorRefresh;
+    private string _syncedEditorText = "";
     private readonly Dictionary<(string ClassName, bool IsClassSide), HashSet<string>> _customProtocols = new();
 
     [ObservableProperty] private string editorText = string.Empty;
@@ -137,13 +146,20 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private string transcriptText = string.Empty;
     [ObservableProperty] private MigrationGapItem? selectedMigrationGap;
     [ObservableProperty] private string migrationGapsStatus = "No MigrationGaps/ folder in this workspace.";
+    [ObservableProperty] private bool showResolvedMigrationGaps;
 
     public ObservableCollection<string> DeployOsOptions { get; } = new() { "Android", "iOS", "Mac", "Windows" };
+    public ObservableCollection<string> EmissionModeOptions { get; } = new()
+    {
+        "Existing (source maps)",
+        "Pure Native (Clean)"
+    };
     public ObservableCollection<DeployDevice> DeployDevices { get; } = new();
     private readonly Dictionary<DeployTargetOs, string> _lastDeviceByOs = new();
     private CancellationTokenSource? _deployCts;
 
     [ObservableProperty] private string? selectedDeployOs = "Android";
+    [ObservableProperty] private string? selectedEmissionModeOption = "Existing (source maps)";
     [ObservableProperty] private DeployDevice? selectedDeployDevice;
     [ObservableProperty] private bool isDeployBusy;
     [ObservableProperty] private bool canDeployControls = true;
@@ -152,6 +168,9 @@ public partial class SystemBrowserViewModel : ObservableObject
     partial void OnIsDeployBusyChanged(bool value) => CanDeployControls = !value;
 
     public event Action? DebuggerActivated;
+
+    /// <summary>Line breakpoints for the method open in the source editor changed.</summary>
+    public event Action? EditorBreakpointsChanged;
 
     public SystemBrowserViewModel(SmalltalkWorkspace workspace)
     {
@@ -177,13 +196,28 @@ public partial class SystemBrowserViewModel : ObservableObject
             return;
         }
 
+        var total = 0;
+        var hiddenResolved = 0;
         foreach (var path in Directory.EnumerateFiles(gapsDir, "*.md").OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
             try
             {
                 var md = File.ReadAllText(path);
+                total++;
+                // Shared with remigrate: MigrationGaps Status: Resolved (see MauiResolvedGapStore).
+                var resolved = MauiResolvedGapStore.IsResolvedMarkdown(md);
+                if (resolved && !ShowResolvedMigrationGaps)
+                {
+                    hiddenResolved++;
+                    continue;
+                }
+
+                var title = Path.GetFileNameWithoutExtension(path);
+                if (resolved)
+                    title += " (resolved)";
+
                 MigrationGaps.Add(new MigrationGapItem(
-                    Title: Path.GetFileNameWithoutExtension(path),
+                    Title: title,
                     FilePath: path,
                     FullMarkdown: md,
                     SuggestedSmalltalk: ExtractMarkdownFence(md, "smalltalk") ?? ExtractSection(md, "Suggested Smalltalk"),
@@ -195,12 +229,20 @@ public partial class SystemBrowserViewModel : ObservableObject
             }
         }
 
-        MigrationGapsStatus = MigrationGaps.Count == 0
-            ? $"MigrationGaps/ is empty ({gapsDir})."
-            : $"{MigrationGaps.Count} gap suggestion(s) in {gapsDir}.";
+        if (total == 0)
+            MigrationGapsStatus = $"MigrationGaps/ is empty ({gapsDir}).";
+        else if (MigrationGaps.Count == 0 && hiddenResolved > 0)
+            MigrationGapsStatus = $"All {hiddenResolved} gap(s) resolved — enable “Show resolved” to list them ({gapsDir}).";
+        else if (hiddenResolved > 0)
+            MigrationGapsStatus = $"{MigrationGaps.Count} open gap(s), {hiddenResolved} resolved hidden ({gapsDir}).";
+        else
+            MigrationGapsStatus = $"{MigrationGaps.Count} gap suggestion(s) in {gapsDir}.";
+
         if (MigrationGaps.Count > 0)
             SelectedMigrationGap = MigrationGaps[0];
     }
+
+    partial void OnShowResolvedMigrationGapsChanged(bool value) => LoadMigrationGaps();
 
     [RelayCommand]
     private void RefreshMigrationGaps() => LoadMigrationGaps();
@@ -294,6 +336,15 @@ public partial class SystemBrowserViewModel : ObservableObject
     partial void OnSelectedDeployOsChanged(string? value)
     {
         RefreshDeployDevices();
+    }
+
+    partial void OnSelectedEmissionModeOptionChanged(string? value)
+    {
+        Workspace.EmissionMode = value is not null && value.StartsWith("Pure Native", StringComparison.Ordinal)
+            ? NativeEmissionMode.PureNative
+            : NativeEmissionMode.Existing;
+        RefreshPreviews();
+        StatusMessage = $"Emission mode: {Workspace.EmissionMode}";
     }
 
     [RelayCommand]
@@ -407,6 +458,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     {
         var dbg = Workspace.Interpreter.Debugger;
         dbg.IsInteractiveAttached = true;
+        dbg.WaitForResume = WaitForDebuggerResume;
 
         dbg.Paused += snapshot => PostUi(() =>
         {
@@ -460,6 +512,41 @@ public partial class SystemBrowserViewModel : ObservableObject
         dbg.BreakpointsChanged += () => PostUi(RefreshBreakpoints);
     }
 
+    /// <summary>
+    /// <c>self halt</c> in the Live app runs on the UI thread. Waiting on that
+    /// thread freezes both windows, so the Debugger tab never appears. A nested
+    /// dispatcher frame keeps painting and accepts Continue / Step while paused.
+    /// </summary>
+    private static void WaitForDebuggerResume(ManualResetEventSlim gate, CancellationToken token)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            gate.Wait(token);
+            return;
+        }
+
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+        timer.Tick += (_, _) =>
+        {
+            if (gate.IsSet || token.IsCancellationRequested)
+                frame.Continue = false;
+        };
+        timer.Start();
+        try
+        {
+            using (token.Register(() => Dispatcher.UIThread.Post(() => frame.Continue = false)))
+                Dispatcher.UIThread.PushFrame(frame);
+        }
+        finally
+        {
+            timer.Stop();
+        }
+
+        if (token.IsCancellationRequested)
+            throw new OperationCanceledException(token);
+    }
+
     private static void PostUi(Action action)
     {
         if (Dispatcher.UIThread.CheckAccess())
@@ -493,48 +580,52 @@ public partial class SystemBrowserViewModel : ObservableObject
         SelectedFrameSource = source;
         CurrentDebugStatement = value.CurrentStatement;
 
-        foreach (var line in BuildSourceLines(source, value.CurrentStatement, value.StartLine))
+        foreach (var line in BuildSourceLines(source, value))
             FrameSourceLines.Add(line);
     }
 
-    private static List<DebugSourceLine> BuildSourceLines(string source, string currentStatement, int startLine)
+    private List<DebugSourceLine> BuildSourceLines(string source, DebugFrameSnapshot frame)
     {
         var rawLines = source.Replace("\r\n", "\n").Split('\n');
-        var firstStmtLine = currentStatement
-            .Replace("\r\n", "\n")
-            .Split('\n')
-            .Select(l => l.Trim().TrimEnd('.'))
-            .FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? string.Empty;
+        var matchedIndex = frame.CurrentSourceLine > 0
+            ? frame.CurrentSourceLine - 1
+            : SmalltalkDebugger.FindStatementLine(source, frame.CurrentStatement) - 1;
 
-        int matchedIndex = -1;
-        if (!string.IsNullOrEmpty(firstStmtLine))
+        var breakpointLines = new HashSet<int>();
+        if (!string.IsNullOrEmpty(frame.ClassName))
         {
-            for (int i = 0; i < rawLines.Length; i++)
+            var methodKey = SmalltalkDebugger.MakeBreakpointKey(frame.ClassName, frame.Selector, frame.IsClassSide);
+            foreach (var bp in Workspace.Interpreter.Debugger.GetBreakpoints())
             {
-                var trimmed = rawLines[i].Trim();
-                if (trimmed.StartsWith('"') && trimmed.EndsWith('"')) continue;
-                if (trimmed.StartsWith("<protocol:", StringComparison.Ordinal)) continue;
-                if (trimmed.TrimEnd('.').Equals(firstStmtLine, StringComparison.Ordinal) ||
-                    trimmed.Contains(firstStmtLine, StringComparison.Ordinal))
-                {
-                    matchedIndex = i;
-                    break;
-                }
+                var line = SmalltalkDebugger.LineNumberOfBreakpoint(methodKey, bp);
+                if (line > 0)
+                    breakpointLines.Add(line);
+                else if (bp == methodKey)
+                    breakpointLines.Add(1);
             }
         }
 
-        int lineOffset = startLine > 0 ? startLine : 1;
+        int lineOffset = frame.StartLine > 0 ? frame.StartLine : 1;
         var result = new List<DebugSourceLine>(rawLines.Length);
         for (int i = 0; i < rawLines.Length; i++)
         {
             bool isActive = i == matchedIndex;
+            int methodLine = i + 1;
+            bool isBreakpoint = breakpointLines.Contains(methodLine);
             result.Add(new DebugSourceLine(
                 LineNumber: lineOffset + i,
-                Marker: isActive ? "▶" : " ",
+                Marker: isActive ? "▶" : (isBreakpoint ? "●" : " "),
                 Text: rawLines[i],
                 IsCurrentLine: isActive,
-                RowBackground: isActive ? ActiveLineBg : NormalLineBg,
-                TextForeground: isActive ? ActiveLineFg : NormalLineFg));
+                RowBackground: isActive
+                    ? ActiveLineBg
+                    : (isBreakpoint ? BreakpointLineBg : NormalLineBg),
+                TextForeground: isActive ? ActiveLineFg : NormalLineFg,
+                IsBreakpoint: isBreakpoint,
+                ClassName: frame.ClassName,
+                Selector: frame.Selector,
+                IsClassSide: frame.IsClassSide,
+                MethodLine: methodLine));
         }
         return result;
     }
@@ -545,6 +636,15 @@ public partial class SystemBrowserViewModel : ObservableObject
         foreach (var bp in Workspace.Interpreter.Debugger.GetBreakpoints())
             ActiveBreakpoints.Add(bp);
         UpdateBreakpointButtonLabel();
+        if (SelectedCallFrame is not null)
+        {
+            FrameSourceLines.Clear();
+            var source = string.IsNullOrWhiteSpace(SelectedCallFrame.MethodSource)
+                ? SelectedCallFrame.CurrentStatement
+                : SelectedCallFrame.MethodSource;
+            foreach (var line in BuildSourceLines(source, SelectedCallFrame))
+                FrameSourceLines.Add(line);
+        }
     }
 
     private void UpdateBreakpointButtonLabel()
@@ -552,6 +652,7 @@ public partial class SystemBrowserViewModel : ObservableObject
         if (SelectedMethod is null)
         {
             BreakpointButtonLabel = "○ Breakpoint";
+            EditorBreakpointsChanged?.Invoke();
             return;
         }
 
@@ -563,6 +664,63 @@ public partial class SystemBrowserViewModel : ObservableObject
         BreakpointButtonLabel = Workspace.Interpreter.Debugger.HasBreakpoint(key)
             ? "● Breakpoint"
             : "○ Breakpoint";
+        EditorBreakpointsChanged?.Invoke();
+    }
+
+    public IReadOnlyList<int> BreakpointLinesForSelectedMethod()
+    {
+        if (SelectedMethod is null || SelectedMethod.FilePath == "<built-in>")
+            return Array.Empty<int>();
+
+        var methodKey = SmalltalkDebugger.MakeBreakpointKey(
+            SelectedMethod.ClassName,
+            SelectedMethod.Selector,
+            SelectedMethod.IsClassSide);
+        var lines = new List<int>();
+        foreach (var bp in Workspace.Interpreter.Debugger.GetBreakpoints())
+        {
+            var line = SmalltalkDebugger.LineNumberOfBreakpoint(methodKey, bp);
+            if (line > 0)
+                lines.Add(line);
+        }
+        return lines;
+    }
+
+    public void ToggleLineBreakpoint(int methodLine)
+    {
+        if (SelectedMethod is null)
+        {
+            ToggleLineBreakpoint(string.Empty, string.Empty, false, methodLine);
+            return;
+        }
+
+        ToggleLineBreakpoint(
+            SelectedMethod.ClassName,
+            SelectedMethod.Selector,
+            SelectedMethod.IsClassSide,
+            methodLine,
+            SelectedMethod.FilePath == "<built-in>");
+    }
+
+    public void ToggleLineBreakpoint(string className, string selector, bool isClassSide, int methodLine, bool builtIn = false)
+    {
+        if (methodLine < 1 || string.IsNullOrEmpty(className) || string.IsNullOrEmpty(selector))
+        {
+            StatusMessage = "Click a line inside a method to set a breakpoint.";
+            return;
+        }
+
+        if (builtIn)
+        {
+            StatusMessage = $"Built-in method '{className}>>{selector}' cannot have breakpoints.";
+            return;
+        }
+
+        var key = SmalltalkDebugger.MakeLineBreakpointKey(className, selector, isClassSide, methodLine);
+        var added = Workspace.Interpreter.Debugger.ToggleBreakpoint(key);
+        StatusMessage = added
+            ? $"Breakpoint set on {key}."
+            : $"Breakpoint removed from {key}.";
     }
 
     public void RefreshProjectsAndPackages(
@@ -800,13 +958,55 @@ public partial class SystemBrowserViewModel : ObservableObject
             return;
         }
 
+        NavigateToMethod(method);
+        StatusMessage = $"Device halt at {className}>>{selector}";
+    }
+
+    /// <summary>
+    /// Select <paramref name="method"/> in the System Browser (package / class / protocol / method).
+    /// </summary>
+    public void NavigateToMethod(MethodNode method)
+    {
+        SelectedTabIndex = 0;
+
+        if (method.FilePath == "<built-in>")
+        {
+            if (BuiltInClassCatalog.TryGet(method.ClassName, out var spec) &&
+                Packages.Contains(spec.PackageName))
+            {
+                ShowBuiltInClasses = true;
+                SelectedPackage = spec.PackageName;
+            }
+            else if (Packages.Contains(AllPackagesLabel))
+            {
+                ShowBuiltInClasses = true;
+                SelectedPackage = AllPackagesLabel;
+            }
+        }
+        else if (!string.IsNullOrEmpty(method.PackageName) && Packages.Contains(method.PackageName))
+        {
+            SelectedPackage = method.PackageName;
+        }
+        else if (Packages.Contains(AllPackagesLabel))
+        {
+            SelectedPackage = AllPackagesLabel;
+        }
+
         IsClassSide = method.IsClassSide;
-        var item = ClassHierarchy.FirstOrDefault(c => c.Name == className && c.ClassNode is not null);
+
+        var item = ClassHierarchy.FirstOrDefault(c => c.Name == method.ClassName);
         if (item is not null)
             SelectedClassItem = item;
-        SelectedProtocol = string.IsNullOrEmpty(method.Protocol) ? AllProtocolsLabel : method.Protocol;
-        SelectedMethod = Methods.FirstOrDefault(m => m.Selector == selector && m.IsClassSide == method.IsClassSide) ?? method;
-        StatusMessage = $"Device halt at {className}>>{selector}";
+
+        var protocol = string.IsNullOrEmpty(method.Protocol) ? AllProtocolsLabel : method.Protocol;
+        if (!Protocols.Contains(protocol))
+            protocol = AllProtocolsLabel;
+        SelectedProtocol = protocol;
+
+        SelectedMethod = Methods.FirstOrDefault(m =>
+            m.Selector == method.Selector && m.IsClassSide == method.IsClassSide) ?? method;
+
+        StatusMessage = $"Browsing {method.ClassName}{(method.IsClassSide ? " class" : "")}>>{method.Selector}";
     }
 
     partial void OnSelectedMethodChanged(MethodNode? value)
@@ -827,6 +1027,7 @@ public partial class SystemBrowserViewModel : ObservableObject
                 var fileName = string.IsNullOrEmpty(value.FilePath) ? "<memory>" : Path.GetFileName(value.FilePath);
                 EditorContextLabel = $"Method — {value.ClassName}{side}>>{value.Selector} [{value.Protocol}] ({fileName}:{value.StartLine}) — Ctrl+S / Cmd+S to save";
             }
+            RememberSyncedEditor();
         }
         else
         {
@@ -834,6 +1035,35 @@ public partial class SystemBrowserViewModel : ObservableObject
         }
         UpdateBreakpointButtonLabel();
     }
+
+    /// <summary>
+    /// An assistant or another editor wrote <c>.st</c> files. The interpreter is already reloaded.
+    /// Refresh the browser when the editor still matches the last loaded text. Leave unsaved
+    /// keystrokes in place so a later Cmd+S does not need to guess which buffer wins.
+    /// </summary>
+    public void ApplyExternalSourceReload()
+    {
+        if (EditorHasUnsavedEdits || Designer.IsDirty)
+        {
+            StatusMessage = EditorHasUnsavedEdits
+                ? "Live app reloaded from disk. The browser editor has unsaved edits and was left unchanged."
+                : "Live app reloaded from disk. The visual designer has unsaved edits and was left unchanged.";
+            return;
+        }
+
+        RefreshProjectsAndPackages(
+            preferredClassName: SelectedClass?.Name ?? SelectedClassItem?.Name,
+            preferredProtocol: SelectedProtocol,
+            preferredSelector: SelectedMethod?.Selector);
+        RefreshPreviews();
+        Designer.SyncFromWorkspace(SelectedClass?.Name);
+        StatusMessage = "Reloaded .st sources from disk. Live app is using the new methods.";
+    }
+
+    private bool EditorHasUnsavedEdits =>
+        _editorMode != SourceEditorMode.ViewOrEdit || EditorText != _syncedEditorText;
+
+    private void RememberSyncedEditor() => _syncedEditorText = EditorText;
 
     private void ExitCreationMode()
     {
@@ -849,6 +1079,7 @@ public partial class SystemBrowserViewModel : ObservableObject
             EditorText = SelectedClass.GetDefinitionSource();
             var fileName = string.IsNullOrEmpty(SelectedClass.FilePath) ? "<memory>" : Path.GetFileName(SelectedClass.FilePath);
             EditorContextLabel = $"Class Definition — {SelectedClass.Name} ({fileName}:{SelectedClass.StartLine}) — Ctrl+S / Cmd+S to save";
+            RememberSyncedEditor();
             return;
         }
 
@@ -858,16 +1089,19 @@ public partial class SystemBrowserViewModel : ObservableObject
             {
                 EditorText = builtIn.GetDefinitionSource();
                 EditorContextLabel = $"Built-in Class Definition — {builtIn.Name} [{builtIn.PackageName}] (read-only — click '+ Class' to subclass)";
+                RememberSyncedEditor();
                 return;
             }
 
             EditorText = FormatBuiltInClassInfo(SelectedClassItem.Name);
             EditorContextLabel = $"Built-in / External Base Class — {SelectedClassItem.Name} (read-only)";
+            RememberSyncedEditor();
             return;
         }
 
         EditorText = string.Empty;
         EditorContextLabel = string.Empty;
+        RememberSyncedEditor();
     }
 
     public static List<ClassHierarchyItem> BuildClassHierarchy(

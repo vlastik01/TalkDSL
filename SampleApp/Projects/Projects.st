@@ -1,4 +1,4 @@
-SmallSharpProject subclass: #CounterMobileProject
+TalkDSLProject subclass: #CounterMobileProject
     instanceVariableNames: ''
     classVariableNames: ''.
 
@@ -15,7 +15,7 @@ CounterMobileProject class >> spec [
     }
 ]
 
-SmallSharpProject subclass: #CheckoutSuiteProject
+TalkDSLProject subclass: #CheckoutSuiteProject
     instanceVariableNames: ''
     classVariableNames: ''.
 
@@ -32,7 +32,7 @@ CheckoutSuiteProject class >> spec [
     }
 ]
 
-SmallSharpProject subclass: #AsyncDemoProject
+TalkDSLProject subclass: #AsyncDemoProject
     instanceVariableNames: ''
     classVariableNames: ''.
 
@@ -49,7 +49,7 @@ AsyncDemoProject class >> spec [
     }
 ]
 
-SmallSharpProject subclass: #AsyncTimerProject
+TalkDSLProject subclass: #AsyncTimerProject
     instanceVariableNames: ''
     classVariableNames: ''.
 

@@ -24,10 +24,10 @@ public sealed record BuiltInClassSpec(
 
 public static class BuiltInClassCatalog
 {
-    public const string KernelPackage = "SmallSharp-Kernel";
-    public const string MonadsPackage = "SmallSharp-Monads";
-    public const string AsyncPackage = "SmallSharp-Async";
-    public const string UiPackage = "SmallSharp-UI";
+    public const string KernelPackage = "TalkDSL-Kernel";
+    public const string MonadsPackage = "TalkDSL-Monads";
+    public const string AsyncPackage = "TalkDSL-Async";
+    public const string UiPackage = "TalkDSL-UI";
 
     public static IReadOnlyList<BuiltInClassSpec> All { get; } = BuildCatalog();
 
@@ -63,13 +63,13 @@ public static class BuiltInClassCatalog
 
     private static IReadOnlyList<BuiltInClassSpec> BuildCatalog() => new List<BuiltInClassSpec>
     {
-        // --- SmallSharp-Kernel ---
+        // --- TalkDSL-Kernel ---
         new(
             Name: "SmalltalkObject",
             SuperclassName: null,
             PackageName: KernelPackage,
             InstanceVariableNames: "",
-            Comment: "Built-in root class of the SmallSharp object hierarchy.",
+            Comment: "Built-in root class of the TalkDSL object hierarchy.",
             IsWidget: false,
             Methods: new[]
             {
@@ -83,9 +83,9 @@ public static class BuiltInClassCatalog
                     "\"Match the receiver against a dictionary of case blocks (must include #_ wildcard).\"\n    <primitive: #match>\n    ^ self",
                     "caseDict"),
                 M("SmalltalkObject", "halt", "debugging", false,
-                    "\"Pause execution in the SmallSharp Debugger at this statement.\"\n    <primitive: #halt>\n    ^ self"),
+                    "\"Pause execution in the TalkDSL Debugger at this statement.\"\n    <primitive: #halt>\n    ^ self"),
                 M("SmalltalkObject", "haltIf:", "debugging", false,
-                    "\"Pause execution in the SmallSharp Debugger when condition is true.\"\n    <primitive: #haltIf>\n    ^ self",
+                    "\"Pause execution in the TalkDSL Debugger when condition is true.\"\n    <primitive: #haltIf>\n    ^ self",
                     "condition"),
                 M("SmalltalkObject", "inspect", "debugging", false,
                     "\"Write a formatted inspection of the receiver to the Transcript.\"\n    <primitive: #inspect>\n    ^ self"),
@@ -117,7 +117,7 @@ public static class BuiltInClassCatalog
             }),
 
         new(
-            Name: "SmallSharpProject",
+            Name: "TalkDSLProject",
             SuperclassName: "SmalltalkObject",
             PackageName: KernelPackage,
             InstanceVariableNames: "",
@@ -125,11 +125,11 @@ public static class BuiltInClassCatalog
             IsWidget: false,
             Methods: new[]
             {
-                M("SmallSharpProject", "spec", "project-spec", isClassSide: true,
+                M("TalkDSLProject", "spec", "project-spec", isClassSide: true,
                     "\"Return a dictionary describing #name, #entryClass, #packages, and #targets.\"\n    ^ #{ }")
             }),
 
-        // --- SmallSharp-Async: First-Class Tasks, Http, and MVU Cmd Effects ---
+        // --- TalkDSL-Async: First-Class Tasks, Http, and MVU Cmd Effects ---
         new(
             Name: "Task",
             SuperclassName: "SmalltalkObject",
@@ -266,10 +266,67 @@ public static class BuiltInClassCatalog
             {
                 M("Http", "get:", "requests", isClassSide: true,
                     "\"Perform an asynchronous HTTP GET request and return a Task resolving to the response body string.\"\n    <primitive: #httpGet>\n    ^ self",
+                    "urlString"),
+                M("Http", "getBytes:", "requests", isClassSide: true,
+                    "\"Perform an asynchronous HTTP GET and return a Task resolving to a Base64 string of the response body (MAUI GetByteArrayAsync).\"\n    <primitive: #httpGetBytes>\n    ^ self",
                     "urlString")
             }),
 
-        // --- SmallSharp-Monads: F#-style Computation Expressions & Monads ---
+        new(
+            Name: "FolderPicker",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "Built-in folder picker (CommunityToolkit FolderPicker). Host opens a native folder dialog; Task resolves to #{ #name -> …. #path -> … }.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("FolderPicker", "pick", "essentials", isClassSide: true,
+                    "\"Open a native folder picker at the default location and return a Task of #{ #name -> …. #path -> … }.\"\n    <primitive: #folderPick>\n    ^ self"),
+                M("FolderPicker", "pickInitial:", "essentials", isClassSide: true,
+                    "\"Open a native folder picker starting at initialPathOrHint ('userProfile', 'DCIM', or an absolute path).\"\n    <primitive: #folderPickInitial>\n    ^ self",
+                    "initialPathOrHint"),
+                M("FolderPicker", "countFiles:", "essentials", isClassSide: true,
+                    "\"Return a string with the file count in folderPath, or a scoped-storage / error message.\"\n    <primitive: #folderCountFiles>\n    ^ self",
+                    "folderPath")
+            }),
+
+        new(
+            Name: "SpeechToText",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "Built-in speech recognition (CommunityToolkit SpeechToText / OfflineSpeechToText). Host streams partials via #speechPartial and resolves the Task to the final transcript.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("SpeechToText", "startLocale:onDevice:", "essentials", isClassSide: true,
+                    "\"Start listening. onDevice true uses offline recognition when available. Returns a Task of the final transcript string.\"\n    <primitive: #speechStartLocaleOnDevice>\n    ^ self",
+                    "locale", "onDevice"),
+                M("SpeechToText", "stop", "essentials", isClassSide: true,
+                    "\"Gracefully stop the active listen session (final transcript still resolves the Task).\"\n    <primitive: #speechStop>\n    ^ self"),
+                M("SpeechToText", "locales", "essentials", isClassSide: true,
+                    "\"Return a list of common locale ids supported by the Live host.\"\n    <primitive: #speechLocales>\n    ^ #( 'en-US' 'en-GB' 'de-DE' 'fr-FR' )")
+            }),
+
+        new(
+            Name: "TextToSpeech",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "Built-in text-to-speech for SpeechToText Play demos. Host speaks the string (macOS say).",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("TextToSpeech", "speak:", "essentials", isClassSide: true,
+                    "\"Speak text asynchronously and return a Task.\"\n    <primitive: #ttsSpeak>\n    ^ self",
+                    "text"),
+                M("TextToSpeech", "speak:locale:", "essentials", isClassSide: true,
+                    "\"Speak text with an optional locale hint and return a Task.\"\n    <primitive: #ttsSpeakLocale>\n    ^ self",
+                    "text", "locale")
+            }),
+
+        // --- TalkDSL-Monads: F#-style Computation Expressions & Monads ---
         new(
             Name: "Option",
             SuperclassName: "SmalltalkObject",
@@ -447,13 +504,13 @@ public static class BuiltInClassCatalog
                     "\"Return an empty list.\"\n    ^ #( )")
             }),
 
-        // --- SmallSharp-UI: Abstract View & Layout Hierarchy ---
+        // --- TalkDSL-UI: Abstract View & Layout Hierarchy ---
         new(
             Name: "View",
             SuperclassName: "SmalltalkObject",
             PackageName: UiPackage,
-            InstanceVariableNames: "padding backgroundColor foregroundColor width height cornerRadius opacity",
-            Comment: "Abstract base class for all declarative SmallSharp UI views and layouts.",
+            InstanceVariableNames: "padding backgroundColor foregroundColor width height cornerRadius opacity visible",
+            Comment: "Abstract base class for all declarative TalkDSL UI views and layouts.",
             IsWidget: false,
             Methods: new[]
             {
@@ -462,6 +519,9 @@ public static class BuiltInClassCatalog
                 M("View", "padding:", "styling", false,
                     "\"Set inner padding in logical pixels and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "pixels"),
+                M("View", "margin:", "styling", false,
+                    "\"Outer margin. A number is uniform; 'h,v' or 'l,t,r,b' is a thickness (MAUI Thickness).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "thickness"),
                 M("View", "backgroundColor:", "styling", false,
                     "\"Set the background color symbol or hex string and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color"),
@@ -480,9 +540,30 @@ public static class BuiltInClassCatalog
                 M("View", "opacity:", "styling", false,
                     "\"Set view opacity between 0.0 and 1.0 and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "alpha"),
+                M("View", "visible:", "layout", false,
+                    "\"MAUI IsVisible — false collapses the control (no layout space).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
                 M("View", "animateOnTap:", "animation", false,
-                    "\"Host chrome: play animation spec dict on tap (#kind #scalePulse|#scaleTo|#fadePulse, #to, #ms).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "\"Host chrome: play Anim spec (or dict) on tap. Prefer Anim scalePulse / scaleTo:ms: / fadePulse.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "specDict"),
+                M("View", "onLongPress:", "events", false,
+                    "\"Zero-arg block after a sustained press (~500ms). MAUI TouchBehavior LongPressCommand.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
+                M("View", "hoveredBackgroundColor:", "styling", false,
+                    "\"Fill while pointer is over (MAUI TouchBehavior HoveredBackgroundColor). Omit to keep backgroundColor:.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("View", "hoveredScale:", "animation", false,
+                    "\"Scale factor while pointer is over / pressed (MAUI TouchBehavior HoveredScale). Default 1.0.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "factor"),
+                M("View", "pressedBackgroundColor:", "styling", false,
+                    "\"Fill while pressed (MAUI TouchBehavior PressedBackgroundColor). Held until release.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("View", "pressedRotation:", "animation", false,
+                    "\"Degrees of rotation while pressed (MAUI TouchBehavior PressedRotation). Held until release.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "degrees"),
+                M("View", "pressAnimationMs:", "animation", false,
+                    "\"Duration in ms for pressedBackgroundColor: / pressedRotation: chrome (MAUI DefaultAnimationDuration).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "milliseconds"),
                 M("View", "animateOnFocus:", "animation", false,
                     "\"Host chrome: play animation spec when the control gains focus.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "specDict"),
@@ -494,7 +575,13 @@ public static class BuiltInClassCatalog
                     "specDict"),
                 M("View", "animationKey:", "animation", false,
                     "\"Register this widget under a key so Cmd animate: key can trigger its animate: spec.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "keySymbol")
+                    "keySymbol"),
+                M("View", "dock:", "layout", false,
+                    "\"When inside a DockPanel, dock to #top, #bottom, #left, or #right. Omit or use #fill/#center for the fill child.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "edgeSymbol"),
+                M("View", "userAppTheme:", "appearance", false,
+                    "\"Set TalkDSL app theme for AppThemeBinding resolution (#light / #dark). Does not flip Avalonia Fluent chrome.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "themeSymbol")
             }),
 
         new(
@@ -517,7 +604,7 @@ public static class BuiltInClassCatalog
                     "alignSymbol")
             }),
 
-        // --- SmallSharp-UI: Concrete Layouts ---
+        // --- TalkDSL-UI: Concrete Layouts ---
         new(
             Name: "VerticalStack",
             SuperclassName: "Layout",
@@ -559,6 +646,35 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "DockPanel",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "lastChildFill",
+            Comment: "Docks children to Top/Bottom/Left/Right edges; the last undocked child fills remaining space (Avalonia DockPanel / MAUI DockLayout).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("DockPanel", "add:", "children", false,
+                    "\"Append a child. Set dock: #top/#bottom/#left/#right on the child; omit dock: (or #fill) on the center/fill child and add it last.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView"),
+                M("DockPanel", "equalChildren:", "layout", false,
+                    "\"When true, children share width equally (star columns) instead of LastChildFill.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("DockPanel", "lastChildFill:", "layout", false,
+                    "\"When true (default), the last child without a dock: edge fills the remaining space.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("DockPanel", "spacing:", "layout", false,
+                    "\"Uniform gap between docked regions (sets both horizontal and vertical when host supports it).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("DockPanel", "horizontalSpacing:", "layout", false,
+                    "\"Gap between left/right docked children and the fill region (MAUI HorizontalSpacing).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("DockPanel", "verticalSpacing:", "layout", false,
+                    "\"Gap between top/bottom docked children and the fill region (MAUI VerticalSpacing).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels")
+            }),
+
+        new(
             Name: "ResponsiveStack",
             SuperclassName: "Layout",
             PackageName: UiPackage,
@@ -592,7 +708,62 @@ public static class BuiltInClassCatalog
                     "childView"),
                 M("Card", "elevation:", "styling", false,
                     "\"Set visual drop-shadow elevation depth.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "depth")
+                    "depth"),
+                M("Card", "shadowColor:", "styling", false,
+                    "\"MAUI Shadow.Brush color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Card", "shadowOpacity:", "styling", false,
+                    "\"MAUI Shadow.Opacity (0..1).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "amount"),
+                M("Card", "shadowRadius:", "styling", false,
+                    "\"MAUI Shadow.Radius (blur).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "blur"),
+                M("Card", "shadowOffset:", "styling", false,
+                    "\"MAUI Shadow.Offset as 'x,y'.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "xy")
+            }),
+
+        new(
+            Name: "Overlay",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "width height",
+            Comment: "Stacks children in z-order (first = bottom). Sized overlays are MAUI same-cell Grids (AvatarView badges); unsized overlays host ModalLayer sheets.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Overlay", "add:", "children", false,
+                    "\"Append a layer. Later layers paint above earlier ones.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView"),
+                M("Overlay", "width:", "sizing", false,
+                    "\"Preferred overlay width (badge / same-cell Grid mode).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("Overlay", "height:", "sizing", false,
+                    "\"Preferred overlay height (badge / same-cell Grid mode).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels")
+            }),
+
+        new(
+            Name: "ModalLayer",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "onDismiss horizontalAlignment verticalAlignment",
+            Comment: "Full-bleed dimming scrim with an aligned sheet. Optional onDismiss: light-dismisses when the scrim is tapped (MAUI Popup CanBeDismissedByTappingOutsideOfPopup).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("ModalLayer", "add:", "children", false,
+                    "\"Install the modal sheet (typically one Card).\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "sheetView"),
+                M("ModalLayer", "onDismiss:", "events", false,
+                    "\"Block run when the scrim is tapped (outside the sheet). Omit to absorb outside taps.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
+                M("ModalLayer", "horizontalAlignment:", "layout", false,
+                    "\"Sheet horizontal placement (#start #center #end).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol"),
+                M("ModalLayer", "verticalAlignment:", "layout", false,
+                    "\"Sheet vertical placement (#start/#top #center #end/#bottom).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
             }),
 
         new(
@@ -638,7 +809,7 @@ public static class BuiltInClassCatalog
                     "actionBlock")
             }),
 
-        // --- SmallSharp-UI: Leaf & Data Views ---
+        // --- TalkDSL-UI: Leaf & Data Views ---
         new(
             Name: "ListView",
             SuperclassName: "View",
@@ -663,6 +834,26 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "Picker",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "items selectedItem",
+            Comment: "MAUI Picker — compact dropdown (Avalonia ComboBox). items:/selectedItem:/onSelect:.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Picker", "items:", "data", false,
+                    "\"Immutable collection of selectable string values.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "collection"),
+                M("Picker", "selectedItem:", "data", false,
+                    "\"Currently selected value (must be in items:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "value"),
+                M("Picker", "onSelect:", "actions", false,
+                    "\"One-arg block invoked with the newly selected item.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock")
+            }),
+
+        new(
             Name: "Label",
             SuperclassName: "View",
             PackageName: UiPackage,
@@ -683,14 +874,17 @@ public static class BuiltInClassCatalog
                     "\"Render label text in italic style.\"\n    <primitive: #widgetFlag>\n    ^ self"),
                 M("Label", "color:", "styling", false,
                     "\"Set text color symbol or hex string.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "colorValue")
+                    "colorValue"),
+                M("Label", "wrap:", "typography", false,
+                    "\"When false, keep the text on one line so the host can shrink-wrap it (MAUI Popup label).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean")
             }),
 
         new(
             Name: "Button",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text onTap",
+            InstanceVariableNames: "text onTap imageSource imageWidth imageHeight tintColor",
             Comment: "Interactive button that invokes an MVU dispatch block on tap/click.",
             IsWidget: true,
             Methods: new[]
@@ -698,6 +892,18 @@ public static class BuiltInClassCatalog
                 M("Button", "text:", "content", false,
                     "\"Set the button caption text.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aString"),
+                M("Button", "imageSource:", "content", false,
+                    "\"Optional leading image asset name or URI (MAUI Button.ImageSource).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "assetOrUrl"),
+                M("Button", "imageWidth:", "layout", false,
+                    "\"Optional ImageSource width (default 48 when imageSource: is set).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "width"),
+                M("Button", "imageHeight:", "layout", false,
+                    "\"Optional ImageSource height (default 48 when imageSource: is set).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "height"),
+                M("Button", "tintColor:", "styling", false,
+                    "\"Optional image tint (MAUI IconTintColorBehavior on ImageButton).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
                 M("Button", "onTap:", "events", false,
                     "\"Attach a zero-argument block invoked when clicked (e.g. [ dispatch value: #increment ]).\"\n    <primitive: #widgetOnTap>\n    ^ self",
                     "actionBlock")
@@ -707,8 +913,8 @@ public static class BuiltInClassCatalog
             Name: "TextField",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text placeholder onChange",
-            Comment: "Single-line editable text input view.",
+            InstanceVariableNames: "text placeholder onChange isPassword selectAllOnFocus multiline focusKey nextFocusKey onSubmit",
+            Comment: "Single-line editable text input view (multiline: for MAUI Editor).",
             IsWidget: true,
             Methods: new[]
             {
@@ -718,6 +924,24 @@ public static class BuiltInClassCatalog
                 M("TextField", "placeholder:", "content", false,
                     "\"Set hint text shown when empty.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "hintString"),
+                M("TextField", "isPassword:", "content", false,
+                    "\"When true, mask characters (MAUI Entry.IsPassword).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("TextField", "selectAllOnFocus:", "events", false,
+                    "\"When true, select all text on focus (MAUI SelectAllTextBehavior).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("TextField", "multiline:", "content", false,
+                    "\"When true, accept returns and wrap (MAUI Editor parity).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("TextField", "focusKey:", "events", false,
+                    "\"Stable focus identity for restore / nextFocusKey: targeting.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "keySymbol"),
+                M("TextField", "nextFocusKey:", "events", false,
+                    "\"On Enter/Return, focus the TextField with this focusKey: (MAUI SetFocusOnEntryCompleted).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "keySymbol"),
+                M("TextField", "onSubmit:", "events", false,
+                    "\"Zero-arg block on Enter/Return (Entry.Completed).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
                 M("TextField", "onChange:", "events", false,
                     "\"Attach a one-argument block called when the text changes.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "changeBlock")
@@ -727,7 +951,7 @@ public static class BuiltInClassCatalog
             Name: "Switch",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "isOn text onChange",
+            InstanceVariableNames: "isOn text onChange enabled",
             Comment: "Interactive boolean toggle switch (SwiftUI Toggle / Swing JCheckBox / Avalonia ToggleSwitch).",
             IsWidget: true,
             Methods: new[]
@@ -740,6 +964,32 @@ public static class BuiltInClassCatalog
                     "aString"),
                 M("Switch", "onChange:", "events", false,
                     "\"Attach a one-argument block called with the new boolean value when toggled.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock"),
+                M("Switch", "enabled:", "layout", false,
+                    "\"MAUI IsEnabled — false greys out the toggle (no user interaction).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean")
+            }),
+
+        new(
+            Name: "CheckBox",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isChecked text onChange",
+            Comment: "MAUI CheckBox parity — boolean box toggle (Avalonia CheckBox).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("CheckBox", "isChecked:", "content", false,
+                    "\"Set whether the box is checked (true or false).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("CheckBox", "isOn:", "content", false,
+                    "\"Alias of isChecked: for Switch-like call sites.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("CheckBox", "text:", "content", false,
+                    "\"Optional caption beside the box.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aString"),
+                M("CheckBox", "onChange:", "events", false,
+                    "\"One-arg block with the new boolean when toggled.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "changeBlock")
             }),
 
@@ -747,16 +997,259 @@ public static class BuiltInClassCatalog
             Name: "Image",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "source aspectFit",
-            Comment: "Displays a local asset or remote image.",
+            InstanceVariableNames: "source pressedSource aspectFit tintColor onTap",
+            Comment: "Displays a local asset or remote image. tintColor: mirrors MAUI IconTintColorBehavior; pressedSource: mirrors ImageTouchBehavior.",
             IsWidget: true,
             Methods: new[]
             {
                 M("Image", "source:", "content", false,
                     "\"Set asset name or URI of the image.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "assetOrUrl"),
+                M("Image", "pressedSource:", "content", false,
+                    "\"Optional image shown while pressed (MAUI ImageTouchBehavior.PressedImageSource).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "assetOrUrl"),
+                M("Image", "tintColor:", "styling", false,
+                    "\"Optional solid tint (MAUI IconTintColorBehavior). Empty/nil keeps original colors.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Image", "onTap:", "events", false,
+                    "\"Optional tap handler (ImageButton parity).\"\n    <primitive: #widgetOnTap>\n    ^ self",
+                    "actionBlock"),
                 M("Image", "aspectFit", "layout", false,
                     "\"Scale the image uniformly to fit within its bounds.\"\n    <primitive: #widgetFlag>\n    ^ self")
+            }),
+
+        new(
+            Name: "ImageButton",
+            SuperclassName: "Image",
+            PackageName: UiPackage,
+            InstanceVariableNames: "",
+            Comment: "MAUI ImageButton — image-only tap target (same props as Image: source:/width:/height:/onTap:).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("ImageButton", "source:", "content", false,
+                    "\"Set asset name or URI of the image.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "assetOrUrl"),
+                M("ImageButton", "onTap:", "events", false,
+                    "\"Tap handler.\"\n    <primitive: #widgetOnTap>\n    ^ self",
+                    "actionBlock")
+            }),
+
+        new(
+            Name: "DrawingView",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "width height lineColor lineWidth multiLine clearOnFinish clearEpoch seedNonce previewNonce previewMode drawingKey backgroundColor backgroundBrushStart backgroundBrushEnd onLineStarted onLineCompleted onLineCancelled onPoint",
+            Comment: "MAUI CommunityToolkit DrawingView — ink canvas (also accepted as CanvasView). Survives Live MVU rebuilds via drawingKey:.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("DrawingView", "width:", "sizing", false,
+                    "\"Canvas width.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("DrawingView", "height:", "sizing", false,
+                    "\"Canvas height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("DrawingView", "lineColor:", "styling", false,
+                    "\"Stroke color.\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("DrawingView", "lineWidth:", "styling", false,
+                    "\"Stroke thickness.\"\n    <primitive: #widgetProp>\n    ^ self", "points"),
+                M("DrawingView", "multiLine:", "behavior", false,
+                    "\"Keep previous strokes (MAUI IsMultiLineModeEnabled).\"\n    <primitive: #widgetProp>\n    ^ self", "flag"),
+                M("DrawingView", "clearOnFinish:", "behavior", false,
+                    "\"Clear canvas after each completed stroke.\"\n    <primitive: #widgetProp>\n    ^ self", "flag"),
+                M("DrawingView", "clearEpoch:", "behavior", false,
+                    "\"Bump to clear all strokes (Clear all lines).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("DrawingView", "seedNonce:", "behavior", false,
+                    "\"Bump to append a seeded sample stroke (Add new line).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("DrawingView", "previewNonce:", "behavior", false,
+                    "\"Bump to refresh DrawingPreview (snapshot or random).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("DrawingView", "previewMode:", "behavior", false,
+                    "\"#snapshot (canvas) or #random (GestureImage random lines).\"\n    <primitive: #widgetProp>\n    ^ self", "mode"),
+                M("DrawingView", "drawingKey:", "identity", false,
+                    "\"Stable key so Live keeps the canvas across MVU rebuilds.\"\n    <primitive: #widgetProp>\n    ^ self", "key"),
+                M("DrawingView", "backgroundColor:", "styling", false,
+                    "\"Solid canvas fill.\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("DrawingView", "backgroundBrushStart:", "styling", false,
+                    "\"Gradient fill start.\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("DrawingView", "backgroundBrushEnd:", "styling", false,
+                    "\"Gradient fill end.\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("DrawingView", "onLineStarted:", "events", false,
+                    "\"Zero-arg block when a stroke begins.\"\n    <primitive: #widgetProp>\n    ^ self", "actionBlock"),
+                M("DrawingView", "onLineCompleted:", "events", false,
+                    "\"One-arg block with point count when a stroke ends.\"\n    <primitive: #widgetProp>\n    ^ self", "actionBlock"),
+                M("DrawingView", "onLineCancelled:", "events", false,
+                    "\"Zero-arg block when capture is lost mid-stroke.\"\n    <primitive: #widgetProp>\n    ^ self", "actionBlock"),
+                M("DrawingView", "onPoint:", "events", false,
+                    "\"Two-arg block x:y for the first point of a stroke.\"\n    <primitive: #widgetProp>\n    ^ self", "actionBlock")
+            }),
+
+        new(
+            Name: "DrawingPreview",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "drawingKey previewKey width height backgroundColor",
+            Comment: "MAUI DrawingViewPage GestureImage — shows snapshot/random render for a DrawingView drawingKey:.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("DrawingPreview", "drawingKey:", "identity", false,
+                    "\"Same key as the paired DrawingView.\"\n    <primitive: #widgetProp>\n    ^ self", "key"),
+                M("DrawingPreview", "previewKey:", "identity", false,
+                    "\"Alias of drawingKey:.\"\n    <primitive: #widgetProp>\n    ^ self", "key"),
+                M("DrawingPreview", "width:", "sizing", false,
+                    "\"Preview width.\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("DrawingPreview", "height:", "sizing", false,
+                    "\"Preview height.\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("DrawingPreview", "backgroundColor:", "styling", false,
+                    "\"Empty preview fill (MAUI gray GestureImage).\"\n    <primitive: #widgetProp>\n    ^ self", "color")
+            }),
+
+        new(
+            Name: "AvatarView",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "source text textColor backgroundColor backgroundBrushStart backgroundBrushEnd cornerRadius borderWidth borderColor borderBrushStart borderBrushEnd fontSize bold italic padding strokeShape clipWidth shadowColor shadowOpacity shadowRadius shadowOffset rotation",
+            Comment: "MAUI CommunityToolkit AvatarView — image or initials text with solid/gradient stroke and fill; optional polyline StrokeShape clip and drop shadow.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("AvatarView", "source:", "content", false,
+                    "\"Image URI / asset / Gravatar URL (preferred over text when set).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "assetOrUrl"),
+                M("AvatarView", "imageSource:", "content", false,
+                    "\"Alias of source:.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "assetOrUrl"),
+                M("AvatarView", "text:", "content", false,
+                    "\"Initials or label when ImageSource is empty.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "label"),
+                M("AvatarView", "textColor:", "styling", false,
+                    "\"Foreground for text mode.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("AvatarView", "backgroundColor:", "styling", false,
+                    "\"Solid fill behind image/text.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("AvatarView", "backgroundBrushStart:", "styling", false,
+                    "\"Gradient fill start (with backgroundBrushEnd:; AvatarViewColors Gold→Red).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("AvatarView", "backgroundBrushEnd:", "styling", false,
+                    "\"Gradient fill end.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("AvatarView", "cornerRadius:", "styling", false,
+                    "\"Uniform number or MAUI 'tl,tr,br,bl' string.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "radius"),
+                M("AvatarView", "borderWidth:", "styling", false,
+                    "\"Stroke thickness (0 hides solid border).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "width"),
+                M("AvatarView", "borderColor:", "styling", false,
+                    "\"Solid stroke color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("AvatarView", "borderBrushStart:", "styling", false,
+                    "\"Gradient stroke start (with borderBrushEnd:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("AvatarView", "borderBrushEnd:", "styling", false,
+                    "\"Gradient stroke end.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("AvatarView", "fontSize:", "styling", false,
+                    "\"Text mode font size.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("AvatarView", "bold:", "styling", false,
+                    "\"Text mode bold.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "flag"),
+                M("AvatarView", "italic:", "styling", false,
+                    "\"Text mode italic.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "flag"),
+                M("AvatarView", "padding:", "styling", false,
+                    "\"Inner content padding.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("AvatarView", "strokeShape:", "styling", false,
+                    "\"MAUI StrokeShape polyline string (e.g. 'Polyline 24,0 29,16 …') — clips avatar to that polygon.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "polylineSpec"),
+                M("AvatarView", "clipWidth:", "styling", false,
+                    "\"Show only the left clipWidth pixels (MAUI RectangleGeometry half-star).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("AvatarView", "shadowColor:", "styling", false,
+                    "\"MAUI Shadow.Brush color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("AvatarView", "shadowOpacity:", "styling", false,
+                    "\"MAUI Shadow.Opacity (0..1).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "amount"),
+                M("AvatarView", "shadowRadius:", "styling", false,
+                    "\"MAUI Shadow.Radius (blur).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "blur"),
+                M("AvatarView", "shadowOffset:", "styling", false,
+                    "\"MAUI Shadow.Offset as 'x,y'.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "xy"),
+                M("AvatarView", "rotation:", "styling", false,
+                    "\"Degrees of RenderTransform rotation (MAUI Rotation).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "degrees")
+            }),
+
+        new(
+            Name: "DatePicker",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "value onChange",
+            Comment: "Calendar date picker (MAUI DatePicker). value: is yyyy-MM-dd; onChange: receives the same string.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("DatePicker", "value:", "content", false,
+                    "\"Selected date as yyyy-MM-dd (or empty).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "dateString"),
+                M("DatePicker", "onChange:", "events", false,
+                    "\"One-arg block invoked with the selected yyyy-MM-dd string.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock")
+            }),
+
+        new(
+            Name: "Slider",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "value min max onChange foregroundColor",
+            Comment: "Continuous value picker (MAUI Slider). value:/min:/max: with onChange:.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Slider", "value:", "content", false,
+                    "\"Current slider position (typically between min: and max:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Slider", "min:", "content", false,
+                    "\"Minimum value (MAUI Slider.Minimum).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Slider", "max:", "content", false,
+                    "\"Maximum value (MAUI Slider.Maximum).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Slider", "onChange:", "events", false,
+                    "\"One-arg block invoked with the new numeric value while dragging.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock"),
+                M("Slider", "foregroundColor:", "styling", false,
+                    "\"Track/thumb accent (MAUI MinimumTrackColor / ThumbColor).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color")
+            }),
+
+        new(
+            Name: "Stepper",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "value min max increment onChange",
+            Comment: "Discrete − / + value control (MAUI Stepper).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Stepper", "value:", "content", false,
+                    "\"Current stepper value.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Stepper", "min:", "content", false,
+                    "\"Minimum value (MAUI Stepper.Minimum).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Stepper", "max:", "content", false,
+                    "\"Maximum value (MAUI Stepper.Maximum).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Stepper", "increment:", "content", false,
+                    "\"Step size (MAUI Stepper.Increment).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("Stepper", "onChange:", "events", false,
+                    "\"One-arg block invoked with the new numeric value.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock")
             }),
 
         new(

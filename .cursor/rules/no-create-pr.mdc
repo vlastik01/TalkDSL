@@ -1,0 +1,12 @@
+---
+description: Do not create or suggest GitHub PRs until the user explicitly asks again
+alwaysApply: true
+---
+
+# No Create PR (temporary)
+
+- Do **not** create pull requests (`gh pr create`, draft or otherwise).
+- Do **not** update existing PRs unless the user explicitly asks.
+- Do **not** suggest “Create PR”, promote `develop` → `main`, or offer PR URLs as a next step.
+- Prefer local commits on `develop` only when the user asks to commit.
+- Resume normal PR workflow only after the user explicitly says PRs are OK again.

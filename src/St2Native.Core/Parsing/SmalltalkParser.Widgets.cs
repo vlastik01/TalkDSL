@@ -18,7 +18,7 @@ public partial class SmalltalkParser
         RegexOptions.Compiled);
 
     /// <summary>
-    /// Built-in SmallSharp-UI classes. <c>Flyout</c> is included so <c>Flyout new</c>
+    /// Built-in TalkDSL-UI classes. <c>Flyout</c> is included so <c>Flyout new</c>
     /// parses as a UI widget node.
     /// </summary>
     public static bool IsUiWidgetClass(string name)
@@ -54,7 +54,7 @@ public partial class SmalltalkParser
             return new UiWidgetParseResult(
                 false,
                 null,
-                $"Class '{kind}' is not a built-in SmallSharp-UI widget.");
+                $"Class '{kind}' is not a built-in TalkDSL-UI widget.");
         }
 
         var node = new UiWidgetNode { Kind = kind };

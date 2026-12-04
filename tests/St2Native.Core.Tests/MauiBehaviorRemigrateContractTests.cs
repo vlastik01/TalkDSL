@@ -1,0 +1,2545 @@
+using St2Native.Core.Migration.Maui;
+using Xunit;
+
+namespace St2Native.Core.Tests;
+
+/// <summary>
+/// CI gate: batch-1 Live parity behaviors remigrate to non-hollow / prop-correct Shared ST.
+/// Uses bundled catalog (seeded into an isolated env dir) via <see cref="MauiMigrator.Migrate"/>.
+/// </summary>
+[Collection("MauiCatalogEnv")]
+public class MauiBehaviorRemigrateContractTests
+{
+    public static IEnumerable<object[]> Batch1Contracts()
+        => MauiBehaviorRemigrateContracts.Batch1.Select(c => new object[] { c.Subject });
+
+    [Theory]
+    [MemberData(nameof(Batch1Contracts))]
+    public void Remigrate_satisfies_batch1_contract(string subject)
+    {
+        var contract = MauiBehaviorRemigrateContracts.Batch1
+            .First(c => c.Subject.Equals(subject, StringComparison.Ordinal));
+
+        var root = Path.Combine(Path.GetTempPath(), "ss-beh-contract-" + Guid.NewGuid().ToString("N"));
+        var mauiDir = Path.Combine(root, "maui");
+        var outDir = Path.Combine(root, "out");
+        var catalogDir = Path.Combine(root, "catalog");
+        Directory.CreateDirectory(mauiDir);
+        Directory.CreateDirectory(catalogDir);
+
+        var prev = Environment.GetEnvironmentVariable(MauiResolvedGapStore.CatalogEnvVar);
+        Environment.SetEnvironmentVariable(MauiResolvedGapStore.CatalogEnvVar, catalogDir);
+        try
+        {
+            SeedCatalogFromBundled(catalogDir);
+            WriteMinimalFixture(mauiDir, subject);
+
+            var result = MauiMigrator.Migrate(mauiDir, outDir);
+            var sharedPath = Directory.EnumerateFiles(Path.Combine(outDir, "Shared"), "*.st")
+                .FirstOrDefault();
+            Assert.NotNull(sharedPath);
+            var shared = File.ReadAllText(sharedPath!);
+
+            foreach (var needle in contract.RequiredSubstrings)
+            {
+                Assert.True(
+                    shared.Contains(needle, StringComparison.Ordinal),
+                    $"Contract '{subject}' missing substring '{needle}' in Shared.");
+            }
+
+            foreach (var symbol in contract.RequiredNonHollowSymbols)
+            {
+                Assert.True(
+                    MauiResolvedGapStore.TryExtractMatchBranch(shared, symbol, out var branch),
+                    $"Contract '{subject}' missing match branch #{symbol}.");
+                Assert.False(
+                    MauiResolvedGapStore.IsHollowTodoBranch(branch),
+                    $"Contract '{subject}' still has hollow #{symbol} after ApplyCatalogImplementations.");
+            }
+
+            // Migrate should still complete even if unrelated gaps remain.
+            Assert.True(result.GeneratedFiles.Count > 0);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(MauiResolvedGapStore.CatalogEnvVar, prev);
+            try { Directory.Delete(root, recursive: true); } catch { /* best-effort */ }
+        }
+    }
+
+    [Fact]
+    public void Registry_batch1_covers_expected_subjects()
+    {
+        var subjects = MauiBehaviorRemigrateContracts.Batch1
+            .Select(c => c.Subject)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("SelectAllOnFocusBehavior", subjects);
+        Assert.Contains("SetFocusOnEntryCompletedBehavior", subjects);
+        Assert.Contains("IconTintColorBehavior", subjects);
+        Assert.Contains("EmailValidationBehavior", subjects);
+        Assert.Contains("UriValidationBehavior", subjects);
+        Assert.Contains("UserStoppedTypingBehavior", subjects);
+        Assert.Contains("MaskedBehavior", subjects);
+        Assert.Contains("NumericValidationBehavior", subjects);
+        Assert.Contains("MultiValidationBehavior", subjects);
+        Assert.Contains("RequiredStringValidationBehavior", subjects);
+        Assert.Contains("TextValidationBehavior", subjects);
+        Assert.Contains("StatusBarBehavior", subjects);
+        Assert.Contains("Slider", subjects);
+        Assert.Contains("Stepper", subjects);
+        Assert.Contains("TouchBehavior", subjects);
+        Assert.Contains("ImageTouchBehavior", subjects);
+        Assert.Contains("ByteArrayToImageSourceConverter", subjects);
+        Assert.Contains("ColorsConverter", subjects);
+        Assert.Contains("CompareConverter", subjects);
+        Assert.Contains("DateTimeOffsetConverter", subjects);
+        Assert.Contains("DoubleToIntConverter", subjects);
+        Assert.Contains("EnumToBoolConverter", subjects);
+        Assert.Contains("EnumToIntConverter", subjects);
+        Assert.Contains("ImageResourceConverter", subjects);
+        Assert.Contains("IndexToArrayItemConverter", subjects);
+        Assert.Contains("IntToBoolConverter", subjects);
+        Assert.Contains("InvertedBoolConverter", subjects);
+        Assert.Contains("IsEqualConverter", subjects);
+        Assert.Contains("IsListNotNullOrEmptyConverter", subjects);
+        Assert.Contains("IsListNullOrEmptyConverter", subjects);
+        Assert.Contains("IsNotEqualConverter", subjects);
+        Assert.Contains("IsNotNullConverter", subjects);
+        Assert.Contains("IsNullConverter", subjects);
+        Assert.Contains("IsStringNotNullOrEmptyConverter", subjects);
+        Assert.Contains("IsStringNullOrEmptyConverter", subjects);
+        Assert.Contains("IsStringNotNullOrWhiteSpaceConverter", subjects);
+        Assert.Contains("IsStringNullOrWhiteSpaceConverter", subjects);
+        Assert.Contains("ItemTappedEventArgsConverter", subjects);
+        Assert.Contains("ListToStringConverter", subjects);
+        Assert.Contains("MathExpressionConverter", subjects);
+        Assert.Contains("MultiConverter", subjects);
+        Assert.Contains("MultiMathExpressionConverter", subjects);
+        Assert.Contains("SelectedItemEventArgsConverter", subjects);
+        Assert.Contains("StateToBooleanConverter", subjects);
+        Assert.Contains("StringToListConverter", subjects);
+        Assert.Contains("TextCaseConverter", subjects);
+        Assert.Contains("VariableMultiValueConverter", subjects);
+        Assert.Contains("FileSaver", subjects);
+        Assert.Contains("FolderPicker", subjects);
+        Assert.Contains("SpeechToText", subjects);
+        Assert.Contains("OfflineSpeechToText", subjects);
+        Assert.Contains("ColorAnimationExtensions", subjects);
+        Assert.Contains("KeyboardExtensions", subjects);
+        Assert.Contains("GravatarImageSource", subjects);
+        Assert.Contains("AvatarViewBindableProperties", subjects);
+        Assert.Contains("AvatarViewBorders", subjects);
+        Assert.Contains("AvatarViewColors", subjects);
+        Assert.Contains("AvatarViewDayOfWeek", subjects);
+        Assert.Contains("AvatarViewImages", subjects);
+        Assert.Contains("AvatarViewKeyboard", subjects);
+        Assert.Contains("AvatarViewRating", subjects);
+        Assert.Contains("AvatarViewShadows", subjects);
+        Assert.Contains("AvatarViewShapes", subjects);
+        Assert.Contains("AvatarViewSizes", subjects);
+        Assert.Contains("StylePopup", subjects);
+        Assert.Contains("PopupSizingIssues", subjects);
+        Assert.Contains("ShowPopupInOnAppearing", subjects);
+        Assert.Contains("Popups", subjects);
+        Assert.Contains("AppTheme", subjects);
+        Assert.Contains("NavigationBar", subjects);
+        Assert.Contains("MediaElement", subjects);
+        Assert.Contains("DrawingView", subjects);
+        Assert.Contains("ImageView", subjects);
+        Assert.Contains("SemanticOrderView", subjects);
+        Assert.Contains("RatingViewXaml", subjects);
+    }
+
+    private static void SeedCatalogFromBundled(string catalogDir)
+    {
+        foreach (var gap in MauiResolvedGapStore.LoadBundledCatalog())
+        {
+            var name = string.IsNullOrWhiteSpace(gap.PreferredFileName)
+                ? gap.Subject + ".md"
+                : Path.GetFileName(gap.PreferredFileName);
+            if (!name.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                name += ".md";
+            File.WriteAllText(Path.Combine(catalogDir, name), gap.Markdown);
+        }
+    }
+
+    private static void WriteMinimalFixture(string mauiDir, string subject)
+    {
+        File.WriteAllText(Path.Combine(mauiDir, "App.csproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+
+        var (pageName, xaml, vm) = subject switch
+        {
+            "SelectAllOnFocusBehavior" => (
+                "SelectAllOnFocusBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SelectAllOnFocusBehaviorPage"
+                             x:DataType="local:SelectAllOnFocusBehaviorViewModel">
+                    <Entry Placeholder="Select all">
+                        <Entry.Behaviors>
+                            <mct:SelectAllOnFocusBehavior />
+                        </Entry.Behaviors>
+                    </Entry>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class SelectAllOnFocusBehaviorViewModel { }\n"),
+
+            "SetFocusOnEntryCompletedBehavior" => (
+                "SetFocusOnEntryCompletedBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SetFocusOnEntryCompletedBehaviorPage"
+                             x:DataType="local:SetFocusOnEntryCompletedBehaviorViewModel">
+                    <VerticalStackLayout>
+                        <Entry x:Name="Entry1"
+                               mct:SetFocusOnEntryCompletedBehavior.NextElement="{x:Reference Entry2}"
+                               Placeholder="Entry 1"
+                               ReturnType="Next" />
+                        <Entry x:Name="Entry2" Placeholder="Entry 2" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class SetFocusOnEntryCompletedBehaviorViewModel { }\n"),
+
+            "IconTintColorBehavior" => (
+                "IconTintColorBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IconTintColorBehaviorPage"
+                             x:DataType="local:IconTintColorBehaviorViewModel">
+                    <Image Source="shield.png" WidthRequest="56" HeightRequest="56">
+                        <Image.Behaviors>
+                            <mct:IconTintColorBehavior TintColor="Red" />
+                        </Image.Behaviors>
+                    </Image>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class IconTintColorBehaviorViewModel { }\n"),
+
+            "EmailValidationBehavior" => BehaviorEntryPage(
+                "EmailValidationBehavior", "EmailValidationBehavior"),
+
+            "UriValidationBehavior" => BehaviorEntryPage(
+                "UriValidationBehavior", "UriValidationBehavior"),
+
+            "UserStoppedTypingBehavior" => BehaviorEntryPage(
+                "UserStoppedTypingBehavior", "UserStoppedTypingBehavior"),
+
+            "MaskedBehavior" => BehaviorEntryPage(
+                "MaskedBehavior", "MaskedBehavior"),
+
+            "NumericValidationBehavior" => BehaviorEntryPage(
+                "NumericValidationBehavior", "NumericValidationBehavior"),
+
+            "MultiValidationBehavior" => BehaviorEntryPage(
+                "MultiValidationBehavior", "MultiValidationBehavior"),
+
+            "RequiredStringValidationBehavior" => BehaviorEntryPage(
+                "RequiredStringValidationBehavior", "RequiredStringValidationBehavior"),
+
+            "TextValidationBehavior" => BehaviorEntryPage(
+                "TextValidationBehavior", "TextValidationBehavior"),
+
+            "StatusBarBehavior" => (
+                "StatusBarBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StatusBarBehaviorPage"
+                             x:DataType="local:StatusBarBehaviorViewModel">
+                    <VerticalStackLayout>
+                        <VerticalStackLayout.Behaviors>
+                            <mct:StatusBarBehavior />
+                        </VerticalStackLayout.Behaviors>
+                        <Slider Minimum="0" Maximum="1" Value="{Binding RedSliderValue}" MinimumTrackColor="Red" />
+                        <Stepper Minimum="0" Maximum="1" Increment="0.1" Value="{Binding AlphaSliderValue}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class StatusBarBehaviorViewModel {
+                    public double RedSliderValue { get; set; } = 0.5;
+                    public double AlphaSliderValue { get; set; } = 1;
+                }
+                """),
+
+            "Slider" => (
+                "SliderPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SliderPage"
+                             x:DataType="local:SliderViewModel">
+                    <Slider Minimum="0" Maximum="1" Value="{Binding Level}" ThumbColor="Blue" />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class SliderViewModel { public double Level { get; set; } = 0.5; }\n"),
+
+            "Stepper" => (
+                "StepperPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StepperPage"
+                             x:DataType="local:StepperViewModel">
+                    <Stepper Minimum="0" Maximum="1" Increment="0.1" Value="{Binding Alpha}" />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class StepperViewModel { public double Alpha { get; set; } = 1; }\n"),
+
+            "TouchBehavior" => (
+                "TouchBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.TouchBehaviorPage"
+                             x:DataType="local:TouchBehaviorViewModel">
+                    <HorizontalStackLayout Padding="20" BackgroundColor="Black">
+                        <HorizontalStackLayout.Behaviors>
+                            <mct:TouchBehavior
+                                Command="{Binding IncreaseTouchCountCommand}"
+                                LongPressCommand="{Binding IncreaseLongPressCountCommand}"
+                                HoveredBackgroundColor="Gray"
+                                HoveredScale="1.2"
+                                PressedScale="0.8"
+                                DefaultAnimationDuration="250" />
+                        </HorizontalStackLayout.Behaviors>
+                        <Label Text="TITLE" TextColor="White" />
+                    </HorizontalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class TouchBehaviorViewModel {
+                    public int TouchCount { get; set; }
+                    public int LongPressCount { get; set; }
+                }
+                """),
+
+            "ImageTouchBehavior" => (
+                "ImageTouchBehaviorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ImageTouchBehaviorPage"
+                             x:DataType="local:ImageTouchBehaviorViewModel">
+                    <Image HeightRequest="100" WidthRequest="100">
+                        <Image.Behaviors>
+                            <mct:ImageTouchBehavior
+                                Command="{Binding IncreaseTouchCountCommand}"
+                                DefaultImageSource="button.png"
+                                PressedImageSource="button_pressed.png" />
+                        </Image.Behaviors>
+                    </Image>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class ImageTouchBehaviorViewModel {
+                    public int TouchCount { get; set; }
+                }
+                """),
+
+            "ByteArrayToImageSourceConverter" => (
+                "ByteArrayToImageSourceConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ByteArrayToImageSourceConverterPage"
+                             x:DataType="local:ByteArrayToImageSourceConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:ByteArrayToImageSourceConverter x:Key="ByteArrayToImageSourceConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="20">
+                        <Image HeightRequest="75"
+                               Source="{Binding DotNetBotImageByteArray, Converter={StaticResource ByteArrayToImageSourceConverter}}" />
+                        <Button Text="Download Image" Command="{Binding DownloadDotNetBotImageCommand}" />
+                        <Label Text="{Binding LabelText}" />
+                        <ActivityIndicator IsRunning="{Binding IsDownloadingImage}" IsVisible="{Binding IsDownloadingImage}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                using System.Diagnostics;
+                using CommunityToolkit.Mvvm.ComponentModel;
+                using CommunityToolkit.Mvvm.Input;
+                namespace Test;
+                public sealed partial class ByteArrayToImageSourceConverterViewModel : ObservableObject
+                {
+                    [ObservableProperty] public partial bool IsDownloadingImage { get; set; }
+                    [ObservableProperty] public partial byte[]? DotNetBotImageByteArray { get; private set; }
+                    [ObservableProperty] public partial string LabelText { get; private set; } = "Tap the Download Image Button to download an Image as a byte[]";
+                    [RelayCommand]
+                    async Task DownloadDotNetBotImage()
+                    {
+                        IsDownloadingImage = true;
+                        try
+                        {
+                            const string dotnetBotImageUrl = "https://user-images.githubusercontent.com/13558917/137551073-ac8958bf-83e3-4ae3-8623-4db6dce49d02.png";
+                            DotNetBotImageByteArray = await new HttpClient().GetByteArrayAsync(dotnetBotImageUrl);
+                            LabelText = "The above image was downloaded as a byte[]";
+                        }
+                        catch (Exception e)
+                        {
+                            Trace.TraceError(e.Message);
+                        }
+                        finally
+                        {
+                            IsDownloadingImage = false;
+                        }
+                    }
+                }
+                """),
+
+            "ColorsConverter" => (
+                "ColorsConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ColorsConverterPage"
+                             x:DataType="local:ColorsConverterViewModel">
+                    <ScrollView>
+                        <VerticalStackLayout Spacing="10">
+                            <Picker x:Name="Picker" SelectedIndexChanged="HandleSelectedIndexChanged" />
+                            <BoxView x:Name="BoxView" HeightRequest="100" BackgroundColor="White" />
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class ColorsConverterViewModel { }\n"),
+
+            "CompareConverter" => (
+                "CompareConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.CompareConverterPage"
+                             x:DataType="local:CompareConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <x:Double x:Key="ComparingValue">5.0</x:Double>
+                            <local:CompareDoubleToColorConverter
+                                x:Key="isLargerThanOneConverter"
+                                ComparingValue="5"
+                                ComparisonOperator="Greater"
+                                FalseObject="PaleVioletRed"
+                                TrueObject="LightGreen" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="20">
+                        <Slider Maximum="10" Minimum="0" Value="{Binding SliderValue, Mode=TwoWay}" />
+                        <Label BackgroundColor="{Binding SliderValue, Converter={StaticResource isLargerThanOneConverter}}"
+                               Text="The background of this label will be green if the value of the slider is greater than 50%, and red otherwise."
+                               TextColor="Black" />
+                        <Label Text="{Binding SliderValue, Converter={mct:CompareConverter ComparingValue={StaticResource ComparingValue}, ComparisonOperator=GreaterOrEqual}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class CompareConverterViewModel {
+                    public double SliderValue { get; set; } = 0.5;
+                }
+                public class CompareDoubleToColorConverter { }
+                """),
+
+            "DateTimeOffsetConverter" => (
+                "DateTimeOffsetConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.DateTimeOffsetConverterPage"
+                             x:DataType="local:DateTimeOffsetConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:DateTimeOffsetConverter x:Key="DateTimeOffsetConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout>
+                        <Label Text="The DatePicker below is bound to a Property of type DateTimeOffset." />
+                        <DatePicker Date="{Binding TheDate, Converter={StaticResource DateTimeOffsetConverter}}" />
+                        <Label Text="{Binding TheDate}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class DateTimeOffsetConverterViewModel {
+                    public System.DateTimeOffset TheDate { get; set; } = System.DateTimeOffset.Now;
+                }
+                """),
+
+            "DoubleToIntConverter" => (
+                "DoubleToIntConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.DoubleToIntConverterPage"
+                             x:DataType="local:DoubleToIntConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:DoubleToIntConverter x:Key="DoubleToIntConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Label Text="Please enter a decimal Number" />
+                        <Entry Placeholder="Example 2.3" Text="{Binding Input}" />
+                        <Label Text="{Binding Path=Input, Converter={StaticResource DoubleToIntConverter}, ConverterParameter=1}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class DoubleToIntConverterViewModel {
+                    public double Input { get; set; }
+                }
+                """),
+
+            "EnumToBoolConverter" => (
+                "EnumToBoolConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             xmlns:vm="clr-namespace:Test"
+                             x:Class="Test.EnumToBoolConverterPage"
+                             x:DataType="local:EnumToBoolConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:EnumToBoolConverter x:Key="MobileConverter">
+                                <mct:EnumToBoolConverter.TrueValues>
+                                    <vm:MyDevicePlatform>Android</vm:MyDevicePlatform>
+                                    <vm:MyDevicePlatform>iOS</vm:MyDevicePlatform>
+                                </mct:EnumToBoolConverter.TrueValues>
+                            </mct:EnumToBoolConverter>
+                            <mct:EnumToBoolConverter x:Key="DesktopConverter">
+                                <mct:EnumToBoolConverter.TrueValues>
+                                    <vm:MyDevicePlatform>MacCatalyst</vm:MyDevicePlatform>
+                                    <vm:MyDevicePlatform>WinUI</vm:MyDevicePlatform>
+                                </mct:EnumToBoolConverter.TrueValues>
+                            </mct:EnumToBoolConverter>
+                            <mct:EnumToBoolConverter x:Key="PlatformConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="12">
+                        <Picker ItemsSource="{Binding Platforms}" SelectedItem="{Binding SelectedPlatform}" />
+                        <Label IsVisible="{Binding SelectedPlatform, Converter={StaticResource MobileConverter}}" Text="This text is visible when the Picker value is Android or iOS." />
+                        <Label IsVisible="{Binding SelectedPlatform, Converter={StaticResource DesktopConverter}}" Text="This text is visible when the Picker value is MacCatalyst or WinUI." />
+                        <Label IsVisible="{Binding SelectedPlatform, Converter={StaticResource PlatformConverter}, ConverterParameter={x:Static vm:MyDevicePlatform.WinUI}}" Text="This text is visible when the Picker value is WinUI." />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public enum MyDevicePlatform { Android, iOS, MacCatalyst, WinUI }
+                public partial class EnumToBoolConverterViewModel {
+                    public MyDevicePlatform SelectedPlatform { get; set; } = MyDevicePlatform.MacCatalyst;
+                    public System.Collections.Generic.IReadOnlyCollection<MyDevicePlatform> Platforms { get; } =
+                        (MyDevicePlatform[])System.Enum.GetValues(typeof(MyDevicePlatform));
+                }
+                """),
+
+            "EnumToIntConverter" => (
+                "EnumToIntConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             xmlns:vm="clr-namespace:Test"
+                             x:Class="Test.EnumToIntConverterPage"
+                             x:DataType="local:EnumToIntConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:EnumToIntConverter x:Key="EnumToIntConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Picker ItemsSource="{Binding AllStates}" SelectedIndex="{Binding SelectedState, Converter={StaticResource EnumToIntConverter}, ConverterParameter={x:Type vm:IssueState}}" />
+                        <Label Text="{Binding Path=SelectedState, Converter={StaticResource EnumToIntConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public enum IssueState { None = 0, New = 1, Open = 2, Waiting = 3, Developing = 4, WantFix = 5, Rejected = 6, Resolved = 7 }
+                public partial class EnumToIntConverterViewModel {
+                    public IssueState SelectedState { get; set; } = IssueState.None;
+                    public System.Collections.Generic.IReadOnlyList<string> AllStates { get; } =
+                        (string[])System.Enum.GetNames(typeof(IssueState));
+                }
+                """),
+
+            "ImageResourceConverter" => (
+                "ImageResourceConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ImageResourceConverterPage"
+                             x:DataType="local:ImageResourceConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:ImageResourceConverter x:Key="ImageResourceConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout>
+                        <Image Source="{Binding XamarinImageResource, Converter={StaticResource ImageResourceConverter}}" WidthRequest="150" HeightRequest="150" />
+                        <Image Source="{Binding MauiImageResource, Converter={StaticResource ImageResourceConverter}}" WidthRequest="150" HeightRequest="150" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class ImageResourceConverterViewModel {
+                    public string XamarinImageResource { get; } = "CommunityToolkit.Maui.Sample.Resources.Embedded.XCT.png";
+                    public string MauiImageResource { get; } = "CommunityToolkit.Maui.Sample.Resources.Embedded.MCT.png";
+                }
+                """),
+
+            "IndexToArrayItemConverter" => (
+                "IndexToArrayItemConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IndexToArrayItemConverterPage"
+                             x:DataType="local:IndexToArrayItemConverterViewModel">
+                    <ContentPage.Resources>
+                        <mct:IndexToArrayItemConverter x:Key="IndexToArrayItemConverter" />
+                        <x:Array x:Key="StringArray" Type="{x:Type x:String}">
+                            <x:String>Value 0</x:String>
+                            <x:String>Value 1</x:String>
+                            <x:String>Value 2</x:String>
+                            <x:String>Value 3</x:String>
+                            <x:String>Value 4</x:String>
+                            <x:String>Value 5</x:String>
+                            <x:String>Value 6</x:String>
+                            <x:String>Value 7</x:String>
+                        </x:Array>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout>
+                        <Stepper Minimum="0" Maximum="7" Value="{Binding SelectedIndex}" Increment="1" />
+                        <Label Text="{Binding SelectedIndex, StringFormat='Selected index: {0}'}" />
+                        <CollectionView
+                            SelectionMode="Single"
+                            SelectedItem="{Binding SelectedIndex, Converter={StaticResource IndexToArrayItemConverter}, ConverterParameter={StaticResource StringArray}, Mode=TwoWay}"
+                            ItemsSource="{StaticResource StringArray}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IndexToArrayItemConverterViewModel {
+                    public int SelectedIndex { get; set; }
+                }
+                """),
+
+            "IntToBoolConverter" => (
+                "IntToBoolConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IntToBoolConverterPage"
+                             x:DataType="local:IntToBoolConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IntToBoolConverter x:Key="IntToBoolConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Entry Placeholder="0 for false other for true" Text="{Binding Number}" />
+                        <Label Text="{Binding Path=Number, Converter={StaticResource IntToBoolConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IntToBoolConverterViewModel {
+                    public int Number { get; set; }
+                }
+                """),
+
+            "InvertedBoolConverter" => (
+                "InvertedBoolConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.InvertedBoolConverterPage"
+                             x:DataType="local:InvertedBoolConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:InvertedBoolConverter x:Key="InvertedBoolConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Switch IsToggled="{Binding IsToggled, Mode=OneWayToSource}" />
+                        <Switch IsToggled="{Binding IsToggled, Mode=OneWay, Converter={StaticResource InvertedBoolConverter}}" IsEnabled="False" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class InvertedBoolConverterViewModel {
+                    public bool IsToggled { get; set; }
+                }
+                """),
+
+            "IsEqualConverter" => (
+                "IsEqualConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsEqualConverterPage"
+                             x:DataType="local:IsEqualConverterViewModel">
+                    <ContentPage.Resources>
+                        <x:String x:Key="MAUI">MAUI</x:String>
+                        <mct:IsEqualConverter x:Key="IsEqualConverter" />
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="10">
+                        <Entry Text="{Binding InputValue}" />
+                        <Label Text="Does the entry text equal &quot;MAUI&quot;?" />
+                        <Label FontSize="24" Text="Yes, it does!" TextColor="Green">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label"
+                                    Binding="{Binding InputValue, Converter={StaticResource IsEqualConverter}, ConverterParameter={StaticResource MAUI}}"
+                                    Value="False">
+                                    <Setter Property="Text" Value="No, it doesn't" />
+                                    <Setter Property="TextColor" Value="Red" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsEqualConverterViewModel {
+                    public string InputValue { get; set; } = "";
+                }
+                """),
+
+            "IsListNotNullOrEmptyConverter" => (
+                "IsListNotNullOrEmptyConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsListNotNullOrEmptyConverterPage"
+                             x:DataType="local:IsListNotNullOrEmptyConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsListNotNullOrEmptyConverter x:Key="IsListNotNullOrEmptyConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Label Text="The label below is True when the list is not null and not empty" />
+                        <Label Text="{Binding StringItemSource, Converter={StaticResource IsListNotNullOrEmptyConverter}}" FontAttributes="Bold" TextColor="Red" />
+                        <Button Text="Clear List" Command="{Binding ClearCollectionCommand}" />
+                        <CollectionView ItemsSource="{Binding StringItemSource}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.ObjectModel;
+                using System.Windows.Input;
+                public partial class IsListNotNullOrEmptyConverterViewModel {
+                    public ObservableCollection<string> StringItemSource { get; } = new() { "Item 0", "Item 1", "Item 2", "Item 3", "Item 4", "Item 5" };
+                    public ICommand ClearCollectionCommand { get; }
+                    public IsListNotNullOrEmptyConverterViewModel() {
+                        ClearCollectionCommand = new Command(ClearCollection);
+                    }
+                    void ClearCollection() { StringItemSource.Clear(); }
+                }
+                """),
+
+            "IsListNullOrEmptyConverter" => (
+                "IsListNullOrEmptyConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsListNullOrEmptyConverterPage"
+                             x:DataType="local:IsListNullOrEmptyConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsListNullOrEmptyConverter x:Key="IsListNullOrEmptyConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Label Text="The label below is True when the list is null or empty" />
+                        <Label Text="{Binding StringItemSource, Converter={StaticResource IsListNullOrEmptyConverter}}" FontAttributes="Bold" TextColor="Red" />
+                        <Button Text="Clear List" Command="{Binding ClearCollectionCommand}" />
+                        <CollectionView ItemsSource="{Binding StringItemSource}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.ObjectModel;
+                using System.Windows.Input;
+                public partial class IsListNullOrEmptyConverterViewModel {
+                    public ObservableCollection<string> StringItemSource { get; } = new() { "Item 0", "Item 1", "Item 2", "Item 3", "Item 4", "Item 5" };
+                    public ICommand ClearCollectionCommand { get; }
+                    public IsListNullOrEmptyConverterViewModel() {
+                        ClearCollectionCommand = new Command(ClearCollection);
+                    }
+                    void ClearCollection() { StringItemSource.Clear(); }
+                }
+                """),
+
+            "IsNotEqualConverter" => (
+                "IsNotEqualConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsNotEqualConverterPage"
+                             x:DataType="local:IsNotEqualConverterViewModel">
+                    <ContentPage.Resources>
+                        <x:String x:Key="MAUI">MAUI</x:String>
+                        <mct:IsNotEqualConverter x:Key="IsNotEqualConverter" />
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="10">
+                        <Entry Text="{Binding InputValue}" />
+                        <Label Text="Does the entry text not equal &quot;MAUI&quot;?" />
+                        <Label FontSize="24" Text="No, it does not" TextColor="Red">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label"
+                                    Binding="{Binding InputValue, Converter={StaticResource IsNotEqualConverter}, ConverterParameter={StaticResource MAUI}}"
+                                    Value="true">
+                                    <Setter Property="Text" Value="Yes, it does!" />
+                                    <Setter Property="TextColor" Value="Green" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsNotEqualConverterViewModel {
+                    public string InputValue { get; set; } = "";
+                }
+                """),
+
+            "IsNotNullConverter" => (
+                "IsNotNullConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsNotNullConverterPage"
+                             x:DataType="local:IsNotNullConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsNotNullConverter x:Key="IsNotNullConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Is Default Value Not Null?" />
+                        <Label Text="{Binding IntCheck, Converter={StaticResource IsNotNullConverter}}" />
+                        <Label Text="{Binding ListCheck, Converter={StaticResource IsNotNullConverter}}" />
+                        <Label Text="{Binding StringCheck, Converter={StaticResource IsNotNullConverter}}" />
+                        <Label Text="{Binding ObjectCheck, Converter={StaticResource IsNotNullConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsNotNullConverterViewModel {
+                    public int IntCheck { get; set; }
+                    public System.Collections.Generic.List<string>? ListCheck { get; set; }
+                    public string? StringCheck { get; set; }
+                    public object? ObjectCheck { get; set; }
+                }
+                """),
+
+            "IsNullConverter" => (
+                "IsNullConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsNullConverterPage"
+                             x:DataType="local:IsNullConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsNullConverter x:Key="IsNullConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Is Default Value Null?" />
+                        <Label Text="{Binding IntCheck, Converter={StaticResource IsNullConverter}}" />
+                        <Label Text="{Binding ListCheck, Converter={StaticResource IsNullConverter}}" />
+                        <Label Text="{Binding StringCheck, Converter={StaticResource IsNullConverter}}" />
+                        <Label Text="{Binding ObjectCheck, Converter={StaticResource IsNullConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsNullConverterViewModel {
+                    public int IntCheck { get; set; }
+                    public System.Collections.Generic.List<string>? ListCheck { get; set; }
+                    public string? StringCheck { get; set; }
+                    public object? ObjectCheck { get; set; }
+                }
+                """),
+
+            "IsStringNotNullOrEmptyConverter" => (
+                "IsStringNotNullOrEmptyConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsStringNotNullOrEmptyConverterPage"
+                             x:DataType="local:IsStringNotNullOrEmptyConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsStringNotNullOrEmptyConverter x:Key="IsStringNotNullOrEmptyConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="16">
+                        <Label Text="The converter's result can also be bound to a nullable bool (bool?). This label shows only while the result is true."
+                               IsVisible="{Binding LabelText, Converter={StaticResource IsStringNotNullOrEmptyConverter}}" />
+                        <Entry Text="{Binding LabelText, Mode=OneWayToSource}" />
+                        <Label Text="{Binding LabelText, Converter={StaticResource IsStringNotNullOrEmptyConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsStringNotNullOrEmptyConverterViewModel {
+                    public string LabelText { get; set; } = "";
+                }
+                """),
+
+            "IsStringNullOrEmptyConverter" => (
+                "IsStringNullOrEmptyConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsStringNullOrEmptyConverterPage"
+                             x:DataType="local:IsStringNullOrEmptyConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsStringNullOrEmptyConverter x:Key="IsStringNullOrEmptyConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="16">
+                        <Label Text="The converter's result can also be bound to a nullable bool (bool?). This label shows only while the result is true."
+                               IsVisible="{Binding LabelText, Converter={StaticResource IsStringNullOrEmptyConverter}}" />
+                        <Entry Text="{Binding LabelText, Mode=OneWayToSource}" />
+                        <Label Text="{Binding LabelText, Converter={StaticResource IsStringNullOrEmptyConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsStringNullOrEmptyConverterViewModel {
+                    public string LabelText { get; set; } = "";
+                }
+                """),
+
+            "IsStringNotNullOrWhiteSpaceConverter" => (
+                "IsStringNotNullOrWhiteSpaceConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsStringNotNullOrWhiteSpaceConverterPage"
+                             x:DataType="local:IsStringNotNullOrWhiteSpaceConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsStringNotNullOrWhiteSpaceConverter x:Key="IsStringNotNullOrWhiteSpaceConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="16">
+                        <Entry Text="{Binding LabelText, Mode=OneWayToSource}" />
+                        <Label Text="{Binding LabelText, Converter={StaticResource IsStringNotNullOrWhiteSpaceConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsStringNotNullOrWhiteSpaceConverterViewModel {
+                    public string LabelText { get; set; } = "";
+                }
+                """),
+
+            "IsStringNullOrWhiteSpaceConverter" => (
+                "IsStringNullOrWhiteSpaceConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.IsStringNullOrWhiteSpaceConverterPage"
+                             x:DataType="local:IsStringNullOrWhiteSpaceConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:IsStringNullOrWhiteSpaceConverter x:Key="IsStringNullOrWhiteSpaceConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="16">
+                        <Entry Text="{Binding LabelText, Mode=OneWayToSource}" />
+                        <Label Text="{Binding LabelText, Converter={StaticResource IsStringNullOrWhiteSpaceConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class IsStringNullOrWhiteSpaceConverterViewModel {
+                    public string LabelText { get; set; } = "";
+                }
+                """),
+
+            "ItemTappedEventArgsConverter" => (
+                "ItemTappedEventArgsConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ItemTappedEventArgsConverterPage"
+                             x:DataType="local:ItemTappedEventArgsConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:ItemTappedEventArgsConverter x:Key="ItemTappedEventArgsConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10">
+                        <ListView ItemsSource="{Binding Items}" SelectedItem="{Binding ItemSelected, Mode=TwoWay}">
+                            <ListView.Behaviors>
+                                <mct:EventToCommandBehavior
+                                    EventName="ItemTapped"
+                                    Command="{Binding ItemTappedCommand}"
+                                    EventArgsConverter="{StaticResource ItemTappedEventArgsConverter}" />
+                            </ListView.Behaviors>
+                        </ListView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.Generic;
+                using System.Threading.Tasks;
+                using CommunityToolkit.Mvvm.Input;
+                public record Person(int Id, string Name);
+                public partial class ItemTappedEventArgsConverterViewModel {
+                    public Person? ItemSelected { get; set; }
+                    public IReadOnlyList<Person> Items { get; } = new List<Person> {
+                        new Person(1, "John Doe"),
+                        new Person(2, "Jane Doe"),
+                        new Person(3, "Joe Doe")
+                    };
+                    [RelayCommand]
+                    async Task ItemTapped(Person? person) {
+                        ItemSelected = null;
+                        await Microsoft.Maui.Controls.Application.Current.MainPage.DisplayAlertAsync("Item Tapped", person.Name, "Ok");
+                    }
+                }
+                """),
+
+            "ListToStringConverter" => (
+                "ListToStringConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ListToStringConverterPage"
+                             x:DataType="local:ListToStringConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:ListToStringConverter x:Key="ListToStringConverter" Separator=" " />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="16">
+                        <Label Text="Output:" />
+                        <Label Text="{Binding ItemSource, Converter={StaticResource ListToStringConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.Generic;
+                public partial class ListToStringConverterViewModel {
+                    public IReadOnlyList<string> ItemSource { get; } = new List<string> {
+                        "This", "Is", "The", "ListToStringConverter"
+                    };
+                }
+                """),
+
+            "MathExpressionConverter" => (
+                "MathExpressionConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.MathExpressionConverterPage"
+                             x:DataType="local:MathExpressionConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:MathExpressionConverter x:Key="MathExpressionConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="20" Spacing="20">
+                        <Label Text="{Binding SliderValue}" />
+                        <Stepper Value="{Binding SliderValue}" Minimum="1" Maximum="100" Increment="1" />
+                        <Label>
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Divided by 2 equals: " />
+                                    <Span Text="{Binding SliderValue, Converter={StaticResource MathExpressionConverter}, ConverterParameter='x/2'}" />
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                        <Label>
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Multiplied by 5 equals: " />
+                                    <Span Text="{Binding SliderValue, Converter={StaticResource MathExpressionConverter}, ConverterParameter='x*5'}" />
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class MathExpressionConverterViewModel {
+                    public double SliderValue { get; set; } = 50;
+                }
+                """),
+
+            "MultiConverter" => (
+                "MultiConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.MultiConverterPage"
+                             x:DataType="local:MultiConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:MultiConverter x:Key="MyMultiConverter" />
+                            <mct:MultiConverter x:Key="MyUpperCaseConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="20" Spacing="20">
+                        <Entry Text="{Binding EnteredName}" />
+                        <Label Text="{Binding EnteredName, Converter={StaticResource MyUpperCaseConverter}, ConverterParameter={StaticResource UpperCaseParams}}" />
+                        <Label Text="{Binding EnteredName, Converter={StaticResource MyMultiConverter}, ConverterParameter={StaticResource MultiParams}}" />
+                        <Button Text="This button does nothing." IsEnabled="False" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class MultiConverterViewModel {
+                    public string EnteredName { get; set; } = "Steven";
+                }
+                """),
+
+            "MultiMathExpressionConverter" => (
+                "MultiMathExpressionConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.MultiMathExpressionConverterPage"
+                             x:DataType="local:MultiMathExpressionConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:MultiMathExpressionConverter x:Key="MultiMathExpressionConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="20" Spacing="40">
+                        <Entry Text="{Binding X0}" />
+                        <Entry Text="{Binding X1}" />
+                        <Entry Text="{Binding X2}" />
+                        <Label>
+                            <Label.Text>
+                                <MultiBinding Converter="{StaticResource MultiMathExpressionConverter}" ConverterParameter="x0 + x1 + x2">
+                                    <Binding Path="X0" Mode="OneWay" />
+                                    <Binding Path="X1" Mode="OneWay" />
+                                    <Binding Path="X2" Mode="OneWay" />
+                                </MultiBinding>
+                            </Label.Text>
+                        </Label>
+                        <Label Text="Valid: Value greater than or equal to 60" TextColor="Green">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Value="False">
+                                    <DataTrigger.Binding>
+                                        <MultiBinding Converter="{StaticResource MultiMathExpressionConverter}" ConverterParameter="x0 + x1 + x2 &gt;= 60">
+                                            <Binding Path="X0" Mode="OneWay" />
+                                            <Binding Path="X1" Mode="OneWay" />
+                                            <Binding Path="X2" Mode="OneWay" />
+                                        </MultiBinding>
+                                    </DataTrigger.Binding>
+                                    <Setter Property="Text" Value="Error: Value not greater than or equal to 60" />
+                                    <Setter Property="TextColor" Value="Red" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class MultiMathExpressionConverterViewModel {
+                    public double X0 { get; set; } = 10;
+                    public double X1 { get; set; } = 20;
+                    public double X2 { get; set; } = 30;
+                }
+                """),
+
+            "SelectedItemEventArgsConverter" => (
+                "SelectedItemEventArgsConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SelectedItemEventArgsConverterPage"
+                             x:DataType="local:SelectedItemEventArgsConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:SelectedItemEventArgsConverter x:Key="SelectedItemEventArgsConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10">
+                        <Label Text="{Binding LabelText}" />
+                        <ListView ItemsSource="{Binding StringItemSource}" SelectedItem="{Binding ItemSelected, Mode=TwoWay}">
+                            <ListView.Behaviors>
+                                <mct:EventToCommandBehavior
+                                    EventName="ItemSelected"
+                                    Command="{Binding HandleItemSelectedCommand}"
+                                    EventArgsConverter="{StaticResource SelectedItemEventArgsConverter}" />
+                            </ListView.Behaviors>
+                        </ListView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.Generic;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class SelectedItemEventArgsConverterViewModel {
+                    public string? ItemSelected { get; set; }
+                    public string LabelText { get; set; } = "This label will display the selected item";
+                    public IReadOnlyList<string> StringItemSource { get; } = new List<string> {
+                        "Item 0", "Item 1", "Item 2", "Item 3", "Item 4", "Item 5"
+                    };
+                    [RelayCommand]
+                    void HandleItemSelected(string? text) {
+                        if (text is not null) {
+                            LabelText = text + " has been selected";
+                            ItemSelected = null;
+                        }
+                    }
+                }
+                """),
+
+            "StateToBooleanConverter" => (
+                "StateToBooleanConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StateToBooleanConverterPage"
+                             x:DataType="local:StateToBooleanConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:StateToBooleanConverter x:Key="StateToBooleanConverter" StateToCompare="Success" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="12">
+                        <Button Command="{Binding ChangeLayoutCommand}" Text="Change LayoutState" />
+                        <Label Text="{Binding LayoutState, Converter={StaticResource StateToBooleanConverter}, StringFormat='The supplied value of LayoutState is Success: {0}'}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Maui.Converters;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class StateToBooleanConverterViewModel {
+                    public LayoutState LayoutState { get; set; } = LayoutState.None;
+                    [RelayCommand]
+                    public void ChangeLayout() {
+                        LayoutState = LayoutState switch {
+                            LayoutState.None => LayoutState.Success,
+                            _ => LayoutState.None
+                        };
+                    }
+                }
+                """),
+
+            "StringToListConverter" => (
+                "StringToListConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StringToListConverterPage"
+                             x:DataType="local:StringToListConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:StringToListConverter x:Key="StringToListConverter" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="8">
+                        <Entry Text="{Binding LabelText, Mode=TwoWay}" Placeholder="Enter some text separated by ',' or '.' or ';'" />
+                        <CollectionView ItemsSource="{Binding LabelText, Mode=OneWay, Converter={StaticResource StringToListConverter}}">
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Label Text="{Binding .}" />
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class StringToListConverterViewModel {
+                    public string LabelText { get; set; } = "Item 1,Item 2,Item 3";
+                }
+                """),
+
+            "TextCaseConverter" => (
+                "TextCaseConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.TextCaseConverterPage"
+                             x:DataType="local:TextCaseConverterViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <mct:TextCaseConverter x:Key="TextCaseConverter" Type="Upper" />
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Padding="10,10" Spacing="10">
+                        <Entry Placeholder="Enter text here" Text="{Binding Input}" />
+                        <Label Text="{Binding Input, Mode=OneWay, Converter={StaticResource TextCaseConverter}}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class TextCaseConverterViewModel {
+                    public string Input { get; set; } = "";
+                }
+                """),
+
+            "VariableMultiValueConverter" => (
+                "VariableMultiValueConverterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.VariableMultiValueConverterPage"
+                             x:DataType="local:VariableMultiValueConverterViewModel">
+                    <ContentPage.Resources>
+                        <mct:VariableMultiValueConverter x:Key="AllTrueConverter" ConditionType="All" />
+                        <mct:VariableMultiValueConverter x:Key="AnyTrueConverter" ConditionType="Any" />
+                        <mct:VariableMultiValueConverter x:Key="GreaterThanConverter" ConditionType="GreaterThan" Count="2" />
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="4">
+                        <BoxView BackgroundColor="Red" HeightRequest="40" WidthRequest="40">
+                            <BoxView.Triggers>
+                                <DataTrigger TargetType="BoxView" Value="true">
+                                    <DataTrigger.Binding>
+                                        <MultiBinding Converter="{StaticResource AllTrueConverter}">
+                                            <Binding Path="IsAllGroupSwitch1On" />
+                                            <Binding Path="IsAllGroupSwitch2On" />
+                                        </MultiBinding>
+                                    </DataTrigger.Binding>
+                                    <Setter Property="BackgroundColor" Value="Green" />
+                                </DataTrigger>
+                            </BoxView.Triggers>
+                        </BoxView>
+                        <Label>
+                            <Label.Text>
+                                <MultiBinding Converter="{StaticResource AllTrueConverter}">
+                                    <Binding Path="IsAllGroupSwitch1On" />
+                                    <Binding Path="IsAllGroupSwitch2On" />
+                                </MultiBinding>
+                            </Label.Text>
+                        </Label>
+                        <Switch IsToggled="{Binding IsAllGroupSwitch1On, Mode=TwoWay}" />
+                        <Switch IsToggled="{Binding IsAllGroupSwitch2On, Mode=TwoWay}" />
+                        <Label>
+                            <Label.Text>
+                                <MultiBinding Converter="{StaticResource AnyTrueConverter}">
+                                    <Binding Path="IsAnyGroupSwitch1On" />
+                                    <Binding Path="IsAnyGroupSwitch2On" />
+                                </MultiBinding>
+                            </Label.Text>
+                        </Label>
+                        <Switch IsToggled="{Binding IsAnyGroupSwitch1On, Mode=TwoWay}" />
+                        <Label>
+                            <Label.Text>
+                                <MultiBinding Converter="{StaticResource GreaterThanConverter}">
+                                    <Binding Path="IsGreaterThanGroupSwitch1On" />
+                                    <Binding Path="IsGreaterThanGroupSwitch2On" />
+                                    <Binding Path="IsGreaterThanGroupSwitch3On" />
+                                </MultiBinding>
+                            </Label.Text>
+                        </Label>
+                        <Switch IsToggled="{Binding IsGreaterThanGroupSwitch1On, Mode=TwoWay}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class VariableMultiValueConverterViewModel {
+                    public bool IsAllGroupSwitch1On { get; set; }
+                    public bool IsAllGroupSwitch2On { get; set; }
+                    public bool IsAnyGroupSwitch1On { get; set; }
+                    public bool IsAnyGroupSwitch2On { get; set; }
+                    public bool IsGreaterThanGroupSwitch1On { get; set; }
+                    public bool IsGreaterThanGroupSwitch2On { get; set; }
+                    public bool IsGreaterThanGroupSwitch3On { get; set; }
+                }
+                """),
+
+            "FileSaver" => (
+                "FileSaverPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.FileSaverPage"
+                             x:DataType="local:FileSaverViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="FileSaver allows selecting target folder and saving files to the file system" />
+                        <Button Command="{Binding SaveFileCommand}" Text="Save using FileSaver from DI Container" />
+                        <Button Command="{Binding SaveFileStaticCommand}" Text="Save using static FileSaver" />
+                        <Button Command="{Binding SaveFileInstanceCommand}" Text="Save using new instance of FileSaver" />
+                        <ProgressBar Progress="{Binding Progress}" />
+                        <Label Text="{Binding Status}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class FileSaverViewModel {
+                    public double Progress { get; set; }
+                    public string Status { get; set; } = "";
+                    public bool PermissionsGranted { get; set; } = true;
+                    [RelayCommand] void SaveFile() { Status = "File is saved: ~/Documents/test.txt"; Progress = 1.0; }
+                    [RelayCommand] void SaveFileStatic() { Status = "File is saved: DCIM/test.txt"; Progress = 1.0; }
+                    [RelayCommand] void SaveFileInstance() { Status = "File is saved: ~/Downloads/toolkit.txt"; Progress = 1.0; }
+                }
+                """),
+
+            "FolderPicker" => (
+                "FolderPickerPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.FolderPickerPage"
+                             x:DataType="local:FolderPickerViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="FolderPicker allows you to pick a folder from the device" />
+                        <Button Command="{Binding PickFolderCommand}" Text="Pick Folder using FolderPicker from DI Container" />
+                        <Button Command="{Binding PickFolderStaticCommand}" Text="Pick Folder using static FolderPicker" />
+                        <Button Command="{Binding PickFolderInstanceCommand}" Text="Pick Folder using new instance of FolderPicker" />
+                        <Label Text="{Binding Status}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Maui.Storage;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class FolderPickerViewModel {
+                    public string Status { get; set; } = "";
+                    public string PickedFolder { get; set; } = "";
+                    public bool PermissionsGranted { get; set; } = true;
+                    [RelayCommand] async Task PickFolder(CancellationToken cancellationToken)
+                    {
+                        var initialFolder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                        var folderPickerResult = await FolderPicker.Default.PickAsync(initialFolder, cancellationToken);
+                    }
+                    [RelayCommand] async Task PickFolderStatic(CancellationToken cancellationToken)
+                    {
+                        var folderResult = await FolderPicker.PickAsync("DCIM", cancellationToken);
+                    }
+                    [RelayCommand] async Task PickFolderInstance(CancellationToken cancellationToken)
+                    {
+                        var folderPickerInstance = new FolderPickerImplementation();
+                        var folderPickerResult = await folderPickerInstance.PickAsync(cancellationToken);
+                    }
+                }
+                """),
+
+            "SpeechToText" => (
+                "SpeechToTextPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SpeechToTextPage"
+                             x:DataType="local:SpeechToTextViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="SpeechToText allows the user to convert speech to text in real time" />
+                        <Label Text="{Binding RecognitionText}" />
+                        <Button Text="Play" Command="{Binding PlayCommand}" />
+                        <Button Text="StartListenAsync" Command="{Binding StartListenCommand}" />
+                        <Button Text="StopListenAsync" Command="{Binding StopListenCommand}" />
+                        <Button Text="StopListenAsync with a canceled token" Command="{Binding StopListenWithCanceledTokenCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Maui.Media;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class SpeechToTextViewModel {
+                    public string RecognitionText { get; set; } = "Welcome";
+                    public string Status { get; set; } = "";
+                    public string State { get; set; } = "";
+                    [RelayCommand] async Task StartListen(CancellationToken cancellationToken)
+                    {
+                        await SpeechToText.Default.StartListenAsync(new SpeechToTextOptions(), cancellationToken);
+                    }
+                    [RelayCommand] async Task StopListen(CancellationToken cancellationToken)
+                    {
+                        await SpeechToText.Default.StopListenAsync(cancellationToken);
+                    }
+                    [RelayCommand] async Task StopListenWithCanceledToken(CancellationToken cancellationToken)
+                    {
+                        using var canceledTokenSource = new CancellationTokenSource();
+                        await canceledTokenSource.CancelAsync();
+                        await SpeechToText.Default.StopListenAsync(canceledTokenSource.Token);
+                    }
+                    [RelayCommand] async Task Play(CancellationToken cancellationToken)
+                    {
+                        await TextToSpeech.Default.SpeakAsync(RecognitionText, cancelToken: cancellationToken);
+                    }
+                }
+                """),
+
+            "OfflineSpeechToText" => (
+                "OfflineSpeechToTextPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.OfflineSpeechToTextPage"
+                             x:DataType="local:OfflineSpeechToTextViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="OfflineSpeechToText allows the user to convert speech to text in real time in offline." />
+                        <Label Text="{Binding RecognitionText}" />
+                        <Button Text="StartListenAsync" Command="{Binding StartListenCommand}" />
+                        <Button Text="StopListenAsync" Command="{Binding StopListenCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Maui.Media;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class OfflineSpeechToTextViewModel {
+                    public string RecognitionText { get; set; } = "Welcome";
+                    public string Status { get; set; } = "";
+                    public string State { get; set; } = "";
+                    [RelayCommand] async Task StartListen(CancellationToken cancellationToken)
+                    {
+                        await OfflineSpeechToText.Default.StartListenAsync(new SpeechToTextOptions(), cancellationToken);
+                    }
+                    [RelayCommand] async Task StopListen(CancellationToken cancellationToken)
+                    {
+                        await OfflineSpeechToText.Default.StopListenAsync(cancellationToken);
+                    }
+                }
+                """),
+
+            "ColorAnimationExtensions" => (
+                "ColorAnimationExtensionsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ColorAnimationExtensionsPage"
+                             x:DataType="local:ColorAnimationExtensionsViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="The BackgroundColorTo extension method provides an easy way to have an animation to change the BackgroundColor of a VisualElement" />
+                        <Label Text="Color:" />
+                        <Picker Title="Color" />
+                        <Label Text="Rate (ms):" />
+                        <Entry Text="16" />
+                        <Label Text="Duration (ms):" />
+                        <Entry Text="1500" />
+                        <Label Text="Easing function:" />
+                        <Picker Title="Easing" />
+                        <Button Text="Animate" Command="{Binding AnimateCommand}" BackgroundColor="DarkGreen" />
+                        <Border BackgroundColor="White">
+                            <Label Text="Watch My Background Color Change" />
+                        </Border>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class ColorAnimationExtensionsViewModel {
+                    public string SelectedColor { get; set; } = "DarkGreen";
+                    public string BorderBackground { get; set; } = "#FFFFFF";
+                    public string LabelColor { get; set; } = "#000000";
+                    public string Status { get; set; } = "";
+                    [RelayCommand]
+                    async Task Animate() {
+                        await Task.Delay(1);
+                        throw new NotSupportedException("BackgroundColorTo / TextColorTo require UI element");
+                    }
+                }
+                """),
+
+            "KeyboardExtensions" => (
+                "KeyboardExtensionsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.KeyboardExtensionsPage"
+                             x:DataType="local:KeyboardExtensionsViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="The Keyboard extension method provides an easy way to open and close the SoftInput Keyboard device on platforms that support it." />
+                        <Label Text="{Binding OperationResult}" />
+                        <Entry Text="{Binding EntryText}" />
+                        <Button Text="Show Keyboard" Command="{Binding ShowKeyboardCommand}" />
+                        <Button Text="Hide Keyboard" Command="{Binding HideKeyboardCommand}" />
+                        <Button Text="Check Keyboard State" Command="{Binding IsKeyboardShowingCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class KeyboardExtensionsViewModel {
+                    public string OperationResult { get; set; } = "";
+                    public string EntryText { get; set; } = "";
+                    public bool SoftKeyboardOpen { get; set; }
+                    [RelayCommand] void ShowKeyboard() { SoftKeyboardOpen = true; OperationResult = "Show Succeeded"; }
+                    [RelayCommand] void HideKeyboard() { SoftKeyboardOpen = false; OperationResult = "Hide Succeeded"; }
+                    [RelayCommand] void OnIsKeyboardShowing() {
+                        OperationResult = SoftKeyboardOpen ? "Soft Input Is Currently Showing" : "Soft Input Is Currently Hidden";
+                    }
+                }
+                """),
+
+            "GravatarImageSource" => (
+                "GravatarImageSourcePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.GravatarImageSourcePage"
+                             x:DataType="local:GravatarImageSourceViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Image HeightRequest="128" WidthRequest="128">
+                            <Image.Source>
+                                <mct:GravatarImageSource Email="{Binding Email}" Image="{Binding DefaultGravatarSelected}" />
+                            </Image.Source>
+                        </Image>
+                        <Button Text="Button">
+                            <Button.ImageSource>
+                                <mct:GravatarImageSource Email="{Binding Email}" Image="{Binding DefaultGravatarSelected}" />
+                            </Button.ImageSource>
+                        </Button>
+                        <ImageButton HeightRequest="73" WidthRequest="72">
+                            <ImageButton.Source>
+                                <mct:GravatarImageSource Email="{Binding Email}" Image="{Binding DefaultGravatarSelected}" />
+                            </ImageButton.Source>
+                        </ImageButton>
+                        <mct:AvatarView BorderWidth="2" CornerRadius="32,0,0,32" HeightRequest="128" WidthRequest="128">
+                            <mct:AvatarView.Stroke>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Blue" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Stroke>
+                            <mct:AvatarView.ImageSource>
+                                <mct:GravatarImageSource Email="{Binding Email}" Image="{Binding DefaultGravatarSelected}" />
+                            </mct:AvatarView.ImageSource>
+                        </mct:AvatarView>
+                        <Entry Text="{Binding Email}" />
+                        <Picker ItemsSource="{Binding DefaultGravatarItems}" SelectedItem="{Binding DefaultGravatarSelected}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class GravatarImageSourceViewModel {
+                    public string Email { get; set; } = "";
+                    public string DefaultGravatarSelected { get; set; } = "MysteryPerson";
+                    public string[] DefaultGravatarItems { get; set; } = new[] { "MysteryPerson", "Identicon" };
+                }
+                """),
+
+            "AvatarViewBindableProperties" => (
+                "AvatarViewBindablePropertiesPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewBindablePropertiesPage"
+                             x:DataType="local:AvatarViewBindablePropertiesViewModel">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="AvatarView supports data binding." />
+                        <mct:AvatarView Text="SW" TextColor="Blue" BackgroundColor="Yellow"
+                                        ImageSource="https://aka.ms/campus.jpg" BorderWidth="4"
+                                        WidthRequest="64" HeightRequest="64" CornerRadius="32"
+                                        BorderColor="Red" FontSize="18" FontAttributes="Bold,Italic" />
+                        <mct:AvatarView Text="ZS" TextColor="Yellow" BackgroundColor="Blue"
+                                        ImageSource="avatar_icon.png" BorderWidth="2"
+                                        WidthRequest="64" HeightRequest="64" CornerRadius="32"
+                                        BorderColor="Yellow" FontSize="16" FontAttributes="Bold" />
+                        <mct:AvatarView Text="SW" TextColor="Yellow" BackgroundColor="Green"
+                                        BorderWidth="3" WidthRequest="48" HeightRequest="64"
+                                        CornerRadius="16,16,0,0" BorderColor="Pink"
+                                        FontSize="14" FontAttributes="Bold" />
+                        <mct:AvatarView Text="SL" TextColor="White" BackgroundColor="Black"
+                                        BorderWidth="0" WidthRequest="64" HeightRequest="48"
+                                        CornerRadius="0,0,16,16" BorderColor="Red"
+                                        FontSize="14" FontAttributes="Italic" />
+                        <mct:AvatarView Text="Michelle Rodriguez" TextColor="Yellow" BackgroundColor="Gray"
+                                        BorderWidth="1" WidthRequest="128" HeightRequest="72"
+                                        CornerRadius="16,0,16,0" BorderColor="Orange"
+                                        FontSize="14" FontAttributes="Italic" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewBindablePropertiesViewModel { }\n"),
+
+            "AvatarViewBorders" => (
+                "AvatarViewBordersPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewBordersPage"
+                             x:DataType="local:AvatarViewBordersViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView supports all border properties." />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black"
+                                        BorderWidth="0" WidthRequest="64" HeightRequest="64" CornerRadius="32" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black"
+                                        BorderWidth="1" BorderColor="Red"
+                                        WidthRequest="64" HeightRequest="64" CornerRadius="32" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black"
+                                        BorderWidth="5" BorderColor="Green"
+                                        WidthRequest="64" HeightRequest="64" CornerRadius="32" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black"
+                                        BorderWidth="3" WidthRequest="64" HeightRequest="64" CornerRadius="32">
+                            <mct:AvatarView.Stroke>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Blue" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Stroke>
+                        </mct:AvatarView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewBordersViewModel { }\n"),
+
+            "AvatarViewColors" => (
+                "AvatarViewColorsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewColorsPage"
+                             x:DataType="local:AvatarViewColorsViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView supports all colour properties for border, background and text." />
+                        <mct:AvatarView Text="ZS" TextColor="Green" BackgroundColor="Red" BorderColor="Yellow"
+                                        BorderWidth="1" WidthRequest="48" HeightRequest="48" CornerRadius="24" />
+                        <mct:AvatarView Text="ZS" TextColor="Blue" BackgroundColor="Green" BorderColor="Red"
+                                        BorderWidth="1" WidthRequest="48" HeightRequest="48" CornerRadius="24" />
+                        <mct:AvatarView Text="ZS" TextColor="Yellow" BackgroundColor="Blue" BorderColor="Black"
+                                        BorderWidth="1" WidthRequest="48" HeightRequest="48" CornerRadius="24" />
+                        <mct:AvatarView Text="ZS" TextColor="Black" BorderColor="Yellow"
+                                        BorderWidth="1" WidthRequest="48" HeightRequest="48" CornerRadius="24">
+                            <mct:AvatarView.Background>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStopCollection>
+                                        <GradientStop Offset="0.1" Color="Gold" />
+                                        <GradientStop Offset="1.0" Color="Red" />
+                                    </GradientStopCollection>
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Background>
+                        </mct:AvatarView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewColorsViewModel { }\n"),
+
+            "AvatarViewDayOfWeek" => (
+                "AvatarViewDayOfWeekPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewDayOfWeekPage"
+                             x:DataType="local:AvatarViewDayOfWeekViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView sample as a Day of the Week." />
+                        <mct:AvatarView Text="MON" TextColor="Black" BackgroundColor="#ABDEE6" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="TUE" TextColor="Black" BackgroundColor="#CBAACB" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="WED" TextColor="Black" BackgroundColor="#FFFF85" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="THU" TextColor="Black" BackgroundColor="#FFCC86" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="FRI" TextColor="Black" BackgroundColor="#F3B0C3" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="SAT" TextColor="Black" BackgroundColor="#CCE2CB" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                        <mct:AvatarView Text="SUN" TextColor="Black" BackgroundColor="#97C1A9" BorderColor="Black"
+                                        BorderWidth="1" FontSize="14" WidthRequest="48" HeightRequest="48" CornerRadius="12" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewDayOfWeekViewModel { }\n"),
+
+            "AvatarViewImages" => (
+                "AvatarViewImagesPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewImagesPage"
+                             x:DataType="local:AvatarViewImagesViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView can use local or URL image sources." />
+                        <Button Text="Set Image Source" Command="{Binding SetImageSourceButtonClickedCommand}" />
+                        <mct:AvatarView Text="AV" ImageSource="avatar_icon.png" WidthRequest="32" HeightRequest="32" CornerRadius="16" />
+                        <mct:AvatarView Text="ZS" ImageSource="avatar_icon.png" WidthRequest="32" HeightRequest="32" CornerRadius="16" />
+                        <mct:AvatarView Text="ZS" ImageSource="https://aka.ms/campus.jpg" WidthRequest="48" HeightRequest="48" CornerRadius="24" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class AvatarViewImagesViewModel {
+                    public string Status { get; set; } = "";
+                    public string DelayedSource { get; set; } = "";
+                    [RelayCommand] void SetImageSourceButtonClicked() { DelayedSource = "avatar_icon.png"; }
+                }
+                """),
+
+            "AvatarViewKeyboard" => (
+                "AvatarViewKeyboardPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewKeyboardPage"
+                             x:DataType="local:AvatarViewKeyboardViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <VerticalStackLayout.Resources>
+                            <ResourceDictionary>
+                                <Style x:Key="AvatarViewSamplesBase" TargetType="mct:AvatarView">
+                                    <Setter Property="BackgroundColor" Value="Black" />
+                                    <Setter Property="Text" Value="ZS" />
+                                    <Setter Property="TextColor" Value="White" />
+                                    <Setter Property="BorderColor" Value="White" />
+                                </Style>
+                                <Style x:Key="KeyboardKey" BasedOn="{StaticResource AvatarViewSamplesBase}" TargetType="mct:AvatarView">
+                                    <Setter Property="CornerRadius" Value="24,24,24,24" />
+                                    <Setter Property="WidthRequest" Value="48" />
+                                    <Setter Property="HeightRequest" Value="32" />
+                                    <Setter Property="BorderColor" Value="White" />
+                                    <Setter Property="TextColor" Value="White" />
+                                </Style>
+                                <Style x:Key="KeyboardKeyNumber" BasedOn="{StaticResource KeyboardKey}" TargetType="mct:AvatarView">
+                                    <Setter Property="BackgroundColor" Value="#80AA0000" />
+                                </Style>
+                                <Style x:Key="KeyboardKeyChar" BasedOn="{StaticResource KeyboardKey}" TargetType="mct:AvatarView">
+                                    <Setter Property="BackgroundColor" Value="#30AA0000" />
+                                </Style>
+                                <Style x:Key="SampleKeyboard" TargetType="Grid">
+                                    <Setter Property="Padding" Value="4" />
+                                    <Setter Property="BackgroundColor" Value="Red" />
+                                    <Setter Property="ColumnSpacing" Value="4" />
+                                    <Setter Property="RowSpacing" Value="4" />
+                                </Style>
+                            </ResourceDictionary>
+                        </VerticalStackLayout.Resources>
+                        <Label Text="AvatarView sample as a Keyboard." />
+                        <Grid Style="{StaticResource SampleKeyboard}"
+                              RowDefinitions="40,40,40,40" ColumnDefinitions="56,56,56">
+                            <mct:AvatarView Grid.Row="0" Grid.Column="0" Text="1" Style="{StaticResource KeyboardKeyNumber}" WidthRequest="48" HeightRequest="32" />
+                            <mct:AvatarView Grid.Row="0" Grid.Column="1" Text="2" Style="{StaticResource KeyboardKeyNumber}" WidthRequest="48" HeightRequest="32" />
+                            <mct:AvatarView Grid.Row="0" Grid.Column="2" Text="3" Style="{StaticResource KeyboardKeyNumber}" WidthRequest="48" HeightRequest="32" />
+                            <mct:AvatarView Grid.Row="3" Grid.Column="0" Text="," Style="{StaticResource KeyboardKeyChar}" WidthRequest="48" HeightRequest="32" />
+                            <mct:AvatarView Grid.Row="3" Grid.Column="1" Text="0" Style="{StaticResource KeyboardKeyNumber}" WidthRequest="48" HeightRequest="32" />
+                            <mct:AvatarView Grid.Row="3" Grid.Column="2" Text="." Style="{StaticResource KeyboardKeyChar}" WidthRequest="48" HeightRequest="32" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewKeyboardViewModel { }\n"),
+
+            "AvatarViewRating" => (
+                "AvatarViewRatingPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewRatingPage"
+                             x:DataType="local:AvatarViewRatingViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView sample as a Ratings." />
+                        <mct:AvatarView Text="1" TextColor="Black" BorderColor="Silver" WidthRequest="48" HeightRequest="48"
+                                        StrokeShape="Polyline 24,0 29,16 48,18 34,30 38,48 24,37 10,48 14,30 0,18 19,16">
+                            <mct:AvatarView.Background>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Gold" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Background>
+                        </mct:AvatarView>
+                        <mct:AvatarView Text="5" TextColor="Black" BorderColor="Silver" WidthRequest="48" HeightRequest="48"
+                                        StrokeShape="Polyline 24,0 29,16 48,18 34,30 38,48 24,37 10,48 14,30 0,18 19,16">
+                            <mct:AvatarView.Background>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Gold" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Background>
+                            <mct:AvatarView.Clip>
+                                <RectangleGeometry Rect="0,0,24,48" />
+                            </mct:AvatarView.Clip>
+                        </mct:AvatarView>
+                        <mct:AvatarView Text="1" ImageSource="avatar_icon.png" WidthRequest="48" HeightRequest="48"
+                                        StrokeShape="Polyline 24,0 29,16 48,18 34,30 38,48 24,37 10,48 14,30 0,18 19,16">
+                            <mct:AvatarView.Background>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Gold" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Background>
+                        </mct:AvatarView>
+                        <mct:AvatarView Text="2" ImageSource="https://aka.ms/campus.jpg" WidthRequest="48" HeightRequest="48"
+                                        StrokeShape="Polyline 24,0 29,16 48,18 34,30 38,48 24,37 10,48 14,30 0,18 19,16">
+                            <mct:AvatarView.Background>
+                                <LinearGradientBrush EndPoint="0,1">
+                                    <GradientStop Offset="0.1" Color="Gold" />
+                                    <GradientStop Offset="1.0" Color="Red" />
+                                </LinearGradientBrush>
+                            </mct:AvatarView.Background>
+                        </mct:AvatarView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewRatingViewModel { }\n"),
+
+            "AvatarViewShadows" => (
+                "AvatarViewShadowsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewShadowsPage"
+                             x:DataType="local:AvatarViewShadowsViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView supports the Shadow property." />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="32" BorderWidth="1">
+                            <mct:AvatarView.Shadow>
+                                <Shadow Brush="Red" Opacity="0.5" Radius="10" Offset="10,10" />
+                            </mct:AvatarView.Shadow>
+                        </mct:AvatarView>
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="16" BorderWidth="1">
+                            <mct:AvatarView.Shadow>
+                                <Shadow Brush="Green" Opacity="0.5" Radius="10" Offset="10,10" />
+                            </mct:AvatarView.Shadow>
+                        </mct:AvatarView>
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="32,32,32,0" BorderWidth="1"
+                                        Rotation="45">
+                            <mct:AvatarView.Shadow>
+                                <Shadow Brush="Teal" Opacity="0.5" Radius="10" Offset="10,10" />
+                            </mct:AvatarView.Shadow>
+                        </mct:AvatarView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewShadowsViewModel { }\n"),
+
+            "AvatarViewShapes" => (
+                "AvatarViewShapesPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewShapesPage"
+                             x:DataType="local:AvatarViewShapesViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView supports the .NET MAUI CornerRadius property to modify its shape." />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="24" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="12" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="24,24,0,0" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="48" HeightRequest="48" CornerRadius="24,24,24,0" BorderWidth="1"
+                                        Rotation="45" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewShapesViewModel { }\n"),
+
+            "AvatarViewSizes" => (
+                "AvatarViewSizesPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AvatarViewSizesPage"
+                             x:DataType="local:AvatarViewSizesViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="AvatarView can be set to any size and supports font properties." />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="16" HeightRequest="16" CornerRadius="8" FontSize="6" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="32" HeightRequest="32" CornerRadius="16" FontSize="8"
+                                        FontAttributes="Italic" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="64" HeightRequest="64" CornerRadius="32" BorderWidth="1" />
+                        <mct:AvatarView Text="ZS" TextColor="White" BackgroundColor="Black" BorderColor="White"
+                                        WidthRequest="128" HeightRequest="128" CornerRadius="64" FontSize="24"
+                                        FontAttributes="Bold" BorderWidth="1" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarViewSizesViewModel { }\n"),
+
+            "StylePopup" => (
+                "StylePopupPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StylePopupPage"
+                             x:DataType="local:StylePopupViewModel">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="This sample demonstrates various ways of using applying a Style to a Popup" />
+                        <Button Text="Implicit Style" Command="{Binding DisplayImplicitStylePopupCommand}" />
+                        <Button Text="Explicit Style" Command="{Binding DisplayExplicitStylePopupCommand}" />
+                        <Button Text="Dynamic Style" Command="{Binding DisplayDynamicStylePopupCommand}" />
+                        <Button Text="Close" Command="{Binding ClosePopupCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class StylePopupViewModel {
+                    public bool IsPopupOpen { get; set; }
+                    public string PopupTitle { get; set; } = "";
+                    public string PopupBody { get; set; } = "";
+                    public string PopupAccent { get; set; } = "#1976D2";
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void DisplayImplicitStylePopup() { }
+                    [RelayCommand] void DisplayExplicitStylePopup() { }
+                    [RelayCommand] void DisplayDynamicStylePopup() { }
+                    [RelayCommand] void ClosePopup() { }
+                }
+                """),
+
+            "PopupSizingIssues" => (
+                "PopupSizingIssuesPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.PopupSizingIssuesPage"
+                             x:DataType="local:PopupSizingIssuesViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Select a container to show a popup" />
+                        <Label Text="{Binding SelectedContainer}" />
+                        <Button Text="Select Container" Command="{Binding SelectContainerCommand}" CommandParameter="VerticalStackLayout" />
+                        <Button Text="Show Popup" Command="{Binding ShowPopupCommand}" />
+                        <Button Text="Close" Command="{Binding ClosePopupCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class PopupSizingIssuesViewModel {
+                    public string SelectedContainer { get; set; } = "VerticalStackLayout";
+                    public bool IsPopupOpen { get; set; }
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void ShowPopup() { }
+                    [RelayCommand] void SelectContainer(string value) { SelectedContainer = value; }
+                    [RelayCommand] void ClosePopup() { }
+                }
+                """),
+
+            "ShowPopupInOnAppearing" => (
+                "ShowPopupInOnAppearingPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ShowPopupInOnAppearingPage"
+                             x:DataType="local:ShowPopupInOnAppearingViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Appearing popup sample" />
+                        <Label Text="{Binding Status}" />
+                        <Button Text="Show Appearing Popup" Command="{Binding ShowAppearingPopupCommand}" />
+                        <Button Text="Close" Command="{Binding ClosePopupCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class ShowPopupInOnAppearingViewModel {
+                    public bool HasPopupBeenShown { get; set; }
+                    public bool IsPopupOpen { get; set; }
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void ShowAppearingPopup() { }
+                    [RelayCommand] void ClosePopup() { }
+                }
+                """),
+
+            "Popups" => (
+                "PopupsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.PopupsPage"
+                             x:DataType="local:PopupsViewModel">
+                    <ScrollView>
+                        <VerticalStackLayout Spacing="12">
+                            <Button Text="Simple Popup" Command="{Binding HandleSimplePopupButtonClickedCommand}" />
+                            <Button Text="Close" Command="{Binding ClosePopupCommand}" />
+                            <Button Text="Close Outside" Command="{Binding ClosePopupOutsideCommand}" />
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class PopupsViewModel {
+                    public bool IsPopupOpen { get; set; }
+                    public bool AllowOutsideDismiss { get; set; } = true;
+                    public string PopupKind { get; set; } = "";
+                    public string PopupTitle { get; set; } = "";
+                    public string PopupBody { get; set; } = "";
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void HandleSimplePopupButtonClicked() { }
+                    [RelayCommand] void ClosePopup() { }
+                    [RelayCommand] void ClosePopupOutside() { }
+                }
+                """),
+
+            "AppTheme" => (
+                "AppThemePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.AppThemePage"
+                             x:DataType="local:AppThemeViewModel">
+                    <ContentPage.Resources>
+                        <mct:AppThemeColor Light="Green" Dark="Red" x:Key="LabelTextColor" />
+                        <mct:AppThemeObject Light="dotnet_bot.png" Dark="avatar_icon.png" x:Key="ImageSource" />
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="14">
+                        <Label Text="This color comes from the resource dictionary!"
+                               TextColor="{mct:AppThemeResource LabelTextColor}" />
+                        <Image WidthRequest="100" HeightRequest="100"
+                               Source="{mct:AppThemeResource ImageSource}" />
+                        <HorizontalStackLayout>
+                            <Switch Toggled="Switch_Toggled" />
+                            <Label Text="Toggle Dark/Light Theme" />
+                        </HorizontalStackLayout>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class AppThemeViewModel {
+                }
+                """),
+
+            "NavigationBar" => (
+                "NavigationBarPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.NavigationBarPage"
+                             x:DataType="local:NavigationBarViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Slide to change NavigationBar color" />
+                        <Slider Value="{Binding RedSliderValue}" Minimum="0" Maximum="255" />
+                        <Slider Value="{Binding GreenSliderValue}" Minimum="0" Maximum="255" />
+                        <Slider Value="{Binding BlueSliderValue}" Minimum="0" Maximum="255" />
+                        <Label Text="{Binding NavigationBarStyle}" />
+                        <Button Text="Set Red" Command="{Binding SetRedCommand}" />
+                        <Button Text="Set Green" Command="{Binding SetGreenCommand}" />
+                        <Button Text="Set Blue" Command="{Binding SetBlueCommand}" />
+                        <Button Text="Set Style" Command="{Binding SetStyleCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class NavigationBarViewModel {
+                    public int RedSliderValue { get; set; }
+                    public int GreenSliderValue { get; set; }
+                    public int BlueSliderValue { get; set; }
+                    public string NavigationBarStyle { get; set; } = "Default";
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void SetRed() { }
+                    [RelayCommand] void SetGreen() { }
+                    [RelayCommand] void SetBlue() { }
+                    [RelayCommand] void SetStyle() { }
+                }
+                """),
+
+            "MediaElement" => (
+                "MediaElementPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.MediaElementPage"
+                             x:DataType="local:MediaElementViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding Status}" />
+                        <Button Text="Play" Command="{Binding PlayClickedCommand}" />
+                        <Button Text="Pause" Command="{Binding PauseClickedCommand}" />
+                        <Button Text="Stop" Command="{Binding StopClickedCommand}" />
+                        <Button Text="Mute" Command="{Binding MuteClickedCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class MediaElementViewModel {
+                    public bool IsPlaying { get; set; }
+                    public bool ShouldMute { get; set; }
+                    public string Position { get; set; } = "0:00";
+                    public string Status { get; set; } = "Ready";
+                    [RelayCommand] void PlayClicked() { }
+                    [RelayCommand] void PauseClicked() { }
+                    [RelayCommand] void StopClicked() { }
+                    [RelayCommand] void MuteClicked() { }
+                }
+                """),
+
+            "DrawingView" => (
+                "DrawingViewPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.DrawingViewPage"
+                             x:DataType="local:DrawingViewViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding Status}" />
+                        <Button Text="Add new line" Command="{Binding AddNewLineCommand}" />
+                        <Button Text="Clear all lines" Command="{Binding ClearLinesCommand}" />
+                        <Button Text="Load points" Command="{Binding LoadPointsButtonClickedCommand}" />
+                        <mct:DrawingView LineColor="Green" LineWidth="5" WidthRequest="300" HeightRequest="200" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                using System.Collections.Generic;
+                public partial class DrawingViewViewModel {
+                    public List<string> Lines { get; set; } = new();
+                    public double CanvasWidth { get; set; } = 300;
+                    public double CanvasHeight { get; set; } = 200;
+                    public int LineCount { get; set; }
+                    public string Logs { get; set; } = "";
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void AddNewLine() { }
+                    [RelayCommand] void ClearLines() { }
+                    [RelayCommand] void LoadPointsButtonClicked() { }
+                }
+                """),
+
+            "ImageView" => (
+                "ImageViewPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ImageViewPage"
+                             x:DataType="local:ImageViewViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Image Source="{Binding SelectedImage}" />
+                        <Button Text="dotnet_bot" Command="{Binding SelectImageCommand}" CommandParameter="dotnet_bot.png" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class ImageViewViewModel {
+                    public string SelectedImage { get; set; } = "dotnet_bot.png";
+                    public string Status { get; set; } = "dotnet_bot.png";
+                    [RelayCommand] void SelectImage(string value) { SelectedImage = value; }
+                }
+                """),
+
+            "SemanticOrderView" => (
+                "SemanticOrderViewPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SemanticOrderViewPage"
+                             x:DataType="local:SemanticOrderViewViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding Status}" />
+                        <Button Text="Reorder" Command="{Binding ReorderCommand}" />
+                        <Button Text="Reset" Command="{Binding ResetOrderCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                using System.Collections.Generic;
+                public partial class SemanticOrderViewViewModel {
+                    public List<string> Order { get; set; } = new() { "Title", "Description", "Action" };
+                    public string Status { get; set; } = "Default order";
+                    [RelayCommand] void Reorder() { }
+                    [RelayCommand] void ResetOrder() { }
+                }
+                """),
+
+            "RatingViewXaml" => (
+                "RatingViewXamlPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.RatingViewXamlPage"
+                             x:DataType="local:RatingViewXamlViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="{Binding Status}" />
+                        <Button Text="+" Command="{Binding IncRatingCommand}" />
+                        <Button Text="-" Command="{Binding DecRatingCommand}" />
+                        <Button Text="Max+" Command="{Binding IncMaxCommand}" />
+                        <Button Text="Max-" Command="{Binding DecMaxCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class RatingViewXamlViewModel {
+                    public int Rating { get; set; } = 3;
+                    public int MaximumRatings { get; set; } = 5;
+                    public string Shape { get; set; } = "Star";
+                    public string Status { get; set; } = "Rating 3 / 5";
+                    [RelayCommand] void IncRating() { }
+                    [RelayCommand] void DecRating() { }
+                    [RelayCommand] void IncMax() { }
+                    [RelayCommand] void DecMax() { }
+                }
+                """),
+
+            _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
+        };
+
+        File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml"), xaml);
+        File.WriteAllText(Path.Combine(mauiDir, pageName.Replace("Page", "ViewModel") + ".cs"), vm);
+    }
+
+    private static (string PageName, string Xaml, string Vm) BehaviorEntryPage(
+        string pageStem,
+        string behaviorType)
+    {
+        var pageName = pageStem + "Page";
+        var vmName = pageStem + "ViewModel";
+        var xaml = $$"""
+            <?xml version="1.0" encoding="utf-8" ?>
+            <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                         xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                         xmlns:local="clr-namespace:Test"
+                         x:Class="Test.{{pageName}}"
+                         x:DataType="local:{{vmName}}">
+                <Entry Placeholder="{{behaviorType}}">
+                    <Entry.Behaviors>
+                        <mct:{{behaviorType}} />
+                    </Entry.Behaviors>
+                </Entry>
+            </ContentPage>
+            """;
+        var vm = $"namespace Test;\npublic partial class {vmName} {{ }}\n";
+        return (pageName, xaml, vm);
+    }
+}

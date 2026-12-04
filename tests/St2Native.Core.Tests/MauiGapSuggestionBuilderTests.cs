@@ -52,7 +52,7 @@ public class MauiGapSuggestionBuilderTests
             null,
             "NuGet:CommunityToolkit.Maui",
             "External NuGet package 'CommunityToolkit.Maui' is not automatically migrated.",
-            "Expose needed APIs via smallsharp.interop.json.");
+            "Expose needed APIs via talkdsl.interop.json.");
 
         var suggestion = MauiGapSuggestionBuilder.FromDiagnostic(diagnostic);
 
@@ -60,7 +60,7 @@ public class MauiGapSuggestionBuilderTests
         Assert.Contains("CommunityToolkit.Maui", suggestion.SuggestedSmalltalk);
         Assert.Contains("nativeLibraries", suggestion.SuggestedInterop);
         Assert.Contains("CommunityToolkit.Maui", suggestion.SuggestedInterop);
-        Assert.Contains("smallsharp.interop.json", suggestion.SuggestedHostNotes);
+        Assert.Contains("talkdsl.interop.json", suggestion.SuggestedHostNotes);
         Assert.Contains("NuGet", suggestion.AgentPrompt);
     }
 

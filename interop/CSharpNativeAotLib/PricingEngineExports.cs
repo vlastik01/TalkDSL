@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace SmallSharp.NativeAotLib;
+namespace TalkDSL.NativeAotLib;
 
 public static class PricingEngineExports
 {

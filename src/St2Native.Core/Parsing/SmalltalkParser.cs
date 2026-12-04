@@ -130,10 +130,22 @@ public partial class SmalltalkParser
             char c = text[i];
             if (c == '\'')
             {
+                if (inString && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    i++;
+                    continue;
+                }
                 inString = !inString;
                 continue;
             }
             if (inString) continue;
+            if (c == '"')
+            {
+                i++;
+                while (i < text.Length && text[i] != '"')
+                    i++;
+                continue;
+            }
             if (c == '[') depth++;
             else if (c == ']')
             {

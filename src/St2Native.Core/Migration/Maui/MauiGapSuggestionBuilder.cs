@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace St2Native.Core.Migration.Maui;
 
 /// <summary>
-/// Deterministic templates that turn migration gaps into copy-pasteable SmallSharp stubs.
+/// Deterministic templates that turn migration gaps into copy-pasteable TalkDSL stubs.
 /// </summary>
 public static class MauiGapSuggestionBuilder
 {
@@ -48,15 +48,39 @@ public static class MauiGapSuggestionBuilder
         }
     }
 
-    public static IReadOnlyList<string> WriteGapFiles(string outputDir, MauiMigrationResult result)
+    public static IReadOnlyList<string> WriteGapFiles(
+        string outputDir,
+        MauiMigrationResult result,
+        IReadOnlyList<MauiResolvedGapStore.ResolvedGap>? preservedResolved = null)
     {
+        preservedResolved ??= MauiResolvedGapStore.MergeLocalAndCatalog(
+            MauiResolvedGapStore.LoadResolved(outputDir),
+            MauiResolvedGapStore.LoadCatalog());
+        MauiResolvedGapStore.DemoteResolvedDiagnostics(result, preservedResolved);
+
         var gaps = result.Diagnostics
             .Where(d => d.Severity == MauiDiagnosticSeverity.Gap && d.GapSuggestion is not null)
             .ToList();
-        if (gaps.Count == 0)
-            return Array.Empty<string>();
 
         var dir = Path.Combine(outputDir, "MigrationGaps");
+        // Only materialize resolved docs that belong to this project (local remigrate or
+        // catalog hits that matched a diagnostic subject) — not the entire user catalog.
+        var localSubjects = new HashSet<string>(
+            MauiResolvedGapStore.LoadResolved(outputDir).Select(r => r.Subject),
+            StringComparer.OrdinalIgnoreCase);
+        var diagnosticSubjects = new HashSet<string>(
+            result.Diagnostics.Select(d => d.Subject),
+            StringComparer.OrdinalIgnoreCase);
+        var toWriteResolved = preservedResolved
+            .Where(r => localSubjects.Contains(r.Subject) || diagnosticSubjects.Contains(r.Subject))
+            .GroupBy(x => x.Subject, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+
+        var preservedSubjects = new HashSet<string>(
+            toWriteResolved.Select(r => r.Subject),
+            StringComparer.OrdinalIgnoreCase);
+
         if (Directory.Exists(dir))
         {
             foreach (var old in Directory.EnumerateFiles(dir, "*.md"))
@@ -68,8 +92,27 @@ public static class MauiGapSuggestionBuilder
 
         var written = new List<string>();
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var r in toWriteResolved)
+        {
+            var preferredStem = Path.GetFileNameWithoutExtension(r.PreferredFileName ?? "");
+            string fileName;
+            if (!string.IsNullOrWhiteSpace(preferredStem) && usedNames.Add(preferredStem))
+                fileName = preferredStem + ".md";
+            else
+                fileName = UniqueFileName(SanitizeFileName(r.Subject), usedNames) + ".md";
+            var path = Path.Combine(dir, fileName);
+            File.WriteAllText(path, r.Markdown);
+            written.Add(path);
+            result.GapSuggestionFiles.Add(path);
+            result.GeneratedFiles.Add(path);
+        }
+
         foreach (var d in gaps)
         {
+            if (preservedSubjects.Contains(d.Subject))
+                continue; // resolved via local or catalog — do not emit a fresh open TODO stub
+
             var fileName = UniqueFileName(SanitizeFileName(d.Subject), usedNames) + ".md";
             var path = Path.Combine(dir, fileName);
             File.WriteAllText(path, FormatGapMarkdown(d));
@@ -191,7 +234,7 @@ public static class MauiGapSuggestionBuilder
         return new MauiGapSuggestion(
             MauiGapCategory.Other,
             $"\"TODO migration gap: {subject}\"\n\"{d.Message}\"\n^ model",
-            d.Suggestion ?? "Review the MAUI source and lower into MVU props, messages, or Platforms/*.st / smallsharp.interop.json.",
+            d.Suggestion ?? "Review the MAUI source and lower into MVU props, messages, or Platforms/*.st / talkdsl.interop.json.",
             null,
             AgentPromptFor(MauiGapCategory.Other, subject, "View", "todoGap", d.SourceFile, d.Line ?? 0));
     }
@@ -219,7 +262,7 @@ public static class MauiGapSuggestionBuilder
         return new MauiGapSuggestion(
             MauiGapCategory.NuGet,
             st,
-            $"Package '{package}' is not migrated. Port needed APIs into smallsharp.interop.json / CSharpNativeAotLib, then call them from update: via Cmd/Task.",
+            $"Package '{package}' is not migrated. Port needed APIs into talkdsl.interop.json / CSharpNativeAotLib, then call them from update: via Cmd/Task.",
             interop,
             AgentPromptFor(MauiGapCategory.NuGet, package, "App", $"call{MauiNaming.ToPascalCase(safe)}", d.SourceFile, d.Line ?? 0));
     }
@@ -228,7 +271,7 @@ public static class MauiGapSuggestionBuilder
     {
         var st =
             "\"Platform-specific MAUI code was detected under Platforms/.\"\n" +
-            "\"Port each custom file into matching SmallSharp platform extensions:\"\n" +
+            "\"Port each custom file into matching TalkDSL platform extensions:\"\n" +
             "\"  Platforms/iOS/*.ios.st\"\n" +
             "\"  Platforms/Android/*.android.st\"\n" +
             "\"  Platforms/macOS/*.macos.st\"\n" +
@@ -249,7 +292,7 @@ public static class MauiGapSuggestionBuilder
         return new MauiGapSuggestion(
             MauiGapCategory.Platform,
             st,
-            "SmallSharp does not run MAUI Platform*.cs. Re-implement needed native hooks as .ios.st / .android.st / .macos.st / .win.st or interop.",
+            "TalkDSL does not run MAUI Platform*.cs. Re-implement needed native hooks as .ios.st / .android.st / .macos.st / .win.st or interop.",
             interop,
             AgentPromptFor(MauiGapCategory.Platform, "PlatformFiles", "App", "platformPort", d.SourceFile, d.Line ?? 0));
     }
@@ -261,7 +304,7 @@ public static class MauiGapSuggestionBuilder
         var st =
             $"\"Unmapped MAUI control/handler '{subject}' → declare a widget kind and host case.\"\n" +
             $"add: ({kind} new\n" +
-            $"    \"TODO: map MAUI bindable properties to SmallSharp cascades\"\n" +
+            $"    \"TODO: map MAUI bindable properties to TalkDSL cascades\"\n" +
             $"    yourself);";
 
         var host =
@@ -302,7 +345,7 @@ public static class MauiGapSuggestionBuilder
     {
         var loc = line > 0 ? $"{sourceFile}:{line}" : sourceFile;
         return
-            $"SmallSharp MAUI migration gap ({category}).\n" +
+            $"TalkDSL MAUI migration gap ({category}).\n" +
             $"Source: {loc}\n" +
             $"MAUI type: {sourceType} on <{control}>\n" +
             $"Suggested message: #{msg}\n" +

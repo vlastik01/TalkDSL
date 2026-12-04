@@ -11,12 +11,14 @@ internal static class CSharpCodegenHelpers
 {
     internal static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
     {
-        "spacing:", "padding:", "backgroundColor:", "foregroundColor:", "color:",
+        "spacing:", "padding:", "margin:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
         "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
-        "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:"
+        "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
+        "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
+        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:"
     };
 
     internal static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
@@ -86,18 +88,18 @@ internal static class CSharpCodegenHelpers
     internal static void EmitSharedRuntimeClasses(StringBuilder sb)
     {
         sb.AppendLine("""
-public readonly record struct SmallSharpSymbol(string Name)
+public readonly record struct TalkDSLSymbol(string Name)
 {
     public override string ToString() => $"#{Name}";
 }
 
-public sealed class SmallSharpWidget
+public sealed class TalkDSLWidget
 {
     public string Kind { get; }
     public Dictionary<string, object?> Props { get; } = new(StringComparer.Ordinal);
-    public List<SmallSharpWidget> Children { get; } = new();
+    public List<TalkDSLWidget> Children { get; } = new();
 
-    public SmallSharpWidget(string kind) => Kind = kind;
+    public TalkDSLWidget(string kind) => Kind = kind;
 
     public object? GetProp(string key)
     {
@@ -111,33 +113,33 @@ public sealed class SmallSharpWidget
     }
 
     public string StringProp(string key, string fallback = "")
-        => GetProp(key) is { } v ? SmallSharpRuntime.AsString(v) : fallback;
+        => GetProp(key) is { } v ? TalkDSLRuntime.AsString(v) : fallback;
 
     public double DoubleProp(string key, double fallback = 0.0)
-        => GetProp(key) is { } v ? SmallSharpRuntime.Double(v) : fallback;
+        => GetProp(key) is { } v ? TalkDSLRuntime.Double(v) : fallback;
 
     public bool TryGetDoubleProp(string key, out double value)
     {
         var raw = GetProp(key);
         if (raw is not null)
         {
-            value = SmallSharpRuntime.Double(raw);
+            value = TalkDSLRuntime.Double(raw);
             return true;
         }
         value = 0.0;
         return false;
     }
 
-    public bool BoolProp(string key) => SmallSharpRuntime.Bool(GetProp(key));
+    public bool BoolProp(string key) => TalkDSLRuntime.Bool(GetProp(key));
 
     public override string ToString() => $"a {Kind}(children: {Children.Count})";
 }
 
-public static class SmallSharpRuntime
+public static class TalkDSLRuntime
 {
     public static object? WidgetProp(object? target, string key, object? value)
     {
-        if (target is SmallSharpWidget w)
+        if (target is TalkDSLWidget w)
         {
             w.Props[key] = value;
             return w;
@@ -147,7 +149,7 @@ public static class SmallSharpRuntime
 
     public static object? WidgetFlag(object? target, string flag)
     {
-        if (target is SmallSharpWidget w)
+        if (target is TalkDSLWidget w)
         {
             w.Props[flag] = true;
             return w;
@@ -157,7 +159,7 @@ public static class SmallSharpRuntime
 
     public static object? WidgetAdd(object? target, object? child)
     {
-        if (target is SmallSharpWidget w && child is SmallSharpWidget c)
+        if (target is TalkDSLWidget w && child is TalkDSLWidget c)
         {
             w.Children.Add(c);
             return w;
@@ -167,10 +169,10 @@ public static class SmallSharpRuntime
 
     public static object? WidgetSetChild(object? target, int index, object? child)
     {
-        if (target is SmallSharpWidget w && child is SmallSharpWidget c)
+        if (target is TalkDSLWidget w && child is TalkDSLWidget c)
         {
             while (w.Children.Count <= index)
-                w.Children.Add(new SmallSharpWidget(""));
+                w.Children.Add(new TalkDSLWidget(""));
             w.Children[index] = c;
             return w;
         }
@@ -187,7 +189,7 @@ public static class SmallSharpRuntime
 
     public static string KeyString(object? key) => key switch
     {
-        SmallSharpSymbol sym => sym.Name,
+        TalkDSLSymbol sym => sym.Name,
         string s => s,
         _ => AsString(key)
     };
@@ -278,7 +280,7 @@ public static class SmallSharpRuntime
     {
         null => "nil",
         string s => s,
-        SmallSharpSymbol sym => sym.ToString(),
+        TalkDSLSymbol sym => sym.ToString(),
         int i => i.ToString(System.Globalization.CultureInfo.InvariantCulture),
         long l => l.ToString(System.Globalization.CultureInfo.InvariantCulture),
         double d => d.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -290,7 +292,7 @@ public static class SmallSharpRuntime
     {
         null => "nil",
         string s => $"'{s}'",
-        SmallSharpSymbol sym => sym.ToString(),
+        TalkDSLSymbol sym => sym.ToString(),
         bool b => b ? "true" : "false",
         IDictionary<string, object?> dict => "#{ " + string.Join(". ", dict.Select(kv => $"#{kv.Key} -> {FormatValue(kv.Value)}")) + " }",
         IList<object?> list => "#( " + string.Join(" ", list.Select(FormatValue)) + " )",
@@ -329,11 +331,11 @@ public static class SmallSharpRuntime
         if (lhs is null && rhs is null) return true;
         if (lhs is null || rhs is null) return false;
         if (ReferenceEquals(lhs, rhs)) return true;
-        if (lhs is SmallSharpOption oa && rhs is SmallSharpOption ob)
+        if (lhs is TalkDSLOption oa && rhs is TalkDSLOption ob)
             return oa.IsSome == ob.IsSome && (!oa.IsSome || Eq(oa.Value, ob.Value));
-        if (lhs is SmallSharpResult ra && rhs is SmallSharpResult rb)
+        if (lhs is TalkDSLResult ra && rhs is TalkDSLResult rb)
             return ra.IsOk == rb.IsOk && (ra.IsOk ? Eq(ra.Value, rb.Value) : Eq(ra.Error, rb.Error));
-        if (lhs is SmallSharpSymbol sa && rhs is SmallSharpSymbol sb) return sa == sb;
+        if (lhs is TalkDSLSymbol sa && rhs is TalkDSLSymbol sb) return sa == sb;
         if (lhs is string a && rhs is string b) return string.Equals(a, b, StringComparison.Ordinal);
         if (lhs is int ia && rhs is int ib) return ia == ib;
         if (lhs is double da && rhs is double db) return da == db;
@@ -350,8 +352,8 @@ public static class SmallSharpRuntime
 
     public static object? CallBlock(object? block) => block switch
     {
-        SmallSharpOption opt => opt.IsSome ? opt.Value : null,
-        SmallSharpResult res => res.IsOk ? res.Value : null,
+        TalkDSLOption opt => opt.IsSome ? opt.Value : null,
+        TalkDSLResult res => res.IsOk ? res.Value : null,
         Func<object?> fn0 => fn0(),
         Func<object?, object?> fn1 => fn1(null),
         Action act0 => InvokeAction(act0),
@@ -382,28 +384,28 @@ public static class SmallSharpRuntime
 
     public static object? Match(object? subject, params (object? Pattern, object? Branch)[] cases)
     {
-        if (subject is SmallSharpOption opt)
+        if (subject is TalkDSLOption opt)
         {
             var tag = opt.IsSome ? "some" : "none";
             foreach (var (pattern, branch) in cases)
             {
-                if (pattern is SmallSharpSymbol sym && sym.Name == tag)
+                if (pattern is TalkDSLSymbol sym && sym.Name == tag)
                     return opt.IsSome ? CallBlock(branch, opt.Value) : CallBlock(branch);
             }
         }
-        else if (subject is SmallSharpResult res)
+        else if (subject is TalkDSLResult res)
         {
             var tag = res.IsOk ? "ok" : "error";
             foreach (var (pattern, branch) in cases)
             {
-                if (pattern is SmallSharpSymbol sym && sym.Name == tag)
+                if (pattern is TalkDSLSymbol sym && sym.Name == tag)
                     return res.IsOk ? CallBlock(branch, res.Value) : CallBlock(branch, res.Error);
             }
         }
         object? wildcard = null;
         foreach (var (pattern, branch) in cases)
         {
-            if (pattern is SmallSharpSymbol sym && sym.Name == "_")
+            if (pattern is TalkDSLSymbol sym && sym.Name == "_")
             {
                 wildcard = branch;
                 continue;
@@ -414,17 +416,17 @@ public static class SmallSharpRuntime
         return wildcard is not null ? CallBlock(wildcard, subject) : null;
     }
 
-    public static SmallSharpOption CoerceOption(object? val) => val switch
+    public static TalkDSLOption CoerceOption(object? val) => val switch
     {
-        SmallSharpOption o => o,
-        null => SmallSharpOption.None,
-        _ => SmallSharpOption.Some(val)
+        TalkDSLOption o => o,
+        null => TalkDSLOption.None,
+        _ => TalkDSLOption.Some(val)
     };
 
-    public static SmallSharpResult CoerceResult(object? val) => val switch
+    public static TalkDSLResult CoerceResult(object? val) => val switch
     {
-        SmallSharpResult r => r,
-        _ => SmallSharpResult.Ok(val)
+        TalkDSLResult r => r,
+        _ => TalkDSLResult.Ok(val)
     };
 
     public static List<object?> CoerceList(object? val) => val switch
@@ -454,48 +456,48 @@ public static class SmallSharpRuntime
     public static object? MonadMerge(object? builder, object? first, object? second, object? fn)
         => builder is ComputationBuilder b ? b.MergeWithDo(first, second, fn) : CallBlock(fn, first, second);
 
-    public static bool IsSome(object? x) => x is SmallSharpOption o && o.IsSome;
-    public static bool IsNone(object? x) => x is SmallSharpOption o ? !o.IsSome : x is null;
-    public static bool IsOk(object? x) => x is SmallSharpResult r && r.IsOk;
-    public static bool IsError(object? x) => x is SmallSharpResult r && !r.IsOk;
-    public static object? ErrorValue(object? x) => x is SmallSharpResult r ? r.Error : null;
+    public static bool IsSome(object? x) => x is TalkDSLOption o && o.IsSome;
+    public static bool IsNone(object? x) => x is TalkDSLOption o ? !o.IsSome : x is null;
+    public static bool IsOk(object? x) => x is TalkDSLResult r && r.IsOk;
+    public static bool IsError(object? x) => x is TalkDSLResult r && !r.IsOk;
+    public static object? ErrorValue(object? x) => x is TalkDSLResult r ? r.Error : null;
 
     public static object? DefaultValue(object? x, object? fallback) => x switch
     {
-        SmallSharpOption o => o.IsSome ? o.Value : fallback,
-        SmallSharpResult r => r.IsOk ? r.Value : fallback,
+        TalkDSLOption o => o.IsSome ? o.Value : fallback,
+        TalkDSLResult r => r.IsOk ? r.Value : fallback,
         _ => x ?? fallback
     };
 
     public static object? DefaultWith(object? x, object? fn) => x switch
     {
-        SmallSharpOption o => o.IsSome ? o.Value : CallBlock(fn),
-        SmallSharpResult r => r.IsOk ? r.Value : CallBlock(fn, r.Error),
+        TalkDSLOption o => o.IsSome ? o.Value : CallBlock(fn),
+        TalkDSLResult r => r.IsOk ? r.Value : CallBlock(fn, r.Error),
         _ => x ?? CallBlock(fn)
     };
 
     public static object? Map(object? x, object? fn) => x switch
     {
-        SmallSharpOption o => o.IsSome ? SmallSharpOption.Some(CallBlock(fn, o.Value)) : SmallSharpOption.None,
-        SmallSharpResult r => r.IsOk ? SmallSharpResult.Ok(CallBlock(fn, r.Value)) : r,
+        TalkDSLOption o => o.IsSome ? TalkDSLOption.Some(CallBlock(fn, o.Value)) : TalkDSLOption.None,
+        TalkDSLResult r => r.IsOk ? TalkDSLResult.Ok(CallBlock(fn, r.Value)) : r,
         IEnumerable<object?> seq when x is not string => seq.Select(item => CallBlock(fn, item)).ToList(),
         _ => x
     };
 
     public static object? MapError(object? x, object? fn)
-        => x is SmallSharpResult r && !r.IsOk ? SmallSharpResult.Fail(CallBlock(fn, r.Error)) : x;
+        => x is TalkDSLResult r && !r.IsOk ? TalkDSLResult.Fail(CallBlock(fn, r.Error)) : x;
 
     public static object? Bind(object? x, object? fn) => x switch
     {
-        SmallSharpOption o => o.IsSome ? CoerceOption(CallBlock(fn, o.Value)) : SmallSharpOption.None,
-        SmallSharpResult r => r.IsOk ? CoerceResult(CallBlock(fn, r.Value)) : r,
+        TalkDSLOption o => o.IsSome ? CoerceOption(CallBlock(fn, o.Value)) : TalkDSLOption.None,
+        TalkDSLResult r => r.IsOk ? CoerceResult(CallBlock(fn, r.Value)) : r,
         IEnumerable<object?> seq when x is not string => FlatMap(seq, fn),
         _ => x
     };
 
     public static object? Filter(object? x, object? fn) => x switch
     {
-        SmallSharpOption o => o.IsSome && Bool(CallBlock(fn, o.Value)) ? o : SmallSharpOption.None,
+        TalkDSLOption o => o.IsSome && Bool(CallBlock(fn, o.Value)) ? o : TalkDSLOption.None,
         IEnumerable<object?> seq when x is not string => seq.Where(item => Bool(CallBlock(fn, item))).ToList(),
         _ => x
     };
@@ -538,65 +540,65 @@ public static class SmallSharpRuntime
         return acc;
     }
 
-    public static SmallSharpTransition WithCmd(object? model, object? cmd)
-        => new(model, cmd as SmallSharpCmd ?? SmallSharpCmd.None);
+    public static TalkDSLTransition WithCmd(object? model, object? cmd)
+        => new(model, cmd as TalkDSLCmd ?? TalkDSLCmd.None);
 
     public static object? TaskThen(object? task, object? fn)
-        => task is SmallSharpTask t ? t.Then(fn) : SmallSharpTask.Resolved(task).Then(fn);
+        => task is TalkDSLTask t ? t.Then(fn) : TalkDSLTask.Resolved(task).Then(fn);
 
     public static object? TaskCatch(object? task, object? fn)
-        => task is SmallSharpTask t ? t.Catch(fn) : SmallSharpTask.Resolved(task);
+        => task is TalkDSLTask t ? t.Catch(fn) : TalkDSLTask.Resolved(task);
 
     public static object? TaskFinally(object? task, object? fn)
-        => task is SmallSharpTask t ? t.Finally(fn) : SmallSharpTask.Resolved(task).Finally(fn);
+        => task is TalkDSLTask t ? t.Finally(fn) : TalkDSLTask.Resolved(task).Finally(fn);
 
     public static object? TaskCancel(object? task)
     {
-        if (task is SmallSharpTask t) t.Cancel();
+        if (task is TalkDSLTask t) t.Cancel();
         return task;
     }
 
     public static object? TaskAwait(object? task)
-        => task is SmallSharpTask t ? t.Await() : task;
+        => task is TalkDSLTask t ? t.Await() : task;
 
-    public static SmallSharpCmd TaskToCmd(object? task, object? key, object? onSuccess, object? onError)
+    public static TalkDSLCmd TaskToCmd(object? task, object? key, object? onSuccess, object? onError)
     {
-        var t = task as SmallSharpTask ?? SmallSharpTask.Resolved(task);
+        var t = task as TalkDSLTask ?? TalkDSLTask.Resolved(task);
         var keyStr = key is null ? null : KeyString(key);
-        return SmallSharpCmd.FromTask(t, keyStr, onSuccess, onError);
+        return TalkDSLCmd.FromTask(t, keyStr, onSuccess, onError);
     }
 }
 
-public sealed class SmallSharpTaskException : Exception
+public sealed class TalkDSLTaskException : Exception
 {
     public object? ErrorValue { get; }
-    public SmallSharpTaskException(object? errorValue)
-        : base(errorValue is null ? "Task failed" : SmallSharpRuntime.AsString(errorValue))
+    public TalkDSLTaskException(object? errorValue)
+        : base(errorValue is null ? "Task failed" : TalkDSLRuntime.AsString(errorValue))
         => ErrorValue = errorValue;
 }
 
-public sealed class SmallSharpTask
+public sealed class TalkDSLTask
 {
     public Task<object?> InnerTask { get; }
     public CancellationTokenSource Cts { get; }
 
-    internal SmallSharpTask(Task<object?> innerTask, CancellationTokenSource cts)
+    internal TalkDSLTask(Task<object?> innerTask, CancellationTokenSource cts)
     {
         InnerTask = innerTask;
         Cts = cts;
     }
 
-    public static SmallSharpTask Resolved(object? value)
+    public static TalkDSLTask Resolved(object? value)
         => new(Task.FromResult(value), new CancellationTokenSource());
 
-    public static SmallSharpTask Rejected(object? error)
-        => new(Task.FromException<object?>(new SmallSharpTaskException(error)), new CancellationTokenSource());
+    public static TalkDSLTask Rejected(object? error)
+        => new(Task.FromException<object?>(new TalkDSLTaskException(error)), new CancellationTokenSource());
 
-    public static SmallSharpTask Delay(object? ms)
+    public static TalkDSLTask Delay(object? ms)
     {
         var cts = new CancellationTokenSource();
-        var delayMs = Math.Max(0, SmallSharpRuntime.Int(ms));
-        return new SmallSharpTask(RunDelayAsync(delayMs, cts.Token), cts);
+        var delayMs = Math.Max(0, TalkDSLRuntime.Int(ms));
+        return new TalkDSLTask(RunDelayAsync(delayMs, cts.Token), cts);
     }
 
     private static async Task<object?> RunDelayAsync(int delayMs, CancellationToken ct)
@@ -605,24 +607,24 @@ public sealed class SmallSharpTask
         return null;
     }
 
-    public static SmallSharpTask Run(object? block)
+    public static TalkDSLTask Run(object? block)
     {
         var cts = new CancellationTokenSource();
         var ct = cts.Token;
         var task = Task.Run<object?>(() =>
         {
             ct.ThrowIfCancellationRequested();
-            return SmallSharpRuntime.CallBlock(block);
+            return TalkDSLRuntime.CallBlock(block);
         }, ct);
-        return new SmallSharpTask(task, cts);
+        return new TalkDSLTask(task, cts);
     }
 
-    public static SmallSharpTask All(object? items)
+    public static TalkDSLTask All(object? items)
     {
         var cts = new CancellationTokenSource();
-        var list = SmallSharpRuntime.CoerceList(items);
-        var tasks = list.Select(it => it is SmallSharpTask t ? t.InnerTask : Task.FromResult(it)).ToArray();
-        return new SmallSharpTask(RunAllAsync(tasks, cts.Token), cts);
+        var list = TalkDSLRuntime.CoerceList(items);
+        var tasks = list.Select(it => it is TalkDSLTask t ? t.InnerTask : Task.FromResult(it)).ToArray();
+        return new TalkDSLTask(RunAllAsync(tasks, cts.Token), cts);
     }
 
     private static async Task<object?> RunAllAsync(Task<object?>[] tasks, CancellationToken ct)
@@ -631,26 +633,26 @@ public sealed class SmallSharpTask
         return results.ToList<object?>();
     }
 
-    public SmallSharpTask Then(object? block)
+    public TalkDSLTask Then(object? block)
     {
         var childCts = CancellationTokenSource.CreateLinkedTokenSource(Cts.Token);
-        return new SmallSharpTask(RunThenAsync(InnerTask, block, childCts.Token), childCts);
+        return new TalkDSLTask(RunThenAsync(InnerTask, block, childCts.Token), childCts);
     }
 
     private static async Task<object?> RunThenAsync(Task<object?> antecedent, object? block, CancellationToken ct)
     {
         var val = await antecedent.WaitAsync(ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        var next = SmallSharpRuntime.CallBlock(block, val);
-        if (next is SmallSharpTask nested)
+        var next = TalkDSLRuntime.CallBlock(block, val);
+        if (next is TalkDSLTask nested)
             return await nested.InnerTask.WaitAsync(ct).ConfigureAwait(false);
         return next;
     }
 
-    public SmallSharpTask Catch(object? errorBlock)
+    public TalkDSLTask Catch(object? errorBlock)
     {
         var childCts = CancellationTokenSource.CreateLinkedTokenSource(Cts.Token);
-        return new SmallSharpTask(RunCatchAsync(InnerTask, errorBlock, childCts.Token), childCts);
+        return new TalkDSLTask(RunCatchAsync(InnerTask, errorBlock, childCts.Token), childCts);
     }
 
     private static async Task<object?> RunCatchAsync(Task<object?> antecedent, object? errorBlock, CancellationToken ct)
@@ -666,17 +668,17 @@ public sealed class SmallSharpTask
         catch (Exception ex)
         {
             ct.ThrowIfCancellationRequested();
-            var next = SmallSharpRuntime.CallBlock(errorBlock, UnwrapError(ex));
-            if (next is SmallSharpTask nested)
+            var next = TalkDSLRuntime.CallBlock(errorBlock, UnwrapError(ex));
+            if (next is TalkDSLTask nested)
                 return await nested.InnerTask.WaitAsync(ct).ConfigureAwait(false);
             return next;
         }
     }
 
-    public SmallSharpTask Finally(object? cleanupBlock)
+    public TalkDSLTask Finally(object? cleanupBlock)
     {
         var childCts = CancellationTokenSource.CreateLinkedTokenSource(Cts.Token);
-        return new SmallSharpTask(RunFinallyAsync(InnerTask, cleanupBlock, childCts.Token), childCts);
+        return new TalkDSLTask(RunFinallyAsync(InnerTask, cleanupBlock, childCts.Token), childCts);
     }
 
     private static async Task<object?> RunFinallyAsync(Task<object?> antecedent, object? cleanupBlock, CancellationToken ct)
@@ -687,7 +689,7 @@ public sealed class SmallSharpTask
         }
         finally
         {
-            _ = SmallSharpRuntime.CallBlock(cleanupBlock);
+            _ = TalkDSLRuntime.CallBlock(cleanupBlock);
         }
     }
 
@@ -699,13 +701,13 @@ public sealed class SmallSharpTask
     public object? Await()
     {
         try { return InnerTask.GetAwaiter().GetResult(); }
-        catch (SmallSharpTaskException ex) { throw new InvalidOperationException(ex.Message, ex); }
+        catch (TalkDSLTaskException ex) { throw new InvalidOperationException(ex.Message, ex); }
     }
 
     public static object? UnwrapError(Exception ex)
     {
         var cur = ex is AggregateException agg && agg.InnerExceptions.Count == 1 ? agg.InnerExceptions[0] : ex;
-        return cur is SmallSharpTaskException ste ? (ste.ErrorValue ?? ste.Message) : cur.Message;
+        return cur is TalkDSLTaskException ste ? (ste.ErrorValue ?? ste.Message) : cur.Message;
     }
 
     public override string ToString() => InnerTask.Status switch
@@ -717,52 +719,68 @@ public sealed class SmallSharpTask
     };
 }
 
-public static class SmallSharpHttp
+public static class TalkDSLHttp
 {
     private static readonly HttpClient SharedClient = new()
     {
         Timeout = TimeSpan.FromSeconds(15)
     };
 
-    public static SmallSharpTask Get(object? urlObj)
+    public static TalkDSLTask Get(object? urlObj)
     {
-        var url = SmallSharpRuntime.AsString(urlObj);
+        var url = TalkDSLRuntime.AsString(urlObj);
         var cts = new CancellationTokenSource();
-        return new SmallSharpTask(RunGetAsync(url, cts.Token), cts);
+        return new TalkDSLTask(RunGetAsync(url, cts.Token), cts);
+    }
+
+    public static TalkDSLTask GetBytes(object? urlObj)
+    {
+        var url = TalkDSLRuntime.AsString(urlObj);
+        var cts = new CancellationTokenSource();
+        return new TalkDSLTask(RunGetBytesAsync(url, cts.Token), cts);
     }
 
     private static async Task<object?> RunGetAsync(string url, CancellationToken ct)
     {
         using var resp = await SharedClient.GetAsync(url, ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
-            throw new SmallSharpTaskException($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase} ({url})");
+            throw new TalkDSLTaskException($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase} ({url})");
         return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task<object?> RunGetBytesAsync(string url, CancellationToken ct)
+    {
+        using var resp = await SharedClient.GetAsync(url, ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw new TalkDSLTaskException($"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase} ({url})");
+        var bytes = await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        return Convert.ToBase64String(bytes);
     }
 }
 
-public enum SmallSharpCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask, RunBlock, Animate }
+public enum TalkDSLCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask, RunBlock, Animate }
 
-public sealed class SmallSharpCmd
+public sealed class TalkDSLCmd
 {
-    public static readonly SmallSharpCmd None = new(SmallSharpCmdKind.None);
+    public static readonly TalkDSLCmd None = new(TalkDSLCmdKind.None);
 
-    public SmallSharpCmdKind Kind { get; }
+    public TalkDSLCmdKind Kind { get; }
     public object? Message { get; }
     public int DelayMs { get; }
     public string? Key { get; }
-    public IReadOnlyList<SmallSharpCmd> Commands { get; }
-    public SmallSharpTask? Task { get; }
+    public IReadOnlyList<TalkDSLCmd> Commands { get; }
+    public TalkDSLTask? Task { get; }
     public object? WorkBlock { get; }
     public object? OnSuccess { get; }
     public object? OnError { get; }
 
-    private SmallSharpCmd(
-        SmallSharpCmdKind kind,
+    private TalkDSLCmd(
+        TalkDSLCmdKind kind,
         object? message = null,
         int delayMs = 0,
         string? key = null,
-        IReadOnlyList<SmallSharpCmd>? commands = null,
-        SmallSharpTask? task = null,
+        IReadOnlyList<TalkDSLCmd>? commands = null,
+        TalkDSLTask? task = null,
         object? workBlock = null,
         object? onSuccess = null,
         object? onError = null)
@@ -771,105 +789,105 @@ public sealed class SmallSharpCmd
         Message = message;
         DelayMs = delayMs;
         Key = key;
-        Commands = commands ?? Array.Empty<SmallSharpCmd>();
+        Commands = commands ?? Array.Empty<TalkDSLCmd>();
         Task = task;
         WorkBlock = workBlock;
         OnSuccess = onSuccess;
         OnError = onError;
     }
 
-    public static SmallSharpCmd OfMsg(object? msg) => new(SmallSharpCmdKind.OfMsg, message: msg);
+    public static TalkDSLCmd OfMsg(object? msg) => new(TalkDSLCmdKind.OfMsg, message: msg);
 
-    public static SmallSharpCmd Delay(object? ms, object? msg, object? key = null)
-        => new(SmallSharpCmdKind.Delay, message: msg, delayMs: Math.Max(0, SmallSharpRuntime.Int(ms)), key: key is null ? null : SmallSharpRuntime.KeyString(key));
+    public static TalkDSLCmd Delay(object? ms, object? msg, object? key = null)
+        => new(TalkDSLCmdKind.Delay, message: msg, delayMs: Math.Max(0, TalkDSLRuntime.Int(ms)), key: key is null ? null : TalkDSLRuntime.KeyString(key));
 
-    public static SmallSharpCmd Batch(object? items)
+    public static TalkDSLCmd Batch(object? items)
     {
-        var list = SmallSharpRuntime.CoerceList(items).OfType<SmallSharpCmd>().Where(c => c.Kind != SmallSharpCmdKind.None).ToList();
-        return list.Count == 0 ? None : new SmallSharpCmd(SmallSharpCmdKind.Batch, commands: list);
+        var list = TalkDSLRuntime.CoerceList(items).OfType<TalkDSLCmd>().Where(c => c.Kind != TalkDSLCmdKind.None).ToList();
+        return list.Count == 0 ? None : new TalkDSLCmd(TalkDSLCmdKind.Batch, commands: list);
     }
 
-    public static SmallSharpCmd Cancel(object? key)
-        => new(SmallSharpCmdKind.Cancel, key: SmallSharpRuntime.KeyString(key));
+    public static TalkDSLCmd Cancel(object? key)
+        => new(TalkDSLCmdKind.Cancel, key: TalkDSLRuntime.KeyString(key));
 
     /// <summary>Host chrome animation by key (Live Avalonia); no-op on hosts without AnimateKeyHandler.</summary>
-    public static SmallSharpCmd Animate(object? animationKey)
-        => new(SmallSharpCmdKind.Animate, key: SmallSharpRuntime.KeyString(animationKey));
+    public static TalkDSLCmd Animate(object? animationKey)
+        => new(TalkDSLCmdKind.Animate, key: TalkDSLRuntime.KeyString(animationKey));
 
-    public static SmallSharpCmd FromTask(SmallSharpTask task, string? key, object? onSuccess, object? onError)
-        => new(SmallSharpCmdKind.RunTask, key: key, task: task, onSuccess: onSuccess, onError: onError);
+    public static TalkDSLCmd FromTask(TalkDSLTask task, string? key, object? onSuccess, object? onError)
+        => new(TalkDSLCmdKind.RunTask, key: key, task: task, onSuccess: onSuccess, onError: onError);
 
-    public static SmallSharpCmd Run(object? workBlock, object? onSuccess, object? onError, object? key = null)
-        => new(SmallSharpCmdKind.RunBlock, key: key is null ? null : SmallSharpRuntime.KeyString(key), workBlock: workBlock, onSuccess: onSuccess, onError: onError);
+    public static TalkDSLCmd Run(object? workBlock, object? onSuccess, object? onError, object? key = null)
+        => new(TalkDSLCmdKind.RunBlock, key: key is null ? null : TalkDSLRuntime.KeyString(key), workBlock: workBlock, onSuccess: onSuccess, onError: onError);
 
     public override string ToString() => Kind switch
     {
-        SmallSharpCmdKind.None => "Cmd none",
-        SmallSharpCmdKind.OfMsg => $"Cmd ofMsg: {SmallSharpRuntime.FormatValue(Message)}",
-        SmallSharpCmdKind.Delay => $"Cmd delay: {DelayMs}",
-        SmallSharpCmdKind.Batch => $"Cmd batch: ({Commands.Count})",
-        SmallSharpCmdKind.Cancel => $"Cmd cancel: #{Key}",
-        SmallSharpCmdKind.RunTask => Key is null ? "Cmd task" : $"Cmd task(#{Key})",
-        SmallSharpCmdKind.RunBlock => Key is null ? "Cmd run" : $"Cmd run(#{Key})",
-        SmallSharpCmdKind.Animate => $"Cmd animate: #{Key}",
+        TalkDSLCmdKind.None => "Cmd none",
+        TalkDSLCmdKind.OfMsg => $"Cmd ofMsg: {TalkDSLRuntime.FormatValue(Message)}",
+        TalkDSLCmdKind.Delay => $"Cmd delay: {DelayMs}",
+        TalkDSLCmdKind.Batch => $"Cmd batch: ({Commands.Count})",
+        TalkDSLCmdKind.Cancel => $"Cmd cancel: #{Key}",
+        TalkDSLCmdKind.RunTask => Key is null ? "Cmd task" : $"Cmd task(#{Key})",
+        TalkDSLCmdKind.RunBlock => Key is null ? "Cmd run" : $"Cmd run(#{Key})",
+        TalkDSLCmdKind.Animate => $"Cmd animate: #{Key}",
         _ => "Cmd"
     };
 }
 
-public enum SmallSharpSubKind { None, Batch, Every }
+public enum TalkDSLSubKind { None, Batch, Every }
 
-public sealed class SmallSharpSub
+public sealed class TalkDSLSub
 {
-    public static readonly SmallSharpSub None = new(SmallSharpSubKind.None);
+    public static readonly TalkDSLSub None = new(TalkDSLSubKind.None);
 
-    public SmallSharpSubKind Kind { get; }
+    public TalkDSLSubKind Kind { get; }
     public string Key { get; }
     public int IntervalMs { get; }
     public object? Message { get; }
-    public IReadOnlyList<SmallSharpSub> Subscriptions { get; }
+    public IReadOnlyList<TalkDSLSub> Subscriptions { get; }
 
-    private SmallSharpSub(
-        SmallSharpSubKind kind,
+    private TalkDSLSub(
+        TalkDSLSubKind kind,
         string key = "",
         int intervalMs = 0,
         object? message = null,
-        IReadOnlyList<SmallSharpSub>? subscriptions = null)
+        IReadOnlyList<TalkDSLSub>? subscriptions = null)
     {
         Kind = kind;
         Key = key;
         IntervalMs = intervalMs;
         Message = message;
-        Subscriptions = subscriptions ?? Array.Empty<SmallSharpSub>();
+        Subscriptions = subscriptions ?? Array.Empty<TalkDSLSub>();
     }
 
-    public static SmallSharpSub Every(object? key, object? ms, object? msg)
+    public static TalkDSLSub Every(object? key, object? ms, object? msg)
     {
-        var k = SmallSharpRuntime.KeyString(key);
+        var k = TalkDSLRuntime.KeyString(key);
         if (string.IsNullOrWhiteSpace(k)) k = "__sub_every";
-        return new SmallSharpSub(SmallSharpSubKind.Every, key: k, intervalMs: Math.Max(10, SmallSharpRuntime.Int(ms)), message: msg);
+        return new TalkDSLSub(TalkDSLSubKind.Every, key: k, intervalMs: Math.Max(10, TalkDSLRuntime.Int(ms)), message: msg);
     }
 
-    public static SmallSharpSub Batch(object? items)
+    public static TalkDSLSub Batch(object? items)
     {
-        var list = SmallSharpRuntime.CoerceList(items).OfType<SmallSharpSub>().Where(s => s.Kind != SmallSharpSubKind.None).ToList();
-        return list.Count == 0 ? None : new SmallSharpSub(SmallSharpSubKind.Batch, subscriptions: list);
+        var list = TalkDSLRuntime.CoerceList(items).OfType<TalkDSLSub>().Where(s => s.Kind != TalkDSLSubKind.None).ToList();
+        return list.Count == 0 ? None : new TalkDSLSub(TalkDSLSubKind.Batch, subscriptions: list);
     }
 
-    public Dictionary<string, SmallSharpSub> FlattenByKey()
+    public Dictionary<string, TalkDSLSub> FlattenByKey()
     {
-        var acc = new Dictionary<string, SmallSharpSub>(StringComparer.Ordinal);
+        var acc = new Dictionary<string, TalkDSLSub>(StringComparer.Ordinal);
         Collect(this, acc);
         return acc;
     }
 
-    private static void Collect(SmallSharpSub sub, Dictionary<string, SmallSharpSub> acc)
+    private static void Collect(TalkDSLSub sub, Dictionary<string, TalkDSLSub> acc)
     {
         switch (sub.Kind)
         {
-            case SmallSharpSubKind.Every:
+            case TalkDSLSubKind.Every:
                 acc[sub.Key] = sub;
                 break;
-            case SmallSharpSubKind.Batch:
+            case TalkDSLSubKind.Batch:
                 foreach (var child in sub.Subscriptions)
                     Collect(child, acc);
                 break;
@@ -878,20 +896,20 @@ public sealed class SmallSharpSub
 
     public override string ToString() => Kind switch
     {
-        SmallSharpSubKind.None => "Sub none",
-        SmallSharpSubKind.Batch => $"Sub batch: ({Subscriptions.Count})",
-        SmallSharpSubKind.Every => $"Sub key: #{Key} every: {IntervalMs} dispatch: {SmallSharpRuntime.FormatValue(Message)}",
+        TalkDSLSubKind.None => "Sub none",
+        TalkDSLSubKind.Batch => $"Sub batch: ({Subscriptions.Count})",
+        TalkDSLSubKind.Every => $"Sub key: #{Key} every: {IntervalMs} dispatch: {TalkDSLRuntime.FormatValue(Message)}",
         _ => "Sub"
     };
 }
 
-public sealed record SmallSharpTransition(object? Model, SmallSharpCmd Cmd)
+public sealed record TalkDSLTransition(object? Model, TalkDSLCmd Cmd)
 {
-    public static (object? Model, SmallSharpCmd Cmd) Unwrap(object? value)
-        => value is SmallSharpTransition t ? (t.Model, t.Cmd) : (value, SmallSharpCmd.None);
+    public static (object? Model, TalkDSLCmd Cmd) Unwrap(object? value)
+        => value is TalkDSLTransition t ? (t.Model, t.Cmd) : (value, TalkDSLCmd.None);
 }
 
-public sealed class SmallSharpCmdRunner : IDisposable
+public sealed class TalkDSLCmdRunner : IDisposable
 {
     private sealed record ActiveSubEntry(int IntervalMs, string MessageSignature, CancellationTokenSource Cts);
 
@@ -903,9 +921,9 @@ public sealed class SmallSharpCmdRunner : IDisposable
     private int _inFlight;
     private volatile bool _disposed;
 
-    public SmallSharpCmdRunner(Action<object?> dispatch) => _dispatch = dispatch;
+    public TalkDSLCmdRunner(Action<object?> dispatch) => _dispatch = dispatch;
 
-    /// <summary>Optional host hook for <see cref="SmallSharpCmdKind.Animate"/> (Live Avalonia / desktop chrome).</summary>
+    /// <summary>Optional host hook for <see cref="TalkDSLCmdKind.Animate"/> (Live Avalonia / desktop chrome).</summary>
     public Action<string>? AnimateKeyHandler { get; set; }
 
     public int InFlightCount => Volatile.Read(ref _inFlight);
@@ -921,28 +939,28 @@ public sealed class SmallSharpCmdRunner : IDisposable
 
     public event Action? StateChanged;
 
-    public void Execute(SmallSharpCmd cmd)
+    public void Execute(TalkDSLCmd cmd)
     {
-        if (_disposed || cmd.Kind == SmallSharpCmdKind.None) return;
+        if (_disposed || cmd.Kind == TalkDSLCmdKind.None) return;
 
         switch (cmd.Kind)
         {
-            case SmallSharpCmdKind.OfMsg:
+            case TalkDSLCmdKind.OfMsg:
                 _dispatch(cmd.Message);
                 break;
 
-            case SmallSharpCmdKind.Batch:
+            case TalkDSLCmdKind.Batch:
                 foreach (var child in cmd.Commands)
                     Execute(child);
                 break;
 
-            case SmallSharpCmdKind.Animate:
+            case TalkDSLCmdKind.Animate:
                 // Desktop/native hosts may wire AnimateKeyHandler; default is a safe no-op.
                 if (!string.IsNullOrEmpty(cmd.Key))
                     AnimateKeyHandler?.Invoke(cmd.Key);
                 break;
 
-            case SmallSharpCmdKind.Cancel:
+            case TalkDSLCmdKind.Cancel:
                 if (!string.IsNullOrEmpty(cmd.Key) && _active.TryRemove(cmd.Key, out var existing))
                 {
                     try { existing.Cancel(); } catch (ObjectDisposedException) { }
@@ -951,7 +969,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
                 }
                 break;
 
-            case SmallSharpCmdKind.Delay:
+            case TalkDSLCmdKind.Delay:
             {
                 var cts = Register(cmd.Key, out var trackKey);
                 var ct = cts.Token;
@@ -975,7 +993,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
                 break;
             }
 
-            case SmallSharpCmdKind.RunBlock when cmd.WorkBlock is not null:
+            case TalkDSLCmdKind.RunBlock when cmd.WorkBlock is not null:
             {
                 var cts = Register(cmd.Key, out var trackKey);
                 var ct = cts.Token;
@@ -986,10 +1004,10 @@ public sealed class SmallSharpCmdRunner : IDisposable
                     try
                     {
                         ct.ThrowIfCancellationRequested();
-                        var val = SmallSharpRuntime.CallBlock(cmd.WorkBlock);
+                        var val = TalkDSLRuntime.CallBlock(cmd.WorkBlock);
                         if (!ct.IsCancellationRequested && !_disposed && cmd.OnSuccess is not null)
                         {
-                            var msg = SmallSharpRuntime.CallBlock(cmd.OnSuccess, val);
+                            var msg = TalkDSLRuntime.CallBlock(cmd.OnSuccess, val);
                             if (!ct.IsCancellationRequested && !_disposed && msg is not null)
                                 _dispatch(msg);
                         }
@@ -999,7 +1017,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
                     {
                         if (!ct.IsCancellationRequested && !_disposed && cmd.OnError is not null)
                         {
-                            var msg = SmallSharpRuntime.CallBlock(cmd.OnError, SmallSharpTask.UnwrapError(ex));
+                            var msg = TalkDSLRuntime.CallBlock(cmd.OnError, TalkDSLTask.UnwrapError(ex));
                             if (!ct.IsCancellationRequested && !_disposed && msg is not null)
                                 _dispatch(msg);
                         }
@@ -1013,7 +1031,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
                 break;
             }
 
-            case SmallSharpCmdKind.RunTask when cmd.Task is not null:
+            case TalkDSLCmdKind.RunTask when cmd.Task is not null:
             {
                 var task = cmd.Task;
                 var cts = Register(cmd.Key, out var trackKey);
@@ -1028,7 +1046,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
                         var val = await task.InnerTask.WaitAsync(ct).ConfigureAwait(false);
                         if (!ct.IsCancellationRequested && !_disposed && cmd.OnSuccess is not null)
                         {
-                            var msg = SmallSharpRuntime.CallBlock(cmd.OnSuccess, val);
+                            var msg = TalkDSLRuntime.CallBlock(cmd.OnSuccess, val);
                             if (!ct.IsCancellationRequested && !_disposed && msg is not null)
                                 _dispatch(msg);
                         }
@@ -1038,7 +1056,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
                     {
                         if (!ct.IsCancellationRequested && !_disposed && cmd.OnError is not null)
                         {
-                            var msg = SmallSharpRuntime.CallBlock(cmd.OnError, SmallSharpTask.UnwrapError(ex));
+                            var msg = TalkDSLRuntime.CallBlock(cmd.OnError, TalkDSLTask.UnwrapError(ex));
                             if (!ct.IsCancellationRequested && !_disposed && msg is not null)
                                 _dispatch(msg);
                         }
@@ -1059,7 +1077,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
     {
         if (_disposed) return;
 
-        var sub = rawSub as SmallSharpSub ?? SmallSharpSub.None;
+        var sub = rawSub as TalkDSLSub ?? TalkDSLSub.None;
         var desired = sub.FlattenByKey();
         bool changed = false;
 
@@ -1080,7 +1098,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
 
             foreach (var (key, spec) in desired)
             {
-                var sig = SmallSharpRuntime.FormatValue(spec.Message);
+                var sig = TalkDSLRuntime.FormatValue(spec.Message);
                 if (_activeSubs.TryGetValue(key, out var existing))
                 {
                     if (existing.IntervalMs == spec.IntervalMs && string.Equals(existing.MessageSignature, sig, StringComparison.Ordinal))
@@ -1102,7 +1120,7 @@ public sealed class SmallSharpCmdRunner : IDisposable
             StateChanged?.Invoke();
     }
 
-    private void StartEverySubscription(SmallSharpSub spec, CancellationToken ct)
+    private void StartEverySubscription(TalkDSLSub spec, CancellationToken ct)
     {
         _ = Task.Run(async () =>
         {
@@ -1170,51 +1188,51 @@ public sealed class SmallSharpCmdRunner : IDisposable
     }
 }
 
-public sealed class SmallSharpOption
+public sealed class TalkDSLOption
 {
     public bool IsSome { get; }
     public object? Value { get; }
-    public static readonly SmallSharpOption None = new(false, null);
-    private SmallSharpOption(bool isSome, object? value) { IsSome = isSome; Value = value; }
-    public static SmallSharpOption Some(object? value) => new(true, value);
-    public static SmallSharpOption OfNullable(object? value) => value is null ? None : Some(value);
-    public override string ToString() => IsSome ? $"Some({SmallSharpRuntime.AsString(Value)})" : "None";
+    public static readonly TalkDSLOption None = new(false, null);
+    private TalkDSLOption(bool isSome, object? value) { IsSome = isSome; Value = value; }
+    public static TalkDSLOption Some(object? value) => new(true, value);
+    public static TalkDSLOption OfNullable(object? value) => value is null ? None : Some(value);
+    public override string ToString() => IsSome ? $"Some({TalkDSLRuntime.AsString(Value)})" : "None";
 }
 
-public sealed class SmallSharpResult
+public sealed class TalkDSLResult
 {
     public bool IsOk { get; }
     public object? Value { get; }
     public object? Error { get; }
-    private SmallSharpResult(bool isOk, object? value, object? error) { IsOk = isOk; Value = value; Error = error; }
-    public static SmallSharpResult Ok(object? value) => new(true, value, null);
-    public static SmallSharpResult Fail(object? error) => new(false, null, error);
-    public override string ToString() => IsOk ? $"Ok({SmallSharpRuntime.AsString(Value)})" : $"Error({SmallSharpRuntime.AsString(Error)})";
+    private TalkDSLResult(bool isOk, object? value, object? error) { IsOk = isOk; Value = value; Error = error; }
+    public static TalkDSLResult Ok(object? value) => new(true, value, null);
+    public static TalkDSLResult Fail(object? error) => new(false, null, error);
+    public override string ToString() => IsOk ? $"Ok({TalkDSLRuntime.AsString(Value)})" : $"Error({TalkDSLRuntime.AsString(Error)})";
 }
 
 public class ComputationBuilder
 {
     public virtual object? Yourself() => this;
-    public virtual object? BindDo(object? m, object? fn) => SmallSharpRuntime.CallBlock(fn, m);
+    public virtual object? BindDo(object? m, object? fn) => TalkDSLRuntime.CallBlock(fn, m);
     public virtual object? Return(object? value) => value;
     public virtual object? ReturnFrom(object? m) => m;
     public virtual object? Zero() => null;
     public virtual object? Yield(object? value) => Return(value);
     public virtual object? YieldFrom(object? m) => ReturnFrom(m);
     public virtual object? CombineWith(object? first, object? secondBlock)
-        => BindDo(first, (Func<object?, object?>)(_ => SmallSharpRuntime.CallBlock(secondBlock)));
+        => BindDo(first, (Func<object?, object?>)(_ => TalkDSLRuntime.CallBlock(secondBlock)));
     public virtual object? ForDo(object? collection, object? bodyBlock)
     {
         object? acc = Zero();
-        foreach (var item in SmallSharpRuntime.CoerceList(collection))
+        foreach (var item in TalkDSLRuntime.CoerceList(collection))
         {
             var cur = item;
-            acc = CombineWith(acc, (Func<object?>)(() => SmallSharpRuntime.CallBlock(bodyBlock, cur)));
+            acc = CombineWith(acc, (Func<object?>)(() => TalkDSLRuntime.CallBlock(bodyBlock, cur)));
         }
         return acc;
     }
     public virtual object? MergeWithDo(object? first, object? second, object? fn)
-        => BindDo(first, (Func<object?, object?>)(a => BindDo(second, (Func<object?, object?>)(b => SmallSharpRuntime.CallBlock(fn, a, b)))));
+        => BindDo(first, (Func<object?, object?>)(a => BindDo(second, (Func<object?, object?>)(b => TalkDSLRuntime.CallBlock(fn, a, b)))));
 }
 
 public class OptionBuilder : ComputationBuilder
@@ -1222,22 +1240,22 @@ public class OptionBuilder : ComputationBuilder
     public static readonly OptionBuilder Shared = new();
     public override object? BindDo(object? m, object? fn)
     {
-        var opt = SmallSharpRuntime.CoerceOption(m);
-        return opt.IsSome ? SmallSharpRuntime.CallBlock(fn, opt.Value) : SmallSharpOption.None;
+        var opt = TalkDSLRuntime.CoerceOption(m);
+        return opt.IsSome ? TalkDSLRuntime.CallBlock(fn, opt.Value) : TalkDSLOption.None;
     }
-    public override object? Return(object? value) => SmallSharpOption.Some(value);
-    public override object? ReturnFrom(object? m) => SmallSharpRuntime.CoerceOption(m);
-    public override object? Zero() => SmallSharpOption.None;
+    public override object? Return(object? value) => TalkDSLOption.Some(value);
+    public override object? ReturnFrom(object? m) => TalkDSLRuntime.CoerceOption(m);
+    public override object? Zero() => TalkDSLOption.None;
     public override object? CombineWith(object? first, object? secondBlock)
     {
-        var opt = SmallSharpRuntime.CoerceOption(first);
-        return opt.IsSome ? opt : SmallSharpRuntime.CallBlock(secondBlock);
+        var opt = TalkDSLRuntime.CoerceOption(first);
+        return opt.IsSome ? opt : TalkDSLRuntime.CallBlock(secondBlock);
     }
     public override object? MergeWithDo(object? first, object? second, object? fn)
     {
-        var o1 = SmallSharpRuntime.CoerceOption(first);
-        var o2 = SmallSharpRuntime.CoerceOption(second);
-        return o1.IsSome && o2.IsSome ? SmallSharpRuntime.CallBlock(fn, o1.Value, o2.Value) : SmallSharpOption.None;
+        var o1 = TalkDSLRuntime.CoerceOption(first);
+        var o2 = TalkDSLRuntime.CoerceOption(second);
+        return o1.IsSome && o2.IsSome ? TalkDSLRuntime.CallBlock(fn, o1.Value, o2.Value) : TalkDSLOption.None;
     }
 }
 
@@ -1246,45 +1264,45 @@ public class ResultBuilder : ComputationBuilder
     public static readonly ResultBuilder Shared = new();
     public override object? BindDo(object? m, object? fn)
     {
-        var res = SmallSharpRuntime.CoerceResult(m);
-        return res.IsOk ? SmallSharpRuntime.CallBlock(fn, res.Value) : res;
+        var res = TalkDSLRuntime.CoerceResult(m);
+        return res.IsOk ? TalkDSLRuntime.CallBlock(fn, res.Value) : res;
     }
-    public override object? Return(object? value) => SmallSharpResult.Ok(value);
-    public override object? ReturnFrom(object? m) => SmallSharpRuntime.CoerceResult(m);
-    public override object? Zero() => SmallSharpResult.Ok(null);
+    public override object? Return(object? value) => TalkDSLResult.Ok(value);
+    public override object? ReturnFrom(object? m) => TalkDSLRuntime.CoerceResult(m);
+    public override object? Zero() => TalkDSLResult.Ok(null);
     public override object? CombineWith(object? first, object? secondBlock)
-        => first is SmallSharpResult r && !r.IsOk ? r : SmallSharpRuntime.CallBlock(secondBlock);
+        => first is TalkDSLResult r && !r.IsOk ? r : TalkDSLRuntime.CallBlock(secondBlock);
     public override object? MergeWithDo(object? first, object? second, object? fn)
     {
-        var r1 = SmallSharpRuntime.CoerceResult(first);
-        var r2 = SmallSharpRuntime.CoerceResult(second);
+        var r1 = TalkDSLRuntime.CoerceResult(first);
+        var r2 = TalkDSLRuntime.CoerceResult(second);
         if (!r1.IsOk) return r1;
         if (!r2.IsOk) return r2;
-        return SmallSharpRuntime.CallBlock(fn, r1.Value, r2.Value);
+        return TalkDSLRuntime.CallBlock(fn, r1.Value, r2.Value);
     }
 }
 
 public class ListBuilder : ComputationBuilder
 {
     public static readonly ListBuilder Shared = new();
-    public override object? BindDo(object? m, object? fn) => SmallSharpRuntime.FlatMap(m, fn);
+    public override object? BindDo(object? m, object? fn) => TalkDSLRuntime.FlatMap(m, fn);
     public override object? Return(object? value) => new List<object?> { value };
-    public override object? ReturnFrom(object? m) => SmallSharpRuntime.CoerceList(m);
+    public override object? ReturnFrom(object? m) => TalkDSLRuntime.CoerceList(m);
     public override object? Zero() => new List<object?>();
     public override object? Yield(object? value) => new List<object?> { value };
-    public override object? YieldFrom(object? m) => SmallSharpRuntime.CoerceList(m);
+    public override object? YieldFrom(object? m) => TalkDSLRuntime.CoerceList(m);
     public override object? CombineWith(object? first, object? secondBlock)
-        => SmallSharpRuntime.ListConcat(first, SmallSharpRuntime.CallBlock(secondBlock));
-    public override object? ForDo(object? collection, object? bodyBlock) => SmallSharpRuntime.FlatMap(collection, bodyBlock);
+        => TalkDSLRuntime.ListConcat(first, TalkDSLRuntime.CallBlock(secondBlock));
+    public override object? ForDo(object? collection, object? bodyBlock) => TalkDSLRuntime.FlatMap(collection, bodyBlock);
     public override object? MergeWithDo(object? first, object? second, object? fn)
     {
         var acc = new List<object?>();
-        var list2 = SmallSharpRuntime.CoerceList(second);
-        foreach (var a in SmallSharpRuntime.CoerceList(first))
+        var list2 = TalkDSLRuntime.CoerceList(second);
+        foreach (var a in TalkDSLRuntime.CoerceList(first))
         {
             foreach (var b in list2)
             {
-                var mapped = SmallSharpRuntime.CallBlock(fn, a, b);
+                var mapped = TalkDSLRuntime.CallBlock(fn, a, b);
                 if (mapped is IEnumerable<object?> seq && mapped is not string) acc.AddRange(seq);
                 else if (mapped is not null) acc.Add(mapped);
             }
@@ -1299,7 +1317,7 @@ public class OfflineSyncEngine
     public OfflineSyncEngine(string endpointUrl = "https://api.example.com") => EndpointUrl = endpointUrl;
 
     public string EnqueueRecord(object? entityId, object? payloadJson)
-        => $"QUEUED[{SmallSharpRuntime.AsString(entityId)}] -> {EndpointUrl} ({SmallSharpRuntime.AsString(payloadJson)})";
+        => $"QUEUED[{TalkDSLRuntime.AsString(entityId)}] -> {EndpointUrl} ({TalkDSLRuntime.AsString(payloadJson)})";
 }
 """);
     }
@@ -1315,6 +1333,7 @@ internal sealed class CSharpMethodBodyTranspiler
     private readonly HashSet<string> _locals;
     private readonly Dictionary<string, int> _blockParamDepth = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _varTypes = new(StringComparer.Ordinal);
+    private readonly NativeEmissionMode _mode;
     private int _tempCounter;
 
     public CSharpMethodBodyTranspiler(
@@ -1323,7 +1342,8 @@ internal sealed class CSharpMethodBodyTranspiler
         HashSet<string> workspaceClasses,
         HashSet<string> ivars,
         HashSet<string> paramsSet,
-        HashSet<string> localsSet)
+        HashSet<string> localsSet,
+        NativeEmissionMode mode = NativeEmissionMode.Existing)
     {
         _mapper = mapper;
         _isDesktop = isDesktop;
@@ -1331,6 +1351,7 @@ internal sealed class CSharpMethodBodyTranspiler
         _ivars = ivars;
         _params = paramsSet;
         _locals = new HashSet<string>(localsSet, StringComparer.Ordinal);
+        _mode = mode;
     }
 
     public List<string> Transpile(string body, IReadOnlyList<string> headerTemps)
@@ -1351,7 +1372,8 @@ internal sealed class CSharpMethodBodyTranspiler
         var statements = SplitStatements(cleaned);
         if (statements.Count == 0)
         {
-            lines.Add("return null;");
+            if (!EmissionModeHelpers.IsPureNative(_mode))
+                lines.Add("return null;");
             return lines;
         }
 
@@ -1370,7 +1392,9 @@ internal sealed class CSharpMethodBodyTranspiler
         if (!endsWithReturn)
             lines.Add("return null;");
 
-        return lines;
+        return EmissionModeHelpers.IsPureNative(_mode)
+            ? EmissionModeHelpers.StripTrailingPlaceholderReturn(lines, "return null;")
+            : lines;
     }
 
     private List<string> TranspileStatement(string stmt, bool isLast, out bool guaranteedReturn)
@@ -1449,7 +1473,7 @@ internal sealed class CSharpMethodBodyTranspiler
 
         if (selector == "ifTrue:" && IsBracketBlock(argRaws[0]))
         {
-            lines.Add($"if (SmallSharpRuntime.Bool({condExpr}))");
+            lines.Add($"if (TalkDSLRuntime.Bool({condExpr}))");
             lines.Add("{");
             foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true))
                 lines.Add("    " + inner);
@@ -1459,7 +1483,7 @@ internal sealed class CSharpMethodBodyTranspiler
 
         if (selector == "ifFalse:" && IsBracketBlock(argRaws[0]))
         {
-            lines.Add($"if (!SmallSharpRuntime.Bool({condExpr}))");
+            lines.Add($"if (!TalkDSLRuntime.Bool({condExpr}))");
             lines.Add("{");
             foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true))
                 lines.Add("    " + inner);
@@ -1469,7 +1493,7 @@ internal sealed class CSharpMethodBodyTranspiler
 
         if (selector == "ifTrue:ifFalse:" && IsBracketBlock(argRaws[0]) && IsBracketBlock(argRaws[1]))
         {
-            lines.Add($"if (SmallSharpRuntime.Bool({condExpr}))");
+            lines.Add($"if (TalkDSLRuntime.Bool({condExpr}))");
             lines.Add("{");
             foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true))
                 lines.Add("    " + inner);
@@ -1557,7 +1581,7 @@ internal sealed class CSharpMethodBodyTranspiler
 
         // Dictionary literal `#{ ... }`
         if (expr.StartsWith("#{") && expr.EndsWith('}') && IsSingleBalancedGroup(expr[1..], '{', '}'))
-            return $"SmallSharpRuntime.Dict({TranspileAssociationArgs(expr[2..^1])})";
+            return $"TalkDSLRuntime.Dict({TranspileAssociationArgs(expr[2..^1])})";
 
         // Array literal `#( ... )`
         if (expr.StartsWith("#(") && expr.EndsWith(')') && IsSingleBalancedGroup(expr[1..], '(', ')'))
@@ -1573,7 +1597,7 @@ internal sealed class CSharpMethodBodyTranspiler
 
         // Symbol literal `#foo`
         if (expr.StartsWith('#') && Regex.IsMatch(expr, @"^#[A-Za-z0-9_]+$"))
-            return $"new SmallSharpSymbol({CSharpCodegenHelpers.EscapeString(expr[1..])})";
+            return $"new TalkDSLSymbol({CSharpCodegenHelpers.EscapeString(expr[1..])})";
 
         // Numeric literal
         if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))
@@ -1615,18 +1639,18 @@ internal sealed class CSharpMethodBodyTranspiler
             var right = TranspileExpression(rightRaw);
             return op switch
             {
-                "," => $"SmallSharpRuntime.Concat({left}, {right})",
-                "+" => $"SmallSharpRuntime.Add({left}, {right})",
-                "-" => $"SmallSharpRuntime.Sub({left}, {right})",
-                "*" => $"SmallSharpRuntime.Mul({left}, {right})",
-                "/" => $"SmallSharpRuntime.Div({left}, {right})",
-                "==" or "=" => $"SmallSharpRuntime.Eq({left}, {right})",
-                "~=" or "!=" => $"!SmallSharpRuntime.Eq({left}, {right})",
-                "<" => $"SmallSharpRuntime.Lt({left}, {right})",
-                ">" => $"SmallSharpRuntime.Gt({left}, {right})",
-                "<=" => $"SmallSharpRuntime.Le({left}, {right})",
-                ">=" => $"SmallSharpRuntime.Ge({left}, {right})",
-                _ => $"SmallSharpRuntime.Eq({left}, {right})"
+                "," => $"TalkDSLRuntime.Concat({left}, {right})",
+                "+" => $"TalkDSLRuntime.Add({left}, {right})",
+                "-" => $"TalkDSLRuntime.Sub({left}, {right})",
+                "*" => $"TalkDSLRuntime.Mul({left}, {right})",
+                "/" => $"TalkDSLRuntime.Div({left}, {right})",
+                "==" or "=" => $"TalkDSLRuntime.Eq({left}, {right})",
+                "~=" or "!=" => $"!TalkDSLRuntime.Eq({left}, {right})",
+                "<" => $"TalkDSLRuntime.Lt({left}, {right})",
+                ">" => $"TalkDSLRuntime.Gt({left}, {right})",
+                "<=" => $"TalkDSLRuntime.Le({left}, {right})",
+                ">=" => $"TalkDSLRuntime.Ge({left}, {right})",
+                _ => $"TalkDSLRuntime.Eq({left}, {right})"
             };
         }
 
@@ -1718,31 +1742,31 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "new")
         {
             if (BuiltInClassCatalog.IsWidgetClass(rawReceiver))
-                return $"new SmallSharpWidget({CSharpCodegenHelpers.EscapeString(rawReceiver)})";
+                return $"new TalkDSLWidget({CSharpCodegenHelpers.EscapeString(rawReceiver)})";
             if (!string.IsNullOrEmpty(rawReceiver) && char.IsUpper(rawReceiver[0]))
                 return $"new {rawReceiver}()";
         }
 
         if (rawReceiver == "Option" && selector == "none")
-            return "SmallSharpOption.None";
+            return "TalkDSLOption.None";
         if (rawReceiver == "Cmd" && selector == "none")
-            return "SmallSharpCmd.None";
+            return "TalkDSLCmd.None";
         if (rawReceiver == "Sub" && selector == "none")
-            return "SmallSharpSub.None";
+            return "TalkDSLSub.None";
 
-        if (selector == "size") return $"SmallSharpRuntime.Size({csReceiver})";
-        if (selector == "asString") return $"SmallSharpRuntime.AsString({csReceiver})";
-        if (selector == "value") return $"SmallSharpRuntime.CallBlock({csReceiver})";
-        if (selector == "cancel") return $"SmallSharpRuntime.TaskCancel({csReceiver})";
-        if (selector == "await") return $"SmallSharpRuntime.TaskAwait({csReceiver})";
-        if (selector == "isSome") return $"SmallSharpRuntime.IsSome({csReceiver})";
-        if (selector == "isNone") return $"SmallSharpRuntime.IsNone({csReceiver})";
-        if (selector == "isOk") return $"SmallSharpRuntime.IsOk({csReceiver})";
-        if (selector == "isError") return $"SmallSharpRuntime.IsError({csReceiver})";
-        if (selector == "error") return $"SmallSharpRuntime.ErrorValue({csReceiver})";
-        if (selector == "zero" && rawReceiver != "super") return $"SmallSharpRuntime.MonadZero({csReceiver})";
+        if (selector == "size") return $"TalkDSLRuntime.Size({csReceiver})";
+        if (selector == "asString") return $"TalkDSLRuntime.AsString({csReceiver})";
+        if (selector == "value") return $"TalkDSLRuntime.CallBlock({csReceiver})";
+        if (selector == "cancel") return $"TalkDSLRuntime.TaskCancel({csReceiver})";
+        if (selector == "await") return $"TalkDSLRuntime.TaskAwait({csReceiver})";
+        if (selector == "isSome") return $"TalkDSLRuntime.IsSome({csReceiver})";
+        if (selector == "isNone") return $"TalkDSLRuntime.IsNone({csReceiver})";
+        if (selector == "isOk") return $"TalkDSLRuntime.IsOk({csReceiver})";
+        if (selector == "isError") return $"TalkDSLRuntime.IsError({csReceiver})";
+        if (selector == "error") return $"TalkDSLRuntime.ErrorValue({csReceiver})";
+        if (selector == "zero" && rawReceiver != "super") return $"TalkDSLRuntime.MonadZero({csReceiver})";
         if (CSharpCodegenHelpers.WidgetFlagSelectors.Contains(selector))
-            return $"SmallSharpRuntime.WidgetFlag({csReceiver}, {CSharpCodegenHelpers.EscapeString(selector)})";
+            return $"TalkDSLRuntime.WidgetFlag({csReceiver}, {CSharpCodegenHelpers.EscapeString(selector)})";
 
         if (rawReceiver == "Screen")
         {
@@ -1750,8 +1774,8 @@ internal sealed class CSharpMethodBodyTranspiler
             {
                 "width" => "1024",
                 "height" => "768",
-                "orientation" => "new SmallSharpSymbol(\"landscape\")",
-                "sizeClass" => "new SmallSharpSymbol(\"expanded\")",
+                "orientation" => "new TalkDSLSymbol(\"landscape\")",
+                "sizeClass" => "new TalkDSLSymbol(\"expanded\")",
                 _ => "null"
             };
         }
@@ -1783,8 +1807,8 @@ internal sealed class CSharpMethodBodyTranspiler
             {
                 var assoc = TranspileAssociationArgs(argTrim[2..^1]);
                 return string.IsNullOrEmpty(assoc)
-                    ? $"SmallSharpRuntime.Match({recvCs})"
-                    : $"SmallSharpRuntime.Match({recvCs}, {assoc})";
+                    ? $"TalkDSLRuntime.Match({recvCs})"
+                    : $"TalkDSLRuntime.Match({recvCs}, {assoc})";
             }
         }
 
@@ -1792,144 +1816,146 @@ internal sealed class CSharpMethodBodyTranspiler
 
         // Built-in Option & Result constructors
         if (recvTrim == "Option" && selector == "some:" && csArgs.Count == 1)
-            return $"SmallSharpOption.Some({csArgs[0]})";
+            return $"TalkDSLOption.Some({csArgs[0]})";
         if (recvTrim == "Option" && selector == "ofNullable:" && csArgs.Count == 1)
-            return $"SmallSharpOption.OfNullable({csArgs[0]})";
+            return $"TalkDSLOption.OfNullable({csArgs[0]})";
         if (recvTrim == "Result" && selector == "ok:" && csArgs.Count == 1)
-            return $"SmallSharpResult.Ok({csArgs[0]})";
+            return $"TalkDSLResult.Ok({csArgs[0]})";
         if (recvTrim == "Result" && selector == "error:" && csArgs.Count == 1)
-            return $"SmallSharpResult.Fail({csArgs[0]})";
+            return $"TalkDSLResult.Fail({csArgs[0]})";
 
         // Built-in Async Task, Http, and MVU Cmd constructors & combinators
         if (recvTrim == "Task" && selector == "run:" && csArgs.Count == 1)
-            return $"SmallSharpTask.Run({csArgs[0]})";
+            return $"TalkDSLTask.Run({csArgs[0]})";
         if (recvTrim == "Task" && selector == "delay:" && csArgs.Count == 1)
-            return $"SmallSharpTask.Delay({csArgs[0]})";
+            return $"TalkDSLTask.Delay({csArgs[0]})";
         if (recvTrim == "Task" && selector == "resolved:" && csArgs.Count == 1)
-            return $"SmallSharpTask.Resolved({csArgs[0]})";
+            return $"TalkDSLTask.Resolved({csArgs[0]})";
         if (recvTrim == "Task" && selector == "rejected:" && csArgs.Count == 1)
-            return $"SmallSharpTask.Rejected({csArgs[0]})";
+            return $"TalkDSLTask.Rejected({csArgs[0]})";
         if (recvTrim == "Task" && selector == "all:" && csArgs.Count == 1)
-            return $"SmallSharpTask.All({csArgs[0]})";
+            return $"TalkDSLTask.All({csArgs[0]})";
         if (recvTrim == "Http" && selector == "get:" && csArgs.Count == 1)
-            return $"SmallSharpHttp.Get({csArgs[0]})";
+            return $"TalkDSLHttp.Get({csArgs[0]})";
+        if (recvTrim == "Http" && selector == "getBytes:" && csArgs.Count == 1)
+            return $"TalkDSLHttp.GetBytes({csArgs[0]})";
         if (recvTrim == "Cmd" && selector is "ofMsg:" or "dispatch:" && csArgs.Count == 1)
-            return $"SmallSharpCmd.OfMsg({csArgs[0]})";
+            return $"TalkDSLCmd.OfMsg({csArgs[0]})";
         if (recvTrim == "Cmd" && selector is "delay:msg:" or "delay:dispatch:" && csArgs.Count == 2)
-            return $"SmallSharpCmd.Delay({csArgs[0]}, {csArgs[1]})";
+            return $"TalkDSLCmd.Delay({csArgs[0]}, {csArgs[1]})";
         if (recvTrim == "Cmd" && selector == "delay:key:msg:" && csArgs.Count == 3)
-            return $"SmallSharpCmd.Delay({csArgs[0]}, {csArgs[2]}, {csArgs[1]})";
+            return $"TalkDSLCmd.Delay({csArgs[0]}, {csArgs[2]}, {csArgs[1]})";
         if (recvTrim == "Cmd" && selector == "key:delay:dispatch:" && csArgs.Count == 3)
-            return $"SmallSharpCmd.Delay({csArgs[1]}, {csArgs[2]}, {csArgs[0]})";
+            return $"TalkDSLCmd.Delay({csArgs[1]}, {csArgs[2]}, {csArgs[0]})";
         if (recvTrim == "Cmd" && selector == "run:onSuccess:onError:" && csArgs.Count == 3)
-            return $"SmallSharpCmd.Run({csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
+            return $"TalkDSLCmd.Run({csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
         if (recvTrim == "Cmd" && selector == "key:run:onSuccess:onError:" && csArgs.Count == 4)
-            return $"SmallSharpCmd.Run({csArgs[1]}, {csArgs[2]}, {csArgs[3]}, {csArgs[0]})";
+            return $"TalkDSLCmd.Run({csArgs[1]}, {csArgs[2]}, {csArgs[3]}, {csArgs[0]})";
         if (recvTrim == "Cmd" && selector == "batch:" && csArgs.Count == 1)
-            return $"SmallSharpCmd.Batch({csArgs[0]})";
+            return $"TalkDSLCmd.Batch({csArgs[0]})";
         if (recvTrim == "Cmd" && selector == "cancel:" && csArgs.Count == 1)
-            return $"SmallSharpCmd.Cancel({csArgs[0]})";
+            return $"TalkDSLCmd.Cancel({csArgs[0]})";
         if (recvTrim == "Cmd" && selector == "animate:" && csArgs.Count == 1)
-            return $"SmallSharpCmd.Animate({csArgs[0]})";
+            return $"TalkDSLCmd.Animate({csArgs[0]})";
         if (recvTrim == "Sub" && selector == "batch:" && csArgs.Count == 1)
-            return $"SmallSharpSub.Batch({csArgs[0]})";
+            return $"TalkDSLSub.Batch({csArgs[0]})";
         if (recvTrim == "Sub" && selector == "key:every:dispatch:" && csArgs.Count == 3)
-            return $"SmallSharpSub.Every({csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
+            return $"TalkDSLSub.Every({csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
         if (selector == "withCmd:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.WithCmd({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.WithCmd({recvCs}, {csArgs[0]})";
         if (selector == "then:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.TaskThen({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.TaskThen({recvCs}, {csArgs[0]})";
         if (selector == "catch:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.TaskCatch({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.TaskCatch({recvCs}, {csArgs[0]})";
         if (selector == "finally:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.TaskFinally({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.TaskFinally({recvCs}, {csArgs[0]})";
         if (selector == "toCmdOnSuccess:onError:" && csArgs.Count == 2)
-            return $"SmallSharpRuntime.TaskToCmd({recvCs}, null, {csArgs[0]}, {csArgs[1]})";
+            return $"TalkDSLRuntime.TaskToCmd({recvCs}, null, {csArgs[0]}, {csArgs[1]})";
         if (selector == "toCmdKey:onSuccess:onError:" && csArgs.Count == 3)
-            return $"SmallSharpRuntime.TaskToCmd({recvCs}, {csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
+            return $"TalkDSLRuntime.TaskToCmd({recvCs}, {csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
 
         // Built-in collection & block messages
         if (selector == "at:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.At({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.At({recvCs}, {csArgs[0]})";
         if (selector == "at:putImmutable:" && csArgs.Count == 2)
-            return $"SmallSharpRuntime.AtPutImmutable({recvCs}, {csArgs[0]}, {csArgs[1]})";
+            return $"TalkDSLRuntime.AtPutImmutable({recvCs}, {csArgs[0]}, {csArgs[1]})";
         if (selector == "addImmutable:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.AddImmutable({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.AddImmutable({recvCs}, {csArgs[0]})";
         if (selector == "removeAtImmutable:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.RemoveAtImmutable({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.RemoveAtImmutable({recvCs}, {csArgs[0]})";
         if (selector == "value:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.CallBlock({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.CallBlock({recvCs}, {csArgs[0]})";
         if (selector == "value:value:" && csArgs.Count == 2)
-            return $"SmallSharpRuntime.CallBlock({recvCs}, {csArgs[0]}, {csArgs[1]})";
+            return $"TalkDSLRuntime.CallBlock({recvCs}, {csArgs[0]}, {csArgs[1]})";
         if (selector == "collect:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.Collect({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.Collect({recvCs}, {csArgs[0]})";
         if (selector == "select:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.Select({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.Select({recvCs}, {csArgs[0]})";
         if (selector == "flatMap:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.FlatMap({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.FlatMap({recvCs}, {csArgs[0]})";
         if (selector == "concat:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.ListConcat({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.ListConcat({recvCs}, {csArgs[0]})";
 
         // F#-style computation expression builder protocol
         if (recvTrim != "super")
         {
             if (selector == "bind:do:" && csArgs.Count == 2)
-                return $"SmallSharpRuntime.MonadBind({recvCs}, {csArgs[0]}, {csArgs[1]})";
+                return $"TalkDSLRuntime.MonadBind({recvCs}, {csArgs[0]}, {csArgs[1]})";
             if (selector == "return:" && csArgs.Count == 1)
-                return $"SmallSharpRuntime.MonadReturn({recvCs}, {csArgs[0]})";
+                return $"TalkDSLRuntime.MonadReturn({recvCs}, {csArgs[0]})";
             if (selector == "returnFrom:" && csArgs.Count == 1)
-                return $"SmallSharpRuntime.MonadReturnFrom({recvCs}, {csArgs[0]})";
+                return $"TalkDSLRuntime.MonadReturnFrom({recvCs}, {csArgs[0]})";
             if (selector == "yield:" && csArgs.Count == 1)
-                return $"SmallSharpRuntime.MonadYield({recvCs}, {csArgs[0]})";
+                return $"TalkDSLRuntime.MonadYield({recvCs}, {csArgs[0]})";
             if (selector == "yieldFrom:" && csArgs.Count == 1)
-                return $"SmallSharpRuntime.MonadYieldFrom({recvCs}, {csArgs[0]})";
+                return $"TalkDSLRuntime.MonadYieldFrom({recvCs}, {csArgs[0]})";
             if (selector == "combine:with:" && csArgs.Count == 2)
-                return $"SmallSharpRuntime.MonadCombine({recvCs}, {csArgs[0]}, {csArgs[1]})";
+                return $"TalkDSLRuntime.MonadCombine({recvCs}, {csArgs[0]}, {csArgs[1]})";
             if (selector == "for:do:" && csArgs.Count == 2)
-                return $"SmallSharpRuntime.MonadFor({recvCs}, {csArgs[0]}, {csArgs[1]})";
+                return $"TalkDSLRuntime.MonadFor({recvCs}, {csArgs[0]}, {csArgs[1]})";
             if (selector == "merge:with:do:" && csArgs.Count == 3)
-                return $"SmallSharpRuntime.MonadMerge({recvCs}, {csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
+                return $"TalkDSLRuntime.MonadMerge({recvCs}, {csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
         }
 
         // Option / Result instance combinators
         if (selector == "defaultValue:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.DefaultValue({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.DefaultValue({recvCs}, {csArgs[0]})";
         if (selector == "defaultWith:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.DefaultWith({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.DefaultWith({recvCs}, {csArgs[0]})";
         if (selector == "map:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.Map({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.Map({recvCs}, {csArgs[0]})";
         if (selector == "mapError:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.MapError({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.MapError({recvCs}, {csArgs[0]})";
         if (selector == "bind:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.Bind({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.Bind({recvCs}, {csArgs[0]})";
         if (selector == "filter:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.Filter({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.Filter({recvCs}, {csArgs[0]})";
         if (selector == "matchSome:none:" && csArgs.Count == 2)
-            return $"SmallSharpRuntime.MatchSomeNone({recvCs}, {csArgs[0]}, {csArgs[1]})";
+            return $"TalkDSLRuntime.MatchSomeNone({recvCs}, {csArgs[0]}, {csArgs[1]})";
         if (selector == "matchOk:error:" && csArgs.Count == 2)
-            return $"SmallSharpRuntime.MatchOkError({recvCs}, {csArgs[0]}, {csArgs[1]})";
+            return $"TalkDSLRuntime.MatchOkError({recvCs}, {csArgs[0]}, {csArgs[1]})";
 
         // Widget container & property messages
         if (selector == "add:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.WidgetAdd({recvCs}, {csArgs[0]})";
+            return $"TalkDSLRuntime.WidgetAdd({recvCs}, {csArgs[0]})";
         if (selector == "flyout:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.WidgetSetChild({recvCs}, 0, {csArgs[0]})";
+            return $"TalkDSLRuntime.WidgetSetChild({recvCs}, 0, {csArgs[0]})";
         if (selector == "detail:" && csArgs.Count == 1)
-            return $"SmallSharpRuntime.WidgetSetChild({recvCs}, 1, {csArgs[0]})";
+            return $"TalkDSLRuntime.WidgetSetChild({recvCs}, 1, {csArgs[0]})";
         if (CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) && csArgs.Count == 1)
-            return $"SmallSharpRuntime.WidgetProp({recvCs}, {CSharpCodegenHelpers.EscapeString(selector.TrimEnd(':'))}, {csArgs[0]})";
+            return $"TalkDSLRuntime.WidgetProp({recvCs}, {CSharpCodegenHelpers.EscapeString(selector.TrimEnd(':'))}, {csArgs[0]})";
 
         // Transcript
         if (recvTrim == "Transcript" && selector is "show:" or "showCr:" && csArgs.Count == 1)
-            return $"((Func<object?>)(() => {{ Console.WriteLine(SmallSharpRuntime.AsString({csArgs[0]})); return null; }}))()";
+            return $"((Func<object?>)(() => {{ Console.WriteLine(TalkDSLRuntime.AsString({csArgs[0]})); return null; }}))()";
 
         // Conditional expression form
         if (selector == "ifTrue:" && csArgs.Count == 1)
-            return $"(SmallSharpRuntime.Bool({recvCs}) ? SmallSharpRuntime.CallBlock({csArgs[0]}) : null)";
+            return $"(TalkDSLRuntime.Bool({recvCs}) ? TalkDSLRuntime.CallBlock({csArgs[0]}) : null)";
         if (selector == "ifFalse:" && csArgs.Count == 1)
-            return $"(!SmallSharpRuntime.Bool({recvCs}) ? SmallSharpRuntime.CallBlock({csArgs[0]}) : null)";
+            return $"(!TalkDSLRuntime.Bool({recvCs}) ? TalkDSLRuntime.CallBlock({csArgs[0]}) : null)";
         if (selector == "ifTrue:ifFalse:" && csArgs.Count == 2)
-            return $"(SmallSharpRuntime.Bool({recvCs}) ? SmallSharpRuntime.CallBlock({csArgs[0]}) : SmallSharpRuntime.CallBlock({csArgs[1]}))";
+            return $"(TalkDSLRuntime.Bool({recvCs}) ? TalkDSLRuntime.CallBlock({csArgs[0]}) : TalkDSLRuntime.CallBlock({csArgs[1]}))";
 
         // SelectorMapper interop rules
         var receiverTypeHint = _varTypes.TryGetValue(recvTrim, out var inferred) ? inferred : recvTrim;
@@ -1946,8 +1972,8 @@ internal sealed class CSharpMethodBodyTranspiler
             {
                 var argCode = receiverTypeHint switch
                 {
-                    "PricingEngine" => $"SmallSharpRuntime.Double({csArgs[i]})",
-                    "BiometricVault" => $"SmallSharpRuntime.AsString({csArgs[i]})",
+                    "PricingEngine" => $"TalkDSLRuntime.Double({csArgs[i]})",
+                    "BiometricVault" => $"TalkDSLRuntime.AsString({csArgs[i]})",
                     _ => csArgs[i]
                 };
                 rendered = rendered.Replace($"{{{i}}}", argCode);

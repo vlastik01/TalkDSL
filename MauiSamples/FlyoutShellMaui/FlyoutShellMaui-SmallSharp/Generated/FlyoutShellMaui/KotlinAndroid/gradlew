@@ -1,7 +1,0 @@
-#!/bin/sh
-DIR="$(cd "$(dirname "$0")" && pwd)"
-if command -v gradle >/dev/null 2>&1; then
-  exec gradle -p "$DIR" "$@"
-fi
-echo "gradle not found on PATH" >&2
-exit 1

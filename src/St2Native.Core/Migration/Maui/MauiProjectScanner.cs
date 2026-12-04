@@ -72,7 +72,7 @@ public static class MauiProjectScanner
                     "Platforms/",
                     null,
                     "PlatformFiles",
-                    $"Found {project.PlatformFiles.Count} platform-specific file(s) under Platforms/. SmallSharp generates native Swift/Kotlin/C# targets directly; port any custom native code into .ios.st/.android.st or smallsharp.interop.json."));
+                    $"Found {project.PlatformFiles.Count} platform-specific file(s) under Platforms/. TalkDSL generates native Swift/Kotlin/C# targets directly; port any custom native code into .ios.st/.android.st or talkdsl.interop.json."));
             }
         }
 
@@ -263,7 +263,7 @@ public static class MauiProjectScanner
                     null,
                     $"NuGet:{pkg}",
                     $"External NuGet package '{pkg}' is not automatically migrated.",
-                    "Expose needed APIs via smallsharp.interop.json / CSharpNativeAotLib or port to SmallSharp."));
+                    "Expose needed APIs via talkdsl.interop.json / CSharpNativeAotLib or port to TalkDSL."));
             }
         }
         catch (Exception ex)
@@ -295,7 +295,7 @@ public static class MauiProjectScanner
                     null,
                     "ConfigureMauiHandlers",
                     $"Dropped MAUI handler registration '{handler}'. The migrated module does not reference Microsoft.Maui or ConfigureMauiHandlers.",
-                    "Flyout chrome is a static SmallSharp binding (SplitView / NavigationSplitView / ModalNavigationDrawer), not a MAUI handler."));
+                    "Flyout chrome is a static TalkDSL binding (SplitView / NavigationSplitView / ModalNavigationDrawer), not a MAUI handler."));
             }
 
             if (project.RemovedMauiHandlers.Count == 0)
@@ -319,7 +319,7 @@ public static class MauiProjectScanner
                 relativePath,
                 null,
                 "FlyoutChrome",
-                "Moved platform status-bar calls out of DependencyService / MAUI handlers into FlyoutChrome platform extensions (.ios.st, .android.st, .macos.st, .win.st) and smallsharp.interop.json static templates."));
+                "Moved platform status-bar calls out of DependencyService / MAUI handlers into FlyoutChrome platform extensions (.ios.st, .android.st, .macos.st, .win.st) and talkdsl.interop.json static templates."));
         }
     }
 
@@ -438,6 +438,9 @@ public static class MauiProjectScanner
             if (ctorMatch.Success)
                 page.ExplicitBindingContextType = ctorMatch.Groups["vm"].Value;
         }
+
+        if (text.Contains("UserAppTheme", StringComparison.Ordinal))
+            page.UsesUserAppTheme = true;
 
         // Note non-trivial event handlers in code-behind if present.
         var eventHandlerMatches = Regex.Matches(text, @"private\s+(?:async\s+)?void\s+(?<name>On[A-Za-z0-9_]+)\s*\(");

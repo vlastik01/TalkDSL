@@ -7,7 +7,7 @@
     <SingleProject>true</SingleProject>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <DefaultItemExcludes>$(DefaultItemExcludes);SimpleFlyoutMaui-SmallSharp/**;**/SimpleFlyoutMaui-SmallSharp/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);SimpleFlyoutMaui-TalkDSL/**;**/SimpleFlyoutMaui-TalkDSL/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,9 +16,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="SimpleFlyoutMaui-SmallSharp/**" />
-    <None Remove="SimpleFlyoutMaui-SmallSharp/**" />
-    <EmbeddedResource Remove="SimpleFlyoutMaui-SmallSharp/**" />
-    <MauiXaml Remove="SimpleFlyoutMaui-SmallSharp/**" />
+    <Compile Remove="SimpleFlyoutMaui-TalkDSL/**" />
+    <None Remove="SimpleFlyoutMaui-TalkDSL/**" />
+    <EmbeddedResource Remove="SimpleFlyoutMaui-TalkDSL/**" />
+    <MauiXaml Remove="SimpleFlyoutMaui-TalkDSL/**" />
   </ItemGroup>
 </Project>

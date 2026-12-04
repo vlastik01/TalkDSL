@@ -1,0 +1,25 @@
+# Migration gap — IsStringNullOrEmptyConverter
+
+- **Category:** `Other`
+- **Source:** `IsStringNullOrEmptyConverterPage` Entry + Label + NullableBoolComponentWithLabel
+- **Message:** Label mirrored raw text; nullable caption was a inert Switch stub.
+- **Status:** Resolved (bundled TalkDSL catalog).
+
+## Implemented Smalltalk
+
+```smalltalk
+#setLabelText -> [
+    model at: #labelText putImmutable: (msg at: #value) asString
+].
+
+add: (Label new
+    text: 'The converter''s result can also be bound to a nullable bool (bool?). This label shows only while the result is true.';
+    visible: (((model at: #labelText) asString) isNullOrEmpty);
+    yourself).
+add: (Label new text: (((model at: #labelText) asString) isNullOrEmpty) asString; yourself).
+```
+
+## Host / emitter notes
+
+- Interpreter: `isNullOrEmpty` / `notNullOrEmpty`.
+- Emitter maps converter Text bindings; `NullableBoolComponentWithLabel` → Label + `visible:`.

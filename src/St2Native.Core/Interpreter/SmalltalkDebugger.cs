@@ -28,7 +28,11 @@ public sealed record DebugFrameSnapshot(
     int StatementIndex,
     int TotalStatements,
     IReadOnlyList<DebugVariableItem> Variables,
-    Dictionary<string, object?> FrameEnv);
+    Dictionary<string, object?> FrameEnv,
+    string ClassName = "",
+    string Selector = "",
+    bool IsClassSide = false,
+    int CurrentSourceLine = 0);
 
 public sealed record DebugPauseSnapshot(
     string Reason,
@@ -49,6 +53,7 @@ public sealed class DebugFrame
     public string CurrentStatement { get; set; } = string.Empty;
     public int StatementIndex { get; set; }
     public int TotalStatements { get; set; }
+    public int CurrentSourceLine { get; set; }
     public Dictionary<string, object?> Env { get; init; } = new();
 }
 
@@ -97,24 +102,9 @@ public sealed class SmalltalkDebugger
             OriginSummary = originSummary
         };
 
-        // Cmd/Task workers get a fresh frame stack; carry an active step session so
-        // Step Into/Over does not silently become Continue at the async boundary.
-        if (previous is not null)
-        {
-            lock (_lock)
-            {
-                if (previous.BreakOnNextStatement
-                    || previous.PendingMode is DebugStepAction.StepInto
-                        or DebugStepAction.StepOver
-                        or DebugStepAction.StepOut)
-                {
-                    next.PendingMode = DebugStepAction.StepInto;
-                    next.StepTargetDepth = int.MaxValue;
-                    next.BreakOnNextStatement = true;
-                }
-            }
-        }
-
+        // A new Cmd/Task starts clean. Copying Step Into into the worker made the
+        // next MVU turn pause on every statement, including methods that are not
+        // the one the user is debugging. Breakpoints still fire in the worker.
         _execCtx.Value = next;
         return new AsyncContextScope(this, previous);
     }
@@ -141,6 +131,14 @@ public sealed class SmalltalkDebugger
     }
 
     public bool IsInteractiveAttached { get; set; }
+
+    /// <summary>
+    /// How to block until <see cref="Resume"/> while paused. The Live app hits
+    /// <c>self halt</c> on the UI thread; a plain wait there never paints the
+    /// Debugger tab. The browser installs a nested dispatcher loop. When null,
+    /// the debugger waits on the calling thread.
+    /// </summary>
+    public Action<ManualResetEventSlim, CancellationToken>? WaitForResume { get; set; }
     public bool TraceEnabled { get; set; }
     public bool IsPaused { get; private set; }
     public DebugPauseSnapshot? CurrentPause { get; private set; }
@@ -209,6 +207,286 @@ public sealed class SmalltalkDebugger
 
     public static string MakeBreakpointKey(string className, string selector, bool isClassSide)
         => isClassSide ? $"{className} class>>{selector}" : $"{className}>>{selector}";
+
+    public static string MakeLineBreakpointKey(string className, string selector, bool isClassSide, int line)
+        => MakeBreakpointKey(className, selector, isClassSide) + "@" + line;
+
+    /// <summary>
+    /// 1-based line in <paramref name="methodSource"/> equal to the first line of
+    /// <paramref name="statement"/>. -1 when that text is not in the method.
+    /// </summary>
+    public readonly record struct StatementLineRange(int Start, int End);
+
+    public static int FindStatementLine(string methodSource, string statement)
+        => FindStatementLine(methodSource, statement, 1);
+
+    public static int FindStatementLine(string methodSource, string statement, int searchFromLine)
+    {
+        if (string.IsNullOrEmpty(methodSource) || string.IsNullOrWhiteSpace(statement))
+            return -1;
+
+        var first = FirstNormalizedLine(statement);
+        if (first.Length == 0)
+            return -1;
+
+        var lines = methodSource.Replace("\r\n", "\n").Split('\n');
+        int from = Math.Max(1, searchFromLine);
+        for (int i = from - 1; i < lines.Length; i++)
+        {
+            if (NormalizeStatementLine(lines[i]) == first)
+                return i + 1;
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Source lines owned by each top-level statement. A later statement starts the
+    /// search after the previous match so two identical lines stay distinct.
+    /// </summary>
+    public static IReadOnlyList<StatementLineRange> MapStatementRanges(
+        string source, IReadOnlyList<string> statements, int searchFromLine = 1)
+    {
+        var lines = (source ?? string.Empty).Replace("\r\n", "\n").Split('\n');
+        var ranges = new StatementLineRange[statements.Count];
+        var starts = new int[statements.Count];
+        int cursor = Math.Max(1, searchFromLine);
+        for (int s = 0; s < statements.Count; s++)
+        {
+            var first = FirstNormalizedLine(statements[s]);
+            int found = -1;
+            if (first.Length > 0)
+            {
+                for (int i = cursor - 1; i < lines.Length; i++)
+                {
+                    if (NormalizeStatementLine(lines[i]) == first)
+                    {
+                        found = i + 1;
+                        break;
+                    }
+                }
+            }
+
+            starts[s] = found;
+            if (found > 0)
+                cursor = found + 1;
+        }
+
+        for (int s = 0; s < statements.Count; s++)
+        {
+            if (starts[s] < 0)
+            {
+                ranges[s] = new StatementLineRange(-1, -1);
+                continue;
+            }
+
+            int end = lines.Length;
+            for (int n = s + 1; n < statements.Count; n++)
+            {
+                if (starts[n] > starts[s])
+                {
+                    end = starts[n] - 1;
+                    break;
+                }
+            }
+
+            ranges[s] = new StatementLineRange(starts[s], Math.Max(starts[s], end));
+        }
+
+        return ranges;
+    }
+
+    internal IReadOnlyList<StatementLineRange> MapExecutingStatementRanges(IReadOnlyList<string> statements)
+    {
+        var frames = GetContext().Frames;
+        if (frames.Count == 0 || statements.Count == 0)
+            return Array.Empty<StatementLineRange>();
+
+        var active = frames[^1];
+        var source = active.MethodSource ?? string.Empty;
+        int searchFrom = 1;
+        if (active.IsBlock)
+        {
+            for (int i = frames.Count - 2; i >= 0; i--)
+            {
+                if (frames[i].IsBlock)
+                    continue;
+                var owner = frames[i].MethodSource ?? string.Empty;
+                if (owner.Length > 0)
+                {
+                    source = owner;
+                    if (!string.IsNullOrEmpty(active.MethodSource))
+                    {
+                        var idx = owner.IndexOf(active.MethodSource, StringComparison.Ordinal);
+                        if (idx >= 0)
+                            searchFrom = CountNewlines(owner, idx) + 1;
+                    }
+                }
+                break;
+            }
+        }
+
+        return MapStatementRanges(source, statements, searchFrom);
+    }
+
+    public static int LineNumberOfBreakpoint(string methodKey, string breakpointKey)
+    {
+        var prefix = methodKey + "@";
+        if (!breakpointKey.StartsWith(prefix, StringComparison.Ordinal))
+            return -1;
+        return int.TryParse(breakpointKey.AsSpan(prefix.Length), out var line) ? line : -1;
+    }
+
+    private static string FirstNormalizedLine(string statement)
+    {
+        var first = statement.Replace("\r\n", "\n").Split('\n')[0];
+        return NormalizeStatementLine(first);
+    }
+
+    private static string NormalizeStatementLine(string line)
+        => line.Trim().TrimEnd('.', ';').Trim();
+
+    private static int CountNewlines(string text, int index)
+    {
+        int lines = 1;
+        int limit = Math.Min(index, text.Length);
+        for (int i = 0; i < limit; i++)
+        {
+            if (text[i] == '\n')
+                lines++;
+        }
+        return lines;
+    }
+
+    /// <summary>
+    /// True when <paramref name="line"/> sits inside a <c>[</c> block that opens
+    /// after the start of <paramref name="startLine"/>. Those lines belong to the
+    /// block when it runs, not to the statement that creates the block.
+    /// </summary>
+    public static bool LineIsInsideNestedBlock(string source, int startLine, int line)
+    {
+        if (startLine < 1 || line < startLine || string.IsNullOrEmpty(source))
+            return false;
+
+        var lines = source.Replace("\r\n", "\n").Split('\n');
+        int depth = 0;
+        bool inString = false;
+        bool inComment = false;
+        for (int i = startLine; i <= line && i <= lines.Length; i++)
+        {
+            int depthAtStart = depth;
+            var text = lines[i - 1];
+            for (int c = 0; c < text.Length; c++)
+            {
+                char ch = text[c];
+                if (inComment)
+                {
+                    if (ch == '"')
+                        inComment = false;
+                    continue;
+                }
+
+                if (ch == '\'')
+                {
+                    if (inString && c + 1 < text.Length && text[c + 1] == '\'')
+                    {
+                        c++;
+                        continue;
+                    }
+                    inString = !inString;
+                    continue;
+                }
+
+                if (inString)
+                    continue;
+                if (ch == '"')
+                {
+                    inComment = true;
+                    continue;
+                }
+
+                if (ch == '[')
+                    depth++;
+                else if (ch == ']' && depth > 0)
+                    depth--;
+            }
+
+            if (i == line)
+                return depthAtStart > 0;
+        }
+
+        return false;
+    }
+
+    private int FirstBreakpointInRange(string source, string methodKey, int start, int end)
+    {
+        if (start < 1)
+            return -1;
+        if (end < start)
+            end = start;
+        for (int line = start; line <= end; line++)
+        {
+            if (LineIsInsideNestedBlock(source, start, line))
+                continue;
+            if (_breakpoints.Contains(methodKey + "@" + line))
+                return line;
+        }
+        return -1;
+    }
+
+    private static bool IsBuiltInFrame(DebugFrame frame)
+        => string.Equals(frame.FilePath, "<built-in>", StringComparison.Ordinal);
+
+    private static bool IsWorkspaceFrame(DebugFrame frame)
+        => string.Equals(frame.MethodDisplayName, "<Workspace>", StringComparison.Ordinal);
+
+    private static bool IsAppFrame(DebugFrame frame)
+        => !string.IsNullOrEmpty(frame.FilePath)
+            && !IsBuiltInFrame(frame)
+            && frame.FilePath.EndsWith(".st", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Step Into/Over stops on Workspace snippets and user <c>.st</c> methods.
+    /// Built-in catalog methods are skipped so a step does not land in runtime code.
+    /// </summary>
+    private static bool IsStepTarget(List<DebugFrame> frames, DebugFrame active)
+    {
+        if (IsBuiltInFrame(active))
+            return false;
+
+        if (!active.IsBlock)
+            return IsAppFrame(active) || IsWorkspaceFrame(active);
+
+        for (int i = frames.Count - 2; i >= 0; i--)
+        {
+            if (frames[i].IsBlock)
+                continue;
+            if (IsBuiltInFrame(frames[i]))
+                return false;
+            return IsAppFrame(frames[i]) || IsWorkspaceFrame(frames[i]);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// User method that owns this statement. Built-in frames, and blocks nested
+    /// under them, return null so the debugger does not pause outside the app.
+    /// </summary>
+    private static DebugFrame? OwningAppFrame(List<DebugFrame> frames, DebugFrame active)
+    {
+        if (!active.IsBlock)
+            return IsAppFrame(active) ? active : null;
+
+        for (int i = frames.Count - 2; i >= 0; i--)
+        {
+            if (frames[i].IsBlock)
+                continue;
+            return IsAppFrame(frames[i]) ? frames[i] : null;
+        }
+
+        return null;
+    }
 
     public IReadOnlyList<string> GetBreakpoints()
     {
@@ -327,7 +605,15 @@ public sealed class SmalltalkDebugger
         }
     }
 
-    internal void OnBeforeStatement(string statement, int statementIndex, int totalStatements, Dictionary<string, object?> env)
+    internal void OnBeforeStatement(
+        string statement,
+        int statementIndex,
+        int totalStatements,
+        Dictionary<string, object?> env,
+        int sourceLineStart = -1,
+        int sourceLineEnd = -1,
+        bool entryOnly = false,
+        bool allowMethodBreakpoint = true)
     {
         if (IsSuspended) return;
         ThrowIfCancelled();
@@ -363,22 +649,62 @@ public sealed class SmalltalkDebugger
 
         if (!IsInteractiveAttached) return;
 
+        // Catalog primitives live in <built-in> methods. Stepping through them
+        // looks like a halt outside the app, so leave the step armed and wait
+        // for the next statement that belongs to user .st code or the Workspace.
+        var appFrame = OwningAppFrame(frames, activeFrame);
+        var stepTarget = IsStepTarget(frames, activeFrame);
+        if (appFrame is null && !stepTarget)
+            return;
+
         string? pauseReason = null;
+        int hitLine = -1;
         lock (_lock)
         {
-            if (ctx.BreakOnNextStatement)
+            var methodKey = appFrame is null
+                ? string.Empty
+                : MakeBreakpointKey(appFrame.ClassName, appFrame.Selector, appFrame.IsClassSide);
+
+            if (allowMethodBreakpoint
+                && appFrame is not null
+                && statementIndex == 0
+                && !activeFrame.IsBlock
+                && _breakpoints.Contains(methodKey))
+            {
+                pauseReason = $"Breakpoint ({methodKey})";
+            }
+
+            // A cascade is one Smalltalk statement. Line breakpoints and steps
+            // are reported for each `;` part so several lines in one method can stop.
+            if (!entryOnly && pauseReason is null && stepTarget && ctx.BreakOnNextStatement)
             {
                 pauseReason = "Step";
                 ctx.BreakOnNextStatement = false;
             }
-            else if (statementIndex == 0 && !activeFrame.IsBlock && !string.IsNullOrEmpty(activeFrame.ClassName))
+
+            if (!entryOnly && pauseReason is null && appFrame is not null)
             {
-                var key = MakeBreakpointKey(activeFrame.ClassName, activeFrame.Selector, activeFrame.IsClassSide);
-                if (_breakpoints.Contains(key))
-                    pauseReason = $"Breakpoint ({key})";
+                var source = appFrame.MethodSource ?? string.Empty;
+                if (sourceLineStart > 0)
+                {
+                    hitLine = FirstBreakpointInRange(
+                        source, methodKey, sourceLineStart, sourceLineEnd < sourceLineStart ? sourceLineStart : sourceLineEnd);
+                }
+                else
+                {
+                    var line = FindStatementLine(source, statement);
+                    if (line > 0)
+                    {
+                        int partLines = Math.Max(1, statement.Replace("\r\n", "\n").Split('\n').Length);
+                        hitLine = FirstBreakpointInRange(source, methodKey, line, line + partLines - 1);
+                    }
+                }
+
+                if (hitLine > 0)
+                    pauseReason = $"Breakpoint ({methodKey}@{hitLine})";
             }
 
-            if (pauseReason is null)
+            if (!entryOnly && pauseReason is null && stepTarget)
             {
                 if (ctx.PendingMode == DebugStepAction.StepInto)
                     pauseReason = "Step Into";
@@ -389,8 +715,12 @@ public sealed class SmalltalkDebugger
             }
         }
 
-        if (pauseReason is not null)
-            PauseHere(pauseReason, ctx, statement);
+        if (pauseReason is null)
+            return;
+
+        var shown = FindStatementLine(activeFrame.MethodSource, statement);
+        activeFrame.CurrentSourceLine = hitLine > 0 && !activeFrame.IsBlock ? hitLine : Math.Max(0, shown);
+        PauseHere(pauseReason, ctx, statement);
     }
 
     internal void TriggerHalt(string reason = "self halt")
@@ -448,7 +778,11 @@ public sealed class SmalltalkDebugger
             bool cancelled = false;
             try
             {
-                gate.Wait(token);
+                var wait = WaitForResume;
+                if (wait is null)
+                    gate.Wait(token);
+                else
+                    wait(gate, token);
             }
             catch (OperationCanceledException)
             {
@@ -592,7 +926,7 @@ public sealed class SmalltalkDebugger
                 vars.Add(new DebugVariableItem(
                     kv.Key,
                     DescribeType(kv.Value),
-                    SmalltalkInterpreter.FormatValue(kv.Value)));
+                    SmalltalkInterpreter.FormatValuePretty(kv.Value)));
             }
 
             if (f.Env.TryGetValue("self", out var selfVal) && selfVal is StInstance inst)
@@ -604,7 +938,7 @@ public sealed class SmalltalkDebugger
                         vars.Add(new DebugVariableItem(
                             $"self.{field.Key}",
                             DescribeType(field.Value),
-                            SmalltalkInterpreter.FormatValue(field.Value)));
+                            SmalltalkInterpreter.FormatValuePretty(field.Value)));
                     }
                 }
             }
@@ -619,7 +953,11 @@ public sealed class SmalltalkDebugger
                 StatementIndex: f.StatementIndex,
                 TotalStatements: f.TotalStatements,
                 Variables: vars,
-                FrameEnv: new Dictionary<string, object?>(f.Env)));
+                FrameEnv: new Dictionary<string, object?>(f.Env),
+                ClassName: f.ClassName,
+                Selector: f.Selector,
+                IsClassSide: f.IsClassSide,
+                CurrentSourceLine: f.CurrentSourceLine));
         }
 
         if (!string.IsNullOrWhiteSpace(ctx.OriginSummary))

@@ -1,15 +1,15 @@
 import SwiftUI
 
 @main
-struct SmallSharpIOSApp: App {
+struct TalkDSLIOSApp: App {
     var body: some Scene {
         WindowGroup {
-            SmallSharpIOSRoot(entryApp: "CounterApp")
+            TalkDSLIOSRoot(entryApp: "CounterApp")
         }
     }
 }
 
-struct SmallSharpIOSRoot: View {
+struct TalkDSLIOSRoot: View {
     let entryApp: String
     @State private var refreshTick = 0
 
@@ -41,28 +41,28 @@ struct SmallSharpIOSRoot: View {
 }
 
 final class IOSMvuBox {
-    let app: SmallSharpMVUApp
+    let app: TalkDSLMVUApp
     private(set) var model: Any?
-    init(app: SmallSharpMVUApp) {
+    init(app: TalkDSLMVUApp) {
         self.app = app
-        let (m, _) = SmallSharpTransition.unwrap(app.initModel())
+        let (m, _) = TalkDSLTransition.unwrap(app.initModel())
         self.model = m
     }
     func dispatch(_ msg: Any?) {
-        let (next, _) = SmallSharpTransition.unwrap(app.update(msg, model: model))
+        let (next, _) = TalkDSLTransition.unwrap(app.update(msg, model: model))
         model = next
     }
-    func render() -> SmallSharpWidget? {
+    func render() -> TalkDSLWidget? {
         let d: (Any?) -> Any? = { msg in
             self.dispatch(msg)
             return nil
         }
-        return app.view(model, dispatch: d) as? SmallSharpWidget
+        return app.view(model, dispatch: d) as? TalkDSLWidget
     }
 }
 
 struct IOSRenderWidget: View {
-    let node: SmallSharpWidget
+    let node: TalkDSLWidget
     let onChanged: () -> Void
 
     var body: some View {

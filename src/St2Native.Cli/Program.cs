@@ -1,3 +1,4 @@
+using St2Native.Core.Emitters;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Migration.Maui;
 using St2Native.Core.Workspace;
@@ -31,7 +32,7 @@ if (args.Length >= 1 && args[0] == "migrate-maui")
         ? Path.GetFullPath(positional[1])
         : Path.Combine(
             Directory.GetParent(mauiDir)?.FullName ?? Directory.GetCurrentDirectory(),
-            new DirectoryInfo(mauiDir).Name + "-SmallSharp");
+            new DirectoryInfo(mauiDir).Name + "-TalkDSL");
 
     var result = MauiMigrator.Migrate(mauiDir, outDir, buildNativeTargets: buildTargets);
 
@@ -91,19 +92,36 @@ if (args.Length >= 3 && args[0] == "eval")
     return 0;
 }
 
-var samplePath = args.Length > 0 ? args[0] : FindSampleAppDirectory();
+var emissionMode = NativeEmissionMode.Existing;
+var positionalArgs = new List<string>();
+foreach (var arg in args)
+{
+    if (arg is "--pure-native")
+        emissionMode = NativeEmissionMode.PureNative;
+    else if (arg is "--existing")
+        emissionMode = NativeEmissionMode.Existing;
+    else
+        positionalArgs.Add(arg);
+}
+
+var samplePath = positionalArgs.Count > 0 ? positionalArgs[0] : FindSampleAppDirectory();
 if (!Directory.Exists(samplePath))
 {
     Console.Error.WriteLine($"Project directory not found: {samplePath}");
     return 1;
 }
 
-var workspace = new SmalltalkWorkspace(samplePath);
-if (args.Length >= 2)
+var workspace = new SmalltalkWorkspace(samplePath)
+{
+    EmissionMode = emissionMode
+};
+Console.WriteLine($"[st2native] EmissionMode = {workspace.EmissionMode}");
+
+if (positionalArgs.Count >= 2)
 {
     var chosen = workspace.DiscoveredProjects.FirstOrDefault(p =>
-        string.Equals(p.Name, args[1], StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(p.ProjectClassName, args[1], StringComparison.OrdinalIgnoreCase));
+        string.Equals(p.Name, positionalArgs[1], StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(p.ProjectClassName, positionalArgs[1], StringComparison.OrdinalIgnoreCase));
     if (chosen is not null)
         workspace.ActiveProject = chosen;
 }
@@ -130,5 +148,5 @@ static string FindSampleAppDirectory()
         if (Directory.Exists(candidate)) return candidate;
         dir = Directory.GetParent(dir)?.FullName;
     }
-    return "SampleApp";
+    return Path.Combine(Directory.GetCurrentDirectory(), "SampleApp");
 }

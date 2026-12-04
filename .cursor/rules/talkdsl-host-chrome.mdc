@@ -1,0 +1,22 @@
+---
+description: TalkDSL Live/desktop host chrome — Overlay flyouts, declared colors only, no Fluent hover/focus recolors or Nesting() styles that break MVU.
+alwaysApply: true
+---
+
+# TalkDSL host chrome (reusable)
+
+## Flyout
+- Host `Flyout` as Overlay + light-dismiss shade. Never flip to Inline/CompactInline on width — that pushes the page.
+
+## Colors
+- Do **not** invent hover, press, or focus fill colors unless the user asks.
+- Keep the widget’s declared `backgroundColor:` (or the existing MAUI-like white field surface).
+- Do not restyle unrelated widgets to fix one control.
+
+## TextField / Fluent
+- Dark Fluent on a light Live window will shade/blacken `TextBox` on hover/focus. Pin the declared surface.
+- **Never** use `x.Nesting().Class(":pointerover")` on a control’s own `Styles` — it throws `Nesting selector was specified but cannot determine parent selector` and aborts the MVU cycle (Menu/list taps die).
+- Re-assert `Background` on pointer/focus events instead.
+
+## Live vs workbench
+- Browser chrome may be Dark; the Live app window must stay Light / white canvas so MAUI-like pages do not inherit Dark control fills.

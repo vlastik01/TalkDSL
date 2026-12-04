@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
 using St2Native.Core.Parsing;
@@ -188,6 +190,61 @@ public class SmalltalkInterpreter
         };
     }
 
+    /// <summary>
+    /// Inspector display. Dictionaries and arrays break onto indented lines;
+    /// scalars stay on one line. Compact <see cref="FormatValue"/> is unchanged
+    /// for the transcript and eval result.
+    /// </summary>
+    public static string FormatValuePretty(object? value) => FormatPretty(value, 0);
+
+    private static string FormatPretty(object? value, int depth)
+    {
+        if (value is null) return "nil";
+        if (depth > 8) return "...";
+
+        if (value is Dictionary<object, object?> dict)
+        {
+            if (dict.Count == 0) return "#{ }";
+            if (PreferCompact(dict))
+                return FormatValue(dict, depth);
+
+            var pad = new string(' ', depth * 2);
+            var inner = new string(' ', (depth + 1) * 2);
+            var entries = dict.ToList();
+            var lines = new string[entries.Count];
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var comma = i < entries.Count - 1 ? "." : "";
+                lines[i] = $"{inner}{FormatPretty(entries[i].Key, depth + 1)} -> {FormatPretty(entries[i].Value, depth + 1)}{comma}";
+            }
+
+            return "#{\n" + string.Join("\n", lines) + "\n" + pad + "}";
+        }
+
+        if (value is List<object?> list)
+        {
+            if (list.Count == 0) return "#( )";
+            if (PreferCompact(list))
+                return FormatValue(list, depth);
+
+            var pad = new string(' ', depth * 2);
+            var inner = new string(' ', (depth + 1) * 2);
+            var lines = list.Select(item => $"{inner}{FormatPretty(item, depth + 1)}");
+            return "#(\n" + string.Join("\n", lines) + "\n" + pad + ")";
+        }
+
+        return FormatValue(value, depth);
+    }
+
+    private static bool PreferCompact(Dictionary<object, object?> dict)
+        => dict.Count <= 1
+            && dict.Values.All(v => v is not Dictionary<object, object?> and not List<object?>);
+
+    private static bool PreferCompact(List<object?> list)
+        => list.Count <= 4
+            && list.All(v => v is not Dictionary<object, object?> and not List<object?>)
+            && FormatValue(list).Length <= 60;
+
     private static string FormatForTranscript(object? value) => value switch
     {
         null => "nil",
@@ -250,7 +307,18 @@ public class SmalltalkInterpreter
             return target;
         }
 
-        if (receiver is null) return null;
+        // nil / object null checks (MAUI IsNullConverter / IsNotNullConverter / IsString*).
+        if (receiver is null)
+        {
+            if (selector == "isNil") return true;
+            if (selector == "notNil") return false;
+            if (selector is "isNullOrEmpty" or "isNullOrWhiteSpace") return true;
+            if (selector is "notNullOrEmpty" or "notNullOrWhiteSpace") return false;
+            return null;
+        }
+
+        if (selector == "isNil") return false;
+        if (selector == "notNil") return true;
 
         if (receiver is SuperRef sref)
         {
@@ -415,6 +483,19 @@ public class SmalltalkInterpreter
             if (selector == "ifFalse:" && args[0] is StBlock fb) return !b ? fb.Value() : null;
             if (selector == "ifTrue:ifFalse:" && args[0] is StBlock tb2 && args[1] is StBlock fb2)
                 return b ? tb2.Value() : fb2.Value();
+            // Short-circuit and:/or: — argument is a zero-arg block.
+            if (selector == "and:" && args.Length > 0)
+            {
+                if (!b) return false;
+                return args[0] is StBlock ab ? Equals(ab.Value(), true) : Equals(args[0], true);
+            }
+            if (selector == "or:" && args.Length > 0)
+            {
+                if (b) return true;
+                return args[0] is StBlock ob ? Equals(ob.Value(), true) : Equals(args[0], true);
+            }
+            if (selector == "not") return !b;
+            if (selector == "asString") return b ? "True" : "False";
         }
 
         if (receiver is Dictionary<object, object?> dict)
@@ -442,6 +523,214 @@ public class SmalltalkInterpreter
             if (selector == "size") return str.Length;
             if (selector == "isEmpty") return str.Length == 0;
             if (selector == "notEmpty") return str.Length > 0;
+            // MAUI TextCaseConverter / MultiConverter (Upper / Lower).
+            if (selector == "asUppercase") return str.ToUpperInvariant();
+            if (selector == "asLowercase") return str.ToLowerInvariant();
+            // MAUI MultiMathExpressionConverter — formula string + x0..xn values list.
+            if (selector == "multiMathValues:" && args.Length == 1)
+            {
+                var vals = args[0] as List<object?> ?? new List<object?>();
+                var vars = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < vals.Count; i++)
+                    vars["x" + i] = Convert.ToDouble(vals[i] ?? 0);
+                if (vals.Count > 0)
+                    vars["x"] = Convert.ToDouble(vals[0] ?? 0);
+                return EvalMathExpressionWithVars(str, vars);
+            }
+            // MAUI IsStringNullOrEmpty / IsStringNullOrWhiteSpace (+ Not* variants).
+            if (selector == "isNullOrEmpty") return string.IsNullOrEmpty(str);
+            if (selector == "notNullOrEmpty") return !string.IsNullOrEmpty(str);
+            if (selector == "isNullOrWhiteSpace") return string.IsNullOrWhiteSpace(str);
+            if (selector == "notNullOrWhiteSpace") return !string.IsNullOrWhiteSpace(str);
+            if (selector == "asInteger")
+                return int.TryParse(str, out var n) ? n : 0;
+            if (selector == "asNumber")
+            {
+                if (double.TryParse(
+                        str.Trim(),
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var dn))
+                    return dn;
+                return 0.0;
+            }
+            // MAUI DoubleToIntConverter — (int)Math.Round(value * ratio).
+            if (selector == "doubleToIntRatio:" && args.Length == 1)
+            {
+                var value = double.TryParse(
+                    str.Trim(),
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var dn)
+                    ? dn
+                    : 0.0;
+                return EvalDoubleToInt(value, args[0]);
+            }
+            // MAUI DatePicker / DateTimeOffsetConverter — today's yyyy-MM-dd (any receiver).
+            if (selector == "todayDateString")
+                return DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            // DateTimeOffset.ToString() stand-in: "M/d/yyyy h:mm:ss tt +00:00" (en-US, UTC midnight).
+            if (selector == "asDateTimeOffsetDisplay")
+                return FormatDateTimeOffsetDisplay(str);
+            // MAUI NumericValidationBehavior — nil when not a number (NaN path).
+            if (selector == "tryParseFloat")
+            {
+                if (double.TryParse(
+                        str.Trim(),
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var d))
+                    return d;
+                return null;
+            }
+            if (selector == "decimalPlaceCount")
+            {
+                var t = str.Trim();
+                var idx = t.IndexOf('.');
+                if (idx < 0) idx = t.IndexOf(',');
+                return idx < 0 ? 0 : t.Length - idx - 1;
+            }
+            // MAUI CharactersValidationBehavior: count chars matching CharacterType flags.
+            if (selector == "countCharacterType:" && args.Length > 0)
+            {
+                var typeName = args[0] is StSymbol ts ? ts.Name : args[0]?.ToString() ?? "Any";
+                return CountMatchingCharacterType(str, typeName);
+            }
+            // MAUI EmailValidationBehavior: ^[^@\s]+@[^@\s]+\.[^@\s]+$ (IgnoreCase) after Trim.
+            if (selector == "isValidEmail")
+                return IsValidEmailAddress(str);
+            // MAUI UriValidationBehavior: Uri.IsWellFormedUriString(value, UriKind).
+            if (selector == "isValidUriKind:" && args.Length > 0)
+            {
+                var kindName = args[0] is StSymbol uk ? uk.Name : args[0]?.ToString() ?? "Absolute";
+                return IsWellFormedUriString(str, kindName);
+            }
+            // MAUI TextValidationBehavior — digits-only sample / RegexPattern parity.
+            if (selector == "isAllDigits")
+                return str.Length > 0 && str.All(char.IsDigit);
+            if (selector == "matchesRegex:" && args.Length > 0)
+            {
+                var pattern = args[0]?.ToString() ?? "";
+                try
+                {
+                    return Regex.IsMatch(str, pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+                }
+                catch (ArgumentException)
+                {
+                    return false;
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    return false;
+                }
+            }
+            if (selector == "trimmed")
+                return str.Trim();
+            if (selector == "includesSubstring:" && args.Length > 0)
+            {
+                var needle = args[0]?.ToString() ?? "";
+                return str.Contains(needle, StringComparison.CurrentCulture);
+            }
+            // StatusBar / Color preview — build '#AARRGGBB' from 0..1 channel floats.
+            if (selector == "rgbaHexR:g:b:a:" && args.Length == 4)
+                return FormatRgbaHex(args[0], args[1], args[2], args[3]);
+            // MAUI ColorsConverter — typeof(Colors) field names (Picker ItemsSource).
+            if (selector == "mauiColorNames")
+                return MauiColorConverterSupport.ColorNamesAsList();
+            // MAUI EnumToBoolConverter sample — MyDevicePlatform names.
+            if (selector == "mauiDevicePlatformNames")
+                return new List<object?> { "Android", "iOS", "MacCatalyst", "WinUI" };
+            // Default SelectedPlatform ≈ DeviceInfo.Platform (desktop Live → MacCatalyst / WinUI).
+            if (selector == "mauiDefaultDevicePlatform")
+                return OperatingSystem.IsWindows() ? "WinUI"
+                    : OperatingSystem.IsMacOS() ? "MacCatalyst"
+                    : OperatingSystem.IsIOS() ? "iOS"
+                    : "Android";
+            // MAUI EnumToBoolConverter — true when receiver is in TrueValues list.
+            if (selector == "enumToBoolTrueValues:" && args.Length == 1)
+                return EvalEnumToBoolTrueValues(str, args[0]);
+            // MAUI EnumToIntConverter sample — IssueState names (Enum.GetNames).
+            if (selector == "mauiIssueStateNames")
+                return new List<object?>
+                {
+                    "None", "New", "Open", "Waiting", "Developing", "WantFix", "Rejected", "Resolved"
+                };
+            // MAUI EnumToIntConverter — 0-based index of receiver in names list (= underlying int for contiguous enums).
+            if (selector == "enumToIntIn:" && args.Length == 1)
+                return EvalEnumToIntIn(str, args[0]);
+            // MAUI ImageResourceConverter — embedded id → leaf file name (…Embedded.XCT.png → XCT.png).
+            if (selector == "asImageResourceFileName")
+                return ToImageResourceFileName(str);
+            // MAUI IndexToArrayItemConverter ConvertBack — item → 0-based index in array.
+            if (selector == "arrayItemIndexIn:" && args.Length == 1)
+                return EvalArrayItemIndexIn(str, args[0]);
+            // MAUI IsEqualConverter — string equality vs ConverterParameter.
+            if (selector == "isEqualTo:" && args.Length == 1)
+                return string.Equals(str, args[0]?.ToString() ?? "", StringComparison.Ordinal);
+            // MAUI StringToListConverter — split by separator list (RemoveEmptyEntries).
+            if (selector == "stringToListSeparators:" && args.Length == 1)
+            {
+                var seps = (args[0] as List<object?> ?? new List<object?>())
+                    .Select(x => x?.ToString() ?? "")
+                    .Where(s => s.Length > 0)
+                    .ToArray();
+                if (seps.Length == 0)
+                    seps = [" "];
+                return str.Split(seps, StringSplitOptions.RemoveEmptyEntries)
+                    .Cast<object?>()
+                    .ToList();
+            }
+            // MAUI GravatarImageSource — email → https://www.gravatar.com/avatar/{md5}?d=…
+            if (selector == "gravatarUrlDefault:" && args.Length == 1)
+                return BuildGravatarUrl(str, args[0]?.ToString() ?? "mp");
+            // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
+            if (selector == "colorConverterMetrics")
+                return MauiColorConverterSupport.MetricsFor(str);
+            // MAUI MaskedBehavior: insert literal mask chars; unmasked slots default to 'X'.
+            if (selector == "applyInputMask:" && args.Length > 0)
+            {
+                var mask = args[0]?.ToString() ?? "";
+                return ApplyInputMask(str, mask, 'X');
+            }
+            if (selector == "applyInputMask:unmaskedCharacter:" && args.Length > 1)
+            {
+                var mask = args[0]?.ToString() ?? "";
+                var chRaw = args[1] is StSymbol us ? us.Name : args[1]?.ToString() ?? "X";
+                var unmasked = string.IsNullOrEmpty(chRaw) ? 'X' : chRaw[0];
+                return ApplyInputMask(str, mask, unmasked);
+            }
+        }
+
+        if (receiver is int or long or double or float or decimal)
+        {
+            if (selector == "asInteger") return Convert.ToInt32(receiver);
+            if (selector == "asNumber") return Convert.ToDouble(receiver);
+            if (selector == "asString") return Convert.ToString(receiver, System.Globalization.CultureInfo.InvariantCulture);
+            // MAUI DoubleToIntConverter — (int)Math.Round(value * ratio).
+            if (selector == "doubleToIntRatio:" && args.Length == 1)
+                return EvalDoubleToInt(Convert.ToDouble(receiver), args[0]);
+            // MAUI IndexToArrayItemConverter ConvertFrom — index → array item.
+            if (selector == "indexToArrayItem:" && args.Length == 1)
+                return EvalIndexToArrayItem(Convert.ToInt32(receiver), args[0]);
+            // MAUI IntToBoolConverter — 0 → false, any other int → true.
+            if (selector == "asIntToBool")
+                return Convert.ToInt32(receiver) != 0;
+            // MAUI CompareConverter — value compareConverter: op comparingValue: threshold [trueObject: t falseObject: f]
+            if (selector == "compareConverter:comparingValue:" && args.Length == 2)
+                return EvalCompareConverter(Convert.ToDouble(receiver), args[0], Convert.ToDouble(args[1] ?? 0), null, null);
+            if (selector == "compareConverter:comparingValue:trueObject:falseObject:" && args.Length == 4)
+                return EvalCompareConverter(
+                    Convert.ToDouble(receiver),
+                    args[0],
+                    Convert.ToDouble(args[1] ?? 0),
+                    args[2],
+                    args[3]);
+            // MAUI NumericValidationBehavior.Interval — IEEERemainder with relative tolerance.
+            if (selector == "isMultipleOf:" && args.Length > 0)
+                return IsNumericMultipleOf(Convert.ToDouble(receiver), Convert.ToDouble(args[0] ?? 0));
+            // MAUI MathExpressionConverter — evaluate expression with x = receiver.
+            if (selector == "mathExpression:" && args.Length == 1)
+                return EvalMathExpression(Convert.ToDouble(receiver), args[0]?.ToString() ?? "");
         }
 
         if (receiver is List<object?> list)
@@ -449,6 +738,45 @@ public class SmalltalkInterpreter
             if (selector == "size") return list.Count;
             if (selector == "isEmpty") return list.Count == 0;
             if (selector == "notEmpty") return list.Count > 0;
+            // MAUI ListToStringConverter — join non-blank items with Separator.
+            if (selector == "listToStringSeparator:" && args.Length == 1)
+            {
+                var sep = args[0]?.ToString() ?? "";
+                var parts = list
+                    .Select(x => x?.ToString() ?? "")
+                    .Where(s => !string.IsNullOrWhiteSpace(s));
+                return string.Join(sep, parts);
+            }
+            // MAUI VariableMultiValueConverter — All / Any / GreaterThan over bool list.
+            if (selector == "variableMultiAll")
+                return list.Count > 0 && list.All(IsTruthy);
+            if (selector == "variableMultiAny")
+                return list.Any(IsTruthy);
+            if (selector == "variableMultiGreaterThan:" && args.Length == 1)
+            {
+                var threshold = Convert.ToInt32(args[0] ?? 0);
+                return list.Count(IsTruthy) > threshold;
+            }
+            if (selector == "at:" && args.Length > 0)
+            {
+                var idx = Convert.ToInt32(args[0]) - 1;
+                return (idx >= 0 && idx < list.Count) ? list[idx] : null;
+            }
+            // 1-based index of value, or 0 when missing (MAUI Picker SelectedIndex helpers).
+            if (selector == "indexOf:" && args.Length > 0)
+            {
+                var needle = args[0];
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (Equals(list[i], needle) ||
+                        string.Equals(list[i]?.ToString(), needle?.ToString(), StringComparison.Ordinal))
+                        return i + 1;
+                }
+                return 0;
+            }
+            // Uniform pick for MAUI samples that re-randomize Picker values after an action.
+            if (selector == "atRandom")
+                return list.Count == 0 ? null : list[Random.Shared.Next(list.Count)];
             if (selector == "addImmutable:" && args.Length > 0)
             {
                 var copy = new List<object?>(list) { args[0] };
@@ -670,6 +998,7 @@ public class SmalltalkInterpreter
             .Where(s => !string.IsNullOrEmpty(s))
             .ToList();
         object? lastVal = null;
+        var statementRanges = Debugger.MapExecutingStatementRanges(statements);
 
         for (int i = 0; i < statements.Count; i++)
         {
@@ -683,7 +1012,16 @@ public class SmalltalkInterpreter
                 if (string.IsNullOrEmpty(stmt)) continue;
             }
 
-            Debugger.OnBeforeStatement(stmt, i, statements.Count, env);
+            var range = i < statementRanges.Count ? statementRanges[i] : default;
+            bool cascade = SplitTopLevel(stmt, ';').Count > 1;
+            Debugger.OnBeforeStatement(
+                stmt,
+                i,
+                statements.Count,
+                env,
+                range.Start,
+                range.End,
+                entryOnly: cascade);
 
             bool isReturn = stmt.StartsWith('^');
             if (isReturn) stmt = stmt[1..].Trim();
@@ -750,10 +1088,17 @@ public class SmalltalkInterpreter
             return dict;
         }
 
-        if (expr.StartsWith("#(") && expr.EndsWith(')'))
+        // Array literal ONLY when `#(`'s matching `)` is the end of the expression.
+        // Otherwise `#( ) addImmutable: (model at: #x)` is wrongly treated as one array
+        // because it starts with `#(` and happens to end with the arg's `)`.
+        if (expr.StartsWith("#("))
         {
-            var inner = expr[2..^1].Trim();
-            return SplitTopLevelWhitespace(inner).Select(tok => EvalExpression(tok, env)).ToList();
+            var arrayClose = FindClosingDelimiter(expr, 1, '(', ')');
+            if (arrayClose == expr.Length - 1)
+            {
+                var inner = expr[2..^1].Trim();
+                return SplitTopLevelWhitespace(inner).Select(tok => EvalExpression(tok, env)).ToList();
+            }
         }
 
         if (expr.StartsWith('[') && FindClosingDelimiter(expr, 0, '[', ']') == expr.Length - 1)
@@ -803,6 +1148,7 @@ public class SmalltalkInterpreter
         var cascadeParts = SplitTopLevel(expr, ';');
         if (cascadeParts.Count > 1)
         {
+            Debugger.OnBeforeStatement(cascadeParts[0].Trim(), 0, cascadeParts.Count, env, allowMethodBreakpoint: false);
             var (receiverExpr, firstMsg) = SplitReceiverAndMessage(cascadeParts[0]);
             var receiver = EvalExpression(receiverExpr, env);
             firstMsg = firstMsg.Trim();
@@ -820,7 +1166,11 @@ public class SmalltalkInterpreter
 
             var lastResult = EvalSingleMessageChain(receiver, firstMsg, env);
             for (int i = 1; i < cascadeParts.Count; i++)
-                lastResult = EvalSingleMessageChain(receiver, cascadeParts[i].Trim(), env);
+            {
+                var part = cascadeParts[i].Trim();
+                Debugger.OnBeforeStatement(part, i, cascadeParts.Count, env, allowMethodBreakpoint: false);
+                lastResult = EvalSingleMessageChain(receiver, part, env);
+            }
             return lastResult;
         }
 
@@ -831,7 +1181,8 @@ public class SmalltalkInterpreter
             return EvalSingleMessageChain(recVal, expr[topKeywords[0].Start..].Trim(), env);
         }
 
-        foreach (var op in new[] { "==", "~=", "!=", ">=", "<=", ">", "<", "+", "-", "*", "/", "," })
+        // "=" after "==" / "~=" / "!=" so those are matched first (same as emitters).
+        foreach (var op in new[] { "==", "~=", "!=", ">=", "<=", "=", ">", "<", "+", "-", "*", "/", "," })
         {
             var opIdx = FindTopLevelBinaryOp(expr, op);
             if (opIdx > 0)
@@ -903,7 +1254,7 @@ public class SmalltalkInterpreter
         left = UnwrapSuper(left);
         right = UnwrapSuper(right);
         if (op == ",") return $"{left}{right}";
-        if (op == "==") return Equals(left, right);
+        if (op is "==" or "=") return Equals(left, right);
         if (op is "~=" or "!=") return !Equals(left, right);
         double l = Convert.ToDouble(left ?? 0);
         double r = Convert.ToDouble(right ?? 0);
@@ -988,6 +1339,55 @@ public class SmalltalkInterpreter
             {
                 "get:" => StTask.HttpGet(
                     args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    Debugger.CaptureOriginSummary()),
+                "getBytes:" => StTask.HttpGetBytes(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    Debugger.CaptureOriginSummary()),
+                _ => null
+            };
+        }
+
+        if (name == "FolderPicker")
+        {
+            return selector switch
+            {
+                "pick" => StTask.FolderPick(
+                    null,
+                    Debugger.CaptureOriginSummary()),
+                "pickInitial:" => StTask.FolderPick(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    Debugger.CaptureOriginSummary()),
+                "countFiles:" => StTask.CountFilesInFolder(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty),
+                _ => null
+            };
+        }
+
+        if (name == "SpeechToText")
+        {
+            return selector switch
+            {
+                "startLocale:onDevice:" => StTask.SpeechListen(
+                    args.ElementAtOrDefault(0)?.ToString() ?? "en-US",
+                    IsTruthy(args.ElementAtOrDefault(1)),
+                    Debugger.CaptureOriginSummary()),
+                "stop" => InvokeSpeechStop(),
+                "locales" => new List<object?> { "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "ja-JP", "zh-CN" },
+                _ => null
+            };
+        }
+
+        if (name == "TextToSpeech")
+        {
+            return selector switch
+            {
+                "speak:" => StTask.Speak(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    null,
+                    Debugger.CaptureOriginSummary()),
+                "speak:locale:" => StTask.Speak(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    args.ElementAtOrDefault(1)?.ToString(),
                     Debugger.CaptureOriginSummary()),
                 _ => null
             };
@@ -1082,6 +1482,499 @@ public class SmalltalkInterpreter
         var existing = dict.Keys.FirstOrDefault(k => (k is StSymbol ks ? ks.Name : k.ToString()) == keyStr);
         if (existing is not null) dict[existing] = val;
         else dict[key] = val;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>IndexToArrayItemConverter.ConvertFrom</c>.
+    /// </summary>
+    private static object? EvalIndexToArrayItem(int index, object? arrayRaw)
+    {
+        var list = arrayRaw switch
+        {
+            List<object?> l => l,
+            IEnumerable<object?> e => e.ToList(),
+            _ => null
+        };
+        if (list is null || index < 0 || index >= list.Count)
+            return list is { Count: > 0 } ? list[0] : "";
+        return list[index];
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>IndexToArrayItemConverter.ConvertBackTo</c>.
+    /// </summary>
+    private static int EvalArrayItemIndexIn(string value, object? arrayRaw)
+    {
+        var list = arrayRaw switch
+        {
+            List<object?> l => l,
+            IEnumerable<object?> e => e.ToList(),
+            _ => null
+        };
+        if (list is null) return 0;
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (string.Equals(list[i]?.ToString(), value, StringComparison.Ordinal))
+                return i;
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// Leaf file name for MAUI embedded image resource ids
+    /// (e.g. <c>CommunityToolkit.Maui.Sample.Resources.Embedded.XCT.png</c> → <c>XCT.png</c>).
+    /// </summary>
+    private static string ToImageResourceFileName(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return "";
+        var trimmed = raw.Trim();
+        var m = Regex.Match(
+            trimmed,
+            @"([A-Za-z0-9_\-]+\.(?:png|jpe?g|gif|webp|bmp))$",
+            RegexOptions.IgnoreCase);
+        if (m.Success)
+            return m.Groups[1].Value;
+        return Path.GetFileName(trimmed);
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>EnumToIntConverter</c> stand-in: 0-based index in ordered enum names
+    /// (matches contiguous <c>IssueState</c> underlying ints).
+    /// </summary>
+    private static int EvalEnumToIntIn(string value, object? namesRaw)
+    {
+        var needle = value?.Trim() ?? "";
+        var names = namesRaw switch
+        {
+            List<object?> list => list,
+            IEnumerable<object?> enumerable => enumerable.ToList(),
+            _ => null
+        };
+        if (names is null || names.Count == 0)
+            return 0;
+        for (var i = 0; i < names.Count; i++)
+        {
+            if (string.Equals(names[i]?.ToString(), needle, StringComparison.Ordinal))
+                return i;
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>EnumToBoolConverter</c> with <c>TrueValues</c> (or parameter list).
+    /// </summary>
+    private static bool EvalEnumToBoolTrueValues(string value, object? trueValuesRaw)
+    {
+        var needle = value?.Trim() ?? "";
+        if (trueValuesRaw is List<object?> list)
+            return list.Any(v => string.Equals(v?.ToString(), needle, StringComparison.Ordinal));
+        if (trueValuesRaw is IEnumerable<object?> enumerable)
+            return enumerable.Any(v => string.Equals(v?.ToString(), needle, StringComparison.Ordinal));
+        if (trueValuesRaw is string single)
+            return string.Equals(single.Trim(), needle, StringComparison.Ordinal);
+        return false;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>DoubleToIntConverter</c>: <c>(int)Math.Round(value * ratio)</c>.
+    /// </summary>
+    private static int EvalDoubleToInt(double value, object? ratioRaw)
+    {
+        var ratio = 1.0;
+        if (ratioRaw is int or long or double or float or decimal)
+            ratio = Convert.ToDouble(ratioRaw);
+        else if (ratioRaw is string s &&
+                 double.TryParse(
+                     s.Trim(),
+                     System.Globalization.NumberStyles.Float,
+                     System.Globalization.CultureInfo.InvariantCulture,
+                     out var parsed))
+            ratio = parsed;
+        return (int)Math.Round(value * ratio);
+    }
+
+    /// <summary>
+    /// Formats a date string as MAUI <c>DateTimeOffset.ToString()</c> for en-US with UTC offset
+    /// (e.g. <c>12/31/2026 12:00:00 AM +00:00</c>).
+    /// </summary>
+    private static string FormatDateTimeOffsetDisplay(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return FormatDateTimeOffsetDisplay(DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+
+        var trimmed = raw.Trim();
+        DateTime date;
+        if (!DateTime.TryParseExact(
+                trimmed,
+                new[] { "yyyy-MM-dd", "M/d/yyyy", "MM/dd/yyyy", "yyyy/MM/dd" },
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None,
+                out date) &&
+            !DateTime.TryParse(trimmed, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out date))
+        {
+            date = DateTime.Today;
+        }
+
+        var dto = new DateTimeOffset(date.Date, TimeSpan.Zero);
+        return dto.ToString("M/d/yyyy h:mm:ss tt zzz", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>CompareConverter</c> / sample <c>CompareDoubleToColorConverter</c>.
+    /// </summary>
+    private static object? EvalCompareConverter(
+        double value,
+        object? operatorRaw,
+        double comparingValue,
+        object? trueObject,
+        object? falseObject)
+    {
+        var opName = operatorRaw is StSymbol sym
+            ? sym.Name
+            : operatorRaw?.ToString()?.TrimStart('#') ?? "Equal";
+        var cmp = value.CompareTo(comparingValue);
+        var pass = opName.ToLowerInvariant() switch
+        {
+            "smaller" => cmp < 0,
+            "smallerorequal" => cmp <= 0,
+            "equal" => cmp == 0,
+            "notequal" => cmp != 0,
+            "greaterorequal" => cmp >= 0,
+            "greater" => cmp > 0,
+            _ => cmp == 0
+        };
+
+        var hasObjects = trueObject is not null || falseObject is not null;
+        if (hasObjects)
+            return pass ? (trueObject ?? false) : (falseObject ?? false);
+        return pass;
+    }
+
+    /// <summary>
+    /// MAUI <c>MathExpressionConverter</c> / <c>MultiMathExpressionConverter</c>:
+    /// <c>x</c> / <c>x0</c>… plus <c>+ - * / ( )</c> and comparisons <c>&gt;= &lt;= &gt; &lt; == !=</c>.
+    /// </summary>
+    private static object EvalMathExpression(double x, string expression)
+        => EvalMathExpressionWithVars(expression, new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["x"] = x,
+            ["x0"] = x
+        });
+
+    private static object EvalMathExpressionWithVars(string expression, IReadOnlyDictionary<string, double> vars)
+    {
+        var raw = (expression ?? "").Trim().Trim('\'', '"');
+        if (string.IsNullOrWhiteSpace(raw))
+            return vars.TryGetValue("x", out var alone) ? alone : 0.0;
+
+        var replaced = raw.ToLowerInvariant();
+        // Replace longer keys first (x0 before x).
+        foreach (var kv in vars.OrderByDescending(k => k.Key.Length))
+        {
+            replaced = System.Text.RegularExpressions.Regex.Replace(
+                replaced,
+                $@"\b{System.Text.RegularExpressions.Regex.Escape(kv.Key.ToLowerInvariant())}\b",
+                kv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        // Decode XML entities that may survive from XAML (&gt;=).
+        replaced = replaced.Replace("&gt;", ">", StringComparison.Ordinal)
+            .Replace("&lt;", "<", StringComparison.Ordinal)
+            .Replace("&amp;", "&", StringComparison.Ordinal);
+
+        try
+        {
+            var i = 0;
+            object ParseComparison()
+            {
+                var left = ParseExpr();
+                SkipWs();
+                if (i + 1 < replaced.Length)
+                {
+                    var two = replaced[i..(i + 2)];
+                    if (two is ">=" or "<=" or "==" or "!=")
+                    {
+                        i += 2;
+                        var right = ParseExpr();
+                        return two switch
+                        {
+                            ">=" => left >= right,
+                            "<=" => left <= right,
+                            "==" => left == right,
+                            "!=" => left != right,
+                            _ => left
+                        };
+                    }
+                }
+
+                if (i < replaced.Length && replaced[i] is '>' or '<')
+                {
+                    var op = replaced[i++];
+                    var right = ParseExpr();
+                    return op == '>' ? left > right : left < right;
+                }
+
+                return left;
+            }
+
+            double ParseExpr()
+            {
+                var v = ParseTerm();
+                while (i < replaced.Length)
+                {
+                    SkipWs();
+                    if (i >= replaced.Length) break;
+                    var op = replaced[i];
+                    if (op is not ('+' or '-')) break;
+                    i++;
+                    var r = ParseTerm();
+                    v = op == '+' ? v + r : v - r;
+                }
+                return v;
+            }
+
+            double ParseTerm()
+            {
+                var v = ParseFactor();
+                while (i < replaced.Length)
+                {
+                    SkipWs();
+                    if (i >= replaced.Length) break;
+                    var op = replaced[i];
+                    if (op is not ('*' or '/')) break;
+                    i++;
+                    var r = ParseFactor();
+                    v = op == '*' ? v * r : (r == 0 ? double.NaN : v / r);
+                }
+                return v;
+            }
+
+            double ParseFactor()
+            {
+                SkipWs();
+                if (i < replaced.Length && replaced[i] == '(')
+                {
+                    i++;
+                    var v = ParseExpr();
+                    SkipWs();
+                    if (i < replaced.Length && replaced[i] == ')') i++;
+                    return v;
+                }
+
+                if (i < replaced.Length && replaced[i] == '-')
+                {
+                    i++;
+                    return -ParseFactor();
+                }
+
+                var start = i;
+                while (i < replaced.Length &&
+                       (char.IsDigit(replaced[i]) || replaced[i] is '.' or 'e' or 'E' or '+' or '-'))
+                {
+                    if (replaced[i] is '+' or '-' && i > start && replaced[i - 1] is not ('e' or 'E'))
+                        break;
+                    i++;
+                }
+
+                var num = replaced[start..i];
+                return double.TryParse(
+                    num,
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var d)
+                    ? d
+                    : double.NaN;
+            }
+
+            void SkipWs()
+            {
+                while (i < replaced.Length && char.IsWhiteSpace(replaced[i])) i++;
+            }
+
+            return ParseComparison();
+        }
+        catch
+        {
+            return double.NaN;
+        }
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>NumericValidationBehavior.IsMultipleOf</c>.
+    /// </summary>
+    private static bool IsNumericMultipleOf(double value, double interval)
+    {
+        if (!double.IsFinite(value))
+            return false;
+        if (interval == 0)
+            return value == 0;
+        const double relativeTolerance = 4.440892098500626E-16; // 2^-51
+        return Math.Abs(Math.IEEERemainder(value, interval)) <= Math.Abs(value) * relativeTolerance;
+    }
+
+    /// <summary>0..1 RGBA channels → <c>#AARRGGBB</c> for Live preview (StatusBar desktop stand-in).</summary>
+    private static string FormatRgbaHex(object? rObj, object? gObj, object? bObj, object? aObj)
+    {
+        static byte Chan(object? v)
+        {
+            double d = 0;
+            try { d = Convert.ToDouble(v); } catch { /* leave 0 */ }
+            return (byte)Math.Clamp((int)Math.Round(d * 255.0), 0, 255);
+        }
+
+        var r = Chan(rObj);
+        var g = Chan(gObj);
+        var b = Chan(bObj);
+        var a = Chan(aObj);
+        return $"#{a:X2}{r:X2}{g:X2}{b:X2}";
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>MaskedBehavior.ApplyMask</c> / <c>RemoveMask</c>.
+    /// Literal mask characters (anything other than <paramref name="unmaskedCharacter"/>) are inserted
+    /// at fixed positions as the user types.
+    /// </summary>
+    private static string ApplyInputMask(string text, string mask, char unmaskedCharacter)
+    {
+        if (string.IsNullOrEmpty(mask))
+            return text;
+        if (string.IsNullOrWhiteSpace(text))
+            return text;
+
+        var maskPositions = new Dictionary<int, char>();
+        for (var i = 0; i < mask.Length; i++)
+        {
+            if (mask[i] != unmaskedCharacter)
+                maskPositions[i] = mask[i];
+        }
+
+        if (text.Length > mask.Length)
+            text = text.Remove(text.Length - 1);
+
+        var maskChars = maskPositions.Values.Distinct().ToArray();
+        if (maskChars.Length > 0)
+            text = string.Join(string.Empty, text.Split(maskChars));
+
+        foreach (var position in maskPositions)
+        {
+            if (text.Length < position.Key + 1)
+                continue;
+            var value = position.Value.ToString();
+            if (text.Substring(position.Key, 1) != value)
+                text = text.Insert(position.Key, value);
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>EmailValidationBehavior</c> primary regex
+    /// (<c>^[^@\s]+@[^@\s]+\.[^@\s]+$</c>, IgnoreCase) after trim — sample uses DecorationsFlags.Trim.
+    /// </summary>
+    private static bool IsValidEmailAddress(string text)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.Length == 0)
+            return false;
+        try
+        {
+            return Regex.IsMatch(
+                trimmed,
+                @"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+                RegexOptions.IgnoreCase,
+                TimeSpan.FromMilliseconds(250));
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>UriValidationBehavior</c> /
+    /// <see cref="Uri.IsWellFormedUriString(string?, UriKind)"/>.
+    /// </summary>
+    private static bool IsWellFormedUriString(string text, string kindName)
+    {
+        var trimmed = text.Trim();
+        var kind = kindName.Trim() switch
+        {
+            "Relative" => UriKind.Relative,
+            "RelativeOrAbsolute" => UriKind.RelativeOrAbsolute,
+            _ => UriKind.Absolute,
+        };
+        return Uri.IsWellFormedUriString(trimmed, kind);
+    }
+
+    /// <summary>
+    /// Mirrors CommunityToolkit.Maui <c>CharactersValidationBehavior</c> / <c>CharacterType</c> flags.
+    /// Counts characters that match any predicate enabled by the named type.
+    /// </summary>
+    private static int CountMatchingCharacterType(string text, string typeName)
+    {
+        var flags = ParseCharacterTypeFlags(typeName);
+        if (flags == CharacterTypeFlags.None)
+            flags = CharacterTypeFlags.Any;
+
+        var count = 0;
+        foreach (var c in text)
+        {
+            if (CharacterMatchesType(c, flags))
+                count++;
+        }
+        return count;
+    }
+
+    [Flags]
+    private enum CharacterTypeFlags
+    {
+        None = 0,
+        LowercaseLetter = 1,
+        UppercaseLetter = 2,
+        Letter = LowercaseLetter | UppercaseLetter,
+        Digit = 4,
+        Alphanumeric = Letter | Digit,
+        Whitespace = 8,
+        NonAlphanumericSymbol = 16,
+        LowercaseLatinLetter = 32,
+        UppercaseLatinLetter = 64,
+        LatinLetter = LowercaseLatinLetter | UppercaseLatinLetter,
+        Any = Alphanumeric | NonAlphanumericSymbol | Whitespace
+    }
+
+    private static CharacterTypeFlags ParseCharacterTypeFlags(string typeName)
+    {
+        var name = (typeName ?? "Any").Trim().TrimStart('#');
+        return name.ToLowerInvariant() switch
+        {
+            "lowercaseletter" => CharacterTypeFlags.LowercaseLetter,
+            "uppercaseletter" => CharacterTypeFlags.UppercaseLetter,
+            "letter" => CharacterTypeFlags.Letter,
+            "digit" => CharacterTypeFlags.Digit,
+            "alphanumeric" => CharacterTypeFlags.Alphanumeric,
+            "whitespace" => CharacterTypeFlags.Whitespace,
+            "nonalphanumericsymbol" => CharacterTypeFlags.NonAlphanumericSymbol,
+            "lowercaselatinletter" => CharacterTypeFlags.LowercaseLatinLetter,
+            "uppercaselatinletter" => CharacterTypeFlags.UppercaseLatinLetter,
+            "latinletter" => CharacterTypeFlags.LatinLetter,
+            "any" => CharacterTypeFlags.Any,
+            _ => CharacterTypeFlags.Any
+        };
+    }
+
+    private static bool CharacterMatchesType(char c, CharacterTypeFlags flags)
+    {
+        if (flags.HasFlag(CharacterTypeFlags.LowercaseLetter) && char.IsLower(c)) return true;
+        if (flags.HasFlag(CharacterTypeFlags.UppercaseLetter) && char.IsUpper(c)) return true;
+        if (flags.HasFlag(CharacterTypeFlags.Digit) && char.IsDigit(c)) return true;
+        if (flags.HasFlag(CharacterTypeFlags.Whitespace) && char.IsWhiteSpace(c)) return true;
+        if (flags.HasFlag(CharacterTypeFlags.NonAlphanumericSymbol) &&
+            !char.IsLetterOrDigit(c) && !char.IsWhiteSpace(c)) return true;
+        if (flags.HasFlag(CharacterTypeFlags.LowercaseLatinLetter) && c is >= 'a' and <= 'z') return true;
+        if (flags.HasFlag(CharacterTypeFlags.UppercaseLatinLetter) && c is >= 'A' and <= 'Z') return true;
+        return false;
     }
 
     private static (string Receiver, string Message) SplitReceiverAndMessage(string expr)
@@ -1412,6 +2305,49 @@ public class SmalltalkInterpreter
         null => new List<object?>(),
         _ => new List<object?> { val }
     };
+
+    private static object? InvokeSpeechStop()
+    {
+        StTask.SpeechStop();
+        return true;
+    }
+
+    private static bool IsTruthy(object? val) => val switch
+    {
+        bool b => b,
+        null => false,
+        string s => !string.IsNullOrWhiteSpace(s) &&
+                    !s.Equals("false", StringComparison.OrdinalIgnoreCase) &&
+                    !s.Equals("0", StringComparison.Ordinal),
+        int or long or short or byte => Convert.ToInt64(val) != 0,
+        double or float or decimal => Convert.ToDouble(val) != 0.0,
+        _ => true
+    };
+
+    private static string BuildGravatarUrl(string email, string defaultImage)
+    {
+        var normalized = (email ?? "").Trim().ToLowerInvariant();
+        var d = defaultImage.Trim() switch
+        {
+            "MysteryPerson" or "mp" or "" => "mp",
+            "FileNotFound" or "404" => "404",
+            "Identicon" or "identicon" => "identicon",
+            "MonsterId" or "monsterid" => "monsterid",
+            "Wavatar" or "wavatar" => "wavatar",
+            "Retro" or "retro" => "retro",
+            "Robohash" or "robohash" => "robohash",
+            "Blank" or "blank" => "blank",
+            _ => defaultImage.Trim().ToLowerInvariant()
+        };
+        // Empty email → no hash (MAUI IsEmpty path) but keep d= so Default Image still switches.
+        if (string.IsNullOrEmpty(normalized))
+            return $"https://www.gravatar.com/avatar/?d={Uri.EscapeDataString(d)}&s=128";
+
+        var hashBytes = MD5.HashData(Encoding.UTF8.GetBytes(normalized));
+        var hash = Convert.ToHexString(hashBytes).ToLowerInvariant();
+        // Gravatar serves a registered avatar when one exists and ignores d= unless forced.
+        return $"https://www.gravatar.com/avatar/{hash}?d={Uri.EscapeDataString(d)}&s=128";
+    }
 
     private object? EvalOptionMerge(object? m1, object? m2, object? fn)
     {

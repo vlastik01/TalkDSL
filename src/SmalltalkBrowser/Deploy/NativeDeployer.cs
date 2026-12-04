@@ -62,7 +62,7 @@ public static class NativeDeployer
         if (!Directory.Exists(androidDir) || !File.Exists(Path.Combine(androidDir, "settings.gradle.kts")))
             return Fail($"KotlinAndroid target missing at {androidDir}. Extract & Build first.");
 
-        var appId = $"com.smallsharp.{SanitizeAppId(projectName)}";
+        var appId = $"com.talkdsl.{SanitizeAppId(projectName)}";
         var javaHome = ResolveJavaHomePrefer21();
         var adb = DeviceDiscovery.ResolveAdbPath();
         if (adb is null)
@@ -94,7 +94,7 @@ public static class NativeDeployer
             return new NativeDeployResult { Succeeded = false, Message = "Android installDebug failed.", Log = uninstallLog + "\n" + log };
 
         progress?.Report("Launching app…");
-        var activity = $"{appId}/com.smallsharp.generated.MainActivity";
+        var activity = $"{appId}/com.talkdsl.generated.MainActivity";
         var (launchOk, launchLog) = await RunAsync(adb, $"-s {device.Id} shell am start -n {activity}", androidDir, null, ct, progress)
             .ConfigureAwait(false);
         var combined = uninstallLog + "\n" + log + "\n" + launchLog;
@@ -206,7 +206,7 @@ public static class NativeDeployer
         if (!installOk)
             return new NativeDeployResult { Succeeded = false, Message = "devicectl install failed.", Log = buildLog + "\n" + installLog };
 
-        var bundleId = $"com.smallsharp.{SanitizeAppId(projectName)}";
+        var bundleId = $"com.talkdsl.{SanitizeAppId(projectName)}";
         progress?.Report("Launching on device…");
         var (launchOk, launchLog) = await RunAsync(
             "xcrun",

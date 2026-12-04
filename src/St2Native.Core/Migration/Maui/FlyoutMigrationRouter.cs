@@ -29,11 +29,11 @@ public static class FlyoutMigrationRouter
         ("ConfigureMauiHandlers", "maui-handler",
             "ConfigureMauiHandlers registers a MAUI handler. The deterministic path does not copy handlers."),
         ("IMauiContext", "maui-handler",
-            "IMauiContext is a MAUI handler hook and has no SmallSharp equivalent."),
+            "IMauiContext is a MAUI handler hook and has no TalkDSL equivalent."),
         ("FlyoutViewHandler", "maui-handler",
             "A custom FlyoutViewHandler is not mapped onto SplitView."),
         ("DependencyService", "dependency-service",
-            "DependencyService needs a static smallsharp.interop.json mapping and platform extension files."),
+            "DependencyService needs a static talkdsl.interop.json mapping and platform extension files."),
         ("Geolocation", "os-api", "Geolocation is an OS API and needs a platform extension."),
         ("Microsoft.Maui.Devices", "os-api", "Microsoft.Maui.Devices is an OS API and needs a platform extension."),
         ("Microsoft.Maui.ApplicationModel", "os-api", "Microsoft.Maui.ApplicationModel is an OS API and needs a platform extension."),
@@ -76,7 +76,7 @@ public static class FlyoutMigrationRouter
             reasons.Insert(0, new FlyoutRouteReason(
                 "standard-flyout",
                 flyouts[0].XamlFilePath,
-                "Standard FlyoutPage: Flyout and Detail are present, IsPresented binds to IsFlyoutOpen, menu selection is a property update, and every control is a built-in SmallSharp widget.",
+                "Standard FlyoutPage: Flyout and Detail are present, IsPresented binds to IsFlyoutOpen, menu selection is a property update, and every control is a built-in TalkDSL widget.",
                 BlocksDeterministic: false));
         }
 
@@ -108,7 +108,7 @@ public static class FlyoutMigrationRouter
         var hasOpenFlag = page.ViewModel?.Properties.Any(p =>
             p.Key.Equals("isFlyoutOpen", StringComparison.Ordinal) &&
             (p.TypeName.Contains("bool", StringComparison.OrdinalIgnoreCase) ||
-             p.SmallSharpDefault is "true" or "false")) == true;
+             p.TalkDSLDefault is "true" or "false")) == true;
 
         if (string.IsNullOrWhiteSpace(page.IsPresentedExpression))
         {
@@ -181,7 +181,7 @@ public static class FlyoutMigrationRouter
             reasons.Add(Block(
                 "unsupported-widget",
                 $"{node.SourceFile}:{node.Line}",
-                $"<{node.ElementName}> is not a built-in SmallSharp widget, so the parser, desktop SplitView host, and native emitters cannot render it as authored."));
+                $"<{node.ElementName}> is not a built-in TalkDSL widget, so the parser, desktop SplitView host, and native emitters cannot render it as authored."));
         }
     }
 
@@ -247,7 +247,7 @@ public static class FlyoutMigrationRouter
                         reasons.Add(Block(
                             "platform-call",
                             at,
-                            $"Command '{cmd.CommandName}' calls platform chrome. That needs Platforms/*.st and smallsharp.interop.json, which the Flyout Migration Agent owns."));
+                            $"Command '{cmd.CommandName}' calls platform chrome. That needs Platforms/*.st and talkdsl.interop.json, which the Flyout Migration Agent owns."));
                         break;
                     case HttpGetCmdOp:
                         reasons.Add(Block(
@@ -299,7 +299,7 @@ public static class FlyoutMigrationRouter
             reasons.Add(Block(
                 "platform-call",
                 project.RootDirectory,
-                "Flyout chrome is reached through DependencyService or ApplyStatusBar. Platform behavior belongs in Platforms/iOS, Android, macOS, and Windows extension files plus smallsharp.interop.json."));
+                "Flyout chrome is reached through DependencyService or ApplyStatusBar. Platform behavior belongs in Platforms/iOS, Android, macOS, and Windows extension files plus talkdsl.interop.json."));
         }
 
         foreach (var handler in project.RemovedMauiHandlers)
@@ -307,7 +307,7 @@ public static class FlyoutMigrationRouter
             reasons.Add(Block(
                 "maui-handler",
                 "ConfigureMauiHandlers",
-                $"Handler registration '{handler}' is a custom MAUI handler. It is not copied into the SmallSharp module."));
+                $"Handler registration '{handler}' is a custom MAUI handler. It is not copied into the TalkDSL module."));
         }
 
         var csFiles = Directory.GetFiles(project.RootDirectory, "*.cs", SearchOption.AllDirectories)
@@ -436,7 +436,7 @@ public static class FlyoutMigrationRouter
             s.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
             s.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
             s.Equals("Generated", StringComparison.OrdinalIgnoreCase) ||
-            s.EndsWith("-SmallSharp", StringComparison.OrdinalIgnoreCase));
+            s.EndsWith("-TalkDSL", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string Trim(string raw)

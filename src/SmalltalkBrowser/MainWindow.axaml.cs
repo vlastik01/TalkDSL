@@ -5,19 +5,55 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using AvaloniaEdit.Rendering;
 using SmalltalkBrowser.ViewModels;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Migration.Maui;
 using St2Native.Core.Workspace;
 
 namespace SmalltalkBrowser;
+
+sealed class BreakpointLineRenderer : IBackgroundRenderer
+{
+    private readonly HashSet<int> _lines = new();
+    public KnownLayer Layer => KnownLayer.Background;
+
+    public void SetLines(IReadOnlyList<int> lines)
+    {
+        _lines.Clear();
+        foreach (var line in lines)
+            _lines.Add(line);
+    }
+
+    public void Draw(TextView textView, DrawingContext drawingContext)
+    {
+        var document = textView.Document;
+        if (document is null || _lines.Count == 0)
+            return;
+
+        var brush = new SolidColorBrush(Color.FromArgb(64, 243, 139, 168));
+        foreach (var lineNo in _lines)
+        {
+            if (lineNo < 1 || lineNo > document.LineCount)
+                continue;
+            var line = document.GetLineByNumber(lineNo);
+            foreach (var rect in BackgroundGeometryBuilder.GetRectsForSegment(textView, line))
+                drawingContext.DrawRectangle(brush, null, rect);
+        }
+    }
+}
 
 public partial class MainWindow : Window
 {
@@ -30,6 +66,7 @@ public partial class MainWindow : Window
     private SystemBrowserViewModel? _boundVm;
     private PropertyChangedEventHandler? _vmPropChangedHandler;
     private Action? _vmDebuggerActivatedHandler;
+    private StSourceWatcher? _sourceWatcher;
 
     public MainWindow()
     {
@@ -45,9 +82,18 @@ public partial class MainWindow : Window
             foreach (var win in _liveWindows.ToList())
                 win.Close();
             _liveWindows.Clear();
+            _sourceWatcher?.Dispose();
+            _sourceWatcher = null;
         };
 
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+
+        SmalltalkEditor.TextArea.TextView.BackgroundRenderers.Add(_breakpointRenderer);
+        SmalltalkEditor.TextArea.AddHandler(
+            PointerPressedEvent,
+            OnEditorGutterPressed,
+            RoutingStrategies.Tunnel,
+            handledEventsToo: true);
 
         SmalltalkEditor.TextChanged += (_, _) =>
         {
@@ -89,10 +135,94 @@ public partial class MainWindow : Window
                 vm.ShowClassDefinition();
         };
 
+        InstallSelectorBrowseContextMenu();
+
         DataContextChanged += (_, _) => BindViewModel(DataContext as SystemBrowserViewModel);
     }
 
+    private void InstallSelectorBrowseContextMenu()
+    {
+        var implementorsItem = new MenuItem { Header = "implementors" };
+        var sendersItem = new MenuItem { Header = "senders" };
+        string? pendingSelector = null;
+
+        var menu = new ContextMenu();
+        menu.Items.Add(implementorsItem);
+        menu.Items.Add(sendersItem);
+
+        menu.Opening += (_, _) =>
+        {
+            pendingSelector = ResolveSelectorFromSmalltalkEditor();
+            var enabled = !string.IsNullOrEmpty(pendingSelector);
+            implementorsItem.IsEnabled = enabled;
+            sendersItem.IsEnabled = enabled;
+            implementorsItem.Header = enabled
+                ? $"implementors of #{pendingSelector}"
+                : "implementors";
+            sendersItem.Header = enabled
+                ? $"senders of #{pendingSelector}"
+                : "senders";
+        };
+
+        implementorsItem.Click += (_, _) =>
+        {
+            var selector = pendingSelector ?? ResolveSelectorFromSmalltalkEditor();
+            if (!string.IsNullOrEmpty(selector))
+                ShowSelectorBrowseResults(selector, senders: false);
+        };
+        sendersItem.Click += (_, _) =>
+        {
+            var selector = pendingSelector ?? ResolveSelectorFromSmalltalkEditor();
+            if (!string.IsNullOrEmpty(selector))
+                ShowSelectorBrowseResults(selector, senders: true);
+        };
+
+        SmalltalkEditor.ContextMenu = menu;
+    }
+
+    private string? ResolveSelectorFromSmalltalkEditor()
+    {
+        var text = SmalltalkEditor.Text ?? string.Empty;
+        var selected = SmalltalkEditor.SelectedText;
+        var caret = SmalltalkEditor.CaretOffset;
+        return SelectorBrowser.ResolveSelector(text, selected, caret);
+    }
+
+    private void ShowSelectorBrowseResults(string selector, bool senders)
+    {
+        if (DataContext is not SystemBrowserViewModel vm)
+            return;
+
+        var methods = senders
+            ? SelectorBrowser.FindSenders(vm.Workspace, selector)
+            : SelectorBrowser.FindImplementors(vm.Workspace, selector);
+
+        var kind = senders ? "Senders" : "Implementors";
+        if (methods.Count == 0)
+        {
+            vm.StatusMessage = $"{kind} of #{selector}: none found";
+            return;
+        }
+
+        vm.StatusMessage = $"{kind} of #{selector}: {methods.Count}";
+        var win = new MessageBrowseWindow(
+            title: $"{kind} of #{selector}",
+            subtitle: $"{methods.Count} method{(methods.Count == 1 ? "" : "s")}",
+            methods: methods,
+            navigate: method =>
+            {
+                if (DataContext is SystemBrowserViewModel current)
+                {
+                    current.NavigateToMethod(method);
+                    Activate();
+                }
+            });
+        win.Show(this);
+    }
+
     private Action<string>? _vmCopyHandler;
+    private Action? _vmEditorBreakpointsHandler;
+    private readonly BreakpointLineRenderer _breakpointRenderer = new();
 
     private void BindViewModel(SystemBrowserViewModel? vm)
     {
@@ -104,10 +234,16 @@ public partial class MainWindow : Window
                 _boundVm.DebuggerActivated -= _vmDebuggerActivatedHandler;
             if (_vmCopyHandler is not null)
                 _boundVm.CopyToClipboardRequested -= _vmCopyHandler;
+            if (_vmEditorBreakpointsHandler is not null)
+                _boundVm.EditorBreakpointsChanged -= _vmEditorBreakpointsHandler;
+            _sourceWatcher?.Dispose();
+            _sourceWatcher = null;
         }
 
         _boundVm = vm;
         if (vm is null) return;
+
+        StartSourceWatcher(vm);
 
         SmalltalkEditor.Text = vm.EditorText;
         WorkspaceEditor.Text = vm.WorkspacePlaygroundText;
@@ -119,7 +255,10 @@ public partial class MainWindow : Window
         _vmPropChangedHandler = (_, e) =>
         {
             if (e.PropertyName == nameof(vm.EditorText) && SmalltalkEditor.Text != vm.EditorText)
+            {
                 SmalltalkEditor.Text = vm.EditorText;
+                RefreshBreakpointMarkers();
+            }
             else if (e.PropertyName == nameof(vm.SwiftPreview))
                 SwiftEditor.Text = vm.SwiftPreview;
             else if (e.PropertyName == nameof(vm.KotlinPreview))
@@ -134,6 +273,17 @@ public partial class MainWindow : Window
                 Dispatcher.UIThread.Post(() => SmalltalkEditor.Focus());
         };
         vm.PropertyChanged += _vmPropChangedHandler;
+
+        _vmEditorBreakpointsHandler = () =>
+        {
+            if (_isClosed) return;
+            if (Dispatcher.UIThread.CheckAccess())
+                RefreshBreakpointMarkers();
+            else
+                Dispatcher.UIThread.Post(RefreshBreakpointMarkers);
+        };
+        vm.EditorBreakpointsChanged += _vmEditorBreakpointsHandler;
+        RefreshBreakpointMarkers();
 
         _vmDebuggerActivatedHandler = () =>
         {
@@ -154,6 +304,28 @@ public partial class MainWindow : Window
         vm.CopyToClipboardRequested += _vmCopyHandler;
     }
 
+    private void StartSourceWatcher(SystemBrowserViewModel vm)
+    {
+        if (!Directory.Exists(vm.Workspace.ProjectRoot))
+            return;
+
+        _sourceWatcher = new StSourceWatcher(vm.Workspace.ProjectRoot, () =>
+        {
+            if (_isClosed)
+                return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed || !ReferenceEquals(DataContext, vm))
+                    return;
+                if (!vm.Workspace.TryReloadIfSourcesChanged())
+                    return;
+                vm.ApplyExternalSourceReload();
+                foreach (var win in _liveWindows)
+                    win.RefreshAfterSourceReload();
+            });
+        });
+    }
+
     private async Task ImportMauiProjectAsync()
     {
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -172,7 +344,7 @@ public partial class MainWindow : Window
 
         var outDir = Path.Combine(
             Directory.GetParent(mauiPath)?.FullName ?? Directory.GetCurrentDirectory(),
-            new DirectoryInfo(mauiPath).Name + "-SmallSharp");
+            new DirectoryInfo(mauiPath).Name + "-TalkDSL");
 
         try
         {
@@ -462,6 +634,60 @@ public partial class MainWindow : Window
         }
         return false;
     }
+
+    private void OnEditorGutterPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(SmalltalkEditor.TextArea).Properties.IsLeftButtonPressed)
+            return;
+
+        var onMargin = false;
+        var source = e.Source as Visual;
+        while (source is not null && !ReferenceEquals(source, SmalltalkEditor.TextArea))
+        {
+            if (source is AvaloniaEdit.Editing.LineNumberMargin)
+                onMargin = true;
+            source = source.GetVisualParent();
+        }
+
+        var areaPoint = e.GetPosition(SmalltalkEditor.TextArea);
+        double marginWidth = 0;
+        foreach (var margin in SmalltalkEditor.TextArea.LeftMargins)
+            marginWidth += Math.Max(margin.Bounds.Width, margin.DesiredSize.Width);
+        if (marginWidth < 8)
+            marginWidth = 48;
+        if (!onMargin && areaPoint.X > marginWidth + 4)
+            return;
+
+        var textPoint = e.GetPosition(SmalltalkEditor.TextArea.TextView);
+        var pos = SmalltalkEditor.TextArea.TextView.GetPositionFloor(
+            new Point(0, Math.Max(0, textPoint.Y)));
+        if (pos is null || DataContext is not SystemBrowserViewModel vm)
+            return;
+
+        vm.ToggleLineBreakpoint(pos.Value.Location.Line);
+        e.Handled = true;
+    }
+
+    private void OnFrameSourceLinePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Control control || control.DataContext is not DebugSourceLine line)
+            return;
+        if (!e.GetCurrentPoint(control).Properties.IsLeftButtonPressed)
+            return;
+        if (DataContext is not SystemBrowserViewModel vm)
+            return;
+
+        vm.ToggleLineBreakpoint(line.ClassName, line.Selector, line.IsClassSide, line.MethodLine);
+        e.Handled = true;
+    }
+
+    private void RefreshBreakpointMarkers()
+    {
+        if (DataContext is not SystemBrowserViewModel vm)
+            return;
+        _breakpointRenderer.SetLines(vm.BreakpointLinesForSelectedMethod());
+        SmalltalkEditor.TextArea.TextView.InvalidateVisual();
+    }
 }
 
 public class LiveDesktopAppWindow : Window
@@ -479,10 +705,22 @@ public class LiveDesktopAppWindow : Window
     private readonly Channel<Action> _mvuQueue = Channel.CreateUnbounded<Action>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     private volatile bool _isClosed;
+    private Func<string?, CancellationToken, Task<(bool Ok, string Name, string Path, string? Error)>>? _folderPickHost;
+    private LiveSpeechToTextHost? _speechHost;
+    private Func<string, bool, Action<string>, CancellationToken, Task<string>>? _speechListenHost;
+    private Action? _speechStopHost;
+    private Action<string>? _speechPartialSink;
+    private Func<string, string?, CancellationToken, Task>? _speakHost;
     private int _pendingCount;
     /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
     private bool _flyoutDismissArmed;
     private bool _flyoutWasOpen;
+
+    /// <summary>
+    /// TalkDSL <c>userAppTheme:</c> — resolves AppThemeBinding without flipping Avalonia Fluent chrome
+    /// (Live canvas stays Light per host-chrome rules).
+    /// </summary>
+    private bool _userAppThemeIsDark;
     /// <summary>Reused SplitView so FluentTheme can animate IsPaneOpen across MVU cycles.</summary>
     private SplitView? _flyoutSplit;
     private StBlock? _flyoutOnDismiss;
@@ -494,6 +732,41 @@ public class LiveDesktopAppWindow : Window
     private readonly Dictionary<string, (Control Control, object? Spec)> _animationTargets =
         new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Local + remote bitmaps keyed by source string (asset name or URL).</summary>
+    private static readonly ConcurrentDictionary<string, Bitmap?> ImageCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HttpClient ImageHttp = new() { Timeout = TimeSpan.FromSeconds(8) };
+    private static int _imageReloadQueued;
+
+    /// <summary>
+    /// DrawingView canvases survive MVU rebuilds (pointer capture / strokes must not reset mid-drag).
+    /// Keyed by <c>drawingKey:</c> (default <c>drawing</c>).
+    /// </summary>
+    private readonly Dictionary<string, DrawingSurfaceState> _drawingSurfaces =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// MVU rebuilds replace the tree each keystroke. Remember which TextField had focus
+    /// (and caret) so typing does not lose the insertion point.
+    /// </summary>
+    private readonly Dictionary<string, TextBox> _textFieldsByFocusKey =
+        new(StringComparer.OrdinalIgnoreCase);
+    private int _textFieldFocusSeq;
+    private string? _retainTextFocusKey;
+    /// <summary>SetFocusOnEntryCompleted: wins over capture during the Enter→next hop.</summary>
+    private string? _forceFocusKey;
+    private int _retainTextCaret;
+    private int _retainTextSelStart;
+    private int _retainTextSelEnd;
+    /// <summary>
+    /// MVU rebuilds replace ScrollViewers; keep document-order offsets so animated taps
+    /// do not jump the page back to the top. Cleared when #route / #sample changes.
+    /// </summary>
+    private readonly List<Vector> _retainScrollOffsets = new();
+    private string? _scrollNavKey;
+    private int _scrollRestoreIndex;
+    private int _scrollRestoreGeneration;
+
     public LiveDesktopAppWindow(
         St2Native.Core.Workspace.SmalltalkWorkspace workspace,
         St2Native.Core.Ast.ClassNode appClass,
@@ -502,9 +775,10 @@ public class LiveDesktopAppWindow : Window
         _workspace = workspace;
         _appClass = appClass;
         _onCycleFinished = onCycleFinished;
-        Title = $"Live SmallSharp App — {appClass.Name}";
+        Title = $"Live TalkDSL App — {appClass.Name}";
         Width = 520;
-        Height = 420;
+        // Tall enough that SampleMAUI pages (Gravatar + cache controls) can scroll usefully.
+        Height = 720;
 
         _instance = _workspace.Interpreter.Instantiate(appClass.Name);
         _effectRunner = new StEffectRunner(
@@ -514,15 +788,53 @@ public class LiveDesktopAppWindow : Window
         _effectRunner.StateChanged += RefreshStateBar;
         _effectRunner.AnimateKeyHandler = key =>
         {
-            Dispatcher.UIThread.Post(() =>
+            // Prefer sync play when already on the UI/MVU thread so we capture the
+            // just-registered animationKey targets before any later rebuild.
+            void Play()
             {
                 if (_isClosed) return;
                 if (_animationTargets.TryGetValue(key, out var entry))
-                    PlayWidgetAnimation(entry.Control, entry.Spec);
+                    _ = PlayWidgetAnimation(entry.Control, entry.Spec);
+            }
+
+            if (Dispatcher.UIThread.CheckAccess())
+                Play();
+            else
+                Dispatcher.UIThread.Post(Play);
+        };
+        // CommunityToolkit FolderPicker → Avalonia StorageProvider (UI thread).
+        _folderPickHost = PickFolderViaStorageProviderAsync;
+        StTask.FolderPickAsyncHost = _folderPickHost;
+
+        // CommunityToolkit SpeechToText → macOS SFSpeechRecognizer helper + partial MVU sink.
+        _speechHost = new LiveSpeechToTextHost();
+        _speechListenHost = _speechHost.ListenAsync;
+        _speechStopHost = _speechHost.RequestStop;
+        StTask.SpeechListenAsyncHost = _speechListenHost;
+        StTask.SpeechStopHost = _speechStopHost;
+        _speechPartialSink = text =>
+        {
+            EnqueueMvuWork(() =>
+            {
+                if (_isClosed) return;
+                DispatchMessage(new Dictionary<object, object?>
+                {
+                    [new StSymbol("type")] = new StSymbol("sampleMsg"),
+                    [new StSymbol("msg")] = new Dictionary<object, object?>
+                    {
+                        [new StSymbol("type")] = new StSymbol("speechPartial"),
+                        [new StSymbol("text")] = text ?? ""
+                    }
+                });
             });
         };
+        StTask.SpeechPartialSink = _speechPartialSink;
+        _speakHost = SpeakViaPlatformAsync;
+        StTask.SpeakAsyncHost = _speakHost;
 
         // Light content canvas so migrated MAUI Flyout pages match system ContentPage chrome.
+        // App shell is Dark Fluent; without this, TextField :pointerover/:focus use near-black fills.
+        RequestedThemeVariant = ThemeVariant.Light;
         Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
         _host.Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
         _host.Padding = new Avalonia.Thickness(0);
@@ -556,6 +868,23 @@ public class LiveDesktopAppWindow : Window
         Closed += (_, _) =>
         {
             _isClosed = true;
+            if (ReferenceEquals(StTask.FolderPickAsyncHost, _folderPickHost))
+                StTask.FolderPickAsyncHost = null;
+            _folderPickHost = null;
+            if (ReferenceEquals(StTask.SpeechListenAsyncHost, _speechListenHost))
+                StTask.SpeechListenAsyncHost = null;
+            if (ReferenceEquals(StTask.SpeechStopHost, _speechStopHost))
+                StTask.SpeechStopHost = null;
+            if (ReferenceEquals(StTask.SpeechPartialSink, _speechPartialSink))
+                StTask.SpeechPartialSink = null;
+            if (ReferenceEquals(StTask.SpeakAsyncHost, _speakHost))
+                StTask.SpeakAsyncHost = null;
+            _speechListenHost = null;
+            _speechStopHost = null;
+            _speechPartialSink = null;
+            _speakHost = null;
+            _speechHost?.Dispose();
+            _speechHost = null;
             _workspace.Interpreter.Debugger.Paused -= OnDebuggerPaused;
             _effectRunner.StateChanged -= RefreshStateBar;
             _effectRunner.Dispose();
@@ -574,6 +903,21 @@ public class LiveDesktopAppWindow : Window
             _workspace.Interpreter.Debugger.ResetStepState(force: true);
             RenderCurrentModel();
             _effectRunner.Execute(initialCmd);
+        });
+    }
+
+    /// <summary>
+    /// Re-run <c>view:dispatch:</c> and subscriptions against the current model after
+    /// <c>.st</c> files were reloaded from disk. <c>init</c> is not called again.
+    /// </summary>
+    public void RefreshAfterSourceReload()
+    {
+        if (_isClosed || _workspace.Interpreter.Debugger.IsPaused)
+            return;
+        EnqueueMvuWork(() =>
+        {
+            ReconcileSubscriptions();
+            RenderCurrentModel();
         });
     }
 
@@ -606,44 +950,40 @@ public class LiveDesktopAppWindow : Window
         {
             await foreach (var work in _mvuQueue.Reader.ReadAllAsync(ct))
             {
-                using (_workspace.Interpreter.Debugger.BindCancellation(ct))
+                // Avalonia controls (Flyout/SplitView, brushes, Cursor, …) must mutate on the UI
+                // thread. Running the whole MVU cycle there avoids "Call from invalid thread"
+                // when onTap/onSelect blocks call dispatch → view rebuild.
+                await Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    try
-                    {
-                        work();
-                    }
-                    catch (DebugAbortedException)
-                    {
-                        if (ct.IsCancellationRequested || _isClosed)
-                            break;
+                    if (ct.IsCancellationRequested || _isClosed)
+                        return;
 
-                        var stateText = "State: " + SmalltalkInterpreter.FormatValue(_model) + " (debug aborted)";
-                        Dispatcher.UIThread.Post(() =>
+                    using (_workspace.Interpreter.Debugger.BindCancellation(ct))
+                    {
+                        try
+                        {
+                            work();
+                        }
+                        catch (DebugAbortedException)
                         {
                             if (_isClosed) return;
-                            _stateBar.Text = stateText;
-                        });
-                    }
-                    catch (Exception ex)
-                    {
-                        if (ct.IsCancellationRequested || _isClosed)
-                            break;
-
-                        Dispatcher.UIThread.Post(() =>
+                            _stateBar.Text = "State: " + SmalltalkInterpreter.FormatValue(_model) + " (debug aborted)";
+                        }
+                        catch (Exception ex)
                         {
                             if (_isClosed) return;
                             _stateBar.Text = $"Runtime error: {ex.Message}";
-                        });
+                        }
+                        finally
+                        {
+                            // Preserve an active Step Into/Over session across queued MVU work;
+                            // only clears when idle (Continue) so the next message is not sticky-stepping.
+                            _workspace.Interpreter.Debugger.ResetStepState();
+                            Interlocked.Decrement(ref _pendingCount);
+                            _onCycleFinished?.Invoke();
+                        }
                     }
-                    finally
-                    {
-                        // Preserve an active Step Into/Over session across queued MVU work;
-                        // only clears when idle (Continue) so the next message is not sticky-stepping.
-                        _workspace.Interpreter.Debugger.ResetStepState();
-                        Interlocked.Decrement(ref _pendingCount);
-                        _onCycleFinished?.Invoke();
-                    }
-                }
+                });
             }
         }
         catch (OperationCanceledException)
@@ -666,6 +1006,114 @@ public class LiveDesktopAppWindow : Window
         _workspace.Interpreter.Debugger.ResetStepState();
         RenderCurrentModel();
         _effectRunner.Execute(nextCmd);
+    }
+
+    /// <summary>
+    /// Platform TTS for <c>TextToSpeech speak:</c> (macOS <c>say</c>).
+    /// </summary>
+    private static async Task SpeakViaPlatformAsync(string text, string? locale, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        if (OperatingSystem.IsMacOS())
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "/usr/bin/say",
+                RedirectStandardInput = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            psi.ArgumentList.Add(text);
+            if (!string.IsNullOrWhiteSpace(locale))
+            {
+                // Best-effort voice hint from culture prefix (en → Samantha often available).
+                // Keep default voice when unknown.
+            }
+
+            using var process = System.Diagnostics.Process.Start(psi)
+                ?? throw new StTaskException("Failed to start TextToSpeech (say).");
+            await process.WaitForExitAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        throw new StTaskException("TextToSpeech is only available on macOS Live right now.");
+    }
+
+    /// <summary>
+    /// Avalonia folder dialog for <c>FolderPicker pick</c> / <c>pickInitial:</c>.
+    /// Must run on the UI thread; called from StTask background work via Dispatcher.
+    /// </summary>
+    private async Task<(bool Ok, string Name, string Path, string? Error)> PickFolderViaStorageProviderAsync(
+        string? initialPathOrHint,
+        CancellationToken ct)
+    {
+        if (_isClosed)
+            return (false, "", "", "Live window closed");
+
+        return await Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            (bool Ok, string Name, string Path, string? Error) fail(string err) => (false, "", "", err);
+
+            if (_isClosed)
+                return fail("Live window closed");
+
+            ct.ThrowIfCancellationRequested();
+
+            IStorageFolder? start = null;
+            var hint = (initialPathOrHint ?? "").Trim();
+            string? startPath = null;
+            if (hint.Equals("userProfile", StringComparison.OrdinalIgnoreCase) ||
+                hint.Equals("~", StringComparison.OrdinalIgnoreCase))
+            {
+                startPath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            }
+            else if (hint.Equals("DCIM", StringComparison.OrdinalIgnoreCase))
+            {
+                var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                var dcim = Path.Combine(profile, "DCIM");
+                startPath = Directory.Exists(dcim) ? dcim : profile;
+            }
+            else if (!string.IsNullOrWhiteSpace(hint) && Directory.Exists(hint))
+            {
+                startPath = hint;
+            }
+
+            if (!string.IsNullOrWhiteSpace(startPath))
+            {
+                try
+                {
+                    start = await StorageProvider.TryGetFolderFromPathAsync(startPath);
+                }
+                catch
+                {
+                    start = null;
+                }
+            }
+
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Pick a folder",
+                AllowMultiple = false,
+                SuggestedStartLocation = start
+            });
+
+            ct.ThrowIfCancellationRequested();
+
+            var selected = folders.FirstOrDefault();
+            if (selected is null)
+                return fail("Folder is not picked");
+
+            var path = selected.TryGetLocalPath() ?? selected.Path?.LocalPath ?? selected.Name;
+            var name = selected.Name;
+            if (string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(path))
+                name = System.IO.Path.GetFileName(path.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar));
+
+            return (true, name ?? "", path ?? "", null);
+        });
     }
 
     private void ReconcileSubscriptions()
@@ -698,14 +1146,25 @@ public class LiveDesktopAppWindow : Window
 
     private void RenderCurrentModel()
     {
-        var dispatchBlock = new NativeDispatchBlock(_workspace.Interpreter, DispatchMessage);
+        // Always serialize dispatch through the MVU queue (never call DispatchMessage
+        // inline from a widget callback — that raced the UI thread with Flyout rebuilds).
+        var dispatchBlock = new NativeDispatchBlock(
+            _workspace.Interpreter,
+            msg => EnqueueMvuWork(() => DispatchMessage(msg)));
 
         var rootWidget = _workspace.Interpreter.SendMessage(_instance, "view:dispatch:", _model, dispatchBlock);
         var stateText = FormatStateBarText();
 
-        Dispatcher.UIThread.Post(() =>
+        void Apply()
         {
             if (_isClosed) return;
+            CaptureFocusedTextField();
+            CaptureScrollOffsets();
+            _scrollRestoreIndex = 0;
+            _scrollRestoreGeneration++;
+            _textFieldsByFocusKey.Clear();
+            _textFieldFocusSeq = 0;
+            _userAppThemeIsDark = false;
             if (rootWidget is StWidgetNode w)
             {
                 // Keep the same SplitView instance across MVU renders so open/close animates.
@@ -725,7 +1184,15 @@ public class LiveDesktopAppWindow : Window
                 }
             }
             _stateBar.Text = stateText;
-        });
+            RestoreFocusedTextField();
+            // Re-assert after attach: first measure can clamp Offset to 0 (visible "shake").
+            RestoreScrollOffsets(_scrollRestoreGeneration);
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            Apply();
+        else
+            Dispatcher.UIThread.Post(Apply);
     }
 
     private Control BuildOrUpdateFlyout(StWidgetNode node)
@@ -758,51 +1225,37 @@ public class LiveDesktopAppWindow : Window
         }
 
         split.OpenPaneLength = paneWidth;
+        // Locked: Flyout must always overlay + shade the detail — never Inline (that pushes content).
+        split.DisplayMode = SplitViewDisplayMode.Overlay;
         split.UseLightDismissOverlayMode = true;
         split.PaneBackground = new SolidColorBrush(Color.Parse("#FFFFFF"));
+        // Drop stale animationKey registrations before rebuilding pane/detail (same as non-Flyout path).
+        _animationTargets.Clear();
         split.Pane = paneNode is { Kind: not "" } ? BuildControl(paneNode) : null;
         // White detail surface fills the page like a MAUI ContentPage; receives light-dismiss hits.
+        // ClipToBounds + Stretch so nested ScrollViewers get a finite viewport (otherwise they
+        // size to content and never scroll — Gravatar Enable cache / Slider stay unreachable).
         var detail = detailNode is { Kind: not "" } ? BuildControl(detailNode) : null;
+        if (detail is not null)
+        {
+            detail.HorizontalAlignment = HorizontalAlignment.Stretch;
+            detail.VerticalAlignment = VerticalAlignment.Stretch;
+        }
         split.Content = new Border
         {
             Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
+            ClipToBounds = true,
             // Bottom border under a NavigationPage-style title when present.
             BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
             BorderThickness = new Avalonia.Thickness(0),
             Child = detail
         };
 
-        // Mac Catalyst MAUI FlyoutPage: Inline split on wide viewports, Overlay (popover) when compact.
-        const double wideBreakpoint = 720;
-        void SyncFlyoutChrome()
-        {
-            if (split.Bounds.Width <= 0) return;
-            var wide = split.Bounds.Width >= wideBreakpoint;
-            var mode = wide ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
-            if (split.DisplayMode == mode) return;
-            _flyoutApplyingModel = true;
-            try
-            {
-                var reopen = split.IsPaneOpen;
-                if (reopen)
-                    split.IsPaneOpen = false;
-                split.DisplayMode = mode;
-                if (reopen)
-                    split.IsPaneOpen = true;
-            }
-            finally
-            {
-                _flyoutApplyingModel = false;
-            }
-        }
-
         if (!_flyoutHandlersWired)
         {
             _flyoutHandlersWired = true;
-            split.AttachedToVisualTree += (_, _) => SyncFlyoutChrome();
-            split.SizeChanged += (_, _) => SyncFlyoutChrome();
             // Arm only after the opening click's pointer release has been processed; otherwise
             // Overlay light-dismiss on the detail "Open menu" button closes the pane immediately.
             split.PaneOpened += (_, _) =>
@@ -816,11 +1269,6 @@ public class LiveDesktopAppWindow : Window
                 // Allow MVU-driven IsPaneOpen=false to proceed (otherwise the pane sticks open forever).
                 if (_flyoutApplyingModel)
                     return;
-                // Inline (Mac-wide) never light-dismisses; only Overlay does.
-                var overlay = split.DisplayMode is SplitViewDisplayMode.Overlay
-                    or SplitViewDisplayMode.CompactOverlay;
-                if (!overlay)
-                    return;
                 // Ignore the light-dismiss that rides the same gesture that opened the pane.
                 if (!_flyoutDismissArmed)
                 {
@@ -832,10 +1280,6 @@ public class LiveDesktopAppWindow : Window
                 if (_flyoutOnDismiss is StBlock dismissBlock)
                     EnqueueMvuWork(() => dismissBlock.Value());
             };
-        }
-        else
-        {
-            SyncFlyoutChrome();
         }
 
         if (!isOpen)
@@ -877,6 +1321,8 @@ public class LiveDesktopAppWindow : Window
 
     private Control BuildControl(StWidgetNode node)
     {
+        ApplyUserAppThemeFromNode(node);
+
         Control control;
         bool handlesOwnBoxStyles = false;
 
@@ -891,7 +1337,9 @@ public class LiveDesktopAppWindow : Window
                 };
                 ApplyStackAlignment(sp, node, isVertical: true);
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
-                control = sp;
+                control = MaybeWrapStackWithTouchChrome(node, sp, isVertical: true);
+                if (!ReferenceEquals(control, sp))
+                    handlesOwnBoxStyles = true;
                 break;
             }
             case "HorizontalStack":
@@ -903,7 +1351,9 @@ public class LiveDesktopAppWindow : Window
                 };
                 ApplyStackAlignment(sp, node, isVertical: false);
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
-                control = sp;
+                control = MaybeWrapStackWithTouchChrome(node, sp, isVertical: false);
+                if (!ReferenceEquals(control, sp))
+                    handlesOwnBoxStyles = true;
                 break;
             }
             case "ResponsiveStack":
@@ -917,37 +1367,211 @@ public class LiveDesktopAppWindow : Window
                 control = sp;
                 break;
             }
+            case "Overlay":
+            {
+                // Sized Overlay = MAUI same-cell Grid (AvatarView badges).
+                // Unsized Overlay = full-bleed z-stack (page + ModalLayer).
+                var hasSize = TryGetDoubleProp(node, "width", out var ow) |
+                              TryGetDoubleProp(node, "height", out var oh);
+                var grid = new Grid
+                {
+                    ClipToBounds = false,
+                    HorizontalAlignment = hasSize
+                        ? ResolveHorizontalAlignment(node, HorizontalAlignment.Center)
+                        : HorizontalAlignment.Stretch,
+                    VerticalAlignment = hasSize ? VerticalAlignment.Center : VerticalAlignment.Stretch
+                };
+                if (TryGetDoubleProp(node, "width", out ow)) grid.Width = ow;
+                if (TryGetDoubleProp(node, "height", out oh)) grid.Height = oh;
+                foreach (var c in node.Children)
+                {
+                    var layer = BuildControl(c);
+                    if (hasSize)
+                    {
+                        layer.HorizontalAlignment = ResolveHorizontalAlignment(c, HorizontalAlignment.Stretch);
+                        var valignRaw = PropAsString(GetProp(c, "verticalAlignment") ?? GetProp(c, "vAlign"));
+                        layer.VerticalAlignment = (valignRaw ?? "").ToLowerInvariant() switch
+                        {
+                            "top" or "start" => VerticalAlignment.Top,
+                            "bottom" or "end" => VerticalAlignment.Bottom,
+                            "center" => VerticalAlignment.Center,
+                            _ => VerticalAlignment.Stretch
+                        };
+                        var alignRaw = PropAsString(GetProp(c, "alignment"));
+                        if (string.Equals(alignRaw, "end", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(alignRaw, "trailing", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(alignRaw, "right", StringComparison.OrdinalIgnoreCase))
+                            layer.HorizontalAlignment = HorizontalAlignment.Right;
+                        else if (string.Equals(alignRaw, "start", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(alignRaw, "leading", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(alignRaw, "left", StringComparison.OrdinalIgnoreCase))
+                            layer.HorizontalAlignment = HorizontalAlignment.Left;
+                    }
+                    else
+                    {
+                        layer.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        layer.VerticalAlignment = VerticalAlignment.Stretch;
+                    }
+                    Grid.SetRow(layer, 0);
+                    Grid.SetColumn(layer, 0);
+                    grid.Children.Add(layer);
+                }
+                control = grid;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ModalLayer":
+            {
+                // Full-bleed scrim + centered (or aligned) sheet as siblings so light-dismiss
+                // can fire on the scrim without swallowing sheet taps (MAUI Popup overlay).
+                var scrimBrush = ParseBrush(GetProp(node, "backgroundColor"))
+                    ?? new SolidColorBrush(Color.Parse("#66000000"));
+                var root = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    ClipToBounds = false
+                };
+                var dim = new Border
+                {
+                    Background = scrimBrush,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    IsHitTestVisible = true
+                };
+                root.Children.Add(dim);
+                if (GetProp(node, "onDismiss") is StBlock dismissBlock)
+                {
+                    dim.PointerPressed += (_, e) =>
+                    {
+                        e.Handled = true;
+                        EnqueueMvuWork(() => dismissBlock.Value());
+                    };
+                }
+                if (node.Children.Count > 0)
+                {
+                    var sheetNode = node.Children[0];
+                    var sheet = BuildControl(sheetNode);
+                    var hRaw = PropAsString(GetProp(node, "horizontalAlignment")
+                        ?? GetProp(node, "hAlign")
+                        ?? GetProp(sheetNode, "alignment")) ?? "center";
+                    var vRaw = PropAsString(GetProp(node, "verticalAlignment")
+                        ?? GetProp(node, "vAlign")
+                        ?? GetProp(sheetNode, "verticalAlignment")) ?? "center";
+                    sheet.HorizontalAlignment = hRaw.ToLowerInvariant() switch
+                    {
+                        "start" or "leading" or "left" => HorizontalAlignment.Left,
+                        "end" or "trailing" or "right" => HorizontalAlignment.Right,
+                        "stretch" => HorizontalAlignment.Stretch,
+                        _ => HorizontalAlignment.Center
+                    };
+                    sheet.VerticalAlignment = vRaw.ToLowerInvariant() switch
+                    {
+                        "start" or "top" => VerticalAlignment.Top,
+                        "end" or "bottom" => VerticalAlignment.Bottom,
+                        "stretch" => VerticalAlignment.Stretch,
+                        _ => VerticalAlignment.Center
+                    };
+                    // Keep sheet above scrim; absorb presses so they do not hit the dim layer.
+                    sheet.PointerPressed += (_, e) => e.Handled = true;
+                    root.Children.Add(sheet);
+                }
+                control = root;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Card":
             {
-                var sp = new StackPanel
+                // Single child (e.g. DockPanel) must stretch into the card — a StackPanel
+                // would only give it its desired size and break LastChildFill docking.
+                Control cardContent;
+                if (node.Children.Count == 1)
                 {
-                    Orientation = Orientation.Vertical,
-                    Spacing = GetDoubleProp(node, "spacing", 8)
-                };
-                foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
+                    var only = node.Children[0];
+                    cardContent = BuildControl(only);
+                    // An explicit width (progress fill) must stay left-aligned inside the track.
+                    // Other single children still stretch so DockPanel fill keeps working.
+                    if (TryGetDoubleProp(only, "width", out _))
+                        cardContent.HorizontalAlignment = HorizontalAlignment.Left;
+                    else
+                        cardContent.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    if (!TryGetDoubleProp(only, "height", out _))
+                        cardContent.VerticalAlignment = VerticalAlignment.Stretch;
+                }
+                else
+                {
+                    var sp = new StackPanel
+                    {
+                        Orientation = Orientation.Vertical,
+                        Spacing = GetDoubleProp(node, "spacing", 8)
+                    };
+                    foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
+                    cardContent = sp;
+                }
+                var cardBg = ParseBrush(GetProp(node, "backgroundColor"))
+                    ?? new SolidColorBrush(Color.Parse("#FFFFFF"));
+                var cardBorderBrush = GetProp(node, "borderColor") is null &&
+                                      (GetProp(node, "borderThickness") is null)
+                    ? new SolidColorBrush(Color.Parse("#C6C6C8"))
+                    : ParseBrush(GetProp(node, "borderColor")) ?? Brushes.Transparent;
+                var cardBorderThickness = TryGetDoubleProp(node, "borderThickness", out var bt)
+                    ? bt
+                    : (GetProp(node, "borderColor") is null ? 1 : 0);
+                // Transparent / colored touch targets (TouchBehavior) skip the hairline frame.
+                if (cardBg is SolidColorBrush scb && scb.Color.A < 8)
+                {
+                    cardBorderBrush = Brushes.Transparent;
+                    cardBorderThickness = 0;
+                }
+                else if (GetProp(node, "onTap") is not null || GetProp(node, "onLongPress") is not null)
+                {
+                    // MAUI TouchBehavior layouts rarely show a ContentView hairline.
+                    if (GetProp(node, "borderThickness") is null && GetProp(node, "borderColor") is null)
+                    {
+                        cardBorderBrush = Brushes.Transparent;
+                        cardBorderThickness = 0;
+                    }
+                }
+
                 var card = new Border
                 {
-                    // MAUI ContentView / frame: white surface, light hairline.
-                    Background = ParseBrush(GetProp(node, "backgroundColor"))
-                        ?? new SolidColorBrush(Color.Parse("#FFFFFF")),
+                    // MAUI ContentView / frame: white surface, light hairline (unless touch chrome).
+                    Background = cardBg,
                     Padding = new Avalonia.Thickness(GetDoubleProp(node, "padding", 16)),
                     CornerRadius = new Avalonia.CornerRadius(GetDoubleProp(node, "cornerRadius", 4)),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
-                    BorderThickness = new Avalonia.Thickness(1),
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Child = sp
+                    BorderBrush = cardBorderBrush,
+                    BorderThickness = new Avalonia.Thickness(cardBorderThickness),
+                    HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
+                    Child = cardContent
                 };
+                if (TryBuildAvatarBoxShadow(node, out var cardShadow))
+                {
+                    card.BoxShadow = cardShadow;
+                    card.ClipToBounds = false;
+                }
+                if (TryParseThickness(GetProp(node, "margin"), out var cardMargin))
+                    card.Margin = cardMargin;
                 var cardTap = GetProp(node, "onTap") ?? node.OnTap;
+                var cardLongPress = GetProp(node, "onLongPress");
                 var cardAnim = GetProp(node, "animateOnTap");
-                if (cardTap is not null || cardAnim is not null)
+                if (cardTap is not null || cardLongPress is not null || cardAnim is not null)
                 {
                     card.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+                    var idle = card.Background ?? Brushes.White;
+                    // Only use an alternate hover fill when hoveredBackgroundColor: is declared
+                    // (MAUI TouchBehavior HoveredBackgroundColor) — never invent blue chrome.
+                    var hover = ParseBrush(GetProp(node, "hoveredBackgroundColor")) ?? idle;
                     WireMvuSelectableChrome(
                         card,
-                        idleBackground: card.Background ?? Brushes.White,
-                        hoverBackground: new SolidColorBrush(Color.Parse("#E8F1FF")),
+                        idleBackground: idle,
+                        hoverBackground: hover,
                         onTap: cardTap,
-                        animateOnTap: cardAnim);
+                        animateOnTap: cardAnim,
+                        onLongPress: cardLongPress,
+                        hoveredScale: GetDoubleProp(node, "hoveredScale", 1.0),
+                        pressedBackground: ParseBrush(GetProp(node, "pressedBackgroundColor")),
+                        pressedRotation: GetDoubleProp(node, "pressedRotation", 0),
+                        pressAnimationMs: (int)GetDoubleProp(node, "pressAnimationMs", 250));
                 }
                 control = card;
                 handlesOwnBoxStyles = true;
@@ -963,12 +1587,22 @@ public class LiveDesktopAppWindow : Window
                     Spacing = GetDoubleProp(node, "spacing", 8)
                 };
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
-                control = new ScrollViewer
+                var scrollView = new ScrollViewer
                 {
-                    HorizontalScrollBarVisibility = isHoriz ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                    VerticalScrollBarVisibility = isHoriz ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    HorizontalScrollBarVisibility = isHoriz
+                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    // Always show a vertical bar when content can overflow (SampleMAUI Gravatar
+                    // Enable cache / Slider sit below the fold in the Live window).
+                    VerticalScrollBarVisibility = isHoriz
+                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Visible,
                     Content = sp
                 };
+                ApplyRetainedScrollOffset(scrollView);
+                control = scrollView;
                 break;
             }
             case "Flyout":
@@ -977,19 +1611,70 @@ public class LiveDesktopAppWindow : Window
                 break;
             case "Label":
             {
+                var wrapText = LabelWraps(node);
                 var tb = new TextBlock
                 {
                     Text = GetProp(node, "text")?.ToString() ?? "",
                     FontSize = GetDoubleProp(node, "fontSize", 16),
                     FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
                     FontStyle = HasFlag(node, "italic") ? FontStyle.Italic : FontStyle.Normal,
+                    TextWrapping = wrapText ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    HorizontalAlignment = wrapText ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
                     // MAUI / iOS primary label color when unspecified.
                     Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
+                var alignRaw = GetProp(node, "alignment") is StSymbol asym
+                    ? asym.Name
+                    : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
+                if (!string.IsNullOrWhiteSpace(alignRaw))
+                {
+                    switch (alignRaw.ToLowerInvariant())
+                    {
+                        case "center":
+                            tb.TextAlignment = TextAlignment.Center;
+                            tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            break;
+                        case "end":
+                        case "right":
+                        case "trailing":
+                            tb.TextAlignment = TextAlignment.Right;
+                            tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            break;
+                        case "start":
+                        case "left":
+                        case "leading":
+                            tb.TextAlignment = TextAlignment.Left;
+                            break;
+                    }
+                }
                 var labelTap = GetProp(node, "onTap") ?? node.OnTap;
                 var labelAnim = GetProp(node, "animateOnTap");
-                if (labelTap is not null || labelAnim is not null)
+                if (labelAnim is not null)
+                {
+                    // Animate-only label (e.g. AnimationBehavior "Click this Label"): scale/fade,
+                    // never list-style gray hover/press chrome. Dispatch after the pulse so
+                    // MVU rebuild does not tear down the control mid-animation.
+                    var hit = new Border
+                    {
+                        Background = Brushes.Transparent,
+                        Child = tb,
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+                    };
+                    if (TryGetDoubleProp(node, "padding", out var labelPad))
+                        hit.Padding = new Avalonia.Thickness(labelPad);
+                    hit.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(hit).Properties.IsLeftButtonPressed) return;
+                        e.Handled = true;
+                        var tap = labelTap as StBlock;
+                        _ = PlayThenDispatchAsync(hit, labelAnim, tap);
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                    control = hit;
+                    handlesOwnBoxStyles = true;
+                }
+                else if (labelTap is not null)
                 {
                     // TextBlock alone is not a good hit target; wrap for PointerPressed.
                     var hit = new Border
@@ -1002,8 +1687,7 @@ public class LiveDesktopAppWindow : Window
                         hit,
                         idleBackground: Brushes.Transparent,
                         hoverBackground: new SolidColorBrush(Color.Parse("#F2F2F7")),
-                        onTap: labelTap,
-                        animateOnTap: labelAnim);
+                        onTap: labelTap);
                     control = hit;
                     handlesOwnBoxStyles = true;
                 }
@@ -1024,34 +1708,81 @@ public class LiveDesktopAppWindow : Window
                 var fgBrush = fg ?? new SolidColorBrush(Color.Parse("#007AFF"));
                 var isTransparent = IsTransparentBrush(bgBrush);
                 var isWhiteFill = bgBrush is SolidColorBrush scb && IsNearWhite(scb.Color) && !isTransparent;
-                var borderBrush = isWhiteFill
-                    ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
-                    : Brushes.Transparent;
-                var label = new TextBlock
+                var declaredBorder = ParseBrush(GetProp(node, "borderColor"));
+                var borderBrush = declaredBorder
+                    ?? (isWhiteFill
+                        ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
+                        : Brushes.Transparent);
+                var borderThickness = TryGetDoubleProp(node, "borderThickness", out var declaredBt)
+                    ? declaredBt
+                    : (declaredBorder is not null || isWhiteFill ? 1 : 0);
+                var btnText = GetProp(node, "text")?.ToString() ?? "Button";
+                var imageSource = PropAsString(GetProp(node, "imageSource"));
+                var hasImage = !string.IsNullOrWhiteSpace(imageSource);
+                Control btnContent;
+                if (hasImage)
                 {
-                    Text = GetProp(node, "text")?.ToString() ?? "Button",
-                    Foreground = fgBrush,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
+                    // MAUI Button ImageSource is visually ~56–64 on Catalyst/desktop samples.
+                    var iconW = TryGetDoubleProp(node, "imageWidth", out var iw) ? iw : 56;
+                    var iconH = TryGetDoubleProp(node, "imageHeight", out var ih) ? ih : 56;
+                    var icon = BuildImageVisual(
+                        imageSource!,
+                        width: iconW,
+                        height: iconH,
+                        tint: ParseBrush(GetProp(node, "tintColor")));
+                    if (string.IsNullOrWhiteSpace(btnText))
+                    {
+                        btnContent = icon;
+                    }
+                    else
+                    {
+                        var label = new TextBlock
+                        {
+                            Text = btnText,
+                            Foreground = fgBrush,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                        var row = new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 10,
+                            // MAUI Button HorizontalContentAlignment defaults to Center.
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                        row.Children.Add(icon);
+                        row.Children.Add(label);
+                        btnContent = row;
+                    }
+                }
+                else
+                {
+                    btnContent = new TextBlock
+                    {
+                        Text = btnText,
+                        Foreground = fgBrush,
+                        FontSize = GetDoubleProp(node, "fontSize", 14),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                }
                 var btn = new Border
                 {
                     Background = bgBrush,
                     BorderBrush = borderBrush,
-                    BorderThickness = isWhiteFill
-                        ? new Avalonia.Thickness(1)
-                        : new Avalonia.Thickness(0),
-                    // Filled MAUI/Material buttons are nearly square; keep rounding for link/clear buttons.
+                    BorderThickness = new Avalonia.Thickness(borderThickness),
+                    // Honor an explicit cornerRadius: (sample buttons use 8). Otherwise filled buttons stay nearly square.
                     CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
-                        ? new Avalonia.CornerRadius(isTransparent || isWhiteFill ? cr : Math.Min(cr, 4))
-                        : new Avalonia.CornerRadius(isWhiteFill || isTransparent ? 8 : 0),
+                        ? new Avalonia.CornerRadius(cr)
+                        : new Avalonia.CornerRadius(isWhiteFill || isTransparent ? 8 : 4),
                     Padding = TryGetDoubleProp(node, "padding", out var pad)
-                        ? new Avalonia.Thickness(Math.Max(pad, 12), 12)
-                        : new Avalonia.Thickness(12, 12),
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    MinHeight = 44,
+                        ? new Avalonia.Thickness(pad)
+                        : new Avalonia.Thickness(14, 10),
+                    // Match MAUI Button: stretch full width (ImageSource or text).
+                    HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
+                    MinHeight = hasImage ? 56 : 44,
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
-                    Child = label
+                    Child = btnContent
                 };
                 WireMvuSelectableChrome(
                     btn,
@@ -1065,6 +1796,46 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "ImageButton":
+            {
+                // MAUI ImageButton — image-only hit target (no filled Button chrome).
+                control = BuildImageControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "AvatarView":
+            {
+                control = BuildAvatarViewControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "DrawingView":
+            case "CanvasView":
+            {
+                // MAUI CommunityToolkit DrawingView (also accepted as CanvasView).
+                control = BuildDrawingViewControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "DrawingPreview":
+            {
+                // MAUI GestureImage strip under DrawingView (snapshot / random-line render).
+                control = BuildDrawingPreviewControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "DatePicker":
+            {
+                control = BuildDatePickerControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Picker":
+            {
+                control = BuildPickerControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "TextField":
             {
                 var tb = new TextBox
@@ -1074,16 +1845,19 @@ public class LiveDesktopAppWindow : Window
                     MinHeight = 40,
                     HorizontalAlignment = HorizontalAlignment.Stretch
                 };
+                if (HasFlag(node, "isPassword"))
+                    tb.PasswordChar = '•';
                 if (TryGetDoubleProp(node, "padding", out var fieldPad))
                     tb.Padding = new Avalonia.Thickness(fieldPad);
                 else
                     tb.Padding = new Avalonia.Thickness(12, 10);
                 var bg = ParseBrush(GetProp(node, "backgroundColor"));
                 // Transparent Entry on white Live canvas is invisible — use MAUI-like field surface.
-                if (bg is null || IsTransparentBrush(bg))
-                    tb.Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
-                else
-                    tb.Background = bg;
+                IBrush surface = bg is null || IsTransparentBrush(bg)
+                    ? new SolidColorBrush(Color.Parse("#FFFFFF"))
+                    : bg;
+                // Keep declared fill on hover/focus — do not invent shade colors.
+                PinTextFieldSurface(tb, surface);
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
                 if (fg is not null) tb.Foreground = fg;
                 else
@@ -1101,19 +1875,46 @@ public class LiveDesktopAppWindow : Window
                 ApplyTextFieldBorder(false);
                 tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
                 tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
+                RegisterTextFieldFocusKey(tb, node);
+                // Avalonia may raise TextChanged when the control is realized; that would
+                // re-dispatch the same bound text, rebuild the tree, and freeze the Live window.
                 if (GetProp(node, "onChange") is StBlock changeBlock)
-                    tb.TextChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(tb.Text ?? ""));
-                // Migrated Entry.Completed / EventToCommandBehavior → onSubmit (Return / Enter).
-                if (GetProp(node, "onSubmit") is StBlock submitBlock)
                 {
-                    tb.KeyDown += (_, e) =>
+                    var lastDispatched = tb.Text ?? "";
+                    tb.TextChanged += (_, _) =>
                     {
-                        if (e.Key == Avalonia.Input.Key.Enter || e.Key == Avalonia.Input.Key.Return)
-                        {
-                            e.Handled = true;
-                            EnqueueMvuWork(() => submitBlock.Value());
-                        }
+                        var now = tb.Text ?? "";
+                        if (string.Equals(now, lastDispatched, StringComparison.Ordinal))
+                            return;
+                        lastDispatched = now;
+                        EnqueueMvuWork(() => changeBlock.Value(now));
                     };
+                }
+                // Migrated Entry.Completed / SetFocusOnEntryCompletedBehavior.NextElement →
+                // onSubmit: and/or nextFocusKey: (Return / Enter advances focus).
+                // Tunnel + handledEventsToo: TextBox/IME can swallow bubble KeyDown on macOS.
+                var nextFocusKey = PropAsString(GetProp(node, "nextFocusKey"));
+                if (nextFocusKey is not null)
+                    nextFocusKey = nextFocusKey.TrimStart('#');
+                if (GetProp(node, "onSubmit") is StBlock || !string.IsNullOrWhiteSpace(nextFocusKey))
+                {
+                    void OnSubmitKey(object? _, KeyEventArgs e)
+                    {
+                        if (e.Key != Avalonia.Input.Key.Enter && e.Key != Avalonia.Input.Key.Return)
+                            return;
+                        // Multiline Editor keeps Enter as newline.
+                        if (tb.AcceptsReturn)
+                            return;
+                        e.Handled = true;
+                        if (GetProp(node, "onSubmit") is StBlock submitBlock)
+                            EnqueueMvuWork(() => submitBlock.Value());
+                        if (string.IsNullOrWhiteSpace(nextFocusKey))
+                            return;
+                        FocusTextFieldByKey(nextFocusKey!);
+                    }
+
+                    tb.AddHandler(InputElement.KeyDownEvent, OnSubmitKey,
+                        RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
                 var focusAnim = GetProp(node, "animateOnFocus");
                 var blurAnim = GetProp(node, "animateOnBlur");
@@ -1140,23 +1941,35 @@ public class LiveDesktopAppWindow : Window
                 // AnimateOnTap on Entry → onTap: (+ optional chrome anim).
                 if (GetProp(node, "onTap") is StBlock || tapAnim is not null)
                 {
-                    tb.PointerPressed += (_, e) =>
+                    tb.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
                     {
                         if (!e.GetCurrentPoint(tb).Properties.IsLeftButtonPressed) return;
                         if (tapAnim is not null) PlayWidgetAnimation(tb, tapAnim);
                         if (GetProp(node, "onTap") is StBlock fieldTap)
                             EnqueueMvuWork(() => fieldTap.Value());
-                    };
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
-                // Migrated SelectAllOnFocusBehavior → selectAllOnFocus: true.
+                // MAUI Editor parity — AcceptsReturn + wrap (SelectAllTextBehavior sample).
+                if (HasFlag(node, "multiline") || HasFlag(node, "acceptsReturn"))
+                {
+                    tb.AcceptsReturn = true;
+                    tb.TextWrapping = TextWrapping.Wrap;
+                    if (!TryGetDoubleProp(node, "height", out _))
+                        tb.MinHeight = 120;
+                }
+                // Migrated SelectAllTextBehavior → selectAllOnFocus: true.
+                // Defer past click caret placement so selection is not cleared immediately.
                 if (HasFlag(node, "selectAllOnFocus") ||
                     string.Equals(GetProp(node, "selectAllOnFocus")?.ToString(), "true", StringComparison.OrdinalIgnoreCase))
                 {
                     tb.GotFocus += (_, _) =>
                     {
-                        if (string.IsNullOrEmpty(tb.Text)) return;
-                        tb.SelectionStart = 0;
-                        tb.SelectionEnd = tb.Text.Length;
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (_isClosed || !tb.IsFocused) return;
+                            if (string.IsNullOrEmpty(tb.Text)) return;
+                            tb.SelectAll();
+                        }, Avalonia.Threading.DispatcherPriority.Input);
                     };
                 }
                 control = tb;
@@ -1188,9 +2001,153 @@ public class LiveDesktopAppWindow : Window
                 }
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
                 if (fg is not null) ts.Foreground = fg;
-                if (GetProp(node, "onChange") is StBlock changeBlock)
+                // MAUI IsEnabled — InvertedBoolConverter demo disables the mirror switch.
+                if (GetProp(node, "enabled") is false ||
+                    (GetProp(node, "enabled") is string enStr &&
+                     bool.TryParse(enStr, out var enParsed) && !enParsed) ||
+                    HasFlag(node, "disabled"))
+                    ts.IsEnabled = false;
+                if (GetProp(node, "onChange") is StBlock changeBlock && ts.IsEnabled)
                     ts.IsCheckedChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(ts.IsChecked == true));
                 control = ts;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "CheckBox":
+            {
+                // MAUI CheckBox — prefer Avalonia CheckBox over ToggleSwitch for converter samples.
+                var checkedProp = GetProp(node, "isChecked") ?? GetProp(node, "isOn");
+                var isChecked = checkedProp is true ||
+                                (checkedProp is not null && !Equals(checkedProp, false) &&
+                                 (HasFlag(node, "isChecked") || HasFlag(node, "isOn")));
+                if (Equals(checkedProp, false)) isChecked = false;
+                var cb = new CheckBox
+                {
+                    IsChecked = isChecked,
+                    Content = GetProp(node, "text")?.ToString() ?? "",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Left)
+                };
+                var cbFg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (cbFg is not null) cb.Foreground = cbFg;
+                if (GetProp(node, "onChange") is StBlock cbChange)
+                    cb.IsCheckedChanged += (_, _) => EnqueueMvuWork(() => cbChange.Value(cb.IsChecked == true));
+                control = cb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Slider":
+            {
+                // Accept min:/max: and MAUI-style minimum:/maximum:.
+                var min = TryGetDoubleProp(node, "min", out var minV) ? minV
+                    : GetDoubleProp(node, "minimum", 0);
+                var max = TryGetDoubleProp(node, "max", out var maxV) ? maxV
+                    : GetDoubleProp(node, "maximum", 1);
+                if (max < min) (min, max) = (max, min);
+                var value = Math.Clamp(GetDoubleProp(node, "value", min), min, max);
+                var slider = new Slider
+                {
+                    Minimum = min,
+                    Maximum = max,
+                    Value = value,
+                    MinHeight = 44,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Focusable = true
+                };
+                var accent = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (accent is not null)
+                    slider.Foreground = accent;
+                // MVU rebuild on every ValueChanged destroys the thumb mid-drag. Commit on
+                // pointer release (and non-drag keyboard changes) so the Slider stays alive.
+                if (GetProp(node, "onChange") is StBlock sliderChange)
+                {
+                    var dragging = false;
+                    var lastCommitted = value;
+                    void CommitIfChanged()
+                    {
+                        if (Math.Abs(slider.Value - lastCommitted) < 0.0001) return;
+                        lastCommitted = slider.Value;
+                        EnqueueMvuWork(() => sliderChange.Value(slider.Value));
+                    }
+
+                    slider.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+                    {
+                        if (e.GetCurrentPoint(slider).Properties.IsLeftButtonPressed ||
+                            e.GetCurrentPoint(slider).Properties.IsRightButtonPressed ||
+                            e.Pointer.Type == PointerType.Touch ||
+                            e.Pointer.Type == PointerType.Pen)
+                            dragging = true;
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                    slider.AddHandler(InputElement.PointerReleasedEvent, (_, _) =>
+                    {
+                        if (!dragging) return;
+                        dragging = false;
+                        CommitIfChanged();
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                    slider.AddHandler(InputElement.PointerCaptureLostEvent, (_, _) =>
+                    {
+                        if (!dragging) return;
+                        dragging = false;
+                        CommitIfChanged();
+                    }, RoutingStrategies.Bubble, handledEventsToo: true);
+                    slider.ValueChanged += (_, _) =>
+                    {
+                        if (dragging) return;
+                        CommitIfChanged();
+                    };
+                }
+                control = slider;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Stepper":
+            {
+                var min = GetDoubleProp(node, "min", 0);
+                var max = GetDoubleProp(node, "max", 1);
+                if (max < min) (min, max) = (max, min);
+                var step = GetDoubleProp(node, "increment", 1);
+                if (step <= 0) step = 1;
+                var value = Math.Clamp(GetDoubleProp(node, "value", min), min, max);
+                var valueLabel = new TextBlock
+                {
+                    Text = FormatStepperValue(value),
+                    MinWidth = 48,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"))
+                };
+                var row = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Button MakeStepButton(string caption) => new()
+                {
+                    Content = caption,
+                    MinWidth = 36,
+                    MinHeight = 32,
+                    Padding = new Avalonia.Thickness(8, 4)
+                };
+                var minus = MakeStepButton("−");
+                var plus = MakeStepButton("+");
+                void EmitStep(double next)
+                {
+                    next = Math.Clamp(next, min, max);
+                    // Avoid float drift past max (e.g. 0.9 + 0.1).
+                    if (Math.Abs(next - max) < step * 0.01) next = max;
+                    if (Math.Abs(next - min) < step * 0.01) next = min;
+                    value = next;
+                    valueLabel.Text = FormatStepperValue(value);
+                    if (GetProp(node, "onChange") is StBlock stepChange)
+                        EnqueueMvuWork(() => stepChange.Value(value));
+                }
+                minus.Click += (_, _) => EmitStep(value - step);
+                plus.Click += (_, _) => EmitStep(value + step);
+                row.Children.Add(minus);
+                row.Children.Add(valueLabel);
+                row.Children.Add(plus);
+                control = row;
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -1241,15 +2198,124 @@ public class LiveDesktopAppWindow : Window
                         sp.Children.Add(row);
                     }
                 }
-                control = new Border
+                // Scroll when the parent gives a bounded height (DockPanel fill / Flyout detail).
+                var listScroll = new ScrollViewer
                 {
-                    Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
-                    BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
-                    BorderThickness = new Avalonia.Thickness(0, 1, 0, 1),
-                    CornerRadius = new Avalonia.CornerRadius(0),
-                    ClipToBounds = true,
-                    Child = sp
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    Content = new Border
+                    {
+                        Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                        BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                        BorderThickness = new Avalonia.Thickness(0, 1, 0, 1),
+                        CornerRadius = new Avalonia.CornerRadius(0),
+                        ClipToBounds = true,
+                        Child = sp
+                    }
                 };
+                ApplyRetainedScrollOffset(listScroll);
+                control = listScroll;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "DockPanel":
+            {
+                // MAUI DockLayout stand-in: dock: #top/#bottom/#left/#right on children;
+                // last undocked (or dock: #fill/#center) child fills the remainder.
+                // Spacing mirrors MAUI HorizontalSpacing / VerticalSpacing (gaps between chips).
+                var lastFill = GetProp(node, "lastChildFill") is not false;
+                var gap = GetDoubleProp(node, "spacing", 0);
+                var hGap = GetDoubleProp(node, "horizontalSpacing", gap > 0 ? gap : 15);
+                var vGap = GetDoubleProp(node, "verticalSpacing", gap > 0 ? gap : 10);
+                // equalChildren: true → side-by-side star columns (equal-width buttons).
+                if (HasFlag(node, "equalChildren") || GetProp(node, "equalChildren") is true)
+                {
+                    var eqGap = gap > 0 ? gap : (hGap > 0 ? Math.Min(hGap, 8) : 5);
+                    var eq = new Grid
+                    {
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        ColumnDefinitions = new ColumnDefinitions()
+                    };
+                    for (var i = 0; i < node.Children.Count; i++)
+                    {
+                        if (i > 0)
+                            eq.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(eqGap, GridUnitType.Pixel)));
+                        eq.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                    }
+                    var col = 0;
+                    foreach (var c in node.Children)
+                    {
+                        var child = BuildControl(c);
+                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                        Grid.SetColumn(child, col);
+                        eq.Children.Add(child);
+                        col += 2;
+                    }
+                    control = eq;
+                    break;
+                }
+                var panel = new DockPanel
+                {
+                    LastChildFill = lastFill,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    // Finite viewport for fill-child ScrollViewers (AppShell Menu/Back + sample).
+                    ClipToBounds = true
+                };
+                foreach (var c in node.Children)
+                {
+                    var child = BuildControl(c);
+                    var dockRaw = GetProp(c, "dock");
+                    var dockName = dockRaw is StSymbol sym
+                        ? sym.Name
+                        : dockRaw?.ToString()?.TrimStart('#');
+                    Dock? edge = null;
+                    if (!string.IsNullOrWhiteSpace(dockName) &&
+                        !dockName.Equals("fill", StringComparison.OrdinalIgnoreCase) &&
+                        !dockName.Equals("center", StringComparison.OrdinalIgnoreCase))
+                    {
+                        edge = dockName.ToLowerInvariant() switch
+                        {
+                            "top" => Dock.Top,
+                            "bottom" => Dock.Bottom,
+                            "left" => Dock.Left,
+                            "right" => Dock.Right,
+                            _ => null
+                        };
+                        if (edge is { } d)
+                        {
+                            DockPanel.SetDock(child, d);
+                            // Form rows (label | field): center the docked label on the field height.
+                            if (d is Dock.Left or Dock.Right)
+                                child.VerticalAlignment = VerticalAlignment.Center;
+                        }
+                    }
+                    else
+                    {
+                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                    }
+
+                    // Leave visible canvas between chips (otherwise purple regions fuse).
+                    child.Margin = edge switch
+                    {
+                        Dock.Top => new Avalonia.Thickness(0, 0, 0, vGap),
+                        Dock.Bottom => new Avalonia.Thickness(0, vGap, 0, 0),
+                        Dock.Left => new Avalonia.Thickness(0, 0, hGap, 0),
+                        Dock.Right => new Avalonia.Thickness(hGap, 0, 0, 0),
+                        _ => new Avalonia.Thickness(0)
+                    };
+                    panel.Children.Add(child);
+                }
+                control = panel;
+                break;
+            }
+            case "Image":
+            {
+                control = BuildImageControl(node);
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -1283,7 +2349,15 @@ public class LiveDesktopAppWindow : Window
 
         if (TryGetDoubleProp(node, "width", out var width)) result.Width = width;
         if (TryGetDoubleProp(node, "height", out var height)) result.Height = height;
+        if (TryParseThickness(GetProp(node, "margin"), out var widgetMargin))
+            result.Margin = widgetMargin;
         if (TryGetDoubleProp(node, "opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
+        // MAUI IsVisible — false collapses (no layout space). Prefer over opacity: 0.
+        if (GetProp(node, "visible") is bool vis)
+            result.IsVisible = vis;
+        else if (GetProp(node, "visible") is string visStr &&
+                 bool.TryParse(visStr, out var visParsed))
+            result.IsVisible = visParsed;
 
         RegisterAnimationTarget(node, result);
         return result;
@@ -1300,21 +2374,36 @@ public class LiveDesktopAppWindow : Window
     }
 
     /// <summary>
-    /// Host chrome for AnimationBehavior: scalePulse / scaleTo / fadePulse from a ST dict
-    /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>.
+    /// Host chrome for AnimationBehavior and MVU chrome animations:
+    /// scalePulse / scaleTo / fadePulse / slideUp / slideDown / colorTo from a ST dict
+    /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>
+    /// or <c>#{ #kind -> #colorTo. #background -> '#FFC0CB'. #foreground -> '#000'. #ms -> 1500. #easing -> #Linear }</c>.
     /// </summary>
-    private void PlayWidgetAnimation(Control control, object? spec)
+    private Task PlayWidgetAnimation(Control control, object? spec)
     {
         if (!TryParseAnimationSpec(spec, out var kind, out var to, out var ms))
-            return;
-        _ = RunWidgetAnimationAsync(control, kind, to, ms);
+            return Task.CompletedTask;
+        return RunWidgetAnimationAsync(control, kind, to, ms, spec);
     }
 
-    private static bool TryParseAnimationSpec(object? raw, out string kind, out double to, out int ms)
+    private async Task PlayThenDispatchAsync(Control control, object? spec, StBlock? tap)
+    {
+        await PlayWidgetAnimation(control, spec);
+        if (_isClosed || tap is null) return;
+        EnqueueMvuWork(() => tap.Value());
+    }
+
+    private static bool TryParseAnimationSpec(
+        object? raw,
+        out string kind,
+        out double to,
+        out int ms,
+        out double? pressedOpacity)
     {
         kind = "scalePulse";
         to = 1.2;
         ms = 100;
+        pressedOpacity = null;
         if (raw is null || raw is false) return false;
         if (raw is not Dictionary<object, object?> dict) return false;
 
@@ -1341,10 +2430,17 @@ public class LiveDesktopAppWindow : Window
         if (msRaw is not null)
             ms = Math.Max(1, Convert.ToInt32(msRaw));
 
+        var opacityRaw = Get("opacity");
+        if (opacityRaw is not null)
+            pressedOpacity = Convert.ToDouble(opacityRaw);
+
         return true;
     }
 
-    private async Task RunWidgetAnimationAsync(Control control, string kind, double to, int ms)
+    private static bool TryParseAnimationSpec(object? raw, out string kind, out double to, out int ms)
+        => TryParseAnimationSpec(raw, out kind, out to, out ms, out _);
+
+    private async Task RunWidgetAnimationAsync(Control control, string kind, double to, int ms, object? rawSpec = null)
     {
         try
         {
@@ -1368,6 +2464,48 @@ public class LiveDesktopAppWindow : Window
                         await AnimateOpacityAsync(control, to, original, ms).ConfigureAwait(true);
                         break;
                     }
+                    case "slideup":
+                    {
+                        var fromOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
+                        await AnimateSlideAsync(
+                            control,
+                            fromY: fromOffset,
+                            toY: 0,
+                            fromOpacity: 0,
+                            toOpacity: 1,
+                            ms).ConfigureAwait(true);
+                        break;
+                    }
+                    case "slidedown":
+                    {
+                        var toOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
+                        await AnimateSlideAsync(
+                            control,
+                            fromY: GetCurrentTranslateY(control),
+                            toY: toOffset,
+                            fromOpacity: control.Opacity,
+                            toOpacity: 0,
+                            ms).ConfigureAwait(true);
+                        break;
+                    }
+                    case "colorto":
+                    case "backgroundcolorto":
+                    case "textcolorto":
+                    {
+                        TryGetAnimDictString(rawSpec, "background", out var bgHex);
+                        TryGetAnimDictString(rawSpec, "foreground", out var fgHex);
+                        if (string.IsNullOrWhiteSpace(fgHex))
+                            TryGetAnimDictString(rawSpec, "text", out fgHex);
+                        if (string.IsNullOrWhiteSpace(bgHex) && string.IsNullOrWhiteSpace(fgHex))
+                            TryGetAnimDictString(rawSpec, "to", out bgHex);
+                        TryGetAnimDictString(rawSpec, "easing", out var easing);
+                        var rate = 16;
+                        if (TryGetAnimDictValue(rawSpec, "rate", out var rateRaw) && rateRaw is not null)
+                            rate = Math.Max(1, Convert.ToInt32(rateRaw));
+                        await AnimateColorsAsync(control, bgHex, fgHex, ms, easing ?? "Linear", rate)
+                            .ConfigureAwait(true);
+                        break;
+                    }
                 }
             }).ConfigureAwait(false);
         }
@@ -1377,17 +2515,346 @@ public class LiveDesktopAppWindow : Window
         }
     }
 
+    private static bool TryGetAnimDictValue(object? raw, string name, out object? value)
+    {
+        value = null;
+        if (raw is not Dictionary<object, object?> dict) return false;
+        foreach (var kv in dict)
+        {
+            var k = kv.Key is StSymbol s ? s.Name : kv.Key?.ToString();
+            if (string.Equals(k, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = kv.Value;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool TryGetAnimDictString(object? raw, string name, out string? value)
+    {
+        value = null;
+        if (!TryGetAnimDictValue(raw, name, out var boxed) || boxed is null)
+            return false;
+        value = boxed is StSymbol sym ? sym.Name : boxed.ToString();
+        return !string.IsNullOrWhiteSpace(value);
+    }
+
+    private async Task AnimateColorsAsync(
+        Control control,
+        string? backgroundHex,
+        string? foregroundHex,
+        int ms,
+        string easingName,
+        int rateMs)
+    {
+        Color? toBg = null;
+        Color? toFg = null;
+        if (!string.IsNullOrWhiteSpace(backgroundHex) &&
+            ParseBrush(backgroundHex) is SolidColorBrush bgBrush)
+            toBg = bgBrush.Color;
+        if (!string.IsNullOrWhiteSpace(foregroundHex) &&
+            ParseBrush(foregroundHex) is SolidColorBrush fgBrush)
+            toFg = fgBrush.Color;
+
+        if (toBg is null && toFg is null)
+            return;
+
+        var fromBg = GetControlBackgroundColor(control) ?? Colors.White;
+        var textTargets = CollectForegroundTargets(control).ToList();
+        var fromFg = textTargets.Count > 0
+            ? (textTargets[0].GetValue(TextBlock.ForegroundProperty) as SolidColorBrush)?.Color
+              ?? Colors.Black
+            : Colors.Black;
+
+        // Identical endpoints look like a "broken" second Animate — nudge the start so motion is visible.
+        if (toBg is Color sameBg && ColorsNearlyEqual(fromBg, sameBg))
+            fromBg = ContrastingSeed(sameBg);
+        if (toFg is Color sameFg && ColorsNearlyEqual(fromFg, sameFg))
+            fromFg = ContrastingSeed(sameFg);
+
+        await AnimateDoubleAsync(ms, rateMs, t =>
+        {
+            var eased = ApplyEasing(easingName, t);
+            if (toBg is Color bgTarget)
+                SetControlBackground(control, LerpColor(fromBg, bgTarget, eased));
+            if (toFg is Color fgTarget)
+            {
+                var lerped = LerpColor(fromFg, fgTarget, eased);
+                foreach (var tb in textTargets)
+                    tb.SetValue(TextBlock.ForegroundProperty, new SolidColorBrush(lerped));
+                if (control is TextBlock selfLabel)
+                    selfLabel.Foreground = new SolidColorBrush(lerped);
+            }
+        }).ConfigureAwait(true);
+    }
+
+    private static bool ColorsNearlyEqual(Color a, Color b)
+        => Math.Abs(a.R - b.R) < 3 && Math.Abs(a.G - b.G) < 3 && Math.Abs(a.B - b.B) < 3 && Math.Abs(a.A - b.A) < 3;
+
+    private static Color ContrastingSeed(Color target)
+        => Color.FromArgb(
+            target.A,
+            (byte)(255 - target.R),
+            (byte)(255 - target.G),
+            (byte)(255 - target.B));
+
+    private static IEnumerable<TextBlock> CollectForegroundTargets(Control control)
+    {
+        if (control is TextBlock self)
+            yield return self;
+
+        if (control is Panel panel)
+        {
+            foreach (var child in panel.Children)
+            {
+                if (child is TextBlock tb)
+                    yield return tb;
+                else if (child is Control nested)
+                {
+                    foreach (var inner in CollectForegroundTargets(nested))
+                        yield return inner;
+                }
+            }
+        }
+        else if (control is Decorator decorator && decorator.Child is Control decorated)
+        {
+            foreach (var inner in CollectForegroundTargets(decorated))
+                yield return inner;
+        }
+        else if (control is ContentControl { Content: Control content })
+        {
+            foreach (var inner in CollectForegroundTargets(content))
+                yield return inner;
+        }
+    }
+
+    private static Color? GetControlBackgroundColor(Control control)
+    {
+        if (control is Border { Background: SolidColorBrush borderBg })
+            return borderBg.Color;
+        if (control is Panel { Background: SolidColorBrush panelBg })
+            return panelBg.Color;
+        if (control is TextBlock { Background: SolidColorBrush labelBg })
+            return labelBg.Color;
+        return null;
+    }
+
+    private static void SetControlBackground(Control control, Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        switch (control)
+        {
+            case Border border:
+                border.Background = brush;
+                break;
+            case Panel panel:
+                panel.Background = brush;
+                break;
+            case TextBlock label:
+                label.Background = brush;
+                break;
+        }
+    }
+
+    private static Color LerpColor(Color from, Color to, double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        byte Lerp(byte a, byte b) => (byte)Math.Round(a + (b - a) * t);
+        return Color.FromArgb(Lerp(from.A, to.A), Lerp(from.R, to.R), Lerp(from.G, to.G), Lerp(from.B, to.B));
+    }
+
+    private static double ApplyEasing(string? name, double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        var key = (name ?? "Linear").Trim().TrimStart('#').ToLowerInvariant();
+        return key switch
+        {
+            "sinin" => 1 - Math.Cos(t * Math.PI / 2),
+            "sinout" => Math.Sin(t * Math.PI / 2),
+            "cubicin" => t * t * t,
+            "cubicout" => 1 - Math.Pow(1 - t, 3),
+            "bouncein" => 1 - BounceOut(1 - t),
+            "bounceout" => BounceOut(t),
+            "springin" => Spring(t, inMode: true),
+            "springout" => Spring(t, inMode: false),
+            _ => t // Linear
+        };
+    }
+
+    private static double BounceOut(double t)
+    {
+        if (t < 1 / 2.75) return 7.5625 * t * t;
+        if (t < 2 / 2.75) { t -= 1.5 / 2.75; return 7.5625 * t * t + 0.75; }
+        if (t < 2.5 / 2.75) { t -= 2.25 / 2.75; return 7.5625 * t * t + 0.9375; }
+        t -= 2.625 / 2.75;
+        return 7.5625 * t * t + 0.984375;
+    }
+
+    private static double Spring(double t, bool inMode)
+    {
+        // Lightweight spring-ish curve (not a physics sim).
+        var s = inMode ? (1 - Math.Cos(t * Math.PI * 1.5)) / 2 : Math.Sin(t * Math.PI / 2) * (1 + 0.15 * Math.Sin(t * Math.PI * 3));
+        return Math.Clamp(s, 0, 1);
+    }
+
+    /// <summary>
+    /// MAUI TouchBehavior press chrome: animate to PressedScale / PressedOpacity and hold.
+    /// </summary>
+    private async Task ApplyPressedVisualAsync(
+        Control control,
+        string kind,
+        double to,
+        int ms,
+        double? pressedOpacity)
+    {
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                if (_isClosed) return;
+                control.RenderTransformOrigin =
+                    new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+                var normalized = kind.TrimStart('#').ToLowerInvariant();
+                var tasks = new List<Task>();
+                if (normalized is "scalepulse" or "scaleto")
+                    tasks.Add(AnimateScaleAsync(control, GetCurrentScale(control), to, ms));
+                if (normalized is "fadepulse")
+                    tasks.Add(AnimateOpacityAsync(control, control.Opacity, to, ms));
+                else if (pressedOpacity is double opacity)
+                    tasks.Add(AnimateOpacityAsync(control, control.Opacity, opacity, ms));
+                if (tasks.Count > 0)
+                    await Task.WhenAll(tasks).ConfigureAwait(true);
+            }).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Chrome only.
+        }
+    }
+
+    /// <summary>Restore idle scale/opacity after a held TouchBehavior press.</summary>
+    private async Task RestoreIdleVisualAsync(
+        Control control,
+        string kind,
+        int ms,
+        double idleOpacity)
+    {
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                if (_isClosed) return;
+                var normalized = kind.TrimStart('#').ToLowerInvariant();
+                var tasks = new List<Task>();
+                if (normalized is "scalepulse" or "scaleto" or "fadepulse")
+                {
+                    if (normalized is not "fadepulse")
+                        tasks.Add(AnimateScaleAsync(control, GetCurrentScale(control), 1.0, ms));
+                    tasks.Add(AnimateOpacityAsync(control, control.Opacity, idleOpacity, ms));
+                }
+                if (tasks.Count > 0)
+                    await Task.WhenAll(tasks).ConfigureAwait(true);
+            }).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Chrome only.
+        }
+    }
+
     private static double GetCurrentScale(Control control)
-        => control.RenderTransform is ScaleTransform st ? st.ScaleX : 1.0;
+        => control.RenderTransform switch
+        {
+            ScaleTransform st => st.ScaleX,
+            TransformGroup tg => tg.Children.OfType<ScaleTransform>().FirstOrDefault()?.ScaleX ?? 1.0,
+            _ => 1.0
+        };
+
+    private static double GetCurrentTranslateY(Control control)
+        => control.RenderTransform switch
+        {
+            TranslateTransform tt => tt.Y,
+            TransformGroup tg => tg.Children.OfType<TranslateTransform>().FirstOrDefault()?.Y ?? 0.0,
+            _ => 0.0
+        };
+
+    private static TransformGroup EnsureTransformGroup(Control control)
+    {
+        if (control.RenderTransform is TransformGroup existing)
+            return existing;
+
+        var group = new TransformGroup();
+        switch (control.RenderTransform)
+        {
+            case ScaleTransform st:
+                group.Children.Add(st);
+                break;
+            case TranslateTransform tt:
+                group.Children.Add(tt);
+                break;
+            case Transform other:
+                group.Children.Add(other);
+                break;
+        }
+
+        control.RenderTransform = group;
+        control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+        return group;
+    }
 
     private static ScaleTransform EnsureScaleTransform(Control control)
     {
         if (control.RenderTransform is ScaleTransform existing)
             return existing;
-        var st = new ScaleTransform(1, 1);
-        control.RenderTransform = st;
-        control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
-        return st;
+
+        var group = EnsureTransformGroup(control);
+        var scale = group.Children.OfType<ScaleTransform>().FirstOrDefault();
+        if (scale is not null)
+            return scale;
+
+        scale = new ScaleTransform(1, 1);
+        group.Children.Insert(0, scale);
+        return scale;
+    }
+
+    private static RotateTransform EnsureRotateTransform(Control control)
+    {
+        if (control.RenderTransform is RotateTransform existing)
+            return existing;
+
+        var group = EnsureTransformGroup(control);
+        var rotate = group.Children.OfType<RotateTransform>().FirstOrDefault();
+        if (rotate is not null)
+            return rotate;
+
+        rotate = new RotateTransform(0);
+        group.Children.Add(rotate);
+        return rotate;
+    }
+
+    private static TranslateTransform EnsureTranslateTransform(Control control)
+    {
+        if (control.RenderTransform is TranslateTransform existing)
+            return existing;
+
+        var group = EnsureTransformGroup(control);
+        var translate = group.Children.OfType<TranslateTransform>().FirstOrDefault();
+        if (translate is not null)
+            return translate;
+
+        translate = new TranslateTransform(0, 0);
+        group.Children.Add(translate);
+        return translate;
+    }
+
+    private static async Task AnimateRotationAsync(Control control, double from, double to, int ms)
+    {
+        var rt = EnsureRotateTransform(control);
+        await AnimateDoubleAsync(ms, t =>
+        {
+            rt.Angle = from + (to - from) * t;
+        }).ConfigureAwait(true);
     }
 
     private static async Task AnimateScaleAsync(Control control, double from, double to, int ms)
@@ -1409,7 +2876,35 @@ public class LiveDesktopAppWindow : Window
         }).ConfigureAwait(true);
     }
 
-    private static async Task AnimateDoubleAsync(int ms, Action<double> apply)
+    private static async Task AnimateTranslateYAsync(Control control, double from, double to, int ms)
+    {
+        var tt = EnsureTranslateTransform(control);
+        await AnimateDoubleAsync(ms, t =>
+        {
+            tt.Y = from + (to - from) * t;
+        }).ConfigureAwait(true);
+    }
+
+    private static async Task AnimateSlideAsync(
+        Control control,
+        double fromY,
+        double toY,
+        double fromOpacity,
+        double toOpacity,
+        int ms)
+    {
+        var tt = EnsureTranslateTransform(control);
+        await AnimateDoubleAsync(ms, t =>
+        {
+            tt.Y = fromY + (toY - fromY) * t;
+            control.Opacity = fromOpacity + (toOpacity - fromOpacity) * t;
+        }).ConfigureAwait(true);
+    }
+
+    private static Task AnimateDoubleAsync(int ms, Action<double> apply)
+        => AnimateDoubleAsync(ms, rateMs: 16, apply);
+
+    private static async Task AnimateDoubleAsync(int ms, int rateMs, Action<double> apply)
     {
         if (ms <= 0)
         {
@@ -1417,12 +2912,13 @@ public class LiveDesktopAppWindow : Window
             return;
         }
 
+        var frame = Math.Max(1, rateMs);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (sw.ElapsedMilliseconds < ms)
         {
             var t = Math.Clamp(sw.ElapsedMilliseconds / (double)ms, 0, 1);
             apply(t);
-            await Task.Delay(16).ConfigureAwait(true);
+            await Task.Delay(frame).ConfigureAwait(true);
         }
         apply(1);
     }
@@ -1443,6 +2939,19 @@ public class LiveDesktopAppWindow : Window
     {
         var val = GetProp(node, key);
         return val is true || (val is not null && !Equals(val, false));
+    }
+
+    /// <summary>Label wrap: defaults to true. wrap: false sizes the text to one line (MAUI Label in a shrink-wrapped Popup).</summary>
+    private static bool LabelWraps(StWidgetNode node)
+    {
+        var raw = GetProp(node, "wrap");
+        if (raw is null) return true;
+        if (raw is bool b) return b;
+        var text = PropAsString(raw);
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        return !text.Equals("false", StringComparison.OrdinalIgnoreCase)
+               && !text.Equals("0", StringComparison.OrdinalIgnoreCase)
+               && !text.Equals("no", StringComparison.OrdinalIgnoreCase);
     }
 
     private static double GetDoubleProp(StWidgetNode node, string key, double fallback)
@@ -1466,14 +2975,1371 @@ public class LiveDesktopAppWindow : Window
         return false;
     }
 
-    private static IBrush? ParseBrush(object? value)
+    /// <summary>MAUI Thickness: a number, "h,v", or "l,t,r,b".</summary>
+    private static bool TryParseThickness(object? raw, out Avalonia.Thickness thickness)
+    {
+        thickness = default;
+        if (raw is null) return false;
+        if (raw is bool) return false;
+        try
+        {
+            if (raw is not string)
+            {
+                thickness = new Avalonia.Thickness(Convert.ToDouble(raw));
+                return true;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        var parts = raw.ToString()!.Split(new[] { ',', ' ' },
+            StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        double P(string s) => double.Parse(s, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture);
+        try
+        {
+            thickness = parts.Length switch
+            {
+                1 => new Avalonia.Thickness(P(parts[0])),
+                2 => new Avalonia.Thickness(P(parts[0]), P(parts[1])),
+                4 => new Avalonia.Thickness(P(parts[0]), P(parts[1]), P(parts[2]), P(parts[3])),
+                _ => default
+            };
+            return parts.Length is 1 or 2 or 4;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// MAUI <c>Picker</c> → Avalonia <see cref="ComboBox"/> dropdown.
+    /// </summary>
+    private Control BuildPickerControl(StWidgetNode node)
+    {
+        var items = new List<string>();
+        if (GetProp(node, "items") is IEnumerable<object?> rawItems)
+        {
+            foreach (var item in rawItems)
+            {
+                var label = item?.ToString() ?? "";
+                if (!string.IsNullOrEmpty(label))
+                    items.Add(label);
+            }
+        }
+
+        var selected = GetProp(node, "selectedItem")?.ToString() ?? "";
+        var combo = new ComboBox
+        {
+            ItemsSource = items,
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
+            MinHeight = 40,
+            MinWidth = 180,
+            Margin = new Avalonia.Thickness(0, 4),
+            PlaceholderText = items.Count == 0 ? "Select…" : null
+        };
+        if (!string.IsNullOrEmpty(selected))
+        {
+            var idx = items.FindIndex(i => string.Equals(i, selected, StringComparison.Ordinal));
+            if (idx >= 0)
+                combo.SelectedIndex = idx;
+        }
+
+        if (GetProp(node, "onSelect") is StBlock selectBlock)
+        {
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (combo.SelectedItem is not string pick) return;
+                if (string.Equals(pick, selected, StringComparison.Ordinal)) return;
+                selected = pick;
+                EnqueueMvuWork(() => selectBlock.Value(pick));
+            };
+        }
+
+        return combo;
+    }
+
+    /// <summary>
+    /// MAUI <c>DatePicker</c> → composed date field + calendar popup.
+    /// Avalonia <c>CalendarDatePicker</c> collapses to a stub under Live StackPanel layout;
+    /// this chrome matches the toolkit sample (readable date + dropdown calendar).
+    /// <c>value:</c> / onChange: use <c>yyyy-MM-dd</c> strings.
+    /// </summary>
+    private Control BuildDatePickerControl(StWidgetNode node)
+    {
+        var raw = PropAsString(GetProp(node, "value")) ?? PropAsString(GetProp(node, "date")) ?? "";
+        DateTime? selected = TryParseDateOnly(raw, out var parsed) ? parsed.Date : null;
+        var enUs = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+
+        var display = new TextBlock
+        {
+            Text = selected is { } d ? d.ToString("M/d/yyyy", enUs) : "",
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 14,
+            Foreground = new SolidColorBrush(Color.Parse("#1C1C1E")),
+            TextWrapping = TextWrapping.NoWrap
+        };
+
+        var calendarIcon = new TextBlock
+        {
+            Text = "▾",
+            FontSize = 12,
+            Foreground = new SolidColorBrush(Color.Parse("#3A3A3C")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Avalonia.Thickness(8, 0, 0, 0)
+        };
+        DockPanel.SetDock(calendarIcon, Dock.Right);
+
+        var row = new DockPanel { LastChildFill = true };
+        row.Children.Add(calendarIcon);
+        row.Children.Add(display);
+
+        var calendar = new Calendar
+        {
+            SelectionMode = CalendarSelectionMode.SingleDate,
+            Width = 280,
+            Height = 300
+        };
+        if (selected is { } sel)
+        {
+            calendar.SelectedDate = sel;
+            calendar.DisplayDate = sel;
+        }
+
+        var popup = new Popup
+        {
+            Placement = PlacementMode.Bottom,
+            IsLightDismissEnabled = true,
+            Child = new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+                BorderThickness = new Avalonia.Thickness(1),
+                CornerRadius = new Avalonia.CornerRadius(8),
+                Padding = new Avalonia.Thickness(4),
+                Child = calendar
+            }
+        };
+
+        var field = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#8E8E93")),
+            BorderThickness = new Avalonia.Thickness(1),
+            CornerRadius = new Avalonia.CornerRadius(6),
+            Padding = new Avalonia.Thickness(12, 8),
+            MinHeight = 40,
+            MinWidth = 220,
+            Width = TryGetDoubleProp(node, "width", out var w) ? w : 260,
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+            Margin = new Avalonia.Thickness(16, 8),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = row
+        };
+        popup.PlacementTarget = field;
+
+        // Keep Popup in the visual tree as a sibling overlay host.
+        var root = new Panel
+        {
+            HorizontalAlignment = field.HorizontalAlignment,
+            Children = { field, popup }
+        };
+
+        field.PointerPressed += (_, e) =>
+        {
+            popup.IsOpen = !popup.IsOpen;
+            e.Handled = true;
+        };
+
+        void ApplySelected(DateTime? nowDate, bool dispatch)
+        {
+            display.Text = nowDate is { } nd ? nd.ToString("M/d/yyyy", enUs) : "";
+            popup.IsOpen = false;
+            if (!dispatch) return;
+            if (GetProp(node, "onChange") is not StBlock changeBlock) return;
+            EnqueueMvuWork(() => changeBlock.Value(FormatDateOnly(nowDate)));
+        }
+
+        var last = FormatDateOnly(selected);
+        calendar.SelectedDatesChanged += (_, _) =>
+        {
+            var nowDate = calendar.SelectedDate;
+            var now = FormatDateOnly(nowDate);
+            if (string.Equals(now, last, StringComparison.Ordinal))
+            {
+                popup.IsOpen = false;
+                return;
+            }
+            last = now;
+            ApplySelected(nowDate, dispatch: true);
+        };
+
+        return root;
+    }
+
+    private static bool TryParseDateOnly(string raw, out DateTime date)
+    {
+        date = default;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+        return DateTime.TryParseExact(
+                   raw.Trim(),
+                   new[] { "yyyy-MM-dd", "M/d/yyyy", "MM/dd/yyyy", "yyyy/MM/dd" },
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   System.Globalization.DateTimeStyles.None,
+                   out date) ||
+               DateTime.TryParse(
+                   raw.Trim(),
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   System.Globalization.DateTimeStyles.None,
+                   out date);
+    }
+
+    private static string FormatDateOnly(DateTime? date)
+        => date is { } d
+            ? d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            : "";
+
+    /// <summary>
+    /// MAUI CommunityToolkit <c>AvatarView</c> — clipped image with optional asymmetric
+    /// corner radii and solid/gradient stroke (GravatarImageSource sample chrome).
+    /// </summary>
+    private sealed class DrawingSurfaceState
+    {
+        public required Border Root { get; init; }
+        public required Canvas Canvas { get; init; }
+        public required Border PreviewRoot { get; init; }
+        public required Avalonia.Controls.Image PreviewImage { get; init; }
+        public int ClearEpoch { get; set; } = -1;
+        public int SeedNonce { get; set; } = -1;
+        public int PreviewNonce { get; set; } = -1;
+        public bool MultiLine { get; set; } = true;
+        public bool ClearOnFinish { get; set; }
+        public IBrush LineBrush { get; set; } = Brushes.Green;
+        public double LineWidth { get; set; } = 5;
+        public Avalonia.Controls.Shapes.Polyline? Current { get; set; }
+        public StBlock? OnLineStarted { get; set; }
+        public StBlock? OnLineCompleted { get; set; }
+        public StBlock? OnLineCancelled { get; set; }
+        public StBlock? OnPoint { get; set; }
+        public bool HandlersWired { get; set; }
+        public bool LayoutWired { get; set; }
+    }
+
+    private static void DetachFromVisualParent(Control control)
+    {
+        // Cached DrawingView/Preview survive MVU rebuilds; must leave the old tree first.
+        switch (control.Parent)
+        {
+            case Panel panel:
+                panel.Children.Remove(control);
+                break;
+            case Decorator decorator when ReferenceEquals(decorator.Child, control):
+                decorator.Child = null;
+                break;
+            case ContentControl content when ReferenceEquals(content.Content, control):
+                content.Content = null;
+                break;
+        }
+    }
+
+    private static void SyncDrawingSurfaceSize(DrawingSurfaceState state, double fallbackW, double fallbackH)
+    {
+        var bw = state.Root.Bounds.Width;
+        var bh = state.Root.Bounds.Height;
+        var w = bw > 1 ? bw : (state.Root.Width > 1 ? state.Root.Width : fallbackW);
+        var h = bh > 1 ? bh : (state.Root.Height > 1 ? state.Root.Height : fallbackH);
+        if (w <= 1) w = fallbackW;
+        if (h <= 1) h = fallbackH;
+        state.Canvas.Width = w;
+        state.Canvas.Height = h;
+    }
+
+    private DrawingSurfaceState GetOrCreateDrawingSurface(string key, double w, double h, IBrush fill)
+    {
+        if (_drawingSurfaces.TryGetValue(key, out var state))
+            return state;
+
+        var canvas = new Canvas
+        {
+            Width = w,
+            Height = h,
+            Background = Brushes.Transparent,
+            ClipToBounds = true
+        };
+        var root = new Border
+        {
+            MinHeight = h,
+            Height = h,
+            Background = fill,
+            CornerRadius = new Avalonia.CornerRadius(0),
+            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Avalonia.Thickness(0),
+            ClipToBounds = true,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Child = canvas
+        };
+        var previewImage = new Avalonia.Controls.Image
+        {
+            Stretch = Stretch.Fill,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        var previewRoot = new Border
+        {
+            MinHeight = h,
+            Height = h,
+            Background = new SolidColorBrush(Color.Parse("#9E9E9E")),
+            ClipToBounds = true,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Child = previewImage
+        };
+        state = new DrawingSurfaceState
+        {
+            Root = root,
+            Canvas = canvas,
+            PreviewRoot = previewRoot,
+            PreviewImage = previewImage
+        };
+        _drawingSurfaces[key] = state;
+        return state;
+    }
+
+    private Control BuildDrawingViewControl(StWidgetNode node)
+    {
+        var key = PropAsString(GetProp(node, "drawingKey")) ?? "drawing";
+        key = key.Trim().TrimStart('#');
+        if (string.IsNullOrWhiteSpace(key)) key = "drawing";
+
+        var hasWidth = TryGetDoubleProp(node, "width", out var width) && width > 1;
+        var w = hasWidth ? width : 300;
+        var h = TryGetDoubleProp(node, "height", out var height) && height > 1 ? height : 200;
+        var lineWidth = TryGetDoubleProp(node, "lineWidth", out var lw) ? Math.Max(1, lw) : 5;
+        var lineBrush = ParseBrush(GetProp(node, "lineColor") ?? GetProp(node, "stroke"))
+                        ?? Brushes.Green;
+        var clearEpoch = TryGetDoubleProp(node, "clearEpoch", out var ce) ? (int)ce
+            : TryGetDoubleProp(node, "canvasEpoch", out var ce2) ? (int)ce2 : 0;
+        var seedNonce = TryGetDoubleProp(node, "seedNonce", out var sn) ? (int)sn : 0;
+        var previewNonce = TryGetDoubleProp(node, "previewNonce", out var pn) ? (int)pn : 0;
+        var previewMode = (PropAsString(GetProp(node, "previewMode")) ?? "snapshot").Trim().TrimStart('#');
+        var multiLine = IsTruthyProp(GetProp(node, "multiLine") ?? GetProp(node, "isMultiLineModeEnabled") ?? true);
+        var clearOnFinish = IsTruthyProp(GetProp(node, "clearOnFinish") ?? GetProp(node, "shouldClearOnFinish"));
+
+        IBrush fill =
+            ParseAvatarFillBrush(node)
+            ?? ParseBrush(GetProp(node, "backgroundColor"))
+            ?? new SolidColorBrush(Color.Parse("#FAFAFA"));
+
+        var state = GetOrCreateDrawingSurface(key, w, h, fill);
+        DetachFromVisualParent(state.Root);
+
+        // MAUI DrawingView spans the page width (Grid * columns) — stretch unless an explicit width is set.
+        state.Root.Height = h;
+        state.Root.MinHeight = h;
+        state.Root.CornerRadius = new Avalonia.CornerRadius(0);
+        state.Root.BorderBrush = Brushes.Transparent;
+        state.Root.BorderThickness = new Avalonia.Thickness(0);
+        state.Root.Background = fill;
+        state.Root.HorizontalAlignment = HorizontalAlignment.Stretch;
+        state.Root.VerticalAlignment = VerticalAlignment.Top;
+        if (hasWidth)
+        {
+            state.Root.Width = w;
+        }
+        else
+        {
+            state.Root.ClearValue(Layoutable.WidthProperty);
+            state.Root.Width = double.NaN;
+        }
+
+        state.PreviewRoot.Height = h;
+        state.PreviewRoot.MinHeight = h;
+        state.PreviewRoot.HorizontalAlignment = HorizontalAlignment.Stretch;
+        if (hasWidth) state.PreviewRoot.Width = w;
+        else
+        {
+            state.PreviewRoot.ClearValue(Layoutable.WidthProperty);
+            state.PreviewRoot.Width = double.NaN;
+        }
+
+        SyncDrawingSurfaceSize(state, w, h);
+        state.LineBrush = lineBrush;
+        state.LineWidth = lineWidth;
+        state.MultiLine = multiLine;
+        state.ClearOnFinish = clearOnFinish;
+        state.OnLineStarted = GetProp(node, "onLineStarted") as StBlock;
+        state.OnLineCompleted = GetProp(node, "onLineCompleted") as StBlock;
+        state.OnLineCancelled = GetProp(node, "onLineCancelled") as StBlock;
+        state.OnPoint = (GetProp(node, "onPoint") ?? GetProp(node, "onPointDrawn")) as StBlock;
+
+        if (state.ClearEpoch != clearEpoch)
+        {
+            state.Canvas.Children.Clear();
+            state.Current = null;
+            state.ClearEpoch = clearEpoch;
+        }
+
+        if (state.SeedNonce != seedNonce)
+        {
+            var delta = seedNonce - state.SeedNonce;
+            state.SeedNonce = seedNonce;
+            if (seedNonce > 0 && delta > 0)
+            {
+                var count = Math.Clamp(delta, 1, 8);
+                for (var i = 0; i < count; i++)
+                    SeedDrawingLine(state, Math.Max(w, state.Canvas.Width), h, randomColor: true);
+            }
+        }
+
+        if (state.PreviewNonce != previewNonce)
+        {
+            state.PreviewNonce = previewNonce;
+            if (previewNonce > 0)
+            {
+                var pw = Math.Max(w, state.Canvas.Width > 1 ? state.Canvas.Width : w);
+                if (string.Equals(previewMode, "random", StringComparison.OrdinalIgnoreCase))
+                    RenderRandomLinesToPreview(state, pw, h);
+                else
+                    SnapshotDrawingCanvasToPreview(state);
+            }
+        }
+
+        if (!state.HandlersWired)
+        {
+            WireDrawingSurface(state);
+            state.HandlersWired = true;
+        }
+
+        if (!state.LayoutWired)
+        {
+            state.Root.LayoutUpdated += (_, _) => SyncDrawingSurfaceSize(state, w, h);
+            state.LayoutWired = true;
+        }
+
+        return state.Root;
+    }
+
+    private Control BuildDrawingPreviewControl(StWidgetNode node)
+    {
+        var key = PropAsString(GetProp(node, "drawingKey") ?? GetProp(node, "previewKey")) ?? "drawing";
+        key = key.Trim().TrimStart('#');
+        if (string.IsNullOrWhiteSpace(key)) key = "drawing";
+        var hasWidth = TryGetDoubleProp(node, "width", out var width) && width > 1;
+        var w = hasWidth ? width : 300;
+        var h = TryGetDoubleProp(node, "height", out var height) && height > 1 ? height : 200;
+        var fill = ParseBrush(GetProp(node, "backgroundColor"))
+                   ?? new SolidColorBrush(Color.Parse("#9E9E9E"));
+        var state = GetOrCreateDrawingSurface(key, w, h, Brushes.Transparent);
+        DetachFromVisualParent(state.PreviewRoot);
+        state.PreviewRoot.Height = h;
+        state.PreviewRoot.MinHeight = h;
+        state.PreviewRoot.Background = fill;
+        state.PreviewRoot.HorizontalAlignment = HorizontalAlignment.Stretch;
+        if (hasWidth) state.PreviewRoot.Width = w;
+        else
+        {
+            state.PreviewRoot.ClearValue(Layoutable.WidthProperty);
+            state.PreviewRoot.Width = double.NaN;
+        }
+        return state.PreviewRoot;
+    }
+
+    private void WireDrawingSurface(DrawingSurfaceState state)
+    {
+        var canvas = state.Canvas;
+        canvas.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Cross);
+
+        canvas.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(canvas).Properties.IsLeftButtonPressed)
+                return;
+            e.Handled = true;
+            e.Pointer.Capture(canvas);
+            var pt = e.GetPosition(canvas);
+            if (!state.MultiLine)
+                canvas.Children.Clear();
+            state.Current = new Avalonia.Controls.Shapes.Polyline
+            {
+                Stroke = state.LineBrush,
+                StrokeThickness = state.LineWidth,
+                StrokeLineCap = PenLineCap.Round,
+                StrokeJoin = PenLineJoin.Round,
+                Points = new List<Avalonia.Point> { pt }
+            };
+            canvas.Children.Add(state.Current);
+            // Do not dispatch started/point mid-stroke — MVU rebuild reparents the cached
+            // Border and drops pointer capture (MAUI logs those events without tearing down).
+        };
+
+        canvas.PointerMoved += (_, e) =>
+        {
+            if (state.Current is null) return;
+            if (!e.GetCurrentPoint(canvas).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            var pt = e.GetPosition(canvas);
+            state.Current.Points.Add(pt);
+        };
+
+        canvas.PointerReleased += (_, e) =>
+        {
+            var stroke = state.Current;
+            if (stroke is null) return;
+            e.Handled = true;
+            // Clear Current before Capture(null) — release fires CaptureLost, which must not NRE / cancel.
+            var count = stroke.Points?.Count ?? 0;
+            state.Current = null;
+            e.Pointer.Capture(null);
+            if (state.ClearOnFinish)
+                canvas.Children.Clear();
+            // MAUI OnDrawingLineCompleted → GestureImage shows the latest stroke render.
+            SnapshotDrawingCanvasToPreview(state);
+            if (state.OnLineCompleted is StBlock completed)
+                EnqueueMvuWork(() => completed.Value(count));
+        };
+
+        canvas.PointerCaptureLost += (_, _) =>
+        {
+            if (state.Current is null) return;
+            state.Current = null;
+            if (state.OnLineCancelled is StBlock cancelled)
+                EnqueueMvuWork(() => cancelled.Value());
+        };
+    }
+
+    private static void SeedDrawingLine(DrawingSurfaceState state, double w, double h, bool randomColor = false)
+    {
+        var pts = new List<Avalonia.Point>(10);
+        var padW = Math.Max(1, w - 10);
+        var padH = Math.Max(1, h - 10);
+        for (var i = 0; i < 10; i++)
+        {
+            pts.Add(new Avalonia.Point(
+                1 + Random.Shared.NextDouble() * padW,
+                1 + Random.Shared.NextDouble() * padH));
+        }
+
+        IBrush stroke = state.LineBrush;
+        if (randomColor)
+        {
+            stroke = new SolidColorBrush(Color.FromRgb(
+                (byte)Random.Shared.Next(40, 230),
+                (byte)Random.Shared.Next(40, 230),
+                (byte)Random.Shared.Next(40, 230)));
+        }
+
+        state.Canvas.Children.Add(new Avalonia.Controls.Shapes.Polyline
+        {
+            Stroke = stroke,
+            StrokeThickness = Math.Max(state.LineWidth, 10),
+            StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round,
+            Points = pts
+        });
+    }
+
+    private static void SnapshotDrawingCanvasToPreview(DrawingSurfaceState state)
+    {
+        try
+        {
+            var root = state.Root;
+            var pixelW = Math.Max(1, (int)Math.Ceiling(Math.Max(root.Bounds.Width, root.Width > 0 ? root.Width : 300)));
+            var pixelH = Math.Max(1, (int)Math.Ceiling(Math.Max(root.Bounds.Height, root.Height > 0 ? root.Height : 200)));
+            if (pixelW <= 1 || pixelH <= 1)
+            {
+                pixelW = Math.Max(1, (int)Math.Ceiling(state.Canvas.Width > 0 ? state.Canvas.Width : 300));
+                pixelH = Math.Max(1, (int)Math.Ceiling(state.Canvas.Height > 0 ? state.Canvas.Height : 200));
+            }
+
+            var bitmap = new RenderTargetBitmap(new PixelSize(pixelW, pixelH), new Vector(96, 96));
+            root.Measure(new Size(pixelW, pixelH));
+            root.Arrange(new Rect(0, 0, pixelW, pixelH));
+            bitmap.Render(root);
+            state.PreviewImage.Source = bitmap;
+        }
+        catch
+        {
+            // Preview is best-effort; ink canvas remains usable.
+        }
+    }
+
+    private static void RenderRandomLinesToPreview(DrawingSurfaceState state, double w, double h)
+    {
+        try
+        {
+            var pixelW = Math.Max(1, (int)Math.Ceiling(w > 0 ? w : 300));
+            var pixelH = Math.Max(1, (int)Math.Ceiling(h > 0 ? h : 200));
+            var canvas = new Canvas
+            {
+                Width = pixelW,
+                Height = pixelH,
+                Background = new SolidColorBrush(Color.Parse("#9E9E9E"))
+            };
+            for (var line = 0; line < 2; line++)
+            {
+                var pts = new List<Avalonia.Point>(10);
+                var padW = Math.Max(1, pixelW - 10);
+                var padH = Math.Max(1, pixelH - 10);
+                for (var i = 0; i < 10; i++)
+                {
+                    pts.Add(new Avalonia.Point(
+                        1 + Random.Shared.NextDouble() * padW,
+                        1 + Random.Shared.NextDouble() * padH));
+                }
+                canvas.Children.Add(new Avalonia.Controls.Shapes.Polyline
+                {
+                    Stroke = new SolidColorBrush(Color.FromRgb(
+                        (byte)Random.Shared.Next(40, 230),
+                        (byte)Random.Shared.Next(40, 230),
+                        (byte)Random.Shared.Next(40, 230))),
+                    StrokeThickness = 10,
+                    StrokeLineCap = PenLineCap.Round,
+                    StrokeJoin = PenLineJoin.Round,
+                    Points = pts
+                });
+            }
+
+            var host = new Border
+            {
+                Width = pixelW,
+                Height = pixelH,
+                Background = new SolidColorBrush(Color.Parse("#9E9E9E")),
+                Child = canvas
+            };
+            var bitmap = new RenderTargetBitmap(new PixelSize(pixelW, pixelH), new Vector(96, 96));
+            host.Measure(new Size(pixelW, pixelH));
+            host.Arrange(new Rect(0, 0, pixelW, pixelH));
+            bitmap.Render(host);
+            state.PreviewImage.Source = bitmap;
+        }
+        catch
+        {
+            // Preview is best-effort.
+        }
+    }
+
+    private Control BuildAvatarViewControl(StWidgetNode node)
+    {
+        var src = ResolveThemedString(PropAsString(GetProp(node, "source") ?? GetProp(node, "imageSource")) ?? "");
+        var text = PropAsString(GetProp(node, "text")) ?? "";
+        var w = TryGetDoubleProp(node, "width", out var width) ? width : 128;
+        var h = TryGetDoubleProp(node, "height", out var height) ? height : 128;
+        var borderWidth = TryGetDoubleProp(node, "borderWidth", out var bw) ? Math.Max(0, bw) : 2;
+        var contentPad = TryGetDoubleProp(node, "padding", out var pad) ? Math.Max(0, pad) : 0;
+        var corners = ParseCornerRadiusProp(GetProp(node, "cornerRadius"), fallback: 32);
+        var fill = ParseAvatarFillBrush(node) ?? Brushes.Transparent;
+        var hasGradientStroke =
+            !string.IsNullOrWhiteSpace(PropAsString(GetProp(node, "borderBrushStart") ?? GetProp(node, "strokeStart"))) &&
+            !string.IsNullOrWhiteSpace(PropAsString(GetProp(node, "borderBrushEnd") ?? GetProp(node, "strokeEnd")));
+        // Gradient samples (Gravatar) need a visible ring; solid BorderWidth=0 must stay zero.
+        if (hasGradientStroke && borderWidth > 0 && borderWidth < 3)
+            borderWidth = 3;
+        var stroke = ParseAvatarStrokeBrush(node, hasGradientStroke);
+        var innerCorners = new Avalonia.CornerRadius(
+            Math.Max(0, corners.TopLeft - borderWidth),
+            Math.Max(0, corners.TopRight - borderWidth),
+            Math.Max(0, corners.BottomRight - borderWidth),
+            Math.Max(0, corners.BottomLeft - borderWidth));
+
+        Control BuildInitials()
+        {
+            var fontSize = TryGetDoubleProp(node, "fontSize", out var fs) ? fs : 14;
+            var bold = IsTruthyProp(GetProp(node, "bold"));
+            var italic = IsTruthyProp(GetProp(node, "italic"));
+            return new TextBlock
+            {
+                Text = text,
+                FontSize = fontSize,
+                FontWeight = bold ? FontWeight.Bold : FontWeight.Normal,
+                FontStyle = italic ? FontStyle.Italic : FontStyle.Normal,
+                Foreground = ParseBrush(GetProp(node, "textColor") ?? GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
+                             ?? Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+                // Keep initials on one line inside tight circles (avoid vertical "A\nv\na…").
+                TextWrapping = TextWrapping.NoWrap
+            };
+        }
+
+        Control content;
+        if (!string.IsNullOrWhiteSpace(src))
+        {
+            var bmp = TryResolveBitmap(src);
+            // Pending remote / missing local → show initials (MAUI AvatarView), not a filename stub.
+            content = bmp is null
+                ? BuildInitials()
+                : new Avalonia.Controls.Image
+                {
+                    Source = bmp,
+                    Stretch = Stretch.UniformToFill,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+        }
+        else
+        {
+            content = BuildInitials();
+        }
+
+        // Only parent `content` once. Gradient stroke uses an outer ring + inner fill;
+        // solid stroke puts content directly on the bordered surface.
+        Control avatar;
+        if (hasGradientStroke)
+        {
+            avatar = new Border
+            {
+                Width = w,
+                Height = h,
+                CornerRadius = corners,
+                Background = stroke,
+                ClipToBounds = true,
+                Padding = new Avalonia.Thickness(borderWidth),
+                HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+                Child = new Border
+                {
+                    CornerRadius = innerCorners,
+                    ClipToBounds = true,
+                    Background = fill,
+                    Padding = contentPad > 0 ? new Avalonia.Thickness(contentPad) : new Avalonia.Thickness(0),
+                    Child = content
+                }
+            };
+        }
+        else
+        {
+            avatar = new Border
+            {
+                Width = w,
+                Height = h,
+                CornerRadius = corners,
+                Background = fill,
+                BorderBrush = stroke,
+                BorderThickness = new Avalonia.Thickness(borderWidth),
+                ClipToBounds = true,
+                Padding = contentPad > 0 ? new Avalonia.Thickness(contentPad) : new Avalonia.Thickness(0),
+                HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+                Child = content
+            };
+        }
+
+        // MAUI StrokeShape="Polyline …" → clip avatar to polygon (Rating stars / Shapes).
+        var strokeShape = PropAsString(GetProp(node, "strokeShape") ?? GetProp(node, "StrokeShape"));
+        Geometry? shapeClip = null;
+        if (TryBuildPolylineGeometry(strokeShape, out var polyClip))
+            shapeClip = polyClip;
+
+        // MAUI AvatarView.Clip RectangleGeometry → left half only; keep full layout width (Grid cell).
+        if (TryGetDoubleProp(node, "clipWidth", out var clipW) && clipW > 0 && clipW < w)
+        {
+            var half = new RectangleGeometry(new Rect(0, 0, clipW, h));
+            shapeClip = shapeClip is null
+                ? half
+                : new CombinedGeometry(GeometryCombineMode.Intersect, shapeClip, half);
+        }
+
+        if (shapeClip is not null && avatar is Border clipBorder)
+            clipBorder.Clip = shapeClip;
+
+        // MAUI Shadow: outer shell so ClipToBounds on the face does not eat the drop shadow.
+        if (TryBuildAvatarBoxShadow(node, out var boxShadow) && avatar is Border face)
+        {
+            face.Width = w;
+            face.Height = h;
+            face.HorizontalAlignment = HorizontalAlignment.Stretch;
+            face.VerticalAlignment = VerticalAlignment.Stretch;
+            avatar = new Border
+            {
+                Width = w,
+                Height = h,
+                Background = Brushes.Transparent,
+                CornerRadius = corners,
+                BoxShadow = boxShadow,
+                ClipToBounds = false,
+                HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+                Child = face
+            };
+        }
+
+        // MAUI Rotation (AvatarViewShadows rotated pointer).
+        if (TryGetDoubleProp(node, "rotation", out var degrees) && Math.Abs(degrees) > 0.01)
+        {
+            avatar.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+            avatar.RenderTransform = new RotateTransform(degrees);
+        }
+
+        return avatar;
+    }
+
+    private bool TryBuildAvatarBoxShadow(StWidgetNode node, out BoxShadows shadows)
+    {
+        shadows = default;
+        var colorRaw = PropAsString(
+            GetProp(node, "shadowColor") ?? GetProp(node, "ssShadowBrush") ?? GetProp(node, "shadowBrush"));
+        var hasRadius = TryGetDoubleProp(node, "shadowRadius", out var radius) ||
+                        TryGetDoubleProp(node, "ssShadowRadius", out radius);
+        var hasOpacity = TryGetDoubleProp(node, "shadowOpacity", out var opacity) ||
+                         TryGetDoubleProp(node, "ssShadowOpacity", out opacity);
+        var offsetRaw = PropAsString(GetProp(node, "shadowOffset") ?? GetProp(node, "ssShadowOffset"));
+        var hasOffsetX = TryGetDoubleProp(node, "shadowOffsetX", out var ox);
+        var hasOffsetY = TryGetDoubleProp(node, "shadowOffsetY", out var oy);
+        if (string.IsNullOrWhiteSpace(colorRaw) && !hasRadius && !hasOpacity &&
+            string.IsNullOrWhiteSpace(offsetRaw) && !hasOffsetX && !hasOffsetY)
+            return false;
+
+        if (!hasRadius) radius = 10;
+        if (!hasOpacity) opacity = 0.5;
+        if (!string.IsNullOrWhiteSpace(offsetRaw))
+        {
+            var parts = offsetRaw.Split(new[] { ',', ' ' },
+                StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 &&
+                double.TryParse(parts[0], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var px) &&
+                double.TryParse(parts[1], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var py))
+            {
+                ox = px;
+                oy = py;
+                hasOffsetX = hasOffsetY = true;
+            }
+        }
+        if (!hasOffsetX) ox = 10;
+        if (!hasOffsetY) oy = 10;
+
+        var baseColor = Colors.Black;
+        if (!string.IsNullOrWhiteSpace(colorRaw) && ParseBrush(colorRaw) is SolidColorBrush scb)
+            baseColor = scb.Color;
+        var alpha = (byte)Math.Clamp((int)Math.Round(Math.Clamp(opacity, 0, 1) * baseColor.A), 0, 255);
+        var shadowColor = Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B);
+        shadows = new BoxShadows(new BoxShadow
+        {
+            OffsetX = ox,
+            OffsetY = oy,
+            Blur = Math.Max(0, radius),
+            Spread = 0,
+            Color = shadowColor
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// Parse MAUI <c>StrokeShape="Polyline x,y …"</c> into an Avalonia clip geometry.
+    /// </summary>
+    private static bool TryBuildPolylineGeometry(string? raw, out Geometry? geometry)
+    {
+        geometry = null;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+        raw = raw.Trim().Trim('\'', '"');
+        const string prefix = "Polyline";
+        if (!raw.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+        var body = raw[prefix.Length..].Trim();
+        var tokens = body.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Length < 4 || tokens.Length % 2 != 0)
+            return false;
+        var points = new List<Avalonia.Point>(tokens.Length / 2);
+        for (var i = 0; i + 1 < tokens.Length; i += 2)
+        {
+            if (!double.TryParse(tokens[i], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var x) ||
+                !double.TryParse(tokens[i + 1], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var y))
+                return false;
+            points.Add(new Avalonia.Point(x, y));
+        }
+
+        if (points.Count < 3)
+            return false;
+
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(points[0], isFilled: true);
+            for (var i = 1; i < points.Count; i++)
+                ctx.LineTo(points[i]);
+            ctx.EndFigure(isClosed: true);
+        }
+
+        geometry = geo;
+        return true;
+    }
+
+    private IBrush? ParseAvatarFillBrush(StWidgetNode node)
+    {
+        var start = PropAsString(GetProp(node, "backgroundBrushStart") ?? GetProp(node, "fillStart"));
+        var end = PropAsString(GetProp(node, "backgroundBrushEnd") ?? GetProp(node, "fillEnd"));
+        if (!string.IsNullOrWhiteSpace(start) && !string.IsNullOrWhiteSpace(end) &&
+            ParseBrush(start) is SolidColorBrush startBrush &&
+            ParseBrush(end) is SolidColorBrush endBrush)
+        {
+            return new LinearGradientBrush
+            {
+                StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
+                EndPoint = new Avalonia.RelativePoint(0, 1, Avalonia.RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(startBrush.Color, 0.1),
+                    new GradientStop(endBrush.Color, 1.0)
+                }
+            };
+        }
+
+        return ParseBrush(GetProp(node, "backgroundColor"));
+    }
+
+    private IBrush ParseAvatarStrokeBrush(StWidgetNode node, bool preferGradient = false)
+    {
+        var start = PropAsString(GetProp(node, "borderBrushStart") ?? GetProp(node, "strokeStart"));
+        var end = PropAsString(GetProp(node, "borderBrushEnd") ?? GetProp(node, "strokeEnd"));
+        if ((preferGradient || (!string.IsNullOrWhiteSpace(start) && !string.IsNullOrWhiteSpace(end))) &&
+            !string.IsNullOrWhiteSpace(start) && !string.IsNullOrWhiteSpace(end) &&
+            ParseBrush(start) is SolidColorBrush startBrush &&
+            ParseBrush(end) is SolidColorBrush endBrush)
+        {
+            return new LinearGradientBrush
+            {
+                StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
+                EndPoint = new Avalonia.RelativePoint(0, 1, Avalonia.RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(startBrush.Color, 0.1),
+                    new GradientStop(endBrush.Color, 1.0)
+                }
+            };
+        }
+
+        return ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"))
+               ?? new SolidColorBrush(Color.Parse("#2196F3"));
+    }
+
+    private static bool IsTruthyProp(object? raw)
+    {
+        if (raw is null) return false;
+        if (raw is bool b) return b;
+        var s = raw is StSymbol sym ? sym.Name : raw.ToString();
+        return string.Equals(s, "true", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(s, "yes", StringComparison.OrdinalIgnoreCase)
+               || s == "1";
+    }
+
+    private static Avalonia.CornerRadius ParseCornerRadiusProp(object? raw, double fallback)
+    {
+        if (raw is null)
+            return new Avalonia.CornerRadius(fallback);
+        if (raw is double or float or int or long or decimal)
+            return new Avalonia.CornerRadius(Math.Max(0, Convert.ToDouble(raw)));
+        var s = raw is StSymbol sym ? sym.Name : raw.ToString() ?? "";
+        s = s.Trim().Trim('\'', '"');
+        if (string.IsNullOrWhiteSpace(s))
+            return new Avalonia.CornerRadius(fallback);
+        // Accept "32,0,0,32", "32, 0, 0, 32", or space-separated.
+        var parts = s.Split(new[] { ',', ' ' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1 && double.TryParse(parts[0], System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var uniform))
+            // Avalonia CornerRadius is non-negative; MAUI exotic samples use negatives → clamp.
+            return new Avalonia.CornerRadius(Math.Max(0, uniform));
+        if (parts.Length >= 4 &&
+            double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tl) &&
+            double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tr) &&
+            double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var br) &&
+            double.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bl))
+        {
+            // MAUI CornerRadius order: TopLeft, TopRight, BottomRight, BottomLeft.
+            return new Avalonia.CornerRadius(Math.Max(0, tl), Math.Max(0, tr), Math.Max(0, br), Math.Max(0, bl));
+        }
+
+        return new Avalonia.CornerRadius(fallback);
+    }
+
+    private Control BuildImageControl(StWidgetNode node)
+    {
+        var src = ResolveThemedString(PropAsString(GetProp(node, "source")) ?? "");
+        var pressedSrc = ResolveThemedString(PropAsString(GetProp(node, "pressedSource")) ?? "");
+        var w = TryGetDoubleProp(node, "width", out var width) ? width : 56;
+        var h = TryGetDoubleProp(node, "height", out var height) ? height : 56;
+        var tint = ParseBrush(GetProp(node, "tintColor") ?? GetProp(node, "color"));
+        var visual = BuildImageVisual(src, w, h, tint);
+        var tap = GetProp(node, "onTap") ?? node.OnTap;
+        var longPress = GetProp(node, "onLongPress");
+        if (tap is null && longPress is null && string.IsNullOrWhiteSpace(pressedSrc))
+            return visual;
+
+        Control content = visual;
+        Action? showPressed = null;
+        Action? showIdle = null;
+        if (!string.IsNullOrWhiteSpace(pressedSrc))
+        {
+            // Keep both images mounted and toggle Opacity. Swapping Border.Child on press
+            // raises PointerExited and immediately snaps back to idle (no "pressed down" look).
+            var idleVisual = visual;
+            var pressedVisual = BuildImageVisual(pressedSrc!, w, h, tint);
+            pressedVisual.Opacity = 0;
+            idleVisual.Opacity = 1;
+            var layer = new Grid
+            {
+                Width = w,
+                Height = h,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            layer.Children.Add(idleVisual);
+            layer.Children.Add(pressedVisual);
+            content = layer;
+            showPressed = () =>
+            {
+                idleVisual.Opacity = 0;
+                pressedVisual.Opacity = 1;
+            };
+            showIdle = () =>
+            {
+                pressedVisual.Opacity = 0;
+                idleVisual.Opacity = 1;
+            };
+        }
+
+        var hit = new Border
+        {
+            Background = Brushes.Transparent,
+            Child = content,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Width = w,
+            Height = h
+        };
+
+        if (showPressed is not null && showIdle is not null)
+        {
+            var pressed = false;
+            hit.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+            {
+                var pt = e.GetCurrentPoint(hit);
+                if (!pt.Properties.IsLeftButtonPressed &&
+                    e.Pointer.Type != PointerType.Touch &&
+                    e.Pointer.Type != PointerType.Pen)
+                    return;
+                pressed = true;
+                e.Pointer.Capture(hit);
+                showPressed();
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
+            hit.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
+            {
+                if (!pressed) return;
+                pressed = false;
+                e.Pointer.Capture(null);
+                showIdle();
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
+            hit.PointerCaptureLost += (_, _) =>
+            {
+                if (!pressed) return;
+                pressed = false;
+                showIdle();
+            };
+        }
+
+        // Image touch targets keep a transparent fill (no list-row gray hover).
+        WireMvuSelectableChrome(
+            hit,
+            idleBackground: Brushes.Transparent,
+            hoverBackground: Brushes.Transparent,
+            onTap: tap,
+            animateOnTap: GetProp(node, "animateOnTap"),
+            onLongPress: longPress);
+        return hit;
+    }
+
+    /// <summary>
+    /// Wrap a stack in a Border when TouchBehavior-style props are present so the entire
+    /// layout receives taps / long-press / animateOnTap (MAUI HorizontalStackLayout.Behaviors).
+    /// </summary>
+    private Control MaybeWrapStackWithTouchChrome(StWidgetNode node, StackPanel sp, bool isVertical)
+    {
+        var tap = GetProp(node, "onTap") ?? node.OnTap;
+        var longPress = GetProp(node, "onLongPress");
+        var anim = GetProp(node, "animateOnTap");
+        var bg = ParseBrush(GetProp(node, "backgroundColor"));
+        var hoveredBg = ParseBrush(GetProp(node, "hoveredBackgroundColor"));
+        var hoveredScale = GetDoubleProp(node, "hoveredScale", 1.0);
+        var pressedBg = ParseBrush(GetProp(node, "pressedBackgroundColor"));
+        var pressedRotation = GetDoubleProp(node, "pressedRotation", 0);
+        var hasHoverChrome = hoveredBg is not null || Math.Abs(hoveredScale - 1.0) > 0.001;
+        var hasPressChrome = pressedBg is not null || Math.Abs(pressedRotation) > 0.001;
+        var hasPadding = TryGetDoubleProp(node, "padding", out var padding);
+        if (tap is null && longPress is null && anim is null && bg is null && !hasPadding && !hasHoverChrome && !hasPressChrome)
+            return sp;
+
+        if (tap is null && longPress is null && anim is null && !hasHoverChrome && !hasPressChrome)
+            return sp; // plain bg/padding still handled by post-switch box wrap
+
+        var idle = bg ?? Brushes.Transparent;
+        var hover = hoveredBg ?? idle;
+        var border = new Border
+        {
+            Background = idle,
+            Child = sp,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            HorizontalAlignment = isVertical
+                ? ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch)
+                : ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (hasPadding)
+            border.Padding = new Avalonia.Thickness(padding);
+
+        WireMvuSelectableChrome(
+            border,
+            idleBackground: idle,
+            hoverBackground: hover,
+            onTap: tap,
+            animateOnTap: anim,
+            onLongPress: longPress,
+            hoveredScale: hoveredScale,
+            pressedBackground: ParseBrush(GetProp(node, "pressedBackgroundColor")),
+            pressedRotation: GetDoubleProp(node, "pressedRotation", 0),
+            pressAnimationMs: (int)GetDoubleProp(node, "pressAnimationMs", 250));
+        return border;
+    }
+
+    private static HorizontalAlignment ResolveHorizontalAlignment(
+        StWidgetNode node,
+        HorizontalAlignment fallback)
+    {
+        var raw = GetProp(node, "alignment") is StSymbol sym
+            ? sym.Name
+            : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(raw))
+            return fallback;
+        return raw.ToLowerInvariant() switch
+        {
+            "leading" or "start" or "left" => HorizontalAlignment.Left,
+            "center" => HorizontalAlignment.Center,
+            "trailing" or "end" or "right" => HorizontalAlignment.Right,
+            "stretch" or "fill" => HorizontalAlignment.Stretch,
+            _ => fallback
+        };
+    }
+
+    private Control BuildImageVisual(string source, double width, double height, IBrush? tint)
+    {
+        var bmp = TryResolveBitmap(source);
+        if (bmp is null)
+        {
+            return new Border
+            {
+                Width = width,
+                Height = height,
+                Background = new SolidColorBrush(Color.Parse("#E5E5EA")),
+                CornerRadius = new Avalonia.CornerRadius(6),
+                Child = new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(source) ? "[Image]" : Path.GetFileName(source),
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.Parse("#8E8E93")),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center
+                }
+            };
+        }
+
+        if (tint is null || IsTransparentBrush(tint))
+        {
+            return new Avalonia.Controls.Image
+            {
+                Source = bmp,
+                Width = width,
+                Height = height,
+                Stretch = Stretch.Uniform
+            };
+        }
+
+        // Solid tint via OpacityMask — matches IconTintColorBehavior for monochrome icons.
+        return new Avalonia.Controls.Shapes.Rectangle
+        {
+            Width = width,
+            Height = height,
+            Fill = tint,
+            OpacityMask = new ImageBrush(bmp)
+            {
+                Stretch = Stretch.Uniform,
+                AlignmentX = Avalonia.Media.AlignmentX.Center,
+                AlignmentY = Avalonia.Media.AlignmentY.Center
+            }
+        };
+    }
+
+    private Bitmap? TryResolveBitmap(string source)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+            return null;
+        source = source.Trim().Trim('\'', '"');
+        if (source.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) &&
+            source.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            return null; // MAUI also skips remote SVG on Mac Catalyst.
+
+        if (ImageCache.TryGetValue(source, out var cached))
+            return cached;
+
+        try
+        {
+            if (TryDecodeDataImage(source, out var dataBmp))
+            {
+                ImageCache[source] = dataBmp;
+                return dataBmp;
+            }
+
+            if (Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                _ = PrefetchRemoteImageAsync(source, uri);
+                return null;
+            }
+
+            var path = ResolveLocalImagePath(source);
+            if (path is null || !File.Exists(path))
+            {
+                ImageCache[source] = null;
+                return null;
+            }
+
+            var bmp = new Bitmap(path);
+            ImageCache[source] = bmp;
+            return bmp;
+        }
+        catch
+        {
+            ImageCache[source] = null;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Decode <c>data:image/...;base64,...</c> (TalkDSL stand-in for MAUI byte[] → ImageSource).
+    /// </summary>
+    private static bool TryDecodeDataImage(string source, out Bitmap? bitmap)
+    {
+        bitmap = null;
+        const string marker = ";base64,";
+        if (!source.StartsWith("data:image", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var idx = source.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return false;
+        var b64 = source[(idx + marker.Length)..].Trim();
+        if (string.IsNullOrWhiteSpace(b64)) return false;
+        try
+        {
+            var bytes = Convert.FromBase64String(b64);
+            using var ms = new MemoryStream(bytes);
+            bitmap = new Bitmap(ms);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private string? ResolveLocalImagePath(string source)
+    {
+        if (Path.IsPathRooted(source) && File.Exists(source))
+            return source;
+
+        // MAUI embedded resource ids: …Resources.Embedded.XCT.png → XCT.png
+        var leafMatch = System.Text.RegularExpressions.Regex.Match(
+            source,
+            @"([A-Za-z0-9_\-]+\.(?:png|jpe?g|gif|webp|bmp))$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var name = leafMatch.Success ? leafMatch.Groups[1].Value : Path.GetFileName(source);
+        var root = _workspace.ProjectRoot;
+        var candidates = new[]
+        {
+            Path.Combine(root, "Assets", name),
+            Path.Combine(root, "Assets", source),
+            Path.Combine(root, "Resources", "Images", name),
+            Path.Combine(root, "Resources", "Embedded", name),
+            Path.Combine(root, "Resources", name),
+            Path.Combine(root, name),
+            Path.Combine(root, source)
+        };
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private async Task PrefetchRemoteImageAsync(string key, Uri uri)
+    {
+        if (!ImageCache.TryAdd(key, null))
+            return; // already loading or cached
+        try
+        {
+            var bytes = await ImageHttp.GetByteArrayAsync(uri).ConfigureAwait(false);
+            await using var ms = new MemoryStream(bytes);
+            var bmp = new Bitmap(ms);
+            ImageCache[key] = bmp;
+            if (Interlocked.Exchange(ref _imageReloadQueued, 1) == 0)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    Interlocked.Exchange(ref _imageReloadQueued, 0);
+                    if (!_isClosed)
+                        RenderCurrentModel();
+                });
+            }
+        }
+        catch
+        {
+            ImageCache[key] = null;
+        }
+    }
+
+    private static string? PropAsString(object? value)
+    {
+        if (value is null) return null;
+        if (value is StSymbol sym) return sym.Name;
+        var s = value.ToString();
+        return string.IsNullOrWhiteSpace(s) ? null : s.Trim().Trim('\'', '"');
+    }
+
+    private static string FormatStepperValue(double value)
+    {
+        // Match MAUI Stepper label: trim trailing zeros (1, 0.5, 0.1).
+        var rounded = Math.Round(value, 4);
+        return rounded.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private void ApplyUserAppThemeFromNode(StWidgetNode node)
+    {
+        var raw = PropAsString(GetProp(node, "userAppTheme"));
+        if (string.IsNullOrWhiteSpace(raw))
+            return;
+        raw = raw.Trim().TrimStart('#');
+        if (raw.Equals("dark", StringComparison.OrdinalIgnoreCase) ||
+            raw.Equals("true", StringComparison.OrdinalIgnoreCase) ||
+            raw.Equals("1", StringComparison.OrdinalIgnoreCase))
+            _userAppThemeIsDark = true;
+        else if (raw.Equals("light", StringComparison.OrdinalIgnoreCase) ||
+                 raw.Equals("false", StringComparison.OrdinalIgnoreCase) ||
+                 raw.Equals("0", StringComparison.OrdinalIgnoreCase))
+            _userAppThemeIsDark = false;
+    }
+
+    private string ResolveThemedString(string raw)
+        => AppThemeBindingResolver.ResolveOrSelf(raw, _userAppThemeIsDark);
+
+    private IBrush? ParseBrush(object? value)
     {
         if (value is null) return null;
         var raw = value is StSymbol sym ? sym.Name : value.ToString();
         if (string.IsNullOrWhiteSpace(raw)) return null;
         raw = raw.Trim().Trim('\'', '"');
+        if (AppThemeBindingResolver.TryResolve(raw, _userAppThemeIsDark, out var themed))
+            raw = themed;
         // Unresolved MAUI markup is not a color — ignore so callers can use defaults.
         if (raw.Contains("AppThemeBinding", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("AppThemeResource", StringComparison.OrdinalIgnoreCase) ||
             raw.Contains("StaticResource", StringComparison.OrdinalIgnoreCase) ||
             raw.Contains("DynamicResource", StringComparison.OrdinalIgnoreCase))
             return null;
@@ -1487,6 +4353,31 @@ public class LiveDesktopAppWindow : Window
             return new SolidColorBrush(Color.Parse("#000000"));
         if (string.Equals(raw, "White", StringComparison.OrdinalIgnoreCase))
             return new SolidColorBrush(Color.Parse("#FFFFFF"));
+        if (string.Equals(raw, "Red", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#FF0000"));
+        if (string.Equals(raw, "Blue", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#0000FF"));
+        if (string.Equals(raw, "Green", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#008000"));
+        if (string.Equals(raw, "Purple", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#800080"));
+        if (string.Equals(raw, "Orange", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#FFA500"));
+        if (string.Equals(raw, "Gold", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#FFD700"));
+        if (string.Equals(raw, "Yellow", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#FFFF00"));
+        if (string.Equals(raw, "Pink", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#FFC0CB"));
+        if (string.Equals(raw, "Gray", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(raw, "Grey", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#808080"));
+        if (string.Equals(raw, "Silver", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#C0C0C0"));
+        if (string.Equals(raw, "Brown", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#A52A2A"));
+        if (string.Equals(raw, "Teal", StringComparison.OrdinalIgnoreCase))
+            return new SolidColorBrush(Color.Parse("#008080"));
         if (Color.TryParse(raw, out var color))
             return new SolidColorBrush(color);
         if (!raw.StartsWith('#') && Color.TryParse("#" + raw, out color))
@@ -1501,6 +4392,194 @@ public class LiveDesktopAppWindow : Window
         => color.A > 200 && color.R > 240 && color.G > 240 && color.B > 240;
 
     /// <summary>
+    /// Fluent TextBox ControlTheme swaps Background on :pointerover/:focus (Dark → near-black).
+    /// Re-assert the TalkDSL surface only — no Nesting() styles (those throw without a parent selector).
+    /// </summary>
+    private static void PinTextFieldSurface(TextBox tb, IBrush surface)
+    {
+        tb.Background = surface;
+        void Reassert(object? _, EventArgs __) => tb.Background = surface;
+        tb.PointerEntered += Reassert;
+        tb.PointerExited += Reassert;
+        tb.GotFocus += Reassert;
+        tb.LostFocus += Reassert;
+    }
+
+    private void CaptureFocusedTextField()
+    {
+        // Keep a pending SetFocus hop across an MVU rebuild.
+        if (_forceFocusKey is not null)
+            return;
+        _retainTextFocusKey = null;
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        if (focused is not TextBox tb || tb.Tag is not string key || string.IsNullOrEmpty(key))
+            return;
+        _retainTextFocusKey = key;
+        _retainTextCaret = tb.CaretIndex;
+        _retainTextSelStart = tb.SelectionStart;
+        _retainTextSelEnd = tb.SelectionEnd;
+    }
+
+    private void RegisterTextFieldFocusKey(TextBox tb, StWidgetNode node)
+    {
+        var key = ResolveTextFieldFocusKey(node);
+        if (key is null) return;
+        tb.Tag = key;
+        _textFieldsByFocusKey[key] = tb;
+    }
+
+    private string? ResolveTextFieldFocusKey(StWidgetNode node)
+    {
+        var raw = GetProp(node, "focusKey");
+        if (raw is StSymbol sym && !string.IsNullOrWhiteSpace(sym.Name))
+            return sym.Name;
+        if (raw is not null)
+        {
+            var s = raw.ToString()?.Trim().TrimStart('#');
+            if (!string.IsNullOrWhiteSpace(s))
+                return s;
+        }
+
+        // Stable across rebuilds while the TextField order in the tree stays the same.
+        // Always register when nextFocusKey: is present (SetFocus chain).
+        if (GetProp(node, "onChange") is null &&
+            GetProp(node, "text") is null &&
+            GetProp(node, "nextFocusKey") is null &&
+            GetProp(node, "focusKey") is null)
+            return null;
+        var ph = GetProp(node, "placeholder")?.ToString() ?? "field";
+        return $"auto:{ph}:{_textFieldFocusSeq++}";
+    }
+
+    /// <summary>MAUI SetFocusOnEntryCompleted — focus the TextField registered under <paramref name="key"/>.</summary>
+    private void FocusTextFieldByKey(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return;
+        key = key.Trim().TrimStart('#');
+        _forceFocusKey = key;
+        _retainTextFocusKey = key;
+        _retainTextCaret = 0;
+        _retainTextSelStart = 0;
+        _retainTextSelEnd = 0;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            if (!_textFieldsByFocusKey.TryGetValue(key, out var nextTb))
+                return;
+            nextTb.Focus();
+            var len = nextTb.Text?.Length ?? 0;
+            nextTb.CaretIndex = len;
+            nextTb.SelectionStart = len;
+            nextTb.SelectionEnd = len;
+            _forceFocusKey = null;
+        }, Avalonia.Threading.DispatcherPriority.Input);
+    }
+
+    private void RestoreFocusedTextField()
+    {
+        var key = _forceFocusKey ?? _retainTextFocusKey;
+        if (key is null) return;
+        if (!_textFieldsByFocusKey.TryGetValue(key, out var tb)) return;
+        var caret = _forceFocusKey is not null ? (tb.Text?.Length ?? 0) : _retainTextCaret;
+        var selStart = _forceFocusKey is not null ? caret : _retainTextSelStart;
+        var selEnd = _forceFocusKey is not null ? caret : _retainTextSelEnd;
+        var clearForce = _forceFocusKey is not null;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            tb.Focus();
+            var len = tb.Text?.Length ?? 0;
+            tb.CaretIndex = Math.Clamp(caret, 0, len);
+            tb.SelectionStart = Math.Clamp(selStart, 0, len);
+            tb.SelectionEnd = Math.Clamp(selEnd, 0, len);
+            if (clearForce)
+                _forceFocusKey = null;
+        }, Avalonia.Threading.DispatcherPriority.Input);
+    }
+
+    private void CaptureScrollOffsets()
+    {
+        _retainScrollOffsets.Clear();
+        var navKey = GetScrollNavigationKey(_model);
+        // New route/sample must open at the top — do not reuse the previous page's offset.
+        if (!string.Equals(navKey, _scrollNavKey, StringComparison.Ordinal))
+        {
+            _scrollNavKey = navKey;
+            return;
+        }
+
+        if (_host.Child is null) return;
+        foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+            _retainScrollOffsets.Add(sv.Offset);
+    }
+
+    /// <summary>
+    /// Stamp retained offset while building so the first painted frame is already scrolled
+    /// (avoids a one-frame jump to top when MVU replaces the ScrollViewer).
+    /// </summary>
+    private void ApplyRetainedScrollOffset(ScrollViewer sv)
+    {
+        if (_scrollRestoreIndex >= _retainScrollOffsets.Count) return;
+        var offset = _retainScrollOffsets[_scrollRestoreIndex++];
+        sv.Offset = offset;
+        // First layout often clamps Offset to 0 before extent exists — pin once after measure.
+        void OnLayout(object? sender, EventArgs e)
+        {
+            sv.LayoutUpdated -= OnLayout;
+            if (_isClosed) return;
+            if (sv.Offset != offset)
+                sv.Offset = offset;
+        }
+        sv.LayoutUpdated += OnLayout;
+    }
+
+    private void RestoreScrollOffsets(int generation)
+    {
+        if (_retainScrollOffsets.Count == 0) return;
+        var offsets = _retainScrollOffsets.ToArray();
+        ApplyScrollOffsetsNow(offsets);
+        // Before paint (not Loaded): Loaded is late enough to see a visible shake.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed || generation != _scrollRestoreGeneration) return;
+            ApplyScrollOffsetsNow(offsets);
+        }, DispatcherPriority.Render);
+    }
+
+    private void ApplyScrollOffsetsNow(IReadOnlyList<Vector> offsets)
+    {
+        if (_host.Child is null) return;
+        var i = 0;
+        foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+        {
+            if (i >= offsets.Count) break;
+            var offset = offsets[i++];
+            if (sv.Offset != offset)
+                sv.Offset = offset;
+        }
+    }
+
+    /// <summary>Shell navigation identity used to decide whether scroll may be retained.</summary>
+    private static string GetScrollNavigationKey(object? model)
+    {
+        if (model is not Dictionary<object, object?> dict)
+            return model?.GetType().Name ?? "";
+
+        static string Lookup(Dictionary<object, object?> d, string name)
+        {
+            foreach (var kv in d)
+            {
+                var k = kv.Key is StSymbol s ? s.Name : kv.Key?.ToString()?.TrimStart('#');
+                if (string.Equals(k, name, StringComparison.OrdinalIgnoreCase))
+                    return kv.Value?.ToString() ?? "";
+            }
+            return "";
+        }
+
+        return Lookup(dict, "route") + "|" + Lookup(dict, "sample");
+    }
+
+    /// <summary>
     /// Hover fill feedback without Opacity fades (those wash out transparent/link buttons).
     /// List rows pass a lighter hover color than their selected idle color.
     /// </summary>
@@ -1509,37 +4588,289 @@ public class LiveDesktopAppWindow : Window
         IBrush idleBackground,
         IBrush hoverBackground,
         object? onTap,
-        object? animateOnTap = null)
+        object? animateOnTap = null,
+        object? onLongPress = null,
+        double hoveredScale = 1.0,
+        IBrush? pressedBackground = null,
+        double pressedRotation = 0,
+        int pressAnimationMs = 250)
     {
-        var pressedBackground = DarkenBrush(hoverBackground, 0.08);
-        target.PointerEntered += (_, _) => target.Background = hoverBackground;
-        target.PointerExited += (_, _) => target.Background = idleBackground;
-        target.PointerPressed += (_, e) =>
+        var hasHoverScale = Math.Abs(hoveredScale - 1.0) > 0.001;
+        var hasPressedRotation = Math.Abs(pressedRotation) > 0.001;
+        var hasPressedFill = pressedBackground is not null;
+        // Prefer declared hover fill; only darken when hover == idle (no HoveredBackgroundColor).
+        var fallbackPressedFill = ReferenceEquals(hoverBackground, idleBackground)
+            ? DarkenBrush(hoverBackground, 0.08)
+            : hoverBackground;
+        var activePressedFill = pressedBackground ?? fallbackPressedFill;
+        CancellationTokenSource? longPressCts = null;
+        var longPressFired = false;
+        const int longPressMs = 500;
+        var holdAnim = TryParseAnimationSpec(
+            animateOnTap, out var holdKind, out var holdTo, out var holdMs, out var holdOpacity);
+        // TouchBehavior PressedScale (< 1) / PressedOpacity: hold while pressed.
+        // AnimationBehavior Anim scalePulse (to >= 1) / fadePulse: full pulse on release, then dispatch.
+        var kindNorm = holdKind.TrimStart('#').ToLowerInvariant();
+        var holdScaleFade = holdAnim && (
+            holdOpacity is not null
+            || ((kindNorm is "scalepulse" or "scaleto") && holdTo < 0.999));
+        var holdColorRotation = hasPressedFill || hasPressedRotation;
+        var holdWhilePressed = holdScaleFade || holdColorRotation;
+        var chromeMs = pressAnimationMs > 0
+            ? pressAnimationMs
+            : (holdScaleFade ? holdMs : 250);
+        if (holdScaleFade && holdMs > 0 && pressAnimationMs <= 0)
+            chromeMs = holdMs;
+        var idleOpacity = target.Opacity;
+        var isHoldingPress = false;
+
+        void ApplyHoverChrome(bool on)
         {
-            if (e.GetCurrentPoint(target).Properties.IsLeftButtonPressed)
+            if (isHoldingPress && holdColorRotation)
+                return;
+            target.Background = on ? hoverBackground : idleBackground;
+            if (!hasHoverScale || holdWhilePressed && isHoldingPress)
+                return;
+            target.RenderTransformOrigin =
+                new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+            var st = EnsureScaleTransform(target);
+            st.ScaleX = on ? hoveredScale : 1.0;
+            st.ScaleY = on ? hoveredScale : 1.0;
+        }
+
+        async Task ApplyColorRotationPressAsync()
+        {
+            try
             {
-                target.Background = pressedBackground;
-                e.Handled = true;
+                await Dispatcher.UIThread.InvokeAsync(async () =>
+                {
+                    if (_isClosed) return;
+                    target.RenderTransformOrigin =
+                        new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+                    if (hasPressedFill)
+                        target.Background = activePressedFill;
+                    if (hasPressedRotation)
+                    {
+                        var rt = EnsureRotateTransform(target);
+                        await AnimateRotationAsync(target, rt.Angle, pressedRotation, chromeMs)
+                            .ConfigureAwait(true);
+                    }
+                }).ConfigureAwait(false);
             }
-        };
-        target.PointerReleased += (_, e) =>
+            catch
+            {
+                // Chrome only.
+            }
+        }
+
+        async Task RestoreColorRotationAsync()
         {
-            target.Background = target.IsPointerOver ? hoverBackground : idleBackground;
-            if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Left)
+            try
+            {
+                await Dispatcher.UIThread.InvokeAsync(async () =>
+                {
+                    if (_isClosed) return;
+                    if (hasPressedRotation)
+                    {
+                        var rt = EnsureRotateTransform(target);
+                        await AnimateRotationAsync(target, rt.Angle, 0, chromeMs)
+                            .ConfigureAwait(true);
+                    }
+                    target.Background = target.IsPointerOver ? hoverBackground : idleBackground;
+                }).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Chrome only.
+            }
+        }
+
+        target.PointerEntered += (_, _) =>
+        {
+            if (!longPressFired && !isHoldingPress)
+                ApplyHoverChrome(true);
+        };
+        target.PointerExited += (_, _) =>
+        {
+            if (longPressCts is null && !isHoldingPress)
+                ApplyHoverChrome(false);
+        };
+
+        void OnPressed(object? _, PointerPressedEventArgs e)
+        {
+            var pt = e.GetCurrentPoint(target);
+            if (!pt.Properties.IsLeftButtonPressed &&
+                e.Pointer.Type != PointerType.Touch &&
+                e.Pointer.Type != PointerType.Pen)
+                return;
+
+            e.Handled = true;
+            e.Pointer.Capture(target);
+            longPressFired = false;
+            longPressCts?.Cancel();
+            longPressCts?.Dispose();
+            longPressCts = null;
+
+            if (holdWhilePressed)
+            {
+                isHoldingPress = true;
+                idleOpacity = target.Opacity <= 0 ? 1.0 : target.Opacity;
+                if (holdColorRotation)
+                    _ = ApplyColorRotationPressAsync();
+                if (holdScaleFade)
+                    _ = ApplyPressedVisualAsync(target, holdKind, holdTo, chromeMs, holdOpacity);
+                else if (hasHoverScale && !holdColorRotation)
+                {
+                    target.RenderTransformOrigin =
+                        new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+                    var st = EnsureScaleTransform(target);
+                    st.ScaleX = hoveredScale;
+                    st.ScaleY = hoveredScale;
+                }
+            }
+            else
+            {
+                target.Background = activePressedFill;
+                if (hasHoverScale)
+                {
+                    target.RenderTransformOrigin =
+                        new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+                    var st = EnsureScaleTransform(target);
+                    st.ScaleX = hoveredScale;
+                    st.ScaleY = hoveredScale;
+                }
+            }
+
+            if (onLongPress is null)
+                return;
+
+            var cts = new CancellationTokenSource();
+            longPressCts = cts;
+            _ = Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                try
+                {
+                    await Task.Delay(longPressMs, cts.Token).ConfigureAwait(true);
+                    if (cts.IsCancellationRequested || _isClosed) return;
+                    longPressFired = true;
+                    if (onLongPress is StBlock lpBlock)
+                        EnqueueMvuWork(() => lpBlock.Value());
+                    else if (onLongPress is Action lpAction)
+                        EnqueueMvuWork(lpAction);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            });
+        }
+
+        void CancelLongPress()
+        {
+            longPressCts?.Cancel();
+            longPressCts?.Dispose();
+            longPressCts = null;
+        }
+
+        void OnReleased(object? _, PointerReleasedEventArgs e)
+        {
+            CancelLongPress();
+            if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Left &&
+                e.Pointer.Type != PointerType.Touch &&
+                e.Pointer.Type != PointerType.Pen)
             {
                 e.Handled = true;
                 return;
             }
 
-            if (animateOnTap is not null)
-                PlayWidgetAnimation(target, animateOnTap);
+            e.Pointer.Capture(null);
 
-            if (onTap is StBlock tapBlock)
-                EnqueueMvuWork(() => tapBlock.Value());
-            else if (onTap is Action action)
-                EnqueueMvuWork(action);
+            // Long-press already consumed this gesture — skip the normal tap.
+            if (longPressFired)
+            {
+                longPressFired = false;
+                isHoldingPress = false;
+                if (holdColorRotation)
+                    _ = RestoreColorRotationAsync();
+                else
+                    ApplyHoverChrome(target.IsPointerOver);
+                e.Handled = true;
+                return;
+            }
+
+            void DispatchTap()
+            {
+                if (onTap is StBlock tapBlock)
+                    EnqueueMvuWork(() => tapBlock.Value());
+                else if (onTap is Action action)
+                    EnqueueMvuWork(action);
+            }
+
+            if (holdWhilePressed && isHoldingPress)
+            {
+                isHoldingPress = false;
+                // Release: restore idle chrome, then dispatch (talkdsl-mvu-animation).
+                _ = Task.Run(async () =>
+                {
+                    if (holdColorRotation)
+                        await RestoreColorRotationAsync().ConfigureAwait(true);
+                    if (holdScaleFade)
+                    {
+                        await RestoreIdleVisualAsync(target, holdKind, chromeMs, idleOpacity)
+                            .ConfigureAwait(true);
+                    }
+                    if (!_isClosed)
+                    {
+                        ApplyHoverChrome(target.IsPointerOver);
+                        DispatchTap();
+                    }
+                });
+            }
+            else if (animateOnTap is not null && !holdWhilePressed)
+            {
+                ApplyHoverChrome(target.IsPointerOver);
+                // Non-hold kinds (slideUp/slideDown): finish pulse before MVU rebuild.
+                _ = PlayWidgetAnimationThen(target, animateOnTap, DispatchTap);
+            }
+            else
+            {
+                ApplyHoverChrome(target.IsPointerOver);
+                DispatchTap();
+            }
             e.Handled = true;
+        }
+
+        // Tunnel + handledEventsToo so Label/text children cannot swallow the press
+        // (needed for LongPressCommand on layout wrappers).
+        target.AddHandler(InputElement.PointerPressedEvent, OnPressed,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        target.AddHandler(InputElement.PointerReleasedEvent, OnReleased,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        target.PointerCaptureLost += (_, _) =>
+        {
+            CancelLongPress();
+            isHoldingPress = false;
+            if (holdColorRotation)
+                _ = RestoreColorRotationAsync();
+            else
+                ApplyHoverChrome(false);
+            if (holdScaleFade)
+                _ = RestoreIdleVisualAsync(target, holdKind, chromeMs, idleOpacity);
         };
+    }
+
+    private async Task PlayWidgetAnimationThen(Control target, object? spec, Action then)
+    {
+        try
+        {
+            await PlayWidgetAnimation(target, spec).ConfigureAwait(true);
+        }
+        catch
+        {
+            // Still dispatch so taps are not lost if animation fails.
+        }
+
+        if (!_isClosed)
+            then();
     }
 
     private static IBrush DarkenBrush(IBrush brush, double amount)

@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace St2Native.Core.Parsing;
 
 /// <summary>
-/// Desugars F#-style computation expressions (<c>builder { ... }</c>) into pure SmallSharp Smalltalk
+/// Desugars F#-style computation expressions (<c>builder { ... }</c>) into pure TalkDSL Smalltalk
 /// so that <c>SmalltalkInterpreter</c>, <c>SwiftEmitter</c>, <c>KotlinEmitter</c>, and C# emitters
 /// execute and transpile monadic code with full parity.
 /// </summary>

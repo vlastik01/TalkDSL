@@ -1,0 +1,26 @@
+---
+description: TalkDSL widget animations — finish chrome pulse before MVU rebuild; animateOnTap labels have no gray hover; TextField taps use handled pointer events.
+alwaysApply: true
+---
+
+# TalkDSL MVU + chrome animation (reusable)
+
+## Rebuild vs animation
+- `onTap` that `dispatch`es will rebuild the tree and **destroy** the control mid-pulse.
+- If a widget has `animateOnTap:` **and** `onTap:`, **finish the animation, then dispatch**.
+
+## Label
+- `animateOnTap:` → scale/fade only; **no** list-row gray hover/press chrome.
+- Tappable labels **without** `animateOnTap:` may keep list-style hover.
+
+## TextField tap
+- `TextBox` consumes `PointerPressed`. Wire tap/animate with `AddHandler(PointerPressedEvent, ..., Tunnel, handledEventsToo: true)`.
+
+## Spec shape
+Prefer the shared `Anim` class (copy `Shared/Anim.st`):
+```smalltalk
+animateOnTap: Anim scalePulse
+animateOnFocus: (Anim scaleTo: 1.05 ms: 100)
+```
+Equivalent dict: `#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }`.
+Kinds: `#scalePulse` `#scaleTo` `#fadePulse` `#slideUp` `#slideDown`. New kinds need a host change, not only `.st`.

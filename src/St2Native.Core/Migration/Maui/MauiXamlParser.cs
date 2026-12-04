@@ -243,7 +243,7 @@ public static class MauiXamlParser
             relativePath,
             GetLine(root),
             pageName,
-            "MAUI FlyoutPage lowered to SmallSharp Flyout (Children[0] = flyout, Children[1] = detail). IsPresented becomes #isFlyoutOpen. No FlyoutPageHandler or Microsoft.Maui dependency is emitted."));
+            "MAUI FlyoutPage lowered to TalkDSL Flyout (Children[0] = flyout, Children[1] = detail). IsPresented becomes #isFlyoutOpen. No FlyoutPageHandler or Microsoft.Maui dependency is emitted."));
 
         if (flyout is null || detail is null)
         {
@@ -451,6 +451,34 @@ public static class MauiXamlParser
                     var cr = rr?.Attribute("CornerRadius")?.Value;
                     if (!string.IsNullOrWhiteSpace(cr))
                         node.Attributes["CornerRadius"] = cr;
+                    // Preserve Polyline / other inline StrokeShape text if present.
+                    var strokeText = child.Value?.Trim();
+                    if (!string.IsNullOrWhiteSpace(strokeText) &&
+                        strokeText.StartsWith("Polyline", StringComparison.OrdinalIgnoreCase))
+                        node.Attributes["StrokeShape"] = strokeText;
+                }
+                else if (propName.Equals("Clip", StringComparison.OrdinalIgnoreCase))
+                {
+                    // AvatarView.Clip RectangleGeometry Rect="0,0,24,48" → left half-star.
+                    var rg = child.Elements().FirstOrDefault(e =>
+                        e.Name.LocalName.Equals("RectangleGeometry", StringComparison.OrdinalIgnoreCase));
+                    var rect = rg?.Attribute("Rect")?.Value;
+                    if (!string.IsNullOrWhiteSpace(rect))
+                    {
+                        var parts = rect.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                        if (parts.Length >= 3 &&
+                            double.TryParse(parts[2], System.Globalization.NumberStyles.Float,
+                                System.Globalization.CultureInfo.InvariantCulture, out var clipW) &&
+                            clipW > 0)
+                        {
+                            node.Attributes["ssClipWidth"] = clipW.ToString(
+                                System.Globalization.CultureInfo.InvariantCulture);
+                        }
+                    }
+                }
+                else if (propName.Equals("Shadow", StringComparison.OrdinalIgnoreCase))
+                {
+                    StampShadowAttributes(node, child);
                 }
                 else if (IsInteractionAttachmentProperty(propName) ||
                          propName.Equals("AnimationType", StringComparison.OrdinalIgnoreCase))
@@ -460,9 +488,26 @@ public static class MauiXamlParser
                 }
                 else if (propName.Equals("FormattedText", StringComparison.OrdinalIgnoreCase))
                 {
-                    var flat = FlattenFormattedText(child);
-                    if (!string.IsNullOrEmpty(flat) && !node.Attributes.ContainsKey("Text"))
-                        node.Attributes["Text"] = flat;
+                    ApplyFormattedText(node, child);
+                }
+                else if (propName.Equals("Text", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("Binding", StringComparison.OrdinalIgnoreCase))
+                {
+                    TryApplyMultiMathBinding(node, child);
+                    TryApplyVariableMultiBinding(node, child);
+                }
+                else if (propName.Equals("Source", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("ImageSource", StringComparison.OrdinalIgnoreCase))
+                {
+                    TryApplyGravatarImageSource(node, child);
+                }
+                else if (propName.Equals("Stroke", StringComparison.OrdinalIgnoreCase))
+                {
+                    TryApplyStrokeBrush(node, child);
+                }
+                else if (propName.Equals("Background", StringComparison.OrdinalIgnoreCase))
+                {
+                    TryApplyBackgroundBrush(node, child);
                 }
                 continue;
             }
@@ -570,10 +615,199 @@ public static class MauiXamlParser
            || propName.Equals("Setters", StringComparison.OrdinalIgnoreCase)
            || propName.Contains("VisualState", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Flatten Label.FormattedText / Span trees into a single Text attribute for MVU Labels.</summary>
-    private static string FlattenFormattedText(XElement formattedTextProp)
+    /// <summary>
+    /// Capture <c>MultiBinding</c> + <c>MultiMathExpressionConverter</c> under Label.Text / DataTrigger.Binding.
+    /// </summary>
+    public static bool TryApplyMultiMathBinding(MauiXamlNode node, XElement propertyElement)
+    {
+        var multi = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("MultiBinding", StringComparison.OrdinalIgnoreCase));
+        if (multi is null)
+            return false;
+
+        var converter = multi.Attribute("Converter")?.Value ?? "";
+        if (!converter.Contains("MultiMathExpressionConverter", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var param = multi.Attribute("ConverterParameter")?.Value?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(param))
+            return false;
+
+        node.MultiMathExpression = param;
+        node.MultiMathKeys.Clear();
+        foreach (var bindEl in multi.Elements().Where(e => e.Name.LocalName.Equals("Binding", StringComparison.OrdinalIgnoreCase)))
+        {
+            var path = bindEl.Attribute("Path")?.Value?.Trim();
+            if (string.IsNullOrWhiteSpace(path))
+                continue;
+            node.MultiMathKeys.Add(MauiNaming.ToCamelCase(path!));
+        }
+
+        return node.MultiMathKeys.Count > 0;
+    }
+
+    /// <summary>
+    /// Capture <c>MultiBinding</c> + <c>VariableMultiValueConverter</c> (All / Any / GreaterThan).
+    /// </summary>
+    public static bool TryApplyVariableMultiBinding(MauiXamlNode node, XElement propertyElement)
+    {
+        var multi = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("MultiBinding", StringComparison.OrdinalIgnoreCase));
+        if (multi is null)
+            return false;
+
+        var converter = multi.Attribute("Converter")?.Value ?? "";
+        var conditionAttr = multi.Attribute("ConditionType")?.Value?.Trim() ?? "";
+        var condition = ResolveVariableMultiCondition(converter, conditionAttr);
+        if (condition is null)
+            return false;
+
+        node.VariableMultiCondition = condition;
+        var countAttr = multi.Attribute("Count")?.Value?.Trim();
+        if (int.TryParse(countAttr, out var count) && count > 0)
+            node.VariableMultiCount = count;
+        else if (condition.Equals("GreaterThan", StringComparison.OrdinalIgnoreCase))
+            node.VariableMultiCount = 2;
+
+        node.VariableMultiKeys.Clear();
+        foreach (var bindEl in multi.Elements().Where(e => e.Name.LocalName.Equals("Binding", StringComparison.OrdinalIgnoreCase)))
+        {
+            var path = bindEl.Attribute("Path")?.Value?.Trim();
+            if (string.IsNullOrWhiteSpace(path))
+                continue;
+            node.VariableMultiKeys.Add(MauiNaming.ToCamelCase(path!));
+        }
+
+        return node.VariableMultiKeys.Count > 0;
+    }
+
+    /// <summary>
+    /// Capture nested <c>GravatarImageSource</c> under Image/Button/AvatarView Source.
+    /// </summary>
+    public static bool TryApplyGravatarImageSource(MauiXamlNode node, XElement propertyElement)
+    {
+        var gravatar = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("GravatarImageSource", StringComparison.OrdinalIgnoreCase));
+        if (gravatar is null)
+            return false;
+
+        node.Attributes["ssGravatar"] = "true";
+        foreach (var attr in gravatar.Attributes())
+        {
+            var name = attr.Name.LocalName;
+            var val = attr.Value?.Trim() ?? "";
+            if (string.IsNullOrEmpty(val)) continue;
+            if (val.StartsWith("{Binding", StringComparison.OrdinalIgnoreCase) &&
+                TryParseBinding(val, out var bind))
+            {
+                if (name.Equals("Email", StringComparison.OrdinalIgnoreCase))
+                    node.Attributes["ssGravatarEmailPath"] = bind.Path;
+                else if (name.Equals("Image", StringComparison.OrdinalIgnoreCase))
+                    node.Attributes["ssGravatarDefaultPath"] = bind.Path;
+                else if (name.Equals("CachingEnabled", StringComparison.OrdinalIgnoreCase))
+                    node.Attributes["ssGravatarCachePath"] = bind.Path;
+                else if (name.Equals("CacheValidity", StringComparison.OrdinalIgnoreCase))
+                    node.Attributes["ssGravatarCacheValidityPath"] = bind.Path;
+            }
+            else if (name.Equals("Email", StringComparison.OrdinalIgnoreCase))
+                node.Attributes["ssGravatarEmail"] = val;
+            else if (name.Equals("Image", StringComparison.OrdinalIgnoreCase))
+                node.Attributes["ssGravatarDefault"] = val;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Capture solid or vertical <c>LinearGradientBrush</c> Stroke (AvatarView blue→red sample).
+    /// </summary>
+    public static bool TryApplyStrokeBrush(MauiXamlNode node, XElement propertyElement)
+        => TryApplyGradientOrSolidBrush(propertyElement, node, stroke: true);
+
+    /// <summary>
+    /// Capture solid or vertical <c>LinearGradientBrush</c> Background (AvatarViewColors Gold→Red).
+    /// </summary>
+    public static bool TryApplyBackgroundBrush(MauiXamlNode node, XElement propertyElement)
+        => TryApplyGradientOrSolidBrush(propertyElement, node, stroke: false);
+
+    private static bool TryApplyGradientOrSolidBrush(XElement propertyElement, MauiXamlNode node, bool stroke)
+    {
+        var gradient = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("LinearGradientBrush", StringComparison.OrdinalIgnoreCase));
+        if (gradient is not null)
+        {
+            // GradientStop may be direct children or under GradientStopCollection.
+            var stops = gradient.Descendants()
+                .Where(e => e.Name.LocalName.Equals("GradientStop", StringComparison.OrdinalIgnoreCase))
+                .Select(e => e.Attribute("Color")?.Value?.Trim())
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Cast<string>()
+                .ToList();
+            if (stops.Count >= 2)
+            {
+                if (stroke)
+                {
+                    node.Attributes["ssStrokeStart"] = stops[0];
+                    node.Attributes["ssStrokeEnd"] = stops[^1];
+                }
+                else
+                {
+                    node.Attributes["ssFillStart"] = stops[0];
+                    node.Attributes["ssFillEnd"] = stops[^1];
+                }
+                return true;
+            }
+        }
+
+        var solid = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("SolidColorBrush", StringComparison.OrdinalIgnoreCase));
+        var solidColor = solid?.Attribute("Color")?.Value?.Trim();
+        if (!string.IsNullOrWhiteSpace(solidColor))
+        {
+            node.Attributes[stroke ? "Stroke" : "BackgroundColor"] = solidColor!;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string? ResolveVariableMultiCondition(string converter, string conditionAttr)
+    {
+        if (!string.IsNullOrWhiteSpace(conditionAttr))
+            return conditionAttr;
+
+        if (converter.Contains("VariableMultiValueConverter", StringComparison.OrdinalIgnoreCase))
+        {
+            var typeMatch = Regex.Match(
+                converter,
+                @"ConditionType\s*=\s*(?<v>[A-Za-z]+)",
+                RegexOptions.IgnoreCase);
+            if (typeMatch.Success)
+                return typeMatch.Groups["v"].Value;
+        }
+
+        // Sample StaticResource keys: AllTrueConverter / AnyTrueConverter / GreaterThanConverter.
+        if (converter.Contains("AllTrue", StringComparison.OrdinalIgnoreCase) ||
+            converter.Contains("AllConverter", StringComparison.OrdinalIgnoreCase))
+            return "All";
+        if (converter.Contains("AnyTrue", StringComparison.OrdinalIgnoreCase) ||
+            converter.Contains("AnyConverter", StringComparison.OrdinalIgnoreCase))
+            return "Any";
+        if (converter.Contains("GreaterThan", StringComparison.OrdinalIgnoreCase))
+            return "GreaterThan";
+        if (converter.Contains("VariableMultiValue", StringComparison.OrdinalIgnoreCase))
+            return "All";
+
+        return null;
+    }
+
+    /// <summary>
+    /// Flatten Label.FormattedText / Span trees into Text (+ optional Text binding for MathExpression spans).
+    /// </summary>
+    private static void ApplyFormattedText(MauiXamlNode node, XElement formattedTextProp)
     {
         var sb = new System.Text.StringBuilder();
+        string? mathBindRaw = null;
         foreach (var span in formattedTextProp.Descendants().Where(e => e.Name.LocalName == "Span"))
         {
             var textAttr = span.Attribute("Text") ?? span.Attributes().FirstOrDefault(a => a.Name.LocalName == "Text");
@@ -587,11 +821,25 @@ public static class MauiXamlParser
                 continue;
             }
 
-            if (val.StartsWith('{', StringComparison.Ordinal)) continue;
+            if (val.StartsWith('{', StringComparison.Ordinal))
+            {
+                if (val.Contains("MathExpressionConverter", StringComparison.OrdinalIgnoreCase))
+                    mathBindRaw = val;
+                continue;
+            }
+
             sb.Append(val);
         }
 
-        return sb.ToString();
+        if (sb.Length > 0 && !node.Attributes.ContainsKey("Text"))
+            node.Attributes["Text"] = sb.ToString();
+
+        if (mathBindRaw is not null &&
+            !node.Bindings.ContainsKey("Text") &&
+            TryParseBinding(mathBindRaw, out var mathBind))
+        {
+            node.Bindings["Text"] = mathBind;
+        }
     }
 
     /// <summary>
@@ -605,6 +853,38 @@ public static class MauiXamlParser
         var leaf = localName[(dot + 1)..];
         if (leaf.Length == 0 || node.Attributes.ContainsKey(leaf)) return;
         node.Attributes[leaf] = val;
+    }
+
+    /// <summary>
+    /// Stamp MAUI <c>Shadow</c> Brush/Opacity/Radius/Offset onto ssShadow* attrs for AvatarView emission.
+    /// </summary>
+    internal static void StampShadowAttributes(MauiXamlNode node, XElement shadowHost)
+    {
+        var shadow = shadowHost.Name.LocalName.Equals("Shadow", StringComparison.OrdinalIgnoreCase)
+            ? shadowHost
+            : shadowHost.Elements().FirstOrDefault(e =>
+                e.Name.LocalName.Equals("Shadow", StringComparison.OrdinalIgnoreCase));
+        // Setter.Value → <Shadow …/> may be nested one level deeper.
+        shadow ??= shadowHost.Descendants().FirstOrDefault(e =>
+            e.Name.LocalName.Equals("Shadow", StringComparison.OrdinalIgnoreCase));
+        if (shadow is null) return;
+
+        string? Attr(string name) =>
+            shadow.Attribute(name)?.Value
+            ?? shadow.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase))?.Value;
+
+        var brush = Attr("Brush");
+        if (!string.IsNullOrWhiteSpace(brush))
+            node.Attributes["ssShadowBrush"] = brush.Trim();
+        var opacity = Attr("Opacity");
+        if (!string.IsNullOrWhiteSpace(opacity))
+            node.Attributes["ssShadowOpacity"] = opacity.Trim();
+        var radius = Attr("Radius");
+        if (!string.IsNullOrWhiteSpace(radius))
+            node.Attributes["ssShadowRadius"] = radius.Trim();
+        var offset = Attr("Offset");
+        if (!string.IsNullOrWhiteSpace(offset))
+            node.Attributes["ssShadowOffset"] = offset.Trim();
     }
 
     private static int GetLine(XObject obj)

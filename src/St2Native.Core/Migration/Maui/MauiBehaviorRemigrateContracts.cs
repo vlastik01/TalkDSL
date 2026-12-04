@@ -1,0 +1,510 @@
+namespace St2Native.Core.Migration.Maui;
+
+/// <summary>
+/// Remigrate contracts for MAUI CommunityToolkit behaviors already fixed in Live.
+/// CI asserts that a fresh <see cref="MauiMigrator.Migrate"/> of a minimal XAML fixture
+/// produces the required Shared markers / non-hollow match branches.
+/// </summary>
+public sealed record MauiBehaviorRemigrateContract(
+    string Subject,
+    IReadOnlyList<string> RequiredSubstrings,
+    IReadOnlyList<string> RequiredNonHollowSymbols);
+
+/// <summary>
+/// Source of truth for batch-1 deterministic remigrate expectations.
+/// Prefer hoister/emitter/catalog C# over agent rules — agents only author new mappings.
+/// </summary>
+public static class MauiBehaviorRemigrateContracts
+{
+    /// <summary>
+    /// Behaviors with Live parity that must survive remigrate without Shared copy-paste.
+    /// </summary>
+    public static IReadOnlyList<MauiBehaviorRemigrateContract> Batch1 { get; } =
+    [
+        new(
+            "SelectAllOnFocusBehavior",
+            ["selectAllOnFocus: true"],
+            []),
+        new(
+            "SetFocusOnEntryCompletedBehavior",
+            ["focusKey:", "nextFocusKey:"],
+            []),
+        new(
+            "IconTintColorBehavior",
+            ["tintColor:"],
+            []),
+        new(
+            "EmailValidationBehavior",
+            [],
+            ["behavior_EmailValidationBehavior"]),
+        new(
+            "UriValidationBehavior",
+            ["isValidUriKind:"],
+            ["behavior_UriValidationBehavior"]),
+        new(
+            "UserStoppedTypingBehavior",
+            ["Cmd cancel:", "stoppedTyping", "withCmd:"],
+            ["behavior_UserStoppedTypingBehavior"]),
+        new(
+            "MaskedBehavior",
+            [],
+            ["behavior_MaskedBehavior"]),
+        new(
+            "NumericValidationBehavior",
+            [],
+            ["behavior_NumericValidationBehavior"]),
+        new(
+            "MultiValidationBehavior",
+            [],
+            ["behavior_MultiValidationBehavior"]),
+        new(
+            "RequiredStringValidationBehavior",
+            [],
+            ["behavior_RequiredStringValidationBehavior"]),
+        new(
+            "TextValidationBehavior",
+            [],
+            ["behavior_TextValidationBehavior"]),
+        new(
+            "StatusBarBehavior",
+            ["Slider new", "Stepper new", "value:", "increment:"],
+            ["behavior_StatusBarBehavior"]),
+        new(
+            "Slider",
+            ["Slider new", "min:", "max:", "value:"],
+            []),
+        new(
+            "Stepper",
+            ["Stepper new", "increment:", "value:"],
+            []),
+        new(
+            "TouchBehavior",
+            ["onTap:", "onLongPress:", "animateOnTap:", "hoveredScale:", "hoveredBackgroundColor:"],
+            ["increaseTouchCount", "increaseLongPressCount"]),
+        new(
+            "ImageTouchBehavior",
+            ["pressedSource:", "onTap:", "source:"],
+            ["increaseTouchCount"]),
+        new(
+            "ByteArrayToImageSourceConverter",
+            ["Http getBytes:", "data:image/png;base64,", "source: (model at: #dotNetBotImageByteArray)", "isDownloadingImage"],
+            ["downloadDotNetBotImage", "downloadDotNetBotImageLoaded", "downloadDotNetBotImageFailed"]),
+        new(
+            "ColorsConverter",
+            ["mauiColorNames", "colorConverterMetrics", "items: (model at: #colorNames)", "selectedItem: (model at: #selectedColor)", "backgroundColor: (model at: #backgroundColor)"],
+            ["selectColor"]),
+        new(
+            "CompareConverter",
+            ["Slider new", "min: 0", "max: 10", "compareConverter:", "setSliderValue", "#90EE90", "#DB7093"],
+            ["setSliderValue"]),
+        new(
+            "DateTimeOffsetConverter",
+            ["DatePicker new", "todayDateString", "asDateTimeOffsetDisplay", "setTheDate"],
+            ["setTheDate"]),
+        new(
+            "DoubleToIntConverter",
+            ["doubleToIntRatio:", "setInput", "TextField new"],
+            ["setInput"]),
+        new(
+            "EnumToBoolConverter",
+            ["Picker new", "mauiDevicePlatformNames", "enumToBoolTrueValues:", "selectPlatform", "visible:"],
+            ["selectPlatform"]),
+        new(
+            "EnumToIntConverter",
+            ["Picker new", "mauiIssueStateNames", "enumToIntIn:", "selectState", "allStates"],
+            ["selectState"]),
+        new(
+            "ImageResourceConverter",
+            ["asImageResourceFileName", "XCT.png", "MCT.png", "Image new"],
+            []),
+        new(
+            "IndexToArrayItemConverter",
+            ["indexToArrayItem:", "arrayItemIndexIn:", "Stepper new", "selectArrayItem", "stringArray"],
+            ["setSelectedIndex", "selectArrayItem"]),
+        new(
+            "IntToBoolConverter",
+            ["asIntToBool", "setNumber", "TextField new"],
+            ["setNumber"]),
+        new(
+            "InvertedBoolConverter",
+            ["(model at: #isToggled) not", "enabled: false", "setIsToggled", "Switch new"],
+            ["setIsToggled"]),
+        new(
+            "IsEqualConverter",
+            ["isEqualTo:", "Yes, it does!", "No, it doesn", "setInputValue"],
+            ["setInputValue"]),
+        new(
+            "IsListNotNullOrEmptyConverter",
+            ["notEmpty", "stringItemSource", "clearCollection", "True when the list is not null"],
+            ["clearCollection"]),
+        new(
+            "IsListNullOrEmptyConverter",
+            ["isEmpty", "stringItemSource", "clearCollection", "True when the list is null or empty"],
+            ["clearCollection"]),
+        new(
+            "IsNotEqualConverter",
+            ["isEqualTo:", "No, it does not", "Yes, it does!", "setInputValue"],
+            ["setInputValue"]),
+        new(
+            "IsNotNullConverter",
+            ["notNil", "intCheck", "listCheck -> nil", "Is Default Value Not Null"],
+            []),
+        new(
+            "IsNullConverter",
+            ["isNil", "intCheck", "listCheck -> nil", "Is Default Value Null"],
+            []),
+        new(
+            "IsStringNotNullOrEmptyConverter",
+            ["notNullOrEmpty", "setLabelText", "visible:", "nullable bool"],
+            ["setLabelText"]),
+        new(
+            "IsStringNullOrEmptyConverter",
+            ["isNullOrEmpty", "setLabelText", "visible:", "nullable bool"],
+            ["setLabelText"]),
+        new(
+            "IsStringNotNullOrWhiteSpaceConverter",
+            ["notNullOrWhiteSpace", "setLabelText"],
+            ["setLabelText"]),
+        new(
+            "IsStringNullOrWhiteSpaceConverter",
+            ["isNullOrWhiteSpace", "setLabelText"],
+            ["setLabelText"]),
+        new(
+            "ItemTappedEventArgsConverter",
+            ["John Doe", "onSelect:", "itemTapped", "Item Tapped:"],
+            ["itemTapped"]),
+        new(
+            "ListToStringConverter",
+            ["listToStringSeparator:", "ListToStringConverter", "itemSource"],
+            []),
+        new(
+            "MathExpressionConverter",
+            ["mathExpression:", "x/2", "x*5", "setSliderValue", "Stepper new"],
+            ["setSliderValue"]),
+        new(
+            "MultiConverter",
+            ["asUppercase", "isEqualTo: 'MAUI'", "setEnteredName", "enabled: false"],
+            ["setEnteredName"]),
+        new(
+            "MultiMathExpressionConverter",
+            ["multiMathValues:", "x0 + x1 + x2", ">= 60", "setX0", "Valid: Value greater than"],
+            ["setX0", "setX1", "setX2"]),
+        new(
+            "SelectedItemEventArgsConverter",
+            ["onSelect:", "handleItemSelected", "has been selected", "Item 0"],
+            ["handleItemSelected"]),
+        new(
+            "StateToBooleanConverter",
+            [
+                "isEqualTo: 'Success'",
+                "The supplied value of LayoutState is Success:",
+                "layoutState -> 'None'",
+                "changeLayout"
+            ],
+            ["changeLayout"]),
+        new(
+            "StringToListConverter",
+            [
+                "stringToListSeparators:",
+                "#( ',' '.' ';' )",
+                "Item 1,Item 2,Item 3",
+                "setLabelText"
+            ],
+            ["setLabelText"]),
+        new(
+            "TextCaseConverter",
+            ["asUppercase", "setInput", "Enter text here"],
+            ["setInput"]),
+        new(
+            "VariableMultiValueConverter",
+            [
+                "variableMultiAll",
+                "variableMultiAny",
+                "variableMultiGreaterThan:",
+                "isAllGroupSwitch1On",
+                "setIsAllGroupSwitch1On"
+            ],
+            ["setIsAllGroupSwitch1On", "setIsAnyGroupSwitch1On", "setIsGreaterThanGroupSwitch1On"]),
+        new(
+            "FileSaver",
+            [
+                "permissionsGranted -> true",
+                "File is saved:",
+                "saveFile",
+                "saveFileStatic",
+                "saveFileInstance"
+            ],
+            ["saveFile", "saveFileStatic", "saveFileInstance"]),
+        new(
+            "FolderPicker",
+            [
+                "permissionsGranted -> true",
+                "FolderPicker pickInitial:",
+                "FolderPicker pick",
+                "withCmd:",
+                "folderPicked",
+                "pickFolder",
+                "pickFolderStatic",
+                "pickFolderInstance"
+            ],
+            ["pickFolder", "pickFolderStatic", "pickFolderInstance"]),
+        new(
+            "SpeechToText",
+            [
+                "SpeechToText startLocale:",
+                "onDevice:",
+                "withCmd:",
+                "SpeechToText stop",
+                "toCmdKey: #speechListen",
+                "Cmd cancel: #speechListen"
+            ],
+            ["startListen", "stopListen", "stopListenWithCanceledToken", "play"]),
+        new(
+            "OfflineSpeechToText",
+            [
+                "SpeechToText startLocale:",
+                "onDevice:",
+                "withCmd:",
+                "SpeechToText stop",
+                "toCmdKey: #speechListen"
+            ],
+            ["startListen", "stopListen"]),
+        new(
+            "ColorAnimationExtensions",
+            [
+                "colorConverterMetrics",
+                "Watch My Background Color Change",
+                "Animated to",
+                "animateDone",
+                "Picker new"
+            ],
+            ["animateDone"]),
+        new(
+            "KeyboardExtensions",
+            [
+                "Show Succeeded",
+                "Hide Succeeded",
+                "Soft Input Is Currently",
+                "operationResult"
+            ],
+            ["showKeyboard", "hideKeyboard", "isKeyboardShowing"]),
+        new(
+            "GravatarImageSource",
+            [
+                "gravatarUrlDefault:",
+                "MysteryPerson",
+                "setEmail",
+                "Picker new",
+                "ImageButton new",
+                "AvatarView new",
+                "imageSource:"
+            ],
+            ["setEmail"]),
+        new(
+            "AvatarViewBindableProperties",
+            [
+                "AvatarView new",
+                "text:",
+                "borderColor:",
+                "Michelle Rodriguez",
+                "cornerRadius:"
+            ],
+            []),
+        new(
+            "AvatarViewBorders",
+            [
+                "AvatarView new",
+                "text: 'ZS'",
+                "borderWidth:",
+                "borderColor: #red",
+                "borderBrushStart:",
+                "borderBrushEnd:"
+            ],
+            []),
+        new(
+            "AvatarViewColors",
+            [
+                "AvatarView new",
+                "text: 'ZS'",
+                "textColor:",
+                "backgroundColor:",
+                "borderColor:",
+                "backgroundBrushStart:",
+                "backgroundBrushEnd:"
+            ],
+            []),
+        new(
+            "AvatarViewDayOfWeek",
+            [
+                "AvatarView new",
+                "text: 'MON'",
+                "text: 'SUN'",
+                "#ABDEE6",
+                "cornerRadius: 12",
+                "borderColor:"
+            ],
+            []),
+        new(
+            "AvatarViewImages",
+            [
+                "AvatarView new",
+                "avatar_icon.png",
+                "https://aka.ms/campus.jpg",
+                "Set Image Source"
+            ],
+            ["setImageSourceButtonClicked"]),
+        new(
+            "AvatarViewKeyboard",
+            [
+                "AvatarView new",
+                "text: '1'",
+                "text: '0'",
+                "#80AA0000",
+                "#30AA0000",
+                "backgroundColor: #red",
+                "cornerRadius:",
+                "borderColor:"
+            ],
+            []),
+        new(
+            "AvatarViewRating",
+            [
+                "AvatarView new",
+                "strokeShape:",
+                "backgroundBrushStart:",
+                "avatar_icon.png",
+                "https://aka.ms/campus.jpg",
+                "clipWidth:"
+            ],
+            []),
+        new(
+            "AvatarViewShadows",
+            [
+                "AvatarView new",
+                "text: 'ZS'",
+                "shadowColor:",
+                "shadowRadius:",
+                "rotation:",
+                "cornerRadius:"
+            ],
+            []),
+        new(
+            "AvatarViewShapes",
+            [
+                "AvatarView new",
+                "text: 'ZS'",
+                "cornerRadius: 24",
+                "cornerRadius: 12",
+                "24,24,0,0",
+                "rotation:"
+            ],
+            []),
+        new(
+            "AvatarViewSizes",
+            [
+                "AvatarView new",
+                "text: 'ZS'",
+                "fontSize: 6",
+                "fontSize: 24",
+                "italic:",
+                "bold:"
+            ],
+            []),
+        new(
+            "StylePopup",
+            [
+                "isPopupOpen",
+                "Implicit Style",
+                "Explicit Style",
+                "displayImplicitStylePopup"
+            ],
+            ["displayImplicitStylePopup", "displayExplicitStylePopup", "closePopup"]),
+        new(
+            "PopupSizingIssues",
+            [
+                "selectedContainer",
+                "VerticalStackLayout",
+                "isPopupOpen",
+                "showPopup"
+            ],
+            ["showPopup", "selectContainer", "closePopup"]),
+        new(
+            "ShowPopupInOnAppearing",
+            [
+                "hasPopupBeenShown",
+                "showAppearingPopup",
+                "Appearing popup shown once"
+            ],
+            ["showAppearingPopup", "closePopup"]),
+        new(
+            "Popups",
+            [
+                "isPopupOpen",
+                "allowOutsideDismiss",
+                "handleSimplePopupButtonClicked",
+                "Simple Popup"
+            ],
+            ["handleSimplePopupButtonClicked", "closePopup", "closePopupOutside"]),
+        new(
+            "AppTheme",
+            [
+                "isDarkTheme",
+                "userAppTheme:",
+                "AppThemeBinding",
+                "switch_Toggled",
+                "Light theme"
+            ],
+            ["switch_Toggled"]),
+        new(
+            "NavigationBar",
+            [
+                "redSliderValue",
+                "navigationBarStyle",
+                "setRed",
+                "setStyle"
+            ],
+            ["setRed", "setGreen", "setBlue", "setStyle"]),
+        new(
+            "MediaElement",
+            [
+                "isPlaying",
+                "Playing",
+                "playClicked",
+                "pauseClicked"
+            ],
+            ["playClicked", "pauseClicked", "stopClicked", "muteClicked"]),
+        new(
+            "DrawingView",
+            [
+                "DrawingView new",
+                "addNewLine",
+                "Cleared lines",
+                "lineColor:"
+            ],
+            ["addNewLine", "clearLines", "loadPointsButtonClicked"]),
+        new(
+            "ImageView",
+            [
+                "selectedImage",
+                "dotnet_bot.png",
+                "selectImage"
+            ],
+            ["selectImage"]),
+        new(
+            "SemanticOrderView",
+            [
+                "Reordered for accessibility",
+                "Default order",
+                "reorder"
+            ],
+            ["reorder", "resetOrder"]),
+        new(
+            "RatingViewXaml",
+            [
+                "maximumRatings",
+                "incRating",
+                "Rating "
+            ],
+            ["incRating", "decRating", "incMax", "decMax"]),
+    ];
+}

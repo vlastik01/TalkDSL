@@ -30,7 +30,7 @@ public sealed record FlyoutRouteDecision(
     IReadOnlyList<FlyoutRouteReason> Reasons,
     bool AppliesToFlyout);
 
-/// <summary>Copy-pasteable SmallSharp stubs for a migration gap.</summary>
+/// <summary>Copy-pasteable TalkDSL stubs for a migration gap.</summary>
 public sealed record MauiGapSuggestion(
     MauiGapCategory Category,
     string SuggestedSmalltalk,
@@ -72,7 +72,7 @@ public sealed class MauiXamlNode
     public Dictionary<string, Dictionary<string, string>> VisualStateSetters { get; } =
         new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Event name on the SmallSharp widget (onTap/onChange/onSelect) → command message symbol.</summary>
+    /// <summary>Event name on the TalkDSL widget (onTap/onChange/onSelect) → command message symbol.</summary>
     public Dictionary<string, string> HoistedEventCommands { get; } =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -87,6 +87,37 @@ public sealed class MauiXamlNode
 
     /// <summary>When set, <c>animateOnTap:</c> is gated by this boolean model key (Switch-bound AnimateOnTap).</summary>
     public string? AnimateOnTapGateKey { get; set; }
+
+    /// <summary>
+    /// Label DataTrigger with <c>IsEqualConverter</c> / <c>IsNotEqualConverter</c>:
+    /// binding path compared via <c>isEqualTo:</c>. Stamped before Triggers are stripped.
+    /// </summary>
+    public string? IsEqualBindingPath { get; set; }
+
+    /// <summary>ConverterParameter / StaticResource value for <see cref="IsEqualBindingPath"/>.</summary>
+    public string? IsEqualCompareTo { get; set; }
+
+    /// <summary>True when the DataTrigger used <c>IsNotEqualConverter</c> (invert equality).</summary>
+    public bool IsEqualNegated { get; set; }
+
+    /// <summary>
+    /// <c>MultiMathExpressionConverter</c> formula (e.g. <c>x0 + x1 + x2</c>) from MultiBinding.
+    /// </summary>
+    public string? MultiMathExpression { get; set; }
+
+    /// <summary>CamelCase model keys for MultiMath MultiBinding paths (order = x0, x1, …).</summary>
+    public List<string> MultiMathKeys { get; } = new();
+
+    /// <summary>
+    /// <c>VariableMultiValueConverter</c> condition: <c>All</c>, <c>Any</c>, or <c>GreaterThan</c>.
+    /// </summary>
+    public string? VariableMultiCondition { get; set; }
+
+    /// <summary>Count threshold for <c>GreaterThan</c> (sample uses 2).</summary>
+    public int VariableMultiCount { get; set; } = 2;
+
+    /// <summary>CamelCase bool model keys for VariableMulti MultiBinding paths.</summary>
+    public List<string> VariableMultiKeys { get; } = new();
 }
 
 /// <summary>Declarative Live/host animation for migrated AnimationBehavior AnimationType.</summary>
@@ -95,9 +126,17 @@ public sealed class MauiAnimationSpec
     public string Kind { get; set; } = "scalePulse"; // scalePulse | scaleTo | fadePulse
     public double To { get; set; } = 1.2;
     public int Ms { get; set; } = 100;
+    /// <summary>Optional MAUI TouchBehavior <c>PressedOpacity</c> held with scale.</summary>
+    public double? Opacity { get; set; }
 
     public string ToSmalltalkDict()
-        => $"#{{ #kind -> #{Kind}. #to -> {To.ToString(System.Globalization.CultureInfo.InvariantCulture)}. #ms -> {Ms} }}";
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var opacityPart = Opacity is double o
+            ? $". #opacity -> {o.ToString(inv)}"
+            : "";
+        return $"#{{ #kind -> #{Kind}. #to -> {To.ToString(inv)}. #ms -> {Ms}{opacityPart} }}";
+    }
 }
 
 /// <summary>Record of a Behavior/Effect/VSM/Trigger/gesture lowered onto the ViewModel.</summary>
@@ -121,14 +160,14 @@ public sealed class MauiStateProperty
     public string Key { get; set; } = string.Empty;
     public string TypeName { get; set; } = "string";
     public bool IsCollection { get; set; }
-    public string SmallSharpDefault { get; set; } = "''";
+    public string TalkDSLDefault { get; set; } = "''";
     public string SourceFile { get; set; } = string.Empty;
     public int Line { get; set; }
 }
 
 public abstract record MauiActionOp;
 
-public sealed record SetPropertyOp(string TargetKey, string SmallSharpExpr) : MauiActionOp;
+public sealed record SetPropertyOp(string TargetKey, string TalkDSLExpr) : MauiActionOp;
 
 public sealed record IncrementPropertyOp(string TargetKey, string DeltaExpr, bool Subtract) : MauiActionOp;
 
@@ -155,7 +194,11 @@ public sealed record HttpGetCmdOp(
     string? ErrorTargetKey,
     string? StatusTargetKey,
     string LoadedMsgSymbol,
-    string FailedMsgSymbol) : MauiActionOp;
+    string FailedMsgSymbol,
+    bool AsBytes = false,
+    string? BusyFlagKey = null,
+    string? SuccessLabelKey = null,
+    string? SuccessLabelExpr = null) : MauiActionOp;
 
 public sealed record UnsupportedStatementOp(string RawCSharp, string Reason, int Line) : MauiActionOp;
 
@@ -203,6 +246,11 @@ public sealed class MauiPageInfo
     public bool IsFlyoutPage { get; set; }
     public string? IsPresentedExpression { get; set; }
     public MauiViewModelInfo? ViewModel { get; set; }
+
+    /// <summary>
+    /// Code-behind toggles <c>Application.Current.UserAppTheme</c> (CommunityToolkit AppTheme sample).
+    /// </summary>
+    public bool UsesUserAppTheme { get; set; }
 }
 
 public sealed class MauiProjectInfo

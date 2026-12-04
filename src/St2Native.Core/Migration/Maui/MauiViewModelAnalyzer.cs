@@ -104,7 +104,7 @@ public static class MauiViewModelAnalyzer
                     Key = MauiNaming.ToCamelCase(clrName),
                     TypeName = typeStr,
                     IsCollection = isCol,
-                    SmallSharpDefault = defaultVal,
+                    TalkDSLDefault = defaultVal,
                     SourceFile = relativePath,
                     Line = GetLine(field)
                 }, fieldName);
@@ -146,7 +146,7 @@ public static class MauiViewModelAnalyzer
                 Key = MauiNaming.ToCamelCase(propName),
                 TypeName = typeStr,
                 IsCollection = isCol,
-                SmallSharpDefault = defaultVal,
+                TalkDSLDefault = defaultVal,
                 SourceFile = relativePath,
                 Line = GetLine(prop)
             }, backingField);
@@ -338,7 +338,14 @@ public static class MauiViewModelAnalyzer
                 foreach (var v in localDecl.Declaration.Variables)
                 {
                     if (v.Initializer?.Value is AwaitExpressionSyntax awaitExpr &&
-                        TryExtractHttpGetUrl(awaitExpr.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var urlExpr))
+                        TryExtractHttpGet(
+                            awaitExpr.Expression,
+                            propByClr,
+                            backingFieldToProp,
+                            locals,
+                            cmd.ParameterName,
+                            out var urlExpr,
+                            out var asBytes))
                     {
                         var localName = v.Identifier.Text;
                         // Peek ahead to see which property receives this local variable.
@@ -346,14 +353,14 @@ public static class MauiViewModelAnalyzer
                         if (consumedIdx > i) i = consumedIdx;
 
                         var statusProp = FindStatusProperty(propByClr);
-                        cmd.Operations.Add(new HttpGetCmdOp(
-                            UrlExpr: urlExpr,
-                            KeySymbol: cmd.MessageSymbol,
-                            ResultTargetKey: resultTarget,
-                            ErrorTargetKey: resultTarget,
-                            StatusTargetKey: statusProp?.Key,
-                            LoadedMsgSymbol: cmd.MessageSymbol + "Loaded",
-                            FailedMsgSymbol: cmd.MessageSymbol + "Failed"));
+                        cmd.Operations.Add(MakeHttpGetOp(
+                            urlExpr,
+                            cmd.MessageSymbol,
+                            resultTarget,
+                            resultTarget,
+                            statusProp?.Key,
+                            propByClr,
+                            asBytes));
                         handled = true;
                         break;
                     }
@@ -361,6 +368,13 @@ public static class MauiViewModelAnalyzer
                     if (v.Initializer is not null &&
                         TryTranslateExpr(v.Initializer.Value, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var stExpr))
                     {
+                        locals[v.Identifier.Text] = stExpr;
+                        handled = true;
+                    }
+                    else if (v.Initializer is not null &&
+                             TryLowerDrawingViewSizeLocal(v.Initializer.Value, propByClr, out stExpr))
+                    {
+                        // drawingView.Width/Height NaN/<=1 → canvasWidth/canvasHeight with 200 fallback.
                         locals[v.Identifier.Text] = stExpr;
                         handled = true;
                     }
@@ -435,6 +449,9 @@ public static class MauiViewModelAnalyzer
         string? resultTarget = null;
         string? statusTarget = null;
         string? errorTarget = null;
+        string? successLabelKey = null;
+        string? successLabelExpr = null;
+        var asBytes = false;
         var preOps = new List<MauiActionOp>();
 
         foreach (var s in stmts)
@@ -444,10 +461,16 @@ public static class MauiViewModelAnalyzer
                 foreach (var v in ld.Declaration.Variables)
                 {
                     if (v.Initializer?.Value is AwaitExpressionSyntax aw &&
-                        TryExtractHttpGetUrl(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var u))
+                        TryExtractHttpGet(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var u, out var bytes))
                     {
                         urlExpr = u;
+                        asBytes = bytes;
                         resultLocal = v.Identifier.Text;
+                    }
+                    else if (v.Initializer is not null &&
+                             TryTranslateExpr(v.Initializer.Value, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var localExpr))
+                    {
+                        locals[v.Identifier.Text] = localExpr;
                     }
                 }
                 continue;
@@ -459,9 +482,10 @@ public static class MauiViewModelAnalyzer
                 if (target is null) continue;
 
                 if (assign.Right is AwaitExpressionSyntax aw &&
-                    TryExtractHttpGetUrl(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var u))
+                    TryExtractHttpGet(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var u, out var bytes))
                 {
                     urlExpr = u;
+                    asBytes = bytes;
                     resultTarget = target.Key;
                     continue;
                 }
@@ -482,10 +506,15 @@ public static class MauiViewModelAnalyzer
                             statusTarget = target.Key;
                     }
                 }
-                else
+                else if (TryTranslateExpr(assign.Right, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var postExpr))
                 {
                     if (target.Key.Contains("status", StringComparison.OrdinalIgnoreCase))
                         statusTarget = target.Key;
+                    else if (target.Key.Contains("label", StringComparison.OrdinalIgnoreCase))
+                    {
+                        successLabelKey = target.Key;
+                        successLabelExpr = postExpr;
+                    }
                 }
             }
         }
@@ -512,14 +541,16 @@ public static class MauiViewModelAnalyzer
         statusTarget ??= FindStatusProperty(propByClr)?.Key;
 
         cmd.Operations.AddRange(preOps);
-        cmd.Operations.Add(new HttpGetCmdOp(
-            UrlExpr: urlExpr,
-            KeySymbol: cmd.MessageSymbol,
-            ResultTargetKey: resultTarget,
-            ErrorTargetKey: errorTarget,
-            StatusTargetKey: statusTarget,
-            LoadedMsgSymbol: cmd.MessageSymbol + "Loaded",
-            FailedMsgSymbol: cmd.MessageSymbol + "Failed"));
+        cmd.Operations.Add(MakeHttpGetOp(
+            urlExpr,
+            cmd.MessageSymbol,
+            resultTarget,
+            errorTarget,
+            statusTarget,
+            propByClr,
+            asBytes,
+            successLabelKey,
+            successLabelExpr));
         return true;
     }
 
@@ -662,17 +693,24 @@ public static class MauiViewModelAnalyzer
 
             // Async Http assignment directly: Response = await _http.GetStringAsync(...)
             if (assign.Right is AwaitExpressionSyntax aw &&
-                TryExtractHttpGetUrl(aw.Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var urlExpr))
+                TryExtractHttpGet(
+                    aw.Expression,
+                    propByClr,
+                    backingFieldToProp,
+                    locals,
+                    cmd.ParameterName,
+                    out var urlExpr,
+                    out var asBytes))
             {
                 var statusProp = FindStatusProperty(propByClr);
-                cmd.Operations.Add(new HttpGetCmdOp(
-                    UrlExpr: urlExpr,
-                    KeySymbol: cmd.MessageSymbol,
-                    ResultTargetKey: target.Key,
-                    ErrorTargetKey: target.Key,
-                    StatusTargetKey: statusProp?.Key,
-                    LoadedMsgSymbol: cmd.MessageSymbol + "Loaded",
-                    FailedMsgSymbol: cmd.MessageSymbol + "Failed"));
+                cmd.Operations.Add(MakeHttpGetOp(
+                    urlExpr,
+                    cmd.MessageSymbol,
+                    target.Key,
+                    target.Key,
+                    statusProp?.Key,
+                    propByClr,
+                    asBytes));
                 return true;
             }
 
@@ -733,6 +771,26 @@ public static class MauiViewModelAnalyzer
                         cmd.Operations.Add(new CollectionAddOp(colProp.Key, itemExpr));
                         return true;
                     }
+
+                    // Path.GetRandomFileName() → unique rnd{n}.tmp from list size (no System.IO).
+                    if (IsPathGetRandomFileName(argExpr))
+                    {
+                        itemExpr =
+                            $"('rnd', (((model at: #{colProp.Key}) size) + 1) asString, '.tmp')";
+                        cmd.Operations.Add(new CollectionAddOp(colProp.Key, itemExpr));
+                        return true;
+                    }
+
+                    // new DrawingLine { … GeneratePoints … } → line summary string (no DrawingView host yet).
+                    if (IsDrawingLineObjectCreation(argExpr))
+                    {
+                        var w = locals.TryGetValue("width", out var wExpr) ? wExpr : "200";
+                        var h = locals.TryGetValue("height", out var hExpr) ? hExpr : "200";
+                        itemExpr =
+                            $"('Line ', (((model at: #{colProp.Key}) size) + 1) asString, ': 10 pts, width 10 @ ', ({w}) asString, 'x', ({h}) asString)";
+                        cmd.Operations.Add(new CollectionAddOp(colProp.Key, itemExpr));
+                        return true;
+                    }
                 }
                 else if (methodName == "RemoveAt" && inv.ArgumentList.Arguments.Count == 1)
                 {
@@ -745,7 +803,7 @@ public static class MauiViewModelAnalyzer
                     }
                     if (TryTranslateExpr(inv.ArgumentList.Arguments[0].Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var idxExpr))
                     {
-                        // SmallSharp removeAtImmutable: is 1-based.
+                        // TalkDSL removeAtImmutable: is 1-based.
                         cmd.Operations.Add(new CollectionRemoveAtOp(colProp.Key, $"(({idxExpr}) + 1)", IsLast: false));
                         return true;
                     }
@@ -761,6 +819,35 @@ public static class MauiViewModelAnalyzer
         return false;
     }
 
+    private static HttpGetCmdOp MakeHttpGetOp(
+        string urlExpr,
+        string keySymbol,
+        string? resultTarget,
+        string? errorTarget,
+        string? statusTarget,
+        Dictionary<string, MauiStateProperty> propByClr,
+        bool asBytes,
+        string? successLabelKey = null,
+        string? successLabelExpr = null)
+    {
+        successLabelKey ??= FindLabelTextKey(propByClr);
+        if (successLabelKey is not null && string.IsNullOrWhiteSpace(successLabelExpr) && asBytes)
+            successLabelExpr = "'The above image was downloaded as a byte[]'";
+
+        return new HttpGetCmdOp(
+            UrlExpr: urlExpr,
+            KeySymbol: keySymbol,
+            ResultTargetKey: resultTarget,
+            ErrorTargetKey: errorTarget,
+            StatusTargetKey: statusTarget,
+            LoadedMsgSymbol: keySymbol + "Loaded",
+            FailedMsgSymbol: keySymbol + "Failed",
+            AsBytes: asBytes,
+            BusyFlagKey: FindBusyFlagKey(propByClr),
+            SuccessLabelKey: successLabelKey,
+            SuccessLabelExpr: successLabelExpr);
+    }
+
     private static bool TryExtractHttpGetUrl(
         ExpressionSyntax expr,
         Dictionary<string, MauiStateProperty> propByClr,
@@ -768,16 +855,81 @@ public static class MauiViewModelAnalyzer
         Dictionary<string, string> locals,
         string? paramName,
         out string urlStExpr)
+        => TryExtractHttpGet(expr, propByClr, backingFieldToProp, locals, paramName, out urlStExpr, out _);
+
+    private static bool TryExtractHttpGet(
+        ExpressionSyntax expr,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        Dictionary<string, string> locals,
+        string? paramName,
+        out string urlStExpr,
+        out bool asBytes)
     {
         urlStExpr = string.Empty;
-        if (expr is InvocationExpressionSyntax inv &&
+        asBytes = false;
+        var current = UnwrapAwaitableChain(expr);
+        if (current is InvocationExpressionSyntax inv &&
             inv.Expression is MemberAccessExpressionSyntax ma &&
-            (ma.Name.Identifier.Text == "GetStringAsync" || ma.Name.Identifier.Text == "GetAsync") &&
             inv.ArgumentList.Arguments.Count >= 1)
         {
-            return TryTranslateExpr(inv.ArgumentList.Arguments[0].Expression, propByClr, backingFieldToProp, locals, paramName, out urlStExpr);
+            var name = ma.Name.Identifier.Text;
+            if (name is "GetStringAsync" or "GetAsync" or "GetByteArrayAsync")
+            {
+                asBytes = name == "GetByteArrayAsync";
+                return TryTranslateExpr(
+                    inv.ArgumentList.Arguments[0].Expression,
+                    propByClr,
+                    backingFieldToProp,
+                    locals,
+                    paramName,
+                    out urlStExpr);
+            }
         }
         return false;
+    }
+
+    /// <summary>
+    /// Peel <c>.ConfigureAwait(...)</c> / <c>.WaitAsync(...)</c> wrappers to reach the HTTP call.
+    /// </summary>
+    private static ExpressionSyntax UnwrapAwaitableChain(ExpressionSyntax expr)
+    {
+        var current = expr;
+        while (current is InvocationExpressionSyntax inv &&
+               inv.Expression is MemberAccessExpressionSyntax ma)
+        {
+            var name = ma.Name.Identifier.Text;
+            if (name is "ConfigureAwait" or "WaitAsync" or "AsTask")
+            {
+                current = ma.Expression;
+                continue;
+            }
+            break;
+        }
+        return current;
+    }
+
+    private static string? FindBusyFlagKey(Dictionary<string, MauiStateProperty> propByClr)
+    {
+        foreach (var p in propByClr.Values)
+        {
+            if (p.Key.Contains("isDownloading", StringComparison.OrdinalIgnoreCase) ||
+                p.Key.Contains("isBusy", StringComparison.OrdinalIgnoreCase) ||
+                p.Key.Equals("isLoading", StringComparison.OrdinalIgnoreCase))
+                return p.Key;
+        }
+        return null;
+    }
+
+    private static string? FindLabelTextKey(Dictionary<string, MauiStateProperty> propByClr)
+    {
+        foreach (var p in propByClr.Values)
+        {
+            if (p.Key.Equals("labelText", StringComparison.OrdinalIgnoreCase) ||
+                p.Key.Equals("statusText", StringComparison.OrdinalIgnoreCase))
+                return p.Key;
+        }
+        return null;
     }
 
     private static bool TryExtractTaskDelayMs(
@@ -835,16 +987,16 @@ public static class MauiViewModelAnalyzer
         Dictionary<string, MauiStateProperty> backingFieldToProp,
         Dictionary<string, string> locals,
         string? paramName,
-        out string smallSharpExpr)
+        out string talkDSLExpr)
     {
-        smallSharpExpr = string.Empty;
+        talkDSLExpr = string.Empty;
 
         switch (expr)
         {
             case ParenthesizedExpressionSyntax paren:
                 if (TryTranslateExpr(paren.Expression, propByClr, backingFieldToProp, locals, paramName, out var inner))
                 {
-                    smallSharpExpr = $"({inner})";
+                    talkDSLExpr = $"({inner})";
                     return true;
                 }
                 return false;
@@ -852,17 +1004,17 @@ public static class MauiViewModelAnalyzer
             case LiteralExpressionSyntax lit:
                 if (lit.IsKind(SyntaxKind.StringLiteralExpression))
                 {
-                    smallSharpExpr = MauiNaming.EscapeSmalltalkString(lit.Token.ValueText);
+                    talkDSLExpr = MauiNaming.EscapeSmalltalkString(lit.Token.ValueText);
                     return true;
                 }
                 if (lit.IsKind(SyntaxKind.NumericLiteralExpression))
                 {
-                    smallSharpExpr = lit.Token.Text.TrimEnd('m', 'M', 'f', 'F', 'd', 'D', 'l', 'L');
+                    talkDSLExpr = lit.Token.Text.TrimEnd('m', 'M', 'f', 'F', 'd', 'D', 'l', 'L');
                     return true;
                 }
-                if (lit.IsKind(SyntaxKind.TrueLiteralExpression)) { smallSharpExpr = "true"; return true; }
-                if (lit.IsKind(SyntaxKind.FalseLiteralExpression)) { smallSharpExpr = "false"; return true; }
-                if (lit.IsKind(SyntaxKind.NullLiteralExpression)) { smallSharpExpr = "nil"; return true; }
+                if (lit.IsKind(SyntaxKind.TrueLiteralExpression)) { talkDSLExpr = "true"; return true; }
+                if (lit.IsKind(SyntaxKind.FalseLiteralExpression)) { talkDSLExpr = "false"; return true; }
+                if (lit.IsKind(SyntaxKind.NullLiteralExpression)) { talkDSLExpr = "nil"; return true; }
                 return false;
 
             case InterpolatedStringExpressionSyntax interp:
@@ -882,7 +1034,7 @@ public static class MauiViewModelAnalyzer
                         parts.Add($"({holeExpr}) asString");
                     }
                 }
-                smallSharpExpr = parts.Count == 0 ? "''" : "(" + string.Join(", ", parts) + ")";
+                talkDSLExpr = parts.Count == 0 ? "''" : "(" + string.Join(", ", parts) + ")";
                 return true;
             }
 
@@ -891,18 +1043,18 @@ public static class MauiViewModelAnalyzer
                 var name = id.Identifier.Text;
                 if (paramName is not null && name == paramName)
                 {
-                    smallSharpExpr = "(msg at: #value)";
+                    talkDSLExpr = "(msg at: #value)";
                     return true;
                 }
                 if (locals.TryGetValue(name, out var localExpr))
                 {
-                    smallSharpExpr = localExpr;
+                    talkDSLExpr = localExpr;
                     return true;
                 }
                 var prop = ResolveProperty(id, propByClr, backingFieldToProp);
                 if (prop is not null)
                 {
-                    smallSharpExpr = $"(model at: #{prop.Key})";
+                    talkDSLExpr = $"(model at: #{prop.Key})";
                     return true;
                 }
                 return false;
@@ -912,7 +1064,7 @@ public static class MauiViewModelAnalyzer
             {
                 if (ma.ToString() == "string.Empty")
                 {
-                    smallSharpExpr = "''";
+                    talkDSLExpr = "''";
                     return true;
                 }
                 if (ma.Expression is ThisExpressionSyntax)
@@ -920,7 +1072,7 @@ public static class MauiViewModelAnalyzer
                     var prop = ResolveProperty(ma.Name, propByClr, backingFieldToProp);
                     if (prop is not null)
                     {
-                        smallSharpExpr = $"(model at: #{prop.Key})";
+                        talkDSLExpr = $"(model at: #{prop.Key})";
                         return true;
                     }
                 }
@@ -929,7 +1081,7 @@ public static class MauiViewModelAnalyzer
                     var prop = ResolveProperty(ma.Expression, propByClr, backingFieldToProp);
                     if (prop is not null)
                     {
-                        smallSharpExpr = $"((model at: #{prop.Key}) size)";
+                        talkDSLExpr = $"((model at: #{prop.Key}) size)";
                         return true;
                     }
                 }
@@ -948,18 +1100,18 @@ public static class MauiViewModelAnalyzer
                             out var emptyArg))
                         return false;
                     // Treat blank / whitespace-only as empty for MVU guards and ternaries.
-                    smallSharpExpr = $"(({emptyArg}) asString trim isEmpty)";
+                    talkDSLExpr = $"(({emptyArg}) asString trim isEmpty)";
                     return true;
                 }
                 if (methodName == "Trim" && inv.ArgumentList.Arguments.Count == 0)
                 {
-                    return TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out smallSharpExpr);
+                    return TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out talkDSLExpr);
                 }
                 if (methodName == "ToString" && inv.ArgumentList.Arguments.Count == 0)
                 {
                     if (TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out var toStrInner))
                     {
-                        smallSharpExpr = $"({toStrInner}) asString";
+                        talkDSLExpr = $"({toStrInner}) asString";
                         return true;
                     }
                 }
@@ -988,7 +1140,7 @@ public static class MauiViewModelAnalyzer
                 };
                 if (op is null) return false;
 
-                smallSharpExpr = $"({lhs} {op} {rhs})";
+                talkDSLExpr = $"({lhs} {op} {rhs})";
                 return true;
             }
 
@@ -999,7 +1151,7 @@ public static class MauiViewModelAnalyzer
                     !TryTranslateExpr(cond.WhenFalse, propByClr, backingFieldToProp, locals, paramName, out var f))
                     return false;
 
-                smallSharpExpr = $"({c} ifTrue: [ {t} ] ifFalse: [ {f} ])";
+                talkDSLExpr = $"({c} ifTrue: [ {t} ] ifFalse: [ {f} ])";
                 return true;
             }
 
@@ -1026,6 +1178,59 @@ public static class MauiViewModelAnalyzer
         return null;
     }
 
+    /// <summary>True for <c>Path.GetRandomFileName()</c> / <c>System.IO.Path.GetRandomFileName()</c>.</summary>
+    private static bool IsPathGetRandomFileName(ExpressionSyntax expr)
+    {
+        if (expr is not InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0 } inv)
+            return false;
+        if (inv.Expression is not MemberAccessExpressionSyntax ma)
+            return false;
+        if (!ma.Name.Identifier.Text.Equals("GetRandomFileName", StringComparison.Ordinal))
+            return false;
+        var left = ma.Expression.ToString().Replace(" ", "");
+        return left is "Path" or "System.IO.Path";
+    }
+
+    /// <summary>
+    /// <c>drawingView.Width</c> / <c>Height</c> with NaN or &lt;= 1 fallback → model canvas size.
+    /// </summary>
+    private static bool TryLowerDrawingViewSizeLocal(
+        ExpressionSyntax expr,
+        Dictionary<string, MauiStateProperty> propByClr,
+        out string talkDSLExpr)
+    {
+        talkDSLExpr = "";
+        var text = expr.ToString().Replace(" ", "");
+        var isWidth = text.Contains(".Width", StringComparison.Ordinal) &&
+                      (text.Contains("IsNaN", StringComparison.Ordinal) || text.Contains("<=1", StringComparison.Ordinal));
+        var isHeight = text.Contains(".Height", StringComparison.Ordinal) &&
+                       (text.Contains("IsNaN", StringComparison.Ordinal) || text.Contains("<=1", StringComparison.Ordinal));
+        if (!isWidth && !isHeight) return false;
+
+        var canvasKey = isWidth ? "canvasWidth" : "canvasHeight";
+        // Prefer real model keys when present.
+        if (isWidth && propByClr.Values.Any(p => p.Key.Equals("canvasWidth", StringComparison.OrdinalIgnoreCase)))
+            canvasKey = "canvasWidth";
+        else if (isHeight && propByClr.Values.Any(p => p.Key.Equals("canvasHeight", StringComparison.OrdinalIgnoreCase)))
+            canvasKey = "canvasHeight";
+        else if (isWidth)
+            canvasKey = "canvasWidth";
+        else
+            canvasKey = "canvasHeight";
+
+        talkDSLExpr =
+            $"(((model at: #{canvasKey}) > 1) ifTrue: [ model at: #{canvasKey} ] ifFalse: [ 200 ])";
+        return true;
+    }
+
+    private static bool IsDrawingLineObjectCreation(ExpressionSyntax expr)
+    {
+        if (expr is not ObjectCreationExpressionSyntax oc)
+            return false;
+        var typeName = oc.Type.ToString();
+        return typeName.Contains("DrawingLine", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static void RecordUnsupported(
         StatementSyntax stmt,
         MauiCommandInfo cmd,
@@ -1043,7 +1248,7 @@ public static class MauiViewModelAnalyzer
             line,
             $"{cmd.MethodName}",
             $"{reason}: `{raw}`",
-            "Implement this transition manually in update:model: or wire a native service via smallsharp.interop.json."));
+            "Implement this transition manually in update:model: or wire a native service via talkdsl.interop.json."));
     }
 
     private static bool HasAttribute(SyntaxList<AttributeListSyntax> lists, string shortName)
@@ -1115,6 +1320,10 @@ public static class MauiViewModelAnalyzer
 
     private static string ConvertDefaultExpression(ExpressionSyntax? expr, string typeStr, bool isCollection)
     {
+        // Nullable collection/reference with no initializer → null (not empty list / '').
+        if (expr is null && typeStr.Trim().EndsWith('?', StringComparison.Ordinal))
+            return "nil";
+
         if (isCollection)
         {
             if (expr is ObjectCreationExpressionSyntax { Initializer: not null } oc)
@@ -1153,6 +1362,10 @@ public static class MauiViewModelAnalyzer
             if (lit is not null) return lit;
         }
 
+        // C# nullable reference/value types without an initializer default to null.
+        if (typeStr.Trim().EndsWith('?', StringComparison.Ordinal))
+            return "nil";
+
         var lower = typeStr.TrimEnd('?').ToLowerInvariant();
         return lower switch
         {
@@ -1175,13 +1388,45 @@ public static class MauiViewModelAnalyzer
             if (lit.IsKind(SyntaxKind.FalseLiteralExpression)) return "false";
             if (lit.IsKind(SyntaxKind.NullLiteralExpression)) return "nil";
         }
-        if (expr is MemberAccessExpressionSyntax ma && ma.ToString() == "string.Empty")
-            return "''";
+        if (expr is MemberAccessExpressionSyntax ma)
+        {
+            if (ma.ToString() == "string.Empty")
+                return "''";
+            // Enum / static member defaults (LayoutState.None → 'None').
+            var member = ma.Name.Identifier.Text;
+            if (member.Length > 0 && char.IsLetter(member[0]))
+                return MauiNaming.EscapeSmalltalkString(member);
+        }
         if (expr is PrefixUnaryExpressionSyntax pre && pre.IsKind(SyntaxKind.UnaryMinusExpression) &&
             pre.Operand is LiteralExpressionSyntax numLit && numLit.IsKind(SyntaxKind.NumericLiteralExpression))
         {
             return "-" + numLit.Token.Text.TrimEnd('m', 'M', 'f', 'F', 'd', 'D', 'l', 'L');
         }
+
+        // Person(1, "John Doe") / new Foo("caption") → last string arg for ListView rows.
+        if (expr is ObjectCreationExpressionSyntax { ArgumentList: not null } oc)
+        {
+            string? lastString = null;
+            foreach (var arg in oc.ArgumentList.Arguments)
+            {
+                if (ConvertSimpleLiteral(arg.Expression) is { } s && s.StartsWith('\'', StringComparison.Ordinal))
+                    lastString = s;
+            }
+            if (lastString is not null)
+                return lastString;
+        }
+        if (expr is ImplicitObjectCreationExpressionSyntax { ArgumentList: not null } ioc)
+        {
+            string? lastString = null;
+            foreach (var arg in ioc.ArgumentList.Arguments)
+            {
+                if (ConvertSimpleLiteral(arg.Expression) is { } s && s.StartsWith('\'', StringComparison.Ordinal))
+                    lastString = s;
+            }
+            if (lastString is not null)
+                return lastString;
+        }
+
         return null;
     }
 

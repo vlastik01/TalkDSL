@@ -16,13 +16,13 @@ public static class KotlinAndroidEmitter
         IReadOnlyList<ClassNode> classes,
         ResolvedProjectSpec? spec)
     {
-        var projectName = spec?.Definition.Name ?? "SmallSharpApp";
+        var projectName = spec?.Definition.Name ?? "TalkDSLApp";
         var entryClass = spec?.Definition.EntryClass
             ?? classes.FirstOrDefault(c => IsMvu(classes, c))?.Name
             ?? "CounterApp";
-        var appId = "com.smallsharp." + Sanitize(projectName);
+        var appId = "com.talkdsl." + Sanitize(projectName);
 
-        var srcDir = Path.Combine(androidDir, "app", "src", "main", "java", "com", "smallsharp", "generated");
+        var srcDir = Path.Combine(androidDir, "app", "src", "main", "java", "com", "talkdsl", "generated");
         Directory.CreateDirectory(srcDir);
         Directory.CreateDirectory(Path.Combine(androidDir, "app", "src", "main", "res", "values"));
         Directory.CreateDirectory(Path.Combine(androidDir, "gradle", "wrapper"));
@@ -71,14 +71,14 @@ public static class KotlinAndroidEmitter
             @"val httpClient: HttpClient = HttpClient\.newBuilder\(\)[\s\S]*?\.build\(\)\n",
             "");
 
-        // Replace SmallSharpHttp.get body.
+        // Replace TalkDSLHttp.get body.
         s = RegexReplace(s,
-            @"object SmallSharpHttp \{[\s\S]*?\n\}\n\nsealed class SmallSharpCmd",
-            AndroidHttpObject + "\n\nsealed class SmallSharpCmd");
+            @"object TalkDSLHttp \{[\s\S]*?\n\}\n\nsealed class TalkDSLCmd",
+            AndroidHttpObject + "\n\nsealed class TalkDSLCmd");
 
         // Replace DevInspector with Android-safe stub (OkHttp-free; browser resume via LAN can come later).
         s = RegexReplace(s,
-            @"object SmallSharpDevInspector \{[\s\S]*\}\s*\z",
+            @"object TalkDSLDevInspector \{[\s\S]*\}\s*\z",
             AndroidDevInspectorStub);
 
         return s;
@@ -89,8 +89,8 @@ public static class KotlinAndroidEmitter
             System.Text.RegularExpressions.RegexOptions.Multiline);
 
     private const string AndroidHttpObject =
-@"object SmallSharpHttp {
-    fun get(urlObj: Any?): SmallSharpTask {
+@"object TalkDSLHttp {
+    fun get(urlObj: Any?): TalkDSLTask {
         val url = ssAsString(urlObj)
         return try {
             val fut = CompletableFuture.supplyAsync({
@@ -100,24 +100,24 @@ public static class KotlinAndroidEmitter
                     requestMethod = ""GET""
                 }
                 val code = conn.responseCode
-                if (code >= 400) throw SmallSharpTaskException(""HTTP $code ($url)"")
+                if (code >= 400) throw TalkDSLTaskException(""HTTP $code ($url)"")
                 conn.inputStream.bufferedReader().use { it.readText() } as Any?
-            }, SmallSharpAsyncPools.workers)
-            SmallSharpTask(fut)
+            }, TalkDSLAsyncPools.workers)
+            TalkDSLTask(fut)
         } catch (ex: Throwable) {
-            SmallSharpTask.rejected(ex.message ?: ex.toString())
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
         }
     }
 }";
 
     private const string AndroidDevInspectorStub =
-@"object SmallSharpDevInspector {
+@"object TalkDSLDevInspector {
     fun connect(hostIp: String = ""10.0.2.2"", port: Int = 5199) {
-        System.err.println(""SmallSharpDevInspector: Android stub connect ($hostIp:$port)"")
+        System.err.println(""TalkDSLDevInspector: Android stub connect ($hostIp:$port)"")
     }
 
     fun halt(location: String, file: String, line: Int) {
-        System.err.println(""SmallSharpDevInspector: Android stub halt at $location ($file:$line)"")
+        System.err.println(""TalkDSLDevInspector: Android stub halt at $location ($file:$line)"")
     }
 
     fun sendTransition(app: String, msg: String, modelSummary: String) {
@@ -173,7 +173,7 @@ include("":app"")
 }}
 
 android {{
-    namespace = ""com.smallsharp.generated""
+    namespace = ""com.talkdsl.generated""
     compileSdk = 35
 
     defaultConfig {{
@@ -241,7 +241,7 @@ dependencies {{
 </manifest>
 ";
 
-    private static string EmitMainActivity(string entryClass, string projectName) => $@"package com.smallsharp.generated
+    private static string EmitMainActivity(string entryClass, string projectName) => $@"package com.talkdsl.generated
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -269,25 +269,25 @@ class MainActivity : ComponentActivity() {{
     override fun onCreate(savedInstanceState: Bundle?) {{
         super.onCreate(savedInstanceState)
         try {{
-            SmallSharpDevInspector.connect(hostIp = intent?.getStringExtra(""inspectorHost"") ?: ""10.0.2.2"")
+            TalkDSLDevInspector.connect(hostIp = intent?.getStringExtra(""inspectorHost"") ?: ""10.0.2.2"")
         }} catch (_: Throwable) {{
         }}
         setContent {{
             MaterialTheme {{
-                SmallSharpRoot(entryApp = ""{entryClass}"")
+                TalkDSLRoot(entryApp = ""{entryClass}"")
             }}
         }}
     }}
 }}
 
 @Composable
-fun SmallSharpRoot(entryApp: String) {{
+fun TalkDSLRoot(entryApp: String) {{
     val app = remember {{ ssCreateMvuApp(entryApp) }}
     if (app == null) {{
         Text(""No MVU app named '$entryApp'"")
         return
     }}
-    val store = remember {{ SmallSharpMVUStore(app) }}
+    val store = remember {{ TalkDSLMVUStore(app) }}
     var model by remember {{ mutableStateOf(store.model) }}
     var tree by remember {{ mutableStateOf(store.render()) }}
 
@@ -337,11 +337,11 @@ fun SmallSharpRoot(entryApp: String) {{
             .Distinct(StringComparer.Ordinal)
             .ToList();
         var sb = new StringBuilder();
-        sb.AppendLine("package com.smallsharp.generated");
+        sb.AppendLine("package com.talkdsl.generated");
         sb.AppendLine();
         sb.AppendLine($"val ssAndroidAvailableApps = listOf({string.Join(", ", mvuApps.Select(a => $"\"{a}\""))})");
         sb.AppendLine();
-        sb.AppendLine("fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {");
+        sb.AppendLine("fun ssCreateMvuApp(name: String): TalkDSLMVUApp? = when (name) {");
         foreach (var app in mvuApps)
             sb.AppendLine($"    \"{app}\" -> {app}()");
         sb.AppendLine("    else -> null");
@@ -349,7 +349,7 @@ fun SmallSharpRoot(entryApp: String) {{
         return sb.ToString();
     }
 
-    private static string EmitComposeWidgets() => @"package com.smallsharp.generated
+    private static string EmitComposeWidgets() => @"package com.talkdsl.generated
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -361,6 +361,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -390,6 +391,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -402,6 +405,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -411,7 +416,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 @Composable
-fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
+fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
     when (node.kind) {
         ""ScrollView"" -> {
             Column(
@@ -434,6 +439,7 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(node.boxSize())
                     .alpha(opacity)
                     .then(
                         if (border != null) Modifier.border(
@@ -490,27 +496,49 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
             val onTap = node.prop(""onTap"")
             val shape = RoundedCornerShape(node.doubleProp(""cornerRadius"", if (transparent) 0.0 else 8.0).dp)
             val pad = node.doubleProp(""padding"", 8.0).dp
+            val stretch = node.stringProp(""alignment"").contains(""stretch"")
+            val edge = node.dockEdge()
+            // Dock slots and stretch alignment fill the space the panel measured.
+            // Material's default 24dp content padding wraps ""Left"" inside an 80dp chip.
+            val buttonMod = when (edge) {
+                ""left"", ""right"" -> Modifier.fillMaxHeight().then(node.boxSize())
+                ""top"", ""bottom"" -> Modifier.fillMaxWidth().then(node.boxSize())
+                else -> (if (stretch) Modifier.fillMaxSize() else Modifier).then(node.boxSize())
+            }
+            val label = @Composable {
+                Text(
+                    text = text,
+                    color = fg,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             if (transparent) {
-                TextButton(onClick = {
-                    if (onTap != null) ssCallBlock(onTap)
-                    onChanged()
-                }) {
-                    Text(text = text, color = fg, modifier = Modifier.padding(pad))
-                }
+                TextButton(
+                    onClick = {
+                        if (onTap != null) ssCallBlock(onTap)
+                        onChanged()
+                    },
+                    modifier = buttonMod,
+                    contentPadding = PaddingValues(pad)
+                ) { label() }
             } else {
                 Button(
                     onClick = {
                         if (onTap != null) ssCallBlock(onTap)
                         onChanged()
                     },
+                    modifier = buttonMod,
+                    contentPadding = PaddingValues(pad),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = bg ?: Color(0xFF512BD4),
                         contentColor = fg
                     ),
                     shape = shape
-                ) {
-                    Text(text = text, modifier = Modifier.padding(pad))
-                }
+                ) { label() }
             }
         }
         ""TextField"" -> {
@@ -684,7 +712,8 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
                 }
             }
         }
-        ""Flyout"" -> SmallSharpFlyout(node, onChanged)
+        ""DockPanel"" -> TalkDSLDock(node, onChanged)
+        ""Flyout"" -> TalkDSLFlyout(node, onChanged)
         else -> {
             // Unknown widgets still paint children so pages aren't blank (e.g. future containers).
             if (node.children.isNotEmpty()) {
@@ -699,7 +728,7 @@ fun RenderWidget(node: SmallSharpWidget, onChanged: () -> Unit) {
 }
 
 @Composable
-fun SmallSharpFlyout(node: SmallSharpWidget, onChanged: () -> Unit) {
+fun TalkDSLFlyout(node: TalkDSLWidget, onChanged: () -> Unit) {
     val isOpen = node.boolProp(""isOpen"")
     val paneWidth = node.doubleProp(""paneWidth"", 250.0).dp
     val pane = node.children.getOrNull(0)
@@ -759,7 +788,129 @@ fun SmallSharpFlyout(node: SmallSharpWidget, onChanged: () -> Unit) {
     }
 }
 
-private fun parseComposeColor(color: SmallSharpColor?): Color? {
+private fun TalkDSLWidget.boxSize(): Modifier {
+    var m: Modifier = Modifier
+    if (prop(""width"") != null) m = m.width(doubleProp(""width"").dp)
+    if (prop(""height"") != null) m = m.height(doubleProp(""height"").dp)
+    return m
+}
+
+private fun TalkDSLWidget.dockEdge(): String? {
+    val raw = prop(""dock"") ?: return null
+    val name = when (raw) {
+        is TalkDSLSymbol -> raw.name
+        else -> ssAsString(raw).removePrefix(""#"")
+    }.lowercase()
+    return when (name) {
+        ""top"", ""bottom"", ""left"", ""right"" -> name
+        else -> null
+    }
+}
+
+@Composable
+fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
+    val lastFill = node.prop(""lastChildFill"")?.let { ssBool(it) } ?: true
+    val gap = node.doubleProp(""spacing"", 0.0)
+    val hGap = node.doubleProp(""horizontalSpacing"", if (gap > 0.0) gap else 15.0).dp
+    val vGap = node.doubleProp(""verticalSpacing"", if (gap > 0.0) gap else 10.0).dp
+    Layout(
+        modifier = Modifier.fillMaxWidth().fillMaxHeight().then(node.boxSize()),
+        content = {
+            node.children.forEach { child -> RenderWidget(child, onChanged) }
+        }
+    ) { measurables, constraints ->
+        val hGapPx = hGap.roundToPx()
+        val vGapPx = vGap.roundToPx()
+        val maxW = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
+        val maxH = if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.minHeight
+        var left = 0
+        var top = 0
+        var right = maxW.coerceAtLeast(0)
+        var bottom = maxH.coerceAtLeast(0)
+        val positions = ArrayList<Triple<androidx.compose.ui.layout.Placeable, Int, Int>>(measurables.size)
+        measurables.forEachIndexed { index, measurable ->
+            val child = node.children.getOrNull(index)
+            val edge = child?.dockEdge()
+            val remainW = (right - left).coerceAtLeast(0)
+            val remainH = (bottom - top).coerceAtLeast(0)
+            val isLast = index == measurables.lastIndex
+            val childConstraints = when (edge) {
+                ""top"", ""bottom"" -> {
+                    // An explicit height wins. Otherwise wrap the content; do not
+                    // hand the whole remainder to the first top or bottom chip.
+                    val fixedH = child?.prop(""height"")?.let { it.dpSizePx(this) }
+                    if (fixedH != null) {
+                        Constraints(
+                            minWidth = remainW,
+                            maxWidth = remainW,
+                            minHeight = fixedH,
+                            maxHeight = fixedH
+                        )
+                    } else {
+                        Constraints(
+                            minWidth = remainW,
+                            maxWidth = remainW,
+                            minHeight = 0,
+                            maxHeight = remainH
+                        )
+                    }
+                }
+                ""left"", ""right"" -> {
+                    val fixedW = child?.prop(""width"")?.let { it.dpSizePx(this) }
+                    val w = fixedW ?: remainW
+                    Constraints(
+                        minWidth = w,
+                        maxWidth = w,
+                        minHeight = remainH,
+                        maxHeight = remainH
+                    )
+                }
+                else -> if (isLast && lastFill) {
+                    Constraints.fixed(remainW, remainH)
+                } else {
+                    Constraints(maxWidth = remainW, maxHeight = remainH)
+                }
+            }
+            val placeable = measurable.measure(childConstraints)
+            when (edge) {
+                ""top"" -> {
+                    positions.add(Triple(placeable, left, top))
+                    top += placeable.height + vGapPx
+                }
+                ""bottom"" -> {
+                    // Gap sits above the bar, matching Avalonia's bottom margin.
+                    bottom -= placeable.height
+                    positions.add(Triple(placeable, left, bottom.coerceAtLeast(top)))
+                    bottom -= vGapPx
+                }
+                ""left"" -> {
+                    positions.add(Triple(placeable, left, top))
+                    left += placeable.width + hGapPx
+                }
+                ""right"" -> {
+                    // Gap sits to the left of the bar, between it and the center.
+                    right -= placeable.width
+                    positions.add(Triple(placeable, right.coerceAtLeast(left), top))
+                    right -= hGapPx
+                }
+                else -> {
+                    positions.add(Triple(placeable, left, top))
+                    if (!isLast || !lastFill) top += placeable.height + vGapPx
+                }
+            }
+        }
+        layout(maxW.coerceAtLeast(0), maxH.coerceAtLeast(0)) {
+            positions.forEach { (placeable, x, y) -> placeable.placeRelative(x, y) }
+        }
+    }
+}
+
+private fun Any?.dpSizePx(scope: androidx.compose.ui.layout.MeasureScope): Int {
+    val dp = ssDouble(this).dp
+    return with(scope) { dp.roundToPx() }
+}
+
+private fun parseComposeColor(color: TalkDSLColor?): Color? {
     if (color == null) return null
     val a = ((color.argb ushr 24) and 0xFF).toInt()
     val r = ((color.argb ushr 16) and 0xFF).toInt()

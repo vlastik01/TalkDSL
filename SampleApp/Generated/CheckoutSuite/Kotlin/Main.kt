@@ -1,5 +1,5 @@
-// Auto-generated SmallSharp Kotlin Runnable Entry Point
-package com.smallsharp.generated
+// Auto-generated TalkDSL Kotlin Runnable Entry Point
+package com.talkdsl.generated
 
 import java.awt.BorderLayout
 import java.awt.Color
@@ -21,7 +21,7 @@ import javax.swing.SwingUtilities
 
 private val ssAvailableApps = listOf("CounterApp", "TodoApp", "MyCounterApp", "AsyncDemoApp", "AsyncTimerApp")
 
-private fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {
+private fun ssCreateMvuApp(name: String): TalkDSLMVUApp? = when (name) {
     "CounterApp" -> CounterApp()
     "TodoApp" -> TodoApp()
     "MyCounterApp" -> MyCounterApp()
@@ -30,9 +30,9 @@ private fun ssCreateMvuApp(name: String): SmallSharpMVUApp? = when (name) {
     else -> null
 }
 
-private fun ssFindLastButton(node: SmallSharpWidget?): SmallSharpWidget? {
+private fun ssFindLastButton(node: TalkDSLWidget?): TalkDSLWidget? {
     if (node == null) return null
-    var found: SmallSharpWidget? = if (node.kind == "Button") node else null
+    var found: TalkDSLWidget? = if (node.kind == "Button") node else null
     for (child in node.children) {
         ssFindLastButton(child)?.let { found = it }
     }
@@ -41,7 +41,7 @@ private fun ssFindLastButton(node: SmallSharpWidget?): SmallSharpWidget? {
 
 private fun ssRunSmokeTest(appName: String) {
     ssCreateMvuApp(appName)?.let { app ->
-        val store = SmallSharpMVUStore(app)
+        val store = TalkDSLMVUStore(app)
         try {
             val tree = store.render()
             println("[Kotlin:$appName] init=${store.model} root=$tree")
@@ -59,7 +59,7 @@ private fun ssRunSmokeTest(appName: String) {
     println("[Kotlin:CheckoutService] total=${checkout.lastTotal} receipt=$receipt android=$androidReceipt")
 }
 
-private fun toAwtColor(color: SmallSharpColor?): Color? {
+private fun toAwtColor(color: TalkDSLColor?): Color? {
     if (color == null) return null
     val a = ((color.argb ushr 24) and 0xFF).toInt()
     val r = ((color.argb ushr 16) and 0xFF).toInt()
@@ -68,7 +68,7 @@ private fun toAwtColor(color: SmallSharpColor?): Color? {
     return Color(r, g, b, a)
 }
 
-private fun buildSwingWidget(node: SmallSharpWidget): JComponent {
+private fun buildSwingWidget(node: TalkDSLWidget): JComponent {
     val comp: JComponent = when (node.kind) {
         "VerticalStack", "Card" -> JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
@@ -156,14 +156,14 @@ fun main(args: Array<String>) {
             border = BorderFactory.createEmptyBorder(8, 14, 8, 14)
         }
 
-        var currentStore: SmallSharpMVUStore? = null
+        var currentStore: TalkDSLMVUStore? = null
         fun mount(appName: String) {
             currentStore?.dispose()
             val app = ssCreateMvuApp(appName) ?: return
-            val store = SmallSharpMVUStore(app)
+            val store = TalkDSLMVUStore(app)
             currentStore = store
             frame.title = "CheckoutSuite — Native Kotlin ($appName)"
-            fun repaintTree(model: Any?, tree: SmallSharpWidget?) {
+            fun repaintTree(model: Any?, tree: TalkDSLWidget?) {
                 host.removeAll()
                 if (tree != null) host.add(buildSwingWidget(tree), BorderLayout.NORTH)
                 stateBar.text = "State: $model"

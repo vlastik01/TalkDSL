@@ -12,7 +12,7 @@ public static class MauiMigrator
     {
         var project = MauiProjectScanner.Scan(mauiProjectDir);
         var route = FlyoutMigrationRouter.Classify(project);
-        var emitted = SmallSharpMvuEmitter.Emit(project);
+        var emitted = TalkDSLMvuEmitter.Emit(project);
 
         var fullOut = Path.GetFullPath(outputDir);
         var sharedDir = Path.Combine(fullOut, "Shared");
@@ -24,7 +24,19 @@ public static class MauiMigrator
         var projectsStPath = Path.Combine(projectsDir, "Projects.st");
         var reportPath = Path.Combine(fullOut, "MIGRATION_REPORT.md");
 
-        File.WriteAllText(appStPath, emitted.AppStSource);
+        // Remigration memory + cross-project catalog (bundled BundledResolvedGaps + ~/.talkdsl).
+        var localResolved = MauiResolvedGapStore.LoadResolved(fullOut);
+        var catalogResolved = MauiResolvedGapStore.LoadCatalog();
+        var preservedResolved = MauiResolvedGapStore.MergeLocalAndCatalog(localResolved, catalogResolved);
+        var previousShared = File.Exists(appStPath) ? File.ReadAllText(appStPath) : null;
+        var appSource = MauiResolvedGapStore.MergePreservedUpdateBranches(
+            previousShared ?? "",
+            emitted.AppStSource,
+            localResolved);
+        // New projects: apply Implemented Smalltalk from bundled/user catalog onto hollow stubs.
+        appSource = MauiResolvedGapStore.ApplyCatalogImplementations(appSource, catalogResolved);
+
+        File.WriteAllText(appStPath, appSource);
         File.WriteAllText(projectsStPath, emitted.ProjectsStSource);
 
         var result = new MauiMigrationResult
@@ -79,7 +91,9 @@ public static class MauiMigrator
         }
 
         MauiGapSuggestionBuilder.EnrichResultGaps(result, project);
-        MauiGapSuggestionBuilder.WriteGapFiles(fullOut, result);
+        MauiGapSuggestionBuilder.WriteGapFiles(fullOut, result, preservedResolved);
+        // Publish any Status: Resolved gaps from this output into the user catalog for other projects.
+        MauiResolvedGapStore.PublishOutputToCatalog(fullOut);
 
         result.ReportMarkdown = BuildMarkdownReport(project, result);
         File.WriteAllText(reportPath, result.ReportMarkdown);
@@ -113,7 +127,7 @@ public static class MauiMigrator
             result.GeneratedFiles.Add(path);
         }
 
-        var interopPath = Path.Combine(outputDir, "smallsharp.interop.json");
+        var interopPath = Path.Combine(outputDir, "talkdsl.interop.json");
         var interop = """
 {
   "libraries": [],
@@ -123,8 +137,8 @@ public static class MauiMigrator
       "selector": "applyStatusBarForRoute:",
       "swiftTemplate": "ssConcat(\"ios-status:\", {0})",
       "kotlinTemplate": "ssConcat(\"android-status:\", {0})",
-      "csharpTemplate": "SmallSharpRuntime.Concat(\"aot-status:\", {0})",
-      "csharpDesktopTemplate": "SmallSharpRuntime.Concat(\"desktop-status:\", {0})"
+      "csharpTemplate": "TalkDSLRuntime.Concat(\"aot-status:\", {0})",
+      "csharpDesktopTemplate": "TalkDSLRuntime.Concat(\"desktop-status:\", {0})"
     }
   ]
 }
@@ -221,8 +235,8 @@ public static class MauiMigrator
         var errorsBeforeMarkers = result.GateErrors.Count;
         RequireGeneratedMarker(generated, Path.Combine("Swift", projectName + ".swift"), "NavigationSplitView", result);
         RequireGeneratedMarker(generated, Path.Combine("Kotlin", "Main.kt"), "ModalNavigationDrawer", result);
-        RequireGeneratedMarker(generated, Path.Combine("CSharp", projectName + ".g.cs"), "SmallSharpFlyoutBindings", result);
-        RequireGeneratedMarker(generated, Path.Combine("CSharpDesktop", "SmallSharpDesktopRuntime.cs"), "new SplitView", result);
+        RequireGeneratedMarker(generated, Path.Combine("CSharp", projectName + ".g.cs"), "TalkDSLFlyoutBindings", result);
+        RequireGeneratedMarker(generated, Path.Combine("CSharpDesktop", "TalkDSLDesktopRuntime.cs"), "new SplitView", result);
         if (result.GateErrors.Count > errorsBeforeMarkers)
             result.EmissionGatePassed = false;
 
@@ -349,7 +363,7 @@ public static class MauiMigrator
         }
         else
         {
-            sb.AppendLine("Promoted=no. The Flyout Migration Agent should edit `Shared/*.st` so `update:model:` stays immutable, `view:dispatch:` stays a `Flyout` cascade (`flyout:` = Children[0], `detail:` = Children[1], `; yourself`), and platform calls live in `Platforms/*` plus `smallsharp.interop.json`.");
+            sb.AppendLine("Promoted=no. The Flyout Migration Agent should edit `Shared/*.st` so `update:model:` stays immutable, `view:dispatch:` stays a `Flyout` cascade (`flyout:` = Children[0], `detail:` = Children[1], `; yourself`), and platform calls live in `Platforms/*` plus `talkdsl.interop.json`.");
         }
         sb.AppendLine();
         return sb.ToString();
@@ -358,10 +372,10 @@ public static class MauiMigrator
     private static string BuildMarkdownReport(MauiProjectInfo project, MauiMigrationResult result)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"# SmallSharp MAUI Migration Report — {result.ProjectName}");
+        sb.AppendLine($"# TalkDSL MAUI Migration Report — {result.ProjectName}");
         sb.AppendLine();
         sb.AppendLine($"- **Source MAUI directory:** `{result.InputDirectory}`");
-        sb.AppendLine($"- **Generated SmallSharp workspace:** `{result.OutputDirectory}`");
+        sb.AppendLine($"- **Generated TalkDSL workspace:** `{result.OutputDirectory}`");
         sb.AppendLine($"- **Entry MVU class:** `{result.EntryClassName}`");
         sb.AppendLine($"- **Project manifest:** `{result.ProjectManifestClassName}`");
         sb.AppendLine($"- **Validation:** {(result.ValidationSucceeded ? "Passed (SmalltalkParser + init + view:dispatch:)" : $"Failed — {result.ValidationError}")}");
@@ -443,8 +457,8 @@ public static class MauiMigrator
         sb.AppendLine("## Next Steps");
         sb.AppendLine();
         sb.AppendLine($"1. Open `{result.OutputDirectory}` in `SmalltalkBrowser` or run `dotnet run --project src/St2Native.Cli -- \"{result.OutputDirectory}\"` to emit Swift, Kotlin, C#, and C# Desktop targets.");
-        sb.AppendLine("2. Review **Migration Gaps** (and `MigrationGaps/*.md`) — copy Suggested Smalltalk into `Shared/*.st`, or paste the Agent prompt into Cursor.");
-        sb.AppendLine("3. Wire native NuGet or platform services through `smallsharp.interop.json` if needed.");
+        sb.AppendLine("2. Review **Migration Gaps** (and `MigrationGaps/*.md`) — implement Suggested Smalltalk in `Shared/*.st`, then set `- **Status:** Resolved …` in the gap file. Remigrate keeps those fixes. Resolutions ship in `src/St2Native.Core/Migration/Maui/BundledResolvedGaps/` (repo) and are also published to `~/.talkdsl/maui-resolved-gaps/` (machine). Override the user catalog with `TALKDSL_MAUI_RESOLVED_GAPS`.");
+        sb.AppendLine("3. Wire native NuGet or platform services through `talkdsl.interop.json` if needed.");
 
         return sb.ToString();
     }

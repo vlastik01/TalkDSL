@@ -109,6 +109,148 @@ public sealed class StTask
         return new StTask(task, cts, $"Http get: {url}", originSummary);
     }
 
+    /// <summary>
+    /// HTTP GET returning a Base64 string of the response body (MAUI <c>GetByteArrayAsync</c> stand-in).
+    /// </summary>
+    public static StTask HttpGetBytes(string url, string? originSummary = null, CancellationToken externalToken = default)
+    {
+        var cts = externalToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(externalToken)
+            : new CancellationTokenSource();
+
+        var task = RunHttpGetBytesAsync(url, cts.Token);
+        return new StTask(task, cts, $"Http getBytes: {url}", originSummary);
+    }
+
+    /// <summary>
+    /// Host registers a UI-thread folder picker (Avalonia <c>StorageProvider.OpenFolderPickerAsync</c>).
+    /// Returns <c>(ok, name, path, error)</c>; <c>ok=false</c> becomes a rejected task.
+    /// </summary>
+    public static Func<string?, CancellationToken, Task<(bool Ok, string Name, string Path, string? Error)>>?
+        FolderPickAsyncHost { get; set; }
+
+    /// <summary>
+    /// CommunityToolkit-style folder pick. <paramref name="initialPathOrHint"/> may be an absolute
+    /// path, <c>userProfile</c>, <c>DCIM</c>, or empty for the default location.
+    /// Success value is a dictionary <c>#{ #name -> …. #path -> … }</c>.
+    /// </summary>
+    public static StTask FolderPick(string? initialPathOrHint = null, string? originSummary = null, CancellationToken externalToken = default)
+    {
+        var cts = externalToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(externalToken)
+            : new CancellationTokenSource();
+
+        var task = RunFolderPickAsync(initialPathOrHint, cts.Token);
+        return new StTask(task, cts, $"FolderPicker pick: {initialPathOrHint ?? "(default)"}", originSummary);
+    }
+
+    private static async Task<object?> RunFolderPickAsync(string? initialPathOrHint, CancellationToken ct)
+    {
+        var host = FolderPickAsyncHost;
+        if (host is null)
+            throw new StTaskException("FolderPicker is not available on this host.");
+
+        var (ok, name, path, error) = await host(initialPathOrHint, ct).ConfigureAwait(false);
+        if (!ok)
+            throw new StTaskException(string.IsNullOrWhiteSpace(error) ? "Folder is not picked" : error);
+
+        return new Dictionary<object, object?>
+        {
+            [new StSymbol("name")] = name,
+            [new StSymbol("path")] = path
+        };
+    }
+
+    /// <summary>Match MAUI sample <c>CountFiles</c> — file count or a scoped-storage / error message.</summary>
+    public static string CountFilesInFolder(string folderPath)
+    {
+        if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
+            return "not available";
+        try
+        {
+            return Directory.EnumerateFiles(folderPath).Count().ToString();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"not available, {e.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Host registers speech recognition. Arguments: locale, on-device, partial callback, cancellation.
+    /// Resolves to the final transcript string.
+    /// </summary>
+    public static Func<string, bool, Action<string>, CancellationToken, Task<string>>?
+        SpeechListenAsyncHost { get; set; }
+
+    /// <summary>Host graceful-stop for the active speech session (end audio → final result).</summary>
+    public static Action? SpeechStopHost { get; set; }
+
+    /// <summary>
+    /// Optional Live sink for partial transcripts (dispatches <c>#speechPartial</c> into MVU).
+    /// </summary>
+    public static Action<string>? SpeechPartialSink { get; set; }
+
+    /// <summary>
+    /// CommunityToolkit-style speech recognition. <paramref name="onDevice"/> maps to offline STT.
+    /// Success value is the final transcript string.
+    /// </summary>
+    public static StTask SpeechListen(string? locale, bool onDevice, string? originSummary = null, CancellationToken externalToken = default)
+    {
+        var culture = string.IsNullOrWhiteSpace(locale) ? "en-US" : locale.Trim();
+        var cts = externalToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(externalToken)
+            : new CancellationTokenSource();
+
+        var task = RunSpeechListenAsync(culture, onDevice, cts.Token);
+        return new StTask(task, cts, $"SpeechToText startLocale: {culture} onDevice: {onDevice}", originSummary);
+    }
+
+    public static void SpeechStop() => SpeechStopHost?.Invoke();
+
+    private static async Task<object?> RunSpeechListenAsync(string locale, bool onDevice, CancellationToken ct)
+    {
+        var host = SpeechListenAsyncHost;
+        if (host is null)
+            throw new StTaskException("SpeechToText is not available on this host.");
+
+        void OnPartial(string text)
+        {
+            try { SpeechPartialSink?.Invoke(text); }
+            catch { /* best-effort */ }
+        }
+
+        var finalText = await host(locale, onDevice, OnPartial, ct).ConfigureAwait(false);
+        return finalText ?? "";
+    }
+
+    /// <summary>Host TTS (macOS <c>say</c> / platform speak).</summary>
+    public static Func<string, string?, CancellationToken, Task>? SpeakAsyncHost { get; set; }
+
+    public static StTask Speak(string? text, string? locale = null, string? originSummary = null, CancellationToken externalToken = default)
+    {
+        var spoken = text ?? "";
+        var cts = externalToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(externalToken)
+            : new CancellationTokenSource();
+
+        var task = RunSpeakAsync(spoken, locale, cts.Token);
+        return new StTask(task, cts, $"TextToSpeech speak: {Truncate(spoken, 40)}", originSummary);
+    }
+
+    private static async Task<object?> RunSpeakAsync(string text, string? locale, CancellationToken ct)
+    {
+        var host = SpeakAsyncHost;
+        if (host is null)
+            throw new StTaskException("TextToSpeech is not available on this host.");
+
+        await host(text, locale, ct).ConfigureAwait(false);
+        return text;
+    }
+
+    private static string Truncate(string value, int max)
+        => value.Length <= max ? value : value[..max] + "…";
+
     private static async Task<object?> RunHttpGetAsync(string url, CancellationToken ct)
     {
         using var response = await SharedHttpClient.GetAsync(url, ct).ConfigureAwait(false);
@@ -117,6 +259,17 @@ public sealed class StTask
             throw new StTaskException($"HTTP {(int)response.StatusCode} {response.ReasonPhrase} ({url})");
         }
         return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task<object?> RunHttpGetBytesAsync(string url, CancellationToken ct)
+    {
+        using var response = await SharedHttpClient.GetAsync(url, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new StTaskException($"HTTP {(int)response.StatusCode} {response.ReasonPhrase} ({url})");
+        }
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        return Convert.ToBase64String(bytes);
     }
 
     public static StTask All(IEnumerable<object?> items, CancellationToken externalToken = default)

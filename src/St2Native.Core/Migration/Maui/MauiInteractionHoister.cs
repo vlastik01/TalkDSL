@@ -129,6 +129,15 @@ public static class MauiInteractionHoister
                 if (TryHoistSelectAllOnFocus(node, attachment, vm, project, page))
                     continue;
 
+                if (TryHoistIconTintColorBehavior(node, attachment, vm, project, page))
+                    continue;
+
+                if (TryHoistImageTouchBehavior(node, attachment, vm, project, page))
+                    continue;
+
+                if (TryHoistTouchBehavior(node, attachment, vm, project, page))
+                    continue;
+
                 if (TryHoistAnimationBehavior(node, attachment, vm, project, page))
                     continue;
 
@@ -201,7 +210,7 @@ public static class MauiInteractionHoister
                     attachment.Line,
                     typeName,
                     $"Custom {(isEffect ? "Effect" : "Behavior")} '{typeName}' on <{node.ElementName}> was hoisted to ViewModel stub #{stubMsg}.",
-                    "Port platform drawing/handlers into Platforms/*.st or smallsharp.interop.json.",
+                    "Port platform drawing/handlers into Platforms/*.st or talkdsl.interop.json.",
                     gap.GapSuggestion));
             }
         }
@@ -230,6 +239,293 @@ public static class MauiInteractionHoister
             Summary = $"{type} → TextField selectAllOnFocus: true (platform selection APIs optional)."
         });
         return true;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>IconTintColorBehavior</c> → declarative <c>tintColor:</c> on Image / ImageButton.
+    /// Literal TintColor only; bound TintColor still falls through to a stub gap.
+    /// </summary>
+    private static bool TryHoistIconTintColorBehavior(
+        MauiXamlNode host,
+        MauiXamlNode attachment,
+        MauiViewModelInfo vm,
+        MauiProjectInfo project,
+        MauiPageInfo page)
+    {
+        var type = attachment.ElementName;
+        if (!type.Contains("IconTintColor", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // Binding TintColor needs model wiring — leave as stub for catalog/hand-tune.
+        if (attachment.Bindings.ContainsKey("TintColor"))
+            return false;
+
+        if (!attachment.Attributes.TryGetValue("TintColor", out var tintRaw) ||
+            string.IsNullOrWhiteSpace(tintRaw))
+            return false;
+
+        host.Attributes["tintColor"] = NormalizeIconTintColor(tintRaw.Trim());
+        Record(project, vm, new MauiHoistedInteraction
+        {
+            Kind = "Behavior",
+            SourceType = type,
+            SourceFile = page.XamlFilePath,
+            Line = attachment.Line,
+            ControlElement = host.ElementName,
+            Summary = $"{type} → tintColor: {host.Attributes["tintColor"]} (Image OpacityMask)."
+        });
+        return true;
+    }
+
+    private static string NormalizeIconTintColor(string raw)
+    {
+        if (raw.StartsWith('#'))
+            return raw;
+        // Common MAUI named colors → hex so Live Color.Parse always works.
+        if (raw.Equals("Red", StringComparison.OrdinalIgnoreCase)) return "#FF0000";
+        if (raw.Equals("Green", StringComparison.OrdinalIgnoreCase)) return "#008000";
+        if (raw.Equals("Blue", StringComparison.OrdinalIgnoreCase)) return "#0000FF";
+        if (raw.Equals("Black", StringComparison.OrdinalIgnoreCase)) return "#000000";
+        if (raw.Equals("White", StringComparison.OrdinalIgnoreCase)) return "#FFFFFF";
+        if (raw.Equals("Purple", StringComparison.OrdinalIgnoreCase)) return "#800080";
+        if (raw.Equals("LightGreen", StringComparison.OrdinalIgnoreCase)) return "#90EE90";
+        if (raw.Equals("Orange", StringComparison.OrdinalIgnoreCase)) return "#FFA500";
+        if (raw.Equals("Gold", StringComparison.OrdinalIgnoreCase)) return "#FFD700";
+        if (raw.Equals("Yellow", StringComparison.OrdinalIgnoreCase)) return "#FFFF00";
+        if (raw.Equals("Gray", StringComparison.OrdinalIgnoreCase) ||
+            raw.Equals("Grey", StringComparison.OrdinalIgnoreCase)) return "#808080";
+        return raw;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>ImageTouchBehavior</c> → <c>source:</c> / <c>pressedSource:</c> / <c>onTap:</c>.
+    /// </summary>
+    private static bool TryHoistImageTouchBehavior(
+        MauiXamlNode host,
+        MauiXamlNode attachment,
+        MauiViewModelInfo vm,
+        MauiProjectInfo project,
+        MauiPageInfo page)
+    {
+        var type = attachment.ElementName;
+        if (!type.Contains("ImageTouchBehavior", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (attachment.Attributes.TryGetValue("DefaultImageSource", out var defSrc) &&
+            !string.IsNullOrWhiteSpace(defSrc) &&
+            !host.Attributes.ContainsKey("Source") &&
+            !host.Bindings.ContainsKey("Source"))
+        {
+            host.Attributes["Source"] = defSrc.Trim();
+        }
+
+        if (attachment.Attributes.TryGetValue("PressedImageSource", out var pressed) &&
+            !string.IsNullOrWhiteSpace(pressed))
+        {
+            host.Attributes["pressedSource"] = pressed.Trim();
+        }
+
+        string? commandPath = null;
+        if (attachment.Bindings.TryGetValue("Command", out var cmdBind))
+            commandPath = cmdBind.Path;
+        else if (attachment.Attributes.TryGetValue("Command", out var cmdAttr))
+            commandPath = cmdAttr;
+
+        string? msg = null;
+        if (!string.IsNullOrWhiteSpace(commandPath))
+        {
+            msg = ResolveOrCreateCommand(vm, commandPath, page.XamlFilePath, attachment.Line);
+            host.HoistedEventCommands["onTap"] = msg;
+            var leafPath = MauiNaming.NormalizeCommandPath(commandPath);
+            host.Bindings["Command"] = new MauiBinding(leafPath, null, null, $"{{Binding {leafPath}}}");
+        }
+
+        Record(project, vm, new MauiHoistedInteraction
+        {
+            Kind = "Behavior",
+            SourceType = type,
+            SourceFile = page.XamlFilePath,
+            Line = attachment.Line,
+            ControlElement = host.ElementName,
+            MessageSymbol = msg,
+            Summary = $"{type} → source:/pressedSource:/onTap: (ImageTouchBehavior)."
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>TouchBehavior</c> → <c>onTap:</c> / <c>onLongPress:</c> / <c>animateOnTap:</c>.
+    /// </summary>
+    private static bool TryHoistTouchBehavior(
+        MauiXamlNode host,
+        MauiXamlNode attachment,
+        MauiViewModelInfo vm,
+        MauiProjectInfo project,
+        MauiPageInfo page)
+    {
+        var type = attachment.ElementName;
+        // ImageTouchBehavior is handled separately.
+        if (!type.Contains("TouchBehavior", StringComparison.OrdinalIgnoreCase) ||
+            type.Contains("ImageTouchBehavior", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        string? commandPath = null;
+        if (attachment.Bindings.TryGetValue("Command", out var cmdBind))
+            commandPath = cmdBind.Path;
+        else if (attachment.Attributes.TryGetValue("Command", out var cmdAttr))
+            commandPath = cmdAttr;
+
+        string? longPressPath = null;
+        if (attachment.Bindings.TryGetValue("LongPressCommand", out var lpBind))
+            longPressPath = lpBind.Path;
+        else if (attachment.Attributes.TryGetValue("LongPressCommand", out var lpAttr))
+            longPressPath = lpAttr;
+
+        string? msg = null;
+        if (!string.IsNullOrWhiteSpace(commandPath))
+        {
+            msg = ResolveOrCreateCommand(vm, commandPath, page.XamlFilePath, attachment.Line);
+            host.HoistedEventCommands["onTap"] = msg;
+            var leafPath = MauiNaming.NormalizeCommandPath(commandPath);
+            host.Bindings["Command"] = new MauiBinding(leafPath, null, null, $"{{Binding {leafPath}}}");
+        }
+
+        string? longMsg = null;
+        if (!string.IsNullOrWhiteSpace(longPressPath))
+        {
+            longMsg = ResolveOrCreateCommand(vm, longPressPath, page.XamlFilePath, attachment.Line);
+            host.HoistedEventCommands["onLongPress"] = longMsg;
+        }
+
+        var anim = BuildTouchBehaviorAnimationSpec(attachment);
+        if (anim is not null)
+            host.HoistedAnimations["animateOnTap"] = anim;
+
+        if (attachment.Attributes.TryGetValue("HoveredBackgroundColor", out var hoverBg) &&
+            !string.IsNullOrWhiteSpace(hoverBg))
+        {
+            var resolved = hoverBg.Trim();
+            if (project.StyleCatalog is not null &&
+                project.StyleCatalog.TryResolveResource(resolved, out var hoverResolved))
+                resolved = hoverResolved;
+            host.Attributes["hoveredBackgroundColor"] = NormalizeIconTintColor(resolved);
+        }
+
+        if (attachment.Attributes.TryGetValue("HoveredScale", out var hoverScaleRaw) &&
+            double.TryParse(hoverScaleRaw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var hoverScale) &&
+            Math.Abs(hoverScale - 1.0) > 0.001)
+        {
+            host.Attributes["hoveredScale"] = hoverScale.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (attachment.Attributes.TryGetValue("PressedBackgroundColor", out var pressedBg) &&
+            !string.IsNullOrWhiteSpace(pressedBg))
+        {
+            var resolved = pressedBg.Trim();
+            if (project.StyleCatalog is not null &&
+                project.StyleCatalog.TryResolveResource(resolved, out var pressedResolved))
+                resolved = pressedResolved;
+            host.Attributes["pressedBackgroundColor"] = NormalizeIconTintColor(resolved);
+        }
+
+        if (attachment.Attributes.TryGetValue("PressedRotation", out var pressedRotRaw) &&
+            double.TryParse(pressedRotRaw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var pressedRot) &&
+            Math.Abs(pressedRot) > 0.001)
+        {
+            host.Attributes["pressedRotation"] = pressedRot.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (attachment.Attributes.TryGetValue("DefaultAnimationDuration", out var durAttr) &&
+            int.TryParse(durAttr, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var durMs) &&
+            durMs > 0 &&
+            (host.Attributes.ContainsKey("pressedBackgroundColor") ||
+             host.Attributes.ContainsKey("pressedRotation")))
+        {
+            host.Attributes["pressAnimationMs"] = durMs.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        var summaryParts = new List<string>();
+        if (msg is not null) summaryParts.Add($"onTap: #{msg}");
+        if (longMsg is not null) summaryParts.Add($"onLongPress: #{longMsg}");
+        if (anim is not null) summaryParts.Add($"animateOnTap: {anim.Kind}");
+        if (host.Attributes.ContainsKey("hoveredBackgroundColor"))
+            summaryParts.Add("hoveredBackgroundColor:");
+        if (host.Attributes.ContainsKey("hoveredScale"))
+            summaryParts.Add($"hoveredScale: {host.Attributes["hoveredScale"]}");
+        if (host.Attributes.ContainsKey("pressedBackgroundColor"))
+            summaryParts.Add("pressedBackgroundColor:");
+        if (host.Attributes.ContainsKey("pressedRotation"))
+            summaryParts.Add($"pressedRotation: {host.Attributes["pressedRotation"]}");
+
+        Record(project, vm, new MauiHoistedInteraction
+        {
+            Kind = "Behavior",
+            SourceType = type,
+            SourceFile = page.XamlFilePath,
+            Line = attachment.Line,
+            ControlElement = host.ElementName,
+            MessageSymbol = msg ?? longMsg,
+            Summary = summaryParts.Count == 0
+                ? $"{type} → declarative touch chrome"
+                : $"{type} → {string.Join("; ", summaryParts)}"
+        });
+        return true;
+    }
+
+    private static MauiAnimationSpec? BuildTouchBehaviorAnimationSpec(MauiXamlNode attachment)
+    {
+        var ms = 250;
+        if (attachment.Attributes.TryGetValue("DefaultAnimationDuration", out var durRaw) &&
+            int.TryParse(durRaw, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsedDur))
+            ms = Math.Max(1, parsedDur);
+        else if (attachment.Attributes.TryGetValue("PressedAnimationDuration", out var pressDurRaw) &&
+                 int.TryParse(pressDurRaw, System.Globalization.NumberStyles.Integer,
+                     System.Globalization.CultureInfo.InvariantCulture, out var parsedPress))
+            ms = Math.Max(1, parsedPress);
+
+        double? pressedOpacity = null;
+        if (attachment.Attributes.TryGetValue("PressedOpacity", out var opacityRaw) &&
+            double.TryParse(opacityRaw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var opacity) &&
+            opacity is > 0 and < 1)
+        {
+            pressedOpacity = opacity;
+        }
+
+        if (attachment.Attributes.TryGetValue("PressedScale", out var scaleRaw) &&
+            double.TryParse(scaleRaw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var scale) &&
+            Math.Abs(scale - 1.0) > 0.001)
+        {
+            return new MauiAnimationSpec
+            {
+                Kind = "scalePulse",
+                To = scale,
+                Ms = ms,
+                Opacity = pressedOpacity
+            };
+        }
+
+        if (pressedOpacity is double fadeTo)
+        {
+            return new MauiAnimationSpec { Kind = "fadePulse", To = fadeTo, Ms = ms };
+        }
+
+        // PressedTranslationY approximated as a light scale pulse.
+        // PressedRotation / PressedBackgroundColor are declarative host props (not animateOnTap).
+        if (attachment.Attributes.ContainsKey("PressedTranslationY"))
+        {
+            return new MauiAnimationSpec { Kind = "scalePulse", To = 0.92, Ms = Math.Min(ms, 150) };
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -419,7 +715,7 @@ public static class MauiInteractionHoister
             ClrName = char.ToUpperInvariant(key[0]) + key[1..],
             Key = key,
             TypeName = "bool",
-            SmallSharpDefault = defaultExpr,
+            TalkDSLDefault = defaultExpr,
             SourceFile = vm.FilePath,
             Line = 0
         });
@@ -506,7 +802,7 @@ public static class MauiInteractionHoister
             ClrName = "Status",
             Key = "status",
             TypeName = "string",
-            SmallSharpDefault = "''",
+            TalkDSLDefault = "''",
             SourceFile = vm.FilePath,
             Line = 0
         });
@@ -668,7 +964,7 @@ public static class MauiInteractionHoister
             eventName ??= InferDefaultEvent(host.ElementName);
             commandPath ??= "HoistedCommand";
             var msg = ResolveOrCreateCommand(vm, commandPath, page.XamlFilePath, attachment.Line);
-            var ssEvent = MapMauiEventToSmallSharp(eventName, host.ElementName);
+            var ssEvent = MapMauiEventToTalkDSL(eventName, host.ElementName);
             host.HoistedEventCommands[ssEvent] = msg;
 
             // Prefer the resolved leaf command name so emitters don't invent #bindingContextFoo.
@@ -867,21 +1163,106 @@ public static class MauiInteractionHoister
                 {
                     // Binding + Value → derived bool key; setters applied when true via view match.
                     string? bindingPath = null;
+                    string? bindingRaw = null;
                     if (trigger.Bindings.TryGetValue("Binding", out var b))
+                    {
                         bindingPath = b.Path;
+                        bindingRaw = b.RawExpression;
+                    }
                     else if (trigger.Attributes.TryGetValue("Binding", out var rawBind) &&
                              MauiXamlParser.TryParseBinding(rawBind, out var parsed))
+                    {
                         bindingPath = parsed.Path;
+                        bindingRaw = parsed.RawExpression ?? rawBind;
+                    }
 
                     trigger.Attributes.TryGetValue("Value", out var expected);
                     expected ??= "True";
+
+                    // MultiMathExpressionConverter DataTrigger (e.g. sum >= 60).
+                    if (!string.IsNullOrWhiteSpace(trigger.MultiMathExpression) &&
+                        trigger.MultiMathKeys.Count > 0)
+                    {
+                        var setters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var setter in EnumerateSetters(trigger))
+                        {
+                            if (!setter.Attributes.TryGetValue("Property", out var prop)) continue;
+                            if (!setter.Attributes.TryGetValue("Value", out var val)) continue;
+                            if (project.StyleCatalog?.TryResolveResource(val, out var resolved) == true)
+                                val = resolved;
+                            setters[prop] = val;
+                        }
+
+                        node.MultiMathExpression = trigger.MultiMathExpression;
+                        node.MultiMathKeys.Clear();
+                        node.MultiMathKeys.AddRange(trigger.MultiMathKeys);
+                        foreach (var key in node.MultiMathKeys)
+                            EnsureStateProperty(vm, key, "0", page.XamlFilePath, trigger.Line);
+                        node.VisualStateSetters["Triggered"] = setters;
+                        node.VisualStateSetters.TryAdd(
+                            "Normal",
+                            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+                        // Value="False" → show Triggered when expression is false.
+                        node.Attributes["ssMultiMathTriggerWhenFalse"] =
+                            expected.Equals("False", StringComparison.OrdinalIgnoreCase) ? "true" : "false";
+
+                        Record(project, vm, new MauiHoistedInteraction
+                        {
+                            Kind = "Trigger",
+                            SourceType = "MultiMathExpressionConverter",
+                            SourceFile = page.XamlFilePath,
+                            Line = trigger.Line,
+                            ControlElement = node.ElementName,
+                            ModelKey = node.MultiMathKeys[0],
+                            Summary =
+                                $"MultiMath DataTrigger '{node.MultiMathExpression}' → live ifTrue:ifFalse:."
+                        });
+                        continue;
+                    }
+
+                    // VariableMultiValueConverter DataTrigger (All / Any / GreaterThan).
+                    if (!string.IsNullOrWhiteSpace(trigger.VariableMultiCondition) &&
+                        trigger.VariableMultiKeys.Count > 0)
+                    {
+                        var setters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var setter in EnumerateSetters(trigger))
+                        {
+                            if (!setter.Attributes.TryGetValue("Property", out var prop)) continue;
+                            if (!setter.Attributes.TryGetValue("Value", out var val)) continue;
+                            if (project.StyleCatalog?.TryResolveResource(val, out var resolved) == true)
+                                val = resolved;
+                            setters[prop] = val;
+                        }
+
+                        node.VariableMultiCondition = trigger.VariableMultiCondition;
+                        node.VariableMultiCount = trigger.VariableMultiCount;
+                        node.VariableMultiKeys.Clear();
+                        node.VariableMultiKeys.AddRange(trigger.VariableMultiKeys);
+                        foreach (var key in node.VariableMultiKeys)
+                            EnsureStateProperty(vm, key, "false", page.XamlFilePath, trigger.Line);
+                        node.VisualStateSetters["Triggered"] = setters;
+                        node.VisualStateSetters.TryAdd(
+                            "Normal",
+                            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+                        Record(project, vm, new MauiHoistedInteraction
+                        {
+                            Kind = "Trigger",
+                            SourceType = "VariableMultiValueConverter",
+                            SourceFile = page.XamlFilePath,
+                            Line = trigger.Line,
+                            ControlElement = node.ElementName,
+                            ModelKey = node.VariableMultiKeys[0],
+                            Summary =
+                                $"VariableMulti DataTrigger '{node.VariableMultiCondition}' → live ifTrue:ifFalse:."
+                        });
+                        continue;
+                    }
 
                     if (!string.IsNullOrWhiteSpace(bindingPath))
                     {
                         var srcKey = MauiNaming.ToCamelCase(bindingPath!);
                         EnsureStateProperty(vm, srcKey, "false", page.XamlFilePath, trigger.Line);
-                        var flagKey = srcKey + "Trigger";
-                        EnsureStateProperty(vm, flagKey, "false", page.XamlFilePath, trigger.Line);
 
                         // Store triggered setters under a synthetic visual state name.
                         var setters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -894,21 +1275,77 @@ public static class MauiInteractionHoister
                             setters[prop] = val;
                         }
 
-                        node.VisualStateModelKey ??= flagKey;
-                        node.VisualStateSetters["Triggered"] = setters;
-                        // Also keep Normal empty so view can branch.
-                        node.VisualStateSetters.TryAdd("Normal", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
-
-                        Record(project, vm, new MauiHoistedInteraction
+                        // IsEqual / IsNotEqual: stamp compare metadata for the emitter (Triggers stripped).
+                        var raw = bindingRaw ?? "";
+                        var isNotEqual = raw.Contains("IsNotEqualConverter", StringComparison.OrdinalIgnoreCase);
+                        var isEqual = raw.Contains("IsEqualConverter", StringComparison.OrdinalIgnoreCase) && !isNotEqual;
+                        if (isEqual || isNotEqual)
                         {
-                            Kind = "Trigger",
-                            SourceType = kind,
-                            SourceFile = page.XamlFilePath,
-                            Line = trigger.Line,
-                            ControlElement = node.ElementName,
-                            ModelKey = flagKey,
-                            Summary = $"DataTrigger on {bindingPath}=={expected} → #{flagKey} / view match."
-                        });
+                            node.IsEqualBindingPath = bindingPath;
+                            node.IsEqualNegated = isNotEqual;
+                            var compareTo = "MAUI";
+                            var paramMatch = System.Text.RegularExpressions.Regex.Match(
+                                raw,
+                                @"ConverterParameter\s*=\s*\{StaticResource\s+(?<k>[A-Za-z0-9_]+)\}",
+                                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                            if (paramMatch.Success)
+                            {
+                                compareTo = paramMatch.Groups["k"].Value;
+                                if (project.StyleCatalog?.TryResolveResource(compareTo, out var cmpResolved) == true)
+                                    compareTo = cmpResolved;
+                            }
+                            else
+                            {
+                                var litMatch = System.Text.RegularExpressions.Regex.Match(
+                                    raw,
+                                    @"ConverterParameter\s*=\s*(?<v>'[^']*'|""[^""]*""|[^\s,}]+)",
+                                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                                if (litMatch.Success)
+                                    compareTo = litMatch.Groups["v"].Value.Trim('\'', '"');
+                            }
+
+                            node.IsEqualCompareTo = compareTo;
+                            node.VisualStateSetters["Triggered"] = setters;
+                            node.VisualStateSetters.TryAdd(
+                                "Normal",
+                                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+                            // Skip hollow *Trigger flag — emitter emits live isEqualTo:.
+                            var kindName = isNotEqual ? "IsNotEqualConverter" : "IsEqualConverter";
+                            Record(project, vm, new MauiHoistedInteraction
+                            {
+                                Kind = "Trigger",
+                                SourceType = kindName,
+                                SourceFile = page.XamlFilePath,
+                                Line = trigger.Line,
+                                ControlElement = node.ElementName,
+                                ModelKey = srcKey,
+                                Summary =
+                                    $"{kindName} DataTrigger on {bindingPath} vs '{compareTo}' → isEqualTo:."
+                            });
+                        }
+                        else
+                        {
+                            var flagKey = srcKey + "Trigger";
+                            EnsureStateProperty(vm, flagKey, "false", page.XamlFilePath, trigger.Line);
+
+                            node.VisualStateModelKey ??= flagKey;
+                            node.VisualStateSetters["Triggered"] = setters;
+                            // Also keep Normal empty so view can branch.
+                            node.VisualStateSetters.TryAdd(
+                                "Normal",
+                                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+                            Record(project, vm, new MauiHoistedInteraction
+                            {
+                                Kind = "Trigger",
+                                SourceType = kind,
+                                SourceFile = page.XamlFilePath,
+                                Line = trigger.Line,
+                                ControlElement = node.ElementName,
+                                ModelKey = flagKey,
+                                Summary = $"DataTrigger on {bindingPath}=={expected} → #{flagKey} / view match."
+                            });
+                        }
                     }
                     else
                     {
@@ -920,7 +1357,7 @@ public static class MauiInteractionHoister
                     var eventName = trigger.Attributes.GetValueOrDefault("Event") ?? "Clicked";
                     var msg = MauiNaming.ToCamelCase("on" + eventName);
                     EnsureStubCommand(vm, msg, kind, page.XamlFilePath, trigger.Line);
-                    var ssEvent = MapMauiEventToSmallSharp(eventName, node.ElementName);
+                    var ssEvent = MapMauiEventToTalkDSL(eventName, node.ElementName);
                     node.HoistedEventCommands[ssEvent] = msg;
                     Record(project, vm, new MauiHoistedInteraction
                     {
@@ -1091,6 +1528,96 @@ public static class MauiInteractionHoister
                 Summary = $"IsEnabled binding → model #{key}."
             });
         }
+
+        // Attached property (not Entry.Behaviors child): mct:SetFocusOnEntryCompletedBehavior.NextElement.
+        TryHoistSetFocusOnEntryCompleted(node, page, vm, project);
+    }
+
+    /// <summary>
+    /// CommunityToolkit <c>SetFocusOnEntryCompletedBehavior.NextElement</c> →
+    /// <c>focusKey:</c> / <c>nextFocusKey:</c> on TextField (Live Enter advances focus).
+    /// </summary>
+    private static bool TryHoistSetFocusOnEntryCompleted(
+        MauiXamlNode node,
+        MauiPageInfo page,
+        MauiViewModelInfo vm,
+        MauiProjectInfo project)
+    {
+        if (!TryGetNextElementRaw(node, out var nextRaw))
+            return false;
+
+        var nextXamlName = ResolveXamlReferenceName(nextRaw);
+        if (string.IsNullOrWhiteSpace(nextXamlName))
+            return false;
+
+        if (!TryGetXamlName(node, out var selfName) || string.IsNullOrWhiteSpace(selfName))
+            selfName = node.ElementName + node.Line;
+
+        var selfKey = MauiNaming.ToCamelCase(selfName);
+        var nextKey = MauiNaming.ToCamelCase(nextXamlName);
+        node.Attributes["focusKey"] = selfKey;
+        node.Attributes["nextFocusKey"] = nextKey;
+
+        var target = FindNodeByXName(page.RootContent, nextXamlName)
+            ?? FindNodeByXName(page.FlyoutContent, nextXamlName)
+            ?? FindNodeByXName(page.DetailContent, nextXamlName);
+        if (target is not null)
+            target.Attributes["focusKey"] = nextKey;
+
+        Record(project, vm, new MauiHoistedInteraction
+        {
+            Kind = "Behavior",
+            SourceType = "SetFocusOnEntryCompletedBehavior",
+            SourceFile = page.XamlFilePath,
+            Line = node.Line,
+            ControlElement = node.ElementName,
+            Summary = $"SetFocusOnEntryCompleted.NextElement → focusKey: #{selfKey}; nextFocusKey: #{nextKey}."
+        });
+        return true;
+    }
+
+    private static bool TryGetNextElementRaw(MauiXamlNode node, out string raw)
+    {
+        foreach (var key in new[]
+                 {
+                     "SetFocusOnEntryCompletedBehavior.NextElement",
+                     "NextElement"
+                 })
+        {
+            if (node.Attributes.TryGetValue(key, out raw!) && !string.IsNullOrWhiteSpace(raw))
+                return true;
+        }
+
+        foreach (var kv in node.Attributes)
+        {
+            if (kv.Key.Contains("SetFocusOnEntryCompleted", StringComparison.OrdinalIgnoreCase) &&
+                kv.Key.EndsWith("NextElement", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(kv.Value))
+            {
+                raw = kv.Value;
+                return true;
+            }
+        }
+
+        raw = "";
+        return false;
+    }
+
+    private static string? ResolveXamlReferenceName(string raw)
+    {
+        var fromMarkup = ExtractReferenceName(raw);
+        if (!string.IsNullOrWhiteSpace(fromMarkup))
+            return fromMarkup;
+
+        var cleaned = raw.Trim().Trim('{', '}').Trim();
+        if (cleaned.StartsWith("x:Reference", StringComparison.OrdinalIgnoreCase))
+            return ExtractReferenceName("{" + cleaned + "}");
+
+        if (cleaned.Length > 0 &&
+            cleaned.IndexOfAny(new[] { ' ', '{', '}', '=', ',' }) < 0)
+            return cleaned;
+
+        return null;
     }
 
     private static IEnumerable<MauiXamlNode> EnumerateSetters(MauiXamlNode parent)
@@ -1147,7 +1674,7 @@ public static class MauiInteractionHoister
             ClrName = char.ToUpperInvariant(key[0]) + key[1..],
             Key = key,
             TypeName = defaultExpr is "true" or "false" ? "bool" : "string",
-            SmallSharpDefault = defaultExpr,
+            TalkDSLDefault = defaultExpr,
             SourceFile = sourceFile,
             Line = line
         });
@@ -1231,7 +1758,7 @@ public static class MauiInteractionHoister
         _ => "Tapped"
     };
 
-    private static string MapMauiEventToSmallSharp(string mauiEvent, string elementName)
+    private static string MapMauiEventToTalkDSL(string mauiEvent, string elementName)
     {
         if (mauiEvent.Contains("Complete", StringComparison.OrdinalIgnoreCase) ||
             mauiEvent.Contains("Submit", StringComparison.OrdinalIgnoreCase) ||
@@ -1239,6 +1766,12 @@ public static class MauiInteractionHoister
             return "onSubmit";
         if (mauiEvent.Contains("Focus", StringComparison.OrdinalIgnoreCase))
             return "onFocus";
+        // List ItemTapped / ItemSelected → onSelect: so the row value is passed (ItemTappedEventArgsConverter).
+        if (mauiEvent.Equals("ItemTapped", StringComparison.OrdinalIgnoreCase) ||
+            mauiEvent.Equals("ItemSelected", StringComparison.OrdinalIgnoreCase) ||
+            (mauiEvent.Contains("Select", StringComparison.OrdinalIgnoreCase) &&
+             !mauiEvent.Contains("Deselect", StringComparison.OrdinalIgnoreCase)))
+            return "onSelect";
         if (mauiEvent.Contains("Click", StringComparison.OrdinalIgnoreCase) ||
             mauiEvent.Contains("Tap", StringComparison.OrdinalIgnoreCase) ||
             mauiEvent.Contains("Press", StringComparison.OrdinalIgnoreCase))
@@ -1247,8 +1780,6 @@ public static class MauiInteractionHoister
             mauiEvent.Contains("Change", StringComparison.OrdinalIgnoreCase) ||
             mauiEvent.Contains("Toggle", StringComparison.OrdinalIgnoreCase))
             return "onChange";
-        if (mauiEvent.Contains("Select", StringComparison.OrdinalIgnoreCase))
-            return "onSelect";
         return elementName is "Button" or "Label" or "Image" ? "onTap" : "onTap";
     }
 
