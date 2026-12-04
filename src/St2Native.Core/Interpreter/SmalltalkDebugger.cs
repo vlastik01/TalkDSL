@@ -926,7 +926,7 @@ public sealed class SmalltalkDebugger
                 vars.Add(new DebugVariableItem(
                     kv.Key,
                     DescribeType(kv.Value),
-                    SmalltalkInterpreter.FormatValue(kv.Value)));
+                    SmalltalkInterpreter.FormatValuePretty(kv.Value)));
             }
 
             if (f.Env.TryGetValue("self", out var selfVal) && selfVal is StInstance inst)
@@ -938,7 +938,7 @@ public sealed class SmalltalkDebugger
                         vars.Add(new DebugVariableItem(
                             $"self.{field.Key}",
                             DescribeType(field.Value),
-                            SmalltalkInterpreter.FormatValue(field.Value)));
+                            SmalltalkInterpreter.FormatValuePretty(field.Value)));
                     }
                 }
             }

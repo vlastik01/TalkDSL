@@ -7,6 +7,24 @@ namespace St2Native.Core.Tests;
 public class SmalltalkDebuggerTests
 {
     [Fact]
+    public void FormatValuePretty_indents_dictionaries_and_long_arrays()
+    {
+        var model = new Dictionary<object, object?>
+        {
+            [new StSymbol("status")] = "Popup closed",
+            [new StSymbol("items")] = new List<object?> { "Welcome", "End of line", "one", "two", "three" }
+        };
+
+        var text = SmalltalkInterpreter.FormatValuePretty(model);
+
+        Assert.StartsWith("#{", text);
+        Assert.Contains("\n  #status -> 'Popup closed'.", text);
+        Assert.Contains("#items -> #(", text);
+        Assert.Contains("\n    'Welcome'", text);
+        Assert.Contains("\n    'three'", text);
+    }
+
+    [Fact]
     public void LineBreakpoints_pause_on_each_selected_line_and_skip_the_rest()
     {
         const string source = """

@@ -190,6 +190,61 @@ public class SmalltalkInterpreter
         };
     }
 
+    /// <summary>
+    /// Inspector display. Dictionaries and arrays break onto indented lines;
+    /// scalars stay on one line. Compact <see cref="FormatValue"/> is unchanged
+    /// for the transcript and eval result.
+    /// </summary>
+    public static string FormatValuePretty(object? value) => FormatPretty(value, 0);
+
+    private static string FormatPretty(object? value, int depth)
+    {
+        if (value is null) return "nil";
+        if (depth > 8) return "...";
+
+        if (value is Dictionary<object, object?> dict)
+        {
+            if (dict.Count == 0) return "#{ }";
+            if (PreferCompact(dict))
+                return FormatValue(dict, depth);
+
+            var pad = new string(' ', depth * 2);
+            var inner = new string(' ', (depth + 1) * 2);
+            var entries = dict.ToList();
+            var lines = new string[entries.Count];
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var comma = i < entries.Count - 1 ? "." : "";
+                lines[i] = $"{inner}{FormatPretty(entries[i].Key, depth + 1)} -> {FormatPretty(entries[i].Value, depth + 1)}{comma}";
+            }
+
+            return "#{\n" + string.Join("\n", lines) + "\n" + pad + "}";
+        }
+
+        if (value is List<object?> list)
+        {
+            if (list.Count == 0) return "#( )";
+            if (PreferCompact(list))
+                return FormatValue(list, depth);
+
+            var pad = new string(' ', depth * 2);
+            var inner = new string(' ', (depth + 1) * 2);
+            var lines = list.Select(item => $"{inner}{FormatPretty(item, depth + 1)}");
+            return "#(\n" + string.Join("\n", lines) + "\n" + pad + ")";
+        }
+
+        return FormatValue(value, depth);
+    }
+
+    private static bool PreferCompact(Dictionary<object, object?> dict)
+        => dict.Count <= 1
+            && dict.Values.All(v => v is not Dictionary<object, object?> and not List<object?>);
+
+    private static bool PreferCompact(List<object?> list)
+        => list.Count <= 4
+            && list.All(v => v is not Dictionary<object, object?> and not List<object?>)
+            && FormatValue(list).Length <= 60;
+
     private static string FormatForTranscript(object? value) => value switch
     {
         null => "nil",
