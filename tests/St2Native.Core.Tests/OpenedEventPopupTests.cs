@@ -99,6 +99,42 @@ public class OpenedEventPopupTests
         Assert.Equal("Opened Event Popup", Dict(afterSample, "popupTitle")?.ToString()?.Trim('\''));
     }
 
+    [Fact]
+    public void OpenedEvent_view_uses_blue_stroke_and_centered_card()
+    {
+        var root = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..", "..", "..", "..", "..",
+            "MauiSamples", "SampleMAUI", "SampleMAUI-TalkDSL"));
+        var ws = new SmalltalkWorkspace(root);
+        ws.Reload();
+        var interp = ws.Interpreter;
+        var page = interp.Evaluate("PopupsPageApp new");
+        var model = interp.SendMessage(page, "init");
+        var opened = Assert.IsType<StTransition>(interp.SendMessage(
+            page,
+            "update:model:",
+            new StSymbol("handleOpenedEventSimplePopupButtonClicked"),
+            model));
+        var sampleModel = Assert.IsType<Dictionary<object, object?>>(opened.Model);
+
+        var tree = interp.SendMessage(page, "view:dispatch:", sampleModel, new StBlock(
+            new List<string> { "msg" },
+            "",
+            new Dictionary<string, object?>(),
+            interp));
+        var overlay = Assert.IsType<StWidgetNode>(tree);
+        Assert.Equal("Overlay", overlay.Kind);
+        var layer = overlay.Children.Last();
+        Assert.Equal("ModalLayer", layer.Kind);
+        var card = layer.Children[0];
+        Assert.Equal("Card", card.Kind);
+        Assert.Equal("#0000FF", card.Props["borderColor"]?.ToString());
+        Assert.Equal(20d, Convert.ToDouble(card.Props["borderThickness"]));
+        Assert.Equal("center", card.Props["alignment"]?.ToString()?.TrimStart('#'));
+        Assert.Equal("#FFFFFF", card.Props["backgroundColor"]?.ToString());
+    }
+
     private static object? Dict(Dictionary<object, object?> d, string key)
     {
         foreach (var kv in d)

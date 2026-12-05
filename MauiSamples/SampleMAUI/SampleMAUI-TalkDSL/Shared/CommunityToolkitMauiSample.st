@@ -10366,11 +10366,14 @@ PopupsPageApp >> update: msg model: model [
             model at: #selectedCollectionItem putImmutable: (msg at: #value)
         ].
         #openedEventTick -> [
-            | next |
+            | next kind |
+            self halt.
             ((model at: #isPopupOpen) == true) ifFalse: [ ^ model ].
-            (((model at: #popupKind) asString) = 'openedEvent') ifFalse: [ ^ model ].
+            kind := (model at: #popupKind) asString.
+            (kind = 'openedEvent') ifFalse: [ ^ model ].
             next := model at: #popupTitle putImmutable: 'Opened Event Popup'.
-            next at: #popupBody putImmutable: 'The content of this popup was updated after the popup was rendered'
+            next := next at: #popupBody putImmutable: 'The content of this popup was updated after the popup was rendered'.
+            next at: #status putImmutable: 'Opened Event Popup'
         ].
         #tickUpdatingPopup -> [
             | next idx total |
@@ -10455,7 +10458,14 @@ PopupsPageApp >> update: msg model: model [
         ].
         #handleOpenedEventSimplePopupButtonClicked -> [
             | next |
-            next := self openKind: 'openedEvent' title: 'This Title Is About To Change' body: 'This sample changes the title and message one second after the Popup''s Opened event' outside: true model: model.
+            "MAUI OpenedEventSimplePopup: show, then Opened → Delay 1s → mutate Title/Message."
+      
+            next := self openKind: 'openedEvent'
+                title: 'This Title Is About To Change'
+                body: 'This sample changes the title and message one second after the Popup''s Opened event'
+                outside: true
+                model: model.
+            next := next at: #pageOverlayBackgroundColor putImmutable: '#4D000000'.
             next withCmd: (self sampleDelay: 1000 key: #openedEvent msg: #openedEventTick)
         ].
         #handleReturnResultPopupButtonClicked -> [
@@ -10704,17 +10714,39 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
                 yourself)
         ].
         'openedEvent' -> [
-            "MAUI PopupsPage: PopupOptions Shape RoundRectangle CornerRadius 20, StrokeThickness 20, Stroke Colors.Blue.
-             Content-sized + centered (not stretch) so the thick stroke frames the sheet like MAUI."
-            (self popupFrame: '#FFFFFF' content: (VerticalStack new
-                spacing: 6;
-                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-                add: (self popupDivider);
-                add: (Label new text: body; alignment: #start; color: #black; yourself);
-                yourself))
+            "MAUI OpenedEventSimplePopup + PopupOptions:
+             White fill, RoundRectangle radius 20, StrokeThickness 20, Stroke Colors.Blue,
+             default Margin 30 / Padding 15 / Center, PopupLayout padding 5 on Mac Catalyst.
+             Fixed width so wrapped body text stays on-screen (MAUI wraps within the popup)."
+            Card new
+                width: 360;
+                padding: 20;
+                cornerRadius: 20;
+                backgroundColor: '#FFFFFF';
                 borderColor: '#0000FF';
                 borderThickness: 20;
+                shadowColor: '#000000';
+                shadowOpacity: 0.8;
+                shadowRadius: 40;
+                shadowOffset: '20,20';
                 alignment: #center;
+                margin: 30;
+                add: (VerticalStack new
+                    spacing: 6;
+                    add: (Label new
+                        text: title;
+                        fontSize: 26;
+                        bold;
+                        alignment: #center;
+                        color: #black;
+                        yourself);
+                    add: (self popupDivider);
+                    add: (Label new
+                        text: body;
+                        alignment: #start;
+                        color: #black;
+                        yourself);
+                    yourself);
                 yourself
         ].
         'returnResult' -> [
