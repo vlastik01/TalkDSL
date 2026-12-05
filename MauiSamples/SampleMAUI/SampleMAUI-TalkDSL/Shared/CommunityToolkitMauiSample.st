@@ -10294,7 +10294,10 @@ PopupsPageApp >> init [
         #popupChrome -> '#FFFFFF'.
         #complexOverlayIndex -> 0.
         #xamlBindingTitle -> 'Xaml Binding Popup'.
-        #xamlBindingMessage -> 'This popup''s XAML sets a view model as its BindingContext and binds the title and this message to it.'
+        #xamlBindingMessage -> 'This popup''s XAML sets a view model as its BindingContext and binds the title and this message to it.'.
+        #isAlertOpen -> false.
+        #alertTitle -> ''.
+        #alertBody -> ''
     }
 ]
 
@@ -10321,6 +10324,17 @@ PopupsPageApp >> sampleDelay: ms key: key msg: inner [
     ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
 ]
 
+PopupsPageApp >> showReturnResultAlert: result model: model [
+    <protocol: 'mvu-lifecycle'>
+    "MAUI HandleReturnResultPopupButtonClicked: DisplayAlert after ShowPopupAsync returns."
+    | next body |
+    body := 'Result: ' , result asString.
+    next := model at: #isAlertOpen putImmutable: true.
+    next := next at: #alertTitle putImmutable: 'Popup Result Returned'.
+    next := next at: #alertBody putImmutable: body.
+    ^ next at: #status putImmutable: ('Popup Result Returned — ' , body)
+]
+
 PopupsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
@@ -10340,15 +10354,21 @@ PopupsPageApp >> update: msg model: model [
             kind := (model at: #popupKind) asString.
             next := model at: #isPopupOpen putImmutable: false.
             (kind = 'returnResult')
-                ifTrue: [ ^ next at: #status putImmutable: 'Popup Result Returned — Closed without the CLOSE button' ].
+                ifTrue: [ ^ self showReturnResultAlert: 'Closed without the CLOSE button' model: next ].
             (kind = 'collection')
                 ifTrue: [ ^ next at: #status putImmutable: 'Popup closed' ].
             next at: #status putImmutable: 'Popup closed'
         ].
         #closeReturnResult -> [
+            | next |
+            "MAUI: CloseAsync('Close button tapped') then DisplayAlert('Popup Result Returned', …)."
+            next := model at: #isPopupOpen putImmutable: false.
+            self showReturnResultAlert: 'Close button tapped' model: next
+        ].
+        #closeAlert -> [
             (model
-                at: #isPopupOpen putImmutable: false)
-                at: #status putImmutable: 'Popup Result Returned — Result: Close button tapped'
+                at: #isAlertOpen putImmutable: false)
+                at: #status putImmutable: (model at: #alertBody)
         ].
         #closeCollectionResult -> [
             | sel next |
@@ -10905,9 +10925,35 @@ PopupsPageApp >> modalNavSheet: model dispatch: dispatch [
         yourself
 ]
 
+PopupsPageApp >> resultAlertSheet: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    "MAUI DisplayAlert('Popup Result Returned', body, 'OK') stand-in."
+    ^ Card new
+        width: 360;
+        padding: 20;
+        cornerRadius: 12;
+        backgroundColor: '#FFFFFF';
+        alignment: #center;
+        add: (VerticalStack new
+            spacing: 12;
+            add: (Label new text: (model at: #alertTitle) asString; fontSize: 18; bold; color: #black; yourself);
+            add: (Label new text: (model at: #alertBody) asString; fontSize: 14; color: #black; yourself);
+            add: (Button new
+                text: 'OK';
+                padding: 12;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                onTap: [ dispatch value: #closeAlert ];
+                yourself);
+            yourself);
+        yourself
+]
+
 PopupsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | body base layer |
+    | body base |
     body := ScrollView new
         alignment: #stretch;
         add: (VerticalStack new
@@ -10941,27 +10987,45 @@ PopupsPageApp >> view: model dispatch: dispatch [
             yourself);
         yourself.
     base := body.
-    ((model at: #modalNavOpen) == true) ifTrue: [
-        base := Overlay new
-            add: body;
-            add: (ModalLayer new
-                backgroundColor: '#99000000';
-                add: (self modalNavSheet: model dispatch: dispatch);
-                yourself);
-            yourself
-    ].
-    ((model at: #isPopupOpen) == true) ifFalse: [ ^ base ].
-    layer := ModalLayer new
-        backgroundColor: (model at: #pageOverlayBackgroundColor);
-        add: (self popupSheet: model dispatch: dispatch);
-        yourself.
-    ((model at: #allowOutsideDismiss) == true) ifTrue: [
-        layer onDismiss: [ dispatch value: #closePopupOutside ]
-    ].
-    ^ Overlay new
-        add: base;
-        add: layer;
-        yourself
+    "Blocks capture a copy of temps — assign via ifTrue:ifFalse: return values, not base := inside."
+    base := ((model at: #modalNavOpen) == true)
+        ifTrue: [
+            Overlay new
+                add: body;
+                add: (ModalLayer new
+                    backgroundColor: '#99000000';
+                    add: (self modalNavSheet: model dispatch: dispatch);
+                    yourself);
+                yourself
+        ]
+        ifFalse: [ body ].
+    base := ((model at: #isPopupOpen) == true)
+        ifTrue: [
+            | popupLayer |
+            popupLayer := ModalLayer new
+                backgroundColor: (model at: #pageOverlayBackgroundColor);
+                add: (self popupSheet: model dispatch: dispatch);
+                yourself.
+            ((model at: #allowOutsideDismiss) == true) ifTrue: [
+                popupLayer onDismiss: [ dispatch value: #closePopupOutside ]
+            ].
+            Overlay new
+                add: base;
+                add: popupLayer;
+                yourself
+        ]
+        ifFalse: [ base ].
+    ^ ((model at: #isAlertOpen) == true)
+        ifTrue: [
+            Overlay new
+                add: base;
+                add: (ModalLayer new
+                    backgroundColor: '#66000000';
+                    add: (self resultAlertSheet: model dispatch: dispatch);
+                    yourself);
+                yourself
+        ]
+        ifFalse: [ base ]
 ]
 
 "Migrated from MAUI ShowPopupInOnAppearingPage.xaml + ShowPopupInOnAppearingPageViewModel"

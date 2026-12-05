@@ -127,6 +127,57 @@ public class OpenedEventPopupTests
     }
 
     [Fact]
+    public void ReturnResult_close_shows_display_alert_stand_in()
+    {
+        var root = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..", "..", "..", "..", "..",
+            "MauiSamples", "SampleMAUI", "SampleMAUI-TalkDSL"));
+        var ws = new SmalltalkWorkspace(root);
+        ws.Reload();
+        var interp = ws.Interpreter;
+        var page = interp.Evaluate("PopupsPageApp new");
+        var model = interp.SendMessage(page, "init");
+
+        var opened = Unwrap(interp.SendMessage(
+            page,
+            "update:model:",
+            new StSymbol("handleReturnResultPopupButtonClicked"),
+            model));
+        Assert.Equal(true, Dict(Assert.IsType<Dictionary<object, object?>>(opened), "isPopupOpen"));
+
+        var afterClose = Unwrap(interp.SendMessage(
+            page,
+            "update:model:",
+            new StSymbol("closeReturnResult"),
+            opened));
+        var closed = Assert.IsType<Dictionary<object, object?>>(afterClose);
+        Assert.Equal(false, Dict(closed, "isPopupOpen"));
+        Assert.Equal(true, Dict(closed, "isAlertOpen"));
+        Assert.Equal("Popup Result Returned", Dict(closed, "alertTitle")?.ToString()?.Trim('\''));
+        Assert.Equal("Result: Close button tapped", Dict(closed, "alertBody")?.ToString()?.Trim('\''));
+
+        var afterOutsideOpen = Unwrap(interp.SendMessage(
+            page,
+            "update:model:",
+            new StSymbol("handleReturnResultPopupButtonClicked"),
+            closed));
+        var afterOutside = Unwrap(interp.SendMessage(
+            page,
+            "update:model:",
+            new StSymbol("closePopupOutside"),
+            afterOutsideOpen));
+        var outside = Assert.IsType<Dictionary<object, object?>>(afterOutside);
+        Assert.Equal(true, Dict(outside, "isAlertOpen"));
+        Assert.Contains(
+            "Closed without the CLOSE button",
+            Dict(outside, "alertBody")?.ToString() ?? "",
+            StringComparison.Ordinal);
+    }
+
+    private static object? Unwrap(object? value) => value is StTransition t ? t.Model : value;
+
+    [Fact]
     public void OpenedEvent_view_uses_blue_stroke_and_centered_card()
     {
         var root = Path.GetFullPath(Path.Combine(

@@ -442,9 +442,28 @@ public static class MauiBehaviorRemigrateContracts
                 "isPopupOpen",
                 "allowOutsideDismiss",
                 "handleSimplePopupButtonClicked",
-                "Simple Popup"
+                "Simple Popup",
+                "handleOpenedEventSimplePopupButtonClicked",
+                "Cmd delay:",
+                "openedEvent",
+                "Opened Event Popup",
+                "handleReturnResultPopupButtonClicked",
+                "isAlertOpen",
+                "Popup Result Returned",
+                "Close button tapped",
+                "Closed without the CLOSE button"
             ],
-            ["handleSimplePopupButtonClicked", "closePopup", "closePopupOutside"]),
+            [
+                "handleSimplePopupButtonClicked",
+                "handleOpenedEventSimplePopupButtonClicked",
+                "openedEventTick",
+                "sampleMsg",
+                "handleReturnResultPopupButtonClicked",
+                "closeReturnResult",
+                "closeAlert",
+                "closePopup",
+                "closePopupOutside"
+            ]),
         new(
             "AppTheme",
             [

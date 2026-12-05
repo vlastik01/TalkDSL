@@ -170,6 +170,7 @@
       <a href="#extractor">7. Project Extractor</a>
       <a href="#emitters">8. Emitters &amp; Interop</a>
       <a href="#maui-migrator">9. MAUI Migrator &amp; Routing</a>
+      <a href="#maui-catalog">9b. Resolved Catalog &amp; Remigrate</a>
       <a href="#visual-designer">10. Visual Designer</a>
       <a href="#browser">11. SmalltalkBrowser &amp; CLI</a>
     </div>
@@ -525,8 +526,9 @@ AsyncTimerProject class &gt;&gt; spec [
   --&gt; MauiViewModelAnalyzer (Roslyn AST: [ObservableProperty], [RelayCommand], NativeChromeOp, ...)
   --&gt; FlyoutMigrationRouter.Classify (Deterministic vs FlyoutAgent + human-readable reasons)
   --&gt; TalkDSLMvuEmitter (Shared/&lt;Name&gt;.st + Projects/Projects.st; MigratedFlyoutApp when applicable)
+  --&gt; MauiResolvedGapStore (MergePreservedUpdateBranches + ApplyCatalogImplementations from BundledResolvedGaps ∪ ~/.talkdsl)
   --&gt; Verification gate (SmalltalkParser + init/view, St2Native.Cli emission markers, dotnet build)
-  --&gt; MIGRATION_REPORT.md + FLYOUT_ROUTE.md (when a FlyoutPage is present)</pre>
+  --&gt; MIGRATION_REPORT.md + MigrationGaps/*.md + FLYOUT_ROUTE.md (when a FlyoutPage is present)</pre>
       <div class="callout">
         <strong>Routing rule:</strong> Standard <code>Flyout</code> + <code>Detail</code> +
         <code>IsPresented</code> bound to boolean <code>IsFlyoutOpen</code>, with only supported widgets and no
@@ -578,10 +580,62 @@ AsyncTimerProject class &gt;&gt; spec [
           <tr>
             <td><code>MauiMigrator.cs</code></td>
             <td>Orchestrator, Gate &amp; Reports</td>
-            <td>Writes generated <code>.st</code> files (and Flyout platform extensions / <code>talkdsl.interop.json</code> when chrome is present), validates with <code>SmalltalkParser</code> + live <code>init</code>/<code>view:dispatch:</code>, runs emission + <code>dotnet build</code> gates for Flyout pages, and writes <code>MIGRATION_REPORT.md</code> / <code>FLYOUT_ROUTE.md</code>.</td>
+            <td>Writes generated <code>.st</code> files (and Flyout platform extensions / <code>talkdsl.interop.json</code> when chrome is present), applies resolved-gap catalog fills, validates with <code>SmalltalkParser</code> + live <code>init</code>/<code>view:dispatch:</code>, runs emission + <code>dotnet build</code> gates for Flyout pages, and writes <code>MIGRATION_REPORT.md</code> / <code>MigrationGaps/*.md</code> / <code>FLYOUT_ROUTE.md</code>.</td>
+          </tr>
+          <tr>
+            <td><code>MauiResolvedGapStore.cs</code></td>
+            <td>Cross-project resolved-gap memory</td>
+            <td>Loads Status: Resolved markdown from output <code>MigrationGaps/</code>, embedded <code>BundledResolvedGaps/</code>, and <code>~/.talkdsl/maui-resolved-gaps/</code> (override / isolate with <code>TALKDSL_MAUI_RESOLVED_GAPS</code>). <code>ApplyCatalogImplementations</code> pastes non-hollow <code>#msg -&gt; [ … ]</code> branches onto hollow migrate stubs; user catalog wins over bundled for the same subject.</td>
+          </tr>
+          <tr>
+            <td><code>MauiBehaviorRemigrateContracts.cs</code> + contract tests</td>
+            <td>CI remigrate oracle</td>
+            <td>Batch-1 subjects assert that a fresh <code>MauiMigrator.Migrate</code> of a minimal XAML fixture still emits required Shared markers / non-hollow match branches (Live parity must survive remigrate without Shared copy-paste luck).</td>
           </tr>
         </tbody>
       </table>
+    </section>
+
+    <section id="maui-catalog">
+      <h2>9b. Resolved Catalog, Remigrate Contracts &amp; Team Merge</h2>
+      <p>
+        Migrate is not a MAUI host under another skin: it lowers XAML/MVVM into declarative MVU.
+        Gaps remain when imperative MAUI (async popup + alert, <code>Opened</code> handlers, services) has no
+        automatic rewrite. Closing a gap in Live is step one; making TalkDSL “smarter” for the
+        <em>next</em> MAUI project means landing the fix in reusable layers.
+      </p>
+      <div class="callout">
+        <strong>Reuse rule:</strong> Shared <code>.st</code> hand-tunes alone do not help remigrate of other apps.
+        Prefer host / hoister / emitter / <code>BuiltInClassCatalog</code>, then
+        <code>BundledResolvedGaps/&lt;Name&gt;.md</code> + a <code>MauiBehaviorRemigrateContracts</code> entry
+        asserted by <code>MauiBehaviorRemigrateContractTests</code>.
+      </div>
+      <h3>Catalog layers</h3>
+      <ul>
+        <li><strong>Bundled</strong> — <code>Migration/Maui/BundledResolvedGaps/*.md</code> embedded in <code>St2Native.Core</code>; ships with the repo for all consumers of that build.</li>
+        <li><strong>User home</strong> — <code>~/.talkdsl/maui-resolved-gaps/</code>; migrate may publish here; same subject overrides bundled on that machine only.</li>
+        <li><strong>Env override</strong> — <code>TALKDSL_MAUI_RESOLVED_GAPS</code> points at one directory (CI isolation or a shared team folder).</li>
+      </ul>
+      <h3>Multi-developer learning</h3>
+      <p>
+        Developers can each migrate different MAUI apps and resolve gaps. Merge knowledge by committing
+        catalog markdown, remigrate contracts, and host/hoister/emitter changes into the shared TalkDSL
+        repository. Teammates pull that TalkDSL; subsequent migrates inherit the fills.
+        Machine-local <code>~/.talkdsl/…</code> files must be copied into <code>BundledResolvedGaps/</code>
+        (or a shared env catalog) to help others.
+      </p>
+      <ul>
+        <li><strong>Conflict:</strong> two people resolve the same subject differently → git conflict or last-writer / user-override wins; review like any shared module.</li>
+        <li><strong>No conflict:</strong> different subjects merge side by side.</li>
+        <li><strong>Naming:</strong> prefer one stable subject per pattern so <code>ApplyCatalogImplementations</code> hits the hollow stub symbols migrate emits.</li>
+      </ul>
+      <h3>Nested sample apps &amp; <code>#sampleMsg</code></h3>
+      <p>
+        Effect-runner delays dispatch to the <strong>root</strong> MVU app. Under an AppShell, timed page
+        messages must be wrapped as <code>#{ #type -&gt; #sampleMsg. #msg -&gt; … }</code> and forwarded.
+        When Live launches the page class as root, the page must also unwrap <code>#sampleMsg</code> or
+        the delayed tick never reaches the intended branch (e.g. <code>#openedEventTick</code>).
+      </p>
     </section>
 
     <section id="visual-designer">

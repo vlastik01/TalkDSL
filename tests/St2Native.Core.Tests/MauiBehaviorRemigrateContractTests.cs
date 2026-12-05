@@ -2264,8 +2264,12 @@ public class MauiBehaviorRemigrateContractTests
                     <ScrollView>
                         <VerticalStackLayout Spacing="12">
                             <Button Text="Simple Popup" Command="{Binding HandleSimplePopupButtonClickedCommand}" />
+                            <Button Text="Opened Event Simple Popup" Command="{Binding HandleOpenedEventSimplePopupButtonClickedCommand}" />
+                            <Button Text="Handle Return Result Popup" Command="{Binding HandleReturnResultPopupButtonClickedCommand}" />
                             <Button Text="Close" Command="{Binding ClosePopupCommand}" />
                             <Button Text="Close Outside" Command="{Binding ClosePopupOutsideCommand}" />
+                            <Button Text="Close Return Result" Command="{Binding CloseReturnResultCommand}" />
+                            <Button Text="Close Alert" Command="{Binding CloseAlertCommand}" />
                         </VerticalStackLayout>
                     </ScrollView>
                 </ContentPage>
@@ -2276,13 +2280,23 @@ public class MauiBehaviorRemigrateContractTests
                 public partial class PopupsViewModel {
                     public bool IsPopupOpen { get; set; }
                     public bool AllowOutsideDismiss { get; set; } = true;
+                    public bool IsAlertOpen { get; set; }
                     public string PopupKind { get; set; } = "";
                     public string PopupTitle { get; set; } = "";
                     public string PopupBody { get; set; } = "";
+                    public string AlertTitle { get; set; } = "";
+                    public string AlertBody { get; set; } = "";
+                    public string PageOverlayBackgroundColor { get; set; } = "#33000000";
                     public string Status { get; set; } = "";
                     [RelayCommand] void HandleSimplePopupButtonClicked() { }
+                    [RelayCommand] void HandleOpenedEventSimplePopupButtonClicked() { }
+                    [RelayCommand] void HandleReturnResultPopupButtonClicked() { }
+                    [RelayCommand] void OpenedEventTick() { }
+                    [RelayCommand] void SampleMsg() { }
                     [RelayCommand] void ClosePopup() { }
                     [RelayCommand] void ClosePopupOutside() { }
+                    [RelayCommand] void CloseReturnResult() { }
+                    [RelayCommand] void CloseAlert() { }
                 }
                 """),
 
