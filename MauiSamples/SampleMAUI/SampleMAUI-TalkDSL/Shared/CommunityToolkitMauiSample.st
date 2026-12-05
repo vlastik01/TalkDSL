@@ -28,6 +28,7 @@ SnackbarPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #displayDefaultSnackbarButtonClicked -> [
             next := model.
             next := next at: #snackbarShown putImmutable: true.
@@ -267,6 +268,7 @@ ToastPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #showToastButtonClicked -> [
             next := model.
             next := next at: #toastShown putImmutable: true.
@@ -1645,6 +1647,7 @@ ProgressBarAnimationBehaviorPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #setTo0 -> [
             self beginProgress: 0.0 model: model status: 'Progress set to 0'
         ].
@@ -2786,6 +2789,7 @@ TouchBehaviorCollectionViewMultipleSelectionPageApp >> update: msg model: model 
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #onRowTapped -> [
             name := (msg at: #value) asString.
             selected := model at: #selectedItems.
@@ -3057,6 +3061,7 @@ UserStoppedTypingBehaviorPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #setTimeThreshold -> [
             next := model at: #timeThresholdMs putImmutable: (msg at: #value) asString.
             next at: #status putImmutable: ''
@@ -10322,6 +10327,9 @@ PopupsPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        "sampleDelay always wraps as #sampleMsg for AppShell. When Live launches
+         this page as the root MVU app, unwrap here or the tick never arrives."
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #closePopup -> [
             (model
                 at: #isPopupOpen putImmutable: false)
@@ -10367,7 +10375,6 @@ PopupsPageApp >> update: msg model: model [
         ].
         #openedEventTick -> [
             | next kind |
-            self halt.
             ((model at: #isPopupOpen) == true) ifFalse: [ ^ model ].
             kind := (model at: #popupKind) asString.
             (kind = 'openedEvent') ifFalse: [ ^ model ].

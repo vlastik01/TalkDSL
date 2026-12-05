@@ -100,6 +100,33 @@ public class OpenedEventPopupTests
     }
 
     [Fact]
+    public void PopupsPageApp_as_root_unwraps_sampleMsg_delay_tick()
+    {
+        // Live launch prefers the selected class; if that is PopupsPageApp, Cmd delay
+        // still delivers the AppShell-shaped #{ #type -> #sampleMsg. #msg -> #openedEventTick }.
+        var root = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..", "..", "..", "..", "..",
+            "MauiSamples", "SampleMAUI", "SampleMAUI-TalkDSL"));
+        var ws = new SmalltalkWorkspace(root);
+        ws.Reload();
+        var interp = ws.Interpreter;
+        var page = interp.Evaluate("PopupsPageApp new");
+        var model = interp.SendMessage(page, "init");
+
+        var opened = Assert.IsType<StTransition>(interp.SendMessage(
+            page,
+            "update:model:",
+            new StSymbol("handleOpenedEventSimplePopupButtonClicked"),
+            model));
+        Assert.Equal(StCmdKind.Delay, opened.Command.Kind);
+
+        var ticked = interp.SendMessage(page, "update:model:", opened.Command.Message, opened.Model);
+        var after = Assert.IsType<Dictionary<object, object?>>(ticked);
+        Assert.Equal("Opened Event Popup", Dict(after, "popupTitle")?.ToString()?.Trim('\''));
+    }
+
+    [Fact]
     public void OpenedEvent_view_uses_blue_stroke_and_centered_card()
     {
         var root = Path.GetFullPath(Path.Combine(
