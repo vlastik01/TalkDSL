@@ -778,17 +778,33 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             }
             case "Card":
             {
-                var sp = new StackPanel
+                Control cardContent;
+                if (node.Children.Count == 1)
                 {
-                    Orientation = Orientation.Vertical,
-                    Spacing = node.DoubleProp("spacing", 8)
-                };
-                foreach (var c in node.Children)
+                    var only = node.Children[0];
+                    cardContent = BuildControl(only);
+                    if (only.TryGetDoubleProp("width", out _))
+                        cardContent.HorizontalAlignment = HorizontalAlignment.Left;
+                    else
+                        cardContent.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    if (!only.TryGetDoubleProp("height", out _))
+                        cardContent.VerticalAlignment = VerticalAlignment.Stretch;
+                }
+                else
                 {
-                    var built = BuildControl(c);
-                    if (c.TryGetDoubleProp("width", out _))
-                        built.HorizontalAlignment = HorizontalAlignment.Left;
-                    sp.Children.Add(built);
+                    var sp = new StackPanel
+                    {
+                        Orientation = Orientation.Vertical,
+                        Spacing = node.DoubleProp("spacing", 8)
+                    };
+                    foreach (var c in node.Children)
+                    {
+                        var built = BuildControl(c);
+                        if (c.TryGetDoubleProp("width", out _))
+                            built.HorizontalAlignment = HorizontalAlignment.Left;
+                        sp.Children.Add(built);
+                    }
+                    cardContent = sp;
                 }
                 control = new Border
                 {
@@ -802,7 +818,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     BorderThickness = new Thickness(node.TryGetDoubleProp("borderThickness", out var cardBt)
                         ? cardBt
                         : (node.GetProp("borderColor") is null ? 1 : 0)),
-                    Child = sp
+                    Child = cardContent
                 };
                 if (TryBuildDesktopAvatarBoxShadow(node, out var cardShadow) && control is Border cardFace)
                 {
@@ -844,17 +860,49 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             }
             case "Label":
             {
+                var wrapText = DesktopLabelWraps(node);
                 var tb = new TextBlock
                 {
                     Text = node.StringProp("text", ""),
                     FontSize = node.DoubleProp("fontSize", 16),
                     FontWeight = node.BoolProp("bold") ? FontWeight.Bold : FontWeight.Normal,
                     FontStyle = node.BoolProp("italic") ? FontStyle.Italic : FontStyle.Normal,
-                    TextWrapping = DesktopLabelWraps(node) ? TextWrapping.Wrap : TextWrapping.NoWrap,
-                    HorizontalAlignment = DesktopLabelWraps(node) ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
+                    TextWrapping = wrapText ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    HorizontalAlignment = wrapText ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
                     Foreground = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
+                var alignObj = node.GetProp("alignment");
+                var alignRaw = alignObj is TalkDSLSymbol asym
+                    ? asym.Name
+                    : alignObj?.ToString()?.TrimStart('#');
+                var centerAlign = false;
+                if (!string.IsNullOrWhiteSpace(alignRaw))
+                {
+                    switch (alignRaw.ToLowerInvariant())
+                    {
+                        case "center":
+                            tb.TextAlignment = TextAlignment.Center;
+                            tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            tb.VerticalAlignment = VerticalAlignment.Center;
+                            centerAlign = true;
+                            break;
+                        case "end":
+                        case "right":
+                        case "trailing":
+                            tb.TextAlignment = TextAlignment.Right;
+                            tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            break;
+                        case "start":
+                        case "left":
+                        case "leading":
+                            tb.TextAlignment = TextAlignment.Left;
+                            break;
+                    }
+                }
+                Control labelBody = centerAlign
+                    ? new Grid { Children = { tb } }
+                    : tb;
                 var labelTap = node.GetProp("onTap");
                 var labelAnim = node.GetProp("animateOnTap");
                 if (labelAnim is not null)
@@ -863,7 +911,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     var hit = new Border
                     {
                         Background = Brushes.Transparent,
-                        Child = tb,
+                        Child = labelBody,
                         Cursor = new Cursor(StandardCursorType.Hand)
                     };
                     hit.PointerPressed += (_, e) =>
@@ -881,7 +929,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     var hit = new Border
                     {
                         Background = Brushes.Transparent,
-                        Child = tb,
+                        Child = labelBody,
                         Cursor = new Cursor(StandardCursorType.Hand)
                     };
                     var hoverBg = new SolidColorBrush(Color.Parse("#F2F2F7"));
@@ -898,7 +946,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 }
                 else
                 {
-                    control = tb;
+                    control = labelBody;
                 }
                 break;
             }
@@ -1440,6 +1488,37 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     };
                 }
                 control = tb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ProgressBar":
+            {
+                var min = node.DoubleProp("min", 0);
+                var max = node.DoubleProp("max", 1);
+                if (max < min) (min, max) = (max, min);
+                var progress = node.TryGetDoubleProp("progress", out var progV)
+                    ? progV
+                    : node.DoubleProp("value", min);
+                progress = Math.Clamp(progress, min, max);
+                var barHeight = node.DoubleProp("height", 8);
+                var bar = new ProgressBar
+                {
+                    Minimum = min,
+                    Maximum = max,
+                    Value = progress,
+                    Height = Math.Max(4, barHeight),
+                    MinHeight = Math.Max(4, barHeight),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    IsHitTestVisible = false
+                };
+                var fill = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
+                if (fill is not null) bar.Foreground = fill;
+                if (node.DoubleProp("width", 0) is double barW && barW > 0)
+                {
+                    bar.Width = barW;
+                    bar.HorizontalAlignment = HorizontalAlignment.Center;
+                }
+                control = bar;
                 handlesOwnBoxStyles = true;
                 break;
             }

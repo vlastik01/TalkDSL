@@ -87,6 +87,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("StatusBarBehavior", subjects);
         Assert.Contains("Slider", subjects);
         Assert.Contains("Stepper", subjects);
+        Assert.Contains("ProgressBar", subjects);
         Assert.Contains("TouchBehavior", subjects);
         Assert.Contains("ImageTouchBehavior", subjects);
         Assert.Contains("ByteArrayToImageSourceConverter", subjects);
@@ -141,6 +142,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("PopupSizingIssues", subjects);
         Assert.Contains("ShowPopupInOnAppearing", subjects);
         Assert.Contains("Popups", subjects);
+        Assert.Contains("PopupPosition", subjects);
         Assert.Contains("AppTheme", subjects);
         Assert.Contains("NavigationBar", subjects);
         Assert.Contains("MediaElement", subjects);
@@ -311,6 +313,20 @@ public class MauiBehaviorRemigrateContractTests
                 </ContentPage>
                 """,
                 "namespace Test;\npublic partial class StepperViewModel { public double Alpha { get; set; } = 1; }\n"),
+
+            "ProgressBar" => (
+                "ProgressBarPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ProgressBarPage"
+                             x:DataType="local:ProgressBarViewModel">
+                    <ProgressBar Progress="{Binding Progress}" ProgressColor="Blue" />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class ProgressBarViewModel { public double Progress { get; set; } = 0.25; }\n"),
 
             "TouchBehavior" => (
                 "TouchBehaviorPage",
@@ -2266,6 +2282,7 @@ public class MauiBehaviorRemigrateContractTests
                             <Button Text="Simple Popup" Command="{Binding HandleSimplePopupButtonClickedCommand}" />
                             <Button Text="Opened Event Simple Popup" Command="{Binding HandleOpenedEventSimplePopupButtonClickedCommand}" />
                             <Button Text="Handle Return Result Popup" Command="{Binding HandleReturnResultPopupButtonClickedCommand}" />
+                            <Button Text="Custom Positioning Popup" Command="{Binding HandlePopupPositionButtonClickedCommand}" />
                             <Button Text="Close" Command="{Binding ClosePopupCommand}" />
                             <Button Text="Close Outside" Command="{Binding ClosePopupOutsideCommand}" />
                             <Button Text="Close Return Result" Command="{Binding CloseReturnResultCommand}" />
@@ -2287,16 +2304,46 @@ public class MauiBehaviorRemigrateContractTests
                     public string AlertTitle { get; set; } = "";
                     public string AlertBody { get; set; } = "";
                     public string PageOverlayBackgroundColor { get; set; } = "#33000000";
+                    public string NavigateTo { get; set; } = "";
                     public string Status { get; set; } = "";
                     [RelayCommand] void HandleSimplePopupButtonClicked() { }
                     [RelayCommand] void HandleOpenedEventSimplePopupButtonClicked() { }
                     [RelayCommand] void HandleReturnResultPopupButtonClicked() { }
+                    [RelayCommand] void HandlePopupPositionButtonClicked() { NavigateTo = "PopupPosition"; }
                     [RelayCommand] void OpenedEventTick() { }
                     [RelayCommand] void SampleMsg() { }
                     [RelayCommand] void ClosePopup() { }
                     [RelayCommand] void ClosePopupOutside() { }
                     [RelayCommand] void CloseReturnResult() { }
                     [RelayCommand] void CloseAlert() { }
+                }
+                """),
+
+            "PopupPosition" => (
+                "PopupPositionPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.PopupPositionPage"
+                             x:DataType="local:PopupPositionViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Popups can be positioned anywhere on the screen using VerticalOptions and HorizontalOptions. Tap the arrows below to see how this works." />
+                        <Button Text="Center" Command="{Binding DisplayPopupCommand}" CommandParameter="Center" />
+                        <Button Text="Close" Command="{Binding ClosePopupCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class PopupPositionViewModel {
+                    public bool IsPopupOpen { get; set; }
+                    public string LastPopupPosition { get; set; } = "Center";
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void DisplayPopup(string position) { LastPopupPosition = position; IsPopupOpen = true; }
+                    [RelayCommand] void ClosePopup() { IsPopupOpen = false; }
                 }
                 """),
 

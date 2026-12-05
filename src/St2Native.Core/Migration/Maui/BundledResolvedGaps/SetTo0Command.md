@@ -25,4 +25,4 @@
 
 ## Host / emitter notes
 
-- Bind composed progress `Card` width to `#progress` (see `ProgressBarAnimationBehavior.md`).
+- Bind `ProgressBar new progress: (model at: #progress)` (see `ProgressBar.md`).

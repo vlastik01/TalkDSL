@@ -78,6 +78,10 @@ public static class MauiBehaviorRemigrateContracts
             ["Stepper new", "increment:", "value:"],
             []),
         new(
+            "ProgressBar",
+            ["ProgressBar new", "progress: (model at: #progress)", "height: 8"],
+            []),
+        new(
             "TouchBehavior",
             ["onTap:", "onLongPress:", "animateOnTap:", "hoveredScale:", "hoveredBackgroundColor:"],
             ["increaseTouchCount", "increaseLongPressCount"]),
@@ -232,7 +236,9 @@ public static class MauiBehaviorRemigrateContracts
                 "File is saved:",
                 "saveFile",
                 "saveFileStatic",
-                "saveFileInstance"
+                "saveFileInstance",
+                "ProgressBar new",
+                "progress: (model at: #progress)"
             ],
             ["saveFile", "saveFileStatic", "saveFileInstance"]),
         new(
@@ -451,7 +457,9 @@ public static class MauiBehaviorRemigrateContracts
                 "isAlertOpen",
                 "Popup Result Returned",
                 "Close button tapped",
-                "Closed without the CLOSE button"
+                "Closed without the CLOSE button",
+                "navigateTo",
+                "PopupPosition"
             ],
             [
                 "handleSimplePopupButtonClicked",
@@ -462,8 +470,18 @@ public static class MauiBehaviorRemigrateContracts
                 "closeReturnResult",
                 "closeAlert",
                 "closePopup",
-                "closePopupOutside"
+                "closePopupOutside",
+                "handlePopupPositionButtonClicked"
             ]),
+        new(
+            "PopupPosition",
+            [
+                "displayPopup",
+                "lastPopupPosition",
+                "isPopupOpen",
+                "putImmutable: true"
+            ],
+            ["displayPopup", "closePopup"]),
         new(
             "AppTheme",
             [

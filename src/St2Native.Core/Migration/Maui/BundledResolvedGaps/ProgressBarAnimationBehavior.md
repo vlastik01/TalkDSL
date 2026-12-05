@@ -7,7 +7,7 @@
 
 ## Implemented Smalltalk
 
-`ProgressBar` → white `Card` track plus an inner `Card` whose `width:` is `#progress * 360`. Buttons ease `#progress` toward 0, 0.5, or 1 over 16 steps of 16ms (MAUI `Length="250"`). A new tap reuses `Cmd` key `#progressAnim`, which cancels the previous run.
+`ProgressBar` → first-class `ProgressBar new progress: (model at: #progress)`. Buttons ease `#progress` toward 0, 0.5, or 1 over 16 steps of 16ms (MAUI `Length="250"`). A new tap reuses `Cmd` key `#progressAnim`, which cancels the previous run.
 
 ```smalltalk
 "In init"
@@ -34,24 +34,15 @@
         ifFalse: [ next withCmd: (self sampleDelay: 16 key: #progressAnim msg: #tickProgress) ]
 ].
 
-"In view:dispatch: — inner width must stay left-aligned inside the track"
-add: (Card new
-    width: 360;
+"In view:dispatch:"
+add: (ProgressBar new
+    progress: (model at: #progress);
     height: 12;
-    padding: 0;
-    cornerRadius: 4;
-    backgroundColor: '#FFFFFF';
-    add: (Card new
-        width: ((model at: #progress) * 360);
-        height: 12;
-        padding: 0;
-        cornerRadius: 4;
-        backgroundColor: '#90CAF9';
-        yourself);
+    foregroundColor: '#90CAF9';
     yourself).
 ```
 
 ## Host / emitter notes
 
-- Prefer composed `Card` bar over Platforms/*.st ProgressBar host.
-- A single `Card` child with `width:` stays left-aligned. Children without `width:` still stretch.
+- Prefer first-class `ProgressBar` over composed Card tracks or Platforms/*.st.
+- Animation stays in `update:model:` via `#progress` ticks; the host only paints `progress:`.

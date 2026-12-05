@@ -1629,13 +1629,19 @@ public class LiveDesktopAppWindow : Window
                 var alignRaw = GetProp(node, "alignment") is StSymbol asym
                     ? asym.Name
                     : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
+                var centerAlign = false;
                 if (!string.IsNullOrWhiteSpace(alignRaw))
                 {
                     switch (alignRaw.ToLowerInvariant())
                     {
                         case "center":
+                            // MAUI Label HorizontalTextAlignment=Center + VerticalOptions=Center:
+                            // wrap in a Grid so parent Stretch (Card) still fills while text stays
+                            // centered on both axes (TextBlock alone tops itself when stretched).
                             tb.TextAlignment = TextAlignment.Center;
                             tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            tb.VerticalAlignment = VerticalAlignment.Center;
+                            centerAlign = true;
                             break;
                         case "end":
                         case "right":
@@ -1650,6 +1656,9 @@ public class LiveDesktopAppWindow : Window
                             break;
                     }
                 }
+                Control labelBody = centerAlign
+                    ? new Grid { Children = { tb } }
+                    : tb;
                 var labelTap = GetProp(node, "onTap") ?? node.OnTap;
                 var labelAnim = GetProp(node, "animateOnTap");
                 if (labelAnim is not null)
@@ -1660,7 +1669,7 @@ public class LiveDesktopAppWindow : Window
                     var hit = new Border
                     {
                         Background = Brushes.Transparent,
-                        Child = tb,
+                        Child = labelBody,
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                         Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
                     };
@@ -1682,7 +1691,7 @@ public class LiveDesktopAppWindow : Window
                     var hit = new Border
                     {
                         Background = Brushes.Transparent,
-                        Child = tb,
+                        Child = labelBody,
                         Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
                     };
                     WireMvuSelectableChrome(
@@ -1695,7 +1704,7 @@ public class LiveDesktopAppWindow : Window
                 }
                 else
                 {
-                    control = tb;
+                    control = labelBody;
                 }
                 break;
             }
@@ -2035,6 +2044,40 @@ public class LiveDesktopAppWindow : Window
                 if (GetProp(node, "onChange") is StBlock cbChange)
                     cb.IsCheckedChanged += (_, _) => EnqueueMvuWork(() => cbChange.Value(cb.IsChecked == true));
                 control = cb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ProgressBar":
+            {
+                // MAUI ProgressBar.Progress — determinate fill in [min, max] (default 0..1).
+                var min = TryGetDoubleProp(node, "min", out var minV) ? minV
+                    : GetDoubleProp(node, "minimum", 0);
+                var max = TryGetDoubleProp(node, "max", out var maxV) ? maxV
+                    : GetDoubleProp(node, "maximum", 1);
+                if (max < min) (min, max) = (max, min);
+                var progress = TryGetDoubleProp(node, "progress", out var progV) ? progV
+                    : GetDoubleProp(node, "value", min);
+                progress = Math.Clamp(progress, min, max);
+                var barHeight = GetDoubleProp(node, "height", 8);
+                var bar = new ProgressBar
+                {
+                    Minimum = min,
+                    Maximum = max,
+                    Value = progress,
+                    Height = Math.Max(4, barHeight),
+                    MinHeight = Math.Max(4, barHeight),
+                    HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
+                    IsHitTestVisible = false
+                };
+                var fill = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (fill is not null)
+                    bar.Foreground = fill;
+                if (TryGetDoubleProp(node, "width", out var barW) && barW > 0)
+                {
+                    bar.Width = barW;
+                    bar.HorizontalAlignment = HorizontalAlignment.Center;
+                }
+                control = bar;
                 handlesOwnBoxStyles = true;
                 break;
             }

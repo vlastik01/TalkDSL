@@ -1684,18 +1684,10 @@ ProgressBarAnimationBehaviorPageApp >> view: model dispatch: dispatch [
             padding: 20;
             spacing: 50;
             add: (Label new text: 'The ProgressBarAnimationBehavior is a behavior that behavior that animates a ProgressBar'; fontSize: 14; color: '#888888'; yourself);
-            add: (Card new
-                width: 360;
-                padding: 0;
-                cornerRadius: 4;
-                backgroundColor: '#FFFFFF';
-                add: (Card new
-                    width: ((model at: #progress) * 360);
-                    height: 12;
-                    padding: 0;
-                    cornerRadius: 4;
-                    backgroundColor: '#90CAF9';
-                    yourself);
+            add: (ProgressBar new
+                progress: (model at: #progress);
+                height: 12;
+                foregroundColor: '#90CAF9';
                 yourself);
             add: (Button new
                 text: 'Set to 0';
@@ -10086,6 +10078,7 @@ PopupPositionPageApp >> alignFor: pos [
 PopupPositionPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | body layer align |
+    "MAUI PopupPositionPage: 3×3 arrows open a 100×100 green popup at LayoutOptions."
     body := ScrollView new
         alignment: #stretch;
         add: (VerticalStack new
@@ -10120,26 +10113,27 @@ PopupPositionPageApp >> view: model dispatch: dispatch [
     ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
     align := self alignFor: (model at: #lastPopupPosition).
     layer := ModalLayer new
-        backgroundColor: '#66000000';
+        backgroundColor: '#00000000';
         horizontalAlignment: (align at: #h);
         verticalAlignment: (align at: #v);
         onDismiss: [ dispatch value: #closePopup ];
         add: (Card new
-            padding: 20;
-            cornerRadius: 12;
-            backgroundColor: '#FFFFFF';
-            borderThickness: 0;
-            add: (VerticalStack new
-                spacing: 12;
-                add: (Label new text: ('Popup position: ' , (model at: #lastPopupPosition) asString); alignment: #center; color: #black; yourself);
-                add: (Button new
-                    text: 'Close';
-                    padding: 12;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    foregroundColor: '#FFFFFF';
-                    onTap: [ dispatch value: #closePopup ];
-                    yourself);
+            width: 100;
+            height: 100;
+            padding: 0;
+            cornerRadius: 8;
+            backgroundColor: '#008000';
+            borderColor: '#FFFFFF';
+            borderThickness: 1;
+            shadowColor: '#000000';
+            shadowOpacity: 0.4;
+            shadowRadius: 10;
+            shadowOffset: '0,4';
+            add: (Label new
+                text: 'This Text Should Be Centered';
+                alignment: #center;
+                color: '#FFFFFF';
+                fontSize: 12;
                 yourself);
             yourself);
         yourself.
@@ -10297,7 +10291,8 @@ PopupsPageApp >> init [
         #xamlBindingMessage -> 'This popup''s XAML sets a view model as its BindingContext and binds the title and this message to it.'.
         #isAlertOpen -> false.
         #alertTitle -> ''.
-        #alertBody -> ''
+        #alertBody -> ''.
+        #drillModel -> nil
     }
 ]
 
@@ -10342,8 +10337,15 @@ PopupsPageApp >> update: msg model: model [
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
         "sampleDelay always wraps as #sampleMsg for AppShell. When Live launches
-         this page as the root MVU app, unwrap here or the tick never arrives."
-        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
+         this page as the root MVU app, unwrap here or the tick never arrives.
+         While a drill-in page is open, forward ticks into #drillModel."
+        #sampleMsg -> [
+            | nav |
+            nav := ((model at: #navigateTo) == nil) ifTrue: [ '' ] ifFalse: [ (model at: #navigateTo) asString ].
+            (nav size > 0)
+                ifTrue: [ self forwardDrillMsg: (msg at: #msg) model: model ]
+                ifFalse: [ self update: (msg at: #msg) model: model ]
+        ].
         #closePopup -> [
             (model
                 at: #isPopupOpen putImmutable: false)
@@ -10516,29 +10518,28 @@ PopupsPageApp >> update: msg model: model [
             self openModalNavFrom: model
         ].
         #handlePopupPositionButtonClicked -> [
-            | next |
-            next := model at: #status putImmutable: 'Open PopupPosition'.
-            next at: #navigateTo putImmutable: 'PopupPosition'
+            self openDrill: 'PopupPosition' status: 'Open PopupPosition' model: model
         ].
         #handlePopupLayoutAlignmentButtonClicked -> [
-            | next |
-            next := model at: #status putImmutable: 'Open PopupLayoutAlignment'.
-            next at: #navigateTo putImmutable: 'PopupLayoutAlignment'
+            self openDrill: 'PopupLayoutAlignment' status: 'Open PopupLayoutAlignment' model: model
         ].
         #handlePopupSizingIssuesButtonClicked -> [
-            | next |
-            next := model at: #status putImmutable: 'Open PopupSizingIssues'.
-            next at: #navigateTo putImmutable: 'PopupSizingIssues'
+            self openDrill: 'PopupSizingIssues' status: 'Open PopupSizingIssues' model: model
         ].
         #handleShowPopupInAppearingButtonClicked -> [
-            | next |
-            next := model at: #status putImmutable: 'Open ShowPopupInOnAppearing'.
-            next at: #navigateTo putImmutable: 'ShowPopupInOnAppearing'
+            self openDrill: 'ShowPopupInOnAppearing' status: 'Open ShowPopupInOnAppearing' model: model
         ].
         #handleStylePopupButtonClicked -> [
+            self openDrill: 'StylePopup' status: 'Open StylePopup' model: model
+        ].
+        #drillMsg -> [
+            self forwardDrillMsg: (msg at: #msg) model: model
+        ].
+        #closeDrill -> [
             | next |
-            next := model at: #status putImmutable: 'Open StylePopup'.
-            next at: #navigateTo putImmutable: 'StylePopup'
+            next := model at: #navigateTo putImmutable: ''.
+            next := next at: #drillModel putImmutable: nil.
+            next at: #status putImmutable: ''
         ].
         #handleDisappearingPopupClicked -> [
             self openKind: 'disappearing' title: 'OnDisappearing Popup' body: 'This popup is shown from a modal page that observes disappearing.' outside: true model: model
@@ -10571,6 +10572,78 @@ PopupsPageApp >> openModalNavFrom: model [
     next := model at: #modalNavOpen putImmutable: true.
     next := next at: #isPopupOpen putImmutable: false.
     ^ next at: #status putImmutable: 'Modal navigation page'
+]
+
+PopupsPageApp >> drillClassFor: name [
+    <protocol: 'ui-views'>
+    "Same mapping as AppShellApp classForSample: for popup drill-in pages."
+    ^ name asString match: #{
+        'PopupPosition' -> [ PopupPositionPageApp ].
+        'PopupLayoutAlignment' -> [ PopupLayoutAlignmentPageApp ].
+        'PopupSizingIssues' -> [ PopupSizingIssuesPageApp ].
+        'ShowPopupInOnAppearing' -> [ ShowPopupInOnAppearingPageApp ].
+        'StylePopup' -> [ StylePopupPageApp ].
+        #_ -> [ nil ]
+    }
+]
+
+PopupsPageApp >> openDrill: name status: statusText model: model [
+    <protocol: 'mvu-lifecycle'>
+    | page next |
+    "AppShell consumes #navigateTo. When Live launches PopupsPageApp alone, keep
+     #drillModel so view: can host the destination page inline."
+    page := self drillClassFor: name.
+    next := model at: #status putImmutable: statusText.
+    next := next at: #navigateTo putImmutable: name.
+    next := next at: #isPopupOpen putImmutable: false.
+    (page == nil) ifTrue: [ ^ next at: #drillModel putImmutable: nil ].
+    ^ next at: #drillModel putImmutable: (page new init)
+]
+
+PopupsPageApp >> forwardDrillMsg: inner model: model [
+    <protocol: 'mvu-lifecycle'>
+    | dest page res cmd drill next |
+    dest := (model at: #navigateTo) asString.
+    (dest size = 0) ifTrue: [ ^ model ].
+    page := self drillClassFor: dest.
+    (page == nil) ifTrue: [ ^ model ].
+    res := page new update: inner model: (model at: #drillModel).
+    cmd := res cmd.
+    drill := (cmd == nil) ifTrue: [ res ] ifFalse: [ res model ].
+    next := model at: #drillModel putImmutable: drill.
+    (cmd == nil) ifTrue: [ ^ next ].
+    ^ next withCmd: cmd
+]
+
+PopupsPageApp >> drillView: name model: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | page body |
+    page := self drillClassFor: name.
+    (page == nil) ifTrue: [
+        ^ Label new text: ('Unknown drill ' , name); color: '#B00020'; yourself
+    ].
+    body := page new
+        view: (model at: #drillModel)
+        dispatch: [ :m | dispatch value: #{ #type -> #drillMsg. #msg -> m } ].
+    ^ DockPanel new
+        backgroundColor: '#FFFFFF';
+        add: (HorizontalStack new
+            dock: #top;
+            padding: 10;
+            spacing: 12;
+            backgroundColor: '#FFFFFF';
+            add: (Button new
+                text: 'Back';
+                padding: 8;
+                cornerRadius: 8;
+                backgroundColor: '#F2F2F7';
+                foregroundColor: '#1C1C1E';
+                onTap: [ dispatch value: #closeDrill ];
+                yourself);
+            add: (Label new text: name; alignment: #center; fontSize: 17; bold; color: '#1C1C1E'; yourself);
+            yourself);
+        add: body;
+        yourself
 ]
 
 PopupsPageApp >> galleryButton: label msg: msgSymbol dispatch: dispatch [
@@ -10609,7 +10682,7 @@ PopupsPageApp >> popupFrame: bg content: content [
 
 PopupsPageApp >> popupFrame: bg width: width height: height content: content [
     <protocol: 'ui-views'>
-    "MAUI Popup defaults: padding 15, radius 20, LightGray stroke, shadow, 30pt margin."
+    "MAUI Popup defaults: content-sized (not stretch), padding 15, radius 20, LightGray stroke, shadow, 30pt margin."
     | card |
     card := Card new
         padding: 15;
@@ -10621,7 +10694,7 @@ PopupsPageApp >> popupFrame: bg width: width height: height content: content [
         shadowOpacity: 0.8;
         shadowRadius: 40;
         shadowOffset: '20,20';
-        alignment: ((width == nil) ifTrue: [ #stretch ] ifFalse: [ #center ]);
+        alignment: #center;
         margin: 30;
         add: content;
         yourself.
@@ -10796,12 +10869,17 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
                 yourself)
         ].
         'updating' -> [
-            self popupFrame: '#FFFFFF' content: (VerticalStack new
+            "MAUI UpdatingPopup: content-sized VerticalStack, MinimumHeightRequest 350, centered buttons."
+            self popupFrame: '#FFFFFF' width: 320 height: 350 content: (VerticalStack new
                 spacing: 6;
                 add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
                 add: (self popupDivider);
                 add: (Label new text: body; alignment: #center; color: #black; yourself);
-                add: (Label new text: ('Progress ' , (((model at: #popupProgress) asNumber * 100) asInteger asString) , '%'); alignment: #center; color: #black; yourself);
+                add: (ProgressBar new
+                    progress: (model at: #popupProgress);
+                    height: 8;
+                    foregroundColor: '#1976D2';
+                    yourself);
                 add: (self sampleButton: 'Load Another Popup' align: #center msg: #updatingMore dispatch: dispatch);
                 add: (self sampleButton: 'Finish' align: #center msg: #closePopup dispatch: dispatch);
                 yourself)
@@ -10953,7 +11031,11 @@ PopupsPageApp >> resultAlertSheet: model dispatch: dispatch [
 
 PopupsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | body base |
+    | body base nav |
+    nav := ((model at: #navigateTo) == nil) ifTrue: [ '' ] ifFalse: [ (model at: #navigateTo) asString ].
+    "Standalone Live (entry = PopupsPageApp): host drill pages inline. AppShell clears
+     #navigateTo by switching #sample before this view runs."
+    (nav size > 0) ifTrue: [ ^ self drillView: nav model: model dispatch: dispatch ].
     body := ScrollView new
         alignment: #stretch;
         add: (VerticalStack new

@@ -288,6 +288,11 @@ public static class TalkDSLMvuEmitter
                 ctx.EditableKeys.Add(prop.Key);
             }
         }
+        else if (el is "ProgressBar")
+        {
+            if (node.Bindings.TryGetValue("Progress", out var progressBinding) && progressBinding.Path != ".")
+                ctx.EnsureProperty(progressBinding.Path);
+        }
         else if (el is "CheckBox" or "RadioButton")
         {
             if (node.Bindings.TryGetValue("IsChecked", out var isCheckedBinding) && isCheckedBinding.Path != ".")
@@ -905,6 +910,7 @@ public static class TalkDSLMvuEmitter
             "Switch" or "CheckBox" or "RadioButton" => "Switch",
             "Slider" => "Slider",
             "Stepper" => "Stepper",
+            "ProgressBar" => "ProgressBar",
             "CollectionView" or "ListView" or "CarouselView" => "ListView",
             "Picker" => "Picker",
             "Image" => "Image",
@@ -1200,6 +1206,28 @@ public static class TalkDSLMvuEmitter
             case "Stepper":
             {
                 EmitNumericRangeControl(node, ctx, cascades, includeIncrement: true);
+                break;
+            }
+
+            case "ProgressBar":
+            {
+                if (node.Bindings.TryGetValue("Progress", out var progressBinding) && progressBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(progressBinding.Path);
+                    cascades.Insert(0, $"progress: (model at: #{prop.Key})");
+                }
+                else if (TryExtractFirstNumber(node, "Progress", out var litProgress))
+                {
+                    cascades.Insert(0, $"progress: {litProgress}");
+                }
+                else
+                {
+                    cascades.Insert(0, "progress: 0");
+                }
+
+                if (TryExtractColor(node, "ProgressColor", out var progressColor))
+                    cascades.Add($"foregroundColor: {progressColor}");
+                cascades.Add("height: 8");
                 break;
             }
 
@@ -1798,7 +1826,7 @@ public static class TalkDSLMvuEmitter
 
     /// <summary>
     /// Compose remaining high-frequency MAUI controls that lack a 1:1 TalkDSL widget
-    /// (RatingView, Slider, Stepper, MediaElement, ProgressBar, Expander, DrawingView, Ellipse, WebView, lazy views).
+    /// (RatingView, MediaElement, Expander, Ellipse, WebView, lazy views).
     /// </summary>
     private static bool TryEmitDeclarativeStandIn(
         string el,
@@ -1812,8 +1840,6 @@ public static class TalkDSLMvuEmitter
         {
             "RatingView" =>
                 "Label new text: '★★★★☆'; alignment: #center; fontSize: 18; color: '#F9A825'; yourself",
-            "ProgressBar" =>
-                "Card new height: 8; cornerRadius: 4; backgroundColor: '#90CAF9'; yourself",
             "MediaElement" =>
                 "Card new height: 160; cornerRadius: 8; backgroundColor: '#1C1C1E'; padding: 12; add: (Label new text: 'Media'; alignment: #center; color: '#FFFFFF'; yourself); yourself",
             "Expander" =>

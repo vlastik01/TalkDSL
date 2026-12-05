@@ -1253,6 +1253,35 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "ProgressBar",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "progress value min max height foregroundColor",
+            Comment: "Determinate progress track (MAUI ProgressBar). progress:/value: in [min:, max:] (default 0..1).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("ProgressBar", "progress:", "content", false,
+                    "\"Filled amount (MAUI ProgressBar.Progress), typically 0.0–1.0.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("ProgressBar", "value:", "content", false,
+                    "\"Alias for progress: (same numeric fill).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("ProgressBar", "min:", "content", false,
+                    "\"Minimum of the progress range (default 0).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("ProgressBar", "max:", "content", false,
+                    "\"Maximum of the progress range (default 1).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("ProgressBar", "height:", "sizing", false,
+                    "\"Bar thickness in logical pixels.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("ProgressBar", "foregroundColor:", "styling", false,
+                    "\"Fill color (MAUI ProgressColor).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color")
+            }),
+
+        new(
             Name: "Spacer",
             SuperclassName: "View",
             PackageName: UiPackage,
