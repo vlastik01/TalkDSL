@@ -10704,7 +10704,8 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
                 yourself)
         ].
         'openedEvent' -> [
-            "MAUI PopupsPage: PopupOptions Shape RoundRectangle CornerRadius 20, StrokeThickness 20, Stroke Colors.Blue."
+            "MAUI PopupsPage: PopupOptions Shape RoundRectangle CornerRadius 20, StrokeThickness 20, Stroke Colors.Blue.
+             Content-sized + centered (not stretch) so the thick stroke frames the sheet like MAUI."
             (self popupFrame: '#FFFFFF' content: (VerticalStack new
                 spacing: 6;
                 add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
@@ -10713,6 +10714,7 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
                 yourself))
                 borderColor: '#0000FF';
                 borderThickness: 20;
+                alignment: #center;
                 yourself
         ].
         'returnResult' -> [
