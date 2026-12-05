@@ -10546,9 +10546,8 @@ PopupsPageApp >> galleryButton: label msg: msgSymbol dispatch: dispatch [
         fontSize: 14;
         foregroundColor: '#FFFFFF';
         alignment: #stretch;
-        onTap: [ 
-                 self halt.
-                 dispatch value: msgSymbol 
+        onTap: [    
+                dispatch value: msgSymbol 
                ];
         yourself
 ]
@@ -10696,6 +10695,7 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
                 yourself)
         ].
         'transparent' -> [
+            "MAUI TransparentPopup: Transparent fill; default PopupOptions LightGray stroke thickness 2."
             self popupFrame: '#00000000' content: (VerticalStack new
                 spacing: 24;
                 add: (Label new text: body; alignment: #center; color: #black; yourself);
@@ -10704,12 +10704,16 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
                 yourself)
         ].
         'openedEvent' -> [
-            self popupFrame: '#FFFFFF' content: (VerticalStack new
+            "MAUI PopupsPage: PopupOptions Shape RoundRectangle CornerRadius 20, StrokeThickness 20, Stroke Colors.Blue."
+            (self popupFrame: '#FFFFFF' content: (VerticalStack new
                 spacing: 6;
                 add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
                 add: (self popupDivider);
-                add: (Label new text: body; color: #black; yourself);
-                yourself)
+                add: (Label new text: body; alignment: #start; color: #black; yourself);
+                yourself))
+                borderColor: '#0000FF';
+                borderThickness: 20;
+                yourself
         ].
         'returnResult' -> [
             self standardSheet: title body: body bg: '#FFFFFF' button: 'CLOSE' msg: #closeReturnResult dispatch: dispatch

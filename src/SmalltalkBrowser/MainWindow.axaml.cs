@@ -1517,20 +1517,22 @@ public class LiveDesktopAppWindow : Window
                 var cardBorderThickness = TryGetDoubleProp(node, "borderThickness", out var bt)
                     ? bt
                     : (GetProp(node, "borderColor") is null ? 1 : 0);
-                // Transparent / colored touch targets (TouchBehavior) skip the hairline frame.
-                if (cardBg is SolidColorBrush scb && scb.Color.A < 8)
+                // Transparent / touch-target Cards skip the default hairline only when
+                // borderColor: / borderThickness: were not declared (e.g. TouchBehavior).
+                // A Transparent Popup still needs its white / LightGray frame.
+                var borderDeclared =
+                    GetProp(node, "borderColor") is not null || GetProp(node, "borderThickness") is not null;
+                if (!borderDeclared && cardBg is SolidColorBrush scb && scb.Color.A < 8)
                 {
                     cardBorderBrush = Brushes.Transparent;
                     cardBorderThickness = 0;
                 }
-                else if (GetProp(node, "onTap") is not null || GetProp(node, "onLongPress") is not null)
+                else if (!borderDeclared
+                    && (GetProp(node, "onTap") is not null || GetProp(node, "onLongPress") is not null))
                 {
                     // MAUI TouchBehavior layouts rarely show a ContentView hairline.
-                    if (GetProp(node, "borderThickness") is null && GetProp(node, "borderColor") is null)
-                    {
-                        cardBorderBrush = Brushes.Transparent;
-                        cardBorderThickness = 0;
-                    }
+                    cardBorderBrush = Brushes.Transparent;
+                    cardBorderThickness = 0;
                 }
 
                 var card = new Border
