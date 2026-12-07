@@ -13,26 +13,19 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
     <PackageReference Include="Avalonia.AvaloniaEdit" Version="11.4.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+    <PackageReference Include="FlashCap" Version="1.14.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\St2Native.Core\St2Native.Core.csproj" />
   </ItemGroup>
 
   <!-- macOS Live SpeechToText helper (SFSpeechRecognizer + AVAudioEngine). Incremental — skip when up to date. -->
-  <Target Name="BuildLiveSpeechHelper"
-          AfterTargets="Build"
-          Condition="$([MSBuild]::IsOSPlatform('OSX'))"
-          Inputs="$(MSBuildProjectDirectory)/Native/LiveSpeechHelper/main.swift"
-          Outputs="$(OutputPath)LiveSpeechHelper">
+  <Target Name="BuildLiveSpeechHelper" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('OSX'))" Inputs="$(MSBuildProjectDirectory)/Native/LiveSpeechHelper/main.swift" Outputs="$(OutputPath)LiveSpeechHelper">
     <PropertyGroup>
       <_SpeechHelperSrc>$(MSBuildProjectDirectory)/Native/LiveSpeechHelper/main.swift</_SpeechHelperSrc>
       <_SpeechHelperOut>$(OutputPath)LiveSpeechHelper</_SpeechHelperOut>
     </PropertyGroup>
     <!-- -suppress-warnings: installTap is deprecated on macOS 27 but still the supported STT path. -->
-    <Exec Command="swiftc -O -suppress-warnings -o &quot;$(_SpeechHelperOut)&quot; &quot;$(_SpeechHelperSrc)&quot;"
-          IgnoreExitCode="false"
-          ConsoleToMSBuild="false"
-          StandardOutputImportance="Low"
-          StandardErrorImportance="Low" />
+    <Exec Command="swiftc -O -suppress-warnings -o &quot;$(_SpeechHelperOut)&quot; &quot;$(_SpeechHelperSrc)&quot;" IgnoreExitCode="false" ConsoleToMSBuild="false" StandardOutputImportance="Low" StandardErrorImportance="Low" />
   </Target>
 </Project>
