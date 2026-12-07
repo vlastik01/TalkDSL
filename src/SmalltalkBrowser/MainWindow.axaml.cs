@@ -3412,7 +3412,22 @@ public class LiveDesktopAppWindow : Window
             _ = _cameraHost.StopAsync();
         }
 
-        _cameraHost?.HandleCaptureRequest(captureSeq);
+        // Defer capture so we never write files / touch FlashCap buffers mid-tree rebuild.
+        if (captureSeq > 0)
+        {
+            var seq = captureSeq;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed) return;
+                try { _cameraHost?.HandleCaptureRequest(seq); }
+                catch (Exception ex)
+                {
+                    _cameraStatusText = "Capture failed: " + ex.Message;
+                    _stateBar.Text = _cameraStatusText;
+                }
+            }, DispatcherPriority.Background);
+        }
+
         return _cameraPreviewChrome;
     }
 
@@ -3437,15 +3452,23 @@ public class LiveDesktopAppWindow : Window
             {
                 if (_isClosed)
                 {
-                    bmp.Dispose();
+                    try { bmp.Dispose(); } catch { /* ignore */ }
                     return;
                 }
 
+                // Swap source first, dispose previous on next idle so Avalonia is not
+                // still sampling a disposed Bitmap mid-frame (Capture rebuilds race this).
                 var old = _cameraPreviewBitmap;
                 _cameraPreviewBitmap = bmp;
                 if (_cameraPreviewImage is not null)
                     _cameraPreviewImage.Source = bmp;
-                try { old?.Dispose(); } catch { /* ignore */ }
+                if (old is not null)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        try { old.Dispose(); } catch { /* ignore */ }
+                    }, DispatcherPriority.Background);
+                }
             },
             CaptureSaved = path =>
             {

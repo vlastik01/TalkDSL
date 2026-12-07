@@ -18,7 +18,7 @@ internal sealed class LiveCameraPreviewHost : IDisposable
     private long _lastFrameMs;
     private string? _deviceName;
     private int _handledCaptureSeq = -1;
-    private byte[]? _lastJpeg;
+    private byte[]? _lastFrameBytes;
 
     public string? DeviceName
     {
@@ -74,9 +74,10 @@ internal sealed class LiveCameraPreviewHost : IDisposable
                 "No camera found. On macOS grant Camera access for the TalkDSL / Terminal / Cursor host.");
 
         var descriptor = descriptors[0];
+        // Prefer 640×480 for Live preview — 1280×720 RGB BMP frames are ~8MB and stress Avalonia.
         var characteristic =
-            PickCharacteristic(descriptor.Characteristics, 1280, 720)
-            ?? PickCharacteristic(descriptor.Characteristics, 640, 480)
+            PickCharacteristic(descriptor.Characteristics, 640, 480)
+            ?? PickCharacteristic(descriptor.Characteristics, 1280, 720)
             ?? descriptor.Characteristics.FirstOrDefault()
             ?? throw new InvalidOperationException("Camera has no usable video formats.");
 
@@ -126,63 +127,75 @@ internal sealed class LiveCameraPreviewHost : IDisposable
     }
 
     /// <summary>
-    /// When <paramref name="captureSeq"/> advances, write the latest JPEG frame to a temp PNG/JPEG file.
+    /// When <paramref name="captureSeq"/> advances, write a private copy of the latest frame to temp.
+    /// Safe to call from the MVU render path — file IO is posted off-thread.
     /// </summary>
     public void HandleCaptureRequest(int captureSeq)
     {
         if (captureSeq <= 0) return;
-        byte[]? jpeg;
+
+        byte[]? frame;
         lock (_gate)
         {
             if (captureSeq == _handledCaptureSeq) return;
             _handledCaptureSeq = captureSeq;
-            jpeg = _lastJpeg;
+            // Defensive copy — FlashCap reuses the ExtractImage buffer across frames.
+            frame = _lastFrameBytes is null ? null : (byte[])_lastFrameBytes.Clone();
         }
 
-        if (jpeg is null || jpeg.Length == 0)
+        if (frame is null || frame.Length == 0)
         {
             ReportStatus("Capture failed: no frame yet — Start preview first");
             return;
         }
 
-        try
+        _ = Task.Run(() =>
         {
-            var path = Path.Combine(Path.GetTempPath(), $"talkdsl-capture-{captureSeq}.jpg");
-            File.WriteAllBytes(path, jpeg);
-            CaptureSaved?.Invoke(path);
-            ReportStatus("Captured " + path);
-        }
-        catch (Exception ex)
-        {
-            ReportStatus("Capture failed: " + ex.Message);
-        }
+            try
+            {
+                var ext = LooksLikeJpeg(frame) ? "jpg" : LooksLikeBmp(frame) ? "bmp" : "bin";
+                var path = Path.Combine(Path.GetTempPath(), $"talkdsl-capture-{captureSeq}.{ext}");
+                File.WriteAllBytes(path, frame);
+                CaptureSaved?.Invoke(path);
+                ReportStatus("Captured " + path);
+            }
+            catch (Exception ex)
+            {
+                ReportStatus("Capture failed: " + ex.Message);
+                Debug.WriteLine("[LiveCamera] capture: " + ex);
+            }
+        });
     }
 
     private void OnFrame(PixelBufferScope scope)
     {
         try
         {
-            var jpeg = scope.Buffer.ExtractImage();
-            if (jpeg is null || jpeg.Length == 0)
+            // FlashCap reuses the same byte[] for ExtractImage across callbacks — always copy.
+            var raw = scope.Buffer.ExtractImage();
+            if (raw is null || raw.Length == 0)
                 return;
 
+            var owned = new byte[raw.Length];
+            Buffer.BlockCopy(raw, 0, owned, 0, raw.Length);
+
             lock (_gate)
-                _lastJpeg = jpeg;
+                _lastFrameBytes = owned;
 
             var now = Environment.TickCount64;
-            // ~15 fps UI cap — MVU Image updates are expensive.
-            if (now - _lastFrameMs < 66)
+            // ~12 fps UI cap — decoding large BMP frames is expensive.
+            if (now - _lastFrameMs < 80)
                 return;
             if (Interlocked.CompareExchange(ref _frameGate, 1, 0) != 0)
                 return;
             _lastFrameMs = now;
 
-            var copy = jpeg.ToArray();
+            var forUi = owned;
             Dispatcher.UIThread.Post(() =>
             {
                 try
                 {
-                    using var ms = new MemoryStream(copy, writable: false);
+                    using var ms = new MemoryStream(forUi, writable: false);
                     var bmp = new Bitmap(ms);
                     FrameReady?.Invoke(bmp);
                 }
@@ -200,12 +213,15 @@ internal sealed class LiveCameraPreviewHost : IDisposable
         {
             Debug.WriteLine("[LiveCamera] OnFrame: " + ex.Message);
         }
-        finally
-        {
-            // Release ASAP so FlashCap can recycle the buffer.
-            try { scope.ReleaseNow(); } catch { /* ignore */ }
-        }
+        // Do not call scope.ReleaseNow() — FlashCap disposes the scope when the callback returns.
+        // Double-release was observed to abort the process under load (e.g. Capture + rebuild).
     }
+
+    private static bool LooksLikeJpeg(byte[] data)
+        => data.Length > 2 && data[0] == 0xFF && data[1] == 0xD8;
+
+    private static bool LooksLikeBmp(byte[] data)
+        => data.Length > 2 && data[0] == (byte)'B' && data[1] == (byte)'M';
 
     private static VideoCharacteristics? PickCharacteristic(
         IEnumerable<VideoCharacteristics> all,
