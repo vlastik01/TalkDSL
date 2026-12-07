@@ -2,16 +2,21 @@
 
 - **Category:** `Other`
 - **Source:** MAUI CommunityToolkit `CameraView`
-- **Message:** No first-class camera preview widget in MVP; was a placeholder Label.
-- **Status:** Resolved (bundled TalkDSL catalog + `TalkDSLMvuEmitter` Card composition).
+- **Message:** First-class TalkDSL `CameraView`; Live Mac host uses FlashCap / AVFoundation (FaceTime).
+- **Status:** Resolved (bundled TalkDSL catalog + Live host).
 
 ## Implemented Smalltalk
 
-MAUI `CameraView` → dark `Card` preview chrome with camera/zoom/preview Labels. Drive `#isPreviewing` and zoom in `update:model:`.
-
 ```smalltalk
+"In init:"
+^ #{
+    #isPreviewing -> false.
+    #captureSeq -> 0.
+    #cameraNameText -> 'Mac camera'.
+    #status -> ''
+}.
+
 "In update:model:"
-#todoGap -> [ model ].
 #startCameraPreview -> [
     | next |
     next := model at: #isPreviewing putImmutable: true.
@@ -22,36 +27,28 @@ MAUI `CameraView` → dark `Card` preview chrome with camera/zoom/preview Labels
     next := model at: #isPreviewing putImmutable: false.
     next at: #status putImmutable: 'Preview stopped'
 ].
-#zoomIn -> [
-    | next z |
-    z := (model at: #currentZoom) + 0.1.
-    next := model at: #currentZoom putImmutable: z.
-    next at: #currentZoomText putImmutable: ('Zoom: ' , z asString)
-].
-#zoomOut -> [
-    | next z |
-    z := (model at: #currentZoom) - 0.1.
-    (z < 1) ifTrue: [ z := 1 ].
-    next := model at: #currentZoom putImmutable: z.
-    next at: #currentZoomText putImmutable: ('Zoom: ' , z asString)
+#captureImage -> [
+    | next seq |
+    ((model at: #isPreviewing) == true) ifFalse: [
+        ^ model at: #status putImmutable: 'Start preview before capture'
+    ].
+    seq := ((model at: #captureSeq) asNumber asInteger) + 1.
+    next := model at: #captureSeq putImmutable: seq.
+    next at: #status putImmutable: ('Capture #' , seq asString)
 ].
 
 "In view:dispatch:"
-add: (Card new
-    backgroundColor: '#1C1C1E';
-    cornerRadius: 12;
-    padding: 16;
-    height: 220;
-    add: (VerticalStack new
-        spacing: 8;
-        add: (Label new text: 'Camera'; alignment: #center; fontSize: 18; bold; color: '#FFFFFF'; yourself);
-        add: (Label new text: (((model at: #isPreviewing) == true) ifTrue: [ 'Preview on' ] ifFalse: [ 'Preview off' ]); alignment: #center; fontSize: 14; color: '#90CAF9'; yourself);
-        add: (Label new text: ('Zoom: ' , (model at: #currentZoom) asString); alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself);
-        yourself);
-    yourself);
+add: (CameraView new
+    isPreviewing: ((model at: #isPreviewing) == true);
+    cameraName: (model at: #cameraNameText);
+    captureSeq: (model at: #captureSeq);
+    height: 280;
+    yourself).
 ```
 
 ## Host / emitter notes
 
-- Prefer declarative `Card` chrome over native camera handlers.
-- Optional later: platform camera interop; keep torch/zoom/preview in MVU.
+- Live Avalonia: `LiveCameraPreviewHost` + FlashCap enumerates AVFoundation devices (FaceTime HD Camera).
+- `isPreviewing: true` starts capture; `false` stops. Increment `captureSeq:` to save a JPEG under `/tmp`.
+- macOS must allow Camera for the host process (Cursor / Terminal / TalkDSL). A system permission prompt appears on first Start.
+- Remigrate emits `CameraView new isPreviewing: …`.

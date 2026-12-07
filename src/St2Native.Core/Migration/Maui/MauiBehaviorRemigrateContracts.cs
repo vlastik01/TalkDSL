@@ -82,6 +82,10 @@ public static class MauiBehaviorRemigrateContracts
             ["ProgressBar new", "progress: (model at: #progress)", "height: 8"],
             []),
         new(
+            "RadioButton",
+            ["RadioButton new", "isChecked:", "group:", "text:"],
+            []),
+        new(
             "TouchBehavior",
             ["onTap:", "onLongPress:", "animateOnTap:", "hoveredScale:", "hoveredBackgroundColor:"],
             ["increaseTouchCount", "increaseLongPressCount"]),
@@ -519,6 +523,16 @@ public static class MauiBehaviorRemigrateContracts
                 "lineColor:"
             ],
             ["addNewLine", "clearLines", "loadPointsButtonClicked"]),
+        new(
+            "CameraView",
+            [
+                "CameraView new",
+                "isPreviewing:",
+                "captureSeq:",
+                "startCameraPreview",
+                "stopCameraPreview"
+            ],
+            ["startCameraPreview", "stopCameraPreview", "captureImage"]),
         new(
             "ImageView",
             [

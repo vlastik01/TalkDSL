@@ -876,9 +876,9 @@ public static class TalkDSLMvuEmitter
         if (el.Equals("ActivityIndicator", StringComparison.OrdinalIgnoreCase))
             return EmitActivityIndicatorAsBusyLabel(node, ctx, diagnostics);
 
-        // CameraView → dark Card preview chrome (no native camera host in MVP).
+        // CameraView → first-class preview widget (Live Mac host uses FlashCap / AVFoundation).
         if (el.Equals("CameraView", StringComparison.OrdinalIgnoreCase))
-            return EmitCameraViewAsPreviewCard(node, ctx, diagnostics);
+            return EmitCameraView(node, ctx, diagnostics);
 
         // DrawingView / CanvasView → first-class ink canvas widget.
         if (el.Equals("DrawingView", StringComparison.OrdinalIgnoreCase) ||
@@ -907,7 +907,8 @@ public static class TalkDSLMvuEmitter
             "AvatarView" => "AvatarView",
             "Entry" or "Editor" or "SearchBar" => "TextField",
             "DatePicker" => "DatePicker",
-            "Switch" or "CheckBox" or "RadioButton" => "Switch",
+            "Switch" or "CheckBox" => "Switch",
+            "RadioButton" => "RadioButton",
             "Slider" => "Slider",
             "Stepper" => "Stepper",
             "ProgressBar" => "ProgressBar",
@@ -1172,24 +1173,48 @@ public static class TalkDSLMvuEmitter
                         "MAUI <CheckBox> composed as Switch (IsChecked → isOn:).",
                         "Prefer Switch isOn:/onChange:; optional later: first-class CheckBox widget."));
                 }
+                break;
+            }
 
-                var isRadio = el.Equals("RadioButton", StringComparison.OrdinalIgnoreCase);
-                if (isRadio)
+            case "RadioButton":
+            {
+                if (node.Bindings.TryGetValue("IsChecked", out var radioChecked) && radioChecked.Path != ".")
                 {
-                    var radioLabel = ResolveTextExpression(node, ctx, fallback: "");
-                    if (radioLabel == "''" && node.Attributes.TryGetValue("Content", out var contentLit))
-                        radioLabel = MauiNaming.EscapeSmalltalkString(
-                            contentLit.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
-                    if (radioLabel != "''" && !cascades.Any(c => c.StartsWith("text:", StringComparison.Ordinal)))
-                        cascades.Add($"text: {radioLabel}");
-                    diagnostics.Add(new MauiMigrationDiagnostic(
-                        MauiDiagnosticSeverity.Info,
-                        node.SourceFile,
-                        node.Line,
-                        "RadioButton",
-                        "MAUI <RadioButton> composed as Switch (IsChecked → isOn:; Content → text:).",
-                        "Prefer Switch isOn:/text:/onChange:; exclusive groups stay in update:model:."));
+                    var prop = ctx.EnsureProperty(radioChecked.Path, isBoolean: true);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"isChecked: (model at: #{prop.Key})");
+                    cascades.Add(
+                        $"onChange: [ :on | (on == true) ifTrue: [ dispatch value: #{{ #type -> #{setterSym}. #value -> true }} ] ]");
                 }
+                else if (node.Attributes.TryGetValue("IsChecked", out var litChecked) &&
+                         litChecked.Equals("True", StringComparison.OrdinalIgnoreCase))
+                {
+                    cascades.Insert(0, "isChecked: true");
+                }
+                else
+                {
+                    cascades.Insert(0, "isChecked: false");
+                }
+
+                var radioLabel = ResolveTextExpression(node, ctx, fallback: "");
+                if (radioLabel == "''" && node.Attributes.TryGetValue("Content", out var contentLit))
+                    radioLabel = MauiNaming.EscapeSmalltalkString(
+                        contentLit.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
+                if (radioLabel != "''" && !cascades.Any(c => c.StartsWith("text:", StringComparison.Ordinal)))
+                    cascades.Add($"text: {radioLabel}");
+
+                if (node.Attributes.TryGetValue("GroupName", out var groupName) &&
+                    !string.IsNullOrWhiteSpace(groupName))
+                    cascades.Add($"group: {MauiNaming.EscapeSmalltalkString(groupName)}");
+
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    "RadioButton",
+                    "MAUI <RadioButton> → TalkDSL RadioButton (isChecked:/text:/group:/onChange:).",
+                    "Keep exclusive selection in update:model:; fire onChange only when checked."));
                 break;
             }
 
@@ -1961,31 +1986,24 @@ public static class TalkDSLMvuEmitter
     }
 
     /// <summary>
-    /// Compose MAUI <c>CameraView</c> as a dark preview <c>Card</c> with status Labels
-    /// (declarative stand-in until a native camera host exists). Preview/torch/zoom stay in MVU.
+    /// Emit MAUI <c>CameraView</c> as first-class TalkDSL <c>CameraView</c>.
+    /// Live Mac host binds <c>isPreviewing:</c> to FlashCap / AVFoundation.
     /// </summary>
-    private static string EmitCameraViewAsPreviewCard(
+    private static string EmitCameraView(
         MauiXamlNode node,
         PageEmitContext ctx,
         List<MauiMigrationDiagnostic> diagnostics)
     {
         ctx.WidgetsMapped++;
-        var cascades = new List<string>
-        {
-            "backgroundColor: '#1C1C1E'",
-            "cornerRadius: 12",
-            "padding: 16"
-        };
+        var cascades = new List<string>();
 
         if (TryExtractFirstNumber(node, "HeightRequest", out var height))
             cascades.Add($"height: {height}");
         else
-            cascades.Add("height: 220");
+            cascades.Add("height: 280");
 
         if (TryExtractFirstNumber(node, "WidthRequest", out var width))
             cascades.Add($"width: {width}");
-
-        AppendCommonVisualProps(node, cascades, diagnostics);
 
         // Ensure common CameraView binding keys exist on the model when present on the node.
         if (node.Bindings.TryGetValue("IsTorchOn", out var torch) && torch.Path != ".")
@@ -1997,38 +2015,23 @@ public static class TalkDSLMvuEmitter
         if (node.Bindings.TryGetValue("CameraFlashMode", out var flash) && flash.Path != ".")
             ctx.EnsureProperty(flash.Path, isBoolean: false);
 
-        ctx.EnsureProperty("isPreviewing", isBoolean: true);
+        var previewProp = ctx.EnsureProperty("isPreviewing", isBoolean: true);
+        cascades.Insert(0, $"isPreviewing: ((model at: #{previewProp.Key}) == true)");
+        cascades.Add("cameraName: 'Mac camera'");
+        cascades.Add("captureSeq: (model at: #captureSeq)");
+        ctx.EnsureProperty("captureSeq", isBoolean: false);
 
-        var zoomExpr = ctx.PropsByKey.ContainsKey("currentZoom")
-            ? "(model at: #currentZoom) asString"
-            : ctx.PropsByKey.ContainsKey("zoomFactor")
-                ? "(model at: #zoomFactor) asString"
-                : "'1'";
-
-        var cameraExpr = ctx.PropsByKey.ContainsKey("cameraNameText")
-            ? "(model at: #cameraNameText) asString"
-            : ctx.PropsByKey.ContainsKey("selectedCamera")
-                ? "(model at: #selectedCamera) asString"
-                : "'Camera'";
+        AppendCommonVisualProps(node, cascades, diagnostics);
 
         diagnostics.Add(new MauiMigrationDiagnostic(
             MauiDiagnosticSeverity.Info,
             node.SourceFile,
             node.Line,
             "CameraView",
-            "MAUI <CameraView> composed as Card preview chrome (no native camera host yet).",
-            "Drive #isPreviewing / zoom / torch in update:model:; optional later: platform camera interop."));
+            "MAUI <CameraView> → TalkDSL CameraView (Live Mac: FlashCap / AVFoundation).",
+            "Drive #isPreviewing / #captureSeq in update:model:; grant Camera permission on macOS."));
 
-        var inner =
-            "VerticalStack new spacing: 8; " +
-            "add: (Label new text: 'Camera'; alignment: #center; fontSize: 18; bold; color: '#FFFFFF'; yourself); " +
-            $"add: (Label new text: {cameraExpr}; alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself); " +
-            "add: (Label new text: (((model at: #isPreviewing) == true) ifTrue: [ 'Preview on' ] ifFalse: [ 'Preview off' ]); alignment: #center; fontSize: 14; color: '#90CAF9'; yourself); " +
-            $"add: (Label new text: ('Zoom: ' , {zoomExpr}); alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself); " +
-            "yourself";
-
-        return "Card new " + string.Join("; ", cascades) +
-               $"; add: ({inner}); yourself";
+        return "CameraView new " + string.Join("; ", cascades) + "; yourself";
     }
 
     private static bool IsAttachmentElementName(string name)

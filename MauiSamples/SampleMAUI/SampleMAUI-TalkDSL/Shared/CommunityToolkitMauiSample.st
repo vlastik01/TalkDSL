@@ -8260,11 +8260,12 @@ CameraViewPageApp >> init [
         #supportedResolutions -> #( ).
         #currentZoom -> 1.0.
         #isPreviewing -> false.
-        #cameraNameText -> 'No camera'.
+        #cameraNameText -> 'Mac camera'.
         #zoomRangeText -> ''.
         #currentZoomText -> 'Zoom: 1'.
         #flashModeText -> ''.
         #resolutionText -> ''.
+        #captureSeq -> 0.
         #status -> ''
     }
 ]
@@ -8305,7 +8306,13 @@ CameraViewPageApp >> update: msg model: model [
             next at: #status putImmutable: 'Preview stopped'
         ].
         #captureImage -> [
-            model at: #status putImmutable: 'Capture deferred (no camera host)'
+            | next seq |
+            ((model at: #isPreviewing) == true) ifFalse: [
+                ^ model at: #status putImmutable: 'Start preview before capture'
+            ].
+            seq := ((model at: #captureSeq) asNumber asInteger) + 1.
+            next := model at: #captureSeq putImmutable: seq.
+            next at: #status putImmutable: ('Capture #' , seq asString)
         ].
         #_ -> [ model ]
     }
@@ -8313,24 +8320,16 @@ CameraViewPageApp >> update: msg model: model [
 
 CameraViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | previewing |
-    previewing := (model at: #isPreviewing) == true.
+    "Live Mac host: CameraView isPreviewing: drives FlashCap / FaceTime preview."
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
             padding: 12;
-            add: (Card new
-                backgroundColor: '#1C1C1E';
-                cornerRadius: 12;
-                padding: 16;
-                height: 240;
-                add: (VerticalStack new
-                    spacing: 8;
-                    add: (Label new text: 'Camera preview'; alignment: #center; fontSize: 18; bold; color: '#FFFFFF'; yourself);
-                    add: (Label new text: (model at: #cameraNameText) asString; alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself);
-                    add: (Label new text: (previewing ifTrue: [ 'Preview on' ] ifFalse: [ 'Preview off' ]); alignment: #center; fontSize: 14; color: '#90CAF9'; yourself);
-                    add: (Label new text: ('Zoom: ' , (model at: #currentZoom) asString); alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself);
-                    yourself);
+            add: (CameraView new
+                isPreviewing: ((model at: #isPreviewing) == true);
+                cameraName: (model at: #cameraNameText);
+                captureSeq: (model at: #captureSeq);
+                height: 280;
                 yourself);
             add: (Label new text: (model at: #flashModeText) asString; color: #black; yourself);
             add: (Label new text: (model at: #resolutionText) asString; color: #black; yourself);
@@ -9948,15 +9947,15 @@ PopupLayoutAlignmentPageApp >> alignSymbol: name [
     }
 ]
 
-PopupLayoutAlignmentPageApp >> optionButton: label selected: selected msg: msgSymbol value: value dispatch: dispatch [
+PopupLayoutAlignmentPageApp >> radio: label selected: selected group: groupName msg: msgSymbol value: value dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ Button new
+    "MAUI RadioButton + Content caption; exclusive via group:."
+    ^ RadioButton new
         text: label;
-        padding: 8;
-        cornerRadius: 6;
-        backgroundColor: (selected ifTrue: [ '#1976D2' ] ifFalse: [ '#E0E0E0' ]);
-        foregroundColor: (selected ifTrue: [ '#FFFFFF' ] ifFalse: [ '#000000' ]);
-        onTap: [ dispatch value: #{ #type -> msgSymbol. #value -> value } ];
+        isChecked: selected;
+        group: groupName;
+        color: '#1C1C1E';
+        onChange: [ :on | (on == true) ifTrue: [ dispatch value: #{ #type -> msgSymbol. #value -> value } ] ];
         yourself
 ]
 
@@ -9978,17 +9977,17 @@ PopupLayoutAlignmentPageApp >> view: model dispatch: dispatch [
             yourself);
         add: (Label new text: 'HorizontalOptions'; bold; color: #black; yourself);
         add: (HorizontalStack new
-            spacing: 5;
-            add: (self optionButton: 'Start' selected: (((model at: #horizontal) asString) = 'Start') msg: #setHorizontal value: 'Start' dispatch: dispatch);
-            add: (self optionButton: 'Center' selected: (((model at: #horizontal) asString) = 'Center') msg: #setHorizontal value: 'Center' dispatch: dispatch);
-            add: (self optionButton: 'End' selected: (((model at: #horizontal) asString) = 'End') msg: #setHorizontal value: 'End' dispatch: dispatch);
+            spacing: 24;
+            add: (self radio: 'Start' selected: (((model at: #horizontal) asString) = 'Start') group: 'HorizontalLayoutOptions' msg: #setHorizontal value: 'Start' dispatch: dispatch);
+            add: (self radio: 'Center' selected: (((model at: #horizontal) asString) = 'Center') group: 'HorizontalLayoutOptions' msg: #setHorizontal value: 'Center' dispatch: dispatch);
+            add: (self radio: 'End' selected: (((model at: #horizontal) asString) = 'End') group: 'HorizontalLayoutOptions' msg: #setHorizontal value: 'End' dispatch: dispatch);
             yourself);
         add: (Label new text: 'VerticalOptions'; bold; color: #black; yourself);
         add: (HorizontalStack new
-            spacing: 5;
-            add: (self optionButton: 'Start' selected: (((model at: #vertical) asString) = 'Start') msg: #setVertical value: 'Start' dispatch: dispatch);
-            add: (self optionButton: 'Center' selected: (((model at: #vertical) asString) = 'Center') msg: #setVertical value: 'Center' dispatch: dispatch);
-            add: (self optionButton: 'End' selected: (((model at: #vertical) asString) = 'End') msg: #setVertical value: 'End' dispatch: dispatch);
+            spacing: 24;
+            add: (self radio: 'Start' selected: (((model at: #vertical) asString) = 'Start') group: 'VerticalLayoutOptions' msg: #setVertical value: 'Start' dispatch: dispatch);
+            add: (self radio: 'Center' selected: (((model at: #vertical) asString) = 'Center') group: 'VerticalLayoutOptions' msg: #setVertical value: 'Center' dispatch: dispatch);
+            add: (self radio: 'End' selected: (((model at: #vertical) asString) = 'End') group: 'VerticalLayoutOptions' msg: #setVertical value: 'End' dispatch: dispatch);
             yourself);
         add: (Button new
             text: 'Show Popup';

@@ -88,6 +88,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("Slider", subjects);
         Assert.Contains("Stepper", subjects);
         Assert.Contains("ProgressBar", subjects);
+        Assert.Contains("RadioButton", subjects);
         Assert.Contains("TouchBehavior", subjects);
         Assert.Contains("ImageTouchBehavior", subjects);
         Assert.Contains("ByteArrayToImageSourceConverter", subjects);
@@ -147,6 +148,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("NavigationBar", subjects);
         Assert.Contains("MediaElement", subjects);
         Assert.Contains("DrawingView", subjects);
+        Assert.Contains("CameraView", subjects);
         Assert.Contains("ImageView", subjects);
         Assert.Contains("SemanticOrderView", subjects);
         Assert.Contains("RatingViewXaml", subjects);
@@ -327,6 +329,31 @@ public class MauiBehaviorRemigrateContractTests
                 </ContentPage>
                 """,
                 "namespace Test;\npublic partial class ProgressBarViewModel { public double Progress { get; set; } = 0.25; }\n"),
+
+            "RadioButton" => (
+                "RadioButtonPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.RadioButtonPage"
+                             x:DataType="local:RadioButtonViewModel">
+                    <HorizontalStackLayout Spacing="24">
+                        <RadioButton Content="Start" IsChecked="{Binding IsStart}" GroupName="HorizontalLayoutOptions" />
+                        <RadioButton Content="Center" IsChecked="{Binding IsCenter}" GroupName="HorizontalLayoutOptions" />
+                        <RadioButton Content="End" IsChecked="{Binding IsEnd}" GroupName="HorizontalLayoutOptions" />
+                    </HorizontalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class RadioButtonViewModel {
+                    public bool IsStart { get; set; } = true;
+                    public bool IsCenter { get; set; }
+                    public bool IsEnd { get; set; }
+                }
+                """),
 
             "TouchBehavior" => (
                 "TouchBehaviorPage",
@@ -2483,6 +2510,37 @@ public class MauiBehaviorRemigrateContractTests
                     [RelayCommand] void AddNewLine() { }
                     [RelayCommand] void ClearLines() { }
                     [RelayCommand] void LoadPointsButtonClicked() { }
+                }
+                """),
+
+            "CameraView" => (
+                "CameraViewPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.CameraViewPage"
+                             x:DataType="local:CameraViewViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <mct:CameraView HeightRequest="280" />
+                        <Button Text="Start" Command="{Binding StartCameraPreviewCommand}" />
+                        <Button Text="Stop" Command="{Binding StopCameraPreviewCommand}" />
+                        <Button Text="Capture" Command="{Binding CaptureImageCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class CameraViewViewModel {
+                    public bool IsPreviewing { get; set; }
+                    public int CaptureSeq { get; set; }
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void StartCameraPreview() { IsPreviewing = true; }
+                    [RelayCommand] void StopCameraPreview() { IsPreviewing = false; }
+                    [RelayCommand] void CaptureImage() { CaptureSeq++; }
                 }
                 """),
 

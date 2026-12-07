@@ -1491,6 +1491,35 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "CameraView":
+            {
+                // Generated desktop runtime: dark preview chrome. Live Mac host uses FlashCap.
+                var camH = Math.Max(120, node.DoubleProp("height", 280));
+                var previewing = node.BoolProp("isPreviewing");
+                var camName = node.StringProp("cameraName", "Camera");
+                control = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#1C1C1E")),
+                    CornerRadius = new CornerRadius(12),
+                    Height = camH,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Child = new TextBlock
+                    {
+                        Text = previewing
+                            ? ("Camera preview (desktop stub) · " + camName)
+                            : ("Preview off · " + camName),
+                        Foreground = new SolidColorBrush(Color.Parse("#90CAF9")),
+                        FontSize = 13,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextAlignment = TextAlignment.Center,
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(12)
+                    }
+                };
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ProgressBar":
             {
                 var min = node.DoubleProp("min", 0);
@@ -1651,6 +1680,35 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 if (cbChange is not null)
                     cb.IsCheckedChanged += (_, _) => TalkDSLRuntime.CallBlock(cbChange, cb.IsChecked == true);
                 control = cb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "RadioButton":
+            {
+                var isChecked = node.BoolProp("isChecked") || node.BoolProp("isOn");
+                var rb = new RadioButton
+                {
+                    IsChecked = isChecked,
+                    Content = node.StringProp("text", ""),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var group = node.StringProp("group", "");
+                if (string.IsNullOrWhiteSpace(group))
+                    group = node.StringProp("groupName", "");
+                if (!string.IsNullOrWhiteSpace(group))
+                    rb.GroupName = group;
+                var rbFg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
+                if (rbFg is not null) rb.Foreground = rbFg;
+                var rbChange = node.GetProp("onChange");
+                if (rbChange is not null)
+                {
+                    rb.IsCheckedChanged += (_, _) =>
+                    {
+                        if (rb.IsChecked != true) return;
+                        TalkDSLRuntime.CallBlock(rbChange, true);
+                    };
+                }
+                control = rb;
                 handlesOwnBoxStyles = true;
                 break;
             }

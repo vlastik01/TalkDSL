@@ -1,43 +1,39 @@
 # Migration gap — RadioButton
 
 - **Category:** `Other`
-- **Source:** MAUI `RadioButton` (e.g. StatusBarBehaviorPage)
-- **Message:** No RadioButton widget in MVP; placeholder Label.
+- **Source:** MAUI `RadioButton` (e.g. PopupLayoutAlignmentPage, StatusBarBehaviorPage)
+- **Message:** First-class TalkDSL `RadioButton` (Avalonia RadioButton).
 - **Status:** Resolved (bundled TalkDSL catalog). Sibling `RadioButton_*` share subject.
 
 ## Implemented Smalltalk
 
-Mutually exclusive choice via `#statusBarStyle` (`#LightContent`, `#DarkContent`, `#Default`) and three `Button`s (or `Switch` only when a single bool).
-
 ```smalltalk
-"In init:"
-^ #{
-    #statusBarStyle -> #Default.
-    #isLightContentChecked -> false.
-    #isDarkContentChecked -> false.
-    #isDefaultChecked -> true
-}.
-
-"In update:model:"
-#setStatusBarStyle -> [
-    | style |
-    style := msg at: #value.
-    model
-        at: #statusBarStyle putImmutable: style;
-        at: #isLightContentChecked putImmutable: (style == #LightContent).
-        "… sync other flags …"
-].
-
-"In view:dispatch:"
+"In view:dispatch: — exclusive HorizontalOptions group"
 add: (HorizontalStack new
-    spacing: 15;
-    add: (Button new text: 'LightContent'; onTap: [ dispatch value: #{ #type -> #setStatusBarStyle. #value -> #LightContent } ]; yourself);
-    add: (Button new text: 'DarkContent'; onTap: [ dispatch value: #{ #type -> #setStatusBarStyle. #value -> #DarkContent } ]; yourself);
-    add: (Button new text: 'Default'; onTap: [ dispatch value: #{ #type -> #setStatusBarStyle. #value -> #Default } ]; yourself);
+    spacing: 24;
+    add: (RadioButton new
+        text: 'Start';
+        isChecked: (((model at: #horizontal) asString) = 'Start');
+        group: 'HorizontalLayoutOptions';
+        onChange: [ :on | (on == true) ifTrue: [ dispatch value: #{ #type -> #setHorizontal. #value -> 'Start' } ] ];
+        yourself);
+    add: (RadioButton new
+        text: 'Center';
+        isChecked: (((model at: #horizontal) asString) = 'Center');
+        group: 'HorizontalLayoutOptions';
+        onChange: [ :on | (on == true) ifTrue: [ dispatch value: #{ #type -> #setHorizontal. #value -> 'Center' } ] ];
+        yourself);
+    add: (RadioButton new
+        text: 'End';
+        isChecked: (((model at: #horizontal) asString) = 'End');
+        group: 'HorizontalLayoutOptions';
+        onChange: [ :on | (on == true) ifTrue: [ dispatch value: #{ #type -> #setHorizontal. #value -> 'End' } ] ];
+        yourself);
     yourself).
 ```
 
 ## Host / emitter notes
 
-- Prefer button group + one model key over custom RadioButton widget.
-- Optional: highlight selected button via `backgroundColor:` from model.
+- Props: `isChecked:` `text:` `group:` (MAUI `GroupName`) `onChange:`.
+- Live + desktop hosts map to Avalonia `RadioButton`; `onChange` fires only when checked becomes true.
+- Fresh migrate emits `RadioButton new` from MAUI `<RadioButton>`.
