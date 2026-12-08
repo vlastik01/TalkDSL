@@ -21,4 +21,5 @@ Assets live under project `Assets/` (`shield.png`, `dotnet_bot.png`) and are lis
 
 - Live Avalonia resolves `Assets/`, `Resources/Images/`, then http(s) (cached). Remote SVG skipped (MAUI Mac parity).
 - `tintColor:` uses OpacityMask fill (monochrome icon tint).
+- MAUI `ColumnDefinitions="*, *, *"` icon rows remigrate to `DockPanel equalChildren: true` (not a left-packed `HorizontalStack`).
 - Remigrate contract: Shared must contain `tintColor:` (hoister+emitter), not a hollow `#behavior_IconTintColorBehavior`.

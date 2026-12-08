@@ -2343,8 +2343,12 @@ public class LiveDesktopAppWindow : Window
                     foreach (var c in node.Children)
                     {
                         var child = BuildControl(c);
-                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
-                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                        // MAUI Grid * columns: buttons stretch; Image/Label stay centered in the cell.
+                        var defaultHa = c.Kind is "Image" or "ImageButton" or "Label"
+                            ? HorizontalAlignment.Center
+                            : HorizontalAlignment.Stretch;
+                        child.HorizontalAlignment = ResolveHorizontalAlignment(c, defaultHa);
+                        child.VerticalAlignment = VerticalAlignment.Center;
                         Grid.SetColumn(child, col);
                         eq.Children.Add(child);
                         col += 2;
@@ -4270,6 +4274,8 @@ public class LiveDesktopAppWindow : Window
         var h = TryGetDoubleProp(node, "height", out var height) ? height : 56;
         var tint = ParseBrush(GetProp(node, "tintColor") ?? GetProp(node, "color"));
         var visual = BuildImageVisual(src, w, h, tint);
+        visual.HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center);
+        visual.VerticalAlignment = VerticalAlignment.Center;
         var tap = GetProp(node, "onTap") ?? node.OnTap;
         var longPress = GetProp(node, "onLongPress");
         if (tap is null && longPress is null && string.IsNullOrWhiteSpace(pressedSrc))
@@ -5231,14 +5237,30 @@ public class LiveDesktopAppWindow : Window
         }
         else
         {
-            sp.VerticalAlignment = raw.ToLowerInvariant() switch
+            // Main-axis for HorizontalStack: left/center/right pack the row.
+            // Cross-axis: top/bottom; bare #center also centers vertically.
+            switch (raw.ToLowerInvariant())
             {
-                "top" or "start" => VerticalAlignment.Top,
-                "center" => VerticalAlignment.Center,
-                "bottom" or "end" => VerticalAlignment.Bottom,
-                "stretch" => VerticalAlignment.Stretch,
-                _ => sp.VerticalAlignment
-            };
+                case "leading" or "start" or "left":
+                    sp.HorizontalAlignment = HorizontalAlignment.Left;
+                    break;
+                case "center":
+                    sp.HorizontalAlignment = HorizontalAlignment.Center;
+                    sp.VerticalAlignment = VerticalAlignment.Center;
+                    break;
+                case "trailing" or "end" or "right":
+                    sp.HorizontalAlignment = HorizontalAlignment.Right;
+                    break;
+                case "stretch" or "fill":
+                    sp.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    break;
+                case "top":
+                    sp.VerticalAlignment = VerticalAlignment.Top;
+                    break;
+                case "bottom":
+                    sp.VerticalAlignment = VerticalAlignment.Bottom;
+                    break;
+            }
         }
     }
 

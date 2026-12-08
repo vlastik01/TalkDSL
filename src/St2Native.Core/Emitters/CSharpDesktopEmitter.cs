@@ -1871,8 +1871,13 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     foreach (var c in node.Children)
                     {
                         var child = BuildControl(c);
-                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
-                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                        var defaultHa = string.Equals(c.Kind, "Image", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(c.Kind, "ImageButton", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(c.Kind, "Label", StringComparison.OrdinalIgnoreCase)
+                            ? HorizontalAlignment.Center
+                            : HorizontalAlignment.Stretch;
+                        child.HorizontalAlignment = ResolveHorizontalAlignment(c, defaultHa);
+                        child.VerticalAlignment = VerticalAlignment.Center;
                         Grid.SetColumn(child, col);
                         eq.Children.Add(child);
                         col += 2;
@@ -2816,14 +2821,28 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         }
         else
         {
-            sp.VerticalAlignment = raw.ToLowerInvariant() switch
+            switch (raw.ToLowerInvariant())
             {
-                "top" or "start" => VerticalAlignment.Top,
-                "center" => VerticalAlignment.Center,
-                "bottom" or "end" => VerticalAlignment.Bottom,
-                "stretch" => VerticalAlignment.Stretch,
-                _ => sp.VerticalAlignment
-            };
+                case "leading" or "start" or "left":
+                    sp.HorizontalAlignment = HorizontalAlignment.Left;
+                    break;
+                case "center":
+                    sp.HorizontalAlignment = HorizontalAlignment.Center;
+                    sp.VerticalAlignment = VerticalAlignment.Center;
+                    break;
+                case "trailing" or "end" or "right":
+                    sp.HorizontalAlignment = HorizontalAlignment.Right;
+                    break;
+                case "stretch" or "fill":
+                    sp.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    break;
+                case "top":
+                    sp.VerticalAlignment = VerticalAlignment.Top;
+                    break;
+                case "bottom":
+                    sp.VerticalAlignment = VerticalAlignment.Bottom;
+                    break;
+            }
         }
     }
 }

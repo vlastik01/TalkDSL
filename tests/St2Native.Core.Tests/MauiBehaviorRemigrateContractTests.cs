@@ -229,11 +229,19 @@ public class MauiBehaviorRemigrateContractTests
                              xmlns:local="clr-namespace:Test"
                              x:Class="Test.IconTintColorBehaviorPage"
                              x:DataType="local:IconTintColorBehaviorViewModel">
-                    <Image Source="shield.png" WidthRequest="56" HeightRequest="56">
-                        <Image.Behaviors>
-                            <mct:IconTintColorBehavior TintColor="Red" />
-                        </Image.Behaviors>
-                    </Image>
+                    <Grid ColumnDefinitions="*, *, *" RowDefinitions="Auto">
+                        <Image Grid.Column="0" Source="shield.png" WidthRequest="56" HeightRequest="56" />
+                        <Image Grid.Column="1" Source="shield.png" WidthRequest="56" HeightRequest="56">
+                            <Image.Behaviors>
+                                <mct:IconTintColorBehavior TintColor="Red" />
+                            </Image.Behaviors>
+                        </Image>
+                        <Image Grid.Column="2" Source="shield.png" WidthRequest="56" HeightRequest="56">
+                            <Image.Behaviors>
+                                <mct:IconTintColorBehavior TintColor="Green" />
+                            </Image.Behaviors>
+                        </Image>
+                    </Grid>
                 </ContentPage>
                 """,
                 "namespace Test;\npublic partial class IconTintColorBehaviorViewModel { }\n"),
