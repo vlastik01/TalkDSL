@@ -90,8 +90,9 @@ Contributions are welcome! All pull requests require a Developer Certificate of 
 
 ## Donate
 
-TalkDSL is open-source software licensed under Apache-2.0. You can support ongoing development by sending any native coin or ERC-20 token on any EVM-compatible network to the address below:
+TalkDSL is open-source software licensed under Apache-2.0. Support ongoing development via crypto:
 
+* **Donate page:** [vlastik01.github.io/TalkDSL/donate.html](https://vlastik01.github.io/TalkDSL/donate.html) (QR, copy address, browser wallet)
 * **EVM Address:** `0xDE2a7614c263cF2ad5e1dB3cE164d11172f3BF5c`
 * **Accepted Assets:** Any native coin or ERC-20 token (`ETH`, `USDC`, `USDT`, `DAI`, etc.)
 * **Supported Networks:** Any EVM-compatible network (Ethereum Mainnet, Base, Arbitrum One, Optimism, Polygon, BNB Chain, Avalanche C-Chain, etc.)
