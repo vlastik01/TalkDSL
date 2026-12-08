@@ -26,5 +26,7 @@ add: (DockPanel new
 
 - Live / C# Desktop hosts map `DockPanel` → Avalonia `DockPanel`.
 - `lastChildFill: false` matches MAUI `ShouldExpandLastChild=false`.
+- Left/Right children **stretch vertically** to the remaining band (same height as Center). Use `alignment: #center` only when a docked side child should stay mid-height (form labels).
+- Horizontal/vertical spacing props map to child margins so chips do not fuse.
 - See sample `DockLayoutPageApp`.
 - Catalog symbol: `#todoGap` (also ` #todoGap` when subject matches).

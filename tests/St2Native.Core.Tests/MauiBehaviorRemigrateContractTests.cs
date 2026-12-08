@@ -87,6 +87,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("StatusBarBehavior", subjects);
         Assert.Contains("Slider", subjects);
         Assert.Contains("Stepper", subjects);
+        Assert.Contains("ProgressBar", subjects);
+        Assert.Contains("RadioButton", subjects);
         Assert.Contains("TouchBehavior", subjects);
         Assert.Contains("ImageTouchBehavior", subjects);
         Assert.Contains("ByteArrayToImageSourceConverter", subjects);
@@ -141,13 +143,16 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("PopupSizingIssues", subjects);
         Assert.Contains("ShowPopupInOnAppearing", subjects);
         Assert.Contains("Popups", subjects);
+        Assert.Contains("PopupPosition", subjects);
         Assert.Contains("AppTheme", subjects);
         Assert.Contains("NavigationBar", subjects);
         Assert.Contains("MediaElement", subjects);
         Assert.Contains("DrawingView", subjects);
+        Assert.Contains("CameraView", subjects);
         Assert.Contains("ImageView", subjects);
         Assert.Contains("SemanticOrderView", subjects);
         Assert.Contains("RatingViewXaml", subjects);
+        Assert.Contains("ChangeStateWithAnimation", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -311,6 +316,45 @@ public class MauiBehaviorRemigrateContractTests
                 </ContentPage>
                 """,
                 "namespace Test;\npublic partial class StepperViewModel { public double Alpha { get; set; } = 1; }\n"),
+
+            "ProgressBar" => (
+                "ProgressBarPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.ProgressBarPage"
+                             x:DataType="local:ProgressBarViewModel">
+                    <ProgressBar Progress="{Binding Progress}" ProgressColor="Blue" />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class ProgressBarViewModel { public double Progress { get; set; } = 0.25; }\n"),
+
+            "RadioButton" => (
+                "RadioButtonPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.RadioButtonPage"
+                             x:DataType="local:RadioButtonViewModel">
+                    <HorizontalStackLayout Spacing="24">
+                        <RadioButton Content="Start" IsChecked="{Binding IsStart}" GroupName="HorizontalLayoutOptions" />
+                        <RadioButton Content="Center" IsChecked="{Binding IsCenter}" GroupName="HorizontalLayoutOptions" />
+                        <RadioButton Content="End" IsChecked="{Binding IsEnd}" GroupName="HorizontalLayoutOptions" />
+                    </HorizontalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class RadioButtonViewModel {
+                    public bool IsStart { get; set; } = true;
+                    public bool IsCenter { get; set; }
+                    public bool IsEnd { get; set; }
+                }
+                """),
 
             "TouchBehavior" => (
                 "TouchBehaviorPage",
@@ -2264,8 +2308,13 @@ public class MauiBehaviorRemigrateContractTests
                     <ScrollView>
                         <VerticalStackLayout Spacing="12">
                             <Button Text="Simple Popup" Command="{Binding HandleSimplePopupButtonClickedCommand}" />
+                            <Button Text="Opened Event Simple Popup" Command="{Binding HandleOpenedEventSimplePopupButtonClickedCommand}" />
+                            <Button Text="Handle Return Result Popup" Command="{Binding HandleReturnResultPopupButtonClickedCommand}" />
+                            <Button Text="Custom Positioning Popup" Command="{Binding HandlePopupPositionButtonClickedCommand}" />
                             <Button Text="Close" Command="{Binding ClosePopupCommand}" />
                             <Button Text="Close Outside" Command="{Binding ClosePopupOutsideCommand}" />
+                            <Button Text="Close Return Result" Command="{Binding CloseReturnResultCommand}" />
+                            <Button Text="Close Alert" Command="{Binding CloseAlertCommand}" />
                         </VerticalStackLayout>
                     </ScrollView>
                 </ContentPage>
@@ -2276,13 +2325,53 @@ public class MauiBehaviorRemigrateContractTests
                 public partial class PopupsViewModel {
                     public bool IsPopupOpen { get; set; }
                     public bool AllowOutsideDismiss { get; set; } = true;
+                    public bool IsAlertOpen { get; set; }
                     public string PopupKind { get; set; } = "";
                     public string PopupTitle { get; set; } = "";
                     public string PopupBody { get; set; } = "";
+                    public string AlertTitle { get; set; } = "";
+                    public string AlertBody { get; set; } = "";
+                    public string PageOverlayBackgroundColor { get; set; } = "#33000000";
+                    public string NavigateTo { get; set; } = "";
                     public string Status { get; set; } = "";
                     [RelayCommand] void HandleSimplePopupButtonClicked() { }
+                    [RelayCommand] void HandleOpenedEventSimplePopupButtonClicked() { }
+                    [RelayCommand] void HandleReturnResultPopupButtonClicked() { }
+                    [RelayCommand] void HandlePopupPositionButtonClicked() { NavigateTo = "PopupPosition"; }
+                    [RelayCommand] void OpenedEventTick() { }
+                    [RelayCommand] void SampleMsg() { }
                     [RelayCommand] void ClosePopup() { }
                     [RelayCommand] void ClosePopupOutside() { }
+                    [RelayCommand] void CloseReturnResult() { }
+                    [RelayCommand] void CloseAlert() { }
+                }
+                """),
+
+            "PopupPosition" => (
+                "PopupPositionPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.PopupPositionPage"
+                             x:DataType="local:PopupPositionViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Popups can be positioned anywhere on the screen using VerticalOptions and HorizontalOptions. Tap the arrows below to see how this works." />
+                        <Button Text="Center" Command="{Binding DisplayPopupCommand}" CommandParameter="Center" />
+                        <Button Text="Close" Command="{Binding ClosePopupCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class PopupPositionViewModel {
+                    public bool IsPopupOpen { get; set; }
+                    public string LastPopupPosition { get; set; } = "Center";
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void DisplayPopup(string position) { LastPopupPosition = position; IsPopupOpen = true; }
+                    [RelayCommand] void ClosePopup() { IsPopupOpen = false; }
                 }
                 """),
 
@@ -2425,6 +2514,37 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "CameraView" => (
+                "CameraViewPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.CameraViewPage"
+                             x:DataType="local:CameraViewViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <mct:CameraView HeightRequest="280" />
+                        <Button Text="Start" Command="{Binding StartCameraPreviewCommand}" />
+                        <Button Text="Stop" Command="{Binding StopCameraPreviewCommand}" />
+                        <Button Text="Capture" Command="{Binding CaptureImageCommand}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class CameraViewViewModel {
+                    public bool IsPreviewing { get; set; }
+                    public int CaptureSeq { get; set; }
+                    public string Status { get; set; } = "";
+                    [RelayCommand] void StartCameraPreview() { IsPreviewing = true; }
+                    [RelayCommand] void StopCameraPreview() { IsPreviewing = false; }
+                    [RelayCommand] void CaptureImage() { CaptureSeq++; }
+                }
+                """),
+
             "ImageView" => (
                 "ImageViewPage",
                 """
@@ -2508,6 +2628,50 @@ public class MauiBehaviorRemigrateContractTests
                     [RelayCommand] void DecRating() { }
                     [RelayCommand] void IncMax() { }
                     [RelayCommand] void DecMax() { }
+                }
+                """),
+
+            "ChangeStateWithAnimation" => (
+                "StateContainerPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StateContainerPage"
+                             x:DataType="local:StateContainerViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Button Text="Change State with default fade animation"
+                                Command="{Binding ChangeStateWithFadeAnimationCommand}"
+                                IsEnabled="{Binding CanAnimationStateChange}" />
+                        <Button Text="Change State with custom animation"
+                                Command="{Binding ChangeStateWithCustomAnimationCommand}"
+                                IsEnabled="{Binding CanAnimationStateChange}" />
+                        <Grid>
+                            <Button BackgroundColor="Red" />
+                            <Button BackgroundColor="Green" />
+                            <Button BackgroundColor="Blue" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class StateContainerViewModel {
+                    public bool CanAnimationStateChange { get; set; } = true;
+                    public string AnimationGridState { get; set; } = "";
+                    public string Status { get; set; } = "";
+                    [RelayCommand]
+                    void ChangeStateWithFadeAnimation() {
+                        throw new NotSupportedException("StateContainer.ChangeStateWithAnimation");
+                    }
+                    [RelayCommand]
+                    void ChangeStateWithCustomAnimation() {
+                        throw new NotSupportedException("StateContainer.ChangeStateWithAnimation");
+                    }
+                    [RelayCommand] void AnimationGridAfterOut() { }
+                    [RelayCommand] void AnimationGridAfterIn() { }
                 }
                 """),
 

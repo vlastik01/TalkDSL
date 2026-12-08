@@ -711,6 +711,11 @@ public class LiveDesktopAppWindow : Window
     private Action? _speechStopHost;
     private Action<string>? _speechPartialSink;
     private Func<string, string?, CancellationToken, Task>? _speakHost;
+    private LiveCameraPreviewHost? _cameraHost;
+    private Avalonia.Controls.Image? _cameraPreviewImage;
+    private Bitmap? _cameraPreviewBitmap;
+    private Border? _cameraPreviewChrome;
+    private string _cameraStatusText = "";
     private int _pendingCount;
     /// <summary>Survives full-tree rebuilds so overlay light-dismiss stays armed while the pane stays open.</summary>
     private bool _flyoutDismissArmed;
@@ -882,6 +887,12 @@ public class LiveDesktopAppWindow : Window
             _speechListenHost = null;
             _speechStopHost = null;
             _speechPartialSink = null;
+            try { _cameraHost?.Dispose(); } catch { /* ignore */ }
+            _cameraHost = null;
+            try { _cameraPreviewBitmap?.Dispose(); } catch { /* ignore */ }
+            _cameraPreviewBitmap = null;
+            _cameraPreviewImage = null;
+            _cameraPreviewChrome = null;
             _speakHost = null;
             _speechHost?.Dispose();
             _speechHost = null;
@@ -1517,20 +1528,22 @@ public class LiveDesktopAppWindow : Window
                 var cardBorderThickness = TryGetDoubleProp(node, "borderThickness", out var bt)
                     ? bt
                     : (GetProp(node, "borderColor") is null ? 1 : 0);
-                // Transparent / colored touch targets (TouchBehavior) skip the hairline frame.
-                if (cardBg is SolidColorBrush scb && scb.Color.A < 8)
+                // Transparent / touch-target Cards skip the default hairline only when
+                // borderColor: / borderThickness: were not declared (e.g. TouchBehavior).
+                // A Transparent Popup still needs its white / LightGray frame.
+                var borderDeclared =
+                    GetProp(node, "borderColor") is not null || GetProp(node, "borderThickness") is not null;
+                if (!borderDeclared && cardBg is SolidColorBrush scb && scb.Color.A < 8)
                 {
                     cardBorderBrush = Brushes.Transparent;
                     cardBorderThickness = 0;
                 }
-                else if (GetProp(node, "onTap") is not null || GetProp(node, "onLongPress") is not null)
+                else if (!borderDeclared
+                    && (GetProp(node, "onTap") is not null || GetProp(node, "onLongPress") is not null))
                 {
                     // MAUI TouchBehavior layouts rarely show a ContentView hairline.
-                    if (GetProp(node, "borderThickness") is null && GetProp(node, "borderColor") is null)
-                    {
-                        cardBorderBrush = Brushes.Transparent;
-                        cardBorderThickness = 0;
-                    }
+                    cardBorderBrush = Brushes.Transparent;
+                    cardBorderThickness = 0;
                 }
 
                 var card = new Border
@@ -1627,13 +1640,19 @@ public class LiveDesktopAppWindow : Window
                 var alignRaw = GetProp(node, "alignment") is StSymbol asym
                     ? asym.Name
                     : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
+                var centerAlign = false;
                 if (!string.IsNullOrWhiteSpace(alignRaw))
                 {
                     switch (alignRaw.ToLowerInvariant())
                     {
                         case "center":
+                            // MAUI Label HorizontalTextAlignment=Center + VerticalOptions=Center:
+                            // wrap in a Grid so parent Stretch (Card) still fills while text stays
+                            // centered on both axes (TextBlock alone tops itself when stretched).
                             tb.TextAlignment = TextAlignment.Center;
                             tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            tb.VerticalAlignment = VerticalAlignment.Center;
+                            centerAlign = true;
                             break;
                         case "end":
                         case "right":
@@ -1648,6 +1667,9 @@ public class LiveDesktopAppWindow : Window
                             break;
                     }
                 }
+                Control labelBody = centerAlign
+                    ? new Grid { Children = { tb } }
+                    : tb;
                 var labelTap = GetProp(node, "onTap") ?? node.OnTap;
                 var labelAnim = GetProp(node, "animateOnTap");
                 if (labelAnim is not null)
@@ -1658,7 +1680,7 @@ public class LiveDesktopAppWindow : Window
                     var hit = new Border
                     {
                         Background = Brushes.Transparent,
-                        Child = tb,
+                        Child = labelBody,
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                         Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
                     };
@@ -1680,7 +1702,7 @@ public class LiveDesktopAppWindow : Window
                     var hit = new Border
                     {
                         Background = Brushes.Transparent,
-                        Child = tb,
+                        Child = labelBody,
                         Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
                     };
                     WireMvuSelectableChrome(
@@ -1693,7 +1715,7 @@ public class LiveDesktopAppWindow : Window
                 }
                 else
                 {
-                    control = tb;
+                    control = labelBody;
                 }
                 break;
             }
@@ -2036,6 +2058,79 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "RadioButton":
+            {
+                // MAUI RadioButton — Avalonia RadioButton with optional GroupName + Content caption.
+                var checkedProp = GetProp(node, "isChecked") ?? GetProp(node, "isOn");
+                var isChecked = checkedProp is true ||
+                                (checkedProp is not null && !Equals(checkedProp, false) &&
+                                 (HasFlag(node, "isChecked") || HasFlag(node, "isOn")));
+                if (Equals(checkedProp, false)) isChecked = false;
+                var rb = new Avalonia.Controls.RadioButton
+                {
+                    IsChecked = isChecked,
+                    Content = GetProp(node, "text")?.ToString() ?? "",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Left)
+                };
+                var group = PropAsString(GetProp(node, "group") ?? GetProp(node, "groupName"));
+                if (!string.IsNullOrWhiteSpace(group))
+                    rb.GroupName = group;
+                var rbFg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (rbFg is not null) rb.Foreground = rbFg;
+                if (GetProp(node, "onChange") is StBlock rbChange)
+                {
+                    rb.IsCheckedChanged += (_, _) =>
+                    {
+                        // MVU exclusive groups: only fire when this radio becomes selected.
+                        if (rb.IsChecked != true) return;
+                        EnqueueMvuWork(() => rbChange.Value(true));
+                    };
+                }
+                control = rb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "CameraView":
+            {
+                control = BuildOrUpdateCameraView(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ProgressBar":
+            {
+                // MAUI ProgressBar.Progress — determinate fill in [min, max] (default 0..1).
+                var min = TryGetDoubleProp(node, "min", out var minV) ? minV
+                    : GetDoubleProp(node, "minimum", 0);
+                var max = TryGetDoubleProp(node, "max", out var maxV) ? maxV
+                    : GetDoubleProp(node, "maximum", 1);
+                if (max < min) (min, max) = (max, min);
+                var progress = TryGetDoubleProp(node, "progress", out var progV) ? progV
+                    : GetDoubleProp(node, "value", min);
+                progress = Math.Clamp(progress, min, max);
+                var barHeight = GetDoubleProp(node, "height", 8);
+                var bar = new ProgressBar
+                {
+                    Minimum = min,
+                    Maximum = max,
+                    Value = progress,
+                    Height = Math.Max(4, barHeight),
+                    MinHeight = Math.Max(4, barHeight),
+                    HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
+                    IsHitTestVisible = false
+                };
+                var fill = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+                if (fill is not null)
+                    bar.Foreground = fill;
+                if (TryGetDoubleProp(node, "width", out var barW) && barW > 0)
+                {
+                    bar.Width = barW;
+                    bar.HorizontalAlignment = HorizontalAlignment.Center;
+                }
+                control = bar;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Slider":
             {
                 // Accept min:/max: and MAUI-style minimum:/maximum:.
@@ -2288,9 +2383,17 @@ public class LiveDesktopAppWindow : Window
                         if (edge is { } d)
                         {
                             DockPanel.SetDock(child, d);
-                            // Form rows (label | field): center the docked label on the field height.
+                            // MAUI DockLayout: Left/Right stretch to the remaining column height
+                            // (same band as Center). Opt into center/top/bottom via alignment:.
                             if (d is Dock.Left or Dock.Right)
-                                child.VerticalAlignment = VerticalAlignment.Center;
+                            {
+                                child.VerticalAlignment = ResolveDockSideVerticalAlignment(c);
+                                child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            }
+                            else if (d is Dock.Top or Dock.Bottom)
+                            {
+                                child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            }
                         }
                     }
                     else
@@ -2358,6 +2461,13 @@ public class LiveDesktopAppWindow : Window
         else if (GetProp(node, "visible") is string visStr &&
                  bool.TryParse(visStr, out var visParsed))
             result.IsVisible = visParsed;
+        // MAUI IsEnabled — false blocks input (StateContainer animation buttons, etc.).
+        if (GetProp(node, "enabled") is false ||
+            (GetProp(node, "enabled") is string enabledStr &&
+             bool.TryParse(enabledStr, out var enabledParsed) && !enabledParsed))
+            result.IsEnabled = false;
+        else if (GetProp(node, "enabled") is true)
+            result.IsEnabled = true;
 
         RegisterAnimationTarget(node, result);
         return result;
@@ -2375,8 +2485,10 @@ public class LiveDesktopAppWindow : Window
 
     /// <summary>
     /// Host chrome for AnimationBehavior and MVU chrome animations:
-    /// scalePulse / scaleTo / fadePulse / slideUp / slideDown / colorTo from a ST dict
+    /// scalePulse / scaleTo / fadePulse / fadeTo / slideUp / slideDown / colorTo from a ST dict
     /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>
+    /// <c>#{ #kind -> #scaleTo. #from -> 0. #to -> 1. #ms -> 250 }</c>
+    /// <c>#{ #kind -> #fadeTo. #from -> 0. #to -> 1. #ms -> 250 }</c>
     /// or <c>#{ #kind -> #colorTo. #background -> '#FFC0CB'. #foreground -> '#000'. #ms -> 1500. #easing -> #Linear }</c>.
     /// </summary>
     private Task PlayWidgetAnimation(Control control, object? spec)
@@ -2455,13 +2567,30 @@ public class LiveDesktopAppWindow : Window
                         await AnimateScaleAsync(control, to, 1.0, ms).ConfigureAwait(true);
                         break;
                     case "scaleto":
-                        await AnimateScaleAsync(control, GetCurrentScale(control), to, ms).ConfigureAwait(true);
+                    {
+                        var fromScale = GetCurrentScale(control);
+                        if (TryGetAnimDictValue(rawSpec, "from", out var fromScaleRaw) && fromScaleRaw is not null)
+                            fromScale = Convert.ToDouble(fromScaleRaw);
+                        var scaleTx = EnsureScaleTransform(control);
+                        scaleTx.ScaleX = fromScale;
+                        scaleTx.ScaleY = fromScale;
+                        await AnimateScaleAsync(control, fromScale, to, ms).ConfigureAwait(true);
                         break;
+                    }
                     case "fadepulse":
                     {
                         var original = control.Opacity;
                         await AnimateOpacityAsync(control, original, to, ms).ConfigureAwait(true);
                         await AnimateOpacityAsync(control, to, original, ms).ConfigureAwait(true);
+                        break;
+                    }
+                    case "fadeto":
+                    {
+                        var fromOpacity = control.Opacity;
+                        if (TryGetAnimDictValue(rawSpec, "from", out var fromOpacityRaw) && fromOpacityRaw is not null)
+                            fromOpacity = Convert.ToDouble(fromOpacityRaw);
+                        control.Opacity = fromOpacity;
+                        await AnimateOpacityAsync(control, fromOpacity, to, ms).ConfigureAwait(true);
                         break;
                     }
                     case "slideup":
@@ -3227,6 +3356,184 @@ public class LiveDesktopAppWindow : Window
         public StBlock? OnPoint { get; set; }
         public bool HandlersWired { get; set; }
         public bool LayoutWired { get; set; }
+    }
+
+    /// <summary>
+    /// MAUI CameraView → retained Avalonia Image fed by FlashCap (Mac FaceTime / AVFoundation).
+    /// Survives MVU rebuilds so the capture session is not torn down each Start/Stop dispatch.
+    /// </summary>
+    private Control BuildOrUpdateCameraView(StWidgetNode node)
+    {
+        var previewing = GetProp(node, "isPreviewing") is true || HasFlag(node, "isPreviewing");
+        if (Equals(GetProp(node, "isPreviewing"), false))
+            previewing = false;
+        var height = Math.Max(120, GetDoubleProp(node, "height", 240));
+        var width = TryGetDoubleProp(node, "width", out var wProp) && wProp > 0 ? wProp : 0;
+        var named = PropAsString(GetProp(node, "cameraName")) ?? "";
+        var captureSeq = (int)Math.Round(GetDoubleProp(node, "captureSeq", 0));
+
+        EnsureCameraHost();
+        if (_cameraPreviewImage is null || _cameraPreviewChrome is null)
+        {
+            _cameraPreviewImage = new Avalonia.Controls.Image
+            {
+                Stretch = Stretch.UniformToFill,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            _cameraPreviewChrome = new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#1C1C1E")),
+                CornerRadius = new Avalonia.CornerRadius(12),
+                ClipToBounds = true,
+                Child = new Grid
+                {
+                    Children =
+                    {
+                        _cameraPreviewImage,
+                        new TextBlock
+                        {
+                            Name = "CameraStatusLabel",
+                            Text = "Camera",
+                            Foreground = new SolidColorBrush(Color.Parse("#90CAF9")),
+                            FontSize = 13,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Bottom,
+                            Margin = new Avalonia.Thickness(8),
+                            TextAlignment = TextAlignment.Center
+                        }
+                    }
+                }
+            };
+        }
+
+        DetachFromVisualParent(_cameraPreviewChrome);
+        _cameraPreviewChrome.Height = height;
+        if (width > 0)
+        {
+            _cameraPreviewChrome.Width = width;
+            _cameraPreviewChrome.HorizontalAlignment = HorizontalAlignment.Center;
+        }
+        else
+        {
+            _cameraPreviewChrome.Width = double.NaN;
+            _cameraPreviewChrome.HorizontalAlignment = HorizontalAlignment.Stretch;
+        }
+
+        // Status overlay label (second grid child).
+        if (_cameraPreviewChrome.Child is Grid g && g.Children.OfType<TextBlock>().FirstOrDefault() is { } statusLabel)
+        {
+            var device = !string.IsNullOrWhiteSpace(named)
+                ? named
+                : (_cameraHost?.DeviceName
+                   ?? LiveCameraPreviewHost.ListCameraNames().FirstOrDefault()
+                   ?? "No camera");
+            var line = previewing
+                ? (string.IsNullOrWhiteSpace(_cameraStatusText) ? "Preview · " + device : _cameraStatusText)
+                : "Preview off · " + device;
+            statusLabel.Text = line;
+        }
+
+        if (previewing)
+        {
+            if (_cameraHost is not null && !_cameraHost.IsRunning)
+            {
+                _ = StartCameraPreviewSafeAsync();
+            }
+        }
+        else if (_cameraHost is { IsRunning: true })
+        {
+            _ = _cameraHost.StopAsync();
+        }
+
+        // Defer capture so we never write files / touch FlashCap buffers mid-tree rebuild.
+        if (captureSeq > 0)
+        {
+            var seq = captureSeq;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed) return;
+                try { _cameraHost?.HandleCaptureRequest(seq); }
+                catch (Exception ex)
+                {
+                    _cameraStatusText = "Capture failed: " + ex.Message;
+                    _stateBar.Text = _cameraStatusText;
+                }
+            }, DispatcherPriority.Background);
+        }
+
+        return _cameraPreviewChrome;
+    }
+
+    private void EnsureCameraHost()
+    {
+        if (_cameraHost is not null) return;
+        _cameraHost = new LiveCameraPreviewHost
+        {
+            StatusChanged = text =>
+            {
+                _cameraStatusText = text ?? "";
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_isClosed) return;
+                    if (_cameraPreviewChrome?.Child is Grid g &&
+                        g.Children.OfType<TextBlock>().FirstOrDefault() is { } label)
+                        label.Text = _cameraStatusText;
+                    RefreshStateBar();
+                });
+            },
+            FrameReady = bmp =>
+            {
+                if (_isClosed)
+                {
+                    try { bmp.Dispose(); } catch { /* ignore */ }
+                    return;
+                }
+
+                // Swap source first, dispose previous on next idle so Avalonia is not
+                // still sampling a disposed Bitmap mid-frame (Capture rebuilds race this).
+                var old = _cameraPreviewBitmap;
+                _cameraPreviewBitmap = bmp;
+                if (_cameraPreviewImage is not null)
+                    _cameraPreviewImage.Source = bmp;
+                if (old is not null)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        try { old.Dispose(); } catch { /* ignore */ }
+                    }, DispatcherPriority.Background);
+                }
+            },
+            CaptureSaved = path =>
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_isClosed) return;
+                    _stateBar.Text = "Camera capture: " + path;
+                });
+            }
+        };
+    }
+
+    private async Task StartCameraPreviewSafeAsync()
+    {
+        try
+        {
+            if (_cameraHost is null) return;
+            await _cameraHost.StartAsync(_lifetimeCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _cameraStatusText = "Camera error: " + ex.Message;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed) return;
+                if (_cameraPreviewChrome?.Child is Grid g &&
+                    g.Children.OfType<TextBlock>().FirstOrDefault() is { } label)
+                    label.Text = _cameraStatusText;
+                _stateBar.Text = _cameraStatusText;
+            });
+        }
     }
 
     private static void DetachFromVisualParent(Control control)
@@ -4120,6 +4427,28 @@ public class LiveDesktopAppWindow : Window
             "trailing" or "end" or "right" => HorizontalAlignment.Right,
             "stretch" or "fill" => HorizontalAlignment.Stretch,
             _ => fallback
+        };
+    }
+
+    /// <summary>
+    /// MAUI DockLayout Left/Right children fill the remaining height by default.
+    /// Form rows can opt into <c>alignment: #center</c> so a docked label sits mid-field.
+    /// </summary>
+    private static VerticalAlignment ResolveDockSideVerticalAlignment(StWidgetNode node)
+    {
+        var raw = GetProp(node, "alignment") is StSymbol sym
+            ? sym.Name
+            : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(raw))
+            return VerticalAlignment.Stretch;
+        return raw.ToLowerInvariant() switch
+        {
+            "top" or "start" => VerticalAlignment.Top,
+            "center" or "middle" => VerticalAlignment.Center,
+            "bottom" or "end" => VerticalAlignment.Bottom,
+            "stretch" or "fill" => VerticalAlignment.Stretch,
+            // Horizontal-only alignments (#left/#right) still stretch vertically in a dock column.
+            _ => VerticalAlignment.Stretch
         };
     }
 

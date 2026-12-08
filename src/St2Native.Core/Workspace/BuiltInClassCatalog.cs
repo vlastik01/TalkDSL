@@ -543,6 +543,9 @@ public static class BuiltInClassCatalog
                 M("View", "visible:", "layout", false,
                     "\"MAUI IsVisible — false collapses the control (no layout space).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aBoolean"),
+                M("View", "enabled:", "layout", false,
+                    "\"MAUI IsEnabled — false blocks input while state animations run.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
                 M("View", "animateOnTap:", "animation", false,
                     "\"Host chrome: play Anim spec (or dict) on tap. Prefer Anim scalePulse / scaleTo:ms: / fadePulse.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "specDict"),
@@ -994,6 +997,29 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "RadioButton",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isChecked text group onChange",
+            Comment: "MAUI RadioButton — exclusive choice in a group: (Avalonia RadioButton).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("RadioButton", "isChecked:", "content", false,
+                    "\"Set whether this radio is selected (true or false).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("RadioButton", "text:", "content", false,
+                    "\"Caption beside the radio circle (MAUI Content).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aString"),
+                M("RadioButton", "group:", "content", false,
+                    "\"Mutual-exclusion group name (MAUI GroupName).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "groupName"),
+                M("RadioButton", "onChange:", "events", false,
+                    "\"One-arg block with the new boolean when selection changes.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock")
+            }),
+
+        new(
             Name: "Image",
             SuperclassName: "View",
             PackageName: UiPackage,
@@ -1250,6 +1276,61 @@ public static class BuiltInClassCatalog
                 M("Stepper", "onChange:", "events", false,
                     "\"One-arg block invoked with the new numeric value.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "changeBlock")
+            }),
+
+        new(
+            Name: "CameraView",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isPreviewing cameraName captureSeq height width",
+            Comment: "Live camera preview (MAUI CameraView). Live Mac host uses AVFoundation via FlashCap.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("CameraView", "isPreviewing:", "content", false,
+                    "\"true starts the device preview; false stops it.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("CameraView", "cameraName:", "content", false,
+                    "\"Optional display name; host fills FaceTime / device name when empty.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aString"),
+                M("CameraView", "captureSeq:", "content", false,
+                    "\"Increment to take a JPEG snapshot of the latest frame.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "anInteger"),
+                M("CameraView", "height:", "sizing", false,
+                    "\"Preview height in logical pixels.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("CameraView", "width:", "sizing", false,
+                    "\"Preview width in logical pixels (optional; defaults to stretch).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels")
+            }),
+
+        new(
+            Name: "ProgressBar",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "progress value min max height foregroundColor",
+            Comment: "Determinate progress track (MAUI ProgressBar). progress:/value: in [min:, max:] (default 0..1).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("ProgressBar", "progress:", "content", false,
+                    "\"Filled amount (MAUI ProgressBar.Progress), typically 0.0–1.0.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("ProgressBar", "value:", "content", false,
+                    "\"Alias for progress: (same numeric fill).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("ProgressBar", "min:", "content", false,
+                    "\"Minimum of the progress range (default 0).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("ProgressBar", "max:", "content", false,
+                    "\"Maximum of the progress range (default 1).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("ProgressBar", "height:", "sizing", false,
+                    "\"Bar thickness in logical pixels.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("ProgressBar", "foregroundColor:", "styling", false,
+                    "\"Fill color (MAUI ProgressColor).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color")
             }),
 
         new(

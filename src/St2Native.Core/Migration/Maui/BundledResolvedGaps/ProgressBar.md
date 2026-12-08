@@ -1,8 +1,8 @@
 # Migration gap — ProgressBar
 
 - **Category:** `Other`
-- **Source:** MAUI `ProgressBar` / `ProgressBarAnimationBehavior`
-- **Message:** No first-class `ProgressBar` in MVP; placeholder Label.
+- **Source:** MAUI `ProgressBar`
+- **Message:** Determinate fill via first-class TalkDSL `ProgressBar`.
 - **Status:** Resolved (bundled TalkDSL catalog). Sibling `ProgressBar_*` share subject.
 
 ## Implemented Smalltalk
@@ -20,22 +20,15 @@
 ].
 
 "In view:dispatch:"
-add: (HorizontalStack new
-    spacing: 0;
-    add: (Card new
-        height: 8;
-        width: 300;
-        backgroundColor: '#E0E0E0';
-        add: (Card new
-            height: 8;
-            width: ((model at: #progress) * 300);
-            backgroundColor: '#1976D2';
-            yourself);
-        yourself);
+add: (ProgressBar new
+    progress: (model at: #progress);
+    height: 8;
+    foregroundColor: '#1976D2';
     yourself).
 ```
 
 ## Host / emitter notes
 
-- Track `#progress` 0.0–1.0 in MVU; compose track + fill with nested `Card`.
-- `ProgressBarAnimationBehavior` → `withCmd: (Cmd animate: …)` on width if needed.
+- Track `#progress` 0.0–1.0 in MVU; host maps `progress:` onto Avalonia `ProgressBar.Value`.
+- Fresh migrate emits `ProgressBar new progress: (model at: #progress)` from MAUI `Progress="{Binding Progress}"`.
+- `ProgressBarAnimationBehavior` still animates `#progress` via `Cmd` ticks; the view binds the same prop.

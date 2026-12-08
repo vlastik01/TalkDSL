@@ -78,6 +78,14 @@ public static class MauiBehaviorRemigrateContracts
             ["Stepper new", "increment:", "value:"],
             []),
         new(
+            "ProgressBar",
+            ["ProgressBar new", "progress: (model at: #progress)", "height: 8"],
+            []),
+        new(
+            "RadioButton",
+            ["RadioButton new", "isChecked:", "group:", "text:"],
+            []),
+        new(
             "TouchBehavior",
             ["onTap:", "onLongPress:", "animateOnTap:", "hoveredScale:", "hoveredBackgroundColor:"],
             ["increaseTouchCount", "increaseLongPressCount"]),
@@ -232,7 +240,9 @@ public static class MauiBehaviorRemigrateContracts
                 "File is saved:",
                 "saveFile",
                 "saveFileStatic",
-                "saveFileInstance"
+                "saveFileInstance",
+                "ProgressBar new",
+                "progress: (model at: #progress)"
             ],
             ["saveFile", "saveFileStatic", "saveFileInstance"]),
         new(
@@ -442,9 +452,40 @@ public static class MauiBehaviorRemigrateContracts
                 "isPopupOpen",
                 "allowOutsideDismiss",
                 "handleSimplePopupButtonClicked",
-                "Simple Popup"
+                "Simple Popup",
+                "handleOpenedEventSimplePopupButtonClicked",
+                "Cmd delay:",
+                "openedEvent",
+                "Opened Event Popup",
+                "handleReturnResultPopupButtonClicked",
+                "isAlertOpen",
+                "Popup Result Returned",
+                "Close button tapped",
+                "Closed without the CLOSE button",
+                "navigateTo",
+                "PopupPosition"
             ],
-            ["handleSimplePopupButtonClicked", "closePopup", "closePopupOutside"]),
+            [
+                "handleSimplePopupButtonClicked",
+                "handleOpenedEventSimplePopupButtonClicked",
+                "openedEventTick",
+                "sampleMsg",
+                "handleReturnResultPopupButtonClicked",
+                "closeReturnResult",
+                "closeAlert",
+                "closePopup",
+                "closePopupOutside",
+                "handlePopupPositionButtonClicked"
+            ]),
+        new(
+            "PopupPosition",
+            [
+                "displayPopup",
+                "lastPopupPosition",
+                "isPopupOpen",
+                "putImmutable: true"
+            ],
+            ["displayPopup", "closePopup"]),
         new(
             "AppTheme",
             [
@@ -483,6 +524,16 @@ public static class MauiBehaviorRemigrateContracts
             ],
             ["addNewLine", "clearLines", "loadPointsButtonClicked"]),
         new(
+            "CameraView",
+            [
+                "CameraView new",
+                "isPreviewing:",
+                "captureSeq:",
+                "startCameraPreview",
+                "stopCameraPreview"
+            ],
+            ["startCameraPreview", "stopCameraPreview", "captureImage"]),
+        new(
             "ImageView",
             [
                 "selectedImage",
@@ -506,5 +557,18 @@ public static class MauiBehaviorRemigrateContracts
                 "Rating "
             ],
             ["incRating", "decRating", "incMax", "decMax"]),
+        new(
+            "ChangeStateWithAnimation",
+            [
+                "Cmd animate: #animationGrid",
+                "animationGridAfterOut",
+                "canAnimationStateChange"
+            ],
+            [
+                "changeStateWithFadeAnimation",
+                "changeStateWithCustomAnimation",
+                "animationGridAfterOut",
+                "animationGridAfterIn"
+            ]),
     ];
 }

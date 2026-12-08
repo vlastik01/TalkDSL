@@ -778,17 +778,33 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             }
             case "Card":
             {
-                var sp = new StackPanel
+                Control cardContent;
+                if (node.Children.Count == 1)
                 {
-                    Orientation = Orientation.Vertical,
-                    Spacing = node.DoubleProp("spacing", 8)
-                };
-                foreach (var c in node.Children)
+                    var only = node.Children[0];
+                    cardContent = BuildControl(only);
+                    if (only.TryGetDoubleProp("width", out _))
+                        cardContent.HorizontalAlignment = HorizontalAlignment.Left;
+                    else
+                        cardContent.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    if (!only.TryGetDoubleProp("height", out _))
+                        cardContent.VerticalAlignment = VerticalAlignment.Stretch;
+                }
+                else
                 {
-                    var built = BuildControl(c);
-                    if (c.TryGetDoubleProp("width", out _))
-                        built.HorizontalAlignment = HorizontalAlignment.Left;
-                    sp.Children.Add(built);
+                    var sp = new StackPanel
+                    {
+                        Orientation = Orientation.Vertical,
+                        Spacing = node.DoubleProp("spacing", 8)
+                    };
+                    foreach (var c in node.Children)
+                    {
+                        var built = BuildControl(c);
+                        if (c.TryGetDoubleProp("width", out _))
+                            built.HorizontalAlignment = HorizontalAlignment.Left;
+                        sp.Children.Add(built);
+                    }
+                    cardContent = sp;
                 }
                 control = new Border
                 {
@@ -802,7 +818,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     BorderThickness = new Thickness(node.TryGetDoubleProp("borderThickness", out var cardBt)
                         ? cardBt
                         : (node.GetProp("borderColor") is null ? 1 : 0)),
-                    Child = sp
+                    Child = cardContent
                 };
                 if (TryBuildDesktopAvatarBoxShadow(node, out var cardShadow) && control is Border cardFace)
                 {
@@ -844,17 +860,49 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             }
             case "Label":
             {
+                var wrapText = DesktopLabelWraps(node);
                 var tb = new TextBlock
                 {
                     Text = node.StringProp("text", ""),
                     FontSize = node.DoubleProp("fontSize", 16),
                     FontWeight = node.BoolProp("bold") ? FontWeight.Bold : FontWeight.Normal,
                     FontStyle = node.BoolProp("italic") ? FontStyle.Italic : FontStyle.Normal,
-                    TextWrapping = DesktopLabelWraps(node) ? TextWrapping.Wrap : TextWrapping.NoWrap,
-                    HorizontalAlignment = DesktopLabelWraps(node) ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
+                    TextWrapping = wrapText ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    HorizontalAlignment = wrapText ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
                     Foreground = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
+                var alignObj = node.GetProp("alignment");
+                var alignRaw = alignObj is TalkDSLSymbol asym
+                    ? asym.Name
+                    : alignObj?.ToString()?.TrimStart('#');
+                var centerAlign = false;
+                if (!string.IsNullOrWhiteSpace(alignRaw))
+                {
+                    switch (alignRaw.ToLowerInvariant())
+                    {
+                        case "center":
+                            tb.TextAlignment = TextAlignment.Center;
+                            tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            tb.VerticalAlignment = VerticalAlignment.Center;
+                            centerAlign = true;
+                            break;
+                        case "end":
+                        case "right":
+                        case "trailing":
+                            tb.TextAlignment = TextAlignment.Right;
+                            tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            break;
+                        case "start":
+                        case "left":
+                        case "leading":
+                            tb.TextAlignment = TextAlignment.Left;
+                            break;
+                    }
+                }
+                Control labelBody = centerAlign
+                    ? new Grid { Children = { tb } }
+                    : tb;
                 var labelTap = node.GetProp("onTap");
                 var labelAnim = node.GetProp("animateOnTap");
                 if (labelAnim is not null)
@@ -863,7 +911,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     var hit = new Border
                     {
                         Background = Brushes.Transparent,
-                        Child = tb,
+                        Child = labelBody,
                         Cursor = new Cursor(StandardCursorType.Hand)
                     };
                     hit.PointerPressed += (_, e) =>
@@ -881,7 +929,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     var hit = new Border
                     {
                         Background = Brushes.Transparent,
-                        Child = tb,
+                        Child = labelBody,
                         Cursor = new Cursor(StandardCursorType.Hand)
                     };
                     var hoverBg = new SolidColorBrush(Color.Parse("#F2F2F7"));
@@ -898,7 +946,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 }
                 else
                 {
-                    control = tb;
+                    control = labelBody;
                 }
                 break;
             }
@@ -1443,6 +1491,66 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "CameraView":
+            {
+                // Generated desktop runtime: dark preview chrome. Live Mac host uses FlashCap.
+                var camH = Math.Max(120, node.DoubleProp("height", 280));
+                var previewing = node.BoolProp("isPreviewing");
+                var camName = node.StringProp("cameraName", "Camera");
+                control = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#1C1C1E")),
+                    CornerRadius = new CornerRadius(12),
+                    Height = camH,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Child = new TextBlock
+                    {
+                        Text = previewing
+                            ? ("Camera preview (desktop stub) · " + camName)
+                            : ("Preview off · " + camName),
+                        Foreground = new SolidColorBrush(Color.Parse("#90CAF9")),
+                        FontSize = 13,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextAlignment = TextAlignment.Center,
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(12)
+                    }
+                };
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "ProgressBar":
+            {
+                var min = node.DoubleProp("min", 0);
+                var max = node.DoubleProp("max", 1);
+                if (max < min) (min, max) = (max, min);
+                var progress = node.TryGetDoubleProp("progress", out var progV)
+                    ? progV
+                    : node.DoubleProp("value", min);
+                progress = Math.Clamp(progress, min, max);
+                var barHeight = node.DoubleProp("height", 8);
+                var bar = new ProgressBar
+                {
+                    Minimum = min,
+                    Maximum = max,
+                    Value = progress,
+                    Height = Math.Max(4, barHeight),
+                    MinHeight = Math.Max(4, barHeight),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    IsHitTestVisible = false
+                };
+                var fill = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
+                if (fill is not null) bar.Foreground = fill;
+                if (node.DoubleProp("width", 0) is double barW && barW > 0)
+                {
+                    bar.Width = barW;
+                    bar.HorizontalAlignment = HorizontalAlignment.Center;
+                }
+                control = bar;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Slider":
             {
                 var min = node.DoubleProp("min", 0);
@@ -1572,6 +1680,35 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 if (cbChange is not null)
                     cb.IsCheckedChanged += (_, _) => TalkDSLRuntime.CallBlock(cbChange, cb.IsChecked == true);
                 control = cb;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "RadioButton":
+            {
+                var isChecked = node.BoolProp("isChecked") || node.BoolProp("isOn");
+                var rb = new RadioButton
+                {
+                    IsChecked = isChecked,
+                    Content = node.StringProp("text", ""),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var group = node.StringProp("group", "");
+                if (string.IsNullOrWhiteSpace(group))
+                    group = node.StringProp("groupName", "");
+                if (!string.IsNullOrWhiteSpace(group))
+                    rb.GroupName = group;
+                var rbFg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
+                if (rbFg is not null) rb.Foreground = rbFg;
+                var rbChange = node.GetProp("onChange");
+                if (rbChange is not null)
+                {
+                    rb.IsCheckedChanged += (_, _) =>
+                    {
+                        if (rb.IsChecked != true) return;
+                        TalkDSLRuntime.CallBlock(rbChange, true);
+                    };
+                }
+                control = rb;
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -1744,7 +1881,15 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     break;
                 }
                 var lastFill = node.GetProp("lastChildFill") is not false;
-                var panel = new DockPanel { LastChildFill = lastFill };
+                var gap = node.DoubleProp("spacing", 0);
+                var hGap = node.DoubleProp("horizontalSpacing", gap > 0 ? gap : 15);
+                var vGap = node.DoubleProp("verticalSpacing", gap > 0 ? gap : 10);
+                var panel = new DockPanel
+                {
+                    LastChildFill = lastFill,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
                 foreach (var c in node.Children)
                 {
                     var child = BuildControl(c);
@@ -1752,26 +1897,48 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     var dockName = dockRaw is TalkDSLSymbol sym
                         ? sym.Name
                         : dockRaw?.ToString()?.TrimStart('#');
+                    Dock? edge = null;
                     if (!string.IsNullOrWhiteSpace(dockName) &&
                         !dockName.Equals("fill", StringComparison.OrdinalIgnoreCase) &&
                         !dockName.Equals("center", StringComparison.OrdinalIgnoreCase))
                     {
-                        var edge = dockName.ToLowerInvariant() switch
+                        edge = dockName.ToLowerInvariant() switch
                         {
                             "top" => Dock.Top,
                             "bottom" => Dock.Bottom,
                             "left" => Dock.Left,
                             "right" => Dock.Right,
-                            _ => (Dock?)null
+                            _ => null
                         };
                         if (edge is { } d)
+                        {
                             DockPanel.SetDock(child, d);
+                            // MAUI DockLayout: Left/Right fill the same height band as Center.
+                            if (d is Dock.Left or Dock.Right)
+                            {
+                                child.VerticalAlignment = ResolveDockSideVerticalAlignment(c);
+                                child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            }
+                            else if (d is Dock.Top or Dock.Bottom)
+                            {
+                                child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            }
+                        }
                     }
                     else
                     {
                         child.HorizontalAlignment = HorizontalAlignment.Stretch;
                         child.VerticalAlignment = VerticalAlignment.Stretch;
                     }
+
+                    child.Margin = edge switch
+                    {
+                        Dock.Top => new Thickness(0, 0, 0, vGap),
+                        Dock.Bottom => new Thickness(0, vGap, 0, 0),
+                        Dock.Left => new Thickness(0, 0, hGap, 0),
+                        Dock.Right => new Thickness(hGap, 0, 0, 0),
+                        _ => new Thickness(0)
+                    };
                     panel.Children.Add(child);
                 }
                 control = panel;
@@ -2610,6 +2777,23 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         var c = scb.Color;
         byte Darken(byte channel) => (byte)Math.Clamp((int)(channel * (1.0 - amount)), 0, 255);
         return new SolidColorBrush(Color.FromArgb(c.A, Darken(c.R), Darken(c.G), Darken(c.B)));
+    }
+
+    private static VerticalAlignment ResolveDockSideVerticalAlignment(TalkDSLWidget node)
+    {
+        var raw = node.GetProp("alignment") is TalkDSLSymbol sym
+            ? sym.Name
+            : node.GetProp("alignment")?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(raw))
+            return VerticalAlignment.Stretch;
+        return raw.ToLowerInvariant() switch
+        {
+            "top" or "start" => VerticalAlignment.Top,
+            "center" or "middle" => VerticalAlignment.Center,
+            "bottom" or "end" => VerticalAlignment.Bottom,
+            "stretch" or "fill" => VerticalAlignment.Stretch,
+            _ => VerticalAlignment.Stretch
+        };
     }
 
     private static void ApplyStackAlignment(StackPanel sp, TalkDSLWidget node, bool isVertical)

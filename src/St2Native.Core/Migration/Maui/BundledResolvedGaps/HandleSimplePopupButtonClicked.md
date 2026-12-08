@@ -37,11 +37,20 @@
 ].
 
 #closePopupOutside -> [
-    (model
-        at: #isPopupOpen putImmutable: false)
-        at: #status putImmutable: 'Popup closed'
+    | kind next body |
+    kind := (model at: #popupKind) asString.
+    next := model at: #isPopupOpen putImmutable: false.
+    (kind = 'returnResult') ifTrue: [
+        body := 'Result: Closed without the CLOSE button'.
+        next := next at: #isAlertOpen putImmutable: true.
+        next := next at: #alertTitle putImmutable: 'Popup Result Returned'.
+        next := next at: #alertBody putImmutable: body.
+        ^ next at: #status putImmutable: ('Popup Result Returned — ' , body)
+    ].
+    next at: #status putImmutable: 'Popup closed'
 ].
 ```
+
 
 ## Host / emitter notes
 

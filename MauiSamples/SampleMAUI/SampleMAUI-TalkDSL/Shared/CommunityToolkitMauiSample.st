@@ -28,6 +28,7 @@ SnackbarPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #displayDefaultSnackbarButtonClicked -> [
             next := model.
             next := next at: #snackbarShown putImmutable: true.
@@ -267,6 +268,7 @@ ToastPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #showToastButtonClicked -> [
             next := model.
             next := next at: #toastShown putImmutable: true.
@@ -1645,6 +1647,7 @@ ProgressBarAnimationBehaviorPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #setTo0 -> [
             self beginProgress: 0.0 model: model status: 'Progress set to 0'
         ].
@@ -1681,18 +1684,10 @@ ProgressBarAnimationBehaviorPageApp >> view: model dispatch: dispatch [
             padding: 20;
             spacing: 50;
             add: (Label new text: 'The ProgressBarAnimationBehavior is a behavior that behavior that animates a ProgressBar'; fontSize: 14; color: '#888888'; yourself);
-            add: (Card new
-                width: 360;
-                padding: 0;
-                cornerRadius: 4;
-                backgroundColor: '#FFFFFF';
-                add: (Card new
-                    width: ((model at: #progress) * 360);
-                    height: 12;
-                    padding: 0;
-                    cornerRadius: 4;
-                    backgroundColor: '#90CAF9';
-                    yourself);
+            add: (ProgressBar new
+                progress: (model at: #progress);
+                height: 12;
+                foregroundColor: '#90CAF9';
                 yourself);
             add: (Button new
                 text: 'Set to 0';
@@ -2786,6 +2781,7 @@ TouchBehaviorCollectionViewMultipleSelectionPageApp >> update: msg model: model 
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #onRowTapped -> [
             name := (msg at: #value) asString.
             selected := model at: #selectedItems.
@@ -3057,6 +3053,7 @@ UserStoppedTypingBehaviorPageApp >> update: msg model: model [
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
         #setTimeThreshold -> [
             next := model at: #timeThresholdMs putImmutable: (msg at: #value) asString.
             next at: #status putImmutable: ''
@@ -6419,7 +6416,9 @@ StateContainerPageApp >> init [
     ^ #{
         #currentState -> ''.
         #gridState -> ''.
-        #noAnimateState -> ''.
+        #animationGridState -> ''.
+        #animationPhase -> ''.
+        #animationKind -> ''.
         #notFoundState -> ''.
         #notFoundStateExceptionMessage -> ''.
         #fullPageState -> ''.
@@ -6431,38 +6430,94 @@ StateContainerPageApp >> init [
     }
 ]
 
+StateContainerPageApp >> sampleDelay: ms key: key msg: inner [
+    <protocol: 'mvu-lifecycle'>
+    "AppShell forwards timed msgs through #sampleMsg."
+    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+]
+
 StateContainerPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
+        "MAUI CycleStates: Loading → 2s → Success → 2s → Anything → 2s → default."
         #cycleStates -> [
+            | next |
+            ((model at: #canCycleStateChange) == false) ifTrue: [ ^ model ].
+            next := model at: #currentState putImmutable: 'Loading'.
+            next := next at: #canCycleStateChange putImmutable: false.
+            next := next at: #status putImmutable: 'State: Loading'.
+            next withCmd: (self sampleDelay: 2000 key: #cycleStates msg: #cycleStatesAdvance)
+        ].
+        #cycleStatesAdvance -> [
             | next state |
             state := (model at: #currentState) asString.
             state := state match: #{
-                '' -> [ 'Loading' ].
                 'Loading' -> [ 'Success' ].
                 'Success' -> [ 'Anything' ].
                 'Anything' -> [ '' ].
-                #_ -> [ 'Loading' ]
+                #_ -> [ '' ]
             }.
             next := model at: #currentState putImmutable: state.
-            next at: #status putImmutable: ('State: ' , state)
+            next := next at: #status putImmutable: ('State: ' , ((state = '') ifTrue: [ '(default)' ] ifFalse: [ state ])).
+            (state = '')
+                ifTrue: [
+                    next := next at: #canCycleStateChange putImmutable: true.
+                    next withCmd: (Cmd cancel: #cycleStates)
+                ]
+                ifFalse: [
+                    next withCmd: (self sampleDelay: 2000 key: #cycleStates msg: #cycleStatesAdvance)
+                ]
         ].
+        "MAUI GridWithAnimation: fade/scale the color grid (not the blue action button), then swap state."
         #changeStateWithFadeAnimation -> [
-            | next state |
-            state := (model at: #noAnimateState) asString.
-            state := (state == 'Success') ifTrue: [ '' ] ifFalse: [ 'Success' ].
-            next := model at: #noAnimateState putImmutable: state.
-            next at: #status putImmutable: ('Fade state: ' , state)
+            | next |
+            ((model at: #canAnimationStateChange) == false) ifTrue: [ ^ model ].
+            next := model at: #canAnimationStateChange putImmutable: false.
+            next := next at: #animationKind putImmutable: 'fade'.
+            next := next at: #animationPhase putImmutable: 'out'.
+            next := next at: #status putImmutable: 'Fade animation…'.
+            next withCmd: (Cmd batch: #(
+                (Cmd animate: #animationGrid)
+                (self sampleDelay: 250 key: #animGrid msg: #animationGridAfterOut)
+            ))
         ].
         #changeStateWithCustomAnimation -> [
-            | next state |
-            state := (model at: #noAnimateState) asString.
-            state := (state == 'Success') ifTrue: [ '' ] ifFalse: [ 'Success' ].
-            next := model at: #noAnimateState putImmutable: state.
-            next at: #status putImmutable: ('Custom animation state: ' , state)
+            | next |
+            ((model at: #canAnimationStateChange) == false) ifTrue: [ ^ model ].
+            next := model at: #canAnimationStateChange putImmutable: false.
+            next := next at: #animationKind putImmutable: 'custom'.
+            next := next at: #animationPhase putImmutable: 'out'.
+            next := next at: #status putImmutable: 'Custom animation…'.
+            next withCmd: (Cmd batch: #(
+                (Cmd animate: #animationGrid)
+                (self sampleDelay: 100 key: #animGrid msg: #animationGridAfterOut)
+            ))
+        ].
+        #animationGridAfterOut -> [
+            | next cur label |
+            cur := (model at: #animationGridState) asString.
+            next := (cur == 'ReplaceGrid')
+                ifTrue: [ model at: #animationGridState putImmutable: '' ]
+                ifFalse: [ model at: #animationGridState putImmutable: 'ReplaceGrid' ].
+            next := next at: #animationPhase putImmutable: 'in'.
+            label := (((model at: #animationKind) asString) == 'custom')
+                ifTrue: [ 'Custom animation → ' ]
+                ifFalse: [ 'Fade animation → ' ].
+            next := next at: #status putImmutable: (label , ((next at: #animationGridState) asString)).
+            next withCmd: (Cmd batch: #(
+                (Cmd animate: #animationGrid)
+                (self sampleDelay: 250 key: #animGrid msg: #animationGridAfterIn)
+            ))
+        ].
+        #animationGridAfterIn -> [
+            | next |
+            next := model at: #animationPhase putImmutable: ''.
+            next := next at: #animationKind putImmutable: ''.
+            next at: #canAnimationStateChange putImmutable: true
         ].
         #toggleGridState -> [
             | next cur |
@@ -6492,18 +6547,76 @@ StateContainerPageApp >> update: msg model: model [
     }
 ]
 
+StateContainerPageApp >> colorButtonGrid [
+    <protocol: 'ui-views'>
+    "MAUI sample 2×3 colored Button grid (default StateContainer content)."
+    ^ VerticalStack new
+        spacing: 8;
+        padding: 24;
+        add: (HorizontalStack new
+            spacing: 8;
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #red; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #green; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #blue; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            yourself);
+        add: (HorizontalStack new
+            spacing: 8;
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #purple; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #yellow; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #orange; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            yourself);
+        yourself
+]
+
+StateContainerPageApp >> gridOrReplacement: stateKey [
+    <protocol: 'ui-views'>
+    (((stateKey asString) == 'ReplaceGrid'))
+        ifTrue: [
+            ^ Card new
+                padding: 20;
+                add: (Label new text: 'State replacing the Grid content'; alignment: #center; color: #black; yourself);
+                yourself
+        ].
+    ^ self colorButtonGrid
+]
+
+StateContainerPageApp >> animationGridAnimFor: model [
+    <protocol: 'ui-views'>
+    "MAUI ChangeStateWithAnimation before/after specs for GridWithAnimation."
+    | phase kind |
+    phase := (model at: #animationPhase) asString.
+    kind := (model at: #animationKind) asString.
+    (phase == 'out') ifTrue: [
+        ^ (kind == 'custom')
+            ifTrue: [ Anim scaleTo: 0 ms: 100 ]
+            ifFalse: [ Anim fadeTo: 0 ms: 250 ]
+    ].
+    (phase == 'in') ifTrue: [
+        ^ (kind == 'custom')
+            ifTrue: [ Anim scaleTo: 1 from: 0 ms: 250 ]
+            ifFalse: [ Anim fadeTo: 1 from: 0 ms: 250 ]
+    ].
+    ^ nil
+]
+
+StateContainerPageApp >> animationGridView: model [
+    <protocol: 'ui-views'>
+    "Color button grid / ReplaceGrid card — host pulse target for Cmd animate: #animationGrid."
+    ^ (self gridOrReplacement: (model at: #animationGridState))
+        animationKey: #animationGrid;
+        animate: (self animationGridAnimFor: model);
+        yourself
+]
+
 StateContainerPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | cycleContent gridContent |
+    | cycleContent |
     cycleContent := ((model at: #currentState) asString) match: #{
         'Loading' -> [ 'Loading…' ].
         'Success' -> [ 'Success!' ].
         'Anything' -> [ 'Anything state content' ].
         #_ -> [ 'This is the default content.' ]
     }.
-    gridContent := (((model at: #gridState) asString) == 'ReplaceGrid')
-        ifTrue: [ 'Grid replaced by state content' ]
-        ifFalse: [ '' ].
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
@@ -6539,31 +6652,7 @@ StateContainerPageApp >> view: model dispatch: dispatch [
                 onTap: [ dispatch value: #toggleGridState ];
                 yourself);
             add: (Label new text: 'A state inside a Grid spans its rows and columns.'; color: #black; yourself);
-            add: (((gridContent asString) size > 0)
-                ifTrue: [
-                    Card new
-                        padding: 20;
-                        add: (Label new text: gridContent; alignment: #center; color: #black; yourself);
-                        yourself
-                ]
-                ifFalse: [
-                    VerticalStack new
-                        spacing: 8;
-                        padding: 24;
-                        add: (HorizontalStack new
-                            spacing: 8;
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #red; foregroundColor: '#FFFFFF'; yourself);
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #green; foregroundColor: '#FFFFFF'; yourself);
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #blue; foregroundColor: '#FFFFFF'; yourself);
-                            yourself);
-                        add: (HorizontalStack new
-                            spacing: 8;
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #purple; foregroundColor: '#FFFFFF'; yourself);
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #yellow; foregroundColor: '#FFFFFF'; yourself);
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #orange; foregroundColor: '#FFFFFF'; yourself);
-                            yourself);
-                        yourself
-                ]);
+            add: (self gridOrReplacement: (model at: #gridState));
             add: (Label new text: (model at: #status) asString; color: #black; yourself);
             add: (Button new
                 text: 'Change State with default fade animation';
@@ -6573,6 +6662,7 @@ StateContainerPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
+                enabled: (model at: #canAnimationStateChange);
                 onTap: [ dispatch value: #changeStateWithFadeAnimation ];
                 yourself);
             add: (Button new
@@ -6583,72 +6673,10 @@ StateContainerPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
+                enabled: (model at: #canAnimationStateChange);
                 onTap: [ dispatch value: #changeStateWithCustomAnimation ];
                 yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                padding: 24;
-                add: (HorizontalStack new
-                    spacing: 8;
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #red;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #green;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #blue;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    yourself);
-                add: (HorizontalStack new
-                    spacing: 8;
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #purple;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #yellow;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #orange;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    yourself);
-                yourself);
+            add: (self animationGridView: model);
             add: (Button new
                 text: 'Change to Nonexistent State';
                 padding: 14;
@@ -8263,11 +8291,12 @@ CameraViewPageApp >> init [
         #supportedResolutions -> #( ).
         #currentZoom -> 1.0.
         #isPreviewing -> false.
-        #cameraNameText -> 'No camera'.
+        #cameraNameText -> 'Mac camera'.
         #zoomRangeText -> ''.
         #currentZoomText -> 'Zoom: 1'.
         #flashModeText -> ''.
         #resolutionText -> ''.
+        #captureSeq -> 0.
         #status -> ''
     }
 ]
@@ -8308,7 +8337,13 @@ CameraViewPageApp >> update: msg model: model [
             next at: #status putImmutable: 'Preview stopped'
         ].
         #captureImage -> [
-            model at: #status putImmutable: 'Capture deferred (no camera host)'
+            | next seq |
+            ((model at: #isPreviewing) == true) ifFalse: [
+                ^ model at: #status putImmutable: 'Start preview before capture'
+            ].
+            seq := ((model at: #captureSeq) asNumber asInteger) + 1.
+            next := model at: #captureSeq putImmutable: seq.
+            next at: #status putImmutable: ('Capture #' , seq asString)
         ].
         #_ -> [ model ]
     }
@@ -8316,24 +8351,16 @@ CameraViewPageApp >> update: msg model: model [
 
 CameraViewPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | previewing |
-    previewing := (model at: #isPreviewing) == true.
+    "Live Mac host: CameraView isPreviewing: drives FlashCap / FaceTime preview."
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
             padding: 12;
-            add: (Card new
-                backgroundColor: '#1C1C1E';
-                cornerRadius: 12;
-                padding: 16;
-                height: 240;
-                add: (VerticalStack new
-                    spacing: 8;
-                    add: (Label new text: 'Camera preview'; alignment: #center; fontSize: 18; bold; color: '#FFFFFF'; yourself);
-                    add: (Label new text: (model at: #cameraNameText) asString; alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself);
-                    add: (Label new text: (previewing ifTrue: [ 'Preview on' ] ifFalse: [ 'Preview off' ]); alignment: #center; fontSize: 14; color: '#90CAF9'; yourself);
-                    add: (Label new text: ('Zoom: ' , (model at: #currentZoom) asString); alignment: #center; fontSize: 12; color: '#B0BEC5'; yourself);
-                    yourself);
+            add: (CameraView new
+                isPreviewing: ((model at: #isPreviewing) == true);
+                cameraName: (model at: #cameraNameText);
+                captureSeq: (model at: #captureSeq);
+                height: 280;
                 yourself);
             add: (Label new text: (model at: #flashModeText) asString; color: #black; yourself);
             add: (Label new text: (model at: #resolutionText) asString; color: #black; yourself);
@@ -9951,15 +9978,15 @@ PopupLayoutAlignmentPageApp >> alignSymbol: name [
     }
 ]
 
-PopupLayoutAlignmentPageApp >> optionButton: label selected: selected msg: msgSymbol value: value dispatch: dispatch [
+PopupLayoutAlignmentPageApp >> radio: label selected: selected group: groupName msg: msgSymbol value: value dispatch: dispatch [
     <protocol: 'ui-views'>
-    ^ Button new
+    "MAUI RadioButton + Content caption; exclusive via group:."
+    ^ RadioButton new
         text: label;
-        padding: 8;
-        cornerRadius: 6;
-        backgroundColor: (selected ifTrue: [ '#1976D2' ] ifFalse: [ '#E0E0E0' ]);
-        foregroundColor: (selected ifTrue: [ '#FFFFFF' ] ifFalse: [ '#000000' ]);
-        onTap: [ dispatch value: #{ #type -> msgSymbol. #value -> value } ];
+        isChecked: selected;
+        group: groupName;
+        color: '#1C1C1E';
+        onChange: [ :on | (on == true) ifTrue: [ dispatch value: #{ #type -> msgSymbol. #value -> value } ] ];
         yourself
 ]
 
@@ -9981,17 +10008,17 @@ PopupLayoutAlignmentPageApp >> view: model dispatch: dispatch [
             yourself);
         add: (Label new text: 'HorizontalOptions'; bold; color: #black; yourself);
         add: (HorizontalStack new
-            spacing: 5;
-            add: (self optionButton: 'Start' selected: (((model at: #horizontal) asString) = 'Start') msg: #setHorizontal value: 'Start' dispatch: dispatch);
-            add: (self optionButton: 'Center' selected: (((model at: #horizontal) asString) = 'Center') msg: #setHorizontal value: 'Center' dispatch: dispatch);
-            add: (self optionButton: 'End' selected: (((model at: #horizontal) asString) = 'End') msg: #setHorizontal value: 'End' dispatch: dispatch);
+            spacing: 24;
+            add: (self radio: 'Start' selected: (((model at: #horizontal) asString) = 'Start') group: 'HorizontalLayoutOptions' msg: #setHorizontal value: 'Start' dispatch: dispatch);
+            add: (self radio: 'Center' selected: (((model at: #horizontal) asString) = 'Center') group: 'HorizontalLayoutOptions' msg: #setHorizontal value: 'Center' dispatch: dispatch);
+            add: (self radio: 'End' selected: (((model at: #horizontal) asString) = 'End') group: 'HorizontalLayoutOptions' msg: #setHorizontal value: 'End' dispatch: dispatch);
             yourself);
         add: (Label new text: 'VerticalOptions'; bold; color: #black; yourself);
         add: (HorizontalStack new
-            spacing: 5;
-            add: (self optionButton: 'Start' selected: (((model at: #vertical) asString) = 'Start') msg: #setVertical value: 'Start' dispatch: dispatch);
-            add: (self optionButton: 'Center' selected: (((model at: #vertical) asString) = 'Center') msg: #setVertical value: 'Center' dispatch: dispatch);
-            add: (self optionButton: 'End' selected: (((model at: #vertical) asString) = 'End') msg: #setVertical value: 'End' dispatch: dispatch);
+            spacing: 24;
+            add: (self radio: 'Start' selected: (((model at: #vertical) asString) = 'Start') group: 'VerticalLayoutOptions' msg: #setVertical value: 'Start' dispatch: dispatch);
+            add: (self radio: 'Center' selected: (((model at: #vertical) asString) = 'Center') group: 'VerticalLayoutOptions' msg: #setVertical value: 'Center' dispatch: dispatch);
+            add: (self radio: 'End' selected: (((model at: #vertical) asString) = 'End') group: 'VerticalLayoutOptions' msg: #setVertical value: 'End' dispatch: dispatch);
             yourself);
         add: (Button new
             text: 'Show Popup';
@@ -10081,6 +10108,7 @@ PopupPositionPageApp >> alignFor: pos [
 PopupPositionPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     | body layer align |
+    "MAUI PopupPositionPage: 3×3 arrows open a 100×100 green popup at LayoutOptions."
     body := ScrollView new
         alignment: #stretch;
         add: (VerticalStack new
@@ -10115,26 +10143,27 @@ PopupPositionPageApp >> view: model dispatch: dispatch [
     ((model at: #isPopupOpen) == true) ifFalse: [ ^ body ].
     align := self alignFor: (model at: #lastPopupPosition).
     layer := ModalLayer new
-        backgroundColor: '#66000000';
+        backgroundColor: '#00000000';
         horizontalAlignment: (align at: #h);
         verticalAlignment: (align at: #v);
         onDismiss: [ dispatch value: #closePopup ];
         add: (Card new
-            padding: 20;
-            cornerRadius: 12;
-            backgroundColor: '#FFFFFF';
-            borderThickness: 0;
-            add: (VerticalStack new
-                spacing: 12;
-                add: (Label new text: ('Popup position: ' , (model at: #lastPopupPosition) asString); alignment: #center; color: #black; yourself);
-                add: (Button new
-                    text: 'Close';
-                    padding: 12;
-                    cornerRadius: 8;
-                    backgroundColor: '#1976D2';
-                    foregroundColor: '#FFFFFF';
-                    onTap: [ dispatch value: #closePopup ];
-                    yourself);
+            width: 100;
+            height: 100;
+            padding: 0;
+            cornerRadius: 8;
+            backgroundColor: '#008000';
+            borderColor: '#FFFFFF';
+            borderThickness: 1;
+            shadowColor: '#000000';
+            shadowOpacity: 0.4;
+            shadowRadius: 10;
+            shadowOffset: '0,4';
+            add: (Label new
+                text: 'This Text Should Be Centered';
+                alignment: #center;
+                color: '#FFFFFF';
+                fontSize: 12;
                 yourself);
             yourself);
         yourself.
@@ -10289,7 +10318,11 @@ PopupsPageApp >> init [
         #popupChrome -> '#FFFFFF'.
         #complexOverlayIndex -> 0.
         #xamlBindingTitle -> 'Xaml Binding Popup'.
-        #xamlBindingMessage -> 'This popup''s XAML sets a view model as its BindingContext and binds the title and this message to it.'
+        #xamlBindingMessage -> 'This popup''s XAML sets a view model as its BindingContext and binds the title and this message to it.'.
+        #isAlertOpen -> false.
+        #alertTitle -> ''.
+        #alertBody -> ''.
+        #drillModel -> nil
     }
 ]
 
@@ -10316,12 +10349,33 @@ PopupsPageApp >> sampleDelay: ms key: key msg: inner [
     ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
 ]
 
+PopupsPageApp >> showReturnResultAlert: result model: model [
+    <protocol: 'mvu-lifecycle'>
+    "MAUI HandleReturnResultPopupButtonClicked: DisplayAlert after ShowPopupAsync returns."
+    | next body |
+    body := 'Result: ' , result asString.
+    next := model at: #isAlertOpen putImmutable: true.
+    next := next at: #alertTitle putImmutable: 'Popup Result Returned'.
+    next := next at: #alertBody putImmutable: body.
+    ^ next at: #status putImmutable: ('Popup Result Returned — ' , body)
+]
+
 PopupsPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        "sampleDelay always wraps as #sampleMsg for AppShell. When Live launches
+         this page as the root MVU app, unwrap here or the tick never arrives.
+         While a drill-in page is open, forward ticks into #drillModel."
+        #sampleMsg -> [
+            | nav |
+            nav := ((model at: #navigateTo) == nil) ifTrue: [ '' ] ifFalse: [ (model at: #navigateTo) asString ].
+            (nav size > 0)
+                ifTrue: [ self forwardDrillMsg: (msg at: #msg) model: model ]
+                ifFalse: [ self update: (msg at: #msg) model: model ]
+        ].
         #closePopup -> [
             (model
                 at: #isPopupOpen putImmutable: false)
@@ -10332,15 +10386,21 @@ PopupsPageApp >> update: msg model: model [
             kind := (model at: #popupKind) asString.
             next := model at: #isPopupOpen putImmutable: false.
             (kind = 'returnResult')
-                ifTrue: [ ^ next at: #status putImmutable: 'Popup Result Returned — Closed without the CLOSE button' ].
+                ifTrue: [ ^ self showReturnResultAlert: 'Closed without the CLOSE button' model: next ].
             (kind = 'collection')
                 ifTrue: [ ^ next at: #status putImmutable: 'Popup closed' ].
             next at: #status putImmutable: 'Popup closed'
         ].
         #closeReturnResult -> [
+            | next |
+            "MAUI: CloseAsync('Close button tapped') then DisplayAlert('Popup Result Returned', …)."
+            next := model at: #isPopupOpen putImmutable: false.
+            self showReturnResultAlert: 'Close button tapped' model: next
+        ].
+        #closeAlert -> [
             (model
-                at: #isPopupOpen putImmutable: false)
-                at: #status putImmutable: 'Popup Result Returned — Result: Close button tapped'
+                at: #isAlertOpen putImmutable: false)
+                at: #status putImmutable: (model at: #alertBody)
         ].
         #closeCollectionResult -> [
             | sel next |
@@ -10366,11 +10426,13 @@ PopupsPageApp >> update: msg model: model [
             model at: #selectedCollectionItem putImmutable: (msg at: #value)
         ].
         #openedEventTick -> [
-            | next |
+            | next kind |
             ((model at: #isPopupOpen) == true) ifFalse: [ ^ model ].
-            (((model at: #popupKind) asString) = 'openedEvent') ifFalse: [ ^ model ].
+            kind := (model at: #popupKind) asString.
+            (kind = 'openedEvent') ifFalse: [ ^ model ].
             next := model at: #popupTitle putImmutable: 'Opened Event Popup'.
-            next at: #popupBody putImmutable: 'The content of this popup was updated after the popup was rendered'
+            next := next at: #popupBody putImmutable: 'The content of this popup was updated after the popup was rendered'.
+            next at: #status putImmutable: 'Opened Event Popup'
         ].
         #tickUpdatingPopup -> [
             | next idx total |
@@ -10455,7 +10517,14 @@ PopupsPageApp >> update: msg model: model [
         ].
         #handleOpenedEventSimplePopupButtonClicked -> [
             | next |
-            next := self openKind: 'openedEvent' title: 'This Title Is About To Change' body: 'This sample changes the title and message one second after the Popup''s Opened event' outside: true model: model.
+            "MAUI OpenedEventSimplePopup: show, then Opened → Delay 1s → mutate Title/Message."
+      
+            next := self openKind: 'openedEvent'
+                title: 'This Title Is About To Change'
+                body: 'This sample changes the title and message one second after the Popup''s Opened event'
+                outside: true
+                model: model.
+            next := next at: #pageOverlayBackgroundColor putImmutable: '#4D000000'.
             next withCmd: (self sampleDelay: 1000 key: #openedEvent msg: #openedEventTick)
         ].
         #handleReturnResultPopupButtonClicked -> [
@@ -10479,29 +10548,28 @@ PopupsPageApp >> update: msg model: model [
             self openModalNavFrom: model
         ].
         #handlePopupPositionButtonClicked -> [
-            | next |
-            next := model at: #status putImmutable: 'Open PopupPosition'.
-            next at: #navigateTo putImmutable: 'PopupPosition'
+            self openDrill: 'PopupPosition' status: 'Open PopupPosition' model: model
         ].
         #handlePopupLayoutAlignmentButtonClicked -> [
-            | next |
-            next := model at: #status putImmutable: 'Open PopupLayoutAlignment'.
-            next at: #navigateTo putImmutable: 'PopupLayoutAlignment'
+            self openDrill: 'PopupLayoutAlignment' status: 'Open PopupLayoutAlignment' model: model
         ].
         #handlePopupSizingIssuesButtonClicked -> [
-            | next |
-            next := model at: #status putImmutable: 'Open PopupSizingIssues'.
-            next at: #navigateTo putImmutable: 'PopupSizingIssues'
+            self openDrill: 'PopupSizingIssues' status: 'Open PopupSizingIssues' model: model
         ].
         #handleShowPopupInAppearingButtonClicked -> [
-            | next |
-            next := model at: #status putImmutable: 'Open ShowPopupInOnAppearing'.
-            next at: #navigateTo putImmutable: 'ShowPopupInOnAppearing'
+            self openDrill: 'ShowPopupInOnAppearing' status: 'Open ShowPopupInOnAppearing' model: model
         ].
         #handleStylePopupButtonClicked -> [
+            self openDrill: 'StylePopup' status: 'Open StylePopup' model: model
+        ].
+        #drillMsg -> [
+            self forwardDrillMsg: (msg at: #msg) model: model
+        ].
+        #closeDrill -> [
             | next |
-            next := model at: #status putImmutable: 'Open StylePopup'.
-            next at: #navigateTo putImmutable: 'StylePopup'
+            next := model at: #navigateTo putImmutable: ''.
+            next := next at: #drillModel putImmutable: nil.
+            next at: #status putImmutable: ''
         ].
         #handleDisappearingPopupClicked -> [
             self openKind: 'disappearing' title: 'OnDisappearing Popup' body: 'This popup is shown from a modal page that observes disappearing.' outside: true model: model
@@ -10536,6 +10604,78 @@ PopupsPageApp >> openModalNavFrom: model [
     ^ next at: #status putImmutable: 'Modal navigation page'
 ]
 
+PopupsPageApp >> drillClassFor: name [
+    <protocol: 'ui-views'>
+    "Same mapping as AppShellApp classForSample: for popup drill-in pages."
+    ^ name asString match: #{
+        'PopupPosition' -> [ PopupPositionPageApp ].
+        'PopupLayoutAlignment' -> [ PopupLayoutAlignmentPageApp ].
+        'PopupSizingIssues' -> [ PopupSizingIssuesPageApp ].
+        'ShowPopupInOnAppearing' -> [ ShowPopupInOnAppearingPageApp ].
+        'StylePopup' -> [ StylePopupPageApp ].
+        #_ -> [ nil ]
+    }
+]
+
+PopupsPageApp >> openDrill: name status: statusText model: model [
+    <protocol: 'mvu-lifecycle'>
+    | page next |
+    "AppShell consumes #navigateTo. When Live launches PopupsPageApp alone, keep
+     #drillModel so view: can host the destination page inline."
+    page := self drillClassFor: name.
+    next := model at: #status putImmutable: statusText.
+    next := next at: #navigateTo putImmutable: name.
+    next := next at: #isPopupOpen putImmutable: false.
+    (page == nil) ifTrue: [ ^ next at: #drillModel putImmutable: nil ].
+    ^ next at: #drillModel putImmutable: (page new init)
+]
+
+PopupsPageApp >> forwardDrillMsg: inner model: model [
+    <protocol: 'mvu-lifecycle'>
+    | dest page res cmd drill next |
+    dest := (model at: #navigateTo) asString.
+    (dest size = 0) ifTrue: [ ^ model ].
+    page := self drillClassFor: dest.
+    (page == nil) ifTrue: [ ^ model ].
+    res := page new update: inner model: (model at: #drillModel).
+    cmd := res cmd.
+    drill := (cmd == nil) ifTrue: [ res ] ifFalse: [ res model ].
+    next := model at: #drillModel putImmutable: drill.
+    (cmd == nil) ifTrue: [ ^ next ].
+    ^ next withCmd: cmd
+]
+
+PopupsPageApp >> drillView: name model: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    | page body |
+    page := self drillClassFor: name.
+    (page == nil) ifTrue: [
+        ^ Label new text: ('Unknown drill ' , name); color: '#B00020'; yourself
+    ].
+    body := page new
+        view: (model at: #drillModel)
+        dispatch: [ :m | dispatch value: #{ #type -> #drillMsg. #msg -> m } ].
+    ^ DockPanel new
+        backgroundColor: '#FFFFFF';
+        add: (HorizontalStack new
+            dock: #top;
+            padding: 10;
+            spacing: 12;
+            backgroundColor: '#FFFFFF';
+            add: (Button new
+                text: 'Back';
+                padding: 8;
+                cornerRadius: 8;
+                backgroundColor: '#F2F2F7';
+                foregroundColor: '#1C1C1E';
+                onTap: [ dispatch value: #closeDrill ];
+                yourself);
+            add: (Label new text: name; alignment: #center; fontSize: 17; bold; color: '#1C1C1E'; yourself);
+            yourself);
+        add: body;
+        yourself
+]
+
 PopupsPageApp >> galleryButton: label msg: msgSymbol dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ Button new
@@ -10546,9 +10686,8 @@ PopupsPageApp >> galleryButton: label msg: msgSymbol dispatch: dispatch [
         fontSize: 14;
         foregroundColor: '#FFFFFF';
         alignment: #stretch;
-        onTap: [ 
-                 self halt.
-                 dispatch value: msgSymbol 
+        onTap: [    
+                dispatch value: msgSymbol 
                ];
         yourself
 ]
@@ -10573,7 +10712,7 @@ PopupsPageApp >> popupFrame: bg content: content [
 
 PopupsPageApp >> popupFrame: bg width: width height: height content: content [
     <protocol: 'ui-views'>
-    "MAUI Popup defaults: padding 15, radius 20, LightGray stroke, shadow, 30pt margin."
+    "MAUI Popup defaults: content-sized (not stretch), padding 15, radius 20, LightGray stroke, shadow, 30pt margin."
     | card |
     card := Card new
         padding: 15;
@@ -10585,7 +10724,7 @@ PopupsPageApp >> popupFrame: bg width: width height: height content: content [
         shadowOpacity: 0.8;
         shadowRadius: 40;
         shadowOffset: '20,20';
-        alignment: ((width == nil) ifTrue: [ #stretch ] ifFalse: [ #center ]);
+        alignment: #center;
         margin: 30;
         add: content;
         yourself.
@@ -10696,6 +10835,7 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
                 yourself)
         ].
         'transparent' -> [
+            "MAUI TransparentPopup: Transparent fill; default PopupOptions LightGray stroke thickness 2."
             self popupFrame: '#00000000' content: (VerticalStack new
                 spacing: 24;
                 add: (Label new text: body; alignment: #center; color: #black; yourself);
@@ -10704,12 +10844,40 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
                 yourself)
         ].
         'openedEvent' -> [
-            self popupFrame: '#FFFFFF' content: (VerticalStack new
-                spacing: 6;
-                add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
-                add: (self popupDivider);
-                add: (Label new text: body; color: #black; yourself);
-                yourself)
+            "MAUI OpenedEventSimplePopup + PopupOptions:
+             White fill, RoundRectangle radius 20, StrokeThickness 20, Stroke Colors.Blue,
+             default Margin 30 / Padding 15 / Center, PopupLayout padding 5 on Mac Catalyst.
+             Fixed width so wrapped body text stays on-screen (MAUI wraps within the popup)."
+            Card new
+                width: 360;
+                padding: 20;
+                cornerRadius: 20;
+                backgroundColor: '#FFFFFF';
+                borderColor: '#0000FF';
+                borderThickness: 20;
+                shadowColor: '#000000';
+                shadowOpacity: 0.8;
+                shadowRadius: 40;
+                shadowOffset: '20,20';
+                alignment: #center;
+                margin: 30;
+                add: (VerticalStack new
+                    spacing: 6;
+                    add: (Label new
+                        text: title;
+                        fontSize: 26;
+                        bold;
+                        alignment: #center;
+                        color: #black;
+                        yourself);
+                    add: (self popupDivider);
+                    add: (Label new
+                        text: body;
+                        alignment: #start;
+                        color: #black;
+                        yourself);
+                    yourself);
+                yourself
         ].
         'returnResult' -> [
             self standardSheet: title body: body bg: '#FFFFFF' button: 'CLOSE' msg: #closeReturnResult dispatch: dispatch
@@ -10731,12 +10899,17 @@ PopupsPageApp >> popupSheet: model dispatch: dispatch [
                 yourself)
         ].
         'updating' -> [
-            self popupFrame: '#FFFFFF' content: (VerticalStack new
+            "MAUI UpdatingPopup: content-sized VerticalStack, MinimumHeightRequest 350, centered buttons."
+            self popupFrame: '#FFFFFF' width: 320 height: 350 content: (VerticalStack new
                 spacing: 6;
                 add: (Label new text: title; fontSize: 26; bold; alignment: #center; color: #black; yourself);
                 add: (self popupDivider);
                 add: (Label new text: body; alignment: #center; color: #black; yourself);
-                add: (Label new text: ('Progress ' , (((model at: #popupProgress) asNumber * 100) asInteger asString) , '%'); alignment: #center; color: #black; yourself);
+                add: (ProgressBar new
+                    progress: (model at: #popupProgress);
+                    height: 8;
+                    foregroundColor: '#1976D2';
+                    yourself);
                 add: (self sampleButton: 'Load Another Popup' align: #center msg: #updatingMore dispatch: dispatch);
                 add: (self sampleButton: 'Finish' align: #center msg: #closePopup dispatch: dispatch);
                 yourself)
@@ -10860,9 +11033,39 @@ PopupsPageApp >> modalNavSheet: model dispatch: dispatch [
         yourself
 ]
 
+PopupsPageApp >> resultAlertSheet: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    "MAUI DisplayAlert('Popup Result Returned', body, 'OK') stand-in."
+    ^ Card new
+        width: 360;
+        padding: 20;
+        cornerRadius: 12;
+        backgroundColor: '#FFFFFF';
+        alignment: #center;
+        add: (VerticalStack new
+            spacing: 12;
+            add: (Label new text: (model at: #alertTitle) asString; fontSize: 18; bold; color: #black; yourself);
+            add: (Label new text: (model at: #alertBody) asString; fontSize: 14; color: #black; yourself);
+            add: (Button new
+                text: 'OK';
+                padding: 12;
+                cornerRadius: 8;
+                backgroundColor: '#1976D2';
+                foregroundColor: '#FFFFFF';
+                alignment: #stretch;
+                onTap: [ dispatch value: #closeAlert ];
+                yourself);
+            yourself);
+        yourself
+]
+
 PopupsPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | body base layer |
+    | body base nav |
+    nav := ((model at: #navigateTo) == nil) ifTrue: [ '' ] ifFalse: [ (model at: #navigateTo) asString ].
+    "Standalone Live (entry = PopupsPageApp): host drill pages inline. AppShell clears
+     #navigateTo by switching #sample before this view runs."
+    (nav size > 0) ifTrue: [ ^ self drillView: nav model: model dispatch: dispatch ].
     body := ScrollView new
         alignment: #stretch;
         add: (VerticalStack new
@@ -10896,27 +11099,45 @@ PopupsPageApp >> view: model dispatch: dispatch [
             yourself);
         yourself.
     base := body.
-    ((model at: #modalNavOpen) == true) ifTrue: [
-        base := Overlay new
-            add: body;
-            add: (ModalLayer new
-                backgroundColor: '#99000000';
-                add: (self modalNavSheet: model dispatch: dispatch);
-                yourself);
-            yourself
-    ].
-    ((model at: #isPopupOpen) == true) ifFalse: [ ^ base ].
-    layer := ModalLayer new
-        backgroundColor: (model at: #pageOverlayBackgroundColor);
-        add: (self popupSheet: model dispatch: dispatch);
-        yourself.
-    ((model at: #allowOutsideDismiss) == true) ifTrue: [
-        layer onDismiss: [ dispatch value: #closePopupOutside ]
-    ].
-    ^ Overlay new
-        add: base;
-        add: layer;
-        yourself
+    "Blocks capture a copy of temps — assign via ifTrue:ifFalse: return values, not base := inside."
+    base := ((model at: #modalNavOpen) == true)
+        ifTrue: [
+            Overlay new
+                add: body;
+                add: (ModalLayer new
+                    backgroundColor: '#99000000';
+                    add: (self modalNavSheet: model dispatch: dispatch);
+                    yourself);
+                yourself
+        ]
+        ifFalse: [ body ].
+    base := ((model at: #isPopupOpen) == true)
+        ifTrue: [
+            | popupLayer |
+            popupLayer := ModalLayer new
+                backgroundColor: (model at: #pageOverlayBackgroundColor);
+                add: (self popupSheet: model dispatch: dispatch);
+                yourself.
+            ((model at: #allowOutsideDismiss) == true) ifTrue: [
+                popupLayer onDismiss: [ dispatch value: #closePopupOutside ]
+            ].
+            Overlay new
+                add: base;
+                add: popupLayer;
+                yourself
+        ]
+        ifFalse: [ base ].
+    ^ ((model at: #isAlertOpen) == true)
+        ifTrue: [
+            Overlay new
+                add: base;
+                add: (ModalLayer new
+                    backgroundColor: '#66000000';
+                    add: (self resultAlertSheet: model dispatch: dispatch);
+                    yourself);
+                yourself
+        ]
+        ifFalse: [ base ]
 ]
 
 "Migrated from MAUI ShowPopupInOnAppearingPage.xaml + ShowPopupInOnAppearingPageViewModel"
@@ -11805,7 +12026,8 @@ AppShellApp >> samplesForSection: section [
         'Essentials' -> [ #( 'AppTheme' 'FileSaver' 'FolderPicker' 'OfflineSpeechToText' 'SpeechToText' ) ].
         'Extensions' -> [ #( 'ColorAnimationExtensions' 'KeyboardExtensions' ) ].
         'ImageSources' -> [ #( 'GravatarImageSource' ) ].
-        'Layouts' -> [ #( 'DockLayout' 'StateContainer' 'UniformItemsLayout' 'LazyView' 'SemanticOrderView' ) ].
+        "Titles match MAUI LayoutsGalleryPage (…Page suffix) so gallery taps resolve."
+        'Layouts' -> [ #( 'DockLayoutPage' 'StateContainerPage' 'UniformItemsLayoutPage' 'LazyView' 'SemanticOrderView' ) ].
         'Platform-Specific' -> [ #( 'Badge' 'NavigationBar' 'OverflowingTitleView' ) ].
         'Views' -> [ #( 'AvatarViews' 'AvatarViewBindableProperties' 'AvatarViewBorders' 'AvatarViewColors' 'AvatarViewDayOfWeek' 'AvatarViewGestures' 'AvatarViewImages' 'AvatarViewKeyboard' 'AvatarViewRating' 'AvatarViewShadows' 'AvatarViewShapes' 'AvatarViewSizes' 'CameraView' 'DrawingView' 'Expander' 'ImageView' 'MediaElement' 'MediaElementCarouselView' 'MediaElementCollectionView' 'MediaElementFromStream' 'MediaElements' 'RatingViews' 'RatingViewShowcase' 'RatingViewXaml' 'Popups' 'PopupLayoutAlignment' 'PopupPosition' 'PopupSizingIssues' 'ShowPopupInOnAppearing' 'StylePopup' ) ].
         #_ -> [ #( ) ]
@@ -11877,12 +12099,17 @@ AppShellApp >> classForSample: sample [
         'KeyboardExtensions' -> [ KeyboardExtensionsPageApp ].
         'GravatarImageSource' -> [ GravatarImageSourcePageApp ].
         'DockLayout' -> [ DockLayoutPageApp ].
+        'DockLayoutPage' -> [ DockLayoutPageApp ].
         'StateContainer' -> [ StateContainerPageApp ].
+        'StateContainerPage' -> [ StateContainerPageApp ].
         'UniformItemsLayout' -> [ UniformItemsLayoutPageApp ].
+        'UniformItemsLayoutPage' -> [ UniformItemsLayoutPageApp ].
         'Expander' -> [ ExpanderPageApp ].
         'ExpanderCSharp' -> [ ExpanderCSharpPageApp ].
         'LazyView' -> [ LazyViewPageApp ].
+        'LazyViewPage' -> [ LazyViewPageApp ].
         'SemanticOrderView' -> [ SemanticOrderViewPageApp ].
+        'SemanticOrderViewPage' -> [ SemanticOrderViewPageApp ].
         'AppTheme' -> [ AppThemePageApp ].
         'Badge' -> [ BadgePageApp ].
         'NavigationBar' -> [ NavigationBarPageApp ].
