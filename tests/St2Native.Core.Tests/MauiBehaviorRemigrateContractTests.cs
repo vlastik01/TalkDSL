@@ -152,6 +152,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ImageView", subjects);
         Assert.Contains("SemanticOrderView", subjects);
         Assert.Contains("RatingViewXaml", subjects);
+        Assert.Contains("ChangeStateWithAnimation", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -2627,6 +2628,50 @@ public class MauiBehaviorRemigrateContractTests
                     [RelayCommand] void DecRating() { }
                     [RelayCommand] void IncMax() { }
                     [RelayCommand] void DecMax() { }
+                }
+                """),
+
+            "ChangeStateWithAnimation" => (
+                "StateContainerPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.StateContainerPage"
+                             x:DataType="local:StateContainerViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <Button Text="Change State with default fade animation"
+                                Command="{Binding ChangeStateWithFadeAnimationCommand}"
+                                IsEnabled="{Binding CanAnimationStateChange}" />
+                        <Button Text="Change State with custom animation"
+                                Command="{Binding ChangeStateWithCustomAnimationCommand}"
+                                IsEnabled="{Binding CanAnimationStateChange}" />
+                        <Grid>
+                            <Button BackgroundColor="Red" />
+                            <Button BackgroundColor="Green" />
+                            <Button BackgroundColor="Blue" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using CommunityToolkit.Mvvm.Input;
+                public partial class StateContainerViewModel {
+                    public bool CanAnimationStateChange { get; set; } = true;
+                    public string AnimationGridState { get; set; } = "";
+                    public string Status { get; set; } = "";
+                    [RelayCommand]
+                    void ChangeStateWithFadeAnimation() {
+                        throw new NotSupportedException("StateContainer.ChangeStateWithAnimation");
+                    }
+                    [RelayCommand]
+                    void ChangeStateWithCustomAnimation() {
+                        throw new NotSupportedException("StateContainer.ChangeStateWithAnimation");
+                    }
+                    [RelayCommand] void AnimationGridAfterOut() { }
+                    [RelayCommand] void AnimationGridAfterIn() { }
                 }
                 """),
 

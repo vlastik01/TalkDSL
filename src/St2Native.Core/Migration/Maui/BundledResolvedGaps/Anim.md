@@ -18,8 +18,20 @@ Anim class >> scaleTo: to ms: ms [
     ^ #{ #kind -> #scaleTo. #to -> to. #ms -> ms }
 ]
 
+Anim class >> scaleTo: to from: from ms: ms [
+    ^ #{ #kind -> #scaleTo. #from -> from. #to -> to. #ms -> ms }
+]
+
 Anim class >> fadePulse [
     ^ #{ #kind -> #fadePulse. #to -> 0.2. #ms -> 300 }
+]
+
+Anim class >> fadeTo: to ms: ms [
+    ^ #{ #kind -> #fadeTo. #to -> to. #ms -> ms }
+]
+
+Anim class >> fadeTo: to from: from ms: ms [
+    ^ #{ #kind -> #fadeTo. #from -> from. #to -> to. #ms -> ms }
 ]
 
 Anim class >> backgroundColorTo: bg textColor: fg ms: ms easing: easing rate: rate [

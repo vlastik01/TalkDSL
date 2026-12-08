@@ -6416,7 +6416,9 @@ StateContainerPageApp >> init [
     ^ #{
         #currentState -> ''.
         #gridState -> ''.
-        #noAnimateState -> ''.
+        #animationGridState -> ''.
+        #animationPhase -> ''.
+        #animationKind -> ''.
         #notFoundState -> ''.
         #notFoundStateExceptionMessage -> ''.
         #fullPageState -> ''.
@@ -6428,38 +6430,94 @@ StateContainerPageApp >> init [
     }
 ]
 
+StateContainerPageApp >> sampleDelay: ms key: key msg: inner [
+    <protocol: 'mvu-lifecycle'>
+    "AppShell forwards timed msgs through #sampleMsg."
+    ^ Cmd delay: ms key: key msg: #{ #type -> #sampleMsg. #msg -> inner }
+]
+
 StateContainerPageApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     | rawType msgType |
     rawType := msg at: #type.
     msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
     ^ msgType match: #{
+        #sampleMsg -> [ self update: (msg at: #msg) model: model ].
+        "MAUI CycleStates: Loading → 2s → Success → 2s → Anything → 2s → default."
         #cycleStates -> [
+            | next |
+            ((model at: #canCycleStateChange) == false) ifTrue: [ ^ model ].
+            next := model at: #currentState putImmutable: 'Loading'.
+            next := next at: #canCycleStateChange putImmutable: false.
+            next := next at: #status putImmutable: 'State: Loading'.
+            next withCmd: (self sampleDelay: 2000 key: #cycleStates msg: #cycleStatesAdvance)
+        ].
+        #cycleStatesAdvance -> [
             | next state |
             state := (model at: #currentState) asString.
             state := state match: #{
-                '' -> [ 'Loading' ].
                 'Loading' -> [ 'Success' ].
                 'Success' -> [ 'Anything' ].
                 'Anything' -> [ '' ].
-                #_ -> [ 'Loading' ]
+                #_ -> [ '' ]
             }.
             next := model at: #currentState putImmutable: state.
-            next at: #status putImmutable: ('State: ' , state)
+            next := next at: #status putImmutable: ('State: ' , ((state = '') ifTrue: [ '(default)' ] ifFalse: [ state ])).
+            (state = '')
+                ifTrue: [
+                    next := next at: #canCycleStateChange putImmutable: true.
+                    next withCmd: (Cmd cancel: #cycleStates)
+                ]
+                ifFalse: [
+                    next withCmd: (self sampleDelay: 2000 key: #cycleStates msg: #cycleStatesAdvance)
+                ]
         ].
+        "MAUI GridWithAnimation: fade/scale the color grid (not the blue action button), then swap state."
         #changeStateWithFadeAnimation -> [
-            | next state |
-            state := (model at: #noAnimateState) asString.
-            state := (state == 'Success') ifTrue: [ '' ] ifFalse: [ 'Success' ].
-            next := model at: #noAnimateState putImmutable: state.
-            next at: #status putImmutable: ('Fade state: ' , state)
+            | next |
+            ((model at: #canAnimationStateChange) == false) ifTrue: [ ^ model ].
+            next := model at: #canAnimationStateChange putImmutable: false.
+            next := next at: #animationKind putImmutable: 'fade'.
+            next := next at: #animationPhase putImmutable: 'out'.
+            next := next at: #status putImmutable: 'Fade animation…'.
+            next withCmd: (Cmd batch: #(
+                (Cmd animate: #animationGrid)
+                (self sampleDelay: 250 key: #animGrid msg: #animationGridAfterOut)
+            ))
         ].
         #changeStateWithCustomAnimation -> [
-            | next state |
-            state := (model at: #noAnimateState) asString.
-            state := (state == 'Success') ifTrue: [ '' ] ifFalse: [ 'Success' ].
-            next := model at: #noAnimateState putImmutable: state.
-            next at: #status putImmutable: ('Custom animation state: ' , state)
+            | next |
+            ((model at: #canAnimationStateChange) == false) ifTrue: [ ^ model ].
+            next := model at: #canAnimationStateChange putImmutable: false.
+            next := next at: #animationKind putImmutable: 'custom'.
+            next := next at: #animationPhase putImmutable: 'out'.
+            next := next at: #status putImmutable: 'Custom animation…'.
+            next withCmd: (Cmd batch: #(
+                (Cmd animate: #animationGrid)
+                (self sampleDelay: 100 key: #animGrid msg: #animationGridAfterOut)
+            ))
+        ].
+        #animationGridAfterOut -> [
+            | next cur label |
+            cur := (model at: #animationGridState) asString.
+            next := (cur == 'ReplaceGrid')
+                ifTrue: [ model at: #animationGridState putImmutable: '' ]
+                ifFalse: [ model at: #animationGridState putImmutable: 'ReplaceGrid' ].
+            next := next at: #animationPhase putImmutable: 'in'.
+            label := (((model at: #animationKind) asString) == 'custom')
+                ifTrue: [ 'Custom animation → ' ]
+                ifFalse: [ 'Fade animation → ' ].
+            next := next at: #status putImmutable: (label , ((next at: #animationGridState) asString)).
+            next withCmd: (Cmd batch: #(
+                (Cmd animate: #animationGrid)
+                (self sampleDelay: 250 key: #animGrid msg: #animationGridAfterIn)
+            ))
+        ].
+        #animationGridAfterIn -> [
+            | next |
+            next := model at: #animationPhase putImmutable: ''.
+            next := next at: #animationKind putImmutable: ''.
+            next at: #canAnimationStateChange putImmutable: true
         ].
         #toggleGridState -> [
             | next cur |
@@ -6489,18 +6547,76 @@ StateContainerPageApp >> update: msg model: model [
     }
 ]
 
+StateContainerPageApp >> colorButtonGrid [
+    <protocol: 'ui-views'>
+    "MAUI sample 2×3 colored Button grid (default StateContainer content)."
+    ^ VerticalStack new
+        spacing: 8;
+        padding: 24;
+        add: (HorizontalStack new
+            spacing: 8;
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #red; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #green; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #blue; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            yourself);
+        add: (HorizontalStack new
+            spacing: 8;
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #purple; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #yellow; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #orange; foregroundColor: '#FFFFFF'; alignment: #stretch; yourself);
+            yourself);
+        yourself
+]
+
+StateContainerPageApp >> gridOrReplacement: stateKey [
+    <protocol: 'ui-views'>
+    (((stateKey asString) == 'ReplaceGrid'))
+        ifTrue: [
+            ^ Card new
+                padding: 20;
+                add: (Label new text: 'State replacing the Grid content'; alignment: #center; color: #black; yourself);
+                yourself
+        ].
+    ^ self colorButtonGrid
+]
+
+StateContainerPageApp >> animationGridAnimFor: model [
+    <protocol: 'ui-views'>
+    "MAUI ChangeStateWithAnimation before/after specs for GridWithAnimation."
+    | phase kind |
+    phase := (model at: #animationPhase) asString.
+    kind := (model at: #animationKind) asString.
+    (phase == 'out') ifTrue: [
+        ^ (kind == 'custom')
+            ifTrue: [ Anim scaleTo: 0 ms: 100 ]
+            ifFalse: [ Anim fadeTo: 0 ms: 250 ]
+    ].
+    (phase == 'in') ifTrue: [
+        ^ (kind == 'custom')
+            ifTrue: [ Anim scaleTo: 1 from: 0 ms: 250 ]
+            ifFalse: [ Anim fadeTo: 1 from: 0 ms: 250 ]
+    ].
+    ^ nil
+]
+
+StateContainerPageApp >> animationGridView: model [
+    <protocol: 'ui-views'>
+    "Color button grid / ReplaceGrid card — host pulse target for Cmd animate: #animationGrid."
+    ^ (self gridOrReplacement: (model at: #animationGridState))
+        animationKey: #animationGrid;
+        animate: (self animationGridAnimFor: model);
+        yourself
+]
+
 StateContainerPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
-    | cycleContent gridContent |
+    | cycleContent |
     cycleContent := ((model at: #currentState) asString) match: #{
         'Loading' -> [ 'Loading…' ].
         'Success' -> [ 'Success!' ].
         'Anything' -> [ 'Anything state content' ].
         #_ -> [ 'This is the default content.' ]
     }.
-    gridContent := (((model at: #gridState) asString) == 'ReplaceGrid')
-        ifTrue: [ 'Grid replaced by state content' ]
-        ifFalse: [ '' ].
     ^ ScrollView new
         add: (VerticalStack new
             spacing: 12;
@@ -6536,31 +6652,7 @@ StateContainerPageApp >> view: model dispatch: dispatch [
                 onTap: [ dispatch value: #toggleGridState ];
                 yourself);
             add: (Label new text: 'A state inside a Grid spans its rows and columns.'; color: #black; yourself);
-            add: (((gridContent asString) size > 0)
-                ifTrue: [
-                    Card new
-                        padding: 20;
-                        add: (Label new text: gridContent; alignment: #center; color: #black; yourself);
-                        yourself
-                ]
-                ifFalse: [
-                    VerticalStack new
-                        spacing: 8;
-                        padding: 24;
-                        add: (HorizontalStack new
-                            spacing: 8;
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #red; foregroundColor: '#FFFFFF'; yourself);
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #green; foregroundColor: '#FFFFFF'; yourself);
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #blue; foregroundColor: '#FFFFFF'; yourself);
-                            yourself);
-                        add: (HorizontalStack new
-                            spacing: 8;
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #purple; foregroundColor: '#FFFFFF'; yourself);
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #yellow; foregroundColor: '#FFFFFF'; yourself);
-                            add: (Button new text: 'Button'; padding: 14; cornerRadius: 8; backgroundColor: #orange; foregroundColor: '#FFFFFF'; yourself);
-                            yourself);
-                        yourself
-                ]);
+            add: (self gridOrReplacement: (model at: #gridState));
             add: (Label new text: (model at: #status) asString; color: #black; yourself);
             add: (Button new
                 text: 'Change State with default fade animation';
@@ -6570,6 +6662,7 @@ StateContainerPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
+                enabled: (model at: #canAnimationStateChange);
                 onTap: [ dispatch value: #changeStateWithFadeAnimation ];
                 yourself);
             add: (Button new
@@ -6580,72 +6673,10 @@ StateContainerPageApp >> view: model dispatch: dispatch [
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
                 alignment: #stretch;
+                enabled: (model at: #canAnimationStateChange);
                 onTap: [ dispatch value: #changeStateWithCustomAnimation ];
                 yourself);
-            add: (VerticalStack new
-                spacing: 8;
-                padding: 24;
-                add: (HorizontalStack new
-                    spacing: 8;
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #red;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #green;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #blue;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    yourself);
-                add: (HorizontalStack new
-                    spacing: 8;
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #purple;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #yellow;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    add: (Button new
-                        text: 'Button';
-                        padding: 14;
-                        cornerRadius: 8;
-                        backgroundColor: #orange;
-                        fontSize: 14;
-                        foregroundColor: '#FFFFFF';
-                        alignment: #stretch;
-                        yourself);
-                    yourself);
-                yourself);
+            add: (self animationGridView: model);
             add: (Button new
                 text: 'Change to Nonexistent State';
                 padding: 14;
@@ -11995,7 +12026,8 @@ AppShellApp >> samplesForSection: section [
         'Essentials' -> [ #( 'AppTheme' 'FileSaver' 'FolderPicker' 'OfflineSpeechToText' 'SpeechToText' ) ].
         'Extensions' -> [ #( 'ColorAnimationExtensions' 'KeyboardExtensions' ) ].
         'ImageSources' -> [ #( 'GravatarImageSource' ) ].
-        'Layouts' -> [ #( 'DockLayout' 'StateContainer' 'UniformItemsLayout' 'LazyView' 'SemanticOrderView' ) ].
+        "Titles match MAUI LayoutsGalleryPage (…Page suffix) so gallery taps resolve."
+        'Layouts' -> [ #( 'DockLayoutPage' 'StateContainerPage' 'UniformItemsLayoutPage' 'LazyView' 'SemanticOrderView' ) ].
         'Platform-Specific' -> [ #( 'Badge' 'NavigationBar' 'OverflowingTitleView' ) ].
         'Views' -> [ #( 'AvatarViews' 'AvatarViewBindableProperties' 'AvatarViewBorders' 'AvatarViewColors' 'AvatarViewDayOfWeek' 'AvatarViewGestures' 'AvatarViewImages' 'AvatarViewKeyboard' 'AvatarViewRating' 'AvatarViewShadows' 'AvatarViewShapes' 'AvatarViewSizes' 'CameraView' 'DrawingView' 'Expander' 'ImageView' 'MediaElement' 'MediaElementCarouselView' 'MediaElementCollectionView' 'MediaElementFromStream' 'MediaElements' 'RatingViews' 'RatingViewShowcase' 'RatingViewXaml' 'Popups' 'PopupLayoutAlignment' 'PopupPosition' 'PopupSizingIssues' 'ShowPopupInOnAppearing' 'StylePopup' ) ].
         #_ -> [ #( ) ]
@@ -12067,12 +12099,17 @@ AppShellApp >> classForSample: sample [
         'KeyboardExtensions' -> [ KeyboardExtensionsPageApp ].
         'GravatarImageSource' -> [ GravatarImageSourcePageApp ].
         'DockLayout' -> [ DockLayoutPageApp ].
+        'DockLayoutPage' -> [ DockLayoutPageApp ].
         'StateContainer' -> [ StateContainerPageApp ].
+        'StateContainerPage' -> [ StateContainerPageApp ].
         'UniformItemsLayout' -> [ UniformItemsLayoutPageApp ].
+        'UniformItemsLayoutPage' -> [ UniformItemsLayoutPageApp ].
         'Expander' -> [ ExpanderPageApp ].
         'ExpanderCSharp' -> [ ExpanderCSharpPageApp ].
         'LazyView' -> [ LazyViewPageApp ].
+        'LazyViewPage' -> [ LazyViewPageApp ].
         'SemanticOrderView' -> [ SemanticOrderViewPageApp ].
+        'SemanticOrderViewPage' -> [ SemanticOrderViewPageApp ].
         'AppTheme' -> [ AppThemePageApp ].
         'Badge' -> [ BadgePageApp ].
         'NavigationBar' -> [ NavigationBarPageApp ].

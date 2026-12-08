@@ -2461,6 +2461,13 @@ public class LiveDesktopAppWindow : Window
         else if (GetProp(node, "visible") is string visStr &&
                  bool.TryParse(visStr, out var visParsed))
             result.IsVisible = visParsed;
+        // MAUI IsEnabled — false blocks input (StateContainer animation buttons, etc.).
+        if (GetProp(node, "enabled") is false ||
+            (GetProp(node, "enabled") is string enabledStr &&
+             bool.TryParse(enabledStr, out var enabledParsed) && !enabledParsed))
+            result.IsEnabled = false;
+        else if (GetProp(node, "enabled") is true)
+            result.IsEnabled = true;
 
         RegisterAnimationTarget(node, result);
         return result;
@@ -2478,8 +2485,10 @@ public class LiveDesktopAppWindow : Window
 
     /// <summary>
     /// Host chrome for AnimationBehavior and MVU chrome animations:
-    /// scalePulse / scaleTo / fadePulse / slideUp / slideDown / colorTo from a ST dict
+    /// scalePulse / scaleTo / fadePulse / fadeTo / slideUp / slideDown / colorTo from a ST dict
     /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>
+    /// <c>#{ #kind -> #scaleTo. #from -> 0. #to -> 1. #ms -> 250 }</c>
+    /// <c>#{ #kind -> #fadeTo. #from -> 0. #to -> 1. #ms -> 250 }</c>
     /// or <c>#{ #kind -> #colorTo. #background -> '#FFC0CB'. #foreground -> '#000'. #ms -> 1500. #easing -> #Linear }</c>.
     /// </summary>
     private Task PlayWidgetAnimation(Control control, object? spec)
@@ -2558,13 +2567,30 @@ public class LiveDesktopAppWindow : Window
                         await AnimateScaleAsync(control, to, 1.0, ms).ConfigureAwait(true);
                         break;
                     case "scaleto":
-                        await AnimateScaleAsync(control, GetCurrentScale(control), to, ms).ConfigureAwait(true);
+                    {
+                        var fromScale = GetCurrentScale(control);
+                        if (TryGetAnimDictValue(rawSpec, "from", out var fromScaleRaw) && fromScaleRaw is not null)
+                            fromScale = Convert.ToDouble(fromScaleRaw);
+                        var scaleTx = EnsureScaleTransform(control);
+                        scaleTx.ScaleX = fromScale;
+                        scaleTx.ScaleY = fromScale;
+                        await AnimateScaleAsync(control, fromScale, to, ms).ConfigureAwait(true);
                         break;
+                    }
                     case "fadepulse":
                     {
                         var original = control.Opacity;
                         await AnimateOpacityAsync(control, original, to, ms).ConfigureAwait(true);
                         await AnimateOpacityAsync(control, to, original, ms).ConfigureAwait(true);
+                        break;
+                    }
+                    case "fadeto":
+                    {
+                        var fromOpacity = control.Opacity;
+                        if (TryGetAnimDictValue(rawSpec, "from", out var fromOpacityRaw) && fromOpacityRaw is not null)
+                            fromOpacity = Convert.ToDouble(fromOpacityRaw);
+                        control.Opacity = fromOpacity;
+                        await AnimateOpacityAsync(control, fromOpacity, to, ms).ConfigureAwait(true);
                         break;
                     }
                     case "slideup":

@@ -557,5 +557,18 @@ public static class MauiBehaviorRemigrateContracts
                 "Rating "
             ],
             ["incRating", "decRating", "incMax", "decMax"]),
+        new(
+            "ChangeStateWithAnimation",
+            [
+                "Cmd animate: #animationGrid",
+                "animationGridAfterOut",
+                "canAnimationStateChange"
+            ],
+            [
+                "changeStateWithFadeAnimation",
+                "changeStateWithCustomAnimation",
+                "animationGridAfterOut",
+                "animationGridAfterIn"
+            ]),
     ];
 }

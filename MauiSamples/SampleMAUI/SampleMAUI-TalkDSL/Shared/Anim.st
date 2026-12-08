@@ -25,6 +25,12 @@ Anim class >> scaleTo: to ms: ms [
     ^ #{ #kind -> #scaleTo. #to -> to. #ms -> ms }
 ]
 
+Anim class >> scaleTo: to from: from ms: ms [
+    <protocol: 'animation'>
+    "MAUI ScaleTo after state swap — snap to from, then tween to to."
+    ^ #{ #kind -> #scaleTo. #from -> from. #to -> to. #ms -> ms }
+]
+
 Anim class >> fadePulse [
     <protocol: 'animation'>
     ^ #{ #kind -> #fadePulse. #to -> 0.2. #ms -> 300 }
@@ -33,6 +39,17 @@ Anim class >> fadePulse [
 Anim class >> fadePulseTo: to ms: ms [
     <protocol: 'animation'>
     ^ #{ #kind -> #fadePulse. #to -> to. #ms -> ms }
+]
+
+Anim class >> fadeTo: to ms: ms [
+    <protocol: 'animation'>
+    ^ #{ #kind -> #fadeTo. #to -> to. #ms -> ms }
+]
+
+Anim class >> fadeTo: to from: from ms: ms [
+    <protocol: 'animation'>
+    "MAUI FadeTo after state swap — snap to from, then tween to to."
+    ^ #{ #kind -> #fadeTo. #from -> from. #to -> to. #ms -> ms }
 ]
 
 Anim class >> slideUp [

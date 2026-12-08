@@ -7,24 +7,8 @@
 
 ## Implemented Smalltalk
 
-Cycles `#currentState` Loading → Success → Anything without `Task.Delay` or native StateContainer.
-
-```smalltalk
-"In update:model:"
-#cycleStates -> [
-    | next state |
-    state := (model at: #currentState) asString.
-    state := state match: #{
-        '' -> [ 'Loading' ].
-        'Loading' -> [ 'Success' ].
-        'Success' -> [ 'Anything' ].
-        'Anything' -> [ 'Loading' ].
-        #_ -> [ 'Loading' ]
-    }.
-    next := model at: #currentState putImmutable: state.
-    next at: #status putImmutable: ('State: ' , state)
-].
-```
+MAUI auto-cycles Loading → Success → Anything → default with 2s delays (`Cmd delay:` + `#sampleMsg`).
+See bundled catalog `BundledResolvedGaps/CycleStates.md` / `StateContainerPageApp`.
 
 ## Host / emitter notes
 
