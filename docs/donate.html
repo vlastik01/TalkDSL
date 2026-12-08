@@ -82,18 +82,34 @@
       padding-top: 1rem;
       border-top: 1px solid var(--border);
     }
+    .meta strong { color: var(--text); }
+    .warn {
+      margin-top: 0.85rem;
+      font-size: 0.8rem;
+      color: #d29922;
+      line-height: 1.45;
+    }
     .status {
       margin-top: 0.75rem;
       font-size: 0.85rem;
       color: var(--success);
       min-height: 1.2em;
     }
+    .back {
+      display: inline-block;
+      margin-bottom: 1rem;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    .back:hover { color: var(--accent-hover); }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>Support TalkDSL</h1>
-    <p>Thank you for supporting open-source Smalltalk-inspired tooling and Native AOT UI compilers.</p>
+    <a class="back" href="./">← TalkDSL</a>
+    <h1>Donate with crypto</h1>
+    <p>Support TalkDSL development. Send any native coin or ERC-20 on an EVM-compatible network to the address below.</p>
 
     <div class="qr-wrap">
       <img id="qr-img" alt="Wallet QR Code" width="180" height="180" />
@@ -108,8 +124,9 @@
     <div class="status" id="status"></div>
 
     <div class="meta">
-      <strong>Networks:</strong> Ethereum Mainnet, Base, Arbitrum One<br />
-      <strong>Tokens:</strong> USDC, USDT, DAI, ETH
+      <strong>Accepted:</strong> Any native coin or ERC-20 (<code>ETH</code>, <code>USDC</code>, <code>USDT</code>, <code>DAI</code>, …)<br />
+      <strong>Networks:</strong> Any EVM chain (Ethereum, Base, Arbitrum, Optimism, Polygon, BNB, Avalanche, …)
+      <p class="warn">Send only from EVM-compatible networks. Do not send Bitcoin, Solana, TON, or other non-EVM assets to this <code>0x</code> address.</p>
     </div>
   </div>
 

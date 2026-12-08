@@ -85,6 +85,11 @@
       font-weight: 500;
     }
     .top a:hover { color: var(--accent-deep); }
+    .top-links {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+    }
 
     .hero-body {
       position: relative;
@@ -261,7 +266,10 @@
   <header class="hero">
     <div class="top">
       <a href="./">TalkDSL</a>
-      <a href="https://github.com/vlastik01/TalkDSL">GitHub</a>
+      <span class="top-links">
+        <a href="https://github.com/vlastik01/TalkDSL">GitHub</a>
+        <a href="donate.html">Donate</a>
+      </span>
     </div>
     <div class="hero-body">
       <h1 class="brand"><span>TalkDSL</span></h1>
@@ -273,6 +281,7 @@
       <div class="ctas">
         <a class="btn btn-primary" href="user_guide.html">Read the user guide</a>
         <a class="btn btn-ghost" href="https://github.com/vlastik01/TalkDSL">View on GitHub</a>
+        <a class="btn btn-ghost" href="donate.html">Donate with crypto</a>
       </div>
     </div>
   </header>
@@ -341,6 +350,8 @@
   <footer>
     TalkDSL ·
     <a href="https://github.com/vlastik01/TalkDSL">github.com/vlastik01/TalkDSL</a>
+    ·
+    <a href="donate.html">Donate with crypto</a>
   </footer>
 </body>
 </html>
