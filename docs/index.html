@@ -174,6 +174,34 @@
       box-shadow: inset 0 0 0 1.5px var(--ink);
     }
     .btn-ghost:hover { background: rgba(12, 46, 42, 0.06); }
+    .btn-sponsor {
+      gap: 0.45rem;
+      background: #f5c518;
+      color: #1a1a1a;
+      box-shadow: 0 2px 0 #c9a012;
+    }
+    .btn-sponsor:hover { background: #ffd54a; }
+    .btn-sponsor .heart {
+      color: #e11d48;
+      font-size: 1.05em;
+      line-height: 1;
+    }
+    .top-links a.sponsor-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      background: #f5c518;
+      color: #1a1a1a;
+      padding: 0.4rem 0.75rem;
+      border-radius: 6px;
+      font-weight: 600;
+      box-shadow: 0 1px 0 #c9a012;
+    }
+    .top-links a.sponsor-link:hover {
+      background: #ffd54a;
+      color: #1a1a1a;
+    }
+    .top-links a.sponsor-link .heart { color: #e11d48; }
 
     .section {
       padding: 4.5rem 1.75rem;
@@ -268,7 +296,7 @@
       <a href="./">TalkDSL</a>
       <span class="top-links">
         <a href="https://github.com/vlastik01/TalkDSL">GitHub</a>
-        <a href="donate.html">Donate</a>
+        <a class="sponsor-link" href="donate.html"><span class="heart" aria-hidden="true">♥</span> Sponsor</a>
       </span>
     </div>
     <div class="hero-body">
@@ -281,7 +309,7 @@
       <div class="ctas">
         <a class="btn btn-primary" href="user_guide.html">Read the user guide</a>
         <a class="btn btn-ghost" href="https://github.com/vlastik01/TalkDSL">View on GitHub</a>
-        <a class="btn btn-ghost" href="donate.html">Donate with crypto</a>
+        <a class="btn btn-sponsor" href="donate.html"><span class="heart" aria-hidden="true">♥</span> Sponsor</a>
       </div>
     </div>
   </header>
@@ -351,7 +379,7 @@
     TalkDSL ·
     <a href="https://github.com/vlastik01/TalkDSL">github.com/vlastik01/TalkDSL</a>
     ·
-    <a href="donate.html">Donate with crypto</a>
+    <a href="donate.html">♥ Sponsor</a>
   </footer>
 </body>
 </html>
