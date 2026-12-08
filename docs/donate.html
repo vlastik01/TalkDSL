@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sponsor TalkDSL</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #2f81f7;
+      --accent-hover: #388bfd;
+      --success: #3fb950;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 1.5rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      max-width: 520px;
+      width: 100%;
+      padding: 2rem;
+    }
+    h1 { margin: 0 0 0.5rem; font-size: 1.5rem; }
+    p { color: var(--muted); line-height: 1.5; margin: 0 0 1.25rem; }
+    .qr-wrap {
+      background: #ffffff;
+      padding: 12px;
+      border-radius: 8px;
+      width: fit-content;
+      margin: 0 auto 1.25rem;
+    }
+    .address-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      margin-bottom: 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.85rem;
+      word-break: break-all;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 0.55rem 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:hover { background: var(--accent-hover); }
+    .secondary {
+      width: 100%;
+      padding: 0.75rem;
+      font-size: 0.95rem;
+      margin-top: 0.5rem;
+    }
+    .meta {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 1rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+    }
+    .status {
+      margin-top: 0.75rem;
+      font-size: 0.85rem;
+      color: var(--success);
+      min-height: 1.2em;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Support TalkDSL</h1>
+    <p>Thank you for supporting open-source Smalltalk-inspired tooling and Native AOT UI compilers.</p>
+
+    <div class="qr-wrap">
+      <img id="qr-img" alt="Wallet QR Code" width="180" height="180" />
+    </div>
+
+    <div class="address-box">
+      <span id="wallet-addr">0xDE2a7614c263cF2ad5e1dB3cE164d11172f3BF5c</span>
+      <button type="button" onclick="copyAddress()">Copy</button>
+    </div>
+
+    <button type="button" class="secondary" onclick="sendEth()">Send ETH via Browser Wallet</button>
+    <div class="status" id="status"></div>
+
+    <div class="meta">
+      <strong>Networks:</strong> Ethereum Mainnet, Base, Arbitrum One<br />
+      <strong>Tokens:</strong> USDC, USDT, DAI, ETH
+    </div>
+  </div>
+
+  <script>
+    const RECIPIENT = "0xDE2a7614c263cF2ad5e1dB3cE164d11172f3BF5c";
+    document.getElementById("wallet-addr").textContent = RECIPIENT;
+    document.getElementById("qr-img").src =
+      "https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=" + encodeURIComponent(RECIPIENT);
+
+    function copyAddress() {
+      navigator.clipboard.writeText(RECIPIENT).then(() => {
+        document.getElementById("status").textContent = "Address copied to clipboard.";
+      });
+    }
+
+    async function sendEth() {
+      const status = document.getElementById("status");
+      if (!window.ethereum) {
+        status.textContent = "No browser wallet detected. Copy the address above to send from your wallet app.";
+        return;
+      }
+      try {
+        const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+        const amountEth = prompt("Enter amount in ETH (e.g., 0.01):", "0.01");
+        if (!amountEth || isNaN(Number(amountEth)) || Number(amountEth) <= 0) return;
+
+        const weiHex = "0x" + BigInt(Math.floor(Number(amountEth) * 1e18)).toString(16);
+        const txHash = await window.ethereum.request({
+          method: "eth_sendTransaction",
+          params: [{ from: accounts[0], to: RECIPIENT, value: weiHex }]
+        });
+        status.textContent = "Transaction sent: " + txHash;
+      } catch (err) {
+        status.textContent = err.message || "Transaction cancelled.";
+      }
+    }
+  </script>
+</body>
+</html>

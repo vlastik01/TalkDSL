@@ -88,3 +88,13 @@ dotnet run --project src/St2Native.Cli -- migrate-maui /path/to/MauiApp ./Out-Ta
 
 Contributions are welcome! All pull requests require a Developer Certificate of Origin (DCO) sign-off (`git commit -s`). See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
+## Donate
+
+TalkDSL is open-source software licensed under Apache-2.0. You can support ongoing development by sending any native coin or ERC-20 token on any EVM-compatible network to the address below:
+
+* **EVM Address:** `0xDE2a7614c263cF2ad5e1dB3cE164d11172f3BF5c`
+* **Accepted Assets:** Any native coin or ERC-20 token (`ETH`, `USDC`, `USDT`, `DAI`, etc.)
+* **Supported Networks:** Any EVM-compatible network (Ethereum Mainnet, Base, Arbitrum One, Optimism, Polygon, BNB Chain, Avalanche C-Chain, etc.)
+
+> **Important:** Send only from EVM-compatible networks. Do not send Bitcoin (`BTC`), Solana (`SOL`), TON, or other non-EVM assets to this `0x` address.
+
