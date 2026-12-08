@@ -2383,9 +2383,17 @@ public class LiveDesktopAppWindow : Window
                         if (edge is { } d)
                         {
                             DockPanel.SetDock(child, d);
-                            // Form rows (label | field): center the docked label on the field height.
+                            // MAUI DockLayout: Left/Right stretch to the remaining column height
+                            // (same band as Center). Opt into center/top/bottom via alignment:.
                             if (d is Dock.Left or Dock.Right)
-                                child.VerticalAlignment = VerticalAlignment.Center;
+                            {
+                                child.VerticalAlignment = ResolveDockSideVerticalAlignment(c);
+                                child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            }
+                            else if (d is Dock.Top or Dock.Bottom)
+                            {
+                                child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            }
                         }
                     }
                     else
@@ -4393,6 +4401,28 @@ public class LiveDesktopAppWindow : Window
             "trailing" or "end" or "right" => HorizontalAlignment.Right,
             "stretch" or "fill" => HorizontalAlignment.Stretch,
             _ => fallback
+        };
+    }
+
+    /// <summary>
+    /// MAUI DockLayout Left/Right children fill the remaining height by default.
+    /// Form rows can opt into <c>alignment: #center</c> so a docked label sits mid-field.
+    /// </summary>
+    private static VerticalAlignment ResolveDockSideVerticalAlignment(StWidgetNode node)
+    {
+        var raw = GetProp(node, "alignment") is StSymbol sym
+            ? sym.Name
+            : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(raw))
+            return VerticalAlignment.Stretch;
+        return raw.ToLowerInvariant() switch
+        {
+            "top" or "start" => VerticalAlignment.Top,
+            "center" or "middle" => VerticalAlignment.Center,
+            "bottom" or "end" => VerticalAlignment.Bottom,
+            "stretch" or "fill" => VerticalAlignment.Stretch,
+            // Horizontal-only alignments (#left/#right) still stretch vertically in a dock column.
+            _ => VerticalAlignment.Stretch
         };
     }
 

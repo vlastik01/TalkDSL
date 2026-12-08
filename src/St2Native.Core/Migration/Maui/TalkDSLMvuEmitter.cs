@@ -899,7 +899,9 @@ public static class TalkDSLMvuEmitter
                 : "VerticalStack",
             "ScrollView" => "ScrollView",
             "Frame" or "Border" => "Card",
-            "ContentView" or "DockLayout" or "UniformItemsLayout" or "SemanticOrderView" => "VerticalStack",
+            // DockLayout → DockPanel (MAUI edges + last-child fill). Other layout shells stay stacks.
+            "DockLayout" => "DockPanel",
+            "ContentView" or "UniformItemsLayout" or "SemanticOrderView" => "VerticalStack",
             "FlexLayout" => "HorizontalStack",
             "Label" => "Label",
             "Button" => "Button",

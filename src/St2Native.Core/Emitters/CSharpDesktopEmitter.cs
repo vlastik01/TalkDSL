@@ -1881,7 +1881,15 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     break;
                 }
                 var lastFill = node.GetProp("lastChildFill") is not false;
-                var panel = new DockPanel { LastChildFill = lastFill };
+                var gap = node.DoubleProp("spacing", 0);
+                var hGap = node.DoubleProp("horizontalSpacing", gap > 0 ? gap : 15);
+                var vGap = node.DoubleProp("verticalSpacing", gap > 0 ? gap : 10);
+                var panel = new DockPanel
+                {
+                    LastChildFill = lastFill,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
                 foreach (var c in node.Children)
                 {
                     var child = BuildControl(c);
@@ -1889,26 +1897,48 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     var dockName = dockRaw is TalkDSLSymbol sym
                         ? sym.Name
                         : dockRaw?.ToString()?.TrimStart('#');
+                    Dock? edge = null;
                     if (!string.IsNullOrWhiteSpace(dockName) &&
                         !dockName.Equals("fill", StringComparison.OrdinalIgnoreCase) &&
                         !dockName.Equals("center", StringComparison.OrdinalIgnoreCase))
                     {
-                        var edge = dockName.ToLowerInvariant() switch
+                        edge = dockName.ToLowerInvariant() switch
                         {
                             "top" => Dock.Top,
                             "bottom" => Dock.Bottom,
                             "left" => Dock.Left,
                             "right" => Dock.Right,
-                            _ => (Dock?)null
+                            _ => null
                         };
                         if (edge is { } d)
+                        {
                             DockPanel.SetDock(child, d);
+                            // MAUI DockLayout: Left/Right fill the same height band as Center.
+                            if (d is Dock.Left or Dock.Right)
+                            {
+                                child.VerticalAlignment = ResolveDockSideVerticalAlignment(c);
+                                child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            }
+                            else if (d is Dock.Top or Dock.Bottom)
+                            {
+                                child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            }
+                        }
                     }
                     else
                     {
                         child.HorizontalAlignment = HorizontalAlignment.Stretch;
                         child.VerticalAlignment = VerticalAlignment.Stretch;
                     }
+
+                    child.Margin = edge switch
+                    {
+                        Dock.Top => new Thickness(0, 0, 0, vGap),
+                        Dock.Bottom => new Thickness(0, vGap, 0, 0),
+                        Dock.Left => new Thickness(0, 0, hGap, 0),
+                        Dock.Right => new Thickness(hGap, 0, 0, 0),
+                        _ => new Thickness(0)
+                    };
                     panel.Children.Add(child);
                 }
                 control = panel;
@@ -2747,6 +2777,23 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         var c = scb.Color;
         byte Darken(byte channel) => (byte)Math.Clamp((int)(channel * (1.0 - amount)), 0, 255);
         return new SolidColorBrush(Color.FromArgb(c.A, Darken(c.R), Darken(c.G), Darken(c.B)));
+    }
+
+    private static VerticalAlignment ResolveDockSideVerticalAlignment(TalkDSLWidget node)
+    {
+        var raw = node.GetProp("alignment") is TalkDSLSymbol sym
+            ? sym.Name
+            : node.GetProp("alignment")?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(raw))
+            return VerticalAlignment.Stretch;
+        return raw.ToLowerInvariant() switch
+        {
+            "top" or "start" => VerticalAlignment.Top,
+            "center" or "middle" => VerticalAlignment.Center,
+            "bottom" or "end" => VerticalAlignment.Bottom,
+            "stretch" or "fill" => VerticalAlignment.Stretch,
+            _ => VerticalAlignment.Stretch
+        };
     }
 
     private static void ApplyStackAlignment(StackPanel sp, TalkDSLWidget node, bool isVertical)
