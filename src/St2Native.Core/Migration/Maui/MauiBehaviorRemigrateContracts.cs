@@ -31,7 +31,7 @@ public static class MauiBehaviorRemigrateContracts
             []),
         new(
             "IconTintColorBehavior",
-            ["tintColor:"],
+            ["tintColor:", "equalChildren: true"],
             []),
         new(
             "EmailValidationBehavior",

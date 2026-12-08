@@ -2202,6 +2202,7 @@ public static class TalkDSLMvuEmitter
         if (TryMapAlignment(grid, out var gridAlign))
             sb.AppendLine($"{pad}alignment: #{gridAlign};");
 
+        var starColCount = CountStarColumns(grid);
         foreach (var rowGroup in rows)
         {
             var orderedCols = rowGroup.OrderBy(c => c.GridColumn).ToList();
@@ -2214,15 +2215,47 @@ public static class TalkDSLMvuEmitter
             {
                 var colPad = new string(' ', (indentLevel + 2) * 4);
                 var rowSb = new StringBuilder();
-                rowSb.AppendLine("HorizontalStack new");
-                if (TryExtractFirstNumber(grid, "ColumnSpacing", out var cs))
-                    rowSb.AppendLine($"{colPad}spacing: {cs};");
-                else
-                    rowSb.AppendLine($"{colPad}spacing: 8;");
-                foreach (var cell in orderedCols)
+                // MAUI *,*,* Grid rows → DockPanel equalChildren (spread), not left-packed HorizontalStack.
+                var useEqualCols = starColCount >= 2;
+                var colCount = useEqualCols
+                    ? Math.Max(starColCount, orderedCols.Max(c => c.GridColumn) + 1)
+                    : orderedCols.Count;
+                if (useEqualCols)
                 {
-                    var cellExpr = EmitWidgetExpression(cell, ctx, diagnostics, indentLevel + 2);
-                    rowSb.AppendLine($"{colPad}add: ({cellExpr});");
+                    rowSb.AppendLine("DockPanel new");
+                    rowSb.AppendLine($"{colPad}equalChildren: true;");
+                    if (TryExtractFirstNumber(grid, "ColumnSpacing", out var csEq))
+                        rowSb.AppendLine($"{colPad}spacing: {csEq};");
+                    else
+                        rowSb.AppendLine($"{colPad}spacing: 8;");
+                    var byCol = orderedCols
+                        .GroupBy(c => c.GridColumn)
+                        .ToDictionary(g => g.Key, g => g.First());
+                    for (var col = 0; col < colCount; col++)
+                    {
+                        if (byCol.TryGetValue(col, out var cell))
+                        {
+                            var cellExpr = EmitWidgetExpression(cell, ctx, diagnostics, indentLevel + 2);
+                            rowSb.AppendLine($"{colPad}add: ({cellExpr});");
+                        }
+                        else
+                        {
+                            rowSb.AppendLine($"{colPad}add: (Label new text: ''; yourself);");
+                        }
+                    }
+                }
+                else
+                {
+                    rowSb.AppendLine("HorizontalStack new");
+                    if (TryExtractFirstNumber(grid, "ColumnSpacing", out var cs))
+                        rowSb.AppendLine($"{colPad}spacing: {cs};");
+                    else
+                        rowSb.AppendLine($"{colPad}spacing: 8;");
+                    foreach (var cell in orderedCols)
+                    {
+                        var cellExpr = EmitWidgetExpression(cell, ctx, diagnostics, indentLevel + 2);
+                        rowSb.AppendLine($"{colPad}add: ({cellExpr});");
+                    }
                 }
                 rowSb.Append($"{colPad}yourself");
                 sb.AppendLine($"{pad}add: ({rowSb});");
@@ -2231,6 +2264,33 @@ public static class TalkDSLMvuEmitter
 
         sb.Append($"{pad}yourself");
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Count star-sized columns in <c>ColumnDefinitions</c> (e.g. <c>*, *, *</c> → 3).
+    /// Used so remigrate emits <c>DockPanel equalChildren:</c> instead of a left-packed stack.
+    /// </summary>
+    private static int CountStarColumns(MauiXamlNode grid)
+    {
+        if (!grid.Attributes.TryGetValue("ColumnDefinitions", out var defs) ||
+            string.IsNullOrWhiteSpace(defs))
+            return 0;
+
+        var count = 0;
+        foreach (var part in defs.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var p = part.Trim();
+            if (p.Contains('*', StringComparison.Ordinal) ||
+                p.Equals("Auto", StringComparison.OrdinalIgnoreCase) ||
+                p.Equals("Star", StringComparison.OrdinalIgnoreCase))
+                count++;
+            else if (double.TryParse(p, System.Globalization.NumberStyles.Float,
+                         System.Globalization.CultureInfo.InvariantCulture, out _))
+                count++; // absolute width still occupies a column slot
+            else
+                count++;
+        }
+        return count;
     }
 
     /// <summary>

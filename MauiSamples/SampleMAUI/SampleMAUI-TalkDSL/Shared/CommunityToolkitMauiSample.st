@@ -991,6 +991,7 @@ IconTintColorBehaviorPageApp >> update: msg model: model [
 
 IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
+    "MAUI page is a 3-column *,*,* Grid — DockPanel equalChildren: spreads each icon row."
     | tint src btnTint |
     tint := (model at: #toggleableIconTintColor) asString.
     src := (model at: #toggleableImageSource) asString.
@@ -1007,49 +1008,84 @@ IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
                 color: '#1C1C1E';
                 yourself);
             add: (Label new text: 'Image control'; alignment: #center; fontSize: 18; bold; color: '#1C1C1E'; yourself);
-            add: (HorizontalStack new
-                spacing: 16;
-                alignment: #center;
-                add: (Image new source: 'shield.png'; width: 56; height: 56; yourself);
-                add: (Image new source: 'shield.png'; width: 56; height: 56; tintColor: '#FF0000'; yourself);
-                add: (Image new source: 'shield.png'; width: 56; height: 56; tintColor: '#008000'; yourself);
+            add: (DockPanel new
+                equalChildren: true;
+                spacing: 8;
+                add: (Image new source: 'shield.png'; width: 56; height: 56; alignment: #center; yourself);
+                add: (Image new source: 'shield.png'; width: 56; height: 56; tintColor: '#FF0000'; alignment: #center; yourself);
+                add: (Image new source: 'shield.png'; width: 56; height: 56; tintColor: '#008000'; alignment: #center; yourself);
                 yourself);
             add: (Label new text: 'ImageButton control'; alignment: #center; fontSize: 18; bold; color: '#1C1C1E'; yourself);
-            add: (HorizontalStack new
-                spacing: 16;
-                alignment: #center;
-                add: (Image new source: 'shield.png'; width: 56; height: 56; yourself);
-                add: (Image new
-                    source: src;
-                    width: 56; height: 56;
-                    tintColor: tint;
+            "MAUI ImageButton row: col1 toggles its Source; col2 cycles shared TintColor (tints col1+col2 images)."
+            add: (DockPanel new
+                equalChildren: true;
+                spacing: 8;
+                add: (Button new
+                    text: '';
+                    imageSource: 'shield.png';
+                    imageWidth: 56; imageHeight: 56;
+                    backgroundColor: #transparent;
+                    borderThickness: 0;
+                    padding: 6;
+                    alignment: #center;
+                    yourself);
+                add: (Button new
+                    text: '';
+                    imageSource: src;
+                    imageWidth: 56; imageHeight: 56;
+                    tintColor: ((tint = '') ifTrue: [ nil ] ifFalse: [ tint ]);
+                    backgroundColor: #transparent;
+                    borderThickness: 0;
+                    padding: 6;
+                    alignment: #center;
                     onTap: [ dispatch value: #toggleImageButton ];
                     yourself);
-                add: (Image new
-                    source: 'shield.png';
-                    width: 56; height: 56;
-                    tintColor: tint;
+                add: (Button new
+                    text: '';
+                    imageSource: 'shield.png';
+                    imageWidth: 56; imageHeight: 56;
+                    tintColor: ((tint = '') ifTrue: [ nil ] ifFalse: [ tint ]);
+                    backgroundColor: #transparent;
+                    borderThickness: 0;
+                    padding: 6;
+                    alignment: #center;
                     onTap: [ dispatch value: #changeColor ];
                     yourself);
                 yourself);
-            add: (HorizontalStack new
+            add: (DockPanel new
+                equalChildren: true;
                 spacing: 8;
-                add: (Label new text: 'This ImageButton uses Bindings to change the ImageSource. Click it!'; fontSize: 10; italic; color: '#1C1C1E'; yourself);
-                add: (Label new text: 'This ImageButton uses Bindings to change the TintColor. Click it!'; fontSize: 10; italic; color: '#1C1C1E'; yourself);
+                add: (Label new text: ''; yourself);
+                add: (Label new
+                    text: 'This ImageButton uses Bindings to change the ImageSource. Click it!';
+                    alignment: #center;
+                    fontSize: 8;
+                    italic;
+                    color: '#1C1C1E';
+                    yourself);
+                add: (Label new
+                    text: 'This ImageButton uses Bindings to change the TintColor. Click it!';
+                    alignment: #center;
+                    fontSize: 8;
+                    italic;
+                    color: '#1C1C1E';
+                    yourself);
                 yourself);
             add: (Label new text: 'Image control with UriImageSource'; alignment: #center; fontSize: 18; bold; color: '#1C1C1E'; yourself);
-            add: (HorizontalStack new
+            add: (DockPanel new
+                equalChildren: true;
                 spacing: 8;
-                alignment: #center;
                 add: (Image new
                     source: 'https://api.nuget.org/v3-flatcontainer/communitytoolkit.maui/9.0.1/icon';
                     width: 60; height: 60;
                     tintColor: '#FF0000';
+                    alignment: #center;
                     yourself);
                 add: (Image new
                     source: 'https://user-images.githubusercontent.com/13558917/137551073-ac8958bf-83e3-4ae3-8623-4db6dce49d02.png';
                     width: 60; height: 60;
                     tintColor: '#008000';
+                    alignment: #center;
                     yourself);
                 add: (Label new
                     text: '.NET MAUI cannot show an SVG from a URL here yet (dotnet/maui#10050)';
@@ -1068,6 +1104,7 @@ IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
                 cornerRadius: 8;
                 width: 350;
                 height: 110;
+                alignment: #center;
                 backgroundColor: '#1976D2';
                 fontSize: 14;
                 foregroundColor: '#FFFFFF';
@@ -1076,7 +1113,7 @@ IconTintColorBehaviorPageApp >> view: model dispatch: dispatch [
             add: (Label new
                 text: 'Clicking this Button adds/removes the TintColorBehavior for its icon. Click it!';
                 alignment: #center;
-                fontSize: 10;
+                fontSize: 8;
                 italic;
                 color: '#1C1C1E';
                 yourself);
