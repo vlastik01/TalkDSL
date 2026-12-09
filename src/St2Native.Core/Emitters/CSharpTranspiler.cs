@@ -17,6 +17,7 @@ internal static class CSharpCodegenHelpers
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
+        "equalChildren:", "userAppTheme:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
         "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:"
     };
@@ -1756,6 +1757,8 @@ internal sealed class CSharpMethodBodyTranspiler
 
         if (selector == "size") return $"TalkDSLRuntime.Size({csReceiver})";
         if (selector == "asString") return $"TalkDSLRuntime.AsString({csReceiver})";
+        if (selector == "asInteger") return $"TalkDSLRuntime.Int({csReceiver})";
+        if (selector == "asNumber") return $"TalkDSLRuntime.Double({csReceiver})";
         if (selector == "value") return $"TalkDSLRuntime.CallBlock({csReceiver})";
         if (selector == "cancel") return $"TalkDSLRuntime.TaskCancel({csReceiver})";
         if (selector == "await") return $"TalkDSLRuntime.TaskAwait({csReceiver})";

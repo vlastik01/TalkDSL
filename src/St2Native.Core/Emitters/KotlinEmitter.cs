@@ -21,6 +21,7 @@ public class KotlinEmitter
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
+        "equalChildren:", "userAppTheme:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
         "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:"
     };
@@ -2311,6 +2312,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             if (selector == "size") return $"ssSize({kotlinReceiver})";
             if (selector == "asString") return $"ssAsString({kotlinReceiver})";
+            if (selector == "asInteger") return $"ssInt({kotlinReceiver})";
+            if (selector == "asNumber") return $"ssDouble({kotlinReceiver})";
             if (selector == "value") return $"ssCallBlock({kotlinReceiver})";
             if (selector == "cancel") return $"ssTaskCancel({kotlinReceiver})";
             if (selector == "await") return $"ssTaskAwait({kotlinReceiver})";

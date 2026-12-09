@@ -21,6 +21,7 @@ public class SwiftEmitter
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
+        "equalChildren:", "userAppTheme:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
         "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:"
     };
@@ -2137,6 +2138,8 @@ public struct TalkDSLMVUHostView: View {
 
             if (selector == "size") return $"ssSize({swiftReceiver})";
             if (selector == "asString") return $"ssAsString({swiftReceiver})";
+            if (selector == "asInteger") return $"ssInt({swiftReceiver})";
+            if (selector == "asNumber") return $"ssDouble({swiftReceiver})";
             if (selector == "value") return $"ssCallBlock({swiftReceiver})";
             if (selector == "cancel") return $"ssTaskCancel({swiftReceiver})";
             if (selector == "await") return $"ssTaskAwait({swiftReceiver})";
