@@ -850,6 +850,9 @@ public class LiveDesktopAppWindow : Window
         Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
         _host.Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
         _host.Padding = new Avalonia.Thickness(0);
+        _host.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _host.VerticalAlignment = VerticalAlignment.Stretch;
+        _host.ClipToBounds = true;
 
         var dock = new DockPanel();
         var footer = new Border
@@ -1199,7 +1202,27 @@ public class LiveDesktopAppWindow : Window
                     _flyoutWasOpen = false;
                     _flyoutDismissArmed = false;
                     _animationTargets.Clear();
-                    _host.Child = BuildControl(w);
+                    try
+                    {
+                        _host.Child = BuildControl(w);
+                    }
+                    catch (Exception ex)
+                    {
+                        // Empty Live canvas with a healthy state bar usually means BuildControl
+                        // threw before Child was assigned — surface it instead of a blank host.
+                        _host.Child = new ScrollViewer
+                        {
+                            Content = new TextBlock
+                            {
+                                Text = $"Live render error ({w.Kind}):\n{ex.GetType().Name}: {ex.Message}\n\n{ex.StackTrace}",
+                                TextWrapping = TextWrapping.Wrap,
+                                Margin = new Avalonia.Thickness(16),
+                                Foreground = new SolidColorBrush(Color.Parse("#B00020"))
+                            }
+                        };
+                        _stateBar.Text = $"Runtime error: {ex.Message}";
+                        return;
+                    }
                 }
             }
             _stateBar.Text = stateText;
@@ -1549,11 +1572,14 @@ public class LiveDesktopAppWindow : Window
                     cardBorderThickness = 0;
                 }
 
+                var cardPad = TryParseThickness(GetProp(node, "padding"), out var cardPadTh)
+                    ? cardPadTh
+                    : new Avalonia.Thickness(GetDoubleProp(node, "padding", 16));
                 var card = new Border
                 {
                     // MAUI ContentView / frame: white surface, light hairline (unless touch chrome).
                     Background = cardBg,
-                    Padding = new Avalonia.Thickness(GetDoubleProp(node, "padding", 16)),
+                    Padding = cardPad,
                     CornerRadius = new Avalonia.CornerRadius(GetDoubleProp(node, "cornerRadius", 4)),
                     BorderBrush = cardBorderBrush,
                     BorderThickness = new Avalonia.Thickness(cardBorderThickness),
@@ -1603,10 +1629,16 @@ public class LiveDesktopAppWindow : Window
                     Spacing = GetDoubleProp(node, "spacing", 8)
                 };
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
+                var scrollBg = ParseBrush(GetProp(node, "backgroundColor"));
+                if (scrollBg is not null)
+                    sp.Background = scrollBg;
+                if (TryParseThickness(GetProp(node, "padding"), out var scrollPad))
+                    sp.Margin = scrollPad; // content inset; ScrollViewer itself has no Padding
                 var scrollView = new ScrollViewer
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch,
+                    Background = scrollBg ?? Brushes.Transparent,
                     HorizontalScrollBarVisibility = isHoriz
                         ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
                         : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
@@ -1619,6 +1651,7 @@ public class LiveDesktopAppWindow : Window
                 };
                 ApplyRetainedScrollOffset(scrollView);
                 control = scrollView;
+                handlesOwnBoxStyles = true;
                 break;
             }
             case "Flyout":
@@ -1634,8 +1667,11 @@ public class LiveDesktopAppWindow : Window
                     FontSize = GetDoubleProp(node, "fontSize", 16),
                     FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
                     FontStyle = HasFlag(node, "italic") ? FontStyle.Italic : FontStyle.Normal,
+                    // MAUI Rule / NoWrap long dashes must not explode desired width under
+                    // unbounded StackPanel measure — clip + stretch like MaxLines=1.
                     TextWrapping = wrapText ? TextWrapping.Wrap : TextWrapping.NoWrap,
-                    HorizontalAlignment = wrapText ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
+                    TextTrimming = wrapText ? TextTrimming.None : TextTrimming.CharacterEllipsis,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
                     // MAUI / iOS primary label color when unspecified.
                     Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
@@ -2476,14 +2512,18 @@ public class LiveDesktopAppWindow : Window
         if (!handlesOwnBoxStyles)
         {
             var bg = ParseBrush(GetProp(node, "backgroundColor"));
-            var hasPadding = TryGetDoubleProp(node, "padding", out var padding);
+            var hasPadding = TryParseThickness(GetProp(node, "padding"), out var padTh)
+                || TryGetDoubleProp(node, "padding", out _);
+            if (!TryParseThickness(GetProp(node, "padding"), out padTh)
+                && TryGetDoubleProp(node, "padding", out var padding))
+                padTh = new Avalonia.Thickness(padding);
             var hasCornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cornerRadius);
 
             if (bg is not null || hasPadding || hasCornerRadius)
             {
                 var wrapper = new Border { Child = control };
                 if (bg is not null) wrapper.Background = bg;
-                if (hasPadding) wrapper.Padding = new Avalonia.Thickness(padding);
+                if (hasPadding) wrapper.Padding = padTh;
                 if (hasCornerRadius) wrapper.CornerRadius = new Avalonia.CornerRadius(cornerRadius);
                 result = wrapper;
             }
