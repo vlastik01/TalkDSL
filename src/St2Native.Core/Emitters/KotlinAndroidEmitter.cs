@@ -342,14 +342,18 @@ fun TalkDSLRoot(entryApp: String) {{
     }}
 
     // Cmd delay: / OfMsg / Task complete on worker threads — subscribe so Compose refreshes.
+    // Cmd animate: queues animationKey targets; flush after the tree posts so chrome can play.
     DisposableEffect(store) {{
+        TalkDSLAnimateHook.handler = {{ key -> TalkDSLAnimationBus.request(key) }}
         val unsubscribe = store.subscribe {{ nextModel, nextTree ->
             mainHandler.post {{
                 model = nextModel
                 tree = nextTree ?: store.render()
+                TalkDSLAnimationBus.flush()
             }}
         }}
         onDispose {{
+            TalkDSLAnimateHook.handler = null
             unsubscribe()
             store.dispose()
         }}
@@ -398,6 +402,12 @@ fun TalkDSLRoot(entryApp: String) {{
 
     private static string EmitComposeWidgets() => @"package com.talkdsl.generated
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -433,6 +443,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -440,6 +451,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
@@ -466,13 +478,230 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
+
+/**
+ * Bridges `Cmd animate:` → Compose widgets with matching `animationKey:`.
+ * request() may run off the UI thread; flush() bumps [tick] after the MVU tree posts.
+ */
+object TalkDSLAnimationBus {
+    private val pending = ConcurrentHashMap.newKeySet<String>()
+    var tick by mutableIntStateOf(0)
+        private set
+
+    fun request(key: String) {
+        if (key.isBlank()) return
+        pending.add(key)
+    }
+
+    fun consume(key: String): Boolean = pending.remove(key)
+
+    fun flush() {
+        tick++
+    }
+}
+
+private fun talkdslAnimKind(spec: Any?): String =
+    ssKeyString(ssAt(spec, ""kind"") ?: ""scalePulse"").trimStart('#').lowercase()
+
+private fun talkdslAnimFloat(spec: Any?, name: String, default: Float): Float {
+    val raw = ssAt(spec, name) ?: return default
+    return ssDouble(raw).toFloat()
+}
+
+private fun talkdslAnimMs(spec: Any?): Int =
+    maxOf(1, ssInt(ssAt(spec, ""ms"") ?: ssAt(spec, ""length"") ?: 100))
+
+private fun talkdslAnimKids(spec: Any?): List<Any?> {
+    val raw = ssAt(spec, ""anims"") ?: return emptyList()
+    return ssCoerceList(raw)
+}
+
+/** MAUI / Live Penner BackOut (s=1.70158) — duration-based, not physics spring. */
+private val TalkDSLSpringOutEasing = Easing { t ->
+    val p = t - 1f
+    1f + 2.70158f * p * p * p + 1.70158f * p * p
+}
+
+/** MAUI / Live Penner BackIn (s=1.70158). */
+private val TalkDSLSpringInEasing = Easing { t ->
+    t * t * (2.70158f * t - 1.70158f)
+}
+
+private fun talkdslAnimEasing(spec: Any?): Easing {
+    val name = ssKeyString(ssAt(spec, ""easing"") ?: ""Linear"").trimStart('#').lowercase()
+    return when {
+        name.contains(""springout"") || name == ""spring"" -> TalkDSLSpringOutEasing
+        name.contains(""springin"") -> TalkDSLSpringInEasing
+        name.contains(""cubicout"") || name == ""cubic"" -> CubicBezierEasing(0.33f, 1f, 0.68f, 1f)
+        name.contains(""cubicin"") -> CubicBezierEasing(0.32f, 0f, 0.67f, 0f)
+        name.contains(""sinout"") || name.contains(""sineout"") -> CubicBezierEasing(0.39f, 0.575f, 0.565f, 1f)
+        name.contains(""linear"") -> LinearEasing
+        else -> FastOutSlowInEasing
+    }
+}
+
+private fun talkdslAnimInitialScale(spec: Any?): Float {
+    if (spec == null) return 1f
+    when (talkdslAnimKind(spec)) {
+        ""scaleto"" -> return talkdslAnimFloat(spec, ""from"", 1f)
+        ""parallel"", ""sequence"" -> {
+            for (kid in talkdslAnimKids(spec)) {
+                if (talkdslAnimKind(kid) == ""scaleto"")
+                    return talkdslAnimFloat(kid, ""from"", 1f)
+            }
+        }
+    }
+    return 1f
+}
+
+private fun talkdslAnimInitialRotation(spec: Any?): Float {
+    if (spec == null) return 0f
+    when (talkdslAnimKind(spec)) {
+        ""rotateto"" -> return talkdslAnimFloat(spec, ""from"", 0f)
+        ""parallel"", ""sequence"" -> {
+            for (kid in talkdslAnimKids(spec)) {
+                if (talkdslAnimKind(kid) == ""rotateto"")
+                    return talkdslAnimFloat(kid, ""from"", 0f)
+            }
+        }
+    }
+    return 0f
+}
+
+private fun talkdslAnimInitialAlpha(spec: Any?): Float {
+    if (spec == null) return 1f
+    when (talkdslAnimKind(spec)) {
+        ""fadeto"" -> return talkdslAnimFloat(spec, ""from"", 1f)
+        ""parallel"", ""sequence"" -> {
+            for (kid in talkdslAnimKids(spec)) {
+                if (talkdslAnimKind(kid) == ""fadeto"")
+                    return talkdslAnimFloat(kid, ""from"", 1f)
+            }
+        }
+    }
+    return 1f
+}
+
+private suspend fun talkdslAnimTo(
+    anim: Animatable<Float, *>,
+    target: Float,
+    spec: Any?
+) {
+    // Always duration-based (Live / MAUI). SpringOut is Penner BackOver ms — not physics spring.
+    val ms = talkdslAnimMs(spec)
+    anim.animateTo(target, tween(durationMillis = ms, easing = talkdslAnimEasing(spec)))
+}
+
+private suspend fun talkdslPlayAnim(
+    spec: Any?,
+    scale: Animatable<Float, *>,
+    rotation: Animatable<Float, *>,
+    alpha: Animatable<Float, *>
+) {
+    if (spec == null) return
+    when (talkdslAnimKind(spec)) {
+        ""scalepulse"" -> {
+            val to = talkdslAnimFloat(spec, ""to"", 1.2f)
+            talkdslAnimTo(scale, to, spec)
+            talkdslAnimTo(scale, 1f, spec)
+        }
+        ""scaleto"" -> {
+            val from = talkdslAnimFloat(spec, ""from"", scale.value)
+            val to = talkdslAnimFloat(spec, ""to"", 1f)
+            scale.snapTo(from)
+            talkdslAnimTo(scale, to, spec)
+        }
+        ""fadepulse"" -> {
+            val to = talkdslAnimFloat(spec, ""to"", 0.2f)
+            val original = alpha.value
+            talkdslAnimTo(alpha, to, spec)
+            talkdslAnimTo(alpha, original, spec)
+        }
+        ""fadeto"" -> {
+            val from = talkdslAnimFloat(spec, ""from"", alpha.value)
+            val to = talkdslAnimFloat(spec, ""to"", 1f)
+            alpha.snapTo(from)
+            talkdslAnimTo(alpha, to, spec)
+        }
+        ""rotateto"" -> {
+            val from = talkdslAnimFloat(spec, ""from"", rotation.value)
+            val to = talkdslAnimFloat(spec, ""to"", 0f)
+            rotation.snapTo(from)
+            talkdslAnimTo(rotation, to, spec)
+        }
+        ""parallel"" -> {
+            coroutineScope {
+                for (kid in talkdslAnimKids(spec)) {
+                    launch { talkdslPlayAnim(kid, scale, rotation, alpha) }
+                }
+            }
+        }
+        ""sequence"" -> {
+            for (kid in talkdslAnimKids(spec)) {
+                talkdslPlayAnim(kid, scale, rotation, alpha)
+            }
+        }
+        else -> {
+            // Unknown kind: gentle scale pulse so chrome still reacts.
+            talkdslAnimTo(scale, 1.15f, spec)
+            talkdslAnimTo(scale, 1f, spec)
+        }
+    }
+}
+
+@Composable
+fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -> Unit) {
+    val scale = remember(animKey) { Animatable(talkdslAnimInitialScale(animSpec)) }
+    val rotation = remember(animKey) { Animatable(talkdslAnimInitialRotation(animSpec)) }
+    val alpha = remember(animKey) { Animatable(talkdslAnimInitialAlpha(animSpec)) }
+    val tick = TalkDSLAnimationBus.tick
+
+    LaunchedEffect(animKey, tick) {
+        if (!TalkDSLAnimationBus.consume(animKey)) return@LaunchedEffect
+        talkdslPlayAnim(animSpec, scale, rotation, alpha)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                rotationZ = rotation.value
+                this.alpha = alpha.value
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
 
 @Composable
 fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
     val vis = node.prop(""visible"")
     if (vis != null && !ssBool(vis)) return
+    val animKeyRaw = node.prop(""animationKey"")
+    val animSpec = node.prop(""animate"")
+    if (animKeyRaw != null && animSpec != null) {
+        TalkDSLAnimChrome(ssKeyString(animKeyRaw), animSpec) {
+            RenderWidgetBody(node, onChanged)
+        }
+    } else {
+        RenderWidgetBody(node, onChanged)
+    }
+}
+
+@Composable
+private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
+    // Parity with Live: userAppTheme: drives AppThemeBinding Light/Dark resolution in ssColor.
+    node.prop(""userAppTheme"")?.let { theme ->
+        TalkDSLTheme.isDark = ssKeyString(theme).trimStart('#').equals(""dark"", ignoreCase = true)
+    }
     when (node.kind) {
         ""ScrollView"" -> {
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color(0xFFF6F5FA)

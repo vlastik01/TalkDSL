@@ -100,3 +100,5 @@ Card new
 ```
 
 Same args → same dict. Host still plays `#kind`; new effects need a host change.
+
+**Android (Kotlin Compose):** `Cmd animate:` → `TalkDSLAnimateHook` → `TalkDSLAnimationBus` → widgets with `animationKey:` / `animate:` (`scaleTo`, `rotateTo`, `parallel`, `sequence`, pulses, fades; SpringOut / CubicOut / Linear). Remigrate fills this via `KotlinEmitter` + `KotlinAndroidEmitter` (no Shared `.st` hand-tune).
