@@ -694,7 +694,9 @@ public static class MauiBehaviorRemigrateContracts
                 "bugs",
                 "Overlay new",
                 "visible: (((model at: #gameRibbon) asString) = 'congrats')",
-                "visible: ((model at: #showPlayAgain) == true)"
+                "visible: ((model at: #showPlayAgain) == true)",
+                "padding: '20,0'",
+                "margin: '0,110,0,0'"
             ],
             [
                 "boardFlagged",

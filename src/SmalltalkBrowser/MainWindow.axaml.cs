@@ -1734,13 +1734,15 @@ public class LiveDesktopAppWindow : Window
                 var isTransparent = IsTransparentBrush(bgBrush);
                 var isWhiteFill = bgBrush is SolidColorBrush scb && IsNearWhite(scb.Color) && !isTransparent;
                 var declaredBorder = ParseBrush(GetProp(node, "borderColor"));
+                var hasPillRadius = TryGetDoubleProp(node, "cornerRadius", out var pillCr) && pillCr >= 16;
+                // White rectangular MAUI buttons get a light stroke; pill / Play-again chrome does not.
                 var borderBrush = declaredBorder
-                    ?? (isWhiteFill
+                    ?? (isWhiteFill && !hasPillRadius
                         ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
                         : Brushes.Transparent);
                 var borderThickness = TryGetDoubleProp(node, "borderThickness", out var declaredBt)
                     ? declaredBt
-                    : (declaredBorder is not null || isWhiteFill ? 1 : 0);
+                    : (declaredBorder is not null || (isWhiteFill && !hasPillRadius) ? 1 : 0);
                 var btnText = GetProp(node, "text")?.ToString() ?? "Button";
                 var imageSource = PropAsString(GetProp(node, "imageSource"));
                 var hasImage = !string.IsNullOrWhiteSpace(imageSource);
@@ -1791,6 +1793,14 @@ public class LiveDesktopAppWindow : Window
                         VerticalAlignment = VerticalAlignment.Center
                     };
                 }
+                // MAUI Padding="20,0" + HeightRequest="44" must not apply uniform 20px vertical pad
+                // (that clips the label to ~4px). Prefer full thickness; HeightRequest → MinHeight.
+                var btnPadding = TryParseThickness(GetProp(node, "padding"), out var padTh)
+                    ? padTh
+                    : new Avalonia.Thickness(14, 10);
+                var btnMinHeight = TryGetDoubleProp(node, "height", out var btnH)
+                    ? btnH
+                    : (hasImage ? 56.0 : 44.0);
                 var btn = new Border
                 {
                     Background = bgBrush,
@@ -1800,12 +1810,10 @@ public class LiveDesktopAppWindow : Window
                     CornerRadius = TryGetDoubleProp(node, "cornerRadius", out var cr)
                         ? new Avalonia.CornerRadius(cr)
                         : new Avalonia.CornerRadius(isWhiteFill || isTransparent ? 8 : 4),
-                    Padding = TryGetDoubleProp(node, "padding", out var pad)
-                        ? new Avalonia.Thickness(pad)
-                        : new Avalonia.Thickness(14, 10),
+                    Padding = btnPadding,
                     // Match MAUI Button: stretch full width (ImageSource or text).
                     HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
-                    MinHeight = hasImage ? 56 : 44,
+                    MinHeight = btnMinHeight,
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                     Child = btnContent
                 };
@@ -2482,7 +2490,15 @@ public class LiveDesktopAppWindow : Window
         }
 
         if (TryGetDoubleProp(node, "width", out var width)) result.Width = width;
-        if (TryGetDoubleProp(node, "height", out var height)) result.Height = height;
+        if (TryGetDoubleProp(node, "height", out var height))
+        {
+            // MAUI Button HeightRequest is a minimum; fixing Height + large Padding clips text
+            // (BugSweeper Play again: padding 20,0 / height 44).
+            if (string.Equals(node.Kind, "Button", StringComparison.OrdinalIgnoreCase))
+                result.MinHeight = Math.Max(result.MinHeight, height);
+            else
+                result.Height = height;
+        }
         if (TryParseThickness(GetProp(node, "margin"), out var widgetMargin))
             result.Margin = widgetMargin;
         if (TryGetDoubleProp(node, "opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);

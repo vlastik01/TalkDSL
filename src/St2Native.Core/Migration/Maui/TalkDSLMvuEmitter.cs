@@ -1799,7 +1799,15 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 cascades.Insert(0, $"text: {textExpr}");
                 if (ctx.HasBugBoard &&
                     textExpr.Contains("Play another", StringComparison.OrdinalIgnoreCase))
+                {
                     cascades.Add("visible: ((model at: #showPlayAgain) == true)");
+                    // MAUI MainPage Margin="0,110,0,0" — below center so it clears the ribbon.
+                    if (!cascades.Any(c => c.StartsWith("margin:", StringComparison.Ordinal)))
+                        cascades.Add("margin: '0,110,0,0'");
+                    // Style Padding="20,0" — horizontal only (uniform 20 + height 44 clips the label).
+                    cascades.RemoveAll(c => c.StartsWith("padding:", StringComparison.Ordinal));
+                    cascades.Add("padding: '20,0'");
+                }
                 if (TryExtractFirstNumber(node, "FontSize", out var bfs))
                     cascades.Add($"fontSize: {bfs}");
                 AppendFontAttributes(node, cascades);
@@ -2432,17 +2440,22 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     AppendHoistedAnimations(node, cascades);
 
                     // BugSweeper ribbons — code-behind toggles IsVisible; bind to #gameRibbon.
+                    // MAUI Style Ribbon Margin=0,0,0,110 sits above center (Play again is below).
                     if (node.Attributes.TryGetValue("Name", out var ribbonName))
                     {
                         if (ribbonName.Equals("congratulationsText", StringComparison.OrdinalIgnoreCase))
                         {
                             EnsureBugBoardModel(ctx);
                             cascades.Add("visible: (((model at: #gameRibbon) asString) = 'congrats')");
+                            if (!cascades.Any(c => c.StartsWith("margin:", StringComparison.Ordinal)))
+                                cascades.Add("margin: '0,0,0,110'");
                         }
                         else if (ribbonName.Equals("consolationText", StringComparison.OrdinalIgnoreCase))
                         {
                             EnsureBugBoardModel(ctx);
                             cascades.Add("visible: (((model at: #gameRibbon) asString) = 'consolation')");
+                            if (!cascades.Any(c => c.StartsWith("margin:", StringComparison.Ordinal)))
+                                cascades.Add("margin: '0,0,0,110'");
                         }
                     }
                 }
@@ -2517,10 +2530,14 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         List<string> cascades,
         List<MauiMigrationDiagnostic> diagnostics)
     {
-        if (TryExtractFirstNumber(node, "Padding", out var padding))
-            cascades.Add($"padding: {padding}");
-        else if (TryExtractFirstNumber(node, "Margin", out var margin))
-            cascades.Add($"padding: {margin}");
+        if (TryEmitThicknessProp(node, "Padding", "padding", cascades))
+        {
+            // emitted
+        }
+        if (TryEmitThicknessProp(node, "Margin", "margin", cascades))
+        {
+            // emitted — do not map Margin → padding (clips Overlay ribbons / Play again).
+        }
 
         if (TryExtractFirstNumber(node, "Spacing", out var spacing))
             cascades.Add($"spacing: {spacing}");
@@ -4976,6 +4993,37 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (TryResolveExistingCommand(ctx, bindingPath, out var cmd))
             return cmd.MessageSymbol;
         return MauiNaming.CommandToMessageSymbol(MauiNaming.NormalizeCommandPath(bindingPath));
+    }
+
+    /// <summary>
+    /// Emit <c>padding:</c> / <c>margin:</c> as a single number or a quoted thickness
+    /// (<c>'20,0'</c> / <c>'0,110,0,0'</c>) so Live can apply MAUI non-uniform Thickness.
+    /// </summary>
+    private static bool TryEmitThicknessProp(
+        MauiXamlNode node,
+        string attrName,
+        string talkProp,
+        List<string> cascades)
+    {
+        if (!node.Attributes.TryGetValue(attrName, out var raw) || string.IsNullOrWhiteSpace(raw))
+            return false;
+        raw = raw.Trim();
+        if (raw.StartsWith('{', StringComparison.Ordinal))
+            return false;
+        var parts = raw.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0) return false;
+        if (parts.Length == 1 &&
+            double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+        {
+            cascades.Add($"{talkProp}: {parts[0]}");
+            return true;
+        }
+        if (parts.All(p => double.TryParse(p, NumberStyles.Float, CultureInfo.InvariantCulture, out _)))
+        {
+            cascades.Add($"{talkProp}: {MauiNaming.EscapeSmalltalkString(string.Join(",", parts))}");
+            return true;
+        }
+        return false;
     }
 
     private static bool TryExtractFirstNumber(MauiXamlNode node, string attrName, out string numText)

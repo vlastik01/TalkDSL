@@ -51,6 +51,7 @@
 - FormattedString FlaggedTileCount/BugCount → `ssBugCountLabel` → `flaggedTileCount` / `bugCount` label; timer `0:00` → `#timeText`.
 - Play-again Button → `visible: ((model at: #showPlayAgain) == true)`; ribbons `congratulationsText` / `consolationText` → `#gameRibbon`.
 - Live: `MainWindow` / `LiveDesktopAppWindow` `case "BugBoard"` retains tiles across MVU; `boardGeneration:` resets.
+- Overlay: `alignment: #center` layers stay content-sized; Play again uses `padding: '20,0'` + `margin: '0,110,0,0'`; ribbons `margin: '0,0,0,110'` (MAUI offset). Button HeightRequest → MinHeight (never clip label).
 - Desktop emitter: static grass checkerboard chrome stub.
 - Interpreter: `String>>bugTimerNextSecond` for `m:ss` timer ticks.
 - Assets: `MauiMigrator.CopyMauiImageAssets` copies `Resources/Images/**` into TalkDSL `Assets/` (flag / ladybug / stopwatch / bot).
