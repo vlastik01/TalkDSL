@@ -12,16 +12,19 @@ internal static class CSharpCodegenHelpers
     internal static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
     {
         "spacing:", "padding:", "margin:", "backgroundColor:", "foregroundColor:", "color:",
-        "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
+        "cornerRadius:", "width:", "height:", "opacity:", "alignment:", "visible:",
         "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:",
-        "onSubmit:", "selectAllOnFocus:", "borderColor:", "focusBorderColor:",
+        "onSubmit:", "selectAllOnFocus:", "borderColor:", "borderThickness:", "focusBorderColor:",
         "stroke:", "strokeThickness:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
         "equalChildren:", "userAppTheme:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
-        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:"
+        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
+        // BugBoard (BugSweeper) — remigrate: BuiltInClassCatalog + BundledResolvedGaps/BugBoard.md
+        "rows:", "cols:", "bugs:", "boardKey:", "boardGeneration:",
+        "onFlagged:", "onStarted:", "onEnded:"
     };
 
     internal static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
@@ -290,6 +293,20 @@ public static class TalkDSLRuntime
         bool b => b ? "true" : "false",
         _ => value.ToString() ?? ""
     };
+
+    /// <summary>BugSweeper timer label "m:ss" → next second (capped at 99:59).</summary>
+    public static string BugTimerNextSecond(object? value)
+    {
+        var raw = AsString(value);
+        var parts = raw.Split(':');
+        var total = 0;
+        if (parts.Length == 2 &&
+            int.TryParse(parts[0], out var m) &&
+            int.TryParse(parts[1], out var s))
+            total = m * 60 + s;
+        total = Math.Min(total + 1, 99 * 60 + 59);
+        return $"{total / 60}:{total % 60:D2}";
+    }
 
     public static string FormatValue(object? value) => value switch
     {
@@ -1761,6 +1778,7 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "asString") return $"TalkDSLRuntime.AsString({csReceiver})";
         if (selector == "asInteger") return $"TalkDSLRuntime.Int({csReceiver})";
         if (selector == "asNumber") return $"TalkDSLRuntime.Double({csReceiver})";
+        if (selector == "bugTimerNextSecond") return $"TalkDSLRuntime.BugTimerNextSecond({csReceiver})";
         if (selector == "value") return $"TalkDSLRuntime.CallBlock({csReceiver})";
         if (selector == "cancel") return $"TalkDSLRuntime.TaskCancel({csReceiver})";
         if (selector == "await") return $"TalkDSLRuntime.TaskAwait({csReceiver})";

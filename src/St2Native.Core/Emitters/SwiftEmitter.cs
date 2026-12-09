@@ -16,15 +16,18 @@ public class SwiftEmitter
     private static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
     {
         "spacing:", "padding:", "margin:", "backgroundColor:", "foregroundColor:", "color:",
-        "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "focusBorderColor:",
+        "cornerRadius:", "width:", "height:", "opacity:", "alignment:", "visible:",
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "borderThickness:", "focusBorderColor:",
         "stroke:", "strokeThickness:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
         "equalChildren:", "userAppTheme:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
-        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:"
+        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
+        // BugBoard (BugSweeper) — remigrate: BuiltInClassCatalog + BundledResolvedGaps/BugBoard.md
+        "rows:", "cols:", "bugs:", "boardKey:", "boardGeneration:",
+        "onFlagged:", "onStarted:", "onEnded:"
     };
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
@@ -555,6 +558,18 @@ public func ssAsString(_ value: Any?) -> String {
     if let d = v as? Double { return String(d) }
     if let b = v as? Bool { return b ? "true" : "false" }
     return String(describing: v)
+}
+
+/// BugSweeper timer label "m:ss" → next second (capped at 99:59).
+public func ssBugTimerNextSecond(_ value: Any?) -> String {
+    let raw = ssAsString(value)
+    let parts = raw.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+    var total = 0
+    if parts.count == 2, let m = Int(parts[0]), let s = Int(parts[1]) {
+        total = m * 60 + s
+    }
+    total = min(total + 1, 99 * 60 + 59)
+    return "\(total / 60):\(String(format: "%02d", total % 60))"
 }
 
 public func ssConcat(_ lhs: Any?, _ rhs: Any?) -> String {
@@ -2141,6 +2156,7 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "asString") return $"ssAsString({swiftReceiver})";
             if (selector == "asInteger") return $"ssInt({swiftReceiver})";
             if (selector == "asNumber") return $"ssDouble({swiftReceiver})";
+            if (selector == "bugTimerNextSecond") return $"ssBugTimerNextSecond({swiftReceiver})";
             if (selector == "value") return $"ssCallBlock({swiftReceiver})";
             if (selector == "cancel") return $"ssTaskCancel({swiftReceiver})";
             if (selector == "await") return $"ssTaskAwait({swiftReceiver})";

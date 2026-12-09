@@ -401,6 +401,7 @@ fun TalkDSLRoot(entryApp: String) {{
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -438,6 +439,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.focus.onFocusChanged
@@ -464,9 +467,12 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlin.random.Random
 
 @Composable
 fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
+    val vis = node.prop(""visible"")
+    if (vis != null && !ssBool(vis)) return
     when (node.kind) {
         ""ScrollView"" -> {
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color(0xFFF6F5FA)
@@ -486,6 +492,10 @@ fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
             val pad = node.doubleProp(""padding"", 0.0).dp
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
             val border = parseComposeColor(node.colorProp(""borderColor"") ?: node.colorProp(""stroke""))
+            val borderWidth = if (node.prop(""borderThickness"") != null)
+                node.doubleProp(""borderThickness"", 0.0)
+            else
+                node.doubleProp(""strokeThickness"", 1.0)
             val defaultRadius = if (node.kind == ""Card"" || node.kind == ""Border"") 10.0 else 0.0
             val radius = node.doubleProp(""cornerRadius"", defaultRadius).dp
             val opacity = node.doubleProp(""opacity"", 1.0).toFloat().coerceIn(0f, 1f)
@@ -499,8 +509,8 @@ fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
                     .then(node.boxSize())
                     .alpha(opacity)
                     .then(
-                        if (border != null) Modifier.border(
-                            width = node.doubleProp(""strokeThickness"", 1.0).dp,
+                        if (border != null && borderWidth > 0.0) Modifier.border(
+                            width = borderWidth.dp,
                             color = border,
                             shape = shape
                         ) else Modifier
@@ -517,17 +527,42 @@ fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
             val spacing = node.doubleProp(""spacing"", 8.0).dp
             val pad = node.doubleProp(""padding"", 0.0).dp
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
+            val alignRaw = node.stringProp(""alignment"").lowercase()
+            val arrangement = when {
+                alignRaw.contains(""center"") -> Arrangement.spacedBy(spacing, Alignment.CenterHorizontally)
+                alignRaw.contains(""end"") || alignRaw.contains(""right"") ->
+                    Arrangement.spacedBy(spacing, Alignment.End)
+                else -> Arrangement.spacedBy(spacing)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(bg)
                     .padding(pad),
-                horizontalArrangement = Arrangement.spacedBy(spacing),
+                horizontalArrangement = arrangement,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 node.children.forEach { child -> RenderWidget(child, onChanged) }
             }
         }
+        ""Overlay"" -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(node.boxSize()),
+                contentAlignment = Alignment.Center
+            ) {
+                node.children.forEach { child ->
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        RenderWidget(child, onChanged)
+                    }
+                }
+            }
+        }
+        ""BugBoard"" -> TalkDSLBugBoard(node, onChanged)
         ""Label"" -> {
             val text = node.stringProp(""text"", """")
             val size = node.doubleProp(""fontSize"", 16.0).sp
@@ -823,6 +858,192 @@ fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
                 }
             } else {
                 Text(""[${node.kind}]"", color = Color.Gray)
+            }
+        }
+    }
+}
+
+private enum class BugTileStatus { Hidden, Flagged, Exposed }
+
+private data class BugTileState(
+    var status: BugTileStatus = BugTileStatus.Hidden,
+    var isBug: Boolean = false,
+    var surrounding: Int = 0
+)
+
+@Composable
+fun TalkDSLBugBoard(node: TalkDSLWidget, onChanged: () -> Unit) {
+    val rows = node.doubleProp(""rows"", 9.0).toInt().coerceAtLeast(1)
+    val cols = node.doubleProp(""cols"", 9.0).toInt().coerceAtLeast(1)
+    val bugs = node.doubleProp(""bugs"", 10.0).toInt().coerceAtLeast(0)
+    val boardKey = ssAsString(node.prop(""boardKey"") ?: ""board"")
+    val generation = ssInt(ssAsString(node.prop(""boardGeneration"") ?: 0))
+    val heightDp = node.doubleProp(""height"", 360.0).dp
+    val onFlagged = node.prop(""onFlagged"")
+    val onStarted = node.prop(""onStarted"")
+    val onEnded = node.prop(""onEnded"")
+
+    var tiles by remember(boardKey, generation, rows, cols) {
+        mutableStateOf(Array(rows) { Array(cols) { BugTileState() } })
+    }
+    var started by remember(boardKey, generation) { mutableStateOf(false) }
+    var initialized by remember(boardKey, generation) { mutableStateOf(false) }
+    var ended by remember(boardKey, generation) { mutableStateOf(false) }
+
+    fun fireFlagged() {
+        var count = 0
+        for (r in 0 until rows) for (c in 0 until cols)
+            if (tiles[r][c].status == BugTileStatus.Flagged) count++
+        if (onFlagged != null) {
+            ssCallBlock(onFlagged, count)
+            onChanged()
+        }
+    }
+
+    fun endGame(won: Boolean) {
+        if (ended) return
+        ended = true
+        if (onEnded != null) {
+            ssCallBlock(onEnded, won)
+            onChanged()
+        }
+    }
+
+    fun ensureStarted() {
+        if (started) return
+        started = true
+        if (onStarted != null) {
+            ssCallBlock(onStarted)
+            onChanged()
+        }
+    }
+
+    fun neighbors(r: Int, c: Int, action: (Int, Int) -> Unit) {
+        for (nr in (r - 1).coerceAtLeast(0)..(r + 1).coerceAtMost(rows - 1)) {
+            for (nc in (c - 1).coerceAtLeast(0)..(c + 1).coerceAtMost(cols - 1)) {
+                if (nr == r && nc == c) continue
+                action(nr, nc)
+            }
+        }
+    }
+
+    fun defineBoard(safeR: Int, safeC: Int) {
+        var placed = 0
+        var guard = 0
+        while (placed < bugs && guard++ < bugs * 200) {
+            val r = Random.nextInt(rows)
+            val c = Random.nextInt(cols)
+            if (tiles[r][c].isBug) continue
+            if (r in (safeR - 1)..(safeR + 1) && c in (safeC - 1)..(safeC + 1)) continue
+            tiles[r][c].isBug = true
+            neighbors(r, c) { nr, nc -> tiles[nr][nc].surrounding++ }
+            placed++
+        }
+    }
+
+    fun checkWin() {
+        var hasWon = true
+        for (r in 0 until rows) for (c in 0 until cols) {
+            val t = tiles[r][c]
+            if (t.isBug && t.status != BugTileStatus.Flagged) hasWon = false
+            if (!t.isBug && t.status != BugTileStatus.Exposed) hasWon = false
+        }
+        if (hasWon) endGame(true)
+    }
+
+    fun snapshot() {
+        tiles = tiles.map { row -> row.map { it.copy() }.toTypedArray() }.toTypedArray()
+    }
+
+    fun exposeAt(startR: Int, startC: Int) {
+        if (ended) return
+        val start = tiles[startR][startC]
+        if (start.status == BugTileStatus.Exposed) return
+        ensureStarted()
+        if (!initialized) {
+            defineBoard(startR, startC)
+            initialized = true
+        }
+        val stack = ArrayDeque<Pair<Int, Int>>()
+        stack.add(startR to startC)
+        while (stack.isNotEmpty()) {
+            val (r, c) = stack.removeLast()
+            val tile = tiles[r][c]
+            if (tile.status == BugTileStatus.Exposed || tile.status == BugTileStatus.Flagged) continue
+            tile.status = BugTileStatus.Exposed
+            if (tile.isBug) {
+                endGame(false)
+                snapshot()
+                return
+            }
+            if (tile.surrounding == 0) {
+                neighbors(r, c) { nr, nc ->
+                    if (tiles[nr][nc].status == BugTileStatus.Hidden)
+                        stack.add(nr to nc)
+                }
+            }
+        }
+        fireFlagged()
+        checkWin()
+        snapshot()
+    }
+
+    fun toggleFlag(r: Int, c: Int) {
+        if (ended) return
+        val tile = tiles[r][c]
+        if (tile.status == BugTileStatus.Exposed) return
+        tile.status = if (tile.status == BugTileStatus.Hidden) BugTileStatus.Flagged else BugTileStatus.Hidden
+        ensureStarted()
+        fireFlagged()
+        checkWin()
+        snapshot()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(heightDp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(Color(0xFFA9D66E))
+            .padding(2.dp)
+    ) {
+        for (r in 0 until rows) {
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                for (c in 0 until cols) {
+                    val tile = tiles[r][c]
+                    val label = when (tile.status) {
+                        BugTileStatus.Hidden -> """"
+                        BugTileStatus.Flagged -> ""🚩""
+                        BugTileStatus.Exposed -> when {
+                            tile.isBug -> ""🐞""
+                            tile.surrounding > 0 -> tile.surrounding.toString()
+                            else -> """"
+                        }
+                    }
+                    val bg = when (tile.status) {
+                        BugTileStatus.Hidden -> Color(0xFF7CB342)
+                        BugTileStatus.Flagged -> Color(0xFF8BC34A)
+                        BugTileStatus.Exposed -> if (tile.isBug) Color(0xFFE57373) else Color(0xFFDCEDC8)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(1.dp)
+                            .background(bg, RoundedCornerShape(4.dp))
+                            .pointerInput(r, c, ended, generation) {
+                                detectTapGestures(
+                                    onTap = { if (!ended) toggleFlag(r, c) },
+                                    onDoubleTap = { if (!ended) exposeAt(r, c) }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (label.isNotEmpty()) {
+                            Text(label, fontSize = 14.sp, color = Color(0xFF1E3518))
+                        }
+                    }
+                }
             }
         }
     }

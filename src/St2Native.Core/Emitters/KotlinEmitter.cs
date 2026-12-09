@@ -16,15 +16,18 @@ public class KotlinEmitter
     private static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
     {
         "spacing:", "padding:", "margin:", "backgroundColor:", "foregroundColor:", "color:",
-        "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "focusBorderColor:",
+        "cornerRadius:", "width:", "height:", "opacity:", "alignment:", "visible:",
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "borderThickness:", "focusBorderColor:",
         "stroke:", "strokeThickness:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
         "equalChildren:", "userAppTheme:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
-        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:"
+        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
+        // BugBoard (BugSweeper) — remigrate: BuiltInClassCatalog + BundledResolvedGaps/BugBoard.md
+        "rows:", "cols:", "bugs:", "boardKey:", "boardGeneration:",
+        "onFlagged:", "onStarted:", "onEnded:"
     };
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
@@ -1461,6 +1464,20 @@ fun ssAsString(value: Any?): String = when (value) {
     else -> value.toString()
 }
 
+/** BugSweeper timer label "m:ss" → next second (capped at 99:59). */
+fun ssBugTimerNextSecond(value: Any?): String {
+    val raw = ssAsString(value)
+    val parts = raw.split(':')
+    var total = 0
+    if (parts.size == 2) {
+        val m = parts[0].toIntOrNull() ?: 0
+        val s = parts[1].toIntOrNull() ?: 0
+        total = m * 60 + s
+    }
+    total = minOf(total + 1, 99 * 60 + 59)
+    return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
+}
+
 fun ssConcat(lhs: Any?, rhs: Any?): String = ssAsString(lhs) + ssAsString(rhs)
 
 fun ssAdd(lhs: Any?, rhs: Any?): Any {
@@ -2315,6 +2332,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "asString") return $"ssAsString({kotlinReceiver})";
             if (selector == "asInteger") return $"ssInt({kotlinReceiver})";
             if (selector == "asNumber") return $"ssDouble({kotlinReceiver})";
+            if (selector == "bugTimerNextSecond") return $"ssBugTimerNextSecond({kotlinReceiver})";
             if (selector == "value") return $"ssCallBlock({kotlinReceiver})";
             if (selector == "cancel") return $"ssTaskCancel({kotlinReceiver})";
             if (selector == "await") return $"ssTaskAwait({kotlinReceiver})";
