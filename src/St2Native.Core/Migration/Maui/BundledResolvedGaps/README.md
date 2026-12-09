@@ -17,4 +17,6 @@ Resolved gaps that participate in `MauiBehaviorRemigrateContracts` (batch-1 Live
 
 Enforcement: `tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs`. When you fix a new behavior, add a registry entry + contract test — do not rely on `.cursor/rules` alone.
 
-Emitter-level compositions (e.g. `ActivityIndicator`, `AvatarView` in `TalkDSLMvuEmitter`) still belong in C#; these files demote Gaps UI noise and fill hollow `#todoGap` / command stubs via `ApplyCatalogImplementations`.
+Emitter-level compositions (e.g. `ActivityIndicator`, `AvatarView`, `BugBoard` / Board same-cell `Overlay` in `TalkDSLMvuEmitter`) still belong in C#; these files demote Gaps UI noise and fill hollow `#todoGap` / command stubs via `ApplyCatalogImplementations`.
+
+Reusable first-class widgets must also appear in `BuiltInClassCatalog` + Live/desktop hosts, with a `MauiBehaviorRemigrateContracts` batch-1 entry when Live parity matters (see `BugBoard`, `CameraView`, `EasingCard`).

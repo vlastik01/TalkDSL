@@ -666,6 +666,35 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "BugBoard",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "rows cols bugs boardKey boardGeneration",
+            Comment: "BugSweeper / minesweeper board — tap flags, double-tap exposes (Live Avalonia host). Remigrate: BundledResolvedGaps/BugBoard.md.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("BugBoard", "rows:", "layout", false,
+                    "\"Number of rows (default 9).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("BugBoard", "cols:", "layout", false,
+                    "\"Number of columns (default 9).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("BugBoard", "bugs:", "layout", false,
+                    "\"Bug count (default 10).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("BugBoard", "boardKey:", "layout", false,
+                    "\"Stable key so the board survives MVU rebuilds.\"\n    <primitive: #widgetProp>\n    ^ self", "key"),
+                M("BugBoard", "boardGeneration:", "layout", false,
+                    "\"Bump to reset the board (Play again).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("BugBoard", "height:", "sizing", false,
+                    "\"Preferred board height in pixels (square-ish garden bed).\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("BugBoard", "onFlagged:", "events", false,
+                    "\"Block [:count] when flagged tile count changes.\"\n    <primitive: #widgetProp>\n    ^ self", "block"),
+                M("BugBoard", "onStarted:", "events", false,
+                    "\"Block [] when the first tile is interacted with.\"\n    <primitive: #widgetProp>\n    ^ self", "block"),
+                M("BugBoard", "onEnded:", "events", false,
+                    "\"Block [:won] when the game ends.\"\n    <primitive: #widgetProp>\n    ^ self", "block")
+            }),
+
+        new(
             Name: "DockPanel",
             SuperclassName: "Layout",
             PackageName: UiPackage,

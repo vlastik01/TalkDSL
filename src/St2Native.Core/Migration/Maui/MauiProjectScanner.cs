@@ -449,16 +449,24 @@ public static class MauiProjectScanner
         if (text.Contains("UserAppTheme", StringComparison.Ordinal))
             page.UsesUserAppTheme = true;
 
-        if (text.Contains("FadeToAsync", StringComparison.Ordinal))
+        // Animations BotImg demos only — ignore ribbon/celebration RotateToAsync (BugSweeper MainPage).
+        var hasBotImgAnim =
+            Regex.IsMatch(text, @"BotImg\.(Fade|Rotate|Scale|Translate)ToAsync\s*\(") ||
+            (text.Contains("x:Name=\"BotImg\"", StringComparison.Ordinal) &&
+             (text.Contains("FadeToAsync", StringComparison.Ordinal) ||
+              text.Contains("RotateToAsync", StringComparison.Ordinal) ||
+              text.Contains("ScaleToAsync", StringComparison.Ordinal) ||
+              text.Contains("TranslateToAsync", StringComparison.Ordinal)));
+        if (hasBotImgAnim && text.Contains("FadeToAsync", StringComparison.Ordinal))
         {
             page.HasFadeToAsyncDemo = true;
             page.BotAnimDemo = "fade";
         }
-        else if (text.Contains("RotateToAsync", StringComparison.Ordinal))
+        else if (hasBotImgAnim && text.Contains("RotateToAsync", StringComparison.Ordinal))
             page.BotAnimDemo = "rotate";
-        else if (text.Contains("TranslateToAsync", StringComparison.Ordinal))
+        else if (hasBotImgAnim && text.Contains("TranslateToAsync", StringComparison.Ordinal))
             page.BotAnimDemo = "translate";
-        else if (text.Contains("ScaleToAsync", StringComparison.Ordinal))
+        else if (hasBotImgAnim && text.Contains("ScaleToAsync", StringComparison.Ordinal))
             page.BotAnimDemo = "scale";
         // Animations CustomAnimationPage: this.ColorTo(…, GetRandomColour(), c => BackgroundColor = c)
         // Prefer ".ColorTo(" so BackgroundColorTo / TextColorTo toolkit demos stay separate.

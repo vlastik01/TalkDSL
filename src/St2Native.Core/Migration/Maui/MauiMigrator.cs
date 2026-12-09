@@ -119,12 +119,28 @@ public static class MauiMigrator
         var assetsDir = Path.Combine(outputDir, "Assets");
         Directory.CreateDirectory(assetsDir);
 
-        var searchRoots = new[]
+        // Project root, or parent of a nested csproj folder (Apps/BugSweeper vs BugSweeper/BugSweeper).
+        var searchRoots = new List<string>
         {
             Path.Combine(mauiRoot, "Resources", "Images"),
             Path.Combine(mauiRoot, "Resources", "Embedded"),
             Path.Combine(mauiRoot, "Resources", "Raw")
         };
+        try
+        {
+            foreach (var imagesDir in Directory.EnumerateDirectories(
+                         mauiRoot, "Images", SearchOption.AllDirectories))
+            {
+                if (imagesDir.Contains($"{Path.DirectorySeparatorChar}Resources{Path.DirectorySeparatorChar}Images",
+                        StringComparison.OrdinalIgnoreCase) &&
+                    !searchRoots.Contains(imagesDir, StringComparer.OrdinalIgnoreCase))
+                    searchRoots.Add(imagesDir);
+            }
+        }
+        catch
+        {
+            // best-effort discovery
+        }
 
         foreach (var searchRoot in searchRoots)
         {

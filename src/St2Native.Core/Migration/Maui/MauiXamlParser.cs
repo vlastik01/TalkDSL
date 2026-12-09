@@ -828,20 +828,34 @@ public static class MauiXamlParser
         foreach (var span in formattedTextProp.Descendants().Where(e => e.Name.LocalName == "Span"))
         {
             var textAttr = span.Attribute("Text") ?? span.Attributes().FirstOrDefault(a => a.Name.LocalName == "Text");
-            var val = textAttr?.Value?.Trim() ?? "";
+            // Keep leading/trailing spaces between Spans ("Tap" + " to flag…" ≠ "Tapto").
+            var val = textAttr?.Value ?? "";
             if (string.IsNullOrEmpty(val)) continue;
-            if (val.Contains("NewLine", StringComparison.OrdinalIgnoreCase) ||
-                val.Contains("{x:Static", StringComparison.OrdinalIgnoreCase) &&
-                val.Contains("Environment", StringComparison.OrdinalIgnoreCase))
+            var trimmedCheck = val.Trim();
+            if (trimmedCheck.Length == 0)
+            {
+                sb.Append(val);
+                continue;
+            }
+            if (trimmedCheck.Contains("NewLine", StringComparison.OrdinalIgnoreCase) ||
+                trimmedCheck.Contains("{x:Static", StringComparison.OrdinalIgnoreCase) &&
+                trimmedCheck.Contains("Environment", StringComparison.OrdinalIgnoreCase))
             {
                 sb.Append('\n');
                 continue;
             }
 
-            if (val.StartsWith('{', StringComparison.Ordinal))
+            if (trimmedCheck.StartsWith('{', StringComparison.Ordinal))
             {
-                if (val.Contains("MathExpressionConverter", StringComparison.OrdinalIgnoreCase))
+                if (trimmedCheck.Contains("MathExpressionConverter", StringComparison.OrdinalIgnoreCase))
                     mathBindRaw = val;
+                // Board FlaggedTileCount / BugCount FormattedString bindings — stamp for emitter.
+                else if (trimmedCheck.Contains("Binding", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (trimmedCheck.Contains("FlaggedTileCount", StringComparison.OrdinalIgnoreCase) ||
+                        trimmedCheck.Contains("BugCount", StringComparison.OrdinalIgnoreCase))
+                        node.Attributes["ssBugCountLabel"] = "true";
+                }
                 continue;
             }
 
@@ -849,7 +863,7 @@ public static class MauiXamlParser
         }
 
         if (sb.Length > 0 && !node.Attributes.ContainsKey("Text"))
-            node.Attributes["Text"] = sb.ToString();
+            node.Attributes["Text"] = sb.ToString().TrimEnd();
 
         if (mathBindRaw is not null &&
             !node.Bindings.ContainsKey("Text") &&

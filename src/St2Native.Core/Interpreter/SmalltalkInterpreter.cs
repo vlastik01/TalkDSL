@@ -687,6 +687,18 @@ public class SmalltalkInterpreter
             // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
             if (selector == "colorConverterMetrics")
                 return MauiColorConverterSupport.MetricsFor(str);
+            // BugSweeper timer label "m:ss" → next second (capped display).
+            if (selector == "bugTimerNextSecond")
+            {
+                var parts = str.Split(':');
+                var total = 0;
+                if (parts.Length == 2 &&
+                    int.TryParse(parts[0], out var m) &&
+                    int.TryParse(parts[1], out var s))
+                    total = m * 60 + s;
+                total = Math.Min(total + 1, 99 * 60 + 59);
+                return $"{total / 60}:{total % 60:D2}";
+            }
             // MAUI MaskedBehavior: insert literal mask chars; unmasked slots default to 'X'.
             if (selector == "applyInputMask:" && args.Length > 0)
             {

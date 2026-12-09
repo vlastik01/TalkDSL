@@ -674,5 +674,34 @@ public static class MauiBehaviorRemigrateContracts
                 "clickedAsync",
                 "colorPageDone"
             ]),
+        new(
+            "BugBoard",
+            [
+                "BugBoard new",
+                "boardKey: #board",
+                "boardGeneration:",
+                "height: 360",
+                "onFlagged:",
+                "onStarted:",
+                "onEnded:",
+                "flaggedTileCount",
+                "timeText",
+                "showPlayAgain",
+                "gameRibbon",
+                "Play another",
+                "Tap to flag",
+                " / ",
+                "bugs",
+                "Overlay new",
+                "visible: (((model at: #gameRibbon) asString) = 'congrats')",
+                "visible: ((model at: #showPlayAgain) == true)"
+            ],
+            [
+                "boardFlagged",
+                "boardStarted",
+                "boardTick",
+                "boardEnded",
+                "playAgainButtonClicked"
+            ]),
     ];
 }

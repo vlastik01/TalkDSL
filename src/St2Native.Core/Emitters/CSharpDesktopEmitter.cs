@@ -675,7 +675,8 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             case "Overlay":
             {
                 // Sized Overlay = MAUI same-cell Grid (AvatarView badges).
-                // Unsized Overlay = full-bleed z-stack (page + ModalLayer).
+                // Unsized: full-bleed z-stack, or BugSweeper Board cell — center layers
+                // with alignment:#center (ribbons / Play again) stay content-sized.
                 var hasSize = node.TryGetDoubleProp("width", out var ow) |
                               node.TryGetDoubleProp("height", out var oh);
                 var grid = new Grid
@@ -691,22 +692,33 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 foreach (var c in node.Children)
                 {
                     var layer = BuildControl(c);
-                    if (hasSize)
+                    var alignRaw = c.GetProp("alignment") is TalkDSLSymbol asym
+                        ? asym.Name
+                        : c.GetProp("alignment")?.ToString()?.TrimStart('#');
+                    var valignRaw = c.GetProp("verticalAlignment") is TalkDSLSymbol vsym
+                        ? vsym.Name
+                        : (c.GetProp("verticalAlignment") ?? c.GetProp("vAlign"))?.ToString()?.TrimStart('#');
+                    var align = (alignRaw ?? "").ToLowerInvariant();
+                    var valign = (valignRaw ?? "").ToLowerInvariant();
+                    if (align is "center" or "middle")
                     {
-                        var alignRaw = c.GetProp("alignment") is TalkDSLSymbol asym
-                            ? asym.Name
-                            : c.GetProp("alignment")?.ToString()?.TrimStart('#');
-                        layer.HorizontalAlignment = (alignRaw ?? "").ToLowerInvariant() switch
+                        layer.HorizontalAlignment = HorizontalAlignment.Center;
+                        layer.VerticalAlignment = valign switch
+                        {
+                            "top" or "start" => VerticalAlignment.Top,
+                            "bottom" or "end" => VerticalAlignment.Bottom,
+                            _ => VerticalAlignment.Center
+                        };
+                    }
+                    else if (hasSize)
+                    {
+                        layer.HorizontalAlignment = align switch
                         {
                             "end" or "trailing" or "right" => HorizontalAlignment.Right,
                             "start" or "leading" or "left" => HorizontalAlignment.Left,
-                            "center" => HorizontalAlignment.Center,
                             _ => HorizontalAlignment.Stretch
                         };
-                        var valignRaw = c.GetProp("verticalAlignment") is TalkDSLSymbol vsym
-                            ? vsym.Name
-                            : (c.GetProp("verticalAlignment") ?? c.GetProp("vAlign"))?.ToString()?.TrimStart('#');
-                        layer.VerticalAlignment = (valignRaw ?? "").ToLowerInvariant() switch
+                        layer.VerticalAlignment = valign switch
                         {
                             "top" or "start" => VerticalAlignment.Top,
                             "bottom" or "end" => VerticalAlignment.Bottom,
@@ -1594,6 +1606,54 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                         TextAlignment = TextAlignment.Center,
                         TextWrapping = TextWrapping.Wrap,
                         Margin = new Thickness(12)
+                    }
+                };
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "BugBoard":
+            {
+                // Generated desktop: static grass checkerboard chrome (Live host is interactive).
+                var boardH = Math.Max(200, node.DoubleProp("height", 360));
+                var rows = Math.Max(1, (int)Math.Round(node.DoubleProp("rows", 9)));
+                var cols = Math.Max(1, (int)Math.Round(node.DoubleProp("cols", 9)));
+                var grid = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                for (var r = 0; r < rows; r++)
+                    grid.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+                for (var c = 0; c < cols; c++)
+                    grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                for (var r = 0; r < rows; r++)
+                {
+                    for (var c = 0; c < cols; c++)
+                    {
+                        var alt = (r + c) % 2 == 1;
+                        var cell = new Border
+                        {
+                            Background = new SolidColorBrush(Color.Parse(alt ? "#9CCB61" : "#A9D66E"))
+                        };
+                        Grid.SetRow(cell, r);
+                        Grid.SetColumn(cell, c);
+                        grid.Children.Add(cell);
+                    }
+                }
+                control = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#9C6B3F")),
+                    CornerRadius = new CornerRadius(20),
+                    Padding = new Thickness(7),
+                    Height = boardH,
+                    MaxWidth = boardH + 14,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    ClipToBounds = true,
+                    Child = new Border
+                    {
+                        CornerRadius = new CornerRadius(13),
+                        ClipToBounds = true,
+                        Child = grid
                     }
                 };
                 handlesOwnBoxStyles = true;

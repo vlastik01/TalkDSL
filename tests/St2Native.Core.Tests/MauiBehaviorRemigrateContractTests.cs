@@ -158,6 +158,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("FadeToAsync", subjects);
         Assert.Contains("RotateToAsync", subjects);
         Assert.Contains("ColorTo", subjects);
+        Assert.Contains("BugBoard", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -2895,15 +2896,74 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "BugBoard" => (
+                "MainPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.MainPage"
+                             Title="BugSweeper">
+                    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14" Padding="20">
+                        <Label HorizontalTextAlignment="Center">
+                            <Label.FormattedText>
+                                <FormattedString>
+                                    <Span Text="Tap" />
+                                    <Span Text=" to flag or unflag a potential bug." />
+                                </FormattedString>
+                            </Label.FormattedText>
+                        </Label>
+                        <HorizontalStackLayout Grid.Row="1">
+                            <Label>
+                                <Label.FormattedText>
+                                    <FormattedString>
+                                        <Span Text="{Binding FlaggedTileCount, StringFormat='{0}'}"
+                                              BindingContext="{x:Reference board}" />
+                                        <Span Text="{Binding BugCount, StringFormat=' / {0} bugs'}"
+                                              BindingContext="{x:Reference board}" />
+                                    </FormattedString>
+                                </Label.FormattedText>
+                            </Label>
+                            <Label Text="0:00" />
+                        </HorizontalStackLayout>
+                        <Grid Grid.Row="2">
+                            <local:Board x:Name="board" />
+                            <HorizontalStackLayout x:Name="congratulationsText">
+                                <Label Text="C" />
+                                <Label Text="O" />
+                            </HorizontalStackLayout>
+                            <Button x:Name="playAgainButton"
+                                    Text="Play another game?"
+                                    Clicked="OnplayAgainButtonClicked" />
+                        </Grid>
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class MainPage : ContentPage
+                {
+                    public MainPage() { InitializeComponent(); }
+                    void OnplayAgainButtonClicked(object sender, object e) { }
+                }
+                public class Board : AbsoluteLayout
+                {
+                    public int FlaggedTileCount { get; set; }
+                    public int BugCount => 10;
+                }
+                """),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 
         File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml"), xaml);
-        // Code-behind fixtures (demos / FadeToAsync / RotateToAsync / ColorTo); others write ViewModel.cs.
+        // Code-behind fixtures (demos / FadeToAsync / RotateToAsync / ColorTo / BugBoard); others write ViewModel.cs.
         if (subject.Equals("AnimationsHome", StringComparison.Ordinal) ||
             subject.Equals("FadeToAsync", StringComparison.Ordinal) ||
             subject.Equals("RotateToAsync", StringComparison.Ordinal) ||
-            subject.Equals("ColorTo", StringComparison.Ordinal))
+            subject.Equals("ColorTo", StringComparison.Ordinal) ||
+            subject.Equals("BugBoard", StringComparison.Ordinal))
             File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);
         else
             File.WriteAllText(Path.Combine(mauiDir, pageName.Replace("Page", "ViewModel") + ".cs"), vm);

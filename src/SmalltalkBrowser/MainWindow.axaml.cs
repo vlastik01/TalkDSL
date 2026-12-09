@@ -751,6 +751,13 @@ public class LiveDesktopAppWindow : Window
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// BugSweeper boards survive MVU rebuilds (tile state must not reset each timer tick).
+    /// Keyed by <c>boardKey:</c> (default <c>board</c>).
+    /// </summary>
+    private readonly Dictionary<string, BugBoardSurface> _bugBoards =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// MVU rebuilds replace the tree each keystroke. Remember which TextField had focus
     /// (and caret) so typing does not lose the insertion point.
     /// </summary>
@@ -893,6 +900,7 @@ public class LiveDesktopAppWindow : Window
             _cameraPreviewBitmap = null;
             _cameraPreviewImage = null;
             _cameraPreviewChrome = null;
+            _bugBoards.Clear();
             _speakHost = null;
             _speechHost?.Dispose();
             _speechHost = null;
@@ -1396,7 +1404,9 @@ public class LiveDesktopAppWindow : Window
             case "Overlay":
             {
                 // Sized Overlay = MAUI same-cell Grid (AvatarView badges).
-                // Unsized Overlay = full-bleed z-stack (page + ModalLayer).
+                // Unsized Overlay = full-bleed z-stack (page + ModalLayer), OR BugSweeper
+                // Board cell (garden bed + centered ribbons / Play again — must NOT stretch
+                // alignment:#center layers into a full-bleed red banner).
                 var hasSize = TryGetDoubleProp(node, "width", out var ow) |
                               TryGetDoubleProp(node, "height", out var oh);
                 var grid = new Grid
@@ -1412,32 +1422,9 @@ public class LiveDesktopAppWindow : Window
                 foreach (var c in node.Children)
                 {
                     var layer = BuildControl(c);
-                    if (hasSize)
-                    {
-                        layer.HorizontalAlignment = ResolveHorizontalAlignment(c, HorizontalAlignment.Stretch);
-                        var valignRaw = PropAsString(GetProp(c, "verticalAlignment") ?? GetProp(c, "vAlign"));
-                        layer.VerticalAlignment = (valignRaw ?? "").ToLowerInvariant() switch
-                        {
-                            "top" or "start" => VerticalAlignment.Top,
-                            "bottom" or "end" => VerticalAlignment.Bottom,
-                            "center" => VerticalAlignment.Center,
-                            _ => VerticalAlignment.Stretch
-                        };
-                        var alignRaw = PropAsString(GetProp(c, "alignment"));
-                        if (string.Equals(alignRaw, "end", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(alignRaw, "trailing", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(alignRaw, "right", StringComparison.OrdinalIgnoreCase))
-                            layer.HorizontalAlignment = HorizontalAlignment.Right;
-                        else if (string.Equals(alignRaw, "start", StringComparison.OrdinalIgnoreCase) ||
-                                 string.Equals(alignRaw, "leading", StringComparison.OrdinalIgnoreCase) ||
-                                 string.Equals(alignRaw, "left", StringComparison.OrdinalIgnoreCase))
-                            layer.HorizontalAlignment = HorizontalAlignment.Left;
-                    }
-                    else
-                    {
-                        layer.HorizontalAlignment = HorizontalAlignment.Stretch;
-                        layer.VerticalAlignment = VerticalAlignment.Stretch;
-                    }
+                    var alignRaw = PropAsString(GetProp(c, "alignment")) ?? "";
+                    var valignRaw = PropAsString(GetProp(c, "verticalAlignment") ?? GetProp(c, "vAlign")) ?? "";
+                    ApplyOverlayLayerAlignment(layer, c, hasSize, alignRaw, valignRaw);
                     Grid.SetRow(layer, 0);
                     Grid.SetColumn(layer, 0);
                     grid.Children.Add(layer);
@@ -2131,6 +2118,12 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "BugBoard":
+            {
+                control = BuildOrUpdateBugBoard(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ProgressBar":
             {
                 // MAUI ProgressBar.Progress — determinate fill in [min, max] (default 0..1).
@@ -2494,11 +2487,8 @@ public class LiveDesktopAppWindow : Window
             result.Margin = widgetMargin;
         if (TryGetDoubleProp(node, "opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
         // MAUI IsVisible — false collapses (no layout space). Prefer over opacity: 0.
-        if (GetProp(node, "visible") is bool vis)
-            result.IsVisible = vis;
-        else if (GetProp(node, "visible") is string visStr &&
-                 bool.TryParse(visStr, out var visParsed))
-            result.IsVisible = visParsed;
+        if (TryGetVisibleProp(node, out var isVisible))
+            result.IsVisible = isVisible;
         // MAUI IsEnabled — false blocks input (StateContainer animation buttons, etc.).
         if (GetProp(node, "enabled") is false ||
             (GetProp(node, "enabled") is string enabledStr &&
@@ -3274,6 +3264,110 @@ public class LiveDesktopAppWindow : Window
         return null;
     }
 
+    /// <summary>
+    /// Overlay z-stack layer alignment. <c>alignment: #center</c> stays content-sized
+    /// (BugSweeper ribbons / Play again); other layers stretch to fill the cell.
+    /// </summary>
+    private static void ApplyOverlayLayerAlignment(
+        Control layer,
+        StWidgetNode node,
+        bool hasSizedOverlay,
+        string alignRaw,
+        string valignRaw)
+    {
+        var align = (alignRaw ?? "").Trim().TrimStart('#').ToLowerInvariant();
+        var valign = (valignRaw ?? "").Trim().TrimStart('#').ToLowerInvariant();
+
+        if (align is "center" or "middle")
+        {
+            layer.HorizontalAlignment = HorizontalAlignment.Center;
+            layer.VerticalAlignment = valign switch
+            {
+                "top" or "start" => VerticalAlignment.Top,
+                "bottom" or "end" => VerticalAlignment.Bottom,
+                _ => VerticalAlignment.Center
+            };
+            return;
+        }
+
+        if (hasSizedOverlay)
+        {
+            layer.HorizontalAlignment = align switch
+            {
+                "end" or "trailing" or "right" => HorizontalAlignment.Right,
+                "start" or "leading" or "left" => HorizontalAlignment.Left,
+                "stretch" or "fill" => HorizontalAlignment.Stretch,
+                _ => ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch)
+            };
+            layer.VerticalAlignment = valign switch
+            {
+                "top" or "start" => VerticalAlignment.Top,
+                "bottom" or "end" => VerticalAlignment.Bottom,
+                "center" or "middle" => VerticalAlignment.Center,
+                _ => VerticalAlignment.Stretch
+            };
+            return;
+        }
+
+        layer.HorizontalAlignment = align switch
+        {
+            "end" or "trailing" or "right" => HorizontalAlignment.Right,
+            "start" or "leading" or "left" => HorizontalAlignment.Left,
+            _ => HorizontalAlignment.Stretch
+        };
+        layer.VerticalAlignment = valign switch
+        {
+            "top" or "start" => VerticalAlignment.Top,
+            "bottom" or "end" => VerticalAlignment.Bottom,
+            "center" or "middle" => VerticalAlignment.Center,
+            _ => VerticalAlignment.Stretch
+        };
+    }
+
+    private static bool TryGetVisibleProp(StWidgetNode node, out bool isVisible)
+    {
+        isVisible = true;
+        var raw = GetProp(node, "visible");
+        if (raw is null) return false;
+        if (raw is bool b)
+        {
+            isVisible = b;
+            return true;
+        }
+        if (Equals(raw, false))
+        {
+            isVisible = false;
+            return true;
+        }
+        if (Equals(raw, true))
+        {
+            isVisible = true;
+            return true;
+        }
+        var text = PropAsString(raw)?.Trim();
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        if (bool.TryParse(text, out var parsed))
+        {
+            isVisible = parsed;
+            return true;
+        }
+        if (text.Equals("false", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("no", StringComparison.OrdinalIgnoreCase) ||
+            text == "0")
+        {
+            isVisible = false;
+            return true;
+        }
+        if (text.Equals("true", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("yes", StringComparison.OrdinalIgnoreCase) ||
+            text == "1")
+        {
+            isVisible = true;
+            return true;
+        }
+        return false;
+    }
+
     private static bool HasFlag(StWidgetNode node, string key)
     {
         var val = GetProp(node, key);
@@ -3568,6 +3662,380 @@ public class LiveDesktopAppWindow : Window
         public bool LayoutWired { get; set; }
     }
 
+    /// <summary>BugSweeper Board — grass/soil checkerboard with tap flag / double-tap expose.</summary>
+    private sealed class BugBoardSurface
+    {
+        private enum TileStatus { Hidden, Flagged, Exposed }
+
+        private readonly BugTile[,] _tiles;
+        private readonly Action<Action> _enqueueMvu;
+        private readonly Random _rng = new();
+        private int _generation = -1;
+        private bool _started;
+        private bool _initialized;
+        private bool _ended;
+        private bool _suppressEvents;
+
+        public int Rows { get; }
+        public int Cols { get; }
+        public int Bugs { get; set; }
+        public Border Root { get; }
+        public StBlock? OnFlagged { get; set; }
+        public StBlock? OnStarted { get; set; }
+        public StBlock? OnEnded { get; set; }
+
+        public BugBoardSurface(
+            int rows,
+            int cols,
+            int bugs,
+            Func<string, Bitmap?> resolveBitmap,
+            Action<Action> enqueueMvu)
+        {
+            Rows = rows;
+            Cols = cols;
+            Bugs = bugs;
+            _ = resolveBitmap;
+            _enqueueMvu = enqueueMvu;
+            _tiles = new BugTile[rows, cols];
+
+            var grid = new Grid
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            for (var r = 0; r < rows; r++)
+                grid.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+            for (var c = 0; c < cols; c++)
+                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+
+            for (var r = 0; r < rows; r++)
+            {
+                for (var c = 0; c < cols; c++)
+                {
+                    var tile = new BugTile(r, c, OnTileStatusChanged, ScheduleSingleTap, ExposeTile);
+                    _tiles[r, c] = tile;
+                    Grid.SetRow(tile.Chrome, r);
+                    Grid.SetColumn(tile.Chrome, c);
+                    grid.Children.Add(tile.Chrome);
+                }
+            }
+
+            // Wooden BoardFrame / BoardClip come from remigrated Card wrappers; host is the grass grid only.
+            Root = new Border
+            {
+                CornerRadius = new Avalonia.CornerRadius(13),
+                ClipToBounds = true,
+                Padding = new Avalonia.Thickness(0),
+                Child = grid,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Background = new SolidColorBrush(Color.Parse("#A9D66E"))
+            };
+            NewGame();
+        }
+
+        public void ApplyGeneration(int generation)
+        {
+            if (generation == _generation) return;
+            _generation = generation;
+            NewGame();
+        }
+
+        private void NewGame()
+        {
+            _suppressEvents = true;
+            foreach (var tile in _tiles)
+                tile.Initialize();
+            _suppressEvents = false;
+            _started = false;
+            _initialized = false;
+            _ended = false;
+            FireFlagged(0);
+        }
+
+        private void ScheduleSingleTap(BugTile tile)
+        {
+            tile.CancelPendingTap();
+            var cts = new CancellationTokenSource();
+            tile.PendingTap = cts;
+            var token = cts.Token;
+            _ = Task.Delay(280, token).ContinueWith(t =>
+            {
+                if (t.IsCanceled || _ended) return;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_ended || token.IsCancellationRequested) return;
+                    ToggleFlag(tile);
+                });
+            }, TaskScheduler.Default);
+        }
+
+        private void ExposeTile(BugTile tile)
+        {
+            tile.CancelPendingTap();
+            if (_ended) return;
+            tile.Status = TileStatus.Exposed;
+        }
+
+        private void ToggleFlag(BugTile tile)
+        {
+            if (_ended) return;
+            if (tile.Status == TileStatus.Hidden)
+                tile.Status = TileStatus.Flagged;
+            else if (tile.Status == TileStatus.Flagged)
+                tile.Status = TileStatus.Hidden;
+        }
+
+        private void OnTileStatusChanged(BugTile tile, TileStatus status)
+        {
+            if (_suppressEvents || _ended) return;
+
+            if (!_started)
+            {
+                _started = true;
+                var started = OnStarted;
+                if (started is not null)
+                    _enqueueMvu(() => started.Value());
+            }
+
+            var flagged = 0;
+            foreach (var t in _tiles)
+            {
+                if (t.Status == TileStatus.Flagged)
+                    flagged++;
+            }
+            FireFlagged(flagged);
+
+            if (status == TileStatus.Exposed)
+            {
+                if (!_initialized)
+                {
+                    DefineNewBoard(tile.Row, tile.Col);
+                    _initialized = true;
+                }
+
+                if (tile.IsBug)
+                {
+                    EndGame(won: false);
+                    return;
+                }
+
+                if (tile.SurroundingBugCount == 0)
+                {
+                    CycleNeighbors(tile.Row, tile.Col, (nr, nc) =>
+                    {
+                        _tiles[nr, nc].Status = TileStatus.Exposed;
+                    });
+                }
+            }
+
+            var hasWon = true;
+            foreach (var t in _tiles)
+            {
+                if (t.IsBug && t.Status != TileStatus.Flagged) hasWon = false;
+                if (!t.IsBug && t.Status != TileStatus.Exposed) hasWon = false;
+            }
+            if (hasWon)
+                EndGame(won: true);
+        }
+
+        private void EndGame(bool won)
+        {
+            if (_ended) return;
+            _ended = true;
+            var ended = OnEnded;
+            if (ended is not null)
+                _enqueueMvu(() => ended.Value(won));
+        }
+
+        private void FireFlagged(int count)
+        {
+            var flagged = OnFlagged;
+            if (flagged is not null)
+                _enqueueMvu(() => flagged.Value(count));
+        }
+
+        private void DefineNewBoard(int tappedRow, int tappedCol)
+        {
+            var bugCount = 0;
+            var guard = 0;
+            while (bugCount < Bugs && guard++ < Bugs * 200)
+            {
+                var row = _rng.Next(Rows);
+                var col = _rng.Next(Cols);
+                if (_tiles[row, col].IsBug) continue;
+                if (row >= tappedRow - 1 && row <= tappedRow + 1 &&
+                    col >= tappedCol - 1 && col <= tappedCol + 1)
+                    continue;
+                _tiles[row, col].IsBug = true;
+                CycleNeighbors(row, col, (nr, nc) => _tiles[nr, nc].SurroundingBugCount++);
+                bugCount++;
+            }
+        }
+
+        private void CycleNeighbors(int row, int col, Action<int, int> callback)
+        {
+            var minRow = Math.Max(0, row - 1);
+            var maxRow = Math.Min(Rows - 1, row + 1);
+            var minCol = Math.Max(0, col - 1);
+            var maxCol = Math.Min(Cols - 1, col + 1);
+            for (var nr = minRow; nr <= maxRow; nr++)
+            {
+                for (var nc = minCol; nc <= maxCol; nc++)
+                {
+                    if (nr != row || nc != col)
+                        callback(nr, nc);
+                }
+            }
+        }
+
+        private sealed class BugTile
+        {
+            private static readonly IBrush Grass = new SolidColorBrush(Color.Parse("#A9D66E"));
+            private static readonly IBrush GrassAlt = new SolidColorBrush(Color.Parse("#9CCB61"));
+            private static readonly IBrush Soil = new SolidColorBrush(Color.Parse("#EBD9B7"));
+            private static readonly IBrush SoilAlt = new SolidColorBrush(Color.Parse("#E2CEA8"));
+            private static readonly IBrush BugFill = new SolidColorBrush(Color.Parse("#F7B5A8"));
+            private static readonly Color[] CountColors =
+            {
+                Color.Parse("#1F64C8"), Color.Parse("#2D7D32"), Color.Parse("#C62828"),
+                Color.Parse("#6A3AB2"), Color.Parse("#A3561A"), Color.Parse("#00838F"),
+                Color.Parse("#3A3A3A"), Color.Parse("#757575")
+            };
+
+            private readonly Action<BugTile, TileStatus> _onChanged;
+            private readonly Action<BugTile> _onSingle;
+            private readonly Action<BugTile> _onDouble;
+            private TileStatus _status = TileStatus.Hidden;
+            private readonly TextBlock _label;
+            private readonly Avalonia.Controls.Image _flagImage;
+            private readonly Avalonia.Controls.Image _bugImage;
+            private bool _doNotFire;
+
+            public int Row { get; }
+            public int Col { get; }
+            public bool IsBug { get; set; }
+            public int SurroundingBugCount { get; set; }
+            public Border Chrome { get; }
+            public CancellationTokenSource? PendingTap { get; set; }
+
+            public TileStatus Status
+            {
+                get => _status;
+                set
+                {
+                    if (_status == value) return;
+                    _status = value;
+                    switch (_status)
+                    {
+                        case TileStatus.Hidden:
+                            Chrome.Child = null;
+                            break;
+                        case TileStatus.Flagged:
+                            Chrome.Child = _flagImage;
+                            break;
+                        case TileStatus.Exposed:
+                            Chrome.Child = IsBug ? _bugImage : _label;
+                            _label.Text = SurroundingBugCount > 0 ? SurroundingBugCount.ToString() : " ";
+                            if (SurroundingBugCount is >= 1 and <= 8)
+                                _label.Foreground = new SolidColorBrush(CountColors[SurroundingBugCount - 1]);
+                            break;
+                    }
+                    UpdateColors();
+                    if (!_doNotFire)
+                        _onChanged(this, _status);
+                }
+            }
+
+            public BugTile(
+                int row,
+                int col,
+                Action<BugTile, TileStatus> onChanged,
+                Action<BugTile> onSingle,
+                Action<BugTile> onDouble)
+            {
+                Row = row;
+                Col = col;
+                _onChanged = onChanged;
+                _onSingle = onSingle;
+                _onDouble = onDouble;
+                _label = new TextBlock
+                {
+                    Text = " ",
+                    FontSize = 18,
+                    FontWeight = FontWeight.Bold,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextAlignment = TextAlignment.Center
+                };
+                _flagImage = new Avalonia.Controls.Image
+                {
+                    Stretch = Stretch.Uniform,
+                    Margin = new Avalonia.Thickness(4)
+                };
+                _bugImage = new Avalonia.Controls.Image
+                {
+                    Stretch = Stretch.Uniform,
+                    Margin = new Avalonia.Thickness(4)
+                };
+                Chrome = new Border
+                {
+                    Padding = new Avalonia.Thickness(2),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                Chrome.Tapped += (_, _) => _onSingle(this);
+                Chrome.DoubleTapped += (_, _) => _onDouble(this);
+                UpdateColors();
+            }
+
+            public void BindImages(Bitmap? flag, Bitmap? bug)
+            {
+                if (flag is not null) _flagImage.Source = flag;
+                if (bug is not null) _bugImage.Source = bug;
+            }
+
+            public void Initialize()
+            {
+                CancelPendingTap();
+                _doNotFire = true;
+                Status = TileStatus.Hidden;
+                IsBug = false;
+                SurroundingBugCount = 0;
+                _doNotFire = false;
+                Chrome.Child = null;
+                UpdateColors();
+            }
+
+            public void CancelPendingTap()
+            {
+                try { PendingTap?.Cancel(); } catch { /* ignore */ }
+                PendingTap?.Dispose();
+                PendingTap = null;
+            }
+
+            private void UpdateColors()
+            {
+                var alt = (Row + Col) % 2 == 1;
+                if (_status != TileStatus.Exposed)
+                    Chrome.Background = alt ? GrassAlt : Grass;
+                else if (IsBug)
+                    Chrome.Background = BugFill;
+                else
+                    Chrome.Background = alt ? SoilAlt : Soil;
+            }
+        }
+
+        // Re-bind asset bitmaps after Assets are copied / Live project root is known.
+        public void RefreshTileImages(Func<string, Bitmap?> resolve)
+        {
+            var flag = resolve("flag.png");
+            var bug = resolve("ladybug.png");
+            foreach (var tile in _tiles)
+                tile.BindImages(flag, bug);
+        }
+    }
+
     /// <summary>
     /// MAUI CameraView → retained Avalonia Image fed by FlashCap (Mac FaceTime / AVFoundation).
     /// Survives MVU rebuilds so the capture session is not torn down each Start/Stop dispatch.
@@ -3673,6 +4141,50 @@ public class LiveDesktopAppWindow : Window
         }
 
         return _cameraPreviewChrome;
+    }
+
+    /// <summary>
+    /// MAUI BugSweeper <c>Board</c> → retained Avalonia garden-bed grid.
+    /// Tap flags / unflags; double-tap exposes (first expose is always safe).
+    /// </summary>
+    private Control BuildOrUpdateBugBoard(StWidgetNode node)
+    {
+        var key = PropAsString(GetProp(node, "boardKey")) ?? "board";
+        key = key.Trim().TrimStart('#');
+        if (string.IsNullOrWhiteSpace(key)) key = "board";
+
+        var rows = Math.Max(1, (int)Math.Round(GetDoubleProp(node, "rows", 9)));
+        var cols = Math.Max(1, (int)Math.Round(GetDoubleProp(node, "cols", 9)));
+        var bugs = Math.Max(1, (int)Math.Round(GetDoubleProp(node, "bugs", 10)));
+        var generation = (int)Math.Round(GetDoubleProp(node, "boardGeneration", 0));
+        var height = Math.Max(200, GetDoubleProp(node, "height", 360));
+
+        if (!_bugBoards.TryGetValue(key, out var surface) ||
+            surface.Rows != rows ||
+            surface.Cols != cols)
+        {
+            surface = new BugBoardSurface(
+                rows,
+                cols,
+                bugs,
+                TryResolveBitmap,
+                EnqueueMvuWork);
+            _bugBoards[key] = surface;
+        }
+
+        surface.Bugs = bugs;
+        surface.OnFlagged = GetProp(node, "onFlagged") as StBlock;
+        surface.OnStarted = GetProp(node, "onStarted") as StBlock;
+        surface.OnEnded = GetProp(node, "onEnded") as StBlock;
+        surface.RefreshTileImages(TryResolveBitmap);
+        surface.ApplyGeneration(generation);
+
+        DetachFromVisualParent(surface.Root);
+        surface.Root.Height = height;
+        surface.Root.MinHeight = height;
+        surface.Root.HorizontalAlignment = HorizontalAlignment.Stretch;
+        surface.Root.VerticalAlignment = VerticalAlignment.Stretch;
+        return surface.Root;
     }
 
     private void EnsureCameraHost()

@@ -162,6 +162,9 @@ public static class TalkDSLMvuEmitter
         public bool HasBotAnimDemo =>
             !string.IsNullOrWhiteSpace(BotAnimDemo) || HasFadeToAsyncDemo;
 
+        /// <summary>BugSweeper <c>Board</c> AbsoluteLayout game widget.</summary>
+        public bool HasBugBoard { get; set; }
+
         public MauiStateProperty EnsureProperty(string clrName, bool isCollection = false, bool isBoolean = false)
         {
             if (PropsByClr.TryGetValue(clrName, out var existing))
@@ -231,6 +234,9 @@ public static class TalkDSLMvuEmitter
             || page.XamlFilePath.Contains("EasingEditor", StringComparison.OrdinalIgnoreCase);
         if (ctx.HasEasingGallery || ctx.IsEasingEditorPage)
             EnsureEasingGalleryModel(ctx);
+
+        if (TreeContainsElement(page.RootContent, "Board"))
+            EnsureBugBoardModel(ctx);
 
         foreach (var demo in page.DemoEntries)
             ctx.DemoEntries.Add(demo);
@@ -570,6 +576,9 @@ public static class TalkDSLMvuEmitter
 
         if (ctx.HasBotAnimDemo)
             EmitBotAnimDemoUpdateBranches(ctx, sb, emittedBranches);
+
+        if (ctx.HasBugBoard)
+            EmitBugBoardUpdateBranches(sb, emittedBranches);
 
         sb.AppendLine("        #_ -> [ model ]");
         sb.AppendLine("    }");
@@ -1688,6 +1697,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (el.Equals("FlexLayout", StringComparison.OrdinalIgnoreCase))
             return EmitFlexLayout(node, ctx, diagnostics, indentLevel);
 
+        // BugSweeper sample Board (AbsoluteLayout + Tile) → first-class BugBoard host widget.
+        if (el.Equals("Board", StringComparison.OrdinalIgnoreCase))
+            return EmitBugBoard(node, ctx, diagnostics);
+
         // Common MAUI controls without a 1:1 widget → declarative stand-ins (no Gap Label).
         if (TryEmitDeclarativeStandIn(el, node, ctx, diagnostics, out var standIn))
             return standIn;
@@ -1746,6 +1759,17 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             case "Label":
             {
                 var textExpr = ResolveTextExpression(node, ctx, fallback: "");
+                // BugSweeper FormattedString bound to Board.FlaggedTileCount / BugCount.
+                if (node.Attributes.ContainsKey("ssBugCountLabel"))
+                {
+                    EnsureBugBoardModel(ctx);
+                    textExpr =
+                        "(((model at: #flaggedTileCount) asString) , ' / ' , ((model at: #bugCount) asString) , ' bugs')";
+                }
+                else if (ctx.HasBugBoard && textExpr == MauiNaming.EscapeSmalltalkString("0:00"))
+                {
+                    textExpr = "(model at: #timeText) asString";
+                }
                 cascades.Insert(0, $"text: {textExpr}");
                 if (TryExtractFirstNumber(node, "FontSize", out var fs))
                     cascades.Add($"fontSize: {fs}");
@@ -1773,6 +1797,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             {
                 var textExpr = ResolveTextExpression(node, ctx, fallback: "Button");
                 cascades.Insert(0, $"text: {textExpr}");
+                if (ctx.HasBugBoard &&
+                    textExpr.Contains("Play another", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("visible: ((model at: #showPlayAgain) == true)");
                 if (TryExtractFirstNumber(node, "FontSize", out var bfs))
                     cascades.Add($"fontSize: {bfs}");
                 AppendFontAttributes(node, cascades);
@@ -2403,6 +2430,21 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     // TouchBehavior / ImageTouchBehavior hoist onto layouts and cards.
                     AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                     AppendHoistedAnimations(node, cascades);
+
+                    // BugSweeper ribbons — code-behind toggles IsVisible; bind to #gameRibbon.
+                    if (node.Attributes.TryGetValue("Name", out var ribbonName))
+                    {
+                        if (ribbonName.Equals("congratulationsText", StringComparison.OrdinalIgnoreCase))
+                        {
+                            EnsureBugBoardModel(ctx);
+                            cascades.Add("visible: (((model at: #gameRibbon) asString) = 'congrats')");
+                        }
+                        else if (ribbonName.Equals("consolationText", StringComparison.OrdinalIgnoreCase))
+                        {
+                            EnsureBugBoardModel(ctx);
+                            cascades.Add("visible: (((model at: #gameRibbon) asString) = 'consolation')");
+                        }
+                    }
                 }
 
                 // BindableLayout.ItemsSource + DemoInfo rows → tappable gallery cards.
@@ -2781,6 +2823,119 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return
             $"Label new text: {MauiNaming.EscapeSmalltalkString(caption)}; " +
             $"visible: ({visibleExpr}); color: '#888888'; yourself";
+    }
+
+    private static void EnsureBugBoardModel(PageEmitContext ctx)
+    {
+        ctx.HasBugBoard = true;
+        var flagged = ctx.EnsureProperty("FlaggedTileCount");
+        flagged.TalkDSLDefault = "0";
+        var bugs = ctx.EnsureProperty("BugCount");
+        bugs.TalkDSLDefault = "10";
+        var time = ctx.EnsureProperty("TimeText");
+        if (string.IsNullOrWhiteSpace(time.TalkDSLDefault) || time.TalkDSLDefault == "''")
+            time.TalkDSLDefault = "'0:00'";
+        var gen = ctx.EnsureProperty("BoardGeneration");
+        gen.TalkDSLDefault = "0";
+        var ribbon = ctx.EnsureProperty("GameRibbon");
+        ribbon.TalkDSLDefault = "''";
+        var showPlay = ctx.EnsureProperty("ShowPlayAgain", isBoolean: true);
+        showPlay.TalkDSLDefault = "false";
+        var playing = ctx.EnsureProperty("IsGameInProgress", isBoolean: true);
+        playing.TalkDSLDefault = "false";
+    }
+
+    private static void EmitBugBoardUpdateBranches(StringBuilder sb, HashSet<string> emittedBranches)
+    {
+        if (emittedBranches.Add("boardFlagged"))
+        {
+            sb.AppendLine("        #boardFlagged -> [");
+            sb.AppendLine("            model at: #flaggedTileCount putImmutable: (msg at: #value)");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("boardStarted"))
+        {
+            sb.AppendLine("        #boardStarted -> [");
+            sb.AppendLine("            | next |");
+            sb.AppendLine("            next := model at: #isGameInProgress putImmutable: true.");
+            sb.AppendLine("            next := next at: #gameRibbon putImmutable: ''.");
+            sb.AppendLine("            next := next at: #showPlayAgain putImmutable: false.");
+            sb.AppendLine("            next withCmd: (Cmd delay: 1000 key: #bugTimer msg: #{ #type -> #sampleMsg. #msg -> #boardTick })");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("boardTick"))
+        {
+            sb.AppendLine("        #boardTick -> [");
+            sb.AppendLine("            | next sec |");
+            sb.AppendLine("            ((model at: #isGameInProgress) == true) ifFalse: [ ^ model ].");
+            sb.AppendLine("            sec := ((model at: #timeText) asString bugTimerNextSecond).");
+            sb.AppendLine("            next := model at: #timeText putImmutable: sec.");
+            sb.AppendLine("            next withCmd: (Cmd delay: 1000 key: #bugTimer msg: #{ #type -> #sampleMsg. #msg -> #boardTick })");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("boardEnded"))
+        {
+            sb.AppendLine("        #boardEnded -> [");
+            sb.AppendLine("            | next won |");
+            sb.AppendLine("            won := (msg at: #value) == true.");
+            sb.AppendLine("            next := model at: #isGameInProgress putImmutable: false.");
+            sb.AppendLine("            next := next at: #gameRibbon putImmutable: (won ifTrue: [ 'congrats' ] ifFalse: [ 'consolation' ]).");
+            sb.AppendLine("            next at: #showPlayAgain putImmutable: true");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("playAgainButtonClicked"))
+        {
+            sb.AppendLine("        #playAgainButtonClicked -> [");
+            sb.AppendLine("            | next gen |");
+            sb.AppendLine("            gen := ((model at: #boardGeneration) asString asInteger) + 1.");
+            sb.AppendLine("            next := model at: #boardGeneration putImmutable: gen.");
+            sb.AppendLine("            next := next at: #flaggedTileCount putImmutable: 0.");
+            sb.AppendLine("            next := next at: #timeText putImmutable: '0:00'.");
+            sb.AppendLine("            next := next at: #gameRibbon putImmutable: ''.");
+            sb.AppendLine("            next := next at: #showPlayAgain putImmutable: false.");
+            sb.AppendLine("            next at: #isGameInProgress putImmutable: false");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("sampleMsg"))
+        {
+            sb.AppendLine("        #sampleMsg -> [");
+            sb.AppendLine("            self update: (msg at: #msg) model: model");
+            sb.AppendLine("        ].");
+        }
+    }
+
+    private static string EmitBugBoard(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        EnsureBugBoardModel(ctx);
+        ctx.WidgetsMapped++;
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            "BugBoard",
+            "MAUI BugSweeper <Board> → TalkDSL BugBoard host (9×9, 10 bugs).",
+            "Tap = flag; double-tap = expose. boardGeneration: resets on Play again."));
+
+        return
+            "BugBoard new\n" +
+            "                rows: 9;\n" +
+            "                cols: 9;\n" +
+            "                bugs: 10;\n" +
+            "                boardKey: #board;\n" +
+            "                boardGeneration: (model at: #boardGeneration);\n" +
+            "                height: 360;\n" +
+            "                onFlagged: [ :n | dispatch value: #{ #type -> #boardFlagged. #value -> n } ];\n" +
+            "                onStarted: [ dispatch value: #boardStarted ];\n" +
+            "                onEnded: [ :won | dispatch value: #{ #type -> #boardEnded. #value -> won } ];\n" +
+            "                yourself";
     }
 
     /// <summary>
@@ -3398,6 +3553,36 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             .ToList();
     }
 
+    /// <summary>
+    /// BugSweeper single-cell Grid: garden Board under CONGRATULATIONS / TOO BAD ribbons and Play again.
+    /// </summary>
+    private static string EmitBugBoardCellOverlay(
+        IReadOnlyList<MauiXamlNode> cells,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        EnsureBugBoardModel(ctx);
+        var pad = new string(' ', indentLevel * 4);
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            cells[0].SourceFile,
+            cells[0].Line,
+            "Board.OverlayCell",
+            "MAUI same-cell Board + ribbons + Play again → Overlay (Board kept; siblings not collapsed away).",
+            "gameRibbon / showPlayAgain drive ribbon and button visibility."));
+
+        var sb = new StringBuilder();
+        sb.AppendLine("Overlay new");
+        foreach (var cell in cells)
+        {
+            var expr = EmitWidgetExpression(cell, ctx, diagnostics, indentLevel + 1);
+            sb.AppendLine($"{pad}add: ({expr});");
+        }
+        sb.Append($"{pad}yourself");
+        return sb.ToString();
+    }
+
     private static string EmitStageOverlay(
         MauiXamlNode glow,
         MauiXamlNode content,
@@ -3457,7 +3642,20 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         var starColCount = CountStarColumns(grid);
         foreach (var rowGroup in rows)
         {
-            var orderedCols = CollapseOverlayCells(rowGroup.OrderBy(c => c.GridColumn));
+            var rowCells = rowGroup.OrderBy(c => c.GridColumn).ToList();
+            // BugSweeper board cell: Board + ribbons + Play again share one Grid cell.
+            // CollapseOverlayCells would keep only the last sibling and drop the Board.
+            if (rowCells.Count > 1 &&
+                rowCells.Select(c => c.GridColumn).Distinct().Count() == 1 &&
+                rowCells.Any(c =>
+                    c.ElementName.Equals("Board", StringComparison.OrdinalIgnoreCase) ||
+                    TreeContainsElement(c, "Board")))
+            {
+                sb.AppendLine($"{pad}add: ({EmitBugBoardCellOverlay(rowCells, ctx, diagnostics, indentLevel + 1)});");
+                continue;
+            }
+
+            var orderedCols = CollapseOverlayCells(rowCells);
             if (orderedCols.Count == 1)
             {
                 var (primary, glow) = orderedCols[0];
