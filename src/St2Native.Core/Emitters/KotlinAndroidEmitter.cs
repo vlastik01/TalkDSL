@@ -728,19 +728,30 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
         factor * parentW.toFloat() / contentW.toFloat()
     } else 0f
     val targetScale = maxOf(specTo, fitTo, 1f)
-    // NEVER default to scale 0 — Play again must stay readable if enter anim is cancelled.
+    // NEVER default to scale 0 after a completed enter — Play again must stay readable if
+    // Cmd animate: is lost. Pending enter-from-zero stays at fromScale (invisible) until playOnce.
     val resting = TalkDSLAnimRetention.retainedScale(animKey, targetScale)
     val alreadyDone = TalkDSLAnimRetention.wasPlayed(animKey)
-    val scale = remember(animKey) { Animatable(if (alreadyDone) resting else maxOf(specTo, 1f)) }
+    val scale = remember(animKey) {
+        Animatable(
+            when {
+                alreadyDone -> resting
+                fromScale < 0.05f -> fromScale
+                else -> maxOf(specTo, 1f)
+            }
+        )
+    }
     val rotation = remember(animKey) { Animatable(if (alreadyDone) 0f else talkdslAnimInitialRotation(animSpec)) }
     val alpha = remember(animKey) { Animatable(1f) }
     val tick = TalkDSLAnimationBus.tick
     var started by remember(animKey) { mutableStateOf(alreadyDone) }
+    var finished by remember(animKey) { mutableStateOf(alreadyDone) }
     val measured = !overlayCentered || (parentW > 0 && contentW > 0)
 
     suspend fun playOnce(to: Float) {
         if (started) return
         started = true
+        finished = false
         TalkDSLAnimRetention.markPlayed(animKey)
         try {
             scale.snapTo(fromScale)
@@ -749,12 +760,14 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
             val end = maxOf(scale.value, to, 1f)
             scale.snapTo(end)
             TalkDSLAnimRetention.putScale(animKey, end)
+            finished = true
         } catch (ex: kotlinx.coroutines.CancellationException) {
             // Fit-measure / tick restarted this effect after snapTo(0) — do not leave chrome invisible.
             val end = maxOf(to, 1f)
             scale.snapTo(end)
             rotation.snapTo(0f)
             TalkDSLAnimRetention.putScale(animKey, end)
+            finished = true
             throw ex
         }
     }
@@ -765,10 +778,11 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
         val busHit = TalkDSLAnimationBus.consume(animKey)
         if (busHit || fromScale < 0.05f) playOnce(targetScale)
     }
-    // After enter finishes near/above 1, grow if MAUI fit scale settles larger.
-    LaunchedEffect(animKey, targetScale, measured, started) {
-        if (!measured || !started || targetScale <= 1.01f) return@LaunchedEffect
-        if (scale.value >= 1f && targetScale > scale.value + 0.05f) {
+    // Late MAUI fit only AFTER enter completes — never snap mid Linear/SpringOut
+    // (was jumping TOO BAD from speck → full board as soon as scale crossed 1).
+    LaunchedEffect(animKey, targetScale, measured, finished) {
+        if (!measured || !finished || targetScale <= 1.01f) return@LaunchedEffect
+        if (targetScale > scale.value + 0.05f) {
             scale.snapTo(targetScale)
             TalkDSLAnimRetention.putScale(animKey, targetScale)
         }
@@ -900,15 +914,17 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         }
         ""Overlay"" -> {
             // Live parity: base layers size the cell; center layers matchParentSize + center
-            // (BugSweeper ribbons / Play again). Never fillMaxSize base under unbounded Column —
-            // that collapsed the overlay and left TOO BAD as a speck in a tile.
+            // (BugSweeper ribbons / Play again). Do NOT fillMaxWidth — that made the overlay
+            // page-wide while the garden Card stayed board-sized, so MAUI fit scale
+            // (board.Width / content) blew Play again past the brown frame. Wrap to base.
+            // Never fillMaxSize base under unbounded Column (TOO BAD speck in a tile).
             fun isCentered(child: TalkDSLWidget): Boolean {
                 val a = child.stringProp(""alignment"").lowercase()
                 return a.contains(""center"") || a.contains(""middle"")
             }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .wrapContentSize(align = Alignment.Center)
                     .then(node.boxSize())
             ) {
                 node.children.filterNot(::isCentered).forEach { child ->
