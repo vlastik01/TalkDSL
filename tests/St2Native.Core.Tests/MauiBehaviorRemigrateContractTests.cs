@@ -2933,6 +2933,11 @@ public class MauiBehaviorRemigrateContractTests
                                 <Label Text="C" />
                                 <Label Text="O" />
                             </HorizontalStackLayout>
+                            <HorizontalStackLayout x:Name="consolationText">
+                                <Label Text="T" />
+                                <Label Text="O" />
+                                <Label Text="O" />
+                            </HorizontalStackLayout>
                             <Button x:Name="playAgainButton"
                                     Text="Play another game?"
                                     Clicked="OnplayAgainButtonClicked" />

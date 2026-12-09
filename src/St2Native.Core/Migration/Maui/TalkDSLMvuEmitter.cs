@@ -1807,6 +1807,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     // Style Padding="20,0" — horizontal only (uniform 20 + height 44 clips the label).
                     cascades.RemoveAll(c => c.StartsWith("padding:", StringComparison.Ordinal));
                     cascades.Add("padding: '20,0'");
+                    // MAUI DisplayPlayAgainButton — ScaleTo SpringOut from 0.
+                    cascades.Add("animationKey: #playAgainBtn");
+                    cascades.Add(
+                        "animate: #{ #kind -> #scaleTo. #from -> 0. #to -> 2.2. #ms -> 1000. #easing -> 'SpringOut' }");
                 }
                 if (TryExtractFirstNumber(node, "FontSize", out var bfs))
                     cascades.Add($"fontSize: {bfs}");
@@ -2441,6 +2445,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
                     // BugSweeper ribbons — code-behind toggles IsVisible; bind to #gameRibbon.
                     // MAUI Style Ribbon Margin=0,0,0,110 sits above center (Play again is below).
+                    // End-game: Cmd animate: #congratsRibbon / #consolationRibbon (scale/rotate).
                     if (node.Attributes.TryGetValue("Name", out var ribbonName))
                     {
                         if (ribbonName.Equals("congratulationsText", StringComparison.OrdinalIgnoreCase))
@@ -2449,6 +2454,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                             cascades.Add("visible: (((model at: #gameRibbon) asString) = 'congrats')");
                             if (!cascades.Any(c => c.StartsWith("margin:", StringComparison.Ordinal)))
                                 cascades.Add("margin: '0,0,0,110'");
+                            cascades.Add("animationKey: #congratsRibbon");
+                            cascades.Add(
+                                "animate: #{ #kind -> #parallel. #anims -> #( #{ #kind -> #scaleTo. #from -> 0. #to -> 1.8. #ms -> 1000. #easing -> 'CubicOut' } #{ #kind -> #rotateTo. #from -> 0. #to -> 1080. #ms -> 1000. #easing -> 'CubicOut' } ) }");
                         }
                         else if (ribbonName.Equals("consolationText", StringComparison.OrdinalIgnoreCase))
                         {
@@ -2456,6 +2464,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                             cascades.Add("visible: (((model at: #gameRibbon) asString) = 'consolation')");
                             if (!cascades.Any(c => c.StartsWith("margin:", StringComparison.Ordinal)))
                                 cascades.Add("margin: '0,0,0,110'");
+                            cascades.Add("animationKey: #consolationRibbon");
+                            cascades.Add(
+                                "animate: #{ #kind -> #scaleTo. #from -> 0. #to -> 2.0. #ms -> 5000. #easing -> 'Linear' }");
                         }
                     }
                 }
@@ -2895,12 +2906,32 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
         if (emittedBranches.Add("boardEnded"))
         {
+            // MAUI DisplayWonAnimation / DisplayLostAnimation then DisplayPlayAgainButton.
             sb.AppendLine("        #boardEnded -> [");
             sb.AppendLine("            | next won |");
             sb.AppendLine("            won := (msg at: #value) == true.");
             sb.AppendLine("            next := model at: #isGameInProgress putImmutable: false.");
             sb.AppendLine("            next := next at: #gameRibbon putImmutable: (won ifTrue: [ 'congrats' ] ifFalse: [ 'consolation' ]).");
-            sb.AppendLine("            next at: #showPlayAgain putImmutable: true");
+            sb.AppendLine("            next := next at: #showPlayAgain putImmutable: false.");
+            sb.AppendLine("            won ifTrue: [");
+            sb.AppendLine("                ^ next withCmd: (Cmd batch: #(");
+            sb.AppendLine("                    (Cmd animate: #congratsRibbon)");
+            sb.AppendLine("                    (Cmd delay: 1200 key: #bugEndPlay msg: #{ #type -> #sampleMsg. #msg -> #boardEndShowPlay })");
+            sb.AppendLine("                ))");
+            sb.AppendLine("            ].");
+            sb.AppendLine("            next withCmd: (Cmd batch: #(");
+            sb.AppendLine("                (Cmd animate: #consolationRibbon)");
+            sb.AppendLine("                (Cmd delay: 5000 key: #bugEndPlay msg: #{ #type -> #sampleMsg. #msg -> #boardEndShowPlay })");
+            sb.AppendLine("            ))");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("boardEndShowPlay"))
+        {
+            sb.AppendLine("        #boardEndShowPlay -> [");
+            sb.AppendLine("            | next |");
+            sb.AppendLine("            next := model at: #showPlayAgain putImmutable: true.");
+            sb.AppendLine("            next withCmd: (Cmd animate: #playAgainBtn)");
             sb.AppendLine("        ].");
         }
 

@@ -696,13 +696,20 @@ public static class MauiBehaviorRemigrateContracts
                 "visible: (((model at: #gameRibbon) asString) = 'congrats')",
                 "visible: ((model at: #showPlayAgain) == true)",
                 "padding: '20,0'",
-                "margin: '0,110,0,0'"
+                "margin: '0,110,0,0'",
+                "animationKey: #consolationRibbon",
+                "animationKey: #playAgainBtn",
+                "Cmd animate: #consolationRibbon",
+                "Cmd animate: #playAgainBtn",
+                "SpringOut",
+                "boardEndShowPlay"
             ],
             [
                 "boardFlagged",
                 "boardStarted",
                 "boardTick",
                 "boardEnded",
+                "boardEndShowPlay",
                 "playAgainButtonClicked"
             ]),
     ];
