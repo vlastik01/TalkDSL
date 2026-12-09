@@ -55,9 +55,44 @@ class TalkDSLWidget(val kind: String) {
 
 data class TalkDSLColor(val argb: Long)
 
+/**
+ * Live Avalonia resolves `{AppThemeBinding Light=…, Dark=…}` via userAppTheme.
+ * Compose/Android set [isDark] from the root `userAppTheme:` prop so ssColor matches Live.
+ */
+object TalkDSLTheme {
+    @Volatile
+    var isDark: Boolean = false
+}
+
+/** Pick Light/Dark/Default from MAUI AppThemeBinding markup (parity with AppThemeBindingResolver). */
+fun ssResolveAppThemeBinding(raw: String, isDark: Boolean = TalkDSLTheme.isDark): String {
+    val trimmed = raw.trim().trim('\'', '"')
+    // Use escaped Regex strings (not Kotlin raw strings) — this block is inside a C# raw string.
+    val marker = Regex("(?i)\\{\\s*(?:mct:)?AppThemeBinding\\s*(.*)\\}\\s*")
+    val m = marker.matchEntire(trimmed) ?: return trimmed
+    val body = m.groupValues.getOrNull(1) ?: return trimmed
+    val argRe = Regex("(?i)(Light|Dark|Default)\\s*=\\s*(\\{[^{}]*\\}|[^\\{\\},]+)")
+    var light: String? = null
+    var dark: String? = null
+    var def: String? = null
+    for (arg in argRe.findAll(body)) {
+        val name = arg.groupValues[1]
+        val value = arg.groupValues[2].trim()
+        when (name.lowercase()) {
+            "light" -> light = value
+            "dark" -> dark = value
+            "default" -> def = value
+        }
+    }
+    val picked = if (isDark) (dark ?: def ?: light) else (light ?: def ?: dark)
+    return picked?.trim()?.takeIf { it.isNotEmpty() } ?: trimmed
+}
+
 fun ssColor(value: Any?): TalkDSLColor? {
     if (value == null) return null
-    val raw = ((value as? TalkDSLSymbol)?.name ?: ssAsString(value)).trim()
+    var raw = ((value as? TalkDSLSymbol)?.name ?: ssAsString(value)).trim()
+    if (raw.contains("AppThemeBinding", ignoreCase = true))
+        raw = ssResolveAppThemeBinding(raw)
     return when (raw.lowercase()) {
         "blue" -> TalkDSLColor(0xFF007AFF)
         "red" -> TalkDSLColor(0xFFFF3B30)
@@ -291,6 +326,21 @@ sealed class TalkDSLCmd {
     }
 }
 
+/**
+ * Host chrome for `Cmd animate:` — Compose/Live set [handler] to play `animationKey:` targets.
+ * Placed after TalkDSLCmd so Android HTTP rewrite (TalkDSLHttp → sealed class TalkDSLCmd) keeps it.
+ * Default is a no-op so JVM Swing targets stay quiet.
+ */
+object TalkDSLAnimateHook {
+    @Volatile
+    var handler: ((String) -> Unit)? = null
+
+    fun request(key: String) {
+        if (key.isBlank()) return
+        handler?.invoke(key)
+    }
+}
+
 sealed class TalkDSLSub {
     object None : TalkDSLSub() { override fun toString() = "Sub none" }
     data class Batch(val subs: List<TalkDSLSub>) : TalkDSLSub()
@@ -442,7 +492,7 @@ class TalkDSLMVUStore(private val app: TalkDSLMVUApp) {
             is TalkDSLCmd.OfMsg -> TalkDSLAsyncPools.workers.submit { dispatch(cmd.msg) }
             is TalkDSLCmd.Batch -> cmd.cmds.forEach { execute(it) }
             is TalkDSLCmd.Cancel -> activeCmds.remove(cmd.key)?.invoke()
-            is TalkDSLCmd.Animate -> { /* host chrome; no-op unless platform wires animationKey */ }
+            is TalkDSLCmd.Animate -> TalkDSLAnimateHook.request(cmd.key)
             is TalkDSLCmd.Delay -> {
                 val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
                 val cancelled = AtomicBoolean(false)
@@ -663,6 +713,20 @@ fun ssAsString(value: Any?): String = when (value) {
     is Double -> value.toString()
     is Boolean -> if (value) "true" else "false"
     else -> value.toString()
+}
+
+/** BugSweeper timer label "m:ss" → next second (capped at 99:59). */
+fun ssBugTimerNextSecond(value: Any?): String {
+    val raw = ssAsString(value)
+    val parts = raw.split(':')
+    var total = 0
+    if (parts.size == 2) {
+        val m = parts[0].toIntOrNull() ?: 0
+        val s = parts[1].toIntOrNull() ?: 0
+        total = m * 60 + s
+    }
+    total = minOf(total + 1, 99 * 60 + 59)
+    return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
 }
 
 fun ssConcat(lhs: Any?, rhs: Any?): String = ssAsString(lhs) + ssAsString(rhs)

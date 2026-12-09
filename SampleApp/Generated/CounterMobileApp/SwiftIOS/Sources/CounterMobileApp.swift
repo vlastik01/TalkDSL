@@ -159,6 +159,18 @@ public func ssAsString(_ value: Any?) -> String {
     return String(describing: v)
 }
 
+/// BugSweeper timer label "m:ss" → next second (capped at 99:59).
+public func ssBugTimerNextSecond(_ value: Any?) -> String {
+    let raw = ssAsString(value)
+    let parts = raw.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+    var total = 0
+    if parts.count == 2, let m = Int(parts[0]), let s = Int(parts[1]) {
+        total = m * 60 + s
+    }
+    total = min(total + 1, 99 * 60 + 59)
+    return "\(total / 60):\(String(format: "%02d", total % 60))"
+}
+
 public func ssConcat(_ lhs: Any?, _ rhs: Any?) -> String {
     return ssAsString(lhs) + ssAsString(rhs)
 }

@@ -228,6 +228,20 @@ public static class TalkDSLRuntime
         _ => value.ToString() ?? ""
     };
 
+    /// <summary>BugSweeper timer label "m:ss" → next second (capped at 99:59).</summary>
+    public static string BugTimerNextSecond(object? value)
+    {
+        var raw = AsString(value);
+        var parts = raw.Split(':');
+        var total = 0;
+        if (parts.Length == 2 &&
+            int.TryParse(parts[0], out var m) &&
+            int.TryParse(parts[1], out var s))
+            total = m * 60 + s;
+        total = Math.Min(total + 1, 99 * 60 + 59);
+        return $"{total / 60}:{total % 60:D2}";
+    }
+
     public static string FormatValue(object? value) => value switch
     {
         null => "nil",
