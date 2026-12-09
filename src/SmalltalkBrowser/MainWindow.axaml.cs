@@ -4759,33 +4759,9 @@ public class LiveDesktopAppWindow : Window
             name.Contains("mono", StringComparison.OrdinalIgnoreCase))
             return new FontFamily(name);
 
-        var root = _workspace.ProjectRoot;
-        var assets = Path.Combine(root, "Assets");
-        var fonts = Path.Combine(root, "Fonts");
-        string[] searchDirs = Directory.Exists(assets)
-            ? (Directory.Exists(fonts) ? new[] { assets, fonts } : new[] { assets })
-            : (Directory.Exists(fonts) ? new[] { fonts } : Array.Empty<string>());
-
-        foreach (var dir in searchDirs)
-        {
-            foreach (var file in Directory.EnumerateFiles(dir, "*.*", SearchOption.TopDirectoryOnly))
-            {
-                var ext = Path.GetExtension(file);
-                if (!ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase) &&
-                    !ext.Equals(".otf", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var leaf = Path.GetFileNameWithoutExtension(file);
-                if (!leaf.Equals(name, StringComparison.OrdinalIgnoreCase) &&
-                    !leaf.StartsWith(name + "-", StringComparison.OrdinalIgnoreCase) &&
-                    !leaf.StartsWith(name + "_", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                // Avalonia file font: file:///abs/path.ttf#FamilyName
-                var uri = new Uri(Path.GetFullPath(file)).AbsoluteUri;
-                return new FontFamily($"{uri}#{name}");
-            }
-        }
-
-        return new FontFamily(name);
+        // file://…ttf silently becomes Helvetica; file://…#Family fails. Register Assets
+        // via WorkspaceFontCollection and resolve as fonts:TalkDSLWorkspace#Family.
+        return WorkspaceFontCollection.Resolve(_workspace.ProjectRoot, name);
     }
 
     private Control BuildPathControl(StWidgetNode node)
