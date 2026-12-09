@@ -719,6 +719,9 @@ public class SmalltalkInterpreter
             if (selector == "asInteger") return Convert.ToInt32(receiver);
             if (selector == "asNumber") return Convert.ToDouble(receiver);
             if (selector == "asString") return Convert.ToString(receiver, System.Globalization.CultureInfo.InvariantCulture);
+            // MAUI StringFormat='{0:C}' / currency labels (TipCalc TipAmount / Total).
+            if (selector == "asCurrency")
+                return Convert.ToDouble(receiver).ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
             // MAUI DoubleToIntConverter — (int)Math.Round(value * ratio).
             if (selector == "doubleToIntRatio:" && args.Length == 1)
                 return EvalDoubleToInt(Convert.ToDouble(receiver), args[0]);

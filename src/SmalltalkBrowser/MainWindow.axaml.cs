@@ -4708,11 +4708,19 @@ public class LiveDesktopAppWindow : Window
     private Control BuildPathControl(StWidgetNode node)
     {
         var data = PropAsString(GetProp(node, "data") ?? GetProp(node, "pathData")) ?? "";
-        var stroke = ParseBrush(GetProp(node, "stroke") ?? GetProp(node, "pathStroke"))
-                     ?? new SolidColorBrush(Color.Parse("#EC4899"));
-        var thickness = TryGetDoubleProp(node, "strokeThickness", out var st) ? st : 2.5;
-        var w = TryGetDoubleProp(node, "width", out var width) ? width : 124;
-        var h = TryGetDoubleProp(node, "height", out var height) ? height : 84;
+        var fill = ParseBrush(GetProp(node, "fill") ?? GetProp(node, "backgroundColor"));
+        var strokeRaw = GetProp(node, "stroke") ?? GetProp(node, "pathStroke");
+        var stroke = ParseBrush(strokeRaw);
+        var thickness = TryGetDoubleProp(node, "strokeThickness", out var st)
+            ? st
+            : (fill is not null && strokeRaw is null ? 0 : 2.5);
+        if (stroke is null && fill is null)
+            stroke = new SolidColorBrush(Color.Parse("#EC4899"));
+        var hasWidth = TryGetDoubleProp(node, "width", out var width);
+        var h = TryGetDoubleProp(node, "height", out var height) ? height : (fill is not null ? 10 : 84);
+        var align = ResolveHorizontalAlignment(node, hasWidth ? HorizontalAlignment.Center : HorizontalAlignment.Stretch);
+        var stretchFill = !hasWidth || align == HorizontalAlignment.Stretch ||
+                          string.Equals(PropAsString(GetProp(node, "stretch")), "fill", StringComparison.OrdinalIgnoreCase);
         Geometry? geo = null;
         if (!string.IsNullOrWhiteSpace(data))
         {
@@ -4723,21 +4731,28 @@ public class LiveDesktopAppWindow : Window
         var shape = new Avalonia.Controls.Shapes.Path
         {
             Data = geo,
+            Fill = fill,
             Stroke = stroke,
             StrokeThickness = thickness,
-            Stretch = Stretch.Uniform,
-            Width = w,
+            // MAUI Path Aspect=Fill (TipCalc torn edge) vs Uniform curves.
+            Stretch = stretchFill ? Stretch.Fill : Stretch.Uniform,
             Height = h,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = align,
             VerticalAlignment = VerticalAlignment.Center
         };
-        return new Border
+        if (hasWidth)
+            shape.Width = width;
+
+        var chrome = new Border
         {
-            Width = w,
             Height = h,
             Background = Brushes.Transparent,
+            HorizontalAlignment = align,
             Child = shape
         };
+        if (hasWidth)
+            chrome.Width = width;
+        return chrome;
     }
 
     private Control BuildEasingCardControl(StWidgetNode node)

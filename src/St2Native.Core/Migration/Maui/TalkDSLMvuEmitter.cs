@@ -4983,12 +4983,31 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (closeIdx < 0)
             return MauiNaming.EscapeSmalltalkString(format);
 
-        var prefix = format[..idx];
-        var suffix = format[(closeIdx + 1)..];
+        var placeholder = format[idx..(closeIdx + 1)];
+        // MAUI StringFormat='{0:C}' → Number>>asCurrency (en-US $X.XX).
+        if (placeholder.Contains(":C", StringComparison.OrdinalIgnoreCase) ||
+            placeholder.Contains(":c", StringComparison.OrdinalIgnoreCase))
+        {
+            var currencyExpr = argExpr.EndsWith(" asString", StringComparison.Ordinal)
+                ? argExpr[..^" asString".Length] + " asCurrency"
+                : "(" + argExpr + ") asCurrency";
+            var prefix = format[..idx];
+            var suffix = format[(closeIdx + 1)..];
+            if (prefix.Length == 0 && suffix.Length == 0)
+                return currencyExpr;
+            var curParts = new List<string>();
+            if (prefix.Length > 0) curParts.Add(MauiNaming.EscapeSmalltalkString(prefix));
+            curParts.Add(currencyExpr);
+            if (suffix.Length > 0) curParts.Add(MauiNaming.EscapeSmalltalkString(suffix));
+            return "(" + string.Join(", ", curParts) + ")";
+        }
+
+        var plainPrefix = format[..idx];
+        var plainSuffix = format[(closeIdx + 1)..];
         var parts = new List<string>();
-        if (prefix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(prefix));
+        if (plainPrefix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(plainPrefix));
         parts.Add(argExpr);
-        if (suffix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(suffix));
+        if (plainSuffix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(plainSuffix));
 
         return "(" + string.Join(", ", parts) + ")";
     }
