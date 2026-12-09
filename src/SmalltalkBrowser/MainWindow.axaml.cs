@@ -751,6 +751,21 @@ public class LiveDesktopAppWindow : Window
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Sliders survive MVU rebuilds so ValueChanged can dispatch live (TipCalc tip %) without
+    /// destroying the thumb mid-drag. Keyed by <c>sliderKey:</c> (default <c>slider</c>).
+    /// </summary>
+    private readonly Dictionary<string, SliderSurface> _slidersByKey =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed class SliderSurface
+    {
+        public required Slider Slider { get; init; }
+        public bool Dragging;
+        public double LastCommitted;
+        public bool HandlersWired;
+    }
+
+    /// <summary>
     /// BugSweeper boards survive MVU rebuilds (tile state must not reset each timer tick).
     /// Keyed by <c>boardKey:</c> (default <c>board</c>).
     /// </summary>
@@ -904,6 +919,7 @@ public class LiveDesktopAppWindow : Window
             _cameraPreviewImage = null;
             _cameraPreviewChrome = null;
             _bugBoards.Clear();
+            _slidersByKey.Clear();
             _speakHost = null;
             _speechHost?.Dispose();
             _speechHost = null;
@@ -1676,6 +1692,8 @@ public class LiveDesktopAppWindow : Window
                     Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
+                if (ResolveWorkspaceFontFamily(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } labelFont)
+                    tb.FontFamily = labelFont;
                 var alignRaw = GetProp(node, "alignment") is StSymbol asym
                     ? asym.Name
                     : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
@@ -2204,65 +2222,7 @@ public class LiveDesktopAppWindow : Window
             }
             case "Slider":
             {
-                // Accept min:/max: and MAUI-style minimum:/maximum:.
-                var min = TryGetDoubleProp(node, "min", out var minV) ? minV
-                    : GetDoubleProp(node, "minimum", 0);
-                var max = TryGetDoubleProp(node, "max", out var maxV) ? maxV
-                    : GetDoubleProp(node, "maximum", 1);
-                if (max < min) (min, max) = (max, min);
-                var value = Math.Clamp(GetDoubleProp(node, "value", min), min, max);
-                var slider = new Slider
-                {
-                    Minimum = min,
-                    Maximum = max,
-                    Value = value,
-                    MinHeight = 44,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Focusable = true
-                };
-                var accent = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
-                if (accent is not null)
-                    slider.Foreground = accent;
-                // MVU rebuild on every ValueChanged destroys the thumb mid-drag. Commit on
-                // pointer release (and non-drag keyboard changes) so the Slider stays alive.
-                if (GetProp(node, "onChange") is StBlock sliderChange)
-                {
-                    var dragging = false;
-                    var lastCommitted = value;
-                    void CommitIfChanged()
-                    {
-                        if (Math.Abs(slider.Value - lastCommitted) < 0.0001) return;
-                        lastCommitted = slider.Value;
-                        EnqueueMvuWork(() => sliderChange.Value(slider.Value));
-                    }
-
-                    slider.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
-                    {
-                        if (e.GetCurrentPoint(slider).Properties.IsLeftButtonPressed ||
-                            e.GetCurrentPoint(slider).Properties.IsRightButtonPressed ||
-                            e.Pointer.Type == PointerType.Touch ||
-                            e.Pointer.Type == PointerType.Pen)
-                            dragging = true;
-                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
-                    slider.AddHandler(InputElement.PointerReleasedEvent, (_, _) =>
-                    {
-                        if (!dragging) return;
-                        dragging = false;
-                        CommitIfChanged();
-                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
-                    slider.AddHandler(InputElement.PointerCaptureLostEvent, (_, _) =>
-                    {
-                        if (!dragging) return;
-                        dragging = false;
-                        CommitIfChanged();
-                    }, RoutingStrategies.Bubble, handledEventsToo: true);
-                    slider.ValueChanged += (_, _) =>
-                    {
-                        if (dragging) return;
-                        CommitIfChanged();
-                    };
-                }
-                control = slider;
+                control = BuildOrUpdateSlider(node);
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -4703,6 +4663,129 @@ public class LiveDesktopAppWindow : Window
         {
             // Preview is best-effort.
         }
+    }
+
+    private Control BuildOrUpdateSlider(StWidgetNode node)
+    {
+        // Accept min:/max: and MAUI-style minimum:/maximum:.
+        var min = TryGetDoubleProp(node, "min", out var minV) ? minV
+            : GetDoubleProp(node, "minimum", 0);
+        var max = TryGetDoubleProp(node, "max", out var maxV) ? maxV
+            : GetDoubleProp(node, "maximum", 1);
+        if (max < min) (min, max) = (max, min);
+        var value = Math.Clamp(GetDoubleProp(node, "value", min), min, max);
+        var keyRaw = PropAsString(GetProp(node, "sliderKey") ?? GetProp(node, "focusKey")) ?? "slider";
+        var key = keyRaw.Trim().TrimStart('#');
+        if (string.IsNullOrWhiteSpace(key)) key = "slider";
+
+        if (!_slidersByKey.TryGetValue(key, out var surface))
+        {
+            var slider = new Slider
+            {
+                Minimum = min,
+                Maximum = max,
+                Value = value,
+                MinHeight = 44,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Focusable = true
+            };
+            surface = new SliderSurface
+            {
+                Slider = slider,
+                LastCommitted = value
+            };
+            _slidersByKey[key] = surface;
+        }
+        else
+        {
+            DetachFromVisualParent(surface.Slider);
+            surface.Slider.Minimum = min;
+            surface.Slider.Maximum = max;
+            // Keep thumb under the pointer while dragging; sync from model when idle.
+            if (!surface.Dragging && Math.Abs(surface.Slider.Value - value) > 0.0001)
+                surface.Slider.Value = value;
+        }
+
+        var accent = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
+        if (accent is not null)
+            surface.Slider.Foreground = accent;
+
+        if (!surface.HandlersWired && GetProp(node, "onChange") is StBlock sliderChange)
+        {
+            surface.HandlersWired = true;
+            var held = surface;
+            void CommitIfChanged()
+            {
+                if (Math.Abs(held.Slider.Value - held.LastCommitted) < 0.0001) return;
+                held.LastCommitted = held.Slider.Value;
+                EnqueueMvuWork(() => sliderChange.Value(held.Slider.Value));
+            }
+
+            held.Slider.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+            {
+                if (e.GetCurrentPoint(held.Slider).Properties.IsLeftButtonPressed ||
+                    e.GetCurrentPoint(held.Slider).Properties.IsRightButtonPressed ||
+                    e.Pointer.Type == PointerType.Touch ||
+                    e.Pointer.Type == PointerType.Pen)
+                    held.Dragging = true;
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
+            held.Slider.AddHandler(InputElement.PointerReleasedEvent, (_, _) =>
+            {
+                if (!held.Dragging) return;
+                held.Dragging = false;
+                CommitIfChanged();
+            }, RoutingStrategies.Tunnel, handledEventsToo: true);
+            held.Slider.AddHandler(InputElement.PointerCaptureLostEvent, (_, _) =>
+            {
+                if (!held.Dragging) return;
+                held.Dragging = false;
+                CommitIfChanged();
+            }, RoutingStrategies.Bubble, handledEventsToo: true);
+            // Live tip % / MAUI TwoWay: dispatch while dragging; retention keeps the thumb.
+            held.Slider.ValueChanged += (_, _) => CommitIfChanged();
+        }
+
+        return surface.Slider;
+    }
+
+    private FontFamily? ResolveWorkspaceFontFamily(object? raw)
+    {
+        var name = PropAsString(raw)?.Trim().TrimStart('#');
+        if (string.IsNullOrWhiteSpace(name)) return null;
+        // Avalonia built-ins / CSS stacks pass through.
+        if (name.Contains(',', StringComparison.Ordinal) ||
+            name.Contains("sans", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("serif", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("mono", StringComparison.OrdinalIgnoreCase))
+            return new FontFamily(name);
+
+        var root = _workspace.ProjectRoot;
+        var assets = Path.Combine(root, "Assets");
+        var fonts = Path.Combine(root, "Fonts");
+        string[] searchDirs = Directory.Exists(assets)
+            ? (Directory.Exists(fonts) ? new[] { assets, fonts } : new[] { assets })
+            : (Directory.Exists(fonts) ? new[] { fonts } : Array.Empty<string>());
+
+        foreach (var dir in searchDirs)
+        {
+            foreach (var file in Directory.EnumerateFiles(dir, "*.*", SearchOption.TopDirectoryOnly))
+            {
+                var ext = Path.GetExtension(file);
+                if (!ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".otf", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var leaf = Path.GetFileNameWithoutExtension(file);
+                if (!leaf.Equals(name, StringComparison.OrdinalIgnoreCase) &&
+                    !leaf.StartsWith(name + "-", StringComparison.OrdinalIgnoreCase) &&
+                    !leaf.StartsWith(name + "_", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                // Avalonia file font: file:///abs/path.ttf#FamilyName
+                var uri = new Uri(Path.GetFullPath(file)).AbsoluteUri;
+                return new FontFamily($"{uri}#{name}");
+            }
+        }
+
+        return new FontFamily(name);
     }
 
     private Control BuildPathControl(StWidgetNode node)

@@ -39,6 +39,7 @@ public static class MauiMigrator
         File.WriteAllText(appStPath, appSource);
 
         var copiedAssets = CopyMauiImageAssets(project.RootDirectory, fullOut);
+        copiedAssets = MergeAssetLists(copiedAssets, CopyMauiFontAssets(project.RootDirectory, fullOut));
         var projectsSource = emitted.ProjectsStSource;
         if (copiedAssets.Count > 0)
             projectsSource = PatchProjectAssetsList(projectsSource, copiedAssets);
@@ -107,6 +108,73 @@ public static class MauiMigrator
         result.GeneratedFiles.Add(reportPath);
 
         return result;
+    }
+
+    private static List<string> MergeAssetLists(List<string> primary, List<string> extra)
+    {
+        foreach (var leaf in extra)
+        {
+            if (!primary.Contains(leaf, StringComparer.OrdinalIgnoreCase))
+                primary.Add(leaf);
+        }
+        return primary.OrderBy(a => a, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// Copy MAUI <c>Resources/Fonts/**</c> (.ttf/.otf) into TalkDSL <c>Assets/</c> so Live
+    /// <c>fontFamily: 'Lobster'</c> resolves (TipCalc AppTitle).
+    /// </summary>
+    internal static List<string> CopyMauiFontAssets(string mauiRoot, string outputDir)
+    {
+        var copied = new List<string>();
+        var assetsDir = Path.Combine(outputDir, "Assets");
+        Directory.CreateDirectory(assetsDir);
+        var searchRoots = new List<string>
+        {
+            Path.Combine(mauiRoot, "Resources", "Fonts")
+        };
+        try
+        {
+            foreach (var fontsDir in Directory.EnumerateDirectories(
+                         mauiRoot, "Fonts", SearchOption.AllDirectories))
+            {
+                if (fontsDir.Contains($"{Path.DirectorySeparatorChar}Resources{Path.DirectorySeparatorChar}Fonts",
+                        StringComparison.OrdinalIgnoreCase) &&
+                    !searchRoots.Contains(fontsDir, StringComparer.OrdinalIgnoreCase))
+                    searchRoots.Add(fontsDir);
+            }
+        }
+        catch
+        {
+            // best-effort
+        }
+
+        foreach (var searchRoot in searchRoots)
+        {
+            if (!Directory.Exists(searchRoot)) continue;
+            foreach (var file in Directory.EnumerateFiles(searchRoot, "*.*", SearchOption.AllDirectories))
+            {
+                var ext = Path.GetExtension(file);
+                if (!ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".otf", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var leaf = Path.GetFileName(file);
+                if (string.IsNullOrWhiteSpace(leaf)) continue;
+                var dest = Path.Combine(assetsDir, leaf);
+                try
+                {
+                    File.Copy(file, dest, overwrite: true);
+                    if (!copied.Contains(leaf, StringComparer.OrdinalIgnoreCase))
+                        copied.Add(leaf);
+                }
+                catch
+                {
+                    // best-effort
+                }
+            }
+        }
+
+        return copied;
     }
 
     /// <summary>

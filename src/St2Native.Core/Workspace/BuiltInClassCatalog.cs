@@ -918,7 +918,7 @@ public static class BuiltInClassCatalog
             Name: "Label",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text fontSize bold italic color",
+            InstanceVariableNames: "text fontSize bold italic color fontFamily",
             Comment: "Displays static or model-bound text (SwiftUI Text / Compose Text / Avalonia TextBlock).",
             IsWidget: true,
             Methods: new[]
@@ -929,6 +929,9 @@ public static class BuiltInClassCatalog
                 M("Label", "fontSize:", "typography", false,
                     "\"Set text font size in points.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "points"),
+                M("Label", "fontFamily:", "typography", false,
+                    "\"MAUI FontFamily alias (e.g. Lobster) resolved from project Assets/*.ttf.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "familyName"),
                 M("Label", "bold", "typography", false,
                     "\"Render label text in bold font weight.\"\n    <primitive: #widgetFlag>\n    ^ self"),
                 M("Label", "italic", "typography", false,
