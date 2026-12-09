@@ -658,6 +658,20 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 control = sp;
                 break;
             }
+            case "WrapStack":
+            {
+                var gap = node.DoubleProp("spacing", 8);
+                var wrap = new WrapPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    ItemSpacing = gap,
+                    LineSpacing = gap
+                };
+                foreach (var c in node.Children)
+                    wrap.Children.Add(BuildControl(c));
+                control = wrap;
+                break;
+            }
             case "Overlay":
             {
                 // Sized Overlay = MAUI same-cell Grid (AvatarView badges).

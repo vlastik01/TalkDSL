@@ -580,7 +580,10 @@ public static class MauiBehaviorRemigrateContracts
                 "openEasingEditor",
                 "EasingTrack new",
                 "playEasing",
-                "M1 84"
+                "M1 84",
+                "WrapStack new",
+                "Custom easings",
+                "👆"
             ],
             [
                 "openEasingEditor",

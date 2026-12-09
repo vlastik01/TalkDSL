@@ -71,6 +71,8 @@ Gallery update branches (emitted when page hosts `EasingCard`):
 ## Host / emitter notes
 
 - `TalkDSLMvuEmitter.EmitEasingCard` → `EasingCard` with child `Path.Data` / stroke + `onDoubleTap:` → `#openEasingEditor`.
+- Gallery `FlexLayout Wrap` remigrates to `WrapStack`; `FlexLayout.Basis="100%"` section headers split Built-in / Custom rows.
+- `{x:Static MaterialIcons.TouchApp}` → Unicode stand-in `👆` (Live has no Material Icons font).
 - Gallery view wraps with inline editor (`Path` + `EasingTrack` + Play/Reset/Duration/Rate/Loop).
 - Live: `BuildEasingCardControl` (curve, axis/box tap preview, double-tap), `BuildPathControl`, `BuildEasingTrackControl` (horizontal tile + pacer).
 - Desktop: Path + EasingCard chrome; track is a static stand-in until desktop play parity lands.

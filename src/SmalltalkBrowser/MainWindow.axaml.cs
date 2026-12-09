@@ -1367,6 +1367,21 @@ public class LiveDesktopAppWindow : Window
                     handlesOwnBoxStyles = true;
                 break;
             }
+            case "WrapStack":
+            {
+                // MAUI FlexLayout Wrap → Avalonia WrapPanel (Easing gallery cards, etc.).
+                var gap = GetDoubleProp(node, "spacing", 8);
+                var wrap = new WrapPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    ItemSpacing = gap,
+                    LineSpacing = gap
+                };
+                foreach (var c in node.Children)
+                    wrap.Children.Add(BuildControl(c));
+                control = wrap;
+                break;
+            }
             case "ResponsiveStack":
             {
                 var sp = new StackPanel

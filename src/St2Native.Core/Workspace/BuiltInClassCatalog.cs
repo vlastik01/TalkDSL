@@ -649,6 +649,23 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "WrapStack",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "",
+            Comment: "MAUI FlexLayout Wrap — flows children left-to-right and wraps to new rows (Avalonia WrapPanel).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("WrapStack", "spacing:", "layout", false,
+                    "\"Gap between wrapped children (horizontal and vertical).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("WrapStack", "add:", "children", false,
+                    "\"Append a child; wraps to the next row when the current row is full.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView")
+            }),
+
+        new(
             Name: "DockPanel",
             SuperclassName: "Layout",
             PackageName: UiPackage,

@@ -2696,20 +2696,32 @@ public class MauiBehaviorRemigrateContractTests
                              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
                              xmlns:controls="clr-namespace:Test.Controls"
                              xmlns:local="clr-namespace:Test"
+                             xmlns:ext="clr-namespace:Test"
                              x:Class="Test.EasingsPage"
                              x:DataType="local:EasingsViewModel">
                     <VerticalStackLayout Spacing="12">
-                        <controls:EasingCard CardTitle="BounceIn"
-                                             EasingStyle="{x:Static Easing.BounceIn}">
-                            <Path Data="M1 84c39 1 82.75 1 123-83"
-                                  Stroke="Pink" />
-                        </controls:EasingCard>
+                        <Label Text="{x:Static ext:MaterialIcons.TouchApp}" />
+                        <FlexLayout Wrap="Wrap" JustifyContent="Center">
+                            <controls:EasingCard CardTitle="BounceIn"
+                                                 EasingStyle="{x:Static Easing.BounceIn}">
+                                <Path Data="M1 84c39 1 82.75 1 123-83"
+                                      Stroke="Pink" />
+                            </controls:EasingCard>
+                            <Label Text="Custom easings"
+                                   FlexLayout.Basis="100%" />
+                            <controls:EasingCard CardTitle="QuadIn"
+                                                 EasingStyle="{x:Static Easing.CubicIn}">
+                                <Path Data="M1 84c12.75 1 61.5 1 123-83"
+                                      Stroke="Pink" />
+                            </controls:EasingCard>
+                        </FlexLayout>
                     </VerticalStackLayout>
                 </ContentPage>
                 """,
                 """
                 namespace Test;
                 public partial class EasingsViewModel { }
+                public static class MaterialIcons { public const string TouchApp = "\ue913"; }
                 """),
 
             "AnimationsHome" => (

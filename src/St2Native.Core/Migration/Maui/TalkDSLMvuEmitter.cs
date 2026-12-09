@@ -1684,6 +1684,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (el.Equals("Path", StringComparison.OrdinalIgnoreCase))
             return EmitPathWidget(node, ctx, diagnostics);
 
+        // FlexLayout Wrap + Basis=100% section headers → WrapStack / VerticalStack segments.
+        if (el.Equals("FlexLayout", StringComparison.OrdinalIgnoreCase))
+            return EmitFlexLayout(node, ctx, diagnostics, indentLevel);
+
         // Common MAUI controls without a 1:1 widget → declarative stand-ins (no Gap Label).
         if (TryEmitDeclarativeStandIn(el, node, ctx, diagnostics, out var standIn))
             return standIn;
@@ -1701,7 +1705,6 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             // DockLayout → DockPanel (MAUI edges + last-child fill). Other layout shells stay stacks.
             "DockLayout" => "DockPanel",
             "ContentView" or "UniformItemsLayout" or "SemanticOrderView" => "VerticalStack",
-            "FlexLayout" => "HorizontalStack",
             "Label" => "Label",
             "Button" => "Button",
             "ImageButton" => "ImageButton",
@@ -2359,10 +2362,11 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
             case "VerticalStack":
             case "HorizontalStack":
+            case "WrapStack":
             case "Card":
             case "__layoutChildren":
             {
-                if (widgetClass is "Card" or "VerticalStack" or "HorizontalStack")
+                if (widgetClass is "Card" or "VerticalStack" or "HorizontalStack" or "WrapStack")
                 {
                     if (widgetClass == "Card")
                     {
@@ -2452,7 +2456,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             return $"{widgetClass} new yourself";
 
         // Keep simple leaf widgets concise on one line when possible.
-        bool isContainer = widgetClass is "VerticalStack" or "HorizontalStack" or "ScrollView" or "Card";
+        bool isContainer = widgetClass is "VerticalStack" or "HorizontalStack" or "WrapStack" or "ScrollView" or "Card";
         if (!isContainer && cascades.Count <= 4 && cascades.All(c => !c.Contains('\n')))
         {
             return $"{widgetClass} new {string.Join("; ", cascades)}; yourself";
@@ -2777,6 +2781,120 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return
             $"Label new text: {MauiNaming.EscapeSmalltalkString(caption)}; " +
             $"visible: ({visibleExpr}); color: '#888888'; yourself";
+    }
+
+    /// <summary>
+    /// MAUI <c>FlexLayout</c> with <c>Wrap</c> → <c>WrapStack</c>.
+    /// Children with <c>FlexLayout.Basis="100%"</c> become full-width section breaks
+    /// (VerticalStack of WrapStack segments + headers) so Easings "Custom easings" wraps correctly.
+    /// </summary>
+    private static string EmitFlexLayout(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        ctx.WidgetsMapped++;
+        var wrap = node.Attributes.TryGetValue("Wrap", out var wrapAttr) &&
+                   wrapAttr.Equals("Wrap", StringComparison.OrdinalIgnoreCase);
+        var stackKind = wrap ? "WrapStack" : "HorizontalStack";
+        var pad = new string(' ', indentLevel * 4);
+
+        var visibleChildren = node.Children
+            .Where(c => !IsAttachmentElementName(c.ElementName))
+            .ToList();
+
+        // Partition on Basis=100% section headers (full-row flex breaks).
+        var segments = new List<(MauiXamlNode? Break, List<MauiXamlNode> Items)>();
+        List<MauiXamlNode>? current = null;
+        foreach (var child in visibleChildren)
+        {
+            if (IsFlexBasisFullWidth(child))
+            {
+                if (current is { Count: > 0 })
+                    segments.Add((null, current));
+                current = new List<MauiXamlNode>();
+                segments.Add((child, new List<MauiXamlNode>()));
+            }
+            else
+            {
+                current ??= new List<MauiXamlNode>();
+                current.Add(child);
+            }
+        }
+
+        if (current is { Count: > 0 })
+            segments.Add((null, current));
+
+        // No section breaks → single WrapStack / HorizontalStack.
+        if (segments.Count <= 1 && segments.All(s => s.Break is null))
+        {
+            var items = segments.Count == 1 ? segments[0].Items : visibleChildren;
+            return EmitStackWithChildren(stackKind, items, ctx, diagnostics, indentLevel, spacing: 8);
+        }
+
+        // Section breaks → VerticalStack of headers + wrap rows.
+        var sb = new StringBuilder();
+        sb.AppendLine("VerticalStack new");
+        sb.AppendLine($"{pad}spacing: 8;");
+        foreach (var (brk, items) in segments)
+        {
+            if (brk is not null)
+            {
+                var breakExpr = EmitWidgetExpression(brk, ctx, diagnostics, indentLevel + 1);
+                sb.AppendLine($"{pad}add: ({breakExpr});");
+            }
+
+            if (items.Count == 0)
+                continue;
+
+            var row = EmitStackWithChildren(stackKind, items, ctx, diagnostics, indentLevel + 1, spacing: 8);
+            sb.AppendLine($"{pad}add: ({row});");
+        }
+
+        sb.Append($"{pad}yourself");
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            "FlexLayout",
+            "Emitted FlexLayout Wrap as WrapStack with Basis=100% section breaks.",
+            "MAUI FlexLayout.Wrap + FlexLayout.Basis → TalkDSL WrapStack / VerticalStack."));
+        return sb.ToString();
+    }
+
+    private static bool IsFlexBasisFullWidth(MauiXamlNode node)
+    {
+        foreach (var key in new[] { "Basis", "FlexLayout.Basis", "Flex.Basis" })
+        {
+            if (node.Attributes.TryGetValue(key, out var basis) &&
+                basis.Contains("100%", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static string EmitStackWithChildren(
+        string stackKind,
+        List<MauiXamlNode> children,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel,
+        double spacing)
+    {
+        var pad = new string(' ', indentLevel * 4);
+        var sb = new StringBuilder();
+        sb.AppendLine($"{stackKind} new");
+        sb.AppendLine($"{pad}spacing: {spacing.ToString(CultureInfo.InvariantCulture)};");
+        foreach (var child in children)
+        {
+            var childExpr = EmitWidgetExpression(child, ctx, diagnostics, indentLevel + 1);
+            sb.AppendLine($"{pad}add: ({childExpr});");
+        }
+
+        sb.Append($"{pad}yourself");
+        return sb.ToString();
     }
 
     /// <summary>
@@ -3541,13 +3659,43 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         }
 
         if (node.Attributes.TryGetValue("Text", out var lit))
-            return MauiNaming.EscapeSmalltalkString(lit);
+            return MauiNaming.EscapeSmalltalkString(ResolveMaterialIconLiteral(lit));
 
         if (node.Attributes.TryGetValue("Content", out var content))
             return MauiNaming.EscapeSmalltalkString(
-                content.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
+                ResolveMaterialIconLiteral(
+                    content.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim()));
 
         return MauiNaming.EscapeSmalltalkString(fallback);
+    }
+
+    /// <summary>
+    /// MAUI Material Icons font codepoints need that OTF; Live maps common names to Unicode stand-ins.
+    /// </summary>
+    private static string ResolveMaterialIconLiteral(string lit)
+    {
+        var m = Regex.Match(
+            lit,
+            @"\{x:Static\s+[^}]*MaterialIcons\.(?<name>[A-Za-z0-9_]+)\}",
+            RegexOptions.IgnoreCase);
+        if (!m.Success)
+            return lit;
+
+        return m.Groups["name"].Value switch
+        {
+            "TouchApp" => "👆",
+            "PlayArrow" => "▶",
+            "Pause" => "⏸",
+            "Replay" => "↻",
+            "ChevronRight" => "›",
+            "ShowChart" => "📈",
+            "Opacity" => "◌",
+            "Palette" => "🎨",
+            "RotateRight" => "↻",
+            "OpenWith" => "⤢",
+            "ZoomOutMap" => "⛶",
+            _ => "•"
+        };
     }
 
     /// <summary>
