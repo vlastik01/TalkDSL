@@ -156,6 +156,8 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("EasingCard", subjects);
         Assert.Contains("AnimationsHome", subjects);
         Assert.Contains("FadeToAsync", subjects);
+        Assert.Contains("RotateToAsync", subjects);
+        Assert.Contains("ColorTo", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -2807,18 +2809,95 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "RotateToAsync" => (
+                "RotatePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.RotatePage"
+                             Title="Rotate">
+                    <VerticalStackLayout Padding="20" Spacing="16">
+                        <Border Style="{StaticResource DemoSurface}">
+                            <Grid RowDefinitions="*,Auto" RowSpacing="16">
+                                <Ellipse Fill="{StaticResource StageGlow}"
+                                         WidthRequest="260" HeightRequest="260"
+                                         HorizontalOptions="Center" VerticalOptions="Center" />
+                                <Image x:Name="BotImg" Source="dotnet_bot.png" HeightRequest="140"
+                                       HorizontalOptions="Center" VerticalOptions="Center" />
+                                <Button Grid.Row="1" Text="Flip" Clicked="OnClickedAsync" />
+                            </Grid>
+                        </Border>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class RotatePage : ContentPage
+                {
+                    public RotatePage() { InitializeComponent(); }
+                    private async void OnClickedAsync(object sender, EventArgs e)
+                    {
+                        await Task.WhenAny(
+                            BotImg.RotateToAsync(360, 500, Easing.CubicInOut),
+                            BotImg.TranslateToAsync(0, -50, 250, Easing.CubicInOut));
+                        await BotImg.TranslateToAsync(0, 0, 250, Easing.CubicInOut);
+                        BotImg.Rotation = 0;
+                    }
+                }
+                """),
+
+            "ColorTo" => (
+                "CustomAnimationPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.CustomAnimationPage"
+                             Title="Custom animation"
+                             BackgroundColor="#F6F5FA">
+                    <VerticalStackLayout Padding="20" Spacing="16">
+                        <Border Background="Transparent">
+                            <VerticalStackLayout Spacing="16">
+                                <Image Source="dotnet_bot.png" HeightRequest="140"
+                                       HorizontalOptions="Center" />
+                                <Button Text="Change the mood" Clicked="OnClickedAsync" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class CustomAnimationPage : ContentPage
+                {
+                    public CustomAnimationPage() { InitializeComponent(); }
+                    private async void OnClickedAsync(object sender, EventArgs e)
+                    {
+                        Color bgColor = this.BackgroundColor;
+                        await this.ColorTo(bgColor, GetRandomColour(), c => this.BackgroundColor = c);
+                    }
+                    private static readonly Random rand = new Random();
+                    private Color GetRandomColour()
+                        => Color.FromRgb(rand.Next(256), rand.Next(256), rand.Next(256));
+                }
+                """),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 
         File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml"), xaml);
-        // Code-behind fixtures (demos / FadeToAsync); others write ViewModel.cs.
+        // Code-behind fixtures (demos / FadeToAsync / RotateToAsync / ColorTo); others write ViewModel.cs.
         if (subject.Equals("AnimationsHome", StringComparison.Ordinal) ||
-            subject.Equals("FadeToAsync", StringComparison.Ordinal))
+            subject.Equals("FadeToAsync", StringComparison.Ordinal) ||
+            subject.Equals("RotateToAsync", StringComparison.Ordinal) ||
+            subject.Equals("ColorTo", StringComparison.Ordinal))
             File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);
         else
             File.WriteAllText(Path.Combine(mauiDir, pageName.Replace("Page", "ViewModel") + ".cs"), vm);
 
-        if (subject.Equals("FadeToAsync", StringComparison.Ordinal))
+        if (subject.Equals("FadeToAsync", StringComparison.Ordinal) ||
+            subject.Equals("RotateToAsync", StringComparison.Ordinal))
         {
             var stylesDir = Path.Combine(mauiDir, "Resources", "Styles");
             Directory.CreateDirectory(stylesDir);

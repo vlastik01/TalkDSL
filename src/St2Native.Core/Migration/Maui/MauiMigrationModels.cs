@@ -267,6 +267,12 @@ public sealed class MauiPageInfo
     /// Code-behind uses <c>FadeToAsync</c> on an image (Animations FadePage).
     /// </summary>
     public bool HasFadeToAsyncDemo { get; set; }
+
+    /// <summary>
+    /// Bot-image / page demo animation from code-behind:
+    /// <c>fade</c>, <c>rotate</c>, <c>scale</c>, <c>translate</c>, or <c>colorPage</c> (ColorTo on page BackgroundColor).
+    /// </summary>
+    public string? BotAnimDemo { get; set; }
 }
 
 /// <summary>One BindableLayout demo row (title, subtitle, destination page type).</summary>

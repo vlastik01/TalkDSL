@@ -2582,98 +2582,164 @@ public class LiveDesktopAppWindow : Window
             await Dispatcher.UIThread.InvokeAsync(async () =>
             {
                 if (_isClosed) return;
-                var normalized = kind.TrimStart('#').ToLowerInvariant();
-                switch (normalized)
-                {
-                    case "scalepulse":
-                    {
-                        TryGetAnimDictString(rawSpec, "easing", out var scalePulseEasing);
-                        await AnimateScaleAsync(control, 1.0, to, ms, scalePulseEasing).ConfigureAwait(true);
-                        await AnimateScaleAsync(control, to, 1.0, ms, scalePulseEasing).ConfigureAwait(true);
-                        break;
-                    }
-                    case "scaleto":
-                    {
-                        TryGetAnimDictString(rawSpec, "easing", out var scaleToEasing);
-                        var fromScale = GetCurrentScale(control);
-                        if (TryGetAnimDictValue(rawSpec, "from", out var fromScaleRaw) && fromScaleRaw is not null)
-                            fromScale = Convert.ToDouble(fromScaleRaw);
-                        var scaleTx = EnsureScaleTransform(control);
-                        scaleTx.ScaleX = fromScale;
-                        scaleTx.ScaleY = fromScale;
-                        await AnimateScaleAsync(control, fromScale, to, ms, scaleToEasing).ConfigureAwait(true);
-                        break;
-                    }
-                    case "fadepulse":
-                    {
-                        TryGetAnimDictString(rawSpec, "easing", out var fadePulseEasing);
-                        var original = control.Opacity;
-                        await AnimateOpacityAsync(control, original, to, ms, fadePulseEasing).ConfigureAwait(true);
-                        await AnimateOpacityAsync(control, to, original, ms, fadePulseEasing).ConfigureAwait(true);
-                        break;
-                    }
-                    case "fadeto":
-                    {
-                        TryGetAnimDictString(rawSpec, "easing", out var fadeToEasing);
-                        var fromOpacity = control.Opacity;
-                        if (TryGetAnimDictValue(rawSpec, "from", out var fromOpacityRaw) && fromOpacityRaw is not null)
-                            fromOpacity = Convert.ToDouble(fromOpacityRaw);
-                        control.Opacity = fromOpacity;
-                        await AnimateOpacityAsync(control, fromOpacity, to, ms, fadeToEasing).ConfigureAwait(true);
-                        break;
-                    }
-                    case "slideup":
-                    {
-                        TryGetAnimDictString(rawSpec, "easing", out var slideUpEasing);
-                        var fromOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
-                        await AnimateSlideAsync(
-                            control,
-                            fromY: fromOffset,
-                            toY: 0,
-                            fromOpacity: 0,
-                            toOpacity: 1,
-                            ms,
-                            slideUpEasing).ConfigureAwait(true);
-                        break;
-                    }
-                    case "slidedown":
-                    {
-                        TryGetAnimDictString(rawSpec, "easing", out var slideDownEasing);
-                        var toOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
-                        await AnimateSlideAsync(
-                            control,
-                            fromY: GetCurrentTranslateY(control),
-                            toY: toOffset,
-                            fromOpacity: control.Opacity,
-                            toOpacity: 0,
-                            ms,
-                            slideDownEasing).ConfigureAwait(true);
-                        break;
-                    }
-                    case "colorto":
-                    case "backgroundcolorto":
-                    case "textcolorto":
-                    {
-                        TryGetAnimDictString(rawSpec, "background", out var bgHex);
-                        TryGetAnimDictString(rawSpec, "foreground", out var fgHex);
-                        if (string.IsNullOrWhiteSpace(fgHex))
-                            TryGetAnimDictString(rawSpec, "text", out fgHex);
-                        if (string.IsNullOrWhiteSpace(bgHex) && string.IsNullOrWhiteSpace(fgHex))
-                            TryGetAnimDictString(rawSpec, "to", out bgHex);
-                        TryGetAnimDictString(rawSpec, "easing", out var easing);
-                        var rate = 16;
-                        if (TryGetAnimDictValue(rawSpec, "rate", out var rateRaw) && rateRaw is not null)
-                            rate = Math.Max(1, Convert.ToInt32(rateRaw));
-                        await AnimateColorsAsync(control, bgHex, fgHex, ms, easing ?? "Linear", rate)
-                            .ConfigureAwait(true);
-                        break;
-                    }
-                }
+                await PlayWidgetAnimationCoreAsync(control, kind, to, ms, rawSpec).ConfigureAwait(true);
             }).ConfigureAwait(false);
         }
         catch (Exception)
         {
             // Animation is chrome; never break MVU for a missed frame.
+        }
+    }
+
+    /// <summary>UI-thread animation switch (safe to call recursively for parallel/sequence).</summary>
+    private async Task PlayWidgetAnimationCoreAsync(
+        Control control,
+        string kind,
+        double to,
+        int ms,
+        object? rawSpec)
+    {
+        var normalized = kind.TrimStart('#').ToLowerInvariant();
+        switch (normalized)
+        {
+            case "scalepulse":
+            {
+                TryGetAnimDictString(rawSpec, "easing", out var scalePulseEasing);
+                await AnimateScaleAsync(control, 1.0, to, ms, scalePulseEasing).ConfigureAwait(true);
+                await AnimateScaleAsync(control, to, 1.0, ms, scalePulseEasing).ConfigureAwait(true);
+                break;
+            }
+            case "scaleto":
+            {
+                TryGetAnimDictString(rawSpec, "easing", out var scaleToEasing);
+                var fromScale = GetCurrentScale(control);
+                if (TryGetAnimDictValue(rawSpec, "from", out var fromScaleRaw) && fromScaleRaw is not null)
+                    fromScale = Convert.ToDouble(fromScaleRaw);
+                var scaleTx = EnsureScaleTransform(control);
+                scaleTx.ScaleX = fromScale;
+                scaleTx.ScaleY = fromScale;
+                await AnimateScaleAsync(control, fromScale, to, ms, scaleToEasing).ConfigureAwait(true);
+                break;
+            }
+            case "fadepulse":
+            {
+                TryGetAnimDictString(rawSpec, "easing", out var fadePulseEasing);
+                var original = control.Opacity;
+                await AnimateOpacityAsync(control, original, to, ms, fadePulseEasing).ConfigureAwait(true);
+                await AnimateOpacityAsync(control, to, original, ms, fadePulseEasing).ConfigureAwait(true);
+                break;
+            }
+            case "fadeto":
+            {
+                TryGetAnimDictString(rawSpec, "easing", out var fadeToEasing);
+                var fromOpacity = control.Opacity;
+                if (TryGetAnimDictValue(rawSpec, "from", out var fromOpacityRaw) && fromOpacityRaw is not null)
+                    fromOpacity = Convert.ToDouble(fromOpacityRaw);
+                control.Opacity = fromOpacity;
+                await AnimateOpacityAsync(control, fromOpacity, to, ms, fadeToEasing).ConfigureAwait(true);
+                break;
+            }
+            case "slideup":
+            {
+                TryGetAnimDictString(rawSpec, "easing", out var slideUpEasing);
+                var fromOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
+                await AnimateSlideAsync(
+                    control,
+                    fromY: fromOffset,
+                    toY: 0,
+                    fromOpacity: 0,
+                    toOpacity: 1,
+                    ms,
+                    slideUpEasing).ConfigureAwait(true);
+                break;
+            }
+            case "slidedown":
+            {
+                TryGetAnimDictString(rawSpec, "easing", out var slideDownEasing);
+                var toOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
+                await AnimateSlideAsync(
+                    control,
+                    fromY: GetCurrentTranslateY(control),
+                    toY: toOffset,
+                    fromOpacity: control.Opacity,
+                    toOpacity: 0,
+                    ms,
+                    slideDownEasing).ConfigureAwait(true);
+                break;
+            }
+            case "colorto":
+            case "backgroundcolorto":
+            case "textcolorto":
+            {
+                TryGetAnimDictString(rawSpec, "background", out var bgHex);
+                TryGetAnimDictString(rawSpec, "foreground", out var fgHex);
+                if (string.IsNullOrWhiteSpace(fgHex))
+                    TryGetAnimDictString(rawSpec, "text", out fgHex);
+                if (string.IsNullOrWhiteSpace(bgHex) && string.IsNullOrWhiteSpace(fgHex))
+                    TryGetAnimDictString(rawSpec, "to", out bgHex);
+                TryGetAnimDictString(rawSpec, "easing", out var easing);
+                var rate = 16;
+                if (TryGetAnimDictValue(rawSpec, "rate", out var rateRaw) && rateRaw is not null)
+                    rate = Math.Max(1, Convert.ToInt32(rateRaw));
+                await AnimateColorsAsync(control, bgHex, fgHex, ms, easing ?? "Linear", rate)
+                    .ConfigureAwait(true);
+                break;
+            }
+            case "rotateto":
+            {
+                TryGetAnimDictString(rawSpec, "easing", out var rotateEasing);
+                var fromAngle = EnsureRotateTransform(control).Angle;
+                if (TryGetAnimDictValue(rawSpec, "from", out var fromAngleRaw) && fromAngleRaw is not null)
+                    fromAngle = Convert.ToDouble(fromAngleRaw);
+                await AnimateRotationAsync(control, fromAngle, to, ms, rotateEasing)
+                    .ConfigureAwait(true);
+                break;
+            }
+            case "translateto":
+            {
+                TryGetAnimDictString(rawSpec, "easing", out var translateEasing);
+                var tt = EnsureTranslateTransform(control);
+                var toX = 0.0;
+                var toY = to; // fallback: #to as Y when x/y omitted
+                if (TryGetAnimDictValue(rawSpec, "x", out var xRaw) && xRaw is not null)
+                    toX = Convert.ToDouble(xRaw);
+                if (TryGetAnimDictValue(rawSpec, "y", out var yRaw) && yRaw is not null)
+                    toY = Convert.ToDouble(yRaw);
+                var fromX = tt.X;
+                var fromY = tt.Y;
+                if (TryGetAnimDictValue(rawSpec, "fromX", out var fromXRaw) && fromXRaw is not null)
+                    fromX = Convert.ToDouble(fromXRaw);
+                if (TryGetAnimDictValue(rawSpec, "fromY", out var fromYRaw) && fromYRaw is not null)
+                    fromY = Convert.ToDouble(fromYRaw);
+                await AnimateTranslateToAsync(control, fromX, fromY, toX, toY, ms, translateEasing)
+                    .ConfigureAwait(true);
+                break;
+            }
+            case "parallel":
+            {
+                var kids = ExtractAnimSpecList(rawSpec);
+                if (kids.Count > 0)
+                {
+                    await Task.WhenAll(kids.Select(kid =>
+                    {
+                        if (!TryParseAnimationSpec(kid, out var kKind, out var kTo, out var kMs))
+                            return Task.CompletedTask;
+                        return PlayWidgetAnimationCoreAsync(control, kKind, kTo, kMs, kid);
+                    })).ConfigureAwait(true);
+                }
+                break;
+            }
+            case "sequence":
+            {
+                foreach (var kid in ExtractAnimSpecList(rawSpec))
+                {
+                    if (!TryParseAnimationSpec(kid, out var kKind, out var kTo, out var kMs))
+                        continue;
+                    await PlayWidgetAnimationCoreAsync(control, kKind, kTo, kMs, kid)
+                        .ConfigureAwait(true);
+                }
+                break;
+            }
         }
     }
 
@@ -2857,8 +2923,8 @@ public class LiveDesktopAppWindow : Window
             "circinout" => t < 0.5
                 ? (1 - Math.Sqrt(1 - Math.Pow(2 * t, 2))) / 2
                 : (Math.Sqrt(1 - Math.Pow(-2 * t + 2, 2)) + 1) / 2,
-            "backin" => 2.70158 * t * t * t - 1.70158 * t * t,
-            "backout" => 1 + 2.70158 * Math.Pow(t - 1, 3) + 1.70158 * Math.Pow(t - 1, 2),
+            "backin" => BackIn(t),
+            "backout" => BackOut(t),
             "backinout" => t < 0.5
                 ? (Math.Pow(2 * t, 2) * (3.5949095 * 2 * t - 2.5949095)) / 2
                 : (Math.Pow(2 * t - 2, 2) * (3.5949095 * (t * 2 - 2) + 2.5949095) + 2) / 2,
@@ -2872,8 +2938,10 @@ public class LiveDesktopAppWindow : Window
             "elasticinout" => t == 0 ? 0 : t == 1 ? 1 : t < 0.5
                 ? -(Math.Pow(2, 20 * t - 10) * Math.Sin((20 * t - 11.125) * (2 * Math.PI) / 4.5)) / 2
                 : Math.Pow(2, -20 * t + 10) * Math.Sin((20 * t - 11.125) * (2 * Math.PI) / 4.5) / 2 + 1,
-            "springin" => Spring(t, inMode: true),
-            "springout" => Spring(t, inMode: false),
+            // MAUI Easing.SpringIn / SpringOut == Penner Back (s=1.70158). Do not clamp —
+            // intentional overshoot outside [0,1]; clamping caused choppy SpringOut plateaus.
+            "springin" => BackIn(t),
+            "springout" => BackOut(t),
             _ => t // Linear
         };
     }
@@ -2887,12 +2955,13 @@ public class LiveDesktopAppWindow : Window
         return 7.5625 * t * t + 0.984375;
     }
 
-    private static double Spring(double t, bool inMode)
-    {
-        // Lightweight spring-ish curve (not a physics sim).
-        var s = inMode ? (1 - Math.Cos(t * Math.PI * 1.5)) / 2 : Math.Sin(t * Math.PI / 2) * (1 + 0.15 * Math.Sin(t * Math.PI * 3));
-        return Math.Clamp(s, 0, 1);
-    }
+    /// <summary>MAUI <c>Easing.SpringIn</c> / Penner BackIn (s = 1.70158).</summary>
+    private static double BackIn(double t)
+        => t * t * (2.70158 * t - 1.70158);
+
+    /// <summary>MAUI <c>Easing.SpringOut</c> / Penner BackOut (s = 1.70158).</summary>
+    private static double BackOut(double t)
+        => 1 + 2.70158 * Math.Pow(t - 1, 3) + 1.70158 * Math.Pow(t - 1, 2);
 
     /// <summary>
     /// MAUI TouchBehavior press chrome: animate to PressedScale / PressedOpacity and hold.
@@ -3044,12 +3113,57 @@ public class LiveDesktopAppWindow : Window
         return translate;
     }
 
-    private static async Task AnimateRotationAsync(Control control, double from, double to, int ms)
+    private static List<object> ExtractAnimSpecList(object? rawSpec)
+    {
+        var list = new List<object>();
+        if (!TryGetAnimDictValue(rawSpec, "anims", out var boxed) || boxed is null)
+            return list;
+        // ST #( … ) is List<object> / List<object?>; prefer non-generic IEnumerable so both match.
+        if (boxed is string)
+            return list;
+        if (boxed is System.Collections.IEnumerable plain)
+        {
+            foreach (var item in plain)
+            {
+                if (item is null || item is false || item is true || item is string || item is char)
+                    continue;
+                if (item is Dictionary<object, object?> || item is System.Collections.IDictionary)
+                    list.Add(item);
+            }
+        }
+        return list;
+    }
+
+    private static async Task AnimateRotationAsync(
+        Control control,
+        double from,
+        double to,
+        int ms,
+        string? easingName = null)
     {
         var rt = EnsureRotateTransform(control);
         await AnimateDoubleAsync(ms, t =>
         {
-            rt.Angle = from + (to - from) * t;
+            var eased = ApplyEasing(easingName, t);
+            rt.Angle = from + (to - from) * eased;
+        }).ConfigureAwait(true);
+    }
+
+    private static async Task AnimateTranslateToAsync(
+        Control control,
+        double fromX,
+        double fromY,
+        double toX,
+        double toY,
+        int ms,
+        string? easingName = null)
+    {
+        var tt = EnsureTranslateTransform(control);
+        await AnimateDoubleAsync(ms, t =>
+        {
+            var eased = ApplyEasing(easingName, t);
+            tt.X = fromX + (toX - fromX) * eased;
+            tt.Y = fromY + (toY - fromY) * eased;
         }).ConfigureAwait(true);
     }
 

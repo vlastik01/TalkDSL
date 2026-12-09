@@ -1297,6 +1297,10 @@ public class SmalltalkInterpreter
             }
         }
 
+        // MAUI CustomAnimationPage GetRandomColour → Color.FromRgb(rand.Next(256), …).
+        if (name == "Random" && selector is "rgbHex" or "randomRgbHex")
+            return $"#{Random.Shared.Next(256):X2}{Random.Shared.Next(256):X2}{Random.Shared.Next(256):X2}";
+
         if (name == "PricingEngine" && selector == "calculateTotalFor:taxRate:")
             return Math.Round(Convert.ToDouble(args[0]) * (1.0 + Convert.ToDouble(args[1])), 2);
 

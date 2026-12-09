@@ -635,5 +635,41 @@ public static class MauiBehaviorRemigrateContracts
                 "fadeGhostBack",
                 "fadeGhostDone"
             ]),
+        new(
+            "RotateToAsync",
+            [
+                "dotnet_bot.png",
+                "Flip",
+                "animationKey: #botImg",
+                "rotateTo",
+                "translateTo",
+                "parallel",
+                "animPhase",
+                "clickedAsync",
+                "botAnimLand",
+                "CubicInOut"
+            ],
+            [
+                "clickedAsync",
+                "botAnimLand",
+                "botAnimDone"
+            ]),
+        new(
+            "ColorTo",
+            [
+                "Change the mood",
+                "dotnet_bot.png",
+                "animationKey: #pageBg",
+                "colorTo",
+                "pageBackground",
+                "animTargetHex",
+                "Random rgbHex",
+                "clickedAsync",
+                "colorPageDone"
+            ],
+            [
+                "clickedAsync",
+                "colorPageDone"
+            ]),
     ];
 }

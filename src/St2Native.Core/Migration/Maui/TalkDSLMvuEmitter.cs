@@ -156,6 +156,12 @@ public static class TalkDSLMvuEmitter
         /// <summary>Page code-behind calls <c>FadeToAsync</c> on a named image.</summary>
         public bool HasFadeToAsyncDemo { get; set; }
 
+        /// <summary><c>fade</c> / <c>rotate</c> / <c>scale</c> / <c>translate</c> bot-image demos.</summary>
+        public string? BotAnimDemo { get; set; }
+
+        public bool HasBotAnimDemo =>
+            !string.IsNullOrWhiteSpace(BotAnimDemo) || HasFadeToAsyncDemo;
+
         public MauiStateProperty EnsureProperty(string clrName, bool isCollection = false, bool isBoolean = false)
         {
             if (PropsByClr.TryGetValue(clrName, out var existing))
@@ -232,8 +238,10 @@ public static class TalkDSLMvuEmitter
             EnsureDemoGalleryModel(ctx);
 
         ctx.HasFadeToAsyncDemo = page.HasFadeToAsyncDemo;
-        if (ctx.HasFadeToAsyncDemo)
-            EnsureFadeToAsyncModel(ctx);
+        ctx.BotAnimDemo = page.BotAnimDemo
+            ?? (page.HasFadeToAsyncDemo ? "fade" : null);
+        if (ctx.HasBotAnimDemo)
+            EnsureBotAnimDemoModel(ctx);
 
         if (ctx.UsesAppTheme)
         {
@@ -560,8 +568,8 @@ public static class TalkDSLMvuEmitter
         if (ctx.HasDemoGallery)
             EmitDemoGalleryUpdateBranches(sb, emittedBranches);
 
-        if (ctx.HasFadeToAsyncDemo)
-            EmitFadeToAsyncUpdateBranches(sb, emittedBranches);
+        if (ctx.HasBotAnimDemo)
+            EmitBotAnimDemoUpdateBranches(ctx, sb, emittedBranches);
 
         sb.AppendLine("        #_ -> [ model ]");
         sb.AppendLine("    }");
@@ -856,6 +864,8 @@ public static class TalkDSLMvuEmitter
             expr = WrapEasingGalleryWithEditor(expr);
         if (ctx.HasDemoGallery)
             expr = WrapDemoGalleryWithDrill(expr);
+        if (IsColorToPageAnim(ctx.BotAnimDemo))
+            expr = EnsureColorToPageChrome(expr);
         // Keep #status in the model/footer only — an in-view Status label breaks visual parity with MAUI.
         sb.AppendLine($"    ^ {expr}");
         sb.AppendLine("]");
@@ -870,12 +880,280 @@ public static class TalkDSLMvuEmitter
         drill.TalkDSLDefault = "nil";
     }
 
-    private static void EnsureFadeToAsyncModel(PageEmitContext ctx)
+    private static void EnsureBotAnimDemoModel(PageEmitContext ctx)
     {
-        var phase = ctx.EnsureProperty("FadePhase");
+        if (IsColorToPageAnim(ctx.BotAnimDemo))
+        {
+            // MAUI ContentPage BackgroundColor (Animations BackgroundLight) + ColorTo target.
+            var pageBg = ctx.EnsureProperty("PageBackground");
+            if (string.IsNullOrWhiteSpace(pageBg.TalkDSLDefault) || pageBg.TalkDSLDefault == "''")
+                pageBg.TalkDSLDefault = "'#F6F5FA'";
+            var target = ctx.EnsureProperty("AnimTargetHex");
+            target.TalkDSLDefault = "''";
+            if (!ctx.PropsByKey.ContainsKey("status"))
+                ctx.EnsureProperty("Status").TalkDSLDefault = "'Ready'";
+            return;
+        }
+
+        var phase = ctx.EnsureProperty("AnimPhase");
         phase.TalkDSLDefault = "''";
+        // Keep legacy fadePhase for Fade remigrates / contracts that still mention it.
+        if (string.Equals(ctx.BotAnimDemo, "fade", StringComparison.OrdinalIgnoreCase) ||
+            ctx.HasFadeToAsyncDemo)
+        {
+            var fadePhase = ctx.EnsureProperty("FadePhase");
+            fadePhase.TalkDSLDefault = "''";
+        }
         if (!ctx.PropsByKey.ContainsKey("status"))
             ctx.EnsureProperty("Status").TalkDSLDefault = "'Ready'";
+    }
+
+    private static bool IsColorToPageAnim(string? botAnimDemo)
+        => string.Equals(botAnimDemo, "colorPage", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsBotImageAnimKind(string? botAnimDemo)
+        => !string.IsNullOrWhiteSpace(botAnimDemo)
+           && !IsColorToPageAnim(botAnimDemo);
+
+    private static void EmitBotAnimDemoUpdateBranches(
+        PageEmitContext ctx,
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        var kind = (ctx.BotAnimDemo ?? "fade").Trim().ToLowerInvariant();
+        if (kind is "fade" || ctx.HasFadeToAsyncDemo)
+        {
+            EmitFadeToAsyncUpdateBranches(sb, emittedBranches);
+            return;
+        }
+
+        if (kind == "colorpage")
+        {
+            EmitColorToPageUpdateBranches(sb, emittedBranches);
+            return;
+        }
+
+        if (emittedBranches.Add("sampleMsg"))
+        {
+            sb.AppendLine("        #sampleMsg -> [");
+            sb.AppendLine("            self update: (msg at: #msg) model: model");
+            sb.AppendLine("        ].");
+        }
+
+        if (kind == "rotate")
+        {
+            // MAUI: WhenAny(RotateTo 360, TranslateTo hop) then TranslateTo land; Rotation = 0.
+            if (emittedBranches.Add("clickedAsync"))
+            {
+                sb.AppendLine("        #clickedAsync -> [");
+                sb.AppendLine("            | next |");
+                sb.AppendLine("            next := model at: #animPhase putImmutable: 'flip'.");
+                sb.AppendLine("            next := next at: #status putImmutable: 'Flipping…'.");
+                sb.AppendLine("            next withCmd: (Cmd batch: #(");
+                sb.AppendLine("                (Cmd animate: #botImg)");
+                sb.AppendLine("                (Cmd delay: 500 key: #botFlip msg: #{ #type -> #sampleMsg. #msg -> #botAnimLand })");
+                sb.AppendLine("            ))");
+                sb.AppendLine("        ].");
+            }
+
+            if (emittedBranches.Add("botAnimLand"))
+            {
+                sb.AppendLine("        #botAnimLand -> [");
+                sb.AppendLine("            | next |");
+                sb.AppendLine("            next := model at: #animPhase putImmutable: 'land'.");
+                sb.AppendLine("            next withCmd: (Cmd batch: #(");
+                sb.AppendLine("                (Cmd animate: #botImg)");
+                sb.AppendLine("                (Cmd delay: 250 key: #botFlipDone msg: #{ #type -> #sampleMsg. #msg -> #botAnimDone })");
+                sb.AppendLine("            ))");
+                sb.AppendLine("        ].");
+            }
+
+            if (emittedBranches.Add("botAnimDone"))
+            {
+                sb.AppendLine("        #botAnimDone -> [");
+                sb.AppendLine("            | next |");
+                sb.AppendLine("            next := model at: #animPhase putImmutable: ''.");
+                sb.AppendLine("            next at: #status putImmutable: 'Ready'");
+                sb.AppendLine("        ].");
+            }
+
+            return;
+        }
+
+        if (kind == "scale")
+        {
+            if (emittedBranches.Add("clickedAsync"))
+            {
+                sb.AppendLine("        #clickedAsync -> [");
+                sb.AppendLine("            | next |");
+                sb.AppendLine("            next := model at: #animPhase putImmutable: 'out'.");
+                sb.AppendLine("            next := next at: #status putImmutable: 'Scaling out…'.");
+                sb.AppendLine("            next withCmd: (Cmd batch: #(");
+                sb.AppendLine("                (Cmd animate: #botImg)");
+                sb.AppendLine("                (Cmd delay: 1000 key: #botScale msg: #{ #type -> #sampleMsg. #msg -> #botAnimIn })");
+                sb.AppendLine("            ))");
+                sb.AppendLine("        ].");
+            }
+
+            if (emittedBranches.Add("botAnimIn"))
+            {
+                sb.AppendLine("        #botAnimIn -> [");
+                sb.AppendLine("            | next |");
+                sb.AppendLine("            next := model at: #animPhase putImmutable: 'in'.");
+                sb.AppendLine("            next := next at: #status putImmutable: 'Scaling in…'.");
+                sb.AppendLine("            next withCmd: (Cmd batch: #(");
+                sb.AppendLine("                (Cmd animate: #botImg)");
+                sb.AppendLine("                (Cmd delay: 400 key: #botScaleDone msg: #{ #type -> #sampleMsg. #msg -> #botAnimDone })");
+                sb.AppendLine("            ))");
+                sb.AppendLine("        ].");
+            }
+
+            if (emittedBranches.Add("botAnimDone"))
+            {
+                sb.AppendLine("        #botAnimDone -> [");
+                sb.AppendLine("            | next |");
+                sb.AppendLine("            next := model at: #animPhase putImmutable: ''.");
+                sb.AppendLine("            next at: #status putImmutable: 'Ready'");
+                sb.AppendLine("        ].");
+            }
+
+            return;
+        }
+
+        if (kind == "translate")
+        {
+            if (emittedBranches.Add("clickedAsync"))
+            {
+                sb.AppendLine("        #clickedAsync -> [");
+                sb.AppendLine("            | next |");
+                sb.AppendLine("            next := model at: #animPhase putImmutable: 'out'.");
+                sb.AppendLine("            next := next at: #status putImmutable: 'Flying…'.");
+                sb.AppendLine("            next withCmd: (Cmd batch: #(");
+                sb.AppendLine("                (Cmd animate: #botImg)");
+                sb.AppendLine("                (Cmd delay: 1000 key: #botFly msg: #{ #type -> #sampleMsg. #msg -> #botAnimIn })");
+                sb.AppendLine("            ))");
+                sb.AppendLine("        ].");
+            }
+
+            if (emittedBranches.Add("botAnimIn"))
+            {
+                sb.AppendLine("        #botAnimIn -> [");
+                sb.AppendLine("            | next |");
+                sb.AppendLine("            next := model at: #animPhase putImmutable: 'in'.");
+                sb.AppendLine("            next withCmd: (Cmd batch: #(");
+                sb.AppendLine("                (Cmd animate: #botImg)");
+                sb.AppendLine("                (Cmd delay: 1000 key: #botFlyDone msg: #{ #type -> #sampleMsg. #msg -> #botAnimDone })");
+                sb.AppendLine("            ))");
+                sb.AppendLine("        ].");
+            }
+
+            if (emittedBranches.Add("botAnimDone"))
+            {
+                sb.AppendLine("        #botAnimDone -> [");
+                sb.AppendLine("            | next |");
+                sb.AppendLine("            next := model at: #animPhase putImmutable: ''.");
+                sb.AppendLine("            next at: #status putImmutable: 'Ready'");
+                sb.AppendLine("        ].");
+            }
+        }
+    }
+
+    private static void EmitColorToPageUpdateBranches(StringBuilder sb, HashSet<string> emittedBranches)
+    {
+        // MAUI CustomAnimationPage: ColorTo(from, random, c => BackgroundColor = c), length 250.
+        if (emittedBranches.Add("sampleMsg"))
+        {
+            sb.AppendLine("        #sampleMsg -> [");
+            sb.AppendLine("            self update: (msg at: #msg) model: model");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("clickedAsync"))
+        {
+            sb.AppendLine("        #clickedAsync -> [");
+            sb.AppendLine("            | next hex |");
+            sb.AppendLine("            hex := Random rgbHex.");
+            sb.AppendLine("            next := model at: #animTargetHex putImmutable: hex.");
+            sb.AppendLine("            next := next at: #status putImmutable: 'Coloring…'.");
+            sb.AppendLine("            next withCmd: (Cmd batch: #(");
+            sb.AppendLine("                (Cmd animate: #pageBg)");
+            sb.AppendLine("                (Cmd delay: 250 key: #colorPage msg: #{ #type -> #sampleMsg. #msg -> #colorPageDone })");
+            sb.AppendLine("            ))");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("colorPageDone"))
+        {
+            sb.AppendLine("        #colorPageDone -> [");
+            sb.AppendLine("            | next hex |");
+            sb.AppendLine("            hex := (model at: #animTargetHex) asString.");
+            sb.AppendLine("            (hex = '') ifTrue: [ ^ model at: #status putImmutable: 'Ready' ].");
+            sb.AppendLine("            next := model at: #pageBackground putImmutable: hex.");
+            sb.AppendLine("            next := next at: #animTargetHex putImmutable: ''.");
+            sb.AppendLine("            next at: #status putImmutable: 'Ready'");
+            sb.AppendLine("        ].");
+        }
+    }
+
+    /// <summary>
+    /// Page-root ColorTo chrome: live background + animationKey for Cmd animate: #pageBg.
+    /// </summary>
+    private static string EnsureColorToPageChrome(string widgetExpr)
+    {
+        var cascades =
+            "backgroundColor: (model at: #pageBackground);\n" +
+            "        animationKey: #pageBg;\n" +
+            "        animate: ((((model at: #animTargetHex) asString) = '') ifTrue: [ nil ] ifFalse: [ #{ #kind -> #colorTo. #background -> (model at: #animTargetHex). #ms -> 250. #easing -> 'Linear'. #rate -> 16 } ]);\n" +
+            "        ";
+
+        // Prefer inserting before the first root add: so nested cards keep their own backgrounds.
+        var addIdx = widgetExpr.IndexOf("add:", StringComparison.Ordinal);
+        if (addIdx >= 0)
+        {
+            var lineStart = widgetExpr.LastIndexOf('\n', addIdx) + 1;
+            var pad = widgetExpr[lineStart..addIdx];
+            // Drop a static root backgroundColor: so the model drives the surface during ColorTo.
+            widgetExpr = StripRootBackgroundColorCascade(widgetExpr, addIdx);
+            addIdx = widgetExpr.IndexOf("add:", StringComparison.Ordinal);
+            lineStart = widgetExpr.LastIndexOf('\n', addIdx) + 1;
+            pad = widgetExpr[lineStart..addIdx];
+            return widgetExpr.Insert(addIdx, cascades.Replace("\n        ", "\n" + pad));
+        }
+
+        var semiIdx = widgetExpr.LastIndexOf("; yourself", StringComparison.Ordinal);
+        if (semiIdx >= 0)
+            return widgetExpr.Insert(semiIdx, "; backgroundColor: (model at: #pageBackground); animationKey: #pageBg; animate: ((((model at: #animTargetHex) asString) = '') ifTrue: [ nil ] ifFalse: [ #{ #kind -> #colorTo. #background -> (model at: #animTargetHex). #ms -> 250. #easing -> 'Linear'. #rate -> 16 } ])");
+
+        return widgetExpr;
+    }
+
+    private static string StripRootBackgroundColorCascade(string widgetExpr, int beforeAddIdx)
+    {
+        var head = widgetExpr[..beforeAddIdx];
+        var match = Regex.Match(
+            head,
+            @"^\s*backgroundColor:\s*[^;]+;\s*\n",
+            RegexOptions.Multiline);
+        if (!match.Success)
+            return widgetExpr;
+        // Only strip when the match sits in the root cascade (after the last newline before add: is fine).
+        return widgetExpr.Remove(match.Index, match.Length);
+    }
+
+    private static string EmitBotAnimSpecExpression(PageEmitContext ctx)
+    {
+        var kind = (ctx.BotAnimDemo ?? "fade").Trim().ToLowerInvariant();
+        return kind switch
+        {
+            "rotate" =>
+                "((((model at: #animPhase) asString) = 'flip') ifTrue: [ #{ #kind -> #parallel. #anims -> #( #{ #kind -> #rotateTo. #from -> 0. #to -> 360. #ms -> 500. #easing -> 'CubicInOut' } #{ #kind -> #translateTo. #x -> 0. #y -> -50. #ms -> 250. #easing -> 'CubicInOut' } ) } ] ifFalse: [ (((model at: #animPhase) asString) = 'land') ifTrue: [ #{ #kind -> #sequence. #anims -> #( #{ #kind -> #translateTo. #x -> 0. #y -> 0. #ms -> 250. #easing -> 'CubicInOut' } #{ #kind -> #rotateTo. #to -> 0. #ms -> 1 } ) } ] ifFalse: [ nil ] ])",
+            "scale" =>
+                "((((model at: #animPhase) asString) = 'out') ifTrue: [ #{ #kind -> #scaleTo. #from -> 1. #to -> 0. #ms -> 400. #easing -> 'SpringIn' } ] ifFalse: [ (((model at: #animPhase) asString) = 'in') ifTrue: [ #{ #kind -> #scaleTo. #from -> 0. #to -> 1. #ms -> 400. #easing -> 'SpringOut' } ] ifFalse: [ nil ] ])",
+            "translate" =>
+                "((((model at: #animPhase) asString) = 'out') ifTrue: [ #{ #kind -> #parallel. #anims -> #( #{ #kind -> #translateTo. #x -> 160. #y -> 0. #ms -> 1000. #easing -> 'CubicInOut' } #{ #kind -> #scaleTo. #from -> 1. #to -> 0.4. #ms -> 1000. #easing -> 'CubicInOut' } ) } ] ifFalse: [ (((model at: #animPhase) asString) = 'in') ifTrue: [ #{ #kind -> #parallel. #anims -> #( #{ #kind -> #translateTo. #fromX -> -160. #x -> 0. #y -> 0. #ms -> 1000. #easing -> 'CubicInOut' } #{ #kind -> #scaleTo. #from -> 0.4. #to -> 1. #ms -> 1000. #easing -> 'CubicInOut' } ) } ] ifFalse: [ nil ] ])",
+            _ => // fade
+                "((((model at: #fadePhase) asString) = 'out') ifTrue: [ #{ #kind -> #fadeTo. #from -> 1. #to -> 0. #ms -> 250 } ] ifFalse: [ (((model at: #fadePhase) asString) = 'in') ifTrue: [ #{ #kind -> #fadeTo. #from -> 0. #to -> 1. #ms -> 250 } ] ifFalse: [ nil ] ])"
+        };
     }
 
     private static void EmitFadeToAsyncUpdateBranches(StringBuilder sb, HashSet<string> emittedBranches)
@@ -886,6 +1164,7 @@ public static class TalkDSLMvuEmitter
             sb.AppendLine("        #clickedAsync -> [");
             sb.AppendLine("            | next |");
             sb.AppendLine("            next := model at: #fadePhase putImmutable: 'out'.");
+            sb.AppendLine("            next := next at: #animPhase putImmutable: 'out'.");
             sb.AppendLine("            next := next at: #status putImmutable: 'Fading out…'.");
             sb.AppendLine("            next withCmd: (Cmd batch: #(");
             sb.AppendLine("                (Cmd animate: #botImg)");
@@ -899,6 +1178,7 @@ public static class TalkDSLMvuEmitter
             sb.AppendLine("        #fadeGhostBack -> [");
             sb.AppendLine("            | next |");
             sb.AppendLine("            next := model at: #fadePhase putImmutable: 'in'.");
+            sb.AppendLine("            next := next at: #animPhase putImmutable: 'in'.");
             sb.AppendLine("            next := next at: #status putImmutable: 'Fading in…'.");
             sb.AppendLine("            next withCmd: (Cmd batch: #(");
             sb.AppendLine("                (Cmd animate: #botImg)");
@@ -912,6 +1192,7 @@ public static class TalkDSLMvuEmitter
             sb.AppendLine("        #fadeGhostDone -> [");
             sb.AppendLine("            | next |");
             sb.AppendLine("            next := model at: #fadePhase putImmutable: ''.");
+            sb.AppendLine("            next := next at: #animPhase putImmutable: ''.");
             sb.AppendLine("            next at: #status putImmutable: 'Ready'");
             sb.AppendLine("        ].");
         }
@@ -1904,12 +2185,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 if (TryExtractColor(node, "tintColor", out var imgTint) ||
                     TryExtractColor(node, "TintColor", out imgTint))
                     cascades.Add($"tintColor: {imgTint}");
-                if (ctx.HasFadeToAsyncDemo)
+                if (ctx.HasBotAnimDemo && IsBotImageAnimKind(ctx.BotAnimDemo))
                 {
-                    // MAUI FadePage BotImg.FadeToAsync — animationKey + phase-driven fadeTo.
                     cascades.Add("animationKey: #botImg");
-                    cascades.Add(
-                        "animate: ((((model at: #fadePhase) asString) = 'out') ifTrue: [ #{ #kind -> #fadeTo. #from -> 1. #to -> 0. #ms -> 250 } ] ifFalse: [ (((model at: #fadePhase) asString) = 'in') ifTrue: [ #{ #kind -> #fadeTo. #from -> 0. #to -> 1. #ms -> 250 } ] ifFalse: [ nil ] ])");
+                    cascades.Add($"animate: {EmitBotAnimSpecExpression(ctx)}");
                     if (!cascades.Any(c => c.StartsWith("alignment:", StringComparison.Ordinal)))
                         cascades.Add("alignment: #center");
                 }

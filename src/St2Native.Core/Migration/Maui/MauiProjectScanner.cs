@@ -450,7 +450,20 @@ public static class MauiProjectScanner
             page.UsesUserAppTheme = true;
 
         if (text.Contains("FadeToAsync", StringComparison.Ordinal))
+        {
             page.HasFadeToAsyncDemo = true;
+            page.BotAnimDemo = "fade";
+        }
+        else if (text.Contains("RotateToAsync", StringComparison.Ordinal))
+            page.BotAnimDemo = "rotate";
+        else if (text.Contains("TranslateToAsync", StringComparison.Ordinal))
+            page.BotAnimDemo = "translate";
+        else if (text.Contains("ScaleToAsync", StringComparison.Ordinal))
+            page.BotAnimDemo = "scale";
+        // Animations CustomAnimationPage: this.ColorTo(…, GetRandomColour(), c => BackgroundColor = c)
+        // Prefer ".ColorTo(" so BackgroundColorTo / TextColorTo toolkit demos stay separate.
+        else if (Regex.IsMatch(text, @"\.ColorTo\s*\("))
+            page.BotAnimDemo = "colorPage";
 
         foreach (Match m in DemoInfoCtorRegex.Matches(text))
         {

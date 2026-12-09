@@ -58,7 +58,25 @@ Anim class >> backgroundColorTo: bg textColor: fg ms: ms easing: easing rate: ra
 Anim class >> textColorTo: fg ms: ms easing: easing rate: rate [
     ^ #{ #kind -> #colorTo. #foreground -> fg. #ms -> ms. #easing -> easing. #rate -> rate }
 ]
+
+Anim class >> rotateTo: to ms: ms easing: easing [
+    ^ #{ #kind -> #rotateTo. #to -> to. #ms -> ms. #easing -> easing }
+]
+
+Anim class >> translateToX: x y: y ms: ms easing: easing [
+    ^ #{ #kind -> #translateTo. #x -> x. #y -> y. #ms -> ms. #easing -> easing }
+]
+
+Anim class >> parallel: anims [
+    ^ #{ #kind -> #parallel. #anims -> anims }
+]
+
+Anim class >> sequence: anims [
+    ^ #{ #kind -> #sequence. #anims -> anims }
+]
 ```
+
+Host kinds also used by BotAnim demos (`RotateToAsync` / `ScaleToAsync` / `TranslateToAsync`): `#rotateTo`, `#translateTo`, `#parallel`, `#sequence` (Live `PlayWidgetAnimationCoreAsync`).
 
 Use on widgets:
 

@@ -84,3 +84,25 @@ Anim class >> textColorTo: fg ms: ms easing: easing rate: rate [
     "MAUI TextColorTo on ITextStyle (Label)."
     ^ #{ #kind -> #colorTo. #foreground -> fg. #ms -> ms. #easing -> easing. #rate -> rate }
 ]
+
+Anim class >> rotateTo: to ms: ms easing: easing [
+    <protocol: 'animation'>
+    "MAUI RotateToAsync — degrees, host ApplyEasing."
+    ^ #{ #kind -> #rotateTo. #to -> to. #ms -> ms. #easing -> easing }
+]
+
+Anim class >> translateToX: x y: y ms: ms easing: easing [
+    <protocol: 'animation'>
+    "MAUI TranslateToAsync."
+    ^ #{ #kind -> #translateTo. #x -> x. #y -> y. #ms -> ms. #easing -> easing }
+]
+
+Anim class >> parallel: anims [
+    <protocol: 'animation'>
+    ^ #{ #kind -> #parallel. #anims -> anims }
+]
+
+Anim class >> sequence: anims [
+    <protocol: 'animation'>
+    ^ #{ #kind -> #sequence. #anims -> anims }
+]
