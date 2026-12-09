@@ -1,0 +1,13 @@
+{
+  "libraries": [],
+  "mappings": [
+    {
+      "receiverType": "AgeSignalsPlayBridge",
+      "selector": "checkAgeSignals",
+      "kotlinTemplate": "AgeSignalsPlayBridge.checkAgeSignals()",
+      "csharpDesktopTemplate": "new System.Collections.Generic.Dictionary<string, object?> { [\"ok\"] = true, [\"declined\"] = false, [\"userStatus\"] = \"VERIFIED\", [\"minAge\"] = 18, [\"maxAge\"] = null, [\"method\"] = \"GooglePlay\", [\"installId\"] = \"\", [\"error\"] = \"\", [\"source\"] = \"fake\" }",
+      "csharpTemplate": "new System.Collections.Generic.Dictionary<string, object?> { [\"ok\"] = true, [\"declined\"] = false, [\"userStatus\"] = \"VERIFIED\", [\"minAge\"] = 18, [\"maxAge\"] = null, [\"method\"] = \"GooglePlay\", [\"installId\"] = \"\", [\"error\"] = \"\", [\"source\"] = \"fake\" }",
+      "swiftTemplate": "[\"ok\": true, \"declined\": false, \"userStatus\": \"VERIFIED\", \"minAge\": 18, \"maxAge\": NSNull(), \"method\": \"GooglePlay\", \"installId\": \"\", \"error\": \"\", \"source\": \"fake\"] as [String: Any]"
+    }
+  ]
+}

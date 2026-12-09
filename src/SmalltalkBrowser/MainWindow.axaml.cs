@@ -1519,7 +1519,8 @@ public class LiveDesktopAppWindow : Window
                     foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
                     cardContent = sp;
                 }
-                var cardBg = ParseBrush(GetProp(node, "backgroundColor"))
+                // Prefer backgroundBrushStart/End (MAUI LinearGradientBrush on Border) over solid.
+                var cardBg = ParseCardBackgroundBrush(node)
                     ?? new SolidColorBrush(Color.Parse("#FFFFFF"));
                 var cardBorderBrush = GetProp(node, "borderColor") is null &&
                                       (GetProp(node, "borderThickness") is null)
@@ -1843,6 +1844,24 @@ public class LiveDesktopAppWindow : Window
             {
                 // MAUI GestureImage strip under DrawingView (snapshot / random-line render).
                 control = BuildDrawingPreviewControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Path":
+            {
+                control = BuildPathControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "EasingCard":
+            {
+                control = BuildEasingCardControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "EasingTrack":
+            {
+                control = BuildEasingTrackControl(node);
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -2567,38 +2586,45 @@ public class LiveDesktopAppWindow : Window
                 switch (normalized)
                 {
                     case "scalepulse":
-                        await AnimateScaleAsync(control, 1.0, to, ms).ConfigureAwait(true);
-                        await AnimateScaleAsync(control, to, 1.0, ms).ConfigureAwait(true);
+                    {
+                        TryGetAnimDictString(rawSpec, "easing", out var scalePulseEasing);
+                        await AnimateScaleAsync(control, 1.0, to, ms, scalePulseEasing).ConfigureAwait(true);
+                        await AnimateScaleAsync(control, to, 1.0, ms, scalePulseEasing).ConfigureAwait(true);
                         break;
+                    }
                     case "scaleto":
                     {
+                        TryGetAnimDictString(rawSpec, "easing", out var scaleToEasing);
                         var fromScale = GetCurrentScale(control);
                         if (TryGetAnimDictValue(rawSpec, "from", out var fromScaleRaw) && fromScaleRaw is not null)
                             fromScale = Convert.ToDouble(fromScaleRaw);
                         var scaleTx = EnsureScaleTransform(control);
                         scaleTx.ScaleX = fromScale;
                         scaleTx.ScaleY = fromScale;
-                        await AnimateScaleAsync(control, fromScale, to, ms).ConfigureAwait(true);
+                        await AnimateScaleAsync(control, fromScale, to, ms, scaleToEasing).ConfigureAwait(true);
                         break;
                     }
                     case "fadepulse":
                     {
+                        TryGetAnimDictString(rawSpec, "easing", out var fadePulseEasing);
                         var original = control.Opacity;
-                        await AnimateOpacityAsync(control, original, to, ms).ConfigureAwait(true);
-                        await AnimateOpacityAsync(control, to, original, ms).ConfigureAwait(true);
+                        await AnimateOpacityAsync(control, original, to, ms, fadePulseEasing).ConfigureAwait(true);
+                        await AnimateOpacityAsync(control, to, original, ms, fadePulseEasing).ConfigureAwait(true);
                         break;
                     }
                     case "fadeto":
                     {
+                        TryGetAnimDictString(rawSpec, "easing", out var fadeToEasing);
                         var fromOpacity = control.Opacity;
                         if (TryGetAnimDictValue(rawSpec, "from", out var fromOpacityRaw) && fromOpacityRaw is not null)
                             fromOpacity = Convert.ToDouble(fromOpacityRaw);
                         control.Opacity = fromOpacity;
-                        await AnimateOpacityAsync(control, fromOpacity, to, ms).ConfigureAwait(true);
+                        await AnimateOpacityAsync(control, fromOpacity, to, ms, fadeToEasing).ConfigureAwait(true);
                         break;
                     }
                     case "slideup":
                     {
+                        TryGetAnimDictString(rawSpec, "easing", out var slideUpEasing);
                         var fromOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
                         await AnimateSlideAsync(
                             control,
@@ -2606,11 +2632,13 @@ public class LiveDesktopAppWindow : Window
                             toY: 0,
                             fromOpacity: 0,
                             toOpacity: 1,
-                            ms).ConfigureAwait(true);
+                            ms,
+                            slideUpEasing).ConfigureAwait(true);
                         break;
                     }
                     case "slidedown":
                     {
+                        TryGetAnimDictString(rawSpec, "easing", out var slideDownEasing);
                         var toOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
                         await AnimateSlideAsync(
                             control,
@@ -2618,7 +2646,8 @@ public class LiveDesktopAppWindow : Window
                             toY: toOffset,
                             fromOpacity: control.Opacity,
                             toOpacity: 0,
-                            ms).ConfigureAwait(true);
+                            ms,
+                            slideDownEasing).ConfigureAwait(true);
                         break;
                     }
                     case "colorto":
@@ -2805,10 +2834,44 @@ public class LiveDesktopAppWindow : Window
         {
             "sinin" => 1 - Math.Cos(t * Math.PI / 2),
             "sinout" => Math.Sin(t * Math.PI / 2),
+            "sininout" => -(Math.Cos(Math.PI * t) - 1) / 2,
             "cubicin" => t * t * t,
             "cubicout" => 1 - Math.Pow(1 - t, 3),
+            "cubicinout" => t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2,
+            "quadin" => t * t,
+            "quadout" => 1 - (1 - t) * (1 - t),
+            "quadinout" => t < 0.5 ? 2 * t * t : 1 - Math.Pow(-2 * t + 2, 2) / 2,
+            "quartin" => t * t * t * t,
+            "quartout" => 1 - Math.Pow(1 - t, 4),
+            "quartinout" => t < 0.5 ? 8 * t * t * t * t : 1 - Math.Pow(-2 * t + 2, 4) / 2,
+            "quintin" => t * t * t * t * t,
+            "quintout" => 1 - Math.Pow(1 - t, 5),
+            "quintinout" => t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.Pow(-2 * t + 2, 5) / 2,
+            "expoin" => t == 0 ? 0 : Math.Pow(2, 10 * t - 10),
+            "expoout" => t == 1 ? 1 : 1 - Math.Pow(2, -10 * t),
+            "expoinout" => t == 0 ? 0 : t == 1 ? 1 : t < 0.5
+                ? Math.Pow(2, 20 * t - 10) / 2
+                : (2 - Math.Pow(2, -20 * t + 10)) / 2,
+            "circin" => 1 - Math.Sqrt(1 - Math.Pow(t, 2)),
+            "circout" => Math.Sqrt(1 - Math.Pow(t - 1, 2)),
+            "circinout" => t < 0.5
+                ? (1 - Math.Sqrt(1 - Math.Pow(2 * t, 2))) / 2
+                : (Math.Sqrt(1 - Math.Pow(-2 * t + 2, 2)) + 1) / 2,
+            "backin" => 2.70158 * t * t * t - 1.70158 * t * t,
+            "backout" => 1 + 2.70158 * Math.Pow(t - 1, 3) + 1.70158 * Math.Pow(t - 1, 2),
+            "backinout" => t < 0.5
+                ? (Math.Pow(2 * t, 2) * (3.5949095 * 2 * t - 2.5949095)) / 2
+                : (Math.Pow(2 * t - 2, 2) * (3.5949095 * (t * 2 - 2) + 2.5949095) + 2) / 2,
             "bouncein" => 1 - BounceOut(1 - t),
             "bounceout" => BounceOut(t),
+            "bounceinout" => t < 0.5
+                ? (1 - BounceOut(1 - 2 * t)) / 2
+                : (1 + BounceOut(2 * t - 1)) / 2,
+            "elasticin" => t == 0 ? 0 : t == 1 ? 1 : -Math.Pow(2, 10 * t - 10) * Math.Sin((t * 10 - 10.75) * (2 * Math.PI) / 3),
+            "elasticout" => t == 0 ? 0 : t == 1 ? 1 : Math.Pow(2, -10 * t) * Math.Sin((t * 10 - 0.75) * (2 * Math.PI) / 3) + 1,
+            "elasticinout" => t == 0 ? 0 : t == 1 ? 1 : t < 0.5
+                ? -(Math.Pow(2, 20 * t - 10) * Math.Sin((20 * t - 11.125) * (2 * Math.PI) / 4.5)) / 2
+                : Math.Pow(2, -20 * t + 10) * Math.Sin((20 * t - 11.125) * (2 * Math.PI) / 4.5) / 2 + 1,
             "springin" => Spring(t, inMode: true),
             "springout" => Spring(t, inMode: false),
             _ => t // Linear
@@ -2990,22 +3053,34 @@ public class LiveDesktopAppWindow : Window
         }).ConfigureAwait(true);
     }
 
-    private static async Task AnimateScaleAsync(Control control, double from, double to, int ms)
+    private static async Task AnimateScaleAsync(
+        Control control,
+        double from,
+        double to,
+        int ms,
+        string? easingName = null)
     {
         var st = EnsureScaleTransform(control);
         await AnimateDoubleAsync(ms, t =>
         {
-            var v = from + (to - from) * t;
+            var eased = ApplyEasing(easingName, t);
+            var v = from + (to - from) * eased;
             st.ScaleX = v;
             st.ScaleY = v;
         }).ConfigureAwait(true);
     }
 
-    private static async Task AnimateOpacityAsync(Control control, double from, double to, int ms)
+    private static async Task AnimateOpacityAsync(
+        Control control,
+        double from,
+        double to,
+        int ms,
+        string? easingName = null)
     {
         await AnimateDoubleAsync(ms, t =>
         {
-            control.Opacity = from + (to - from) * t;
+            var eased = ApplyEasing(easingName, t);
+            control.Opacity = from + (to - from) * eased;
         }).ConfigureAwait(true);
     }
 
@@ -3024,13 +3099,15 @@ public class LiveDesktopAppWindow : Window
         double toY,
         double fromOpacity,
         double toOpacity,
-        int ms)
+        int ms,
+        string? easingName = null)
     {
         var tt = EnsureTranslateTransform(control);
         await AnimateDoubleAsync(ms, t =>
         {
-            tt.Y = fromY + (toY - fromY) * t;
-            control.Opacity = fromOpacity + (toOpacity - fromOpacity) * t;
+            var eased = ApplyEasing(easingName, t);
+            tt.Y = fromY + (toY - fromY) * eased;
+            control.Opacity = fromOpacity + (toOpacity - fromOpacity) * eased;
         }).ConfigureAwait(true);
     }
 
@@ -3931,6 +4008,357 @@ public class LiveDesktopAppWindow : Window
         }
     }
 
+    private Control BuildPathControl(StWidgetNode node)
+    {
+        var data = PropAsString(GetProp(node, "data") ?? GetProp(node, "pathData")) ?? "";
+        var stroke = ParseBrush(GetProp(node, "stroke") ?? GetProp(node, "pathStroke"))
+                     ?? new SolidColorBrush(Color.Parse("#EC4899"));
+        var thickness = TryGetDoubleProp(node, "strokeThickness", out var st) ? st : 2.5;
+        var w = TryGetDoubleProp(node, "width", out var width) ? width : 124;
+        var h = TryGetDoubleProp(node, "height", out var height) ? height : 84;
+        Geometry? geo = null;
+        if (!string.IsNullOrWhiteSpace(data))
+        {
+            try { geo = StreamGeometry.Parse(data); }
+            catch { /* ignore bad path markup */ }
+        }
+
+        var shape = new Avalonia.Controls.Shapes.Path
+        {
+            Data = geo,
+            Stroke = stroke,
+            StrokeThickness = thickness,
+            Stretch = Stretch.Uniform,
+            Width = w,
+            Height = h,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        return new Border
+        {
+            Width = w,
+            Height = h,
+            Background = Brushes.Transparent,
+            Child = shape
+        };
+    }
+
+    private Control BuildEasingCardControl(StWidgetNode node)
+    {
+        var title = PropAsString(GetProp(node, "title") ?? GetProp(node, "cardTitle")) ?? "Easing";
+        var easing = PropAsString(GetProp(node, "easing") ?? GetProp(node, "easingStyle")) ?? "Linear";
+        var pathData = PropAsString(GetProp(node, "pathData") ?? GetProp(node, "data")) ?? "";
+        var pathStroke = ParseBrush(GetProp(node, "pathStroke") ?? GetProp(node, "stroke"))
+                         ?? new SolidColorBrush(Color.Parse("#EC4899"));
+        var w = TryGetDoubleProp(node, "width", out var width) ? width : 140;
+        var h = TryGetDoubleProp(node, "height", out var height) ? height : 140;
+        var corner = TryGetDoubleProp(node, "cornerRadius", out var cr) ? cr : 16;
+        var bg = ParseBrush(GetProp(node, "backgroundColor")) ?? Brushes.White;
+        var border = ParseBrush(GetProp(node, "borderColor")) ?? new SolidColorBrush(Color.Parse("#E3E0EC"));
+        var borderTh = TryGetDoubleProp(node, "strokeThickness", out var bt) ? bt : 1;
+        var onDoubleTap = GetProp(node, "onDoubleTap") as StBlock;
+
+        Geometry? curveGeo = null;
+        if (!string.IsNullOrWhiteSpace(pathData))
+        {
+            try { curveGeo = StreamGeometry.Parse(pathData); }
+            catch { /* ignore */ }
+        }
+
+        var curve = new Avalonia.Controls.Shapes.Path
+        {
+            Data = curveGeo,
+            Stroke = pathStroke,
+            StrokeThickness = 2.5,
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        Geometry? axisGeo = null;
+        try { axisGeo = StreamGeometry.Parse("M1 0v84h124"); }
+        catch { /* ignore */ }
+        var axisPath = new Avalonia.Controls.Shapes.Path
+        {
+            Data = axisGeo,
+            Stroke = new SolidColorBrush(Color.Parse("#9CA3AF")),
+            StrokeThickness = 1.5,
+            Stretch = Stretch.Uniform,
+            Opacity = 0.9
+        };
+        var labelX = new TextBlock
+        {
+            Text = "x",
+            FontSize = 10,
+            Margin = new Thickness(8, 0, 0, 0),
+            Foreground = new SolidColorBrush(Color.Parse("#9CA3AF"))
+        };
+        var labelT = new TextBlock
+        {
+            Text = "t",
+            FontSize = 10,
+            Margin = new Thickness(0, 0, 0, -10),
+            Foreground = new SolidColorBrush(Color.Parse("#9CA3AF")),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom
+        };
+        var box = new Border
+        {
+            Width = 10,
+            Height = 10,
+            CornerRadius = new CornerRadius(5),
+            Background = new SolidColorBrush(Color.Parse("#EC4899")),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom
+        };
+        var boxTx = new TranslateTransform();
+        box.RenderTransform = boxTx;
+
+        var axisGrid = new Grid { Opacity = 0 };
+        axisGrid.Children.Add(axisPath);
+        axisGrid.Children.Add(labelX);
+        axisGrid.Children.Add(labelT);
+        axisGrid.Children.Add(box);
+
+        var plot = new Grid { MinHeight = Math.Max(60, h - 48) };
+        plot.Children.Add(curve);
+        plot.Children.Add(axisGrid);
+
+        var titleLabel = new TextBlock
+        {
+            Text = title,
+            FontSize = 13,
+            FontWeight = FontWeight.Medium,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 4, 0, 0)
+        };
+
+        var root = new Grid { RowDefinitions = new RowDefinitions("*,40") };
+        Grid.SetRow(plot, 0);
+        Grid.SetRow(titleLabel, 1);
+        root.Children.Add(plot);
+        root.Children.Add(titleLabel);
+
+        var card = new Border
+        {
+            Width = w,
+            Height = h,
+            Padding = new Thickness(6),
+            Margin = new Thickness(4),
+            Background = bg,
+            BorderBrush = border,
+            BorderThickness = new Thickness(borderTh),
+            CornerRadius = new CornerRadius(corner),
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            Child = root
+        };
+
+        var cancelTap = new CancellationTokenSource();
+        var lastTap = DateTime.MinValue;
+        card.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(card).Properties.IsLeftButtonPressed) return;
+            var now = DateTime.UtcNow;
+            if ((now - lastTap).TotalMilliseconds < 320)
+            {
+                cancelTap.Cancel();
+                cancelTap = new CancellationTokenSource();
+                lastTap = DateTime.MinValue;
+                if (onDoubleTap is not null)
+                    EnqueueMvuWork(() => onDoubleTap.Value());
+                e.Handled = true;
+                return;
+            }
+
+            lastTap = now;
+            cancelTap.Cancel();
+            cancelTap = new CancellationTokenSource();
+            var token = cancelTap.Token;
+            _ = DebouncedEasingCardTapAsync(axisGrid, boxTx, plot, easing, token);
+            e.Handled = true;
+        };
+
+        return card;
+    }
+
+    private async Task DebouncedEasingCardTapAsync(
+        Grid axisGrid,
+        TranslateTransform boxTx,
+        Grid plot,
+        string easing,
+        CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(300, token).ConfigureAwait(true);
+            if (token.IsCancellationRequested || _isClosed) return;
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                if (_isClosed) return;
+                var show = axisGrid.Opacity < 0.5;
+                axisGrid.Opacity = show ? 1 : 0;
+                if (!show) return;
+                boxTx.Y = 0;
+                await Task.Delay(500, token).ConfigureAwait(true);
+                if (token.IsCancellationRequested || _isClosed) return;
+                var travel = Math.Max(40, plot.Bounds.Height > 1 ? plot.Bounds.Height : 84);
+                await AnimateDoubleAsync(1000, rateMs: 16, t =>
+                {
+                    var eased = ApplyEasing(easing, t);
+                    boxTx.Y = -travel * eased;
+                }).ConfigureAwait(true);
+            }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Debounced / double-tap cancelled.
+        }
+        catch
+        {
+            // Preview chrome must not break MVU.
+        }
+    }
+
+    private sealed class EasingTrackState
+    {
+        public Border? Track { get; set; }
+        public Border? Box { get; set; }
+        public Border? Pacer { get; set; }
+        public TranslateTransform? BoxTx { get; set; }
+        public int LastPlayEpoch { get; set; } = -1;
+        public int LastResetEpoch { get; set; } = -1;
+        public CancellationTokenSource? PlayCts { get; set; }
+    }
+
+    private readonly Dictionary<string, EasingTrackState> _easingTracks = new(StringComparer.Ordinal);
+
+    private Control BuildEasingTrackControl(StWidgetNode node)
+    {
+        var h = TryGetDoubleProp(node, "height", out var height) ? height : 80;
+        var easing = PropAsString(GetProp(node, "easing")) ?? "Linear";
+        var durationMs = (int)Math.Max(1, TryGetDoubleProp(node, "durationMs", out var d) ? d : 2500);
+        var rateMs = (int)Math.Max(1, TryGetDoubleProp(node, "rateMs", out var r) ? r : 16);
+        var isLoopingRaw = GetProp(node, "isLooping");
+        var isLooping = isLoopingRaw is true || (isLoopingRaw is bool loopFlag && loopFlag);
+        var playEpoch = (int)(TryGetDoubleProp(node, "playEpoch", out var pe) ? pe : 0);
+        var resetEpoch = (int)(TryGetDoubleProp(node, "resetEpoch", out var re) ? re : 0);
+        var onDone = GetProp(node, "onDone") as StBlock;
+        var trackKey = PropAsString(GetProp(node, "trackKey")) ?? "easingEditor";
+
+        var boxTx = new TranslateTransform();
+        var box = new Border
+        {
+            Width = 60,
+            Height = 60,
+            CornerRadius = new CornerRadius(14),
+            Background = new SolidColorBrush(Color.Parse("#EC4899")),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            RenderTransform = boxTx
+        };
+        var pacer = new Border
+        {
+            Height = h,
+            Width = 0,
+            Background = new SolidColorBrush(Color.Parse("#33EC4899")),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        var track = new Border
+        {
+            Height = h,
+            Background = new SolidColorBrush(Color.Parse("#F3F0F7")),
+            Padding = new Thickness(8),
+            ClipToBounds = true,
+            Child = new Grid { Children = { pacer, box } }
+        };
+
+        if (!_easingTracks.TryGetValue(trackKey, out var state))
+        {
+            state = new EasingTrackState();
+            _easingTracks[trackKey] = state;
+        }
+
+        state.Track = track;
+        state.Box = box;
+        state.Pacer = pacer;
+        state.BoxTx = boxTx;
+
+        if (resetEpoch != state.LastResetEpoch)
+        {
+            state.LastResetEpoch = resetEpoch;
+            state.PlayCts?.Cancel();
+            boxTx.X = 0;
+            pacer.Width = 0;
+        }
+
+        if (playEpoch != state.LastPlayEpoch && playEpoch > 0)
+        {
+            state.LastPlayEpoch = playEpoch;
+            state.PlayCts?.Cancel();
+            state.PlayCts = new CancellationTokenSource();
+            var token = state.PlayCts.Token;
+            _ = RunEasingTrackAsync(state, easing, durationMs, rateMs, isLooping, onDone, token);
+        }
+
+        return track;
+    }
+
+    private async Task RunEasingTrackAsync(
+        EasingTrackState state,
+        string easing,
+        int durationMs,
+        int rateMs,
+        bool isLooping,
+        StBlock? onDone,
+        CancellationToken token)
+    {
+        try
+        {
+            do
+            {
+                if (_isClosed || token.IsCancellationRequested) return;
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (state.BoxTx is not null) state.BoxTx.X = 0;
+                    if (state.Pacer is not null) state.Pacer.Width = 0;
+                });
+
+                var travel = 200.0;
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (state.Track is null || state.Box is null) return;
+                    travel = Math.Max(40, state.Track.Bounds.Width - state.Box.Width - 16);
+                    if (travel < 40) travel = 200;
+                });
+
+                await AnimateDoubleAsync(durationMs, rateMs, t =>
+                {
+                    if (token.IsCancellationRequested) return;
+                    var eased = ApplyEasing(easing, t);
+                    if (state.BoxTx is not null) state.BoxTx.X = travel * eased;
+                    if (state.Pacer is not null && state.Track is not null)
+                        state.Pacer.Width = Math.Max(0, state.Track.Bounds.Width * t);
+                }).ConfigureAwait(true);
+
+                if (token.IsCancellationRequested || _isClosed) return;
+                if (!isLooping)
+                {
+                    if (onDone is not null)
+                        EnqueueMvuWork(() => onDone.Value());
+                    return;
+                }
+            } while (isLooping && !token.IsCancellationRequested && !_isClosed);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+        }
+    }
+
     private Control BuildAvatarViewControl(StWidgetNode node)
     {
         var src = ResolveThemedString(PropAsString(GetProp(node, "source") ?? GetProp(node, "imageSource")) ?? "");
@@ -4177,6 +4605,49 @@ public class LiveDesktopAppWindow : Window
 
         geometry = geo;
         return true;
+    }
+
+    private IBrush? ParseCardBackgroundBrush(StWidgetNode node)
+    {
+        var start = PropAsString(GetProp(node, "backgroundBrushStart") ?? GetProp(node, "fillStart"));
+        var end = PropAsString(GetProp(node, "backgroundBrushEnd") ?? GetProp(node, "fillEnd"));
+        if (!string.IsNullOrWhiteSpace(start) && !string.IsNullOrWhiteSpace(end) &&
+            ParseBrush(start) is SolidColorBrush startBrush &&
+            ParseBrush(end) is SolidColorBrush endBrush)
+        {
+            var kind = PropAsString(GetProp(node, "fillKind") ?? GetProp(node, "backgroundBrushKind"))
+                ?.TrimStart('#');
+            // MAUI RadialGradientBrush StageGlow — soft pink fade behind demo subjects.
+            if (string.Equals(kind, "radial", StringComparison.OrdinalIgnoreCase))
+            {
+                return new RadialGradientBrush
+                {
+                    Center = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative),
+                    GradientOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative),
+                    RadiusX = new Avalonia.RelativeScalar(0.5, Avalonia.RelativeUnit.Relative),
+                    RadiusY = new Avalonia.RelativeScalar(0.5, Avalonia.RelativeUnit.Relative),
+                    GradientStops =
+                    {
+                        new GradientStop(startBrush.Color, 0),
+                        new GradientStop(endBrush.Color, 1.0)
+                    }
+                };
+            }
+
+            // MAUI Animations hero: diagonal purple→blue (StartPoint 0,0 → EndPoint 1,1).
+            return new LinearGradientBrush
+            {
+                StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
+                EndPoint = new Avalonia.RelativePoint(1, 1, Avalonia.RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(startBrush.Color, 0),
+                    new GradientStop(endBrush.Color, 1.0)
+                }
+            };
+        }
+
+        return ParseBrush(GetProp(node, "backgroundColor"));
     }
 
     private IBrush? ParseAvatarFillBrush(StWidgetNode node)
@@ -4591,7 +5062,7 @@ public class LiveDesktopAppWindow : Window
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         var name = leafMatch.Success ? leafMatch.Groups[1].Value : Path.GetFileName(source);
         var root = _workspace.ProjectRoot;
-        var candidates = new[]
+        var candidates = new List<string>
         {
             Path.Combine(root, "Assets", name),
             Path.Combine(root, "Assets", source),
@@ -4601,6 +5072,29 @@ public class LiveDesktopAppWindow : Window
             Path.Combine(root, name),
             Path.Combine(root, source)
         };
+
+        // MAUI samples nest art under Resources/Images/Emoji/ghost.png — search recursively.
+        foreach (var dir in new[]
+                 {
+                     Path.Combine(root, "Assets"),
+                     Path.Combine(root, "Resources", "Images"),
+                     Path.Combine(root, "Resources", "Embedded")
+                 })
+        {
+            if (!Directory.Exists(dir)) continue;
+            try
+            {
+                var hit = Directory.EnumerateFiles(dir, name, SearchOption.AllDirectories)
+                    .FirstOrDefault();
+                if (hit is not null)
+                    candidates.Insert(0, hit);
+            }
+            catch
+            {
+                // ignore IO errors while probing
+            }
+        }
+
         return candidates.FirstOrDefault(File.Exists);
     }
 

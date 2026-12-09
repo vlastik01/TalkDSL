@@ -334,6 +334,7 @@ public class SmalltalkWorkspace
         var kotlinAndroidDir = Path.Combine(baseOut, "KotlinAndroid");
         Directory.CreateDirectory(kotlinAndroidDir);
         KotlinAndroidEmitter.WriteProject(kotlinAndroidDir, kotlinAppSource, targetClasses, resolved);
+        CopyAndroidPlatformArtifacts(kotlinAndroidDir);
 
         // iOS device host scaffold (Xcode project generated next to shared Swift sources).
         var swiftIosDir = Path.Combine(baseOut, "SwiftIOS");
@@ -358,12 +359,49 @@ public class SmalltalkWorkspace
             var assetsSrcDir = Path.Combine(ProjectRoot, "Assets");
             var assetsDestDir = Path.Combine(baseOut, "Resources");
             Directory.CreateDirectory(assetsDestDir);
+            var drawableDir = Path.Combine(kotlinAndroidDir, "app", "src", "main", "res", "drawable");
+            Directory.CreateDirectory(drawableDir);
             foreach (var asset in resolved.ResolvedAssets)
             {
                 var srcFile = Path.Combine(assetsSrcDir, asset);
-                if (File.Exists(srcFile))
-                    File.Copy(srcFile, Path.Combine(assetsDestDir, asset), overwrite: true);
+                if (!File.Exists(srcFile))
+                    continue;
+                File.Copy(srcFile, Path.Combine(assetsDestDir, asset), overwrite: true);
+                // Android drawable names: lowercase [a-z0-9_].
+                var leaf = Path.GetFileNameWithoutExtension(asset) ?? "asset";
+                var ext = Path.GetExtension(asset);
+                var drawableName = string.Concat(
+                    leaf.ToLowerInvariant()
+                        .Select(ch => char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_'))
+                    + ext.ToLowerInvariant();
+                File.Copy(srcFile, Path.Combine(drawableDir, drawableName), overwrite: true);
             }
+        }
+    }
+
+    /// <summary>
+    /// Copies Platforms/Android libs (*.aar/*.jar) and extra *.kt bridges into KotlinAndroid.
+    /// </summary>
+    private void CopyAndroidPlatformArtifacts(string kotlinAndroidDir)
+    {
+        var androidPlatformDir = Path.Combine(ProjectRoot, "Platforms", "Android");
+        if (!Directory.Exists(androidPlatformDir))
+            return;
+
+        var libsDest = Path.Combine(kotlinAndroidDir, "app", "libs");
+        Directory.CreateDirectory(libsDest);
+        foreach (var lib in Directory.EnumerateFiles(androidPlatformDir, "*.*", SearchOption.AllDirectories)
+                     .Where(f => f.EndsWith(".aar", StringComparison.OrdinalIgnoreCase)
+                                 || f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)))
+        {
+            File.Copy(lib, Path.Combine(libsDest, Path.GetFileName(lib)), overwrite: true);
+        }
+
+        var srcDest = Path.Combine(kotlinAndroidDir, "app", "src", "main", "java", "com", "talkdsl", "generated");
+        Directory.CreateDirectory(srcDest);
+        foreach (var kt in Directory.EnumerateFiles(androidPlatformDir, "*.kt", SearchOption.TopDirectoryOnly))
+        {
+            File.Copy(kt, Path.Combine(srcDest, Path.GetFileName(kt)), overwrite: true);
         }
     }
 

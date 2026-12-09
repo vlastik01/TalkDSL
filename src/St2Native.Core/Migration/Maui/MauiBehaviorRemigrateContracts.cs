@@ -570,5 +570,70 @@ public static class MauiBehaviorRemigrateContracts
                 "animationGridAfterOut",
                 "animationGridAfterIn"
             ]),
+        new(
+            "EasingCard",
+            [
+                "EasingCard new",
+                "pathData:",
+                "easing: #BounceIn",
+                "onDoubleTap:",
+                "openEasingEditor",
+                "EasingTrack new",
+                "playEasing",
+                "M1 84"
+            ],
+            [
+                "openEasingEditor",
+                "closeEasingEditor",
+                "playEasing",
+                "resetEasing",
+                "easingPlayDone"
+            ]),
+        new(
+            "AnimationsHome",
+            [
+                "backgroundBrushStart:",
+                "backgroundBrushEnd:",
+                "#4521C2",
+                "#2563EB",
+                "openDrill",
+                "navigateTo",
+                "drillModel",
+                "Fade",
+                "FadeToAsync animates Opacity",
+                "Easings",
+                "FadePageApp",
+                "EasingsPageApp",
+                "drillView:",
+                "closeDrill"
+            ],
+            [
+                "openDrill",
+                "closeDrill",
+                "drillMsg"
+            ]),
+        new(
+            "FadeToAsync",
+            [
+                "ghost.png",
+                "Say goodbye",
+                "animationKey: #botImg",
+                "fadeTo",
+                "fadePhase",
+                "clickedAsync",
+                "fadeGhostBack",
+                "#512BD4",
+                "cornerRadius: 14",
+                "cornerRadius: 24",
+                "Overlay new",
+                "fillKind: #radial",
+                "#59EC4899",
+                "#00EC4899"
+            ],
+            [
+                "clickedAsync",
+                "fadeGhostBack",
+                "fadeGhostDone"
+            ]),
     ];
 }

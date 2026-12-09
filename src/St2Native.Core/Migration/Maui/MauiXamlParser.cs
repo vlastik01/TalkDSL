@@ -395,6 +395,14 @@ public static class MauiXamlParser
             if (TryParseBinding(val, out var binding))
             {
                 node.Bindings[localName] = binding;
+                // BindableLayout.ItemsSource / similar → leaf alias for emitters.
+                var bindDot = localName.LastIndexOf('.');
+                if (bindDot >= 0 && bindDot < localName.Length - 1)
+                {
+                    var bindLeaf = localName[(bindDot + 1)..];
+                    if (!node.Bindings.ContainsKey(bindLeaf))
+                        node.Bindings[bindLeaf] = binding;
+                }
             }
             else if (val.StartsWith("{StaticResource", StringComparison.OrdinalIgnoreCase) ||
                      val.StartsWith("{DynamicResource", StringComparison.OrdinalIgnoreCase))
@@ -408,6 +416,15 @@ public static class MauiXamlParser
             {
                 node.Attributes[localName] = val;
                 StoreAttachedLeafAlias(node, localName, val);
+                // StrokeShape="RoundRectangle 28" → CornerRadius for Card emission.
+                if (localName.Equals("StrokeShape", StringComparison.OrdinalIgnoreCase) &&
+                    val.StartsWith("RoundRectangle", StringComparison.OrdinalIgnoreCase) &&
+                    !node.Attributes.ContainsKey("CornerRadius"))
+                {
+                    var parts = val.Split(' ', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]))
+                        node.Attributes["CornerRadius"] = parts[1];
+                }
             }
         }
 

@@ -123,11 +123,13 @@ public sealed class MauiXamlNode
 /// <summary>Declarative Live/host animation for migrated AnimationBehavior AnimationType.</summary>
 public sealed class MauiAnimationSpec
 {
-    public string Kind { get; set; } = "scalePulse"; // scalePulse | scaleTo | fadePulse
+    public string Kind { get; set; } = "scalePulse"; // scalePulse | scaleTo | fadePulse | slideUp | slideDown | colorTo
     public double To { get; set; } = 1.2;
     public int Ms { get; set; } = 100;
     /// <summary>Optional MAUI TouchBehavior <c>PressedOpacity</c> held with scale.</summary>
     public double? Opacity { get; set; }
+    /// <summary>Optional MAUI <c>Easing</c> name (Linear, BounceIn, CubicOut, …) for host <c>ApplyEasing</c>.</summary>
+    public string? Easing { get; set; }
 
     public string ToSmalltalkDict()
     {
@@ -135,7 +137,10 @@ public sealed class MauiAnimationSpec
         var opacityPart = Opacity is double o
             ? $". #opacity -> {o.ToString(inv)}"
             : "";
-        return $"#{{ #kind -> #{Kind}. #to -> {To.ToString(inv)}. #ms -> {Ms}{opacityPart} }}";
+        var easingPart = !string.IsNullOrWhiteSpace(Easing)
+            ? $". #easing -> #{Easing.Trim().TrimStart('#')}"
+            : "";
+        return $"#{{ #kind -> #{Kind}. #to -> {To.ToString(inv)}. #ms -> {Ms}{opacityPart}{easingPart} }}";
     }
 }
 
@@ -251,7 +256,21 @@ public sealed class MauiPageInfo
     /// Code-behind toggles <c>Application.Current.UserAppTheme</c> (CommunityToolkit AppTheme sample).
     /// </summary>
     public bool UsesUserAppTheme { get; set; }
+
+    /// <summary>
+    /// Home-gallery demos from code-behind <c>DemoInfo</c> / BindableLayout lists
+    /// (e.g. Animations MainPage).
+    /// </summary>
+    public List<MauiDemoEntry> DemoEntries { get; } = new();
+
+    /// <summary>
+    /// Code-behind uses <c>FadeToAsync</c> on an image (Animations FadePage).
+    /// </summary>
+    public bool HasFadeToAsyncDemo { get; set; }
 }
+
+/// <summary>One BindableLayout demo row (title, subtitle, destination page type).</summary>
+public sealed record MauiDemoEntry(string Title, string Description, string PageType);
 
 public sealed class MauiProjectInfo
 {

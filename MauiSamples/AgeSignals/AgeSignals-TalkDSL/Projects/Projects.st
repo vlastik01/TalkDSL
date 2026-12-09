@@ -11,6 +11,6 @@ AgeSignalsProject class >> spec [
         #targets -> #( #swift #kotlin #csharp #csharpDesktop ).
         #excludeProtocols -> #( 'tests' 'dev-playground' 'project-spec' ).
         #interopLibraries -> #( ).
-        #assets -> #( )
+        #assets -> #( 'identification_card.png' )
     }
 ]

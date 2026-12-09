@@ -136,6 +136,26 @@ public static class TalkDSLMvuEmitter
         /// </summary>
         public bool UsesAppTheme { get; set; }
 
+        /// <summary>
+        /// Page hosts sample <c>EasingCard</c> widgets — emit editor drill-in model + update branches.
+        /// </summary>
+        public bool HasEasingGallery { get; set; }
+
+        /// <summary>
+        /// Page is the Animations <c>EasingEditorPage</c> (play / reset track chrome).
+        /// </summary>
+        public bool IsEasingEditorPage { get; set; }
+
+        /// <summary>
+        /// Code-behind <c>DemoInfo</c> rows for BindableLayout home galleries.
+        /// </summary>
+        public List<MauiDemoEntry> DemoEntries { get; } = new();
+
+        public bool HasDemoGallery => DemoEntries.Count > 0;
+
+        /// <summary>Page code-behind calls <c>FadeToAsync</c> on a named image.</summary>
+        public bool HasFadeToAsyncDemo { get; set; }
+
         public MauiStateProperty EnsureProperty(string clrName, bool isCollection = false, bool isBoolean = false)
         {
             if (PropsByClr.TryGetValue(clrName, out var existing))
@@ -197,6 +217,24 @@ public static class TalkDSLMvuEmitter
             || TreeHasAppThemeMarkup(page.RootContent)
             || TreeHasAppThemeMarkup(page.FlyoutContent)
             || TreeHasAppThemeMarkup(page.DetailContent);
+
+        ctx.HasEasingGallery = TreeContainsElement(page.RootContent, "EasingCard");
+        ctx.IsEasingEditorPage =
+            page.PageName.Contains("EasingEditor", StringComparison.OrdinalIgnoreCase)
+            || page.AppClassName.Contains("EasingEditor", StringComparison.OrdinalIgnoreCase)
+            || page.XamlFilePath.Contains("EasingEditor", StringComparison.OrdinalIgnoreCase);
+        if (ctx.HasEasingGallery || ctx.IsEasingEditorPage)
+            EnsureEasingGalleryModel(ctx);
+
+        foreach (var demo in page.DemoEntries)
+            ctx.DemoEntries.Add(demo);
+        if (ctx.HasDemoGallery)
+            EnsureDemoGalleryModel(ctx);
+
+        ctx.HasFadeToAsyncDemo = page.HasFadeToAsyncDemo;
+        if (ctx.HasFadeToAsyncDemo)
+            EnsureFadeToAsyncModel(ctx);
+
         if (ctx.UsesAppTheme)
         {
             ctx.EnsureProperty("IsDarkTheme", isBoolean: true);
@@ -242,6 +280,9 @@ public static class TalkDSLMvuEmitter
 
         // 3. view:dispatch:
         EmitView(cls, page, ctx, diagnostics, sb);
+
+        if (ctx.HasDemoGallery)
+            EmitDemoGalleryHelpers(cls, ctx, sb);
 
         return ctx;
     }
@@ -513,9 +554,82 @@ public static class TalkDSLMvuEmitter
             sb.AppendLine("        ].");
         }
 
+        if (ctx.HasEasingGallery || ctx.IsEasingEditorPage)
+            EmitEasingGalleryUpdateBranches(sb, emittedBranches, includeOpenClose: ctx.HasEasingGallery);
+
+        if (ctx.HasDemoGallery)
+            EmitDemoGalleryUpdateBranches(sb, emittedBranches);
+
+        if (ctx.HasFadeToAsyncDemo)
+            EmitFadeToAsyncUpdateBranches(sb, emittedBranches);
+
         sb.AppendLine("        #_ -> [ model ]");
         sb.AppendLine("    }");
         sb.AppendLine("]");
+    }
+
+    private static void EmitEasingGalleryUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches,
+        bool includeOpenClose)
+    {
+        if (includeOpenClose && emittedBranches.Add("openEasingEditor"))
+        {
+            sb.AppendLine("        #openEasingEditor -> [");
+            sb.AppendLine("            | next |");
+            sb.AppendLine("            next := model at: #showEditor putImmutable: true.");
+            sb.AppendLine("            next := next at: #editorTitle putImmutable: ((msg at: #title) asString).");
+            sb.AppendLine("            next := next at: #editorEasing putImmutable: ((msg at: #easing) asString).");
+            sb.AppendLine("            next := next at: #editorPathData putImmutable: ((msg at: #pathData) asString).");
+            sb.AppendLine("            next := next at: #editorPathStroke putImmutable: ((msg at: #pathStroke) asString).");
+            sb.AppendLine("            next := next at: #isPlaying putImmutable: false.");
+            sb.AppendLine("            next := next at: #duration putImmutable: 2500.");
+            sb.AppendLine("            next := next at: #rate putImmutable: 16.");
+            sb.AppendLine("            next at: #isLooping putImmutable: false");
+            sb.AppendLine("        ].");
+        }
+
+        if (includeOpenClose && emittedBranches.Add("closeEasingEditor"))
+        {
+            sb.AppendLine("        #closeEasingEditor -> [");
+            sb.AppendLine("            | next |");
+            sb.AppendLine("            next := model at: #showEditor putImmutable: false.");
+            sb.AppendLine("            next := next at: #isPlaying putImmutable: false.");
+            sb.AppendLine("            next at: #resetEpoch putImmutable: (((model at: #resetEpoch) asInteger) + 1)");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("playEasing"))
+        {
+            sb.AppendLine("        #playEasing -> [");
+            sb.AppendLine("            | next playing |");
+            sb.AppendLine("            playing := (model at: #isPlaying) == true.");
+            sb.AppendLine("            playing ifTrue: [");
+            sb.AppendLine("                next := model at: #isPlaying putImmutable: false.");
+            sb.AppendLine("                ^ next at: #resetEpoch putImmutable: (((model at: #resetEpoch) asInteger) + 1)");
+            sb.AppendLine("            ].");
+            sb.AppendLine("            next := model at: #isPlaying putImmutable: true.");
+            sb.AppendLine("            next at: #playEpoch putImmutable: (((model at: #playEpoch) asInteger) + 1)");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("resetEasing"))
+        {
+            sb.AppendLine("        #resetEasing -> [");
+            sb.AppendLine("            | next |");
+            sb.AppendLine("            next := model at: #isPlaying putImmutable: false.");
+            sb.AppendLine("            next at: #resetEpoch putImmutable: (((model at: #resetEpoch) asInteger) + 1)");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("easingPlayDone"))
+        {
+            sb.AppendLine("        #easingPlayDone -> [");
+            sb.AppendLine("            ((model at: #isLooping) == true)");
+            sb.AppendLine("                ifTrue: [ model ]");
+            sb.AppendLine("                ifFalse: [ model at: #isPlaying putImmutable: false ]");
+            sb.AppendLine("        ].");
+        }
     }
 
     private static string BuildCommandBranchBody(
@@ -714,6 +828,17 @@ public static class TalkDSLMvuEmitter
             return;
         }
 
+        if (ctx.IsEasingEditorPage && !ctx.HasEasingGallery)
+        {
+            // Replace hollow Path/BoxView migrate with Path + EasingTrack gallery editor.
+            var editorExpr = EmitInlineEasingEditorView(includeBackButton: false);
+            if (ctx.UsesAppTheme)
+                editorExpr = EnsureUserAppThemeCascade(editorExpr);
+            sb.AppendLine($"    ^ {editorExpr}");
+            sb.AppendLine("]");
+            return;
+        }
+
         if (page.RootContent is null)
         {
             sb.AppendLine("    ^ VerticalStack new");
@@ -727,9 +852,394 @@ public static class TalkDSLMvuEmitter
         var expr = EmitWidgetExpression(page.RootContent, ctx, diagnostics, indentLevel: 1);
         if (ctx.UsesAppTheme)
             expr = EnsureUserAppThemeCascade(expr);
+        if (ctx.HasEasingGallery)
+            expr = WrapEasingGalleryWithEditor(expr);
+        if (ctx.HasDemoGallery)
+            expr = WrapDemoGalleryWithDrill(expr);
         // Keep #status in the model/footer only — an in-view Status label breaks visual parity with MAUI.
         sb.AppendLine($"    ^ {expr}");
         sb.AppendLine("]");
+    }
+
+    private static void EnsureDemoGalleryModel(PageEmitContext ctx)
+    {
+        var nav = ctx.EnsureProperty("NavigateTo");
+        if (string.IsNullOrWhiteSpace(nav.TalkDSLDefault) || nav.TalkDSLDefault == "''")
+            nav.TalkDSLDefault = "''";
+        var drill = ctx.EnsureProperty("DrillModel");
+        drill.TalkDSLDefault = "nil";
+    }
+
+    private static void EnsureFadeToAsyncModel(PageEmitContext ctx)
+    {
+        var phase = ctx.EnsureProperty("FadePhase");
+        phase.TalkDSLDefault = "''";
+        if (!ctx.PropsByKey.ContainsKey("status"))
+            ctx.EnsureProperty("Status").TalkDSLDefault = "'Ready'";
+    }
+
+    private static void EmitFadeToAsyncUpdateBranches(StringBuilder sb, HashSet<string> emittedBranches)
+    {
+        // MAUI OnClickedAsync: FadeToAsync(0) → Delay(1000) → FadeToAsync(1)
+        if (emittedBranches.Add("clickedAsync"))
+        {
+            sb.AppendLine("        #clickedAsync -> [");
+            sb.AppendLine("            | next |");
+            sb.AppendLine("            next := model at: #fadePhase putImmutable: 'out'.");
+            sb.AppendLine("            next := next at: #status putImmutable: 'Fading out…'.");
+            sb.AppendLine("            next withCmd: (Cmd batch: #(");
+            sb.AppendLine("                (Cmd animate: #botImg)");
+            sb.AppendLine("                (Cmd delay: 1000 key: #fadeGhost msg: #{ #type -> #sampleMsg. #msg -> #fadeGhostBack })");
+            sb.AppendLine("            ))");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("fadeGhostBack"))
+        {
+            sb.AppendLine("        #fadeGhostBack -> [");
+            sb.AppendLine("            | next |");
+            sb.AppendLine("            next := model at: #fadePhase putImmutable: 'in'.");
+            sb.AppendLine("            next := next at: #status putImmutable: 'Fading in…'.");
+            sb.AppendLine("            next withCmd: (Cmd batch: #(");
+            sb.AppendLine("                (Cmd animate: #botImg)");
+            sb.AppendLine("                (Cmd delay: 300 key: #fadeGhostDone msg: #{ #type -> #sampleMsg. #msg -> #fadeGhostDone })");
+            sb.AppendLine("            ))");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("fadeGhostDone"))
+        {
+            sb.AppendLine("        #fadeGhostDone -> [");
+            sb.AppendLine("            | next |");
+            sb.AppendLine("            next := model at: #fadePhase putImmutable: ''.");
+            sb.AppendLine("            next at: #status putImmutable: 'Ready'");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("sampleMsg"))
+        {
+            sb.AppendLine("        #sampleMsg -> [");
+            sb.AppendLine("            self update: (msg at: #msg) model: model");
+            sb.AppendLine("        ].");
+        }
+    }
+
+    private static void EmitDemoGalleryUpdateBranches(StringBuilder sb, HashSet<string> emittedBranches)
+    {
+        if (emittedBranches.Add("openDrill"))
+        {
+            sb.AppendLine("        #openDrill -> [");
+            sb.AppendLine("            | page next name |");
+            sb.AppendLine("            name := (msg at: #value) asString.");
+            sb.AppendLine("            page := self drillClassFor: name.");
+            sb.AppendLine("            next := model at: #status putImmutable: ('Open ' , name).");
+            sb.AppendLine("            next := next at: #navigateTo putImmutable: name.");
+            sb.AppendLine("            (page == nil) ifTrue: [ ^ next at: #drillModel putImmutable: nil ].");
+            sb.AppendLine("            next at: #drillModel putImmutable: (page new init)");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("closeDrill"))
+        {
+            sb.AppendLine("        #closeDrill -> [");
+            sb.AppendLine("            | next |");
+            sb.AppendLine("            next := model at: #navigateTo putImmutable: ''.");
+            sb.AppendLine("            next := next at: #drillModel putImmutable: nil.");
+            sb.AppendLine("            next at: #status putImmutable: 'Demos'");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("drillMsg"))
+        {
+            // Inline forward so the branch is not treated as a hollow TODO stub.
+            sb.AppendLine("        #drillMsg -> [");
+            sb.AppendLine("            | dest page res cmd drill next |");
+            sb.AppendLine("            dest := ((model at: #navigateTo) == nil) ifTrue: [ '' ] ifFalse: [ (model at: #navigateTo) asString ].");
+            sb.AppendLine("            (dest size = 0) ifTrue: [ ^ model ].");
+            sb.AppendLine("            page := self drillClassFor: dest.");
+            sb.AppendLine("            (page == nil) ifTrue: [ ^ model ].");
+            sb.AppendLine("            res := page new update: (msg at: #msg) model: (model at: #drillModel).");
+            sb.AppendLine("            cmd := res cmd.");
+            sb.AppendLine("            drill := (cmd == nil) ifTrue: [ res ] ifFalse: [ res model ].");
+            sb.AppendLine("            next := model at: #drillModel putImmutable: drill.");
+            sb.AppendLine("            (cmd == nil) ifTrue: [ ^ next ].");
+            sb.AppendLine("            next withCmd: cmd");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("sampleMsg"))
+        {
+            sb.AppendLine("        #sampleMsg -> [");
+            sb.AppendLine("            | nav dest page res cmd drill next inner |");
+            sb.AppendLine("            nav := ((model at: #navigateTo) == nil) ifTrue: [ '' ] ifFalse: [ (model at: #navigateTo) asString ].");
+            sb.AppendLine("            (nav size = 0) ifTrue: [ ^ self update: (msg at: #msg) model: model ].");
+            sb.AppendLine("            inner := msg at: #msg.");
+            sb.AppendLine("            dest := nav.");
+            sb.AppendLine("            page := self drillClassFor: dest.");
+            sb.AppendLine("            (page == nil) ifTrue: [ ^ model ].");
+            sb.AppendLine("            res := page new update: inner model: (model at: #drillModel).");
+            sb.AppendLine("            cmd := res cmd.");
+            sb.AppendLine("            drill := (cmd == nil) ifTrue: [ res ] ifFalse: [ res model ].");
+            sb.AppendLine("            next := model at: #drillModel putImmutable: drill.");
+            sb.AppendLine("            (cmd == nil) ifTrue: [ ^ next ].");
+            sb.AppendLine("            next withCmd: cmd");
+            sb.AppendLine("        ].");
+        }
+    }
+
+    private static string WrapDemoGalleryWithDrill(string galleryExpr)
+    {
+        return
+            "(((model at: #navigateTo) == nil) ifTrue: [ '' ] ifFalse: [ (model at: #navigateTo) asString ]) size > 0 ifTrue: [\n" +
+            "        self drillView: (model at: #navigateTo) asString model: model dispatch: dispatch\n" +
+            "    ] ifFalse: [\n" +
+            "        " + galleryExpr.Replace("\n", "\n        ") + "\n" +
+            "    ]";
+    }
+
+    private static void EmitDemoGalleryHelpers(string cls, PageEmitContext ctx, StringBuilder sb)
+    {
+        sb.AppendLine();
+        sb.AppendLine($"{cls} >> drillClassFor: name [");
+        sb.AppendLine("    <protocol: 'ui-views'>");
+        sb.AppendLine("    ^ name asString match: #{");
+        foreach (var demo in ctx.DemoEntries)
+        {
+            var appClass = DemoPageTypeToAppClass(demo.PageType);
+            var key = MauiNaming.EscapeSmalltalkString(demo.Title);
+            sb.AppendLine($"        {key} -> [ {appClass} ].");
+        }
+        sb.AppendLine("        #_ -> [ nil ]");
+        sb.AppendLine("    }");
+        sb.AppendLine("]");
+        sb.AppendLine();
+
+        sb.AppendLine($"{cls} >> openDrill: name status: statusText model: model [");
+        sb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        sb.AppendLine("    | page next |");
+        sb.AppendLine("    page := self drillClassFor: name.");
+        sb.AppendLine("    next := model at: #status putImmutable: statusText.");
+        sb.AppendLine("    next := next at: #navigateTo putImmutable: name.");
+        sb.AppendLine("    (page == nil) ifTrue: [ ^ next at: #drillModel putImmutable: nil ].");
+        sb.AppendLine("    ^ next at: #drillModel putImmutable: (page new init)");
+        sb.AppendLine("]");
+        sb.AppendLine();
+
+        sb.AppendLine($"{cls} >> forwardDrillMsg: inner model: model [");
+        sb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        sb.AppendLine("    | dest page res cmd drill next |");
+        sb.AppendLine("    dest := (model at: #navigateTo) asString.");
+        sb.AppendLine("    (dest size = 0) ifTrue: [ ^ model ].");
+        sb.AppendLine("    page := self drillClassFor: dest.");
+        sb.AppendLine("    (page == nil) ifTrue: [ ^ model ].");
+        sb.AppendLine("    res := page new update: inner model: (model at: #drillModel).");
+        sb.AppendLine("    cmd := res cmd.");
+        sb.AppendLine("    drill := (cmd == nil) ifTrue: [ res ] ifFalse: [ res model ].");
+        sb.AppendLine("    next := model at: #drillModel putImmutable: drill.");
+        sb.AppendLine("    (cmd == nil) ifTrue: [ ^ next ].");
+        sb.AppendLine("    ^ next withCmd: cmd");
+        sb.AppendLine("]");
+        sb.AppendLine();
+
+        sb.AppendLine($"{cls} >> drillView: name model: model dispatch: dispatch [");
+        sb.AppendLine("    <protocol: 'ui-views'>");
+        sb.AppendLine("    | page body |");
+        sb.AppendLine("    page := self drillClassFor: name.");
+        sb.AppendLine("    (page == nil) ifTrue: [");
+        sb.AppendLine("        ^ Label new text: ('Unknown drill ' , name); color: '#B00020'; yourself");
+        sb.AppendLine("    ].");
+        sb.AppendLine("    body := page new");
+        sb.AppendLine("        view: (model at: #drillModel)");
+        sb.AppendLine("        dispatch: [ :m | dispatch value: #{ #type -> #drillMsg. #msg -> m } ].");
+        sb.AppendLine("    ^ DockPanel new");
+        sb.AppendLine("        backgroundColor: '#FFFFFF';");
+        sb.AppendLine("        add: (HorizontalStack new");
+        sb.AppendLine("            dock: #top;");
+        sb.AppendLine("            padding: 10;");
+        sb.AppendLine("            spacing: 12;");
+        sb.AppendLine("            backgroundColor: '#FFFFFF';");
+        sb.AppendLine("            add: (Button new");
+        sb.AppendLine("                text: 'Back';");
+        sb.AppendLine("                padding: 8;");
+        sb.AppendLine("                cornerRadius: 8;");
+        sb.AppendLine("                backgroundColor: '#F2F2F7';");
+        sb.AppendLine("                foregroundColor: '#1C1C1E';");
+        sb.AppendLine("                onTap: [ dispatch value: #closeDrill ];");
+        sb.AppendLine("                yourself);");
+        sb.AppendLine("            add: (Label new text: name; alignment: #center; fontSize: 17; bold; color: '#1C1C1E'; yourself);");
+        sb.AppendLine("            yourself);");
+        sb.AppendLine("        add: body;");
+        sb.AppendLine("        yourself");
+        sb.AppendLine("]");
+    }
+
+    private static string DemoPageTypeToAppClass(string pageType)
+    {
+        var name = pageType.Trim();
+        if (name.EndsWith("App", StringComparison.Ordinal))
+            return name;
+        return name + "App";
+    }
+
+    private static IEnumerable<string> EmitDemoGalleryCards(PageEmitContext ctx, int indentLevel)
+    {
+        var pad = new string(' ', indentLevel * 4);
+        var inner = new string(' ', (indentLevel + 1) * 4);
+        var deeper = new string(' ', (indentLevel + 2) * 4);
+        foreach (var demo in ctx.DemoEntries)
+        {
+            var title = MauiNaming.EscapeSmalltalkString(demo.Title);
+            var desc = MauiNaming.EscapeSmalltalkString(demo.Description);
+            var glyph = MauiNaming.EscapeSmalltalkString(
+                string.IsNullOrWhiteSpace(demo.Title) ? "?" : demo.Title.Trim()[..1].ToUpperInvariant());
+            var sb = new StringBuilder();
+            sb.AppendLine("Card new");
+            sb.AppendLine($"{pad}padding: 14;");
+            sb.AppendLine($"{pad}cornerRadius: 16;");
+            sb.AppendLine($"{pad}backgroundColor: '#FFFFFF';");
+            sb.AppendLine($"{pad}borderColor: '#E3E0EC';");
+            sb.AppendLine($"{pad}borderThickness: 1;");
+            sb.AppendLine($"{pad}onTap: [ dispatch value: #{{ #type -> #openDrill. #value -> {title} }} ];");
+            sb.AppendLine($"{pad}add: (HorizontalStack new");
+            sb.AppendLine($"{inner}spacing: 14;");
+            sb.AppendLine($"{inner}add: (Card new");
+            sb.AppendLine($"{deeper}width: 44;");
+            sb.AppendLine($"{deeper}height: 44;");
+            sb.AppendLine($"{deeper}cornerRadius: 12;");
+            sb.AppendLine($"{deeper}padding: 0;");
+            sb.AppendLine($"{deeper}borderThickness: 0;");
+            sb.AppendLine($"{deeper}backgroundColor: '#EC4899';");
+            sb.AppendLine($"{deeper}add: (Label new text: {glyph}; alignment: #center; fontSize: 18; bold; color: #white; yourself);");
+            sb.AppendLine($"{deeper}yourself);");
+            sb.AppendLine($"{inner}add: (VerticalStack new");
+            sb.AppendLine($"{deeper}spacing: 2;");
+            sb.AppendLine($"{deeper}add: (Label new text: {title}; fontSize: 17; bold; color: '#1C1C1E'; yourself);");
+            sb.AppendLine($"{deeper}add: (Label new text: {desc}; fontSize: 13; color: '#6B7280'; yourself);");
+            sb.AppendLine($"{deeper}yourself);");
+            sb.AppendLine($"{inner}add: (Label new text: '›'; fontSize: 22; color: '#9CA3AF'; yourself);");
+            sb.AppendLine($"{inner}yourself);");
+            sb.Append($"{pad}yourself");
+            yield return sb.ToString().TrimEnd();
+        }
+    }
+
+    private static void EnsureEasingGalleryModel(PageEmitContext ctx)
+    {
+        ctx.EnsureProperty("ShowEditor", isBoolean: true);
+        ctx.EnsureProperty("EditorTitle").TalkDSLDefault = "''";
+        ctx.EnsureProperty("EditorEasing").TalkDSLDefault = "'Linear'";
+        ctx.EnsureProperty("EditorPathData").TalkDSLDefault = "''";
+        ctx.EnsureProperty("EditorPathStroke").TalkDSLDefault = "'#EC4899'";
+        ctx.EnsureProperty("IsPlaying", isBoolean: true);
+        var duration = ctx.EnsureProperty("Duration");
+        duration.TalkDSLDefault = "2500";
+        ctx.EditableKeys.Add(duration.Key);
+        var rate = ctx.EnsureProperty("Rate");
+        rate.TalkDSLDefault = "16";
+        ctx.EditableKeys.Add(rate.Key);
+        var looping = ctx.EnsureProperty("IsLooping", isBoolean: true);
+        ctx.EditableKeys.Add(looping.Key);
+        var playEpoch = ctx.EnsureProperty("PlayEpoch");
+        playEpoch.TalkDSLDefault = "0";
+        var resetEpoch = ctx.EnsureProperty("ResetEpoch");
+        resetEpoch.TalkDSLDefault = "0";
+    }
+
+    private static bool TreeContainsElement(MauiXamlNode? node, string elementName)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals(elementName, StringComparison.OrdinalIgnoreCase))
+            return true;
+        foreach (var child in node.Children)
+        {
+            if (TreeContainsElement(child, elementName))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Gallery ↔ inline easing editor (MAUI double-tap → <c>EasingEditorPage</c>).
+    /// </summary>
+    private static string WrapEasingGalleryWithEditor(string galleryExpr)
+    {
+        return
+            "((model at: #showEditor) == true) ifTrue: [\n" +
+            "        " + EmitInlineEasingEditorView(includeBackButton: true).Replace("\n", "\n        ") + "\n" +
+            "    ] ifFalse: [\n" +
+            "        " + galleryExpr.Replace("\n", "\n        ") + "\n" +
+            "    ]";
+    }
+
+    private static string EmitInlineEasingEditorView(bool includeBackButton)
+    {
+        var backLine = includeBackButton
+            ? "                    add: (Button new text: '← Easings'; onTap: [ dispatch value: #closeEasingEditor ]; foregroundColor: '#007AFF'; backgroundColor: '#00000000'; yourself);\n"
+            : "";
+        // Verbatim string — ST `#{}` dicts must not be parsed as C# interpolation holes.
+        var body = @"
+ScrollView new
+    add: (VerticalStack new
+        spacing: 16;
+        padding: 20;
+__BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12; color: '#7C3AED'; yourself);
+        add: (Label new text: (model at: #editorTitle) asString; fontSize: 28; bold; yourself);
+        add: (Label new text: 'An Animation with two child animations moves the tile using this easing. Tap play, then try another duration, rate, or looping.'; fontSize: 16; color: '#5B5670'; yourself);
+        add: (Card new
+            padding: 0;
+            cornerRadius: 16;
+            backgroundColor: '#FFFFFF';
+            borderColor: '#E3E0EC';
+            strokeThickness: 1;
+            add: (VerticalStack new
+                spacing: 0;
+                add: (Path new
+                    data: (model at: #editorPathData) asString;
+                    stroke: (model at: #editorPathStroke) asString;
+                    strokeThickness: 2.5;
+                    width: 280;
+                    height: 180;
+                    yourself);
+                add: (EasingTrack new
+                    easing: (model at: #editorEasing) asString;
+                    durationMs: (model at: #duration);
+                    rateMs: (model at: #rate);
+                    isPlaying: ((model at: #isPlaying) == true);
+                    isLooping: ((model at: #isLooping) == true);
+                    playEpoch: (model at: #playEpoch);
+                    resetEpoch: (model at: #resetEpoch);
+                    onDone: [ dispatch value: #easingPlayDone ];
+                    height: 80;
+                    yourself);
+                yourself);
+            yourself);
+        add: (Card new
+            padding: 16;
+            cornerRadius: 16;
+            backgroundColor: '#FFFFFF';
+            add: (VerticalStack new
+                spacing: 12;
+                add: (HorizontalStack new
+                    spacing: 16;
+                    alignment: #center;
+                    add: (Button new text: 'Reset'; onTap: [ dispatch value: #resetEasing ]; backgroundColor: '#5B21B6'; foregroundColor: '#FFFFFF'; cornerRadius: 24; padding: 12; yourself);
+                    add: (Button new text: (((model at: #isPlaying) == true) ifTrue: [ 'Pause' ] ifFalse: [ 'Play' ]); onTap: [ dispatch value: #playEasing ]; backgroundColor: '#BE185D'; foregroundColor: '#FFFFFF'; cornerRadius: 24; padding: 12; yourself);
+                    yourself);
+                add: (Label new text: 'Duration'; yourself);
+                add: (Slider new value: (model at: #duration); min: 0; max: 3000; onChange: [ :val | dispatch value: #{ #type -> #setDuration. #value -> val } ]; yourself);
+                add: (Label new text: ((model at: #duration) asString , ' ms'); yourself);
+                add: (Label new text: 'Rate'; yourself);
+                add: (TextField new text: (model at: #rate) asString; onChange: [ :val | dispatch value: #{ #type -> #setRate. #value -> val } ]; yourself);
+                add: (HorizontalStack new
+                    spacing: 12;
+                    add: (Label new text: 'Loop'; yourself);
+                    add: (Switch new isOn: (model at: #isLooping); onChange: [ :val | dispatch value: #{ #type -> #setIsLooping. #value -> val } ]; yourself);
+                    yourself);
+                yourself);
+            yourself);
+        yourself);
+    yourself".TrimStart();
+        return body.Replace("__BACK__", backLine, StringComparison.Ordinal).Trim();
     }
 
     private static bool TreeHasAppThemeMarkup(MauiXamlNode? node)
@@ -885,6 +1395,14 @@ public static class TalkDSLMvuEmitter
             el.Equals("CanvasView", StringComparison.OrdinalIgnoreCase))
             return EmitDrawingView(node, ctx, diagnostics);
 
+        // Animations sample EasingCard → first-class gallery card (curve + tap preview + editor).
+        if (el.Equals("EasingCard", StringComparison.OrdinalIgnoreCase))
+            return EmitEasingCard(node, ctx, diagnostics);
+
+        // MAUI Shapes Path → TalkDSL Path (curve data); do not collapse to Spacer.
+        if (el.Equals("Path", StringComparison.OrdinalIgnoreCase))
+            return EmitPathWidget(node, ctx, diagnostics);
+
         // Common MAUI controls without a 1:1 widget → declarative stand-ins (no Gap Label).
         if (TryEmitDeclarativeStandIn(el, node, ctx, diagnostics, out var standIn))
             return standIn;
@@ -917,7 +1435,7 @@ public static class TalkDSLMvuEmitter
             "CollectionView" or "ListView" or "CarouselView" => "ListView",
             "Picker" => "Picker",
             "Image" => "Image",
-            "BoxView" or "Line" or "Path" => "Spacer",
+            "BoxView" or "Line" => "Spacer",
             _ => null
         };
 
@@ -1386,6 +1904,15 @@ public static class TalkDSLMvuEmitter
                 if (TryExtractColor(node, "tintColor", out var imgTint) ||
                     TryExtractColor(node, "TintColor", out imgTint))
                     cascades.Add($"tintColor: {imgTint}");
+                if (ctx.HasFadeToAsyncDemo)
+                {
+                    // MAUI FadePage BotImg.FadeToAsync — animationKey + phase-driven fadeTo.
+                    cascades.Add("animationKey: #botImg");
+                    cascades.Add(
+                        "animate: ((((model at: #fadePhase) asString) = 'out') ifTrue: [ #{ #kind -> #fadeTo. #from -> 1. #to -> 0. #ms -> 250 } ] ifFalse: [ (((model at: #fadePhase) asString) = 'in') ifTrue: [ #{ #kind -> #fadeTo. #from -> 0. #to -> 1. #ms -> 250 } ] ifFalse: [ nil ] ])");
+                    if (!cascades.Any(c => c.StartsWith("alignment:", StringComparison.Ordinal)))
+                        cascades.Add("alignment: #center");
+                }
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                 AppendHoistedAnimations(node, cascades);
                 break;
@@ -1566,11 +2093,52 @@ public static class TalkDSLMvuEmitter
                         else if (node.Attributes.ContainsKey("Shadow") ||
                                  node.Children.Any(c => c.ElementName.Contains("Shadow", StringComparison.OrdinalIgnoreCase)))
                             cascades.Add("elevation: 4");
+
+                        // Border.Background LinearGradientBrush → Card fill gradient.
+                        if (node.Attributes.TryGetValue("ssFillStart", out var cardFillStart) &&
+                            node.Attributes.TryGetValue("ssFillEnd", out var cardFillEnd) &&
+                            !string.IsNullOrWhiteSpace(cardFillStart) &&
+                            !string.IsNullOrWhiteSpace(cardFillEnd))
+                        {
+                            cascades.Add(
+                                $"backgroundBrushStart: {MauiNaming.EscapeSmalltalkString(cardFillStart.Trim())}");
+                            cascades.Add(
+                                $"backgroundBrushEnd: {MauiNaming.EscapeSmalltalkString(cardFillEnd.Trim())}");
+                        }
+
+                        if (TryExtractColor(node, "BorderColor", out var cardBorder) ||
+                            TryExtractColor(node, "Stroke", out cardBorder))
+                            cascades.Add($"borderColor: {cardBorder}");
+
+                        if (TryExtractFirstNumber(node, "StrokeThickness", out var strokeTh))
+                            cascades.Add($"borderThickness: {strokeTh}");
+                        else if (node.Attributes.TryGetValue("StrokeThickness", out var strokeThLit) &&
+                                 strokeThLit.Equals("0", StringComparison.Ordinal))
+                            cascades.Add("borderThickness: 0");
                     }
 
                     // TouchBehavior / ImageTouchBehavior hoist onto layouts and cards.
                     AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                     AppendHoistedAnimations(node, cascades);
+                }
+
+                // BindableLayout.ItemsSource + DemoInfo rows → tappable gallery cards.
+                if (widgetClass == "VerticalStack" &&
+                    ctx.HasDemoGallery &&
+                    (node.HasItemTemplate ||
+                     (node.Bindings.TryGetValue("ItemsSource", out var demoItems) &&
+                      demoItems.Path.Equals("Demos", StringComparison.OrdinalIgnoreCase))))
+                {
+                    foreach (var demoCard in EmitDemoGalleryCards(ctx, indentLevel + 1))
+                        cascades.Add($"add: ({demoCard})");
+                    diagnostics.Add(new MauiMigrationDiagnostic(
+                        MauiDiagnosticSeverity.Info,
+                        node.SourceFile,
+                        node.Line,
+                        "BindableLayout.Demos",
+                        $"Emitted {ctx.DemoEntries.Count} DemoInfo gallery card(s) with openDrill navigation.",
+                        "Code-behind DemoInfo + NavigateCommand → TalkDSL drillView:/openDrill:."));
+                    break;
                 }
 
                 foreach (var child in node.Children)
@@ -1871,8 +2439,7 @@ public static class TalkDSLMvuEmitter
                 "Card new height: 160; cornerRadius: 8; backgroundColor: '#1C1C1E'; padding: 12; add: (Label new text: 'Media'; alignment: #center; color: '#FFFFFF'; yourself); yourself",
             "Expander" =>
                 "VerticalStack new spacing: 4; add: (Button new text: 'Expand'; yourself); yourself",
-            "Ellipse" =>
-                "Card new width: 100; height: 100; cornerRadius: 50; backgroundColor: '#90CAF9'; yourself",
+            "Ellipse" => EmitEllipseStandIn(node),
             "WebView" =>
                 "Card new height: 200; cornerRadius: 8; padding: 12; add: (Label new text: 'WebView'; alignment: #center; yourself); yourself",
             "MyView" or "MyViewLazyView" or "CustomLazyView" =>
@@ -1931,6 +2498,166 @@ public static class TalkDSLMvuEmitter
         return
             $"Label new text: {MauiNaming.EscapeSmalltalkString(caption)}; " +
             $"visible: ({visibleExpr}); color: '#888888'; yourself";
+    }
+
+    /// <summary>
+    /// MAUI Animations sample <c>EasingCard</c> → first-class TalkDSL <c>EasingCard</c>
+    /// (curve Path + axis/box preview on tap + double-tap editor).
+    /// </summary>
+    private static string EmitEasingCard(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        ctx.WidgetsMapped++;
+        ctx.HasEasingGallery = true;
+        EnsureEasingGalleryModel(ctx);
+
+        var title = "Easing";
+        if (node.Attributes.TryGetValue("CardTitle", out var titleAttr) &&
+            !string.IsNullOrWhiteSpace(titleAttr))
+            title = titleAttr.Trim();
+
+        var easing = "Linear";
+        if (node.Attributes.TryGetValue("EasingStyle", out var easingAttr) &&
+            !string.IsNullOrWhiteSpace(easingAttr))
+            easing = ExtractEasingName(easingAttr);
+
+        var pathChild = node.Children.FirstOrDefault(c =>
+            c.ElementName.Equals("Path", StringComparison.OrdinalIgnoreCase));
+        var pathData = "";
+        if (pathChild is not null &&
+            pathChild.Attributes.TryGetValue("Data", out var dataAttr) &&
+            !string.IsNullOrWhiteSpace(dataAttr))
+            pathData = dataAttr.Trim();
+
+        var pathStroke = ResolvePathStrokeLiteral(pathChild);
+        var titleLit = MauiNaming.EscapeSmalltalkString(title);
+        var pathLit = MauiNaming.EscapeSmalltalkString(pathData);
+        var easingIdent = new string(easing.Where(ch => char.IsLetterOrDigit(ch) || ch == '_').ToArray());
+        if (string.IsNullOrWhiteSpace(easingIdent))
+            easingIdent = "Linear";
+
+        var cascades = new List<string>
+        {
+            $"title: {titleLit}",
+            $"easing: #{easingIdent}",
+            $"pathData: {pathLit}",
+            $"pathStroke: {pathStroke}",
+            "width: 140",
+            "height: 140",
+            "cornerRadius: 16",
+            "backgroundColor: '#FFFFFF'",
+            "borderColor: '#E3E0EC'",
+            "strokeThickness: 1",
+            "onDoubleTap: [ dispatch value: #{" +
+            $" #type -> #openEasingEditor. #title -> {titleLit}. #easing -> '{easingIdent}'. " +
+            $"#pathData -> {pathLit}. #pathStroke -> {pathStroke} " +
+            "} ]"
+        };
+
+        AppendCommonVisualProps(node, cascades, diagnostics);
+
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            "EasingCard",
+            "MAUI sample <EasingCard> → TalkDSL EasingCard (Path curve, tap axis/box preview, double-tap editor).",
+            "Live/desktop host BuildEasingCardControl; EasingTrack for editor play strip."));
+
+        return "EasingCard new " + string.Join("; ", cascades) + "; yourself";
+    }
+
+    private static string ResolvePathStrokeLiteral(MauiXamlNode? pathNode)
+    {
+        if (pathNode is null)
+            return "'#EC4899'";
+
+        static bool IsMarkupOrResource(string? raw)
+            => !string.IsNullOrWhiteSpace(raw) &&
+               (raw.Contains('{', StringComparison.Ordinal) ||
+                raw.Contains("StaticResource", StringComparison.OrdinalIgnoreCase) ||
+                raw.Contains("AppThemeBinding", StringComparison.OrdinalIgnoreCase) ||
+                raw.Contains("Gradient", StringComparison.OrdinalIgnoreCase));
+
+        if (pathNode.Attributes.TryGetValue("Stroke", out var strokeRaw) && IsMarkupOrResource(strokeRaw))
+            return "'#EC4899'";
+        if (pathNode.Attributes.TryGetValue("Color", out var colorRaw) && IsMarkupOrResource(colorRaw))
+            return "'#EC4899'";
+
+        if (TryExtractColor(pathNode, "Stroke", out var solid) ||
+            TryExtractColor(pathNode, "Color", out solid))
+        {
+            // TryExtractColor accepts any string — reject unresolved markup leftovers.
+            if (!solid.Contains('{', StringComparison.Ordinal) &&
+                !solid.Contains("StaticResource", StringComparison.OrdinalIgnoreCase))
+                return solid;
+        }
+
+        if (pathNode.Attributes.TryGetValue("ssStrokeStart", out var start) &&
+            !string.IsNullOrWhiteSpace(start) &&
+            !IsMarkupOrResource(start))
+            return MauiNaming.EscapeSmalltalkString(start.Trim());
+
+        return "'#EC4899'";
+    }
+
+    private static string EmitPathWidget(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        ctx.WidgetsMapped++;
+        var cascades = new List<string>();
+        if (node.Attributes.TryGetValue("Data", out var data) && !string.IsNullOrWhiteSpace(data))
+            cascades.Add($"data: {MauiNaming.EscapeSmalltalkString(data.Trim())}");
+        else if (node.Bindings.TryGetValue("Data", out var dataBind) && dataBind.Path != ".")
+        {
+            var prop = ctx.EnsureProperty(dataBind.Path);
+            cascades.Add($"data: (model at: #{prop.Key}) asString");
+        }
+
+        cascades.Add($"stroke: {ResolvePathStrokeLiteral(node)}");
+        if (TryExtractFirstNumber(node, "StrokeThickness", out var thickness))
+            cascades.Add($"strokeThickness: {thickness}");
+        else
+            cascades.Add("strokeThickness: 2.5");
+        if (TryExtractFirstNumber(node, "WidthRequest", out var width))
+            cascades.Add($"width: {width}");
+        else
+            cascades.Add("width: 124");
+        if (TryExtractFirstNumber(node, "HeightRequest", out var height))
+            cascades.Add($"height: {height}");
+        else
+            cascades.Add("height: 84");
+
+        AppendCommonVisualProps(node, cascades, diagnostics);
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            "Path",
+            "MAUI <Path> → TalkDSL Path (SVG-ish data: + stroke:).",
+            "Host StreamGeometry.Parse; Stretch Uniform."));
+
+        return "Path new " + string.Join("; ", cascades) + "; yourself";
+    }
+
+    /// <summary>
+    /// Parse MAUI <c>EasingStyle="{x:Static Easing.BounceIn}"</c> / bare names into a host easing key.
+    /// </summary>
+    private static string ExtractEasingName(string raw)
+    {
+        var trimmed = raw.Trim();
+        var match = System.Text.RegularExpressions.Regex.Match(
+            trimmed,
+            @"\.([A-Za-z][A-Za-z0-9_]*)\s*\}?\s*$");
+        if (match.Success)
+            return match.Groups[1].Value;
+        if (trimmed.StartsWith('{', StringComparison.Ordinal))
+            return "Linear";
+        return trimmed.TrimStart('#').Trim();
     }
 
     /// <summary>
@@ -2175,6 +2902,134 @@ public static class TalkDSLMvuEmitter
         return MauiNaming.EscapeSmalltalkString(t);
     }
 
+    private static string EmitEllipseStandIn(MauiXamlNode node)
+    {
+        var w = TryExtractFirstNumber(node, "WidthRequest", out var width) ? width : "100";
+        var h = TryExtractFirstNumber(node, "HeightRequest", out var height) ? height : "100";
+        var radius = "50";
+        if (double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out var wd) &&
+            double.TryParse(h, NumberStyles.Float, CultureInfo.InvariantCulture, out var hd))
+        {
+            radius = (Math.Min(wd, hd) / 2.0).ToString(CultureInfo.InvariantCulture);
+        }
+
+        var parts = new List<string>
+        {
+            $"width: {w}",
+            $"height: {h}",
+            $"cornerRadius: {radius}",
+            $"borderThickness: 0"
+        };
+
+        // Catalog encodes RadialGradientBrush StageGlow as radial:#center:#edge.
+        var fillRaw = node.Attributes.TryGetValue("Fill", out var fr) ? fr.Trim()
+            : node.Attributes.TryGetValue("BackgroundColor", out var bg) ? bg.Trim() : "";
+        if (TryParseRadialFill(fillRaw, out var radialCenter, out var radialEdge))
+        {
+            parts.Add($"backgroundBrushStart: {MauiNaming.EscapeSmalltalkString(radialCenter)}");
+            parts.Add($"backgroundBrushEnd: {MauiNaming.EscapeSmalltalkString(radialEdge)}");
+            parts.Add("fillKind: #radial");
+        }
+        else if (TryExtractColor(node, "Fill", out var fillColor) ||
+                 TryExtractColor(node, "BackgroundColor", out fillColor))
+        {
+            parts.Add($"backgroundColor: {fillColor}");
+        }
+        else
+        {
+            parts.Add("backgroundColor: '#90CAF9'");
+        }
+
+        if (TryMapAlignment(node, out var align))
+            parts.Add($"alignment: #{align}");
+        if (node.Attributes.TryGetValue("Margin", out var margin) && !string.IsNullOrWhiteSpace(margin))
+            parts.Add($"margin: {MauiNaming.EscapeSmalltalkString(margin.Trim())}");
+        return "Card new " + string.Join("; ", parts) + "; yourself";
+    }
+
+    /// <summary>Parse catalog <c>radial:#59EC4899:#00EC4899</c> StageGlow encoding.</summary>
+    private static bool TryParseRadialFill(string? raw, out string center, out string edge)
+    {
+        center = "";
+        edge = "";
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var t = raw.Trim().Trim('\'', '"');
+        if (!t.StartsWith("radial:", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var body = t["radial:".Length..];
+        var parts = body.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2) return false;
+        center = parts[0];
+        edge = parts[1];
+        return center.Length > 0 && edge.Length > 0;
+    }
+
+    private static bool IsDecorativeOverlayShape(MauiXamlNode node) =>
+        node.ElementName.Equals("Ellipse", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Demo-stage cells: Ellipse glow + Image share a Grid cell (Fade/Rotate/Scale/Translate).
+    /// Hero banners (Ellipse + text Grid) stay collapsed.
+    /// </summary>
+    private static bool IsStageSubject(MauiXamlNode node) =>
+        node.ElementName.Equals("Image", StringComparison.OrdinalIgnoreCase) ||
+        node.ElementName.Equals("ImageButton", StringComparison.OrdinalIgnoreCase) ||
+        node.ElementName.Equals("BoxView", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Same-cell Grid overlays (hero Ellipses + content) keep the last non-decorative child
+    /// so remigrate does not emit blue circles beside the hero copy.
+    /// Stage glow Ellipses behind Images are emitted as Overlay instead.
+    /// </summary>
+    private static List<(MauiXamlNode? Primary, MauiXamlNode? StageGlow)> CollapseOverlayCells(
+        IEnumerable<MauiXamlNode> cells)
+    {
+        return cells
+            .GroupBy(c => c.GridColumn)
+            .OrderBy(g => g.Key)
+            .Select(g =>
+            {
+                var list = g.ToList();
+                var glow = list.LastOrDefault(IsDecorativeOverlayShape);
+                var primary = list.Where(c => !IsDecorativeOverlayShape(c)).LastOrDefault()
+                              ?? list.Last();
+                // Keep Ellipse only when it backlights a stage Image (StageGlow pattern).
+                if (glow is not null && list.Any(IsStageSubject))
+                    return (primary, glow);
+                return (primary, (MauiXamlNode?)null);
+            })
+            .ToList();
+    }
+
+    private static string EmitStageOverlay(
+        MauiXamlNode glow,
+        MauiXamlNode content,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        var pad = new string(' ', (indentLevel + 1) * 4);
+        var glowExpr = EmitWidgetExpression(glow, ctx, diagnostics, indentLevel + 1);
+        var contentExpr = EmitWidgetExpression(content, ctx, diagnostics, indentLevel + 1);
+        // Size Overlay to the glow so the pink disc frames the image.
+        var w = TryExtractFirstNumber(glow, "WidthRequest", out var width) ? width : "260";
+        var h = TryExtractFirstNumber(glow, "HeightRequest", out var height) ? height : "260";
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            glow.SourceFile,
+            glow.Line,
+            "Ellipse.StageGlow",
+            "MAUI stage Ellipse + Image same-cell Grid → Overlay (pink glow behind subject).",
+            "RadialGradientBrush StageGlow resolves to center stop color on remigrate."));
+        return
+            "Overlay new\n" +
+            $"{pad}width: {w};\n" +
+            $"{pad}height: {h};\n" +
+            $"{pad}add: ({glowExpr});\n" +
+            $"{pad}add: ({contentExpr});\n" +
+            $"{pad}yourself";
+    }
+
     private static string EmitGridAsStacks(
         MauiXamlNode grid,
         PageEmitContext ctx,
@@ -2205,10 +3060,13 @@ public static class TalkDSLMvuEmitter
         var starColCount = CountStarColumns(grid);
         foreach (var rowGroup in rows)
         {
-            var orderedCols = rowGroup.OrderBy(c => c.GridColumn).ToList();
+            var orderedCols = CollapseOverlayCells(rowGroup.OrderBy(c => c.GridColumn));
             if (orderedCols.Count == 1)
             {
-                var childExpr = EmitWidgetExpression(orderedCols[0], ctx, diagnostics, indentLevel + 1);
+                var (primary, glow) = orderedCols[0];
+                var childExpr = glow is not null && primary is not null
+                    ? EmitStageOverlay(glow, primary, ctx, diagnostics, indentLevel + 1)
+                    : EmitWidgetExpression(primary!, ctx, diagnostics, indentLevel + 1);
                 sb.AppendLine($"{pad}add: ({childExpr});");
             }
             else
@@ -2218,7 +3076,7 @@ public static class TalkDSLMvuEmitter
                 // MAUI *,*,* Grid rows → DockPanel equalChildren (spread), not left-packed HorizontalStack.
                 var useEqualCols = starColCount >= 2;
                 var colCount = useEqualCols
-                    ? Math.Max(starColCount, orderedCols.Max(c => c.GridColumn) + 1)
+                    ? Math.Max(starColCount, orderedCols.Max(c => c.Primary?.GridColumn ?? 0) + 1)
                     : orderedCols.Count;
                 if (useEqualCols)
                 {
@@ -2229,13 +3087,17 @@ public static class TalkDSLMvuEmitter
                     else
                         rowSb.AppendLine($"{colPad}spacing: 8;");
                     var byCol = orderedCols
-                        .GroupBy(c => c.GridColumn)
-                        .ToDictionary(g => g.Key, g => g.First());
+                        .Select((cell, idx) => (cell, idx))
+                        .ToDictionary(
+                            t => t.cell.Primary?.GridColumn ?? t.idx,
+                            t => t.cell);
                     for (var col = 0; col < colCount; col++)
                     {
                         if (byCol.TryGetValue(col, out var cell))
                         {
-                            var cellExpr = EmitWidgetExpression(cell, ctx, diagnostics, indentLevel + 2);
+                            var cellExpr = cell.StageGlow is not null && cell.Primary is not null
+                                ? EmitStageOverlay(cell.StageGlow, cell.Primary, ctx, diagnostics, indentLevel + 2)
+                                : EmitWidgetExpression(cell.Primary!, ctx, diagnostics, indentLevel + 2);
                             rowSb.AppendLine($"{colPad}add: ({cellExpr});");
                         }
                         else
@@ -2253,7 +3115,9 @@ public static class TalkDSLMvuEmitter
                         rowSb.AppendLine($"{colPad}spacing: 8;");
                     foreach (var cell in orderedCols)
                     {
-                        var cellExpr = EmitWidgetExpression(cell, ctx, diagnostics, indentLevel + 2);
+                        var cellExpr = cell.StageGlow is not null && cell.Primary is not null
+                            ? EmitStageOverlay(cell.StageGlow, cell.Primary, ctx, diagnostics, indentLevel + 2)
+                            : EmitWidgetExpression(cell.Primary!, ctx, diagnostics, indentLevel + 2);
                         rowSb.AppendLine($"{colPad}add: ({cellExpr});");
                     }
                 }

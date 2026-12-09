@@ -34,6 +34,23 @@ Anim class >> fadeTo: to from: from ms: ms [
     ^ #{ #kind -> #fadeTo. #from -> from. #to -> to. #ms -> ms }
 ]
 
+Anim class >> slideUp [
+    ^ #{ #kind -> #slideUp. #to -> 120. #ms -> 220 }
+]
+
+Anim class >> slideUpTo: to ms: ms easing: easing [
+    "MAUI EasingCard / TranslateTo with Easing — host ApplyEasing on #slideUp."
+    ^ #{ #kind -> #slideUp. #to -> to. #ms -> ms. #easing -> easing }
+]
+
+Anim class >> slideDown [
+    ^ #{ #kind -> #slideDown. #to -> 120. #ms -> 220 }
+]
+
+Anim class >> slideDownTo: to ms: ms easing: easing [
+    ^ #{ #kind -> #slideDown. #to -> to. #ms -> ms. #easing -> easing }
+]
+
 Anim class >> backgroundColorTo: bg textColor: fg ms: ms easing: easing rate: rate [
     ^ #{ #kind -> #colorTo. #background -> bg. #foreground -> fg. #ms -> ms. #easing -> easing. #rate -> rate }
 ]

@@ -153,6 +153,9 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("SemanticOrderView", subjects);
         Assert.Contains("RatingViewXaml", subjects);
         Assert.Contains("ChangeStateWithAnimation", subjects);
+        Assert.Contains("EasingCard", subjects);
+        Assert.Contains("AnimationsHome", subjects);
+        Assert.Contains("FadeToAsync", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -2683,11 +2686,190 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "EasingCard" => (
+                "EasingsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:controls="clr-namespace:Test.Controls"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.EasingsPage"
+                             x:DataType="local:EasingsViewModel">
+                    <VerticalStackLayout Spacing="12">
+                        <controls:EasingCard CardTitle="BounceIn"
+                                             EasingStyle="{x:Static Easing.BounceIn}">
+                            <Path Data="M1 84c39 1 82.75 1 123-83"
+                                  Stroke="Pink" />
+                        </controls:EasingCard>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class EasingsViewModel { }
+                """),
+
+            "AnimationsHome" => (
+                "MainPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             xmlns:models="clr-namespace:Test.Models"
+                             x:Class="Test.MainPage"
+                             x:DataType="local:MainPage"
+                             Title="Animations">
+                    <ScrollView>
+                        <VerticalStackLayout Padding="20" Spacing="10">
+                            <Border StrokeThickness="0" StrokeShape="RoundRectangle 28" Padding="0">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#4521C2" Offset="0" />
+                                        <GradientStop Color="#2563EB" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <Grid>
+                                    <Ellipse Fill="#1AFFFFFF" WidthRequest="240" HeightRequest="240" />
+                                    <Label Text="Animations" TextColor="White" FontSize="28" />
+                                </Grid>
+                            </Border>
+                            <Label Text="Demos" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Demos}" Spacing="10">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="models:DemoInfo">
+                                        <Border>
+                                            <Label Text="{Binding Title}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Windows.Input;
+                using Test.Models;
+                public partial class MainPage
+                {
+                    public MainPage() { BindingContext = this; }
+                    public IReadOnlyList<DemoInfo> Demos { get; } =
+                    [
+                        new("Fade", "FadeToAsync animates Opacity", "x", typeof(FadePage)),
+                        new("Easings", "Built-in and custom Easing functions", "y", typeof(EasingsPage)),
+                    ];
+                    public ICommand NavigateCommand { get; } = new Command<Type>(_ => { });
+                }
+                public class FadePage : ContentPage { }
+                public class EasingsPage : ContentPage { }
+                namespace Test.Models;
+                public record DemoInfo(string Title, string Description, string Glyph, Type PageType);
+                """),
+
+            "FadeToAsync" => (
+                "FadePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.FadePage"
+                             Title="Fade">
+                    <VerticalStackLayout Padding="20" Spacing="16">
+                        <Border Style="{StaticResource DemoSurface}">
+                            <Grid RowDefinitions="*,Auto" RowSpacing="16">
+                                <Ellipse Fill="{StaticResource StageGlow}"
+                                         WidthRequest="260"
+                                         HeightRequest="260"
+                                         HorizontalOptions="Center"
+                                         VerticalOptions="Center" />
+                                <Image x:Name="BotImg" Source="ghost.png" HeightRequest="160"
+                                       HorizontalOptions="Center" VerticalOptions="Center" />
+                                <Button Grid.Row="1" Text="Say goodbye" Clicked="OnClickedAsync" />
+                            </Grid>
+                        </Border>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class FadePage : ContentPage
+                {
+                    public FadePage() { InitializeComponent(); }
+                    private async void OnClickedAsync(object sender, EventArgs e)
+                    {
+                        await BotImg.FadeToAsync(0);
+                        await Task.Delay(1000);
+                        await BotImg.FadeToAsync(1);
+                    }
+                }
+                """),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 
         File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml"), xaml);
-        File.WriteAllText(Path.Combine(mauiDir, pageName.Replace("Page", "ViewModel") + ".cs"), vm);
+        // Code-behind fixtures (demos / FadeToAsync); others write ViewModel.cs.
+        if (subject.Equals("AnimationsHome", StringComparison.Ordinal) ||
+            subject.Equals("FadeToAsync", StringComparison.Ordinal))
+            File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);
+        else
+            File.WriteAllText(Path.Combine(mauiDir, pageName.Replace("Page", "ViewModel") + ".cs"), vm);
+
+        if (subject.Equals("FadeToAsync", StringComparison.Ordinal))
+        {
+            var stylesDir = Path.Combine(mauiDir, "Resources", "Styles");
+            Directory.CreateDirectory(stylesDir);
+            File.WriteAllText(Path.Combine(stylesDir, "Colors.xaml"),
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                    <Color x:Key="PrimaryLight">#512BD4</Color>
+                    <Color x:Key="PrimaryDark">#AC9FF0</Color>
+                    <Color x:Key="OnPrimaryLight">#FFFFFF</Color>
+                    <Color x:Key="OnPrimaryDark">#1C1C1E</Color>
+                    <Color x:Key="SurfaceLight">#FFFFFF</Color>
+                    <Color x:Key="SurfaceDark">#1C1C1E</Color>
+                    <Color x:Key="OutlineLight">#E3E0EC</Color>
+                    <Color x:Key="OutlineDark">#3A3A3C</Color>
+                </ResourceDictionary>
+                """);
+            File.WriteAllText(Path.Combine(stylesDir, "Styles.xaml"),
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                    <Style x:Key="DemoSurface" TargetType="Border">
+                        <Setter Property="Background" Value="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}" />
+                        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource OutlineLight}, Dark={StaticResource OutlineDark}}" />
+                        <Setter Property="StrokeThickness" Value="1" />
+                        <Setter Property="StrokeShape" Value="RoundRectangle 24" />
+                        <Setter Property="Padding" Value="20" />
+                    </Style>
+                    <Style x:Key="PrimaryButton" TargetType="Button">
+                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource OnPrimaryLight}, Dark={StaticResource OnPrimaryDark}}" />
+                        <Setter Property="Background" Value="{AppThemeBinding Light={StaticResource PrimaryLight}, Dark={StaticResource PrimaryDark}}" />
+                        <Setter Property="FontSize" Value="16" />
+                        <Setter Property="CornerRadius" Value="14" />
+                        <Setter Property="Padding" Value="20,12" />
+                    </Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}" />
+                    <RadialGradientBrush x:Key="StageGlow">
+                        <GradientStop Color="#59EC4899" Offset="0" />
+                        <GradientStop Color="#00EC4899" Offset="1" />
+                    </RadialGradientBrush>
+                </ResourceDictionary>
+                """);
+            var imgDir = Path.Combine(mauiDir, "Resources", "Images", "Emoji");
+            Directory.CreateDirectory(imgDir);
+            // Minimal valid 1x1 PNG so asset copy has ghost.png
+            var png = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+            File.WriteAllBytes(Path.Combine(imgDir, "ghost.png"), png);
+        }
     }
 
     private static (string PageName, string Xaml, string Vm) BehaviorEntryPage(

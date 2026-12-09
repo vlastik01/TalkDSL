@@ -21,6 +21,13 @@ public static class MauiProjectScanner
         @"new\s+Window\s*\(\s*new\s+(?:NavigationPage\s*\(\s*new\s+)?(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?<page>[A-Za-z_][A-Za-z0-9_]*)\s*\(",
         RegexOptions.Compiled);
 
+    /// <summary>
+    /// Animations MainPage-style <c>new("Title", "Desc", glyph, typeof(FadePage))</c> DemoInfo rows.
+    /// </summary>
+    private static readonly Regex DemoInfoCtorRegex = new(
+        @"new\s*\(\s*""(?<title>[^""]+)""\s*,\s*""(?<desc>[^""]*)""\s*,\s*[^,]+,\s*typeof\s*\(\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?<page>[A-Za-z_][A-Za-z0-9_]*)\s*\)\s*\)",
+        RegexOptions.Compiled);
+
     public static MauiProjectInfo Scan(string mauiProjectDir)
     {
         var fullRoot = Path.GetFullPath(mauiProjectDir);
@@ -441,6 +448,19 @@ public static class MauiProjectScanner
 
         if (text.Contains("UserAppTheme", StringComparison.Ordinal))
             page.UsesUserAppTheme = true;
+
+        if (text.Contains("FadeToAsync", StringComparison.Ordinal))
+            page.HasFadeToAsyncDemo = true;
+
+        foreach (Match m in DemoInfoCtorRegex.Matches(text))
+        {
+            var title = m.Groups["title"].Value.Trim();
+            var desc = m.Groups["desc"].Value.Trim();
+            var pageType = m.Groups["page"].Value.Trim();
+            if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(pageType))
+                continue;
+            page.DemoEntries.Add(new MauiDemoEntry(title, desc, pageType));
+        }
 
         // Note non-trivial event handlers in code-behind if present.
         var eventHandlerMatches = Regex.Matches(text, @"private\s+(?:async\s+)?void\s+(?<name>On[A-Za-z0-9_]+)\s*\(");

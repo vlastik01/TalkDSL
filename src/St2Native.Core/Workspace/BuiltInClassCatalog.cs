@@ -547,7 +547,7 @@ public static class BuiltInClassCatalog
                     "\"MAUI IsEnabled — false blocks input while state animations run.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aBoolean"),
                 M("View", "animateOnTap:", "animation", false,
-                    "\"Host chrome: play Anim spec (or dict) on tap. Prefer Anim scalePulse / scaleTo:ms: / fadePulse.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "\"Host chrome: play Anim spec (or dict) on tap. Prefer Anim scalePulse / slideUpTo:ms:easing: / fadePulse.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "specDict"),
                 M("View", "onLongPress:", "events", false,
                     "\"Zero-arg block after a sustained press (~500ms). MAUI TouchBehavior LongPressCommand.\"\n    <primitive: #widgetProp>\n    ^ self",
@@ -701,8 +701,8 @@ public static class BuiltInClassCatalog
             Name: "Card",
             SuperclassName: "Layout",
             PackageName: UiPackage,
-            InstanceVariableNames: "elevation",
-            Comment: "Framed container surface with padding, rounded corners, and optional elevation.",
+            InstanceVariableNames: "elevation backgroundBrushStart backgroundBrushEnd fillKind borderThickness",
+            Comment: "Framed container surface with padding, rounded corners, optional elevation, and gradient fills.",
             IsWidget: true,
             Methods: new[]
             {
@@ -712,6 +712,18 @@ public static class BuiltInClassCatalog
                 M("Card", "elevation:", "styling", false,
                     "\"Set visual drop-shadow elevation depth.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "depth"),
+                M("Card", "backgroundBrushStart:", "styling", false,
+                    "\"MAUI LinearGradientBrush / RadialGradientBrush start (center) color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Card", "backgroundBrushEnd:", "styling", false,
+                    "\"MAUI LinearGradientBrush / RadialGradientBrush end (edge) color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Card", "fillKind:", "styling", false,
+                    "\"#radial for StageGlow-style RadialGradientBrush; otherwise linear diagonal.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "kind"),
+                M("Card", "borderThickness:", "styling", false,
+                    "\"Border stroke thickness (0 hides hairline).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
                 M("Card", "shadowColor:", "styling", false,
                     "\"MAUI Shadow.Brush color.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color"),
@@ -1127,6 +1139,81 @@ public static class BuiltInClassCatalog
                     "\"Preview height.\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
                 M("DrawingPreview", "backgroundColor:", "styling", false,
                     "\"Empty preview fill (MAUI gray GestureImage).\"\n    <primitive: #widgetProp>\n    ^ self", "color")
+            }),
+
+        new(
+            Name: "Path",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "data stroke strokeThickness width height",
+            Comment: "MAUI Shapes Path — SVG-ish path data stroked by the Live/desktop host.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Path", "data:", "content", false,
+                    "\"Path markup (M/L/C…).\"\n    <primitive: #widgetProp>\n    ^ self", "pathData"),
+                M("Path", "stroke:", "styling", false,
+                    "\"Stroke color.\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("Path", "strokeThickness:", "styling", false,
+                    "\"Stroke width.\"\n    <primitive: #widgetProp>\n    ^ self", "points"),
+                M("Path", "width:", "sizing", false,
+                    "\"Preferred width.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("Path", "height:", "sizing", false,
+                    "\"Preferred height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels")
+            }),
+
+        new(
+            Name: "EasingCard",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "title easing pathData pathStroke width height cornerRadius backgroundColor borderColor strokeThickness onDoubleTap",
+            Comment: "MAUI Animations sample EasingCard — curve Path, tap axis/box preview with easing, double-tap opens editor.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("EasingCard", "title:", "content", false,
+                    "\"Card title (easing name).\"\n    <primitive: #widgetProp>\n    ^ self", "text"),
+                M("EasingCard", "easing:", "animation", false,
+                    "\"Easing key for box TranslateTo (BounceIn, CubicOut, …).\"\n    <primitive: #widgetProp>\n    ^ self", "name"),
+                M("EasingCard", "pathData:", "content", false,
+                    "\"Curve Path.Data.\"\n    <primitive: #widgetProp>\n    ^ self", "pathData"),
+                M("EasingCard", "pathStroke:", "styling", false,
+                    "\"Curve stroke color.\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("EasingCard", "onDoubleTap:", "events", false,
+                    "\"Open easing editor (MAUI Navigation.PushAsync).\"\n    <primitive: #widgetProp>\n    ^ self", "actionBlock"),
+                M("EasingCard", "width:", "sizing", false,
+                    "\"Card width.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("EasingCard", "height:", "sizing", false,
+                    "\"Card height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels")
+            }),
+
+        new(
+            Name: "EasingTrack",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "easing durationMs rateMs isPlaying isLooping playEpoch resetEpoch onDone height",
+            Comment: "MAUI EasingEditorPage AnimationTrack — pink tile translates with easing; playEpoch/resetEpoch drive host chrome.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("EasingTrack", "easing:", "animation", false,
+                    "\"Easing name.\"\n    <primitive: #widgetProp>\n    ^ self", "name"),
+                M("EasingTrack", "durationMs:", "animation", false,
+                    "\"Tween duration.\"\n    <primitive: #widgetProp>\n    ^ self", "ms"),
+                M("EasingTrack", "rateMs:", "animation", false,
+                    "\"Frame rate (ms).\"\n    <primitive: #widgetProp>\n    ^ self", "ms"),
+                M("EasingTrack", "isPlaying:", "animation", false,
+                    "\"True while tweening.\"\n    <primitive: #widgetProp>\n    ^ self", "flag"),
+                M("EasingTrack", "isLooping:", "animation", false,
+                    "\"Repeat when done.\"\n    <primitive: #widgetProp>\n    ^ self", "flag"),
+                M("EasingTrack", "playEpoch:", "animation", false,
+                    "\"Bump to start tween.\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("EasingTrack", "resetEpoch:", "animation", false,
+                    "\"Bump to reset tile/pacer.\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("EasingTrack", "onDone:", "events", false,
+                    "\"Fired when a non-looping tween finishes.\"\n    <primitive: #widgetProp>\n    ^ self", "actionBlock"),
+                M("EasingTrack", "height:", "sizing", false,
+                    "\"Track height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels")
             }),
 
         new(

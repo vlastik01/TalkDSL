@@ -7,34 +7,25 @@
 
 ## Implemented Smalltalk
 
-Sample UI uses FakeAgeSignalsManager-equivalent **VERIFIED 18+** (same as MAUI `UseFakeForTesting`).
-No NuGet interop required for Live / remigrate demos.
+Live / desktop: `AgeSignalsNative checkAgeSignals` returns a FakeAgeSignalsManager-equivalent **VERIFIED 18+** dict.
+
+Android device: `Platforms/Android/AgeSignalsNative.android.st` → `AgeSignalsPlayBridge.checkAgeSignals()` (real Play Age Signals AAR).
 
 ```smalltalk
-#callSignals -> [
-    | next minAge |
-    minAge := ((model at: #minimumAge) == nil)
-        ifTrue: [ 13 ]
-        ifFalse: [ (model at: #minimumAge) asNumber asInteger ].
-    next := model.
-    next := next at: #verifying putImmutable: false.
-    next := next at: #resultVisible putImmutable: true.
-    next := next at: #resultBorderState putImmutable: #Success.
-    next := next at: #resultTitle putImmutable: 'Age verification successful'.
-    next := next at: #resultMessage putImmutable: ('The user''s age range meets the minimum age of ' , minAge asString , '.').
-    next := next at: #rangeVisible putImmutable: true.
-    next := next at: #minAgeText putImmutable: '18'.
-    next := next at: #maxAgeText putImmutable: '∞'.
-    next := next at: #methodText putImmutable: 'GooglePlay'.
-    next := next at: #userStatusVisible putImmutable: true.
-    next := next at: #userStatusText putImmutable: 'VERIFIED'.
-    next := next at: #status putImmutable: 'Play Age Signals (fake): VERIFIED 18+'.
-    next
+#checkAgeClicked -> [
+    next withCmd: (Cmd
+        key: #ageSignals
+        run: [ AgeSignalsNative checkAgeSignals ]
+        onSuccess: [ :payload | #{ #type -> #ageSignalsResult. #payload -> payload } ]
+        onError: [ :err | #{ #type -> #ageSignalsResult. #payload -> #{ #ok -> false. #error -> err asString } } ])
+].
+#ageSignalsResult -> [
+    self applySignals: (msg at: #payload) model: model
 ].
 ```
 
 ## Host / emitter notes
 
-- Do not pull the Android Play Age Signals NuGet into Live; map Verify → `#callSignals` with the fake VERIFIED scenario.
 - Subject must stay `NuGet:Xamarin.Google.Android.Play.Age.Signals` so `MatchesResolved` demotes the migrate diagnostic.
-- Production Android live API → optional `Platforms/Android/*.android.st` / interop later.
+- KotlinAndroid copies `Platforms/Android/libs/*.aar` + `*.kt` bridges; MainActivity sets `TalkDSLAndroid.hostContext`.
+- Google may still return Play error **-1** while the live API is paused — UI maps that to Unavailable (same as MAUI with `UseFakeForTesting = false`).

@@ -37,7 +37,12 @@ public static class MauiMigrator
         appSource = MauiResolvedGapStore.ApplyCatalogImplementations(appSource, catalogResolved);
 
         File.WriteAllText(appStPath, appSource);
-        File.WriteAllText(projectsStPath, emitted.ProjectsStSource);
+
+        var copiedAssets = CopyMauiImageAssets(project.RootDirectory, fullOut);
+        var projectsSource = emitted.ProjectsStSource;
+        if (copiedAssets.Count > 0)
+            projectsSource = PatchProjectAssetsList(projectsSource, copiedAssets);
+        File.WriteAllText(projectsStPath, projectsSource);
 
         var result = new MauiMigrationResult
         {
@@ -54,6 +59,8 @@ public static class MauiMigrator
         };
         result.GeneratedFiles.Add(appStPath);
         result.GeneratedFiles.Add(projectsStPath);
+        foreach (var assetPath in copiedAssets.Select(a => Path.Combine(fullOut, "Assets", a)))
+            result.GeneratedFiles.Add(assetPath);
         result.Diagnostics.AddRange(project.Diagnostics);
         result.RouteApplies = route.AppliesToFlyout;
         result.ClassifiedMode = route.Mode;
@@ -100,6 +107,68 @@ public static class MauiMigrator
         result.GeneratedFiles.Add(reportPath);
 
         return result;
+    }
+
+    /// <summary>
+    /// Copy MAUI <c>Resources/Images/**</c> (and Embedded) into TalkDSL <c>Assets/</c> by leaf name
+    /// so Live <c>Image source: 'ghost.png'</c> resolves.
+    /// </summary>
+    internal static List<string> CopyMauiImageAssets(string mauiRoot, string outputDir)
+    {
+        var copied = new List<string>();
+        var assetsDir = Path.Combine(outputDir, "Assets");
+        Directory.CreateDirectory(assetsDir);
+
+        var searchRoots = new[]
+        {
+            Path.Combine(mauiRoot, "Resources", "Images"),
+            Path.Combine(mauiRoot, "Resources", "Embedded"),
+            Path.Combine(mauiRoot, "Resources", "Raw")
+        };
+
+        foreach (var searchRoot in searchRoots)
+        {
+            if (!Directory.Exists(searchRoot)) continue;
+            foreach (var file in Directory.EnumerateFiles(searchRoot, "*.*", SearchOption.AllDirectories))
+            {
+                var ext = Path.GetExtension(file);
+                if (!ext.Equals(".png", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".gif", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".webp", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".bmp", StringComparison.OrdinalIgnoreCase) &&
+                    !ext.Equals(".svg", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var leaf = Path.GetFileName(file);
+                if (string.IsNullOrWhiteSpace(leaf)) continue;
+                var dest = Path.Combine(assetsDir, leaf);
+                try
+                {
+                    File.Copy(file, dest, overwrite: true);
+                    if (!copied.Contains(leaf, StringComparer.OrdinalIgnoreCase))
+                        copied.Add(leaf);
+                }
+                catch
+                {
+                    // best-effort — missing assets still leave a Live placeholder
+                }
+            }
+        }
+
+        return copied.OrderBy(a => a, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static string PatchProjectAssetsList(string projectsSt, IReadOnlyList<string> assets)
+    {
+        if (assets.Count == 0) return projectsSt;
+        var quoted = string.Join(" ", assets.Select(a => $"'{a.Replace("'", "''")}'"));
+        return System.Text.RegularExpressions.Regex.Replace(
+            projectsSt,
+            @"#assets\s*->\s*#\([^)]*\)",
+            $"#assets -> #( {quoted} )",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     }
 
     private static void WriteFlyoutPlatformExtensions(string outputDir, MauiMigrationResult result)

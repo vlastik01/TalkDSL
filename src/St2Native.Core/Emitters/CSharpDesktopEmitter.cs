@@ -808,7 +808,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 }
                 control = new Border
                 {
-                    Background = ParseBrush(node.GetProp("backgroundColor"))
+                    Background = ParseDesktopCardBackgroundBrush(node)
                         ?? new SolidColorBrush(Color.Parse("#FFFFFF")),
                     Padding = new Thickness(node.DoubleProp("padding", 16)),
                     CornerRadius = new CornerRadius(node.DoubleProp("cornerRadius", 10)),
@@ -1239,6 +1239,71 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             case "DrawingPreview":
             {
                 control = BuildDesktopDrawingPreview(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Path":
+            {
+                control = BuildDesktopPathControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "EasingCard":
+            {
+                // Gallery chrome: curve + title; Live host owns full tap/axis/box parity.
+                var title = node.StringProp("title", "Easing");
+                var pathData = node.StringProp("pathData", "");
+                var w = node.DoubleProp("width", 140);
+                var h = node.DoubleProp("height", 140);
+                var pathNode = new TalkDSLWidget("Path");
+                pathNode.Props["data"] = pathData;
+                pathNode.Props["stroke"] = node.StringProp("pathStroke", "#EC4899");
+                pathNode.Props["width"] = w - 20;
+                pathNode.Props["height"] = Math.Max(40, h - 48);
+                var stack = new StackPanel { Spacing = 4 };
+                stack.Children.Add(BuildDesktopPathControl(pathNode));
+                stack.Children.Add(new TextBlock
+                {
+                    Text = title,
+                    FontSize = 13,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                });
+                control = new Border
+                {
+                    Width = w,
+                    Height = h,
+                    Padding = new Thickness(6),
+                    Background = ParseBrush(node.GetProp("backgroundColor")) ?? Brushes.White,
+                    BorderBrush = ParseBrush(node.GetProp("borderColor")) ?? new SolidColorBrush(Color.Parse("#E3E0EC")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(16),
+                    Child = stack
+                };
+                var dbl = node.GetProp("onDoubleTap");
+                if (dbl is not null)
+                {
+                    control.DoubleTapped += (_, _) => TalkDSLRuntime.CallBlock(dbl);
+                }
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "EasingTrack":
+            {
+                control = new Border
+                {
+                    Height = node.DoubleProp("height", 80),
+                    Background = new SolidColorBrush(Color.Parse("#F3F0F7")),
+                    Child = new Border
+                    {
+                        Width = 60,
+                        Height = 60,
+                        CornerRadius = new CornerRadius(14),
+                        Background = new SolidColorBrush(Color.Parse("#EC4899")),
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(8)
+                    }
+                };
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -2096,6 +2161,47 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         return picked;
     }
 
+    private IBrush? ParseDesktopCardBackgroundBrush(TalkDSLWidget node)
+    {
+        var start = node.StringProp("backgroundBrushStart", "");
+        var end = node.StringProp("backgroundBrushEnd", "");
+        if (!string.IsNullOrWhiteSpace(start) && !string.IsNullOrWhiteSpace(end) &&
+            ParseBrush(start) is SolidColorBrush startBrush &&
+            ParseBrush(end) is SolidColorBrush endBrush)
+        {
+            var kind = node.StringProp("fillKind", node.StringProp("backgroundBrushKind", ""))
+                .Trim().TrimStart('#');
+            if (string.Equals(kind, "radial", StringComparison.OrdinalIgnoreCase))
+            {
+                return new RadialGradientBrush
+                {
+                    Center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                    GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+                    RadiusX = new RelativeScalar(0.5, RelativeUnit.Relative),
+                    RadiusY = new RelativeScalar(0.5, RelativeUnit.Relative),
+                    GradientStops =
+                    {
+                        new GradientStop(startBrush.Color, 0),
+                        new GradientStop(endBrush.Color, 1.0)
+                    }
+                };
+            }
+
+            return new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(startBrush.Color, 0),
+                    new GradientStop(endBrush.Color, 1.0)
+                }
+            };
+        }
+
+        return ParseBrush(node.GetProp("backgroundColor"));
+    }
+
     private IBrush? ParseBrush(object? value)
     {
         if (value is null) return null;
@@ -2448,6 +2554,38 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         state.PreviewRoot.Height = h;
         state.PreviewRoot.Background = fill;
         return state.PreviewRoot;
+    }
+
+    private static Control BuildDesktopPathControl(TalkDSLWidget node)
+    {
+        var data = node.StringProp("data", node.StringProp("pathData", ""));
+        var stroke = ParseBrush(node.GetProp("stroke") ?? node.GetProp("pathStroke"))
+                     ?? new SolidColorBrush(Color.Parse("#EC4899"));
+        var thickness = node.DoubleProp("strokeThickness", 2.5);
+        var w = node.DoubleProp("width", 124);
+        var h = node.DoubleProp("height", 84);
+        Geometry? geo = null;
+        if (!string.IsNullOrWhiteSpace(data))
+        {
+            try { geo = StreamGeometry.Parse(data); }
+            catch { /* ignore */ }
+        }
+
+        return new Border
+        {
+            Width = w,
+            Height = h,
+            Background = Brushes.Transparent,
+            Child = new Avalonia.Controls.Shapes.Path
+            {
+                Data = geo,
+                Stroke = stroke,
+                StrokeThickness = thickness,
+                Stretch = Stretch.Uniform,
+                Width = w,
+                Height = h
+            }
+        };
     }
 
     private static void WireDesktopDrawingSurface(DesktopDrawingSurfaceState state)

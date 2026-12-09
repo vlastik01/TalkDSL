@@ -195,6 +195,116 @@ public sealed class MauiStyleCatalog
         {
             ApplyStyleSetters(node, implicitStyle, diagnostics);
         }
+
+        // Expand AppThemeBinding + StaticResource keys to hex so Live / emitters get real colors
+        // (PrimaryLight → #512BD4), not unresolved theme token names.
+        foreach (var key in node.Attributes.Keys.ToList())
+        {
+            var raw = node.Attributes[key];
+            if (TryExpandAppThemeBindingToColors(raw, out var expanded))
+                node.Attributes[key] = expanded;
+            else if (TryResolveColorToken(raw, out var tokenHex))
+                node.Attributes[key] = tokenHex;
+        }
+
+        // Style StrokeShape="RoundRectangle 24" → CornerRadius for Card emission.
+        if (node.Attributes.TryGetValue("StrokeShape", out var strokeShape) &&
+            strokeShape.StartsWith("RoundRectangle", StringComparison.OrdinalIgnoreCase) &&
+            !node.Attributes.ContainsKey("CornerRadius"))
+        {
+            var parts = strokeShape.Split(' ', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]))
+                node.Attributes["CornerRadius"] = parts[1];
+        }
+
+        // Border.Stroke style setter → BorderColor for TalkDSL Card.
+        if (!node.Attributes.ContainsKey("BorderColor") &&
+            node.Attributes.TryGetValue("Stroke", out var stroke) &&
+            !string.IsNullOrWhiteSpace(stroke))
+            node.Attributes["BorderColor"] = stroke;
+    }
+
+    /// <summary>
+    /// <c>{AppThemeBinding Light={StaticResource PrimaryLight}, Dark=…}</c> → binding with hex sides.
+    /// </summary>
+    public bool TryExpandAppThemeBindingToColors(string? raw, out string expanded)
+    {
+        expanded = string.Empty;
+        if (!AppThemeBindingResolver.IsAppThemeBinding(raw))
+            return false;
+
+        // Resolve each side independently so Live can still flip themes.
+        if (!AppThemeBindingResolver.TryResolve(raw, isDark: false, out var lightTok))
+            lightTok = "";
+        if (!AppThemeBindingResolver.TryResolve(raw, isDark: true, out var darkTok))
+            darkTok = "";
+
+        var light = ResolveColorTokenOrSelf(lightTok);
+        var dark = ResolveColorTokenOrSelf(darkTok);
+        if (string.IsNullOrWhiteSpace(light) && string.IsNullOrWhiteSpace(dark))
+            return false;
+
+        expanded = AppThemeBindingResolver.BuildBindingMarkup(
+            string.IsNullOrWhiteSpace(light) ? null : light,
+            string.IsNullOrWhiteSpace(dark) ? null : dark);
+        return !string.Equals(expanded, raw?.Trim().Trim('\'', '"'), StringComparison.Ordinal);
+    }
+
+    public bool TryResolveColorToken(string? raw, out string hex)
+    {
+        hex = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var token = raw.Trim().Trim('\'', '"');
+        if (token.StartsWith('#'))
+        {
+            hex = token;
+            return true;
+        }
+
+        if (MauiStyleCatalog.IsResourceMarkup(token))
+        {
+            if (!TryResolveResource(token, out var fromMarkup))
+                return false;
+            token = fromMarkup;
+        }
+
+        return TryResolveColorTokenKey(token, out hex);
+    }
+
+    private string ResolveColorTokenOrSelf(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return "";
+        return TryResolveColorTokenKey(token.Trim(), out var hex) ? hex : token.Trim();
+    }
+
+    private bool TryResolveColorTokenKey(string token, out string hex)
+    {
+        hex = string.Empty;
+        if (string.IsNullOrWhiteSpace(token)) return false;
+        if (token.StartsWith('#'))
+        {
+            hex = token;
+            return true;
+        }
+
+        if (_values.TryGetValue(token, out var found) && !string.IsNullOrWhiteSpace(found))
+        {
+            // Nested AppThemeColor resources store binding markup — pick Light.
+            if (AppThemeBindingResolver.TryResolve(found, isDark: false, out var nested) &&
+                nested.StartsWith('#'))
+            {
+                hex = nested;
+                return true;
+            }
+
+            if (found.StartsWith('#'))
+            {
+                hex = found;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void ApplyStyleSetters(MauiXamlNode node, MauiStyleInfo style, List<MauiMigrationDiagnostic> diagnostics)
@@ -355,6 +465,44 @@ public sealed class MauiStyleCatalog
                     ?? el.Value?.Trim()
                     ?? string.Empty;
             return !string.IsNullOrWhiteSpace(value);
+        }
+
+        // RadialGradientBrush (Animations StageGlow) → radial:#center:#edge for soft Ellipse glow.
+        if (local.Equals("RadialGradientBrush", StringComparison.Ordinal))
+        {
+            var stops = el.Descendants()
+                .Where(e => e.Name.LocalName.Equals("GradientStop", StringComparison.OrdinalIgnoreCase))
+                .Select(e => e.Attribute("Color")?.Value?.Trim())
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Cast<string>()
+                .ToList();
+            if (stops.Count >= 2)
+            {
+                value = $"radial:{stops[0]}:{stops[^1]}";
+                return true;
+            }
+
+            if (stops.Count == 1)
+            {
+                value = stops[0];
+                return true;
+            }
+        }
+
+        // LinearGradientBrush resource → first/last stops as solid fallback (paths/strokes).
+        if (local.Equals("LinearGradientBrush", StringComparison.Ordinal))
+        {
+            var stops = el.Descendants()
+                .Where(e => e.Name.LocalName.Equals("GradientStop", StringComparison.OrdinalIgnoreCase))
+                .Select(e => e.Attribute("Color")?.Value?.Trim())
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Cast<string>()
+                .ToList();
+            if (stops.Count > 0)
+            {
+                value = stops[0];
+                return true;
+            }
         }
 
         // CommunityToolkit AppThemeColor / AppThemeObject → AppThemeBinding markup for Live host.

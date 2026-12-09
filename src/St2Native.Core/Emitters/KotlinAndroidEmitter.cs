@@ -247,6 +247,9 @@ dependencies {{
     implementation(""androidx.compose.material3:material3"")
     implementation(""androidx.activity:activity-compose:1.9.3"")
     implementation(""androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"")
+    implementation(""com.google.android.gms:play-services-tasks:18.2.0"")
+    implementation(""com.google.android.gms:play-services-basement:18.5.0"")
+    implementation(fileTree(mapOf(""dir"" to ""libs"", ""include"" to listOf(""*.aar"", ""*.jar""))))
     debugImplementation(""androidx.compose.ui:ui-tooling"")
 }}
 ";
@@ -296,10 +299,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
+
+/** Host Application context for Platforms/Android Kotlin bridges. */
+object TalkDSLAndroid {{
+    @JvmField
+    @Volatile
+    var hostContext: Context? = null
+}}
 
 class MainActivity : ComponentActivity() {{
     override fun onCreate(savedInstanceState: Bundle?) {{
         super.onCreate(savedInstanceState)
+        TalkDSLAndroid.hostContext = applicationContext
         try {{
             TalkDSLDevInspector.connect(hostIp = intent?.getStringExtra(""inspectorHost"") ?: ""10.0.2.2"")
         }} catch (_: Throwable) {{
@@ -322,14 +334,25 @@ fun TalkDSLRoot(entryApp: String) {{
     val store = remember {{ TalkDSLMVUStore(app) }}
     var model by remember {{ mutableStateOf(store.model) }}
     var tree by remember {{ mutableStateOf(store.render()) }}
-
-    DisposableEffect(store) {{
-        onDispose {{ store.dispose() }}
-    }}
+    val mainHandler = remember {{ android.os.Handler(android.os.Looper.getMainLooper()) }}
 
     fun refresh() {{
         model = store.model
         tree = store.render()
+    }}
+
+    // Cmd delay: / OfMsg / Task complete on worker threads — subscribe so Compose refreshes.
+    DisposableEffect(store) {{
+        val unsubscribe = store.subscribe {{ nextModel, nextTree ->
+            mainHandler.post {{
+                model = nextModel
+                tree = nextTree ?: store.render()
+            }}
+        }}
+        onDispose {{
+            unsubscribe()
+            store.dispose()
+        }}
     }}
 
     Column(
@@ -347,15 +370,7 @@ fun TalkDSLRoot(entryApp: String) {{
                 RenderWidget(root) {{ refresh() }}
             }}
         }}
-        Text(
-            text = ""State: "" + ssAsString(model),
-            fontSize = 12.sp,
-            color = Color(0xFF3A3A3C),
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFFF2F2F7))
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-        )
+        // Debug model strip omitted — keep MAUI-like chrome.
     }}
 }}
 
@@ -433,8 +448,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -451,9 +469,13 @@ import kotlinx.coroutines.delay
 fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
     when (node.kind) {
         ""ScrollView"" -> {
+            val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color(0xFFF6F5FA)
+            val pad = node.doubleProp(""padding"", 0.0).dp
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(bg)
+                    .padding(pad)
                     .verticalScroll(rememberScrollState())
             ) {
                 node.children.forEach { child -> RenderWidget(child, onChanged) }
@@ -468,9 +490,12 @@ fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
             val radius = node.doubleProp(""cornerRadius"", defaultRadius).dp
             val opacity = node.doubleProp(""opacity"", 1.0).toFloat().coerceIn(0f, 1f)
             val shape = RoundedCornerShape(radius)
+            val fixedTile = node.prop(""width"") != null && node.prop(""height"") != null
+            // Explicit width (e.g. 64dp ID tile) must not stretch to the row.
+            val widthMod = if (node.prop(""width"") != null) Modifier else Modifier.fillMaxWidth()
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .then(widthMod)
                     .then(node.boxSize())
                     .alpha(opacity)
                     .then(
@@ -482,7 +507,8 @@ fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
                     )
                     .background(bg, shape)
                     .padding(pad),
-                verticalArrangement = Arrangement.spacedBy(spacing)
+                verticalArrangement = if (fixedTile) Arrangement.Center else Arrangement.spacedBy(spacing),
+                horizontalAlignment = if (fixedTile) Alignment.CenterHorizontally else Alignment.Start
             ) {
                 node.children.forEach { child -> RenderWidget(child, onChanged) }
             }
@@ -510,14 +536,57 @@ fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
             val bold = node.boolProp(""bold"")
             val italic = node.boolProp(""italic"")
             val pad = node.doubleProp(""padding"", 0.0).dp
+            val alignRaw = node.stringProp(""alignment"").lowercase()
+            val textAlign = when {
+                alignRaw.contains(""center"") -> TextAlign.Center
+                alignRaw.contains(""end"") || alignRaw.contains(""right"") -> TextAlign.End
+                else -> TextAlign.Start
+            }
+            val stretchLabel = textAlign != TextAlign.Start
             Text(
                 text = text,
                 fontSize = size,
                 color = color,
                 fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
                 fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
-                modifier = Modifier.padding(pad)
+                textAlign = textAlign,
+                modifier = Modifier
+                    .then(if (stretchLabel) Modifier.fillMaxWidth() else Modifier)
+                    .padding(pad)
             )
+        }
+        ""Image"" -> {
+            val source = node.stringProp(""source"", """")
+            val leaf = source.substringAfterLast('/').substringAfterLast('\\')
+            val drawableName = leaf
+                .substringBeforeLast('.')
+                .lowercase()
+                .replace('-', '_')
+                .replace(Regex(""[^a-z0-9_]""), ""_"")
+            val w = node.doubleProp(""width"", 44.0).dp
+            val h = node.doubleProp(""height"", 44.0).dp
+            val ctx = LocalContext.current
+            val resId = remember(drawableName) {
+                if (drawableName.isEmpty()) 0
+                else ctx.resources.getIdentifier(drawableName, ""drawable"", ctx.packageName)
+            }
+            if (resId != 0) {
+                Image(
+                    painter = painterResource(id = resId),
+                    contentDescription = leaf.ifEmpty { null },
+                    modifier = Modifier.width(w).height(h)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .width(w)
+                        .height(h)
+                        .background(Color(0xFFE3E0EC), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(""IMG"", color = Color(0xFF5B5670), fontSize = 10.sp)
+                }
+            }
         }
         ""Button"" -> {
             val text = node.stringProp(""text"", ""Button"")
@@ -535,7 +604,7 @@ fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
             val buttonMod = when (edge) {
                 ""left"", ""right"" -> Modifier.fillMaxHeight().then(node.boxSize())
                 ""top"", ""bottom"" -> Modifier.fillMaxWidth().then(node.boxSize())
-                else -> (if (stretch) Modifier.fillMaxSize() else Modifier).then(node.boxSize())
+                else -> (if (stretch) Modifier.fillMaxWidth() else Modifier).then(node.boxSize())
             }
             val label = @Composable {
                 Text(
@@ -841,12 +910,36 @@ private fun TalkDSLWidget.dockEdge(): String? {
 
 @Composable
 fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
+    // equalChildren: true → MAUI Grid * columns (side-by-side equal width).
+    if (node.boolProp(""equalChildren"")) {
+        val eqGap = node.doubleProp(""spacing"", 5.0).dp
+        Row(
+            modifier = Modifier.fillMaxWidth().then(node.boxSize()),
+            horizontalArrangement = Arrangement.spacedBy(eqGap),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            node.children.forEach { child ->
+                val kind = child.kind
+                val align = when (kind) {
+                    ""Label"", ""Image"", ""ImageButton"" -> Alignment.CenterStart
+                    else -> Alignment.TopStart
+                }
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = align
+                ) {
+                    RenderWidget(child, onChanged)
+                }
+            }
+        }
+        return
+    }
     val lastFill = node.prop(""lastChildFill"")?.let { ssBool(it) } ?: true
     val gap = node.doubleProp(""spacing"", 0.0)
     val hGap = node.doubleProp(""horizontalSpacing"", if (gap > 0.0) gap else 15.0).dp
     val vGap = node.doubleProp(""verticalSpacing"", if (gap > 0.0) gap else 10.0).dp
     Layout(
-        modifier = Modifier.fillMaxWidth().fillMaxHeight().then(node.boxSize()),
+        modifier = Modifier.fillMaxWidth().then(node.boxSize()),
         content = {
             node.children.forEach { child -> RenderWidget(child, onChanged) }
         }
