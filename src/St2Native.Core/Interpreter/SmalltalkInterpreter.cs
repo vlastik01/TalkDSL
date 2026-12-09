@@ -624,7 +624,8 @@ public class SmalltalkInterpreter
                     return false;
                 }
             }
-            if (selector == "trimmed")
+            // MAUI IsNullOrWhiteSpace / migrator emit `trim`; catalog samples also use `trimmed`.
+            if (selector is "trim" or "trimmed")
                 return str.Trim();
             if (selector == "includesSubstring:" && args.Length > 0)
             {

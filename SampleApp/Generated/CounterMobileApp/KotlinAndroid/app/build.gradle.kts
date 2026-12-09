@@ -19,6 +19,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Sample/dev deploy: sign release with the Android debug keystore so installRelease works.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

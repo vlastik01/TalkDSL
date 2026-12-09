@@ -74,17 +74,29 @@ public static class NativeDeployer
             .ConfigureAwait(false);
 
         progress?.Report($"Building & installing on {device.DisplayName}…");
+        var androidHome = ResolveAndroidHome();
+        if (androidHome is null)
+            return Fail(
+                "Android SDK not found. Set ANDROID_HOME or install the SDK under ~/Library/Android/sdk.");
+
+        EnsureAndroidLocalProperties(androidDir, androidHome);
+
+        var gradle = ResolveGradle(androidDir);
+        if (gradle is null)
+            return Fail(
+                "gradle not found. Install Gradle (e.g. brew install gradle) or ensure gradlew can resolve it.");
+
         var env = new Dictionary<string, string?>
         {
             ["ANDROID_SERIAL"] = device.Id,
-            ["JAVA_HOME"] = javaHome
+            ["JAVA_HOME"] = javaHome,
+            ["ANDROID_HOME"] = androidHome,
+            // GUI-launched Browser has a minimal PATH; keep Homebrew visible to Gradle plugins/tooling.
+            ["PATH"] = PrependCommonBinPaths(Environment.GetEnvironmentVariable("PATH"))
         };
-        var androidHome = ResolveAndroidHome();
-        if (androidHome is not null)
-            env["ANDROID_HOME"] = androidHome;
 
         var (ok, log) = await RunAsync(
-            ResolveGradle(androidDir),
+            gradle,
             ":app:installDebug",
             androidDir,
             env,
@@ -237,12 +249,93 @@ public static class NativeDeployer
         return sb.Length == 0 ? "app" : sb.ToString();
     }
 
-    private static string ResolveGradle(string androidDir)
+    /// <summary>
+    /// Prefer an absolute Gradle binary so Deploy works when Browser PATH lacks Homebrew.
+    /// Fall back to the project gradlew (which also searches common install locations).
+    /// </summary>
+    private static string? ResolveGradle(string androidDir)
     {
-        var wrapper = Path.Combine(androidDir, "gradlew");
+        foreach (var candidate in GradleBinaryCandidates())
+        {
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
+        var fromPath = FindExecutableOnPath(OperatingSystem.IsWindows() ? "gradle.bat" : "gradle");
+        if (fromPath is not null)
+            return fromPath;
+
+        var wrapper = Path.Combine(androidDir, OperatingSystem.IsWindows() ? "gradlew.bat" : "gradlew");
         if (File.Exists(wrapper))
             return wrapper;
-        return "gradle";
+
+        return null;
+    }
+
+    private static IEnumerable<string> GradleBinaryCandidates()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (OperatingSystem.IsWindows())
+        {
+            yield return Path.Combine(home, "scoop", "apps", "gradle", "current", "bin", "gradle.bat");
+            yield return Path.Combine(home, ".sdkman", "candidates", "gradle", "current", "bin", "gradle.bat");
+            yield break;
+        }
+
+        yield return "/opt/homebrew/bin/gradle";
+        yield return "/usr/local/bin/gradle";
+        yield return Path.Combine(home, ".sdkman", "candidates", "gradle", "current", "bin", "gradle");
+        yield return Path.Combine(home, "gradle", "bin", "gradle");
+    }
+
+    private static string? FindExecutableOnPath(string exe)
+    {
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                var candidate = Path.Combine(dir, exe);
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+            catch
+            {
+                // ignore invalid PATH entries
+            }
+        }
+        return null;
+    }
+
+    private static void EnsureAndroidLocalProperties(string androidDir, string androidHome)
+    {
+        var sdkDir = androidHome.Replace("\\", "/", StringComparison.Ordinal)
+            .Replace(":", "\\:", StringComparison.Ordinal);
+        File.WriteAllText(
+            Path.Combine(androidDir, "local.properties"),
+            $"## Written by TalkDSL Deploy\nsdk.dir={sdkDir}\n");
+    }
+
+    private static string PrependCommonBinPaths(string? existing)
+    {
+        var extras = OperatingSystem.IsWindows()
+            ? Array.Empty<string>()
+            : new[] { "/opt/homebrew/bin", "/usr/local/bin" };
+        var parts = new List<string>();
+        foreach (var e in extras)
+        {
+            if (Directory.Exists(e) && !parts.Contains(e, StringComparer.Ordinal))
+                parts.Add(e);
+        }
+        if (!string.IsNullOrWhiteSpace(existing))
+        {
+            foreach (var p in existing.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!parts.Contains(p, StringComparer.Ordinal))
+                    parts.Add(p);
+            }
+        }
+        return string.Join(Path.PathSeparator, parts);
     }
 
     private static string? ResolveJavaHomePrefer21()
