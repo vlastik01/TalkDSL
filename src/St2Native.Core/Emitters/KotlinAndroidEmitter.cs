@@ -441,7 +441,9 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -483,6 +485,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
+
+/**
+ * When true (Overlay layer with alignment:#center), stacks/buttons stay content-sized —
+ * Live Avalonia must NOT stretch ribbons into a full-bleed banner.
+ */
+private val LocalTalkDSLOverlayCentered = compositionLocalOf { false }
 
 /**
  * Bridges `Cmd animate:` → Compose widgets with matching `animationKey:`.
@@ -660,21 +668,35 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
     val rotation = remember(animKey) { Animatable(talkdslAnimInitialRotation(animSpec)) }
     val alpha = remember(animKey) { Animatable(talkdslAnimInitialAlpha(animSpec)) }
     val tick = TalkDSLAnimationBus.tick
+    var started by remember(animKey) { mutableStateOf(false) }
 
-    LaunchedEffect(animKey, tick) {
-        if (!TalkDSLAnimationBus.consume(animKey)) return@LaunchedEffect
+    suspend fun playOnce() {
+        if (started) return
+        started = true
         talkdslPlayAnim(animSpec, scale, rotation, alpha)
     }
 
+    // Cmd animate: after MVU tree posts (tick). Also consume on first composition if already pending.
+    LaunchedEffect(animKey, tick) {
+        if (TalkDSLAnimationBus.consume(animKey)) playOnce()
+    }
+    // Fallback: from:0 chrome that never got a Cmd (race) — still enter-animate once.
+    LaunchedEffect(animKey) {
+        delay(32)
+        if (!started && talkdslAnimInitialScale(animSpec) < 0.05f) {
+            TalkDSLAnimationBus.consume(animKey)
+            playOnce()
+        }
+    }
+
+    // Content-sized — fillMaxWidth + scaleTo:2.2 made Play again a full-bleed white strip.
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-                rotationZ = rotation.value
-                this.alpha = alpha.value
-            },
+        modifier = Modifier.graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+            rotationZ = rotation.value
+            this.alpha = alpha.value
+        },
         contentAlignment = Alignment.Center
     ) {
         content()
@@ -757,15 +779,21 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val pad = node.doubleProp(""padding"", 0.0).dp
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
             val alignRaw = node.stringProp(""alignment"").lowercase()
+            val overlayCentered = LocalTalkDSLOverlayCentered.current
+            // Overlay center layers (ribbons) stay content-sized — do not paint a full-bleed bar.
+            val fillWidth = !overlayCentered
             val arrangement = when {
-                alignRaw.contains(""center"") -> Arrangement.spacedBy(spacing, Alignment.CenterHorizontally)
+                alignRaw.contains(""center"") ->
+                    if (fillWidth) Arrangement.spacedBy(spacing, Alignment.CenterHorizontally)
+                    else Arrangement.spacedBy(spacing)
                 alignRaw.contains(""end"") || alignRaw.contains(""right"") ->
                     Arrangement.spacedBy(spacing, Alignment.End)
                 else -> Arrangement.spacedBy(spacing)
             }
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                    .then(node.marginMod())
                     .background(bg)
                     .padding(pad),
                 horizontalArrangement = arrangement,
@@ -775,18 +803,26 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             }
         }
         ""Overlay"" -> {
+            // Live parity: same-cell z-stack. alignment:#center → content-sized + centered
+            // (BugSweeper ribbons / Play again). Other layers stretch to fill.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(node.boxSize()),
-                contentAlignment = Alignment.Center
+                    .then(node.boxSize())
             ) {
                 node.children.forEach { child ->
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        RenderWidget(child, onChanged)
+                    val alignRaw = child.stringProp(""alignment"").lowercase()
+                    val centered = alignRaw.contains(""center"") || alignRaw.contains(""middle"")
+                    if (centered) {
+                        Box(modifier = Modifier.align(Alignment.Center)) {
+                            CompositionLocalProvider(LocalTalkDSLOverlayCentered provides true) {
+                                RenderWidget(child, onChanged)
+                            }
+                        }
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            RenderWidget(child, onChanged)
+                        }
                     }
                 }
             }
@@ -866,9 +902,11 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             // Dock slots and stretch alignment fill the space the panel measured.
             // Material's default 24dp content padding wraps ""Left"" inside an 80dp chip.
             val buttonMod = when (edge) {
-                ""left"", ""right"" -> Modifier.fillMaxHeight().then(node.boxSize())
-                ""top"", ""bottom"" -> Modifier.fillMaxWidth().then(node.boxSize())
-                else -> (if (stretch) Modifier.fillMaxWidth() else Modifier).then(node.boxSize())
+                ""left"", ""right"" -> Modifier.fillMaxHeight().then(node.boxSize()).then(node.marginMod())
+                ""top"", ""bottom"" -> Modifier.fillMaxWidth().then(node.boxSize()).then(node.marginMod())
+                else -> (if (stretch) Modifier.fillMaxWidth() else Modifier)
+                    .then(node.boxSize())
+                    .then(node.marginMod())
             }
             val label = @Composable {
                 Text(
@@ -1344,6 +1382,23 @@ private fun TalkDSLWidget.boxSize(): Modifier {
     if (prop(""width"") != null) m = m.width(doubleProp(""width"").dp)
     if (prop(""height"") != null) m = m.height(doubleProp(""height"").dp)
     return m
+}
+
+/** MAUI / Avalonia margin: number or 'left,top,right,bottom' / 'h,v'. */
+private fun TalkDSLWidget.marginMod(): Modifier {
+    val raw = prop(""margin"") ?: return Modifier
+    val parts = ssAsString(raw).split(',').mapNotNull { it.trim().toFloatOrNull() }
+    return when (parts.size) {
+        1 -> Modifier.padding(parts[0].dp)
+        2 -> Modifier.padding(horizontal = parts[0].dp, vertical = parts[1].dp)
+        4 -> Modifier.padding(
+            start = parts[0].dp,
+            top = parts[1].dp,
+            end = parts[2].dp,
+            bottom = parts[3].dp
+        )
+        else -> Modifier
+    }
 }
 
 private fun TalkDSLWidget.dockEdge(): String? {
