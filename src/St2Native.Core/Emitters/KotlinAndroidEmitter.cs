@@ -424,6 +424,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -453,9 +455,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -513,6 +518,39 @@ object TalkDSLAnimationBus {
     }
 }
 
+/**
+ * Survives MVU recompositions that remount AnimChrome (timer / play-again tree rebuilds).
+ * Without this, scaleTo from:0 remounts at 0 and TOO BAD stays a speck forever.
+ */
+object TalkDSLAnimRetention {
+    private val scale = ConcurrentHashMap<String, Float>()
+    private val played = ConcurrentHashMap.newKeySet<String>()
+
+    fun retainedScale(key: String, fallback: Float): Float = scale[key] ?: fallback
+
+    fun putScale(key: String, value: Float) {
+        scale[key] = value
+    }
+
+    fun markPlayed(key: String) {
+        played.add(key)
+    }
+
+    fun wasPlayed(key: String): Boolean = played.contains(key)
+
+    fun clear(key: String) {
+        scale.remove(key)
+        played.remove(key)
+        TalkDSLAnimationBus.consume(key)
+    }
+
+    fun clearEndGame() {
+        clear(""consolationRibbon"")
+        clear(""congratsRibbon"")
+        clear(""playAgainBtn"")
+    }
+}
+
 private fun talkdslAnimKind(spec: Any?): String =
     ssKeyString(ssAt(spec, ""kind"") ?: ""scalePulse"").trimStart('#').lowercase()
 
@@ -567,6 +605,20 @@ private fun talkdslAnimInitialScale(spec: Any?): Float {
     return 1f
 }
 
+private fun talkdslAnimTargetScale(spec: Any?): Float {
+    if (spec == null) return 1f
+    when (talkdslAnimKind(spec)) {
+        ""scaleto"" -> return talkdslAnimFloat(spec, ""to"", 1f)
+        ""parallel"", ""sequence"" -> {
+            for (kid in talkdslAnimKids(spec)) {
+                if (talkdslAnimKind(kid) == ""scaleto"")
+                    return talkdslAnimFloat(kid, ""to"", 1f)
+            }
+        }
+    }
+    return 1f
+}
+
 private fun talkdslAnimInitialRotation(spec: Any?): Float {
     if (spec == null) return 0f
     when (talkdslAnimKind(spec)) {
@@ -609,7 +661,8 @@ private suspend fun talkdslPlayAnim(
     spec: Any?,
     scale: Animatable<Float, *>,
     rotation: Animatable<Float, *>,
-    alpha: Animatable<Float, *>
+    alpha: Animatable<Float, *>,
+    scaleToOverride: Float? = null
 ) {
     if (spec == null) return
     when (talkdslAnimKind(spec)) {
@@ -620,7 +673,7 @@ private suspend fun talkdslPlayAnim(
         }
         ""scaleto"" -> {
             val from = talkdslAnimFloat(spec, ""from"", scale.value)
-            val to = talkdslAnimFloat(spec, ""to"", 1f)
+            val to = scaleToOverride ?: talkdslAnimFloat(spec, ""to"", 1f)
             scale.snapTo(from)
             talkdslAnimTo(scale, to, spec)
         }
@@ -645,13 +698,13 @@ private suspend fun talkdslPlayAnim(
         ""parallel"" -> {
             coroutineScope {
                 for (kid in talkdslAnimKids(spec)) {
-                    launch { talkdslPlayAnim(kid, scale, rotation, alpha) }
+                    launch { talkdslPlayAnim(kid, scale, rotation, alpha, scaleToOverride) }
                 }
             }
         }
         ""sequence"" -> {
             for (kid in talkdslAnimKids(spec)) {
-                talkdslPlayAnim(kid, scale, rotation, alpha)
+                talkdslPlayAnim(kid, scale, rotation, alpha, scaleToOverride)
             }
         }
         else -> {
@@ -664,39 +717,83 @@ private suspend fun talkdslPlayAnim(
 
 @Composable
 fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -> Unit) {
-    val scale = remember(animKey) { Animatable(talkdslAnimInitialScale(animSpec)) }
-    val rotation = remember(animKey) { Animatable(talkdslAnimInitialRotation(animSpec)) }
-    val alpha = remember(animKey) { Animatable(talkdslAnimInitialAlpha(animSpec)) }
+    val overlayCentered = LocalTalkDSLOverlayCentered.current
+    val specTo = talkdslAnimTargetScale(animSpec)
+    val fromScale = talkdslAnimInitialScale(animSpec)
+    var parentW by remember(animKey) { mutableStateOf(0) }
+    var contentW by remember(animKey) { mutableStateOf(0) }
+    // MAUI: maxScale = (0.9 * board.Width / ribbonWidth) or (board.Width / playAgainWidth).
+    val fitTo = if (overlayCentered && parentW > 0 && contentW > 0) {
+        val factor = if (animKey.contains(""play"", ignoreCase = true)) 1f else 0.9f
+        factor * parentW.toFloat() / contentW.toFloat()
+    } else 0f
+    val targetScale = maxOf(specTo, fitTo, 1f)
+    // NEVER default to scale 0 — Play again must stay readable if enter anim is cancelled.
+    val resting = TalkDSLAnimRetention.retainedScale(animKey, targetScale)
+    val alreadyDone = TalkDSLAnimRetention.wasPlayed(animKey)
+    val scale = remember(animKey) { Animatable(if (alreadyDone) resting else maxOf(specTo, 1f)) }
+    val rotation = remember(animKey) { Animatable(if (alreadyDone) 0f else talkdslAnimInitialRotation(animSpec)) }
+    val alpha = remember(animKey) { Animatable(1f) }
     val tick = TalkDSLAnimationBus.tick
-    var started by remember(animKey) { mutableStateOf(false) }
+    var started by remember(animKey) { mutableStateOf(alreadyDone) }
+    val measured = !overlayCentered || (parentW > 0 && contentW > 0)
 
-    suspend fun playOnce() {
+    suspend fun playOnce(to: Float) {
         if (started) return
         started = true
-        talkdslPlayAnim(animSpec, scale, rotation, alpha)
-    }
-
-    // Cmd animate: after MVU tree posts (tick). Also consume on first composition if already pending.
-    LaunchedEffect(animKey, tick) {
-        if (TalkDSLAnimationBus.consume(animKey)) playOnce()
-    }
-    // Fallback: from:0 chrome that never got a Cmd (race) — still enter-animate once.
-    LaunchedEffect(animKey) {
-        delay(32)
-        if (!started && talkdslAnimInitialScale(animSpec) < 0.05f) {
-            TalkDSLAnimationBus.consume(animKey)
-            playOnce()
+        TalkDSLAnimRetention.markPlayed(animKey)
+        try {
+            scale.snapTo(fromScale)
+            rotation.snapTo(talkdslAnimInitialRotation(animSpec))
+            talkdslPlayAnim(animSpec, scale, rotation, alpha, scaleToOverride = to)
+            val end = maxOf(scale.value, to, 1f)
+            scale.snapTo(end)
+            TalkDSLAnimRetention.putScale(animKey, end)
+        } catch (ex: kotlinx.coroutines.CancellationException) {
+            // Fit-measure / tick restarted this effect after snapTo(0) — do not leave chrome invisible.
+            val end = maxOf(to, 1f)
+            scale.snapTo(end)
+            rotation.snapTo(0f)
+            TalkDSLAnimRetention.putScale(animKey, end)
+            throw ex
         }
     }
 
-    // Content-sized — fillMaxWidth + scaleTo:2.2 made Play again a full-bleed white strip.
+    // Do NOT key on targetScale — that cancelled enter anims mid-flight (Play again stuck at 0).
+    LaunchedEffect(animKey, tick, measured) {
+        if (!measured || started) return@LaunchedEffect
+        val busHit = TalkDSLAnimationBus.consume(animKey)
+        if (busHit || fromScale < 0.05f) playOnce(targetScale)
+    }
+    // After enter finishes near/above 1, grow if MAUI fit scale settles larger.
+    LaunchedEffect(animKey, targetScale, measured, started) {
+        if (!measured || !started || targetScale <= 1.01f) return@LaunchedEffect
+        if (scale.value >= 1f && targetScale > scale.value + 0.05f) {
+            scale.snapTo(targetScale)
+            TalkDSLAnimRetention.putScale(animKey, targetScale)
+        }
+    }
+
+    // Content-sized chrome (MAUI Center + Margin). Read parent width via coordinates —
+    // do NOT fillMaxWidth here (that turned Play again into a full-bleed slab under the board).
     Box(
-        modifier = Modifier.graphicsLayer {
-            scaleX = scale.value
-            scaleY = scale.value
-            rotationZ = rotation.value
-            this.alpha = alpha.value
-        },
+        modifier = Modifier
+            .wrapContentSize()
+            .onGloballyPositioned { coords ->
+                if (overlayCentered) {
+                    val pw = coords.parentLayoutCoordinates?.size?.width ?: 0
+                    if (pw > 0) parentW = pw
+                }
+            }
+            .onSizeChanged { contentW = it.width }
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                rotationZ = rotation.value
+                this.alpha = alpha.value
+                clip = false
+                transformOrigin = TransformOrigin.Center
+            },
         contentAlignment = Alignment.Center
     ) {
         content()
@@ -776,7 +873,6 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         }
         ""HorizontalStack"" -> {
             val spacing = node.doubleProp(""spacing"", 8.0).dp
-            val pad = node.doubleProp(""padding"", 0.0).dp
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
             val alignRaw = node.stringProp(""alignment"").lowercase()
             val overlayCentered = LocalTalkDSLOverlayCentered.current
@@ -795,7 +891,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                     .then(node.marginMod())
                     .background(bg)
-                    .padding(pad),
+                    .then(node.paddingMod()),
                 horizontalArrangement = arrangement,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -803,24 +899,27 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             }
         }
         ""Overlay"" -> {
-            // Live parity: same-cell z-stack. alignment:#center → content-sized + centered
-            // (BugSweeper ribbons / Play again). Other layers stretch to fill.
+            // Live parity: base layers size the cell; center layers matchParentSize + center
+            // (BugSweeper ribbons / Play again). Never fillMaxSize base under unbounded Column —
+            // that collapsed the overlay and left TOO BAD as a speck in a tile.
+            fun isCentered(child: TalkDSLWidget): Boolean {
+                val a = child.stringProp(""alignment"").lowercase()
+                return a.contains(""center"") || a.contains(""middle"")
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(node.boxSize())
             ) {
-                node.children.forEach { child ->
-                    val alignRaw = child.stringProp(""alignment"").lowercase()
-                    val centered = alignRaw.contains(""center"") || alignRaw.contains(""middle"")
-                    if (centered) {
-                        Box(modifier = Modifier.align(Alignment.Center)) {
-                            CompositionLocalProvider(LocalTalkDSLOverlayCentered provides true) {
-                                RenderWidget(child, onChanged)
-                            }
-                        }
-                    } else {
-                        Box(modifier = Modifier.fillMaxSize()) {
+                node.children.filterNot(::isCentered).forEach { child ->
+                    RenderWidget(child, onChanged)
+                }
+                node.children.filter(::isCentered).forEach { child ->
+                    Box(
+                        modifier = Modifier.matchParentSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CompositionLocalProvider(LocalTalkDSLOverlayCentered provides true) {
                             RenderWidget(child, onChanged)
                         }
                     }
@@ -842,7 +941,10 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 alignRaw.contains(""end"") || alignRaw.contains(""right"") -> TextAlign.End
                 else -> TextAlign.Start
             }
-            val stretchLabel = textAlign != TextAlign.Start
+            // Overlay-centered ribbons must wrap text — fillMaxWidth under matchParentSize
+            // turns TOO BAD into a full-bleed strip.
+            val overlayCentered = LocalTalkDSLOverlayCentered.current
+            val stretchLabel = !overlayCentered && textAlign != TextAlign.Start
             Text(
                 text = text,
                 fontSize = size,
@@ -896,27 +998,32 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val transparent = bg == null || bg.alpha < 0.05f
             val onTap = node.prop(""onTap"")
             val shape = RoundedCornerShape(node.doubleProp(""cornerRadius"", if (transparent) 0.0 else 8.0).dp)
-            val pad = node.doubleProp(""padding"", 8.0).dp
+            // padding may be '20,0' (Play again) — use PaddingValues from the same parser as marginMod.
+            val padValues = node.paddingValues(default = 8f)
             val stretch = node.stringProp(""alignment"").contains(""stretch"")
             val edge = node.dockEdge()
-            // Dock slots and stretch alignment fill the space the panel measured.
-            // Material's default 24dp content padding wraps ""Left"" inside an 80dp chip.
+            val fontSize = node.doubleProp(""fontSize"", 0.0)
+            // Margin must be OUTSIDE height/width — Compose chain is outer→inner; height then
+            // padding(top:110) collapses Play again to 0×0 (110 > 44).
             val buttonMod = when (edge) {
-                ""left"", ""right"" -> Modifier.fillMaxHeight().then(node.boxSize()).then(node.marginMod())
-                ""top"", ""bottom"" -> Modifier.fillMaxWidth().then(node.boxSize()).then(node.marginMod())
-                else -> (if (stretch) Modifier.fillMaxWidth() else Modifier)
-                    .then(node.boxSize())
-                    .then(node.marginMod())
+                ""left"", ""right"" ->
+                    node.marginMod().then(Modifier.fillMaxHeight()).then(node.boxSize())
+                ""top"", ""bottom"" ->
+                    node.marginMod().then(Modifier.fillMaxWidth()).then(node.boxSize())
+                else ->
+                    node.marginMod()
+                        .then(if (stretch) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
+                        .then(node.boxSize())
             }
             val label = @Composable {
                 Text(
                     text = text,
                     color = fg,
+                    fontSize = (if (fontSize > 0.0) fontSize else 16.0).sp,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
+                    textAlign = TextAlign.Center
                 )
             }
             if (transparent) {
@@ -926,7 +1033,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         onChanged()
                     },
                     modifier = buttonMod,
-                    contentPadding = PaddingValues(pad)
+                    contentPadding = padValues
                 ) { label() }
             } else {
                 Button(
@@ -935,7 +1042,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         onChanged()
                     },
                     modifier = buttonMod,
-                    contentPadding = PaddingValues(pad),
+                    contentPadding = padValues,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = bg ?: Color(0xFF512BD4),
                         contentColor = fg
@@ -1156,6 +1263,16 @@ fun TalkDSLBugBoard(node: TalkDSLWidget, onChanged: () -> Unit) {
     var started by remember(boardKey, generation) { mutableStateOf(false) }
     var initialized by remember(boardKey, generation) { mutableStateOf(false) }
     var ended by remember(boardKey, generation) { mutableStateOf(false) }
+
+    // Only clear on a real generation bump (Play again) — NOT on every BugBoard remount,
+    // which was wiping pending Cmd animate: / retention and leaving chrome at scale 0.
+    var prevGeneration by remember(boardKey) { mutableStateOf(generation) }
+    LaunchedEffect(generation) {
+        if (generation != prevGeneration) {
+            TalkDSLAnimRetention.clearEndGame()
+            prevGeneration = generation
+        }
+    }
 
     fun fireFlagged() {
         var count = 0
@@ -1398,6 +1515,40 @@ private fun TalkDSLWidget.marginMod(): Modifier {
             bottom = parts[3].dp
         )
         else -> Modifier
+    }
+}
+
+/** Same shape as marginMod — HorizontalStack / ribbon padding often uses 'h,v'. */
+private fun TalkDSLWidget.paddingMod(): Modifier {
+    val raw = prop(""padding"") ?: return Modifier
+    val parts = ssAsString(raw).split(',').mapNotNull { it.trim().toFloatOrNull() }
+    return when (parts.size) {
+        1 -> Modifier.padding(parts[0].dp)
+        2 -> Modifier.padding(horizontal = parts[0].dp, vertical = parts[1].dp)
+        4 -> Modifier.padding(
+            start = parts[0].dp,
+            top = parts[1].dp,
+            end = parts[2].dp,
+            bottom = parts[3].dp
+        )
+        else -> Modifier
+    }
+}
+
+private fun TalkDSLWidget.paddingValues(default: Float = 0f): PaddingValues {
+    val raw = prop(""padding"")
+    if (raw == null) return PaddingValues(default.dp)
+    val parts = ssAsString(raw).split(',').mapNotNull { it.trim().toFloatOrNull() }
+    return when (parts.size) {
+        1 -> PaddingValues(parts[0].dp)
+        2 -> PaddingValues(horizontal = parts[0].dp, vertical = parts[1].dp)
+        4 -> PaddingValues(
+            start = parts[0].dp,
+            top = parts[1].dp,
+            end = parts[2].dp,
+            bottom = parts[3].dp
+        )
+        else -> PaddingValues(default.dp)
     }
 }
 
