@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>TalkDSL — LinkedIn article</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      margin: 0;
+      background: #e9eef2;
+      color: #1d2226;
+      font-family: "Source Sans 3", "Segoe UI", sans-serif;
+      line-height: 1.55;
+    }
+    .howto {
+      max-width: 740px;
+      margin: 24px auto 0;
+      padding: 14px 18px;
+      background: #fff8e8;
+      border: 1px solid #e6d3a1;
+      border-radius: 8px;
+      font-size: 15px;
+    }
+    .howto strong { font-weight: 700; }
+    article {
+      max-width: 740px;
+      margin: 16px auto 48px;
+      padding: 40px 48px 56px;
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 1px 4px rgba(0,0,0,.08);
+    }
+    h1 {
+      font-family: "Source Serif 4", Georgia, serif;
+      font-size: 36px;
+      line-height: 1.2;
+      font-weight: 700;
+      margin: 0 0 8px;
+      letter-spacing: -0.02em;
+    }
+    .kicker {
+      font-size: 14px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #667;
+      font-weight: 700;
+      margin: 0 0 18px;
+    }
+    h2 {
+      font-family: "Source Serif 4", Georgia, serif;
+      font-size: 26px;
+      line-height: 1.25;
+      font-weight: 700;
+      margin: 32px 0 10px;
+    }
+    p { margin: 0 0 14px; font-size: 18px; }
+    ul, ol { margin: 0 0 16px; padding-left: 1.3em; font-size: 18px; }
+    li { margin: 0 0 8px; }
+    strong { font-weight: 700; }
+    em { font-style: italic; }
+    pre {
+      font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+      font-size: 14px;
+      line-height: 1.45;
+      background: #f3f6f8;
+      border-radius: 6px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      margin: 0 0 16px;
+    }
+    a { color: #0a66c2; }
+  </style>
+</head>
+<body>
+  <div class="howto">
+    <strong>How to publish.</strong>
+    Open <strong>docs/linkedin-article.rtf</strong> in TextEdit (double-click the file). Select all, copy, then in LinkedIn choose <strong>Write article</strong>.
+    Paste the title into the title field and the rest into the body. Helvetica and Georgia, bold headings, and the numbered steps come from the RTF.
+    LinkedIn still draws the article in its own font after publish. The RTF is what keeps structure and emphasis on the way in.
+  </div>
+
+  <article id="article">
+    <p class="kicker">TalkDSL</p>
+    <h1>Your MAUI app can have one source of truth. Write it in TalkDSL.</h1>
+
+    <p>Most migrated apps live in two places at once. The old project still “really” defines the screen, and a second codebase tries to keep up. TalkDSL flips that. After the move, the Smalltalk-shaped <code>.st</code> file is the app. Live preview, iOS, Android, and desktop are hosts that read it.</p>
+
+    <p>You can also skip the old project entirely and author the app in TalkDSL from the first line.</p>
+
+    <h2>What the language actually is</h2>
+
+    <p>TalkDSL is a Model-View-Update language with a Smalltalk surface. An app is three methods:</p>
+
+    <ul>
+      <li><strong>init</strong> builds the starting model.</li>
+      <li><strong>update:model:</strong> is the only place state changes. The same message and the same model always produce the same next model.</li>
+      <li><strong>view:dispatch:</strong> declares the widget tree and sends messages. It does not mutate the model.</li>
+    </ul>
+
+    <p>A counter is the whole idea, small enough to read in one glance:</p>
+
+    <pre>CounterApp >> update: msg model: model [
+    ^ msg match: #{
+        #increment -> [ model at: #count putImmutable: ((model at: #count) + 1) ].
+        #_ -> [ model ]
+    }
+]
+
+CounterApp >> view: model dispatch: dispatch [
+    ^ VerticalStack new
+        spacing: 12;
+        add: (Label new text: (model at: #count) asString; yourself);
+        add: (Button new text: '+'; onTap: [ dispatch value: #increment ]; yourself);
+        yourself
+]</pre>
+
+    <p>Press the button and the view dispatches <strong>#increment</strong>. The update returns a new model. The view is built again from that model. There is no hidden view-model, no binding engine, and no second copy of the rule in a code-behind file.</p>
+
+    <h2>How a MAUI migration works</h2>
+
+    <p>TalkDSL reads a .NET MAUI app built with XAML and MVVM and lowers it into that shape.</p>
+
+    <ol>
+      <li><strong>Scan.</strong> The migrator finds the entry page, pairs each page with its view model, and notes NuGet packages and platform files.</li>
+      <li><strong>Read the XAML.</strong> Layouts, labels, buttons, entries, lists, and Flyout pages become a widget tree. Bindings become model keys.</li>
+      <li><strong>Read the C#.</strong> Observable properties, relay commands, delays, and HTTP calls become <strong>init</strong>, <strong>update:model:</strong>, and effect commands.</li>
+      <li><strong>Write TalkDSL.</strong> You get <strong>Shared/*.st</strong>, a project manifest, and a migration report that lists what moved and what is still a gap.</li>
+      <li><strong>Run it live.</strong> The Avalonia Live host evaluates that same <strong>.st</strong> file. You fix the app there, in the language, and see the screen immediately.</li>
+    </ol>
+
+    <p>A straightforward content page can migrate in one pass. A Flyout with handlers, platform services, or unusual controls is marked and kept as a draft, with the reasons written down. The point of the report is honesty: you see the gap instead of discovering it on a device later.</p>
+
+    <p>Then the original MAUI project stops being the definition of the product. The TalkDSL workspace is. Swift, Kotlin, and C# are generated from it. If a widget needs a behavior the migrator does not know yet, the fix is recorded so the next MAUI app inherits it. Hand-editing one sample is a demo. Teaching the toolchain is how the next migration gets better.</p>
+
+    <h2>Authoring without a MAUI past</h2>
+
+    <p>Migration is a door. It is not the only door.</p>
+
+    <p>A new app starts as a <strong>SmalltalkMVUApp</strong> subclass. You write the model, the messages, and the view in TalkDSL. Live is the place you design. When the interaction is right, emitters produce the native projects. The <strong>.st</strong> file remains the place you change behavior. Generated folders are output.</p>
+
+    <p>That split is also how repositories are laid out. TalkDSL itself is the language and the toolchain. Each application is cloned as a sibling repository, with its <strong>Shared</strong> sources and its tests beside them. You commit the app in the app repository and the toolchain in the TalkDSL repository. The app does not disappear into the compiler, and the compiler does not fork itself for every sample.</p>
+
+    <h2>Roadmap</h2>
+
+    <p><strong>Now.</strong> Author apps in TalkDSL. Preview them live on the desktop. Migrate MAUI XAML and MVVM into the same language. Emit Swift, Kotlin, and C# from that source.</p>
+
+    <p><strong>Next.</strong> Make one <strong>.st</strong> file mean the same thing on Live, iOS, and Android. Grow the catalog of MAUI behaviors so a second migration picks up what the first one taught the tools. Keep tests with the application, and let the TalkDSL test run find them when the app repository sits next to the toolchain.</p>
+
+    <p><strong>After that.</strong> Widen the surface that migrates without a handwritten escape hatch: more controls, more effects, more platform services expressed as declarative props. Keep the Live host and the emitters on the same contract, so a fix for one host is a fix for the next app, not a one-off patch in a generated folder.</p>
+
+    <p>The destination is simple to say. You describe the product once. Every host is a reading of that description.</p>
+
+    <p>TalkDSL is open source, Apache-2.0. The code you generate from your own apps is yours.</p>
+
+    <p>Repository: <a href="https://github.com/vlastik01/TalkDSL">github.com/vlastik01/TalkDSL</a></p>
+  </article>
+</body>
+</html>

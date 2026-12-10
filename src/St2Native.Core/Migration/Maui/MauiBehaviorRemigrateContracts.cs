@@ -743,6 +743,17 @@ public static class MauiBehaviorRemigrateContracts
                 "boardEndShowPlay",
                 "playAgainButtonClicked"
             ]),
+        new(
+            "TypewriterChrome",
+            [
+                "fontFamily: 'SpecialElite'",
+                "characterSpacing: 2",
+                "characterSpacing: 1",
+                "placeholderColor:",
+                "strokeDashArray: '5,4'",
+                "rotation: -8"
+            ],
+            []),
     ];
 
     /// <summary>

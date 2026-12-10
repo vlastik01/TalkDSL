@@ -455,6 +455,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -463,7 +465,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -476,6 +481,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -860,6 +866,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 node.doubleProp(""strokeThickness"", 1.0)
             val defaultRadius = if (node.kind == ""Card"" || node.kind == ""Border"") 10.0 else 0.0
             val radius = node.doubleProp(""cornerRadius"", defaultRadius).dp
+            val dashRaw = node.stringProp(""strokeDashArray"", """")
             val opacity = node.doubleProp(""opacity"", 1.0).toFloat().coerceIn(0f, 1f)
             val shape = RoundedCornerShape(radius)
             val fixedTile = node.prop(""width"") != null && node.prop(""height"") != null
@@ -871,7 +878,22 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     .then(node.boxSize())
                     .alpha(opacity)
                     .then(
-                        if (border != null && borderWidth > 0.0) Modifier.border(
+                        if (border != null && borderWidth > 0.0 && dashRaw.isNotEmpty()) {
+                            val intervals = dashRaw.split(',', ' ')
+                                .mapNotNull { it.trim().toFloatOrNull() }
+                                .toFloatArray()
+                            Modifier.drawBehind {
+                                if (intervals.isEmpty()) return@drawBehind
+                                drawRoundRect(
+                                    color = border,
+                                    style = Stroke(
+                                        width = borderWidth.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(intervals, 0f)
+                                    ),
+                                    cornerRadius = CornerRadius(radius.toPx(), radius.toPx())
+                                )
+                            }
+                        } else if (border != null && borderWidth > 0.0) Modifier.border(
                             width = borderWidth.dp,
                             color = border,
                             shape = shape
@@ -968,6 +990,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 color = color,
                 fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
                 fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
+                letterSpacing = (node.doubleProp(""characterSpacing"", 0.0) / 100.0 * node.doubleProp(""fontSize"", 16.0)).sp,
                 textAlign = textAlign,
                 modifier = Modifier
                     .then(if (stretchLabel) Modifier.fillMaxWidth() else Modifier)
@@ -989,11 +1012,13 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 if (drawableName.isEmpty()) 0
                 else ctx.resources.getIdentifier(drawableName, ""drawable"", ctx.packageName)
             }
+            val rot = node.doubleProp(""rotation"", 0.0).toFloat()
+            val imageMod = Modifier.width(w).height(h).then(if (rot != 0f) Modifier.rotate(rot) else Modifier)
             if (resId != 0) {
                 Image(
                     painter = painterResource(id = resId),
                     contentDescription = leaf.ifEmpty { null },
-                    modifier = Modifier.width(w).height(h)
+                    modifier = imageMod
                 )
             } else {
                 Box(
@@ -1037,19 +1062,24 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     text = text,
                     color = fg,
                     fontSize = (if (fontSize > 0.0) fontSize else 16.0).sp,
+                    letterSpacing = (node.doubleProp(""characterSpacing"", 0.0) / 100.0 * (if (fontSize > 0.0) fontSize else 16.0)).sp,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
             }
+            val stroke = parseComposeColor(node.colorProp(""borderColor""))
+            val strokeW = node.doubleProp(""borderThickness"", 0.0)
+            val outlined = if (stroke != null && strokeW > 0.0)
+                Modifier.border(strokeW.dp, stroke, shape) else Modifier
             if (transparent) {
                 TextButton(
                     onClick = {
                         if (onTap != null) ssCallBlock(onTap)
                         onChanged()
                     },
-                    modifier = buttonMod,
+                    modifier = buttonMod.then(outlined),
                     contentPadding = padValues
                 ) { label() }
             } else {
@@ -1128,8 +1158,15 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 },
                 placeholder = {
                     val ph = node.stringProp(""placeholder"", """")
-                    if (ph.isNotEmpty()) Text(ph)
+                    val phColor = parseComposeColor(node.colorProp(""placeholderColor"")) ?: Color.Unspecified
+                    if (ph.isNotEmpty()) Text(ph, color = phColor)
                 },
+                textStyle = TextStyle(
+                    fontSize = node.doubleProp(""fontSize"", 16.0).sp,
+                    letterSpacing = (node.doubleProp(""characterSpacing"", 0.0) / 100.0 * node.doubleProp(""fontSize"", 16.0)).sp,
+                    color = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+                        ?: Color(0xFF1C1C1E)
+                ),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     imeAction = ImeAction.Done,

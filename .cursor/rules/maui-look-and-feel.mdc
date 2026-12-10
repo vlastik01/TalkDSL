@@ -1,0 +1,28 @@
+---
+description: Match TalkDSL Live layout, feel, and look to the MAUI original, including fonts and colors.
+alwaysApply: true
+---
+
+# MAUI look and feel
+
+When a MAUI sample and its TalkDSL Live window are both open, make the Live layout, feel, and look match the MAUI page. Including fonts and colors.
+
+## Match the original
+
+- Read the MAUI page and its `Resources/Styles` (`Colors.xaml`, `Styles.xaml`) before restyling. Copy those colors, fonts, spacing, alignment, radii, and strokes.
+- Page wash, title, body, field labels, entries, primary and outlined buttons, cards, and footer must follow the MAUI screen, not a generic white form.
+- Use the MAUI font files (`Assets/*.ttf`) through `fontFamily:` (`SpecialElite`, `InterRegular`, and the same aliases MAUI registers). Set `characterSpacing:` where MAUI sets `CharacterSpacing`.
+- Set entry `placeholderColor:`, card `strokeDashArray:` when the stroke is dashed, and `rotation:` when an image is rotated.
+- Keep light/dark pairs as `{AppThemeBinding Light=…, Dark=…}` when the MAUI style is theme-bound.
+
+## Land it so the next app gets it
+
+- Hand-tune the sample `Shared/*.st` so Live matches now.
+- If the host ignores the prop, teach Live and the desktop emitter, declare it in `BuiltInClassCatalog`, and emit it from `TalkDSLMvuEmitter` (and the Android emitter when that host draws the same widget).
+- Add a `MauiBehaviorRemigrateContracts` entry plus a `MauiBehaviorRemigrateContractTests` fixture. A Shared-only restyle does not remigrate.
+
+## Do not
+
+- Leave Live on the default white canvas, system sans, or a solid result border when MAUI uses a desk color, a bundled face, or a dashed stroke.
+- Invent hover, press, or focus fills. Keep the MAUI color.
+- Restyle unrelated widgets to fix one screen.

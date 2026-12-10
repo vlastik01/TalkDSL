@@ -602,7 +602,16 @@ public static class BuiltInClassCatalog
                     "count"),
                 M("View", "userAppTheme:", "appearance", false,
                     "\"Set TalkDSL app theme for AppThemeBinding resolution (#light / #dark). Does not flip Avalonia Fluent chrome.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "themeSymbol")
+                    "themeSymbol"),
+                M("View", "backgroundBrushStart:", "styling", false,
+                    "\"Vertical page wash start color (with backgroundBrushEnd:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("View", "backgroundBrushEnd:", "styling", false,
+                    "\"Vertical page wash end color (with backgroundBrushStart:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("View", "verticalAlignment:", "layout", false,
+                    "\"Cross-axis alignment inside HorizontalStack (#center, #top, #bottom, #stretch).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
             }),
 
         new(
@@ -838,6 +847,9 @@ public static class BuiltInClassCatalog
                 M("Card", "borderThickness:", "styling", false,
                     "\"Border stroke thickness (0 hides hairline).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "pixels"),
+                M("Card", "strokeDashArray:", "styling", false,
+                    "\"MAUI StrokeDashArray as '5,4' (device units). Draws a dashed tape stroke.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "dashGap"),
                 M("Card", "shadowColor:", "styling", false,
                     "\"MAUI Shadow.Brush color.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color"),
@@ -998,8 +1010,11 @@ public static class BuiltInClassCatalog
                     "\"Set text font size in points.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "points"),
                 M("Label", "fontFamily:", "typography", false,
-                    "\"MAUI FontFamily alias (e.g. Lobster) resolved from project Assets/*.ttf.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "\"MAUI FontFamily alias (e.g. Lobster, SpecialElite) resolved from project Assets/*.ttf.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "familyName"),
+                M("Label", "characterSpacing:", "typography", false,
+                    "\"MAUI CharacterSpacing in 1/100 em (2 tracks a typewriter overline).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "hundredthsOfEm"),
                 M("Label", "bold", "typography", false,
                     "\"Render label text in bold font weight.\"\n    <primitive: #widgetFlag>\n    ^ self"),
                 M("Label", "italic", "typography", false,
@@ -1085,6 +1100,18 @@ public static class BuiltInClassCatalog
                     "aNumber"),
                 M("TextField", "focusBorderColor:", "styling", false,
                     "\"Focused stroke (FocusBorderEffect). Default #1C1C1E when idle is borderless.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aColor"),
+                M("TextField", "fontFamily:", "typography", false,
+                    "\"MAUI FontFamily alias resolved from project Assets/*.ttf.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "familyName"),
+                M("TextField", "fontSize:", "typography", false,
+                    "\"Text size in points.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("TextField", "characterSpacing:", "typography", false,
+                    "\"MAUI CharacterSpacing in 1/100 em.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "hundredthsOfEm"),
+                M("TextField", "placeholderColor:", "styling", false,
+                    "\"MAUI PlaceholderColor for the empty hint.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aColor")
             }),
 
@@ -1179,7 +1206,10 @@ public static class BuiltInClassCatalog
                     "\"Optional tap handler (ImageButton parity).\"\n    <primitive: #widgetOnTap>\n    ^ self",
                     "actionBlock"),
                 M("Image", "aspectFit", "layout", false,
-                    "\"Scale the image uniformly to fit within its bounds.\"\n    <primitive: #widgetFlag>\n    ^ self")
+                    "\"Scale the image uniformly to fit within its bounds.\"\n    <primitive: #widgetFlag>\n    ^ self"),
+                M("Image", "rotation:", "styling", false,
+                    "\"MAUI Rotation in degrees (clockwise).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "degrees")
             }),
 
         new(

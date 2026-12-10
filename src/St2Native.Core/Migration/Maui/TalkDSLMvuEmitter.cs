@@ -1794,6 +1794,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 if (TryExtractFirstNumber(node, "FontSize", out var fs))
                     cascades.Add($"fontSize: {fs}");
                 AppendFontAttributes(node, cascades);
+                AppendTypography(node, cascades);
                 if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
                     cascades.Add($"color: {tc}");
                 else
@@ -1840,10 +1841,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 if (TryExtractFirstNumber(node, "FontSize", out var bfs))
                     cascades.Add($"fontSize: {bfs}");
                 AppendFontAttributes(node, cascades);
-                if (node.Attributes.TryGetValue("FontFamily", out var btnFont) &&
-                    !string.IsNullOrWhiteSpace(btnFont) &&
-                    !cascades.Any(c => c.StartsWith("fontFamily:", StringComparison.Ordinal)))
-                    cascades.Add($"fontFamily: {MauiNaming.EscapeSmalltalkString(btnFont.Trim())}");
+                AppendTypography(node, cascades);
                 // Mac Catalyst / default MAUI Button: borderless system-blue text (not purple fill).
                 if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
                                        c.StartsWith("color:", StringComparison.Ordinal)))
@@ -1925,8 +1923,11 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     cascades.Add($"placeholder: {MauiNaming.EscapeSmalltalkString(ph)}");
                 if (TryExtractFirstNumber(node, "FontSize", out var tfs))
                     cascades.Add($"fontSize: {tfs}");
+                AppendTypography(node, cascades);
                 if (TryExtractColor(node, "TextColor", out var ttc))
                     cascades.Add($"foregroundColor: {ttc}");
+                if (TryExtractColor(node, "PlaceholderColor", out var placeholderColor))
+                    cascades.Add($"placeholderColor: {placeholderColor}");
                 // Idle stroke (unfocused). FocusBorderEffect bakes FocusBorderColor instead.
                 // MAUI Entry often clears the platform border — emit transparent idle + dark focus
                 // so Live/Android show the ring only while focused (TipCalc Field / BorderStyle.None).
@@ -2262,6 +2263,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 if (node.Attributes.TryGetValue("Aspect", out var aspect) &&
                     aspect.Contains("Fit", StringComparison.OrdinalIgnoreCase))
                     cascades.Add("aspectFit");
+                if (TryExtractFirstNumber(node, "Rotation", out var imageRotation))
+                    cascades.Add($"rotation: {imageRotation}");
                 if (TryExtractColor(node, "tintColor", out var imgTint) ||
                     TryExtractColor(node, "TintColor", out imgTint))
                     cascades.Add($"tintColor: {imgTint}");
@@ -2475,6 +2478,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                         else if (node.Attributes.TryGetValue("StrokeThickness", out var strokeThLit) &&
                                  strokeThLit.Equals("0", StringComparison.Ordinal))
                             cascades.Add("borderThickness: 0");
+                        if (node.Attributes.TryGetValue("StrokeDashArray", out var dash) &&
+                            !string.IsNullOrWhiteSpace(dash))
+                            cascades.Add($"strokeDashArray: {MauiNaming.EscapeSmalltalkString(dash.Trim())}");
                     }
 
                     // TouchBehavior / ImageTouchBehavior hoist onto layouts and cards.
@@ -2665,6 +2671,19 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (!node.Attributes.TryGetValue("FontAttributes", out var fa)) return;
         if (fa.Contains("Bold", StringComparison.OrdinalIgnoreCase)) cascades.Add("bold");
         if (fa.Contains("Italic", StringComparison.OrdinalIgnoreCase)) cascades.Add("italic");
+    }
+
+    /// <summary>
+    /// MAUI FontFamily + CharacterSpacing (1/100 em) for Label, Button, and Entry styles.
+    /// </summary>
+    private static void AppendTypography(MauiXamlNode node, List<string> cascades)
+    {
+        if (node.Attributes.TryGetValue("FontFamily", out var family) &&
+            !string.IsNullOrWhiteSpace(family) &&
+            !cascades.Any(c => c.StartsWith("fontFamily:", StringComparison.Ordinal)))
+            cascades.Add($"fontFamily: {MauiNaming.EscapeSmalltalkString(family.Trim())}");
+        if (TryExtractFirstNumber(node, "CharacterSpacing", out var tracking))
+            cascades.Add($"characterSpacing: {tracking}");
     }
 
     private static void AppendHoistedEvents(

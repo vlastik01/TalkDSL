@@ -3052,6 +3052,47 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "TypewriterChrome" => (
+                "TypewriterChromePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.TypewriterChromePage">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <Style x:Key="Overline" TargetType="Label">
+                                <Setter Property="FontFamily" Value="SpecialElite" />
+                                <Setter Property="FontSize" Value="13" />
+                                <Setter Property="CharacterSpacing" Value="2" />
+                                <Setter Property="TextColor" Value="#B3261E" />
+                            </Style>
+                            <Style x:Key="TypedEntry" TargetType="Entry">
+                                <Setter Property="FontFamily" Value="SpecialElite" />
+                                <Setter Property="FontSize" Value="20" />
+                                <Setter Property="CharacterSpacing" Value="1" />
+                                <Setter Property="PlaceholderColor" Value="#B3A68F" />
+                                <Setter Property="TextColor" Value="#2A2118" />
+                            </Style>
+                            <Style x:Key="Tape" TargetType="Border">
+                                <Setter Property="Stroke" Value="#B3261E" />
+                                <Setter Property="StrokeThickness" Value="1.5" />
+                                <Setter Property="StrokeDashArray" Value="5,4" />
+                            </Style>
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="14" Padding="20">
+                        <Image Source="joker.png" WidthRequest="60" HeightRequest="60" Rotation="-8" />
+                        <Label Text="A POCKET CIPHER" Style="{StaticResource Overline}" />
+                        <Entry Placeholder="Key" Style="{StaticResource TypedEntry}" />
+                        <Border Style="{StaticResource Tape}" Padding="16">
+                            <Label Text="RESULT" />
+                        </Border>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class TypewriterChromePage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 

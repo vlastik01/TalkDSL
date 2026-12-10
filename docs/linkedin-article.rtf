@@ -1,0 +1,42 @@
+{\rtf1\ansi\ansicpg1252\cocoartf2709\deff0{\fonttbl\f0\fswiss\fcharset0 Helvetica;\f1\froman\fcharset0 Georgia;\f2\fmodern\fcharset0 Menlo;}{\colortbl;\red29\green34\blue38;\red102\green102\blue119;}\vieww12240\viewh15840\paperw12240\paperh15840\margl1440\margr1440\margt1080\margb1080
+{\pard\sa60\sb0\f0\fs18\cf2 \b TalkDSL\b0\par}
+{\pard\sa240\sb0\f1\fs44 \b Your MAUI app can have one source of truth. Write it in TalkDSL.\b0\par}
+{\pard\sa160\sb0\f0\fs28  Most migrated apps live in two places at once. The old project still defines the screen, and a second codebase tries to keep up. TalkDSL flips that. After the move, one Smalltalk-shaped .st file is the app. Live preview, iOS, Android, and desktop are hosts that read it.\par}
+{\pard\sa160\sb0\f0\fs28  You can also skip the old project and author the app in TalkDSL from the first line.\par}
+{\pard\sa140\sb280\f1\fs36 \b What the language actually is\b0\par}
+{\pard\sa160\sb0\f0\fs28  TalkDSL is a Model-View-Update language with a Smalltalk surface. An app is three methods.\par}
+{\pard\fi-360\li720\sa80\f0\fs28 \bullet\tab init builds the starting model.\par}
+{\pard\fi-360\li720\sa80\f0\fs28 \bullet\tab update:model: is the only place state changes. The same message and the same model always produce the same next model.\par}
+{\pard\fi-360\li720\sa80\f0\fs28 \bullet\tab view:dispatch: declares the widget tree and sends messages. It does not change the model.\par}
+{\pard\sa80\sb80\f0\fs28  A counter is the whole idea:\par}
+{\pard\sa160\f2\fs22 CounterApp >> update: msg model: model [\line
+    ^ msg match: #\{\line
+        #increment -> [ model at: #count putImmutable: ((model at: #count) + 1) ].\line
+        #_ -> [ model ]\line
+    \}\line
+]\par}
+{\pard\sa160\sb0\f0\fs28  Press the button and the view dispatches #increment. The update returns a new model. The view is built again from that model. There is one rule, in one file.\par}
+{\pard\sa140\sb280\f1\fs36 \b How a MAUI migration works\b0\par}
+{\pard\sa160\sb0\f0\fs28  TalkDSL reads a .NET MAUI app built with XAML and MVVM and lowers it into that shape.\par}
+{\pard\fi-360\li720\sa80\f0\fs28 1.\tab Scan. The migrator finds the entry page, pairs each page with its view model, and notes NuGet packages and platform files.\par}
+{\pard\fi-360\li720\sa80\f0\fs28 2.\tab Read the XAML. Layouts, labels, buttons, entries, lists, and Flyout pages become a widget tree. Bindings become model keys.\par}
+{\pard\fi-360\li720\sa80\f0\fs28 3.\tab Read the C#. Observable properties, relay commands, delays, and HTTP calls become init, update:model:, and effect commands.\par}
+{\pard\fi-360\li720\sa80\f0\fs28 4.\tab Write TalkDSL. You get Shared/*.st, a project manifest, and a migration report that lists what moved and what is still open.\par}
+{\pard\fi-360\li720\sa80\f0\fs28 5.\tab Run it live. The Avalonia Live host evaluates that same .st file. You change the app in TalkDSL and see the screen immediately.\par}
+{\pard\sa160\sb120\f0\fs28  The command is: dotnet run --project src/St2Native.Cli -- migrate-maui /path/to/MauiApp ./Out-TalkDSL\par}
+{\pard\sa160\sb0\f0\fs28  A straightforward content page can migrate in one pass. A Flyout with handlers, platform services, or unusual controls is kept as a draft, with the reasons written down. You see the open work in the report before you meet it on a device.\par}
+{\pard\sa140\sb280\f1\fs36 \b TalkDSL is the source of truth\b0\par}
+{\pard\sa160\sb0\f0\fs28  After that pass, the original MAUI project stops defining the product. The TalkDSL workspace does. Swift, Kotlin, and C# are generated from the .st files. Generated folders are output. The next behavior change happens in TalkDSL, then the hosts are emitted again.\par}
+{\pard\sa160\sb0\f0\fs28  When a widget needs a behavior the migrator does not know yet, the fix is recorded in the toolchain catalog. The next MAUI app inherits it. A hand edit in one sample is a demo. Teaching the migrator is how the following migration gets better.\par}
+{\pard\sa160\sb0\f0\fs28  The code TalkDSL emits from your app belongs to you. The toolchain stays Apache-2.0.\par}
+{\pard\sa140\sb280\f1\fs36 \b Authoring without a MAUI past\b0\par}
+{\pard\sa160\sb0\f0\fs28  Migration is a door. It is one door.\par}
+{\pard\sa160\sb0\f0\fs28  A new app starts as a SmalltalkMVUApp subclass. You write the model, the messages, and the view in TalkDSL. Live is where you design. When the interaction is right, emitters produce the native projects. The .st file remains the place you change behavior.\par}
+{\pard\sa160\sb0\f0\fs28  Repositories follow the same split. TalkDSL is the language and the toolchain. Each application is cloned beside that folder, with Shared sources and tests inside the app repository. You commit the app in the app repository and the toolchain in the TalkDSL repository.\par}
+{\pard\sa140\sb280\f1\fs36 \b Roadmap\b0\par}
+{\pard\sa160\sb0\f0\fs28  Now. Author apps in TalkDSL. Preview them live on the desktop. Migrate MAUI XAML and MVVM into the same language. Emit Swift, Kotlin, and C# from that source. App repositories sit next to TalkDSL, and their tests stay with the app.\par}
+{\pard\sa160\sb0\f0\fs28  Next. Make one .st file mean the same thing on Live, iOS, and Android. Grow the catalog of MAUI behaviors so a second migration picks up what the first one taught the tools.\par}
+{\pard\sa160\sb0\f0\fs28  After that. Widen the surface that migrates as declarative props: more controls, more effects, more platform services. Keep the Live host and the emitters on the same contract, so a fix for one host is a fix for the next app.\par}
+{\pard\sa160\sb0\f0\fs28  The destination is simple to say. You describe the product once. Every host is a reading of that description.\par}
+{\pard\sa0\sb80\f0\fs28 \b Repository: https://github.com/vlastik01/TalkDSL\b0\par}
+}

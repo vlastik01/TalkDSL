@@ -1558,7 +1558,22 @@ public class LiveDesktopAppWindow : Window
                     Spacing = GetDoubleProp(node, "spacing", 8)
                 };
                 ApplyStackAlignment(sp, node, isVertical: false);
-                foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
+                foreach (var c in node.Children)
+                {
+                    var child = BuildControl(c);
+                    var vRaw = PropAsString(GetProp(c, "verticalAlignment") ?? GetProp(c, "vAlign"));
+                    if (!string.IsNullOrWhiteSpace(vRaw))
+                    {
+                        child.VerticalAlignment = vRaw.Trim().TrimStart('#').ToLowerInvariant() switch
+                        {
+                            "start" or "top" => VerticalAlignment.Top,
+                            "end" or "bottom" => VerticalAlignment.Bottom,
+                            "stretch" or "fill" => VerticalAlignment.Stretch,
+                            _ => VerticalAlignment.Center
+                        };
+                    }
+                    sp.Children.Add(child);
+                }
                 control = MaybeWrapStackWithTouchChrome(node, sp, isVertical: false);
                 if (!ReferenceEquals(control, sp))
                     handlesOwnBoxStyles = true;
@@ -1757,6 +1772,25 @@ public class LiveDesktopAppWindow : Window
                     card.BoxShadow = cardShadow;
                     card.ClipToBounds = false;
                 }
+                control = card;
+                if (TryParseDashArray(GetProp(node, "strokeDashArray"), out var dashArray))
+                {
+                    var dashThickness = cardBorderThickness <= 0 ? 1.5 : cardBorderThickness;
+                    card.BorderBrush = Brushes.Transparent;
+                    card.BorderThickness = new Avalonia.Thickness(0);
+                    var dashHost = new Grid
+                    {
+                        ClipToBounds = false,
+                        HorizontalAlignment = HorizontalAlignment.Stretch
+                    };
+                    dashHost.Children.Add(card);
+                    dashHost.Children.Add(BuildDashedStroke(
+                        cardBorderBrush,
+                        dashThickness,
+                        GetDoubleProp(node, "cornerRadius", 4),
+                        dashArray));
+                    control = dashHost;
+                }
                 if (TryParseThickness(GetProp(node, "margin"), out var cardMargin))
                     card.Margin = cardMargin;
                 var cardTap = GetProp(node, "onTap") ?? node.OnTap;
@@ -1781,7 +1815,6 @@ public class LiveDesktopAppWindow : Window
                         pressedRotation: GetDoubleProp(node, "pressedRotation", 0),
                         pressAnimationMs: (int)GetDoubleProp(node, "pressAnimationMs", 250));
                 }
-                control = card;
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -1844,6 +1877,9 @@ public class LiveDesktopAppWindow : Window
                 };
                 if (ResolveWorkspaceFontFamily(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } labelFont)
                     tb.FontFamily = labelFont;
+                // MAUI CharacterSpacing is in 1/100 em.
+                if (TryGetDoubleProp(node, "characterSpacing", out var labelTracking))
+                    tb.LetterSpacing = tb.FontSize * labelTracking / 100.0;
                 var alignRaw = GetProp(node, "alignment") is StSymbol asym
                     ? asym.Name
                     : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
@@ -1938,6 +1974,7 @@ public class LiveDesktopAppWindow : Window
                 var isTransparent = IsTransparentBrush(bgBrush);
                 var isWhiteFill = bgBrush is SolidColorBrush scb && IsNearWhite(scb.Color) && !isTransparent;
                 var declaredBorder = ParseBrush(GetProp(node, "borderColor"));
+                var declaredHover = ParseBrush(GetProp(node, "hoveredBackgroundColor"));
                 var hasPillRadius = TryGetDoubleProp(node, "cornerRadius", out var pillCr) && pillCr >= 16;
                 // White rectangular MAUI buttons get a light stroke; pill / Play-again chrome does not.
                 var borderBrush = declaredBorder
@@ -2033,11 +2070,15 @@ public class LiveDesktopAppWindow : Window
                 WireMvuSelectableChrome(
                     btn,
                     idleBackground: bgBrush,
-                    hoverBackground: isTransparent || isWhiteFill
-                        ? new SolidColorBrush(Color.Parse("#F2F2F7"))
-                        : DarkenBrush(bgBrush, 0.12),
+                    hoverBackground: declaredHover
+                        ?? (isTransparent || isWhiteFill
+                            ? new SolidColorBrush(Color.Parse("#F2F2F7"))
+                            : DarkenBrush(bgBrush, 0.12)),
                     onTap: GetProp(node, "onTap") ?? node.OnTap,
-                    animateOnTap: GetProp(node, "animateOnTap"));
+                    animateOnTap: GetProp(node, "animateOnTap"),
+                    pressedBackground: declaredHover is not null && IsTransparentBrush(declaredHover)
+                        ? declaredHover
+                        : null);
                 control = btn;
                 handlesOwnBoxStyles = true;
                 break;
@@ -2126,6 +2167,14 @@ public class LiveDesktopAppWindow : Window
                 if (fg is not null) tb.Foreground = fg;
                 else
                     tb.Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"));
+                if (TryGetDoubleProp(node, "fontSize", out var fieldFs))
+                    tb.FontSize = fieldFs;
+                if (ResolveWorkspaceFontFamily(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } fieldFont)
+                    tb.FontFamily = fieldFont;
+                if (TryGetDoubleProp(node, "characterSpacing", out var fieldTracking))
+                    tb.LetterSpacing = tb.FontSize * fieldTracking / 100.0;
+                if (ParseBrush(GetProp(node, "placeholderColor")) is { } placeholderBrush)
+                    ApplyPlaceholderColor(tb, placeholderBrush);
                 // borderColor: = idle; focusBorderColor: = focused (FocusBorderEffect).
                 // Undeclared / transparent idle → MAUI Entry BorderStyle.None: no ring until focus.
                 var idleBorder = ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"));
@@ -2652,7 +2701,7 @@ public class LiveDesktopAppWindow : Window
         Control result = control;
         if (!handlesOwnBoxStyles)
         {
-            var bg = ParseBrush(GetProp(node, "backgroundColor"));
+            var bg = ParseVerticalBrush(node) ?? ParseBrush(GetProp(node, "backgroundColor"));
             var hasPadding = TryParseThickness(GetProp(node, "padding"), out var padTh)
                 || TryGetDoubleProp(node, "padding", out _);
             if (!TryParseThickness(GetProp(node, "padding"), out padTh)
@@ -3572,6 +3621,90 @@ public class LiveDesktopAppWindow : Window
     }
 
     /// <summary>Label wrap: defaults to true. wrap: false sizes the text to one line (MAUI Label in a shrink-wrapped Popup).</summary>
+    /// <summary>
+    /// Vertical page wash (MAUI LinearGradientBrush StartPoint 0,0 → EndPoint 0,1).
+    /// Card fills stay on <see cref="ParseCardBackgroundBrush"/> so diagonal hero brushes are unchanged.
+    /// </summary>
+    private IBrush? ParseVerticalBrush(StWidgetNode node)
+    {
+        var start = PropAsString(GetProp(node, "backgroundBrushStart") ?? GetProp(node, "fillStart"));
+        var end = PropAsString(GetProp(node, "backgroundBrushEnd") ?? GetProp(node, "fillEnd"));
+        if (string.IsNullOrWhiteSpace(start) || string.IsNullOrWhiteSpace(end))
+            return null;
+        if (ParseBrush(start) is not SolidColorBrush startBrush ||
+            ParseBrush(end) is not SolidColorBrush endBrush)
+            return null;
+        return new LinearGradientBrush
+        {
+            StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
+            EndPoint = new Avalonia.RelativePoint(0, 1, Avalonia.RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(startBrush.Color, 0),
+                new GradientStop(endBrush.Color, 1)
+            }
+        };
+    }
+
+    private static void ApplyRotation(Control control, StWidgetNode node)
+    {
+        if (!TryGetDoubleProp(node, "rotation", out var degrees) || Math.Abs(degrees) <= 0.01)
+            return;
+        control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+        control.RenderTransform = new RotateTransform(degrees);
+    }
+
+    private static void ApplyPlaceholderColor(TextBox box, IBrush brush)
+    {
+        // Watermark is a template TextBlock; do not use Nesting() (that throws and aborts MVU).
+        box.Styles.Add(new Style(x => x.OfType<TextBlock>().Name("PART_Watermark"))
+        {
+            Setters = { new Setter(TextBlock.ForegroundProperty, brush) }
+        });
+    }
+
+    private static bool TryParseDashArray(object? raw, out double[] dashes)
+    {
+        dashes = Array.Empty<double>();
+        var text = raw is StSymbol sym ? sym.Name : raw?.ToString();
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        text = text.Trim().Trim('\'', '"');
+        var parts = text.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var list = new List<double>();
+        foreach (var part in parts)
+        {
+            if (double.TryParse(part, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var value) && value >= 0)
+                list.Add(value);
+        }
+        if (list.Count == 0)
+            return false;
+        dashes = list.ToArray();
+        return true;
+    }
+
+    private static Control BuildDashedStroke(IBrush stroke, double thickness, double radius, double[] dashes)
+    {
+        var scaled = new Avalonia.Collections.AvaloniaList<double>();
+        var unit = thickness > 0.01 ? thickness : 1;
+        foreach (var dash in dashes)
+            scaled.Add(dash / unit);
+        return new Avalonia.Controls.Shapes.Rectangle
+        {
+            Stroke = stroke,
+            StrokeThickness = thickness,
+            StrokeDashArray = scaled,
+            RadiusX = radius,
+            RadiusY = radius,
+            Fill = Brushes.Transparent,
+            Margin = new Avalonia.Thickness(thickness / 2),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            IsHitTestVisible = false
+        };
+    }
+
     private static bool LabelWraps(StWidgetNode node)
     {
         var raw = GetProp(node, "wrap");
@@ -5998,6 +6131,7 @@ public class LiveDesktopAppWindow : Window
         var visual = BuildImageVisual(src, w, h, tint);
         visual.HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center);
         visual.VerticalAlignment = VerticalAlignment.Center;
+        ApplyRotation(visual, node);
         var tap = GetProp(node, "onTap") ?? node.OnTap;
         var longPress = GetProp(node, "onLongPress");
         if (tap is null && longPress is null && string.IsNullOrWhiteSpace(pressedSrc))

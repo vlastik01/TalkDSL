@@ -221,6 +221,7 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using System.Threading;");
         sb.AppendLine("using System.Threading.Tasks;");
         sb.AppendLine("using Avalonia;");
+        sb.AppendLine("using Avalonia.Collections;");
         sb.AppendLine("using Avalonia.Controls;");
         sb.AppendLine("using Avalonia.Controls.ApplicationLifetimes;");
         sb.AppendLine("using Avalonia.Controls.Primitives;");
@@ -900,6 +901,46 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 }
                 else if (control is Border cardEdge && TryParseDesktopThickness(node.GetProp("margin"), out var edgeMargin))
                     cardEdge.Margin = edgeMargin;
+                var dashRaw = node.StringProp("strokeDashArray", "");
+                if (!string.IsNullOrWhiteSpace(dashRaw) && control is Border dashedCard)
+                {
+                    var parts = dashRaw.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    var dashes = new AvaloniaList<double>();
+                    foreach (var part in parts)
+                    {
+                        if (double.TryParse(part, System.Globalization.NumberStyles.Float,
+                                System.Globalization.CultureInfo.InvariantCulture, out var dash))
+                            dashes.Add(dash);
+                    }
+                    if (dashes.Count > 0)
+                    {
+                        var thick = dashedCard.BorderThickness.Left;
+                        if (thick < 0.01) thick = 1.5;
+                        var scaled = new AvaloniaList<double>();
+                        foreach (var dash in dashes)
+                            scaled.Add(dash / thick);
+                        var stroke = dashedCard.BorderBrush ?? Brushes.Transparent;
+                        dashedCard.BorderBrush = Brushes.Transparent;
+                        dashedCard.BorderThickness = new Thickness(0);
+                        var radius = dashedCard.CornerRadius.TopLeft;
+                        var host = new Grid { ClipToBounds = false, HorizontalAlignment = HorizontalAlignment.Stretch };
+                        host.Children.Add(dashedCard);
+                        host.Children.Add(new Avalonia.Controls.Shapes.Rectangle
+                        {
+                            Stroke = stroke,
+                            StrokeThickness = thick,
+                            StrokeDashArray = scaled,
+                            RadiusX = radius,
+                            RadiusY = radius,
+                            Fill = Brushes.Transparent,
+                            Margin = new Thickness(thick / 2),
+                            HorizontalAlignment = HorizontalAlignment.Stretch,
+                            VerticalAlignment = VerticalAlignment.Stretch,
+                            IsHitTestVisible = false
+                        });
+                        control = host;
+                    }
+                }
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -943,6 +984,13 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     Foreground = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
+                if (node.TryGetDoubleProp("characterSpacing", out var labelTracking))
+                    tb.LetterSpacing = tb.FontSize * labelTracking / 100.0;
+                var deskLabelFont = node.StringProp("fontFamily", "");
+                if (string.IsNullOrWhiteSpace(deskLabelFont))
+                    deskLabelFont = node.StringProp("font", "");
+                if (!string.IsNullOrWhiteSpace(deskLabelFont))
+                    tb.FontFamily = new FontFamily(deskLabelFont.Trim().TrimStart('#'));
                 var alignObj = node.GetProp("alignment");
                 var alignRaw = alignObj is TalkDSLSymbol asym
                     ? asym.Name
@@ -1031,9 +1079,14 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     wscb.Color.R > 240 && wscb.Color.G > 240 && wscb.Color.B > 240 && !isTransparent;
                 var bgBrush = bg ?? Brushes.Transparent;
                 var fgBrush = fg ?? new SolidColorBrush(Color.Parse("#007AFF"));
-                var borderBrush = isWhiteFill
-                    ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
-                    : Brushes.Transparent;
+                var declaredBorder = ParseBrush(node.GetProp("borderColor"));
+                var borderBrush = declaredBorder
+                    ?? (isWhiteFill
+                        ? (IBrush)new SolidColorBrush(Color.Parse("#C6C6C8"))
+                        : Brushes.Transparent);
+                var borderThickness = node.TryGetDoubleProp("borderThickness", out var declaredBt)
+                    ? declaredBt
+                    : (declaredBorder is not null || isWhiteFill ? 1 : 0);
                 var btnText = node.StringProp("text", "Button");
                 var imageSource = node.StringProp("imageSource", "");
                 var hasImage = !string.IsNullOrWhiteSpace(imageSource);
@@ -1069,19 +1122,28 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 }
                 else
                 {
-                    btnContent = new TextBlock
+                    var btnLabel = new TextBlock
                     {
                         Text = btnText,
                         Foreground = fgBrush,
+                        FontSize = node.DoubleProp("fontSize", 14),
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     };
+                    if (node.TryGetDoubleProp("characterSpacing", out var btnTracking))
+                        btnLabel.LetterSpacing = btnLabel.FontSize * btnTracking / 100.0;
+                    var deskBtnFont = node.StringProp("fontFamily", "");
+                    if (string.IsNullOrWhiteSpace(deskBtnFont))
+                        deskBtnFont = node.StringProp("font", "");
+                    if (!string.IsNullOrWhiteSpace(deskBtnFont))
+                        btnLabel.FontFamily = new FontFamily(deskBtnFont.Trim().TrimStart('#'));
+                    btnContent = btnLabel;
                 }
                 var btn = new Border
                 {
                     Background = bgBrush,
                     BorderBrush = borderBrush,
-                    BorderThickness = isWhiteFill ? new Thickness(1) : new Thickness(0),
+                    BorderThickness = new Thickness(borderThickness),
                     CornerRadius = node.TryGetDoubleProp("cornerRadius", out var cr)
                         ? new CornerRadius(cr)
                         : new CornerRadius(isWhiteFill || isTransparent ? 8 : 0),
@@ -1546,6 +1608,23 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
                 if (fg is not null) tb.Foreground = fg;
                 else tb.Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"));
+                if (node.TryGetDoubleProp("fontSize", out var fieldFs))
+                    tb.FontSize = fieldFs;
+                if (node.TryGetDoubleProp("characterSpacing", out var fieldTracking))
+                    tb.LetterSpacing = tb.FontSize * fieldTracking / 100.0;
+                var deskFieldFont = node.StringProp("fontFamily", "");
+                if (string.IsNullOrWhiteSpace(deskFieldFont))
+                    deskFieldFont = node.StringProp("font", "");
+                if (!string.IsNullOrWhiteSpace(deskFieldFont))
+                    tb.FontFamily = new FontFamily(deskFieldFont.Trim().TrimStart('#'));
+                var placeholderBrush = ParseBrush(node.GetProp("placeholderColor"));
+                if (placeholderBrush is not null)
+                {
+                    tb.Styles.Add(new Style(x => x.OfType<TextBlock>().Name("PART_Watermark"))
+                    {
+                        Setters = { new Setter(TextBlock.ForegroundProperty, placeholderBrush) }
+                    });
+                }
                 // borderColor: = idle; focusBorderColor: = focused (FocusBorderEffect).
                 // Undeclared / transparent idle → MAUI Entry BorderStyle.None: no ring until focus.
                 var idleBorder = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"));
@@ -2252,6 +2331,11 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                         OpacityMask = new ImageBrush(bmp) { Stretch = Stretch.Uniform }
                     };
                 }
+                if (node.TryGetDoubleProp("rotation", out var imageDegrees) && Math.Abs(imageDegrees) > 0.01)
+                {
+                    control.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+                    control.RenderTransform = new RotateTransform(imageDegrees);
+                }
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -2311,7 +2395,25 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         Control result = control;
         if (!handlesOwnBoxStyles)
         {
-            var bg = ParseBrush(node.GetProp("backgroundColor"));
+            var brushStart = node.StringProp("backgroundBrushStart", "");
+            var brushEnd = node.StringProp("backgroundBrushEnd", "");
+            IBrush? bg = null;
+            if (!string.IsNullOrWhiteSpace(brushStart) && !string.IsNullOrWhiteSpace(brushEnd) &&
+                ParseBrush(brushStart) is SolidColorBrush gradStart &&
+                ParseBrush(brushEnd) is SolidColorBrush gradEnd)
+            {
+                bg = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                    GradientStops =
+                    {
+                        new GradientStop(gradStart.Color, 0),
+                        new GradientStop(gradEnd.Color, 1)
+                    }
+                };
+            }
+            bg ??= ParseBrush(node.GetProp("backgroundColor"));
             var hasPadding = node.TryGetDoubleProp("padding", out var padding);
             var hasCornerRadius = node.TryGetDoubleProp("cornerRadius", out var cornerRadius);
             if (bg is not null || hasPadding || hasCornerRadius)
