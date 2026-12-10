@@ -165,6 +165,9 @@ public static class TalkDSLMvuEmitter
         /// <summary>BugSweeper <c>Board</c> AbsoluteLayout game widget.</summary>
         public bool HasBugBoard { get; set; }
 
+        /// <summary>Game of Life AbsoluteLayout culture plate.</summary>
+        public bool HasLifeBoard { get; set; }
+
         public MauiStateProperty EnsureProperty(string clrName, bool isCollection = false, bool isBoolean = false)
         {
             if (PropsByClr.TryGetValue(clrName, out var existing))
@@ -237,6 +240,11 @@ public static class TalkDSLMvuEmitter
 
         if (TreeContainsElement(page.RootContent, "Board"))
             EnsureBugBoardModel(ctx);
+
+        if (TreeContainsGameOfLifeAbsoluteLayout(page.RootContent) ||
+            page.XamlFilePath.Contains("GameOfLife", StringComparison.OrdinalIgnoreCase) ||
+            page.AppClassName.Contains("GameOfLife", StringComparison.OrdinalIgnoreCase))
+            EnsureLifeBoardModel(ctx);
 
         foreach (var demo in page.DemoEntries)
             ctx.DemoEntries.Add(demo);
@@ -538,6 +546,10 @@ public static class TalkDSLMvuEmitter
 
         foreach (var cmd in ctx.CommandsByName.Values)
         {
+            // LifeBoard owns Run/Clear/About/lifeStopped — skip hollow Clicked stubs.
+            if (ctx.HasLifeBoard && IsLifeBoardOwnedMessage(cmd.MessageSymbol))
+                continue;
+
             if (!emittedBranches.Add(cmd.MessageSymbol))
                 continue;
 
@@ -579,6 +591,9 @@ public static class TalkDSLMvuEmitter
 
         if (ctx.HasBugBoard)
             EmitBugBoardUpdateBranches(sb, emittedBranches);
+
+        if (ctx.HasLifeBoard)
+            EmitLifeBoardUpdateBranches(sb, emittedBranches);
 
         sb.AppendLine("        #_ -> [ model ]");
         sb.AppendLine("    }");
@@ -1701,6 +1716,11 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (el.Equals("Board", StringComparison.OrdinalIgnoreCase))
             return EmitBugBoard(node, ctx, diagnostics);
 
+        // Game of Life AbsoluteLayout culture plate (filled from code-behind GameCell views).
+        if (el.Equals("AbsoluteLayout", StringComparison.OrdinalIgnoreCase) &&
+            IsGameOfLifeAbsoluteLayout(node, ctx))
+            return EmitLifeBoard(node, ctx, diagnostics);
+
         // Common MAUI controls without a 1:1 widget → declarative stand-ins (no Gap Label).
         if (TryEmitDeclarativeStandIn(el, node, ctx, diagnostics, out var standIn))
             return standIn;
@@ -1796,6 +1816,11 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             case "Button":
             {
                 var textExpr = ResolveTextExpression(node, ctx, fallback: "Button");
+                // Game of Life Run! ↔ Pause label while the plate is ticking.
+                if (ctx.HasLifeBoard &&
+                    (textExpr == MauiNaming.EscapeSmalltalkString("Run!") ||
+                     textExpr.Equals("'Run!'", StringComparison.Ordinal)))
+                    textExpr = "(model at: #runLabel)";
                 cascades.Insert(0, $"text: {textExpr}");
                 if (ctx.HasBugBoard &&
                     textExpr.Contains("Play another", StringComparison.OrdinalIgnoreCase))
@@ -2999,6 +3024,134 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "                yourself";
     }
 
+    private static bool TreeContainsGameOfLifeAbsoluteLayout(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals("AbsoluteLayout", StringComparison.OrdinalIgnoreCase) &&
+            IsGameOfLifeAbsoluteLayout(node, ctx: null!))
+            return true;
+        foreach (var child in node.Children)
+        {
+            if (TreeContainsGameOfLifeAbsoluteLayout(child))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsGameOfLifeAbsoluteLayout(MauiXamlNode node, PageEmitContext? ctx)
+    {
+        _ = ctx;
+        var path = node.SourceFile ?? "";
+        if (path.Contains("GameOfLife", StringComparison.OrdinalIgnoreCase))
+            return true;
+        // MauiXamlParser stores x:Name as Attributes["Name"].
+        if ((node.Attributes.TryGetValue("Name", out var name) ||
+             node.Attributes.TryGetValue("x:Name", out name)) &&
+            name.Equals("absoluteLayout", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
+    private static void EnsureLifeBoardModel(PageEmitContext ctx)
+    {
+        ctx.HasLifeBoard = true;
+        var gen = ctx.EnsureProperty("BoardGeneration");
+        gen.TalkDSLDefault = "0";
+        var running = ctx.EnsureProperty("IsRunning", isBoolean: true);
+        running.TalkDSLDefault = "false";
+        var runLabel = ctx.EnsureProperty("RunLabel");
+        if (string.IsNullOrWhiteSpace(runLabel.TalkDSLDefault) || runLabel.TalkDSLDefault == "''")
+            runLabel.TalkDSLDefault = "'Run!'";
+        var about = ctx.EnsureProperty("IsAboutOpen", isBoolean: true);
+        about.TalkDSLDefault = "false";
+    }
+
+    private static bool IsLifeBoardOwnedMessage(string symbol) =>
+        symbol.Equals("runButtonClicked", StringComparison.OrdinalIgnoreCase) ||
+        symbol.Equals("clearButtonClicked", StringComparison.OrdinalIgnoreCase) ||
+        symbol.Equals("aboutButtonClicked", StringComparison.OrdinalIgnoreCase) ||
+        symbol.Equals("lifeStopped", StringComparison.OrdinalIgnoreCase) ||
+        symbol.Equals("closeAbout", StringComparison.OrdinalIgnoreCase) ||
+        symbol.Equals("closeButtonClicked", StringComparison.OrdinalIgnoreCase);
+
+    private static void EmitLifeBoardUpdateBranches(StringBuilder sb, HashSet<string> emittedBranches)
+    {
+        if (emittedBranches.Add("runButtonClicked"))
+        {
+            sb.AppendLine("        #runButtonClicked -> [");
+            sb.AppendLine("            | running next |");
+            sb.AppendLine("            running := (model at: #isRunning) == true.");
+            sb.AppendLine("            running ifTrue: [");
+            sb.AppendLine("                next := model at: #isRunning putImmutable: false.");
+            sb.AppendLine("                ^ next at: #runLabel putImmutable: 'Run!'");
+            sb.AppendLine("            ].");
+            sb.AppendLine("            next := model at: #isRunning putImmutable: true.");
+            sb.AppendLine("            next at: #runLabel putImmutable: 'Pause'");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("lifeStopped"))
+        {
+            sb.AppendLine("        #lifeStopped -> [");
+            sb.AppendLine("            | next |");
+            sb.AppendLine("            next := model at: #isRunning putImmutable: false.");
+            sb.AppendLine("            next at: #runLabel putImmutable: 'Run!'");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("clearButtonClicked"))
+        {
+            sb.AppendLine("        #clearButtonClicked -> [");
+            sb.AppendLine("            | next gen |");
+            sb.AppendLine("            gen := ((model at: #boardGeneration) asString asInteger) + 1.");
+            sb.AppendLine("            next := model at: #boardGeneration putImmutable: gen.");
+            sb.AppendLine("            next := next at: #isRunning putImmutable: false.");
+            sb.AppendLine("            next at: #runLabel putImmutable: 'Run!'");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("aboutButtonClicked"))
+        {
+            sb.AppendLine("        #aboutButtonClicked -> [");
+            sb.AppendLine("            model at: #isAboutOpen putImmutable: true");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("closeAbout"))
+        {
+            sb.AppendLine("        #closeAbout -> [");
+            sb.AppendLine("            model at: #isAboutOpen putImmutable: false");
+            sb.AppendLine("        ].");
+        }
+    }
+
+    private static string EmitLifeBoard(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        EnsureLifeBoardModel(ctx);
+        ctx.WidgetsMapped++;
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            node.SourceFile,
+            node.Line,
+            "LifeBoard",
+            "MAUI Game of Life <AbsoluteLayout> → TalkDSL LifeBoard host (Conway plate).",
+            "Tap toggles cells; isRunning: advances generations; boardGeneration: clears."));
+
+        return
+            "LifeBoard new\n" +
+            "                boardKey: #life;\n" +
+            "                boardGeneration: (model at: #boardGeneration);\n" +
+            "                isRunning: ((model at: #isRunning) == true);\n" +
+            "                tickMs: 250;\n" +
+            "                liveColor: '{AppThemeBinding Light=#1F8A4C, Dark=#6CF5A6}';\n" +
+            "                deadColor: '{AppThemeBinding Light=#E9F1DF, Dark=#13332D}';\n" +
+            "                onStopped: [ dispatch value: #lifeStopped ];\n" +
+            "                yourself";
+    }
+
     /// <summary>
     /// MAUI <c>FlexLayout</c> with <c>Wrap</c> → <c>WrapStack</c>.
     /// Children with <c>FlexLayout.Basis="100%"</c> become full-width section breaks
@@ -3685,8 +3838,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             .OrderBy(g => g.Key)
             .ToList();
 
-        var starRowWeights = ParseStarRowWeights(grid);
-        var useStarRows = starRowWeights.Count >= 2;
+        // Auto,*,Auto,Auto (Game of Life) and *,*,* (Calculator) both need equalChildren star/Auto rows.
+        var rowWeights = ParseGridRowWeights(grid);
+        var useStarRows = rowWeights.Count > 0 && rowWeights.Any(w => w > 0);
         var sb = new StringBuilder();
         sb.AppendLine("VerticalStack new");
         if (useStarRows)
@@ -3729,8 +3883,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 rowCells.Count(c => !IsDecorativeOverlayShape(c)) > 1)
             {
                 var stackExpr = EmitStackedGridCell(rowCells, ctx, diagnostics, indentLevel + 1);
-                if (useStarRows && rowIndex < starRowWeights.Count && starRowWeights[rowIndex] > 1)
-                    stackExpr = InjectRowWeight(stackExpr, starRowWeights[rowIndex]);
+                if (useStarRows && rowIndex < rowWeights.Count)
+                    stackExpr = InjectRowWeight(stackExpr, rowWeights[rowIndex]);
                 sb.AppendLine($"{pad}add: ({stackExpr});");
                 rowIndex++;
                 continue;
@@ -3801,8 +3955,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 rowExpr = rowSb.ToString();
             }
 
-            if (useStarRows && rowIndex < starRowWeights.Count && starRowWeights[rowIndex] > 1)
-                rowExpr = InjectRowWeight(rowExpr, starRowWeights[rowIndex]);
+            if (useStarRows && rowIndex < rowWeights.Count)
+                rowExpr = InjectRowWeight(rowExpr, rowWeights[rowIndex]);
             sb.AppendLine($"{pad}add: ({rowExpr});");
             rowIndex++;
         }
@@ -3841,7 +3995,12 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return sb.ToString();
     }
 
-    private static List<double> ParseStarRowWeights(MauiXamlNode grid)
+    /// <summary>
+    /// Parse MAUI <c>RowDefinitions</c> into TalkDSL <c>rowWeight:</c> values:
+    /// <c>Auto</c> / absolute → 0; <c>*</c> → 1; <c>2*</c> → 2.
+    /// Empty when definitions are missing.
+    /// </summary>
+    private static List<double> ParseGridRowWeights(MauiXamlNode grid)
     {
         var weights = new List<double>();
         if (!grid.Attributes.TryGetValue("RowDefinitions", out var defs) ||
@@ -3851,6 +4010,12 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         foreach (var part in defs.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             var p = part.Trim();
+            if (p.Equals("Auto", StringComparison.OrdinalIgnoreCase))
+            {
+                weights.Add(0);
+                continue;
+            }
+
             if (p.Equals("*", StringComparison.Ordinal) ||
                 p.Equals("Star", StringComparison.OrdinalIgnoreCase))
             {
@@ -3869,11 +4034,21 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             }
 
             if (p.Contains('*', StringComparison.Ordinal))
+            {
                 weights.Add(1);
+                continue;
+            }
+
+            // Absolute pixel rows → content-sized Auto in TalkDSL.
+            weights.Add(0);
         }
 
         return weights;
     }
+
+    /// <summary>Legacy helper — star weights only (non-Auto). Prefer <see cref="ParseGridRowWeights"/>.</summary>
+    private static List<double> ParseStarRowWeights(MauiXamlNode grid)
+        => ParseGridRowWeights(grid).Where(w => w > 0).ToList();
 
     private static string InjectRowWeight(string widgetExpr, double weight)
     {
@@ -3889,6 +4064,11 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         var semiIdx = widgetExpr.LastIndexOf("; yourself", StringComparison.Ordinal);
         if (semiIdx >= 0)
             return widgetExpr.Insert(semiIdx, $"; rowWeight: {w}");
+
+        // Leaf widget: `LifeBoard new … yourself` without nested add:.
+        var yourselfIdx = widgetExpr.LastIndexOf(" yourself", StringComparison.Ordinal);
+        if (yourselfIdx >= 0)
+            return widgetExpr.Insert(yourselfIdx, $"; rowWeight: {w};");
         return widgetExpr;
     }
 

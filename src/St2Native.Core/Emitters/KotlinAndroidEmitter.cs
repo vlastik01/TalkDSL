@@ -943,6 +943,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             }
         }
         ""BugBoard"" -> TalkDSLBugBoard(node, onChanged)
+        ""LifeBoard"" -> TalkDSLLifeBoard(node, onChanged)
         ""Label"" -> {
             val text = node.stringProp(""text"", """")
             val size = node.doubleProp(""fontSize"", 16.0).sp
@@ -1452,6 +1453,82 @@ fun TalkDSLBugBoard(node: TalkDSLWidget, onChanged: () -> Unit) {
                             Text(label, fontSize = 14.sp, color = Color(0xFF1E3518))
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TalkDSLLifeBoard(node: TalkDSLWidget, onChanged: () -> Unit) {
+    val boardKey = ssAsString(node.prop(""boardKey"") ?: ""life"")
+    val generation = ssInt(ssAsString(node.prop(""boardGeneration"") ?: 0))
+    val isRunning = node.boolProp(""isRunning"")
+    val tickMs = node.doubleProp(""tickMs"", 250.0).toLong().coerceAtLeast(50L)
+    val heightDp = node.doubleProp(""height"", 360.0).dp
+    val live = parseComposeColor(node.colorProp(""liveColor"")) ?: Color(0xFF1F8A4C)
+    val dead = parseComposeColor(node.colorProp(""deadColor"")) ?: Color(0xFFE9F1DF)
+    val onStopped = node.prop(""onStopped"")
+    val cols = 12
+    val rows = 12
+
+    var alive by remember(boardKey, generation) {
+        mutableStateOf(setOf<Pair<Int, Int>>())
+    }
+
+    fun neighbors(x: Int, y: Int): Int {
+        var count = 0
+        for (xi in (x - 1)..(x + 1)) for (yi in (y - 1)..(y + 1)) {
+            if (xi in 0 until cols && yi in 0 until rows && (xi to yi) in alive) count++
+        }
+        return count
+    }
+
+    fun tickOnce(): Boolean {
+        val next = mutableSetOf<Pair<Int, Int>>()
+        for (x in 0 until cols) for (y in 0 until rows) {
+            val count = neighbors(x, y)
+            val on = (x to y) in alive
+            if (count == 3 || (count == 4 && on)) next.add(x to y)
+        }
+        alive = next
+        return next.isNotEmpty()
+    }
+
+    LaunchedEffect(boardKey, generation, isRunning, tickMs) {
+        if (!isRunning) return@LaunchedEffect
+        while (true) {
+            delay(tickMs)
+            val left = tickOnce()
+            if (!left) {
+                if (onStopped != null) {
+                    ssCallBlock(onStopped)
+                    onChanged()
+                }
+                break
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(heightDp)
+    ) {
+        for (y in 0 until rows) {
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                for (x in 0 until cols) {
+                    val on = (x to y) in alive
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(1.dp)
+                            .background(if (on) live else dead, RoundedCornerShape(4.dp))
+                            .clickable {
+                                alive = if (on) alive - (x to y) else alive + (x to y)
+                            }
+                    )
                 }
             }
         }

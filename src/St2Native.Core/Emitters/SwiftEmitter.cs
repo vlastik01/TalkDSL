@@ -159,7 +159,11 @@ public class SwiftEmitter
         return sb.ToString();
     }
 
-    public string EmitPackageSwift(ResolvedProjectSpec spec, string? projectRoot = null, string? outputDir = null)
+    public string EmitPackageSwift(
+        ResolvedProjectSpec spec,
+        string? projectRoot = null,
+        string? outputDir = null,
+        IReadOnlyList<string>? extraSources = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine("// swift-tools-version: 5.9");
@@ -185,7 +189,17 @@ public class SwiftEmitter
         sb.AppendLine("],");
         sb.AppendLine("            path: \".\",");
         sb.AppendLine("            exclude: [\"Package.swift\"],");
-        sb.AppendLine($"            sources: [\"{spec.Definition.Name}.swift\", \"main.swift\"]");
+        var sources = new List<string> { $"{spec.Definition.Name}.swift", "main.swift" };
+        if (extraSources is not null)
+        {
+            foreach (var extra in extraSources)
+            {
+                if (!sources.Contains(extra, StringComparer.Ordinal))
+                    sources.Add(extra);
+            }
+        }
+        var sourceList = string.Join(", ", sources.Select(s => $"\"{s}\""));
+        sb.AppendLine($"            sources: [{sourceList}]");
         sb.AppendLine("        )");
         sb.AppendLine("    ]");
         sb.AppendLine(")");

@@ -9,7 +9,11 @@
 
 Live / desktop: `AgeSignalsNative checkAgeSignals` returns a FakeAgeSignalsManager-equivalent **VERIFIED 18+** dict.
 
-Android device: `Platforms/Android/AgeSignalsNative.android.st` → `AgeSignalsPlayBridge.checkAgeSignals()` (real Play Age Signals AAR).
+- **Android:** `Platforms/Android/AgeSignalsNative.android.st` → `AgeSignalsPlayBridge.checkAgeSignals()` (Play Age Signals AAR).
+- **iOS:** `Platforms/iOS/AgeSignalsNative.ios.st` → `AgeSignalsAppleBridge.checkAgeSignals()` (Declared Age Range).
+- **Windows:** `Platforms/Windows/AgeSignalsNative.win.st` → `AgeSignalsWindowsBridge.CheckAgeSignals()` (User age consent).
+
+Remigrate writes those platform files and merges the three `talkdsl.interop.json` mappings when the MAUI project references `Xamarin.Google.Android.Play.Age.Signals` or contains `AgeSignalService.*.cs`.
 
 ```smalltalk
 #checkAgeClicked -> [

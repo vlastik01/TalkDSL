@@ -683,6 +683,29 @@ public static class MauiBehaviorRemigrateContracts
                 "colorPageDone"
             ]),
         new(
+            "LifeBoard",
+            [
+                "LifeBoard new",
+                "boardKey: #life",
+                "boardGeneration:",
+                "isRunning:",
+                "tickMs: 250",
+                "onStopped:",
+                "liveColor:",
+                "deadColor:",
+                "runLabel",
+                "equalChildren: true",
+                "rowWeight: 0",
+                "rowWeight: 1"
+            ],
+            [
+                "runButtonClicked",
+                "clearButtonClicked",
+                "lifeStopped",
+                "aboutButtonClicked",
+                "closeAbout"
+            ]),
+        new(
             "BugBoard",
             [
                 "BugBoard new",
@@ -720,5 +743,18 @@ public static class MauiBehaviorRemigrateContracts
                 "boardEndShowPlay",
                 "playAgainButtonClicked"
             ]),
+    ];
+
+    /// <summary>
+    /// Age Signals platform bindings written beside Shared when a MAUI project has the Play package
+    /// or AgeSignalService.*.cs. Asserted by MauiBehaviorRemigrateContractTests.
+    /// </summary>
+    public static IReadOnlyList<string> AgeSignalsPlatformFiles { get; } =
+    [
+        "Platforms/iOS/AgeSignalsNative.ios.st",
+        "Platforms/Windows/AgeSignalsNative.win.st",
+        "Platforms/iOS/AgeSignalsAppleBridge.swift",
+        "Platforms/Windows/AgeSignalsWindowsBridge.cs",
+        "Platforms/Windows/AgeSignalsMauiServiceAdapter.cs"
     ];
 }

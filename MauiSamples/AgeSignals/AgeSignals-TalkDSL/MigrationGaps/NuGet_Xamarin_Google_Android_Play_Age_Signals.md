@@ -9,6 +9,8 @@
 
 - **Live / desktop:** Shared `AgeSignalsNative checkAgeSignals` → fake VERIFIED 18+.
 - **Android:** `Platforms/Android/AgeSignalsNative.android.st` → `AgeSignalsPlayBridge` + `age-signals.aar` (real Play API).
+- **iOS:** `Platforms/iOS/AgeSignalsNative.ios.st` → `AgeSignalsAppleBridge` (Declared Age Range).
+- **Windows:** `Platforms/Windows/AgeSignalsNative.win.st` → `AgeSignalsWindowsBridge` (User age consent).
 
 ```smalltalk
 #checkAgeClicked -> [
@@ -23,5 +25,5 @@
 ## Host / emitter notes
 
 - AAR: `Platforms/Android/libs/age-signals.aar` (from Xamarin.Google.Android.Play.Age.Signals NuGet).
-- Bridge: `Platforms/Android/AgeSignalsPlayBridge.kt` + `talkdsl.interop.json`.
+- Bridges: `AgeSignalsPlayBridge.kt`, `Platforms/iOS/AgeSignalsAppleBridge.swift`, `Platforms/Windows/AgeSignalsWindowsBridge.cs`, and `talkdsl.interop.json`.
 - If Play returns error **-1**, result card shows **Unavailable** (API paused / outdated Play Store) — not the fake success path.

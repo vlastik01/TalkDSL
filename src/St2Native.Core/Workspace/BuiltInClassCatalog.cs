@@ -582,6 +582,24 @@ public static class BuiltInClassCatalog
                 M("View", "dock:", "layout", false,
                     "\"When inside a DockPanel, dock to #top, #bottom, #left, or #right. Omit or use #fill/#center for the fill child.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "edgeSymbol"),
+                M("View", "rowWeight:", "layout", false,
+                    "\"Inside VerticalStack equalChildren: 0 = MAUI Auto row; N>0 = N* star row (default 1).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "n"),
+                M("View", "rowAuto:", "layout", false,
+                    "\"Inside VerticalStack equalChildren: true → size this row to content (MAUI Auto).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("View", "row:", "layout", false,
+                    "\"0-based row inside Grid (MAUI Grid.Row).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "index"),
+                M("View", "column:", "layout", false,
+                    "\"0-based column inside Grid (MAUI Grid.Column).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "index"),
+                M("View", "rowSpan:", "layout", false,
+                    "\"How many Grid rows this child occupies (MAUI Grid.RowSpan).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "count"),
+                M("View", "columnSpan:", "layout", false,
+                    "\"How many Grid columns this child occupies (MAUI Grid.ColumnSpan).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "count"),
                 M("View", "userAppTheme:", "appearance", false,
                     "\"Set TalkDSL app theme for AppThemeBinding resolution (#light / #dark). Does not flip Avalonia Fluent chrome.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "themeSymbol")
@@ -626,6 +644,29 @@ public static class BuiltInClassCatalog
                 M("VerticalStack", "alignment:", "layout", false,
                     "\"Set horizontal alignment of children (#leading, #center, #trailing, #stretch).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "alignSymbol")
+            }),
+
+        new(
+            Name: "Grid",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "columns rows",
+            Comment: "MAUI Grid: star rows and columns. Children set row:, column:, rowSpan:, and columnSpan: (0-based).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Grid", "columns:", "layout", false,
+                    "\"Number of star columns.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "count"),
+                M("Grid", "rows:", "layout", false,
+                    "\"Number of star rows.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "count"),
+                M("Grid", "spacing:", "layout", false,
+                    "\"Gap in px between rows and columns (MAUI RowSpacing / ColumnSpacing).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("Grid", "add:", "children", false,
+                    "\"Place a child. Set row: and column: on the child.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView")
             }),
 
         new(
@@ -692,6 +733,33 @@ public static class BuiltInClassCatalog
                     "\"Block [] when the first tile is interacted with.\"\n    <primitive: #widgetProp>\n    ^ self", "block"),
                 M("BugBoard", "onEnded:", "events", false,
                     "\"Block [:won] when the game ends.\"\n    <primitive: #widgetProp>\n    ^ self", "block")
+            }),
+
+        new(
+            Name: "LifeBoard",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "boardKey boardGeneration isRunning",
+            Comment: "Conway Game of Life plate — AbsoluteLayout + GameCell (Live Avalonia host). Remigrate: BundledResolvedGaps/LifeBoard.md.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("LifeBoard", "boardKey:", "layout", false,
+                    "\"Stable key so the culture plate survives MVU rebuilds.\"\n    <primitive: #widgetProp>\n    ^ self", "key"),
+                M("LifeBoard", "boardGeneration:", "layout", false,
+                    "\"Bump to clear the plate (Clear).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("LifeBoard", "isRunning:", "layout", false,
+                    "\"When true, host advances generations every tickMs (default 250).\"\n    <primitive: #widgetProp>\n    ^ self", "aBoolean"),
+                M("LifeBoard", "tickMs:", "layout", false,
+                    "\"Milliseconds between generations while running (default 250).\"\n    <primitive: #widgetProp>\n    ^ self", "ms"),
+                M("LifeBoard", "height:", "sizing", false,
+                    "\"Preferred plate height in pixels.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("LifeBoard", "liveColor:", "appearance", false,
+                    "\"Alive cell fill (MAUI LiveCell).\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("LifeBoard", "deadColor:", "appearance", false,
+                    "\"Dead cell fill (MAUI DeadCell).\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("LifeBoard", "onStopped:", "events", false,
+                    "\"Block [] when a run extinguishes (no life left).\"\n    <primitive: #widgetProp>\n    ^ self", "block")
             }),
 
         new(

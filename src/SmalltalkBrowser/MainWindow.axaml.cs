@@ -773,6 +773,13 @@ public class LiveDesktopAppWindow : Window
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Game of Life plates survive MVU rebuilds (alive cells + run timer must not reset each tick).
+    /// Keyed by <c>boardKey:</c> (default <c>life</c>).
+    /// </summary>
+    private readonly Dictionary<string, LifeBoardSurface> _lifeBoards =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// MVU rebuilds replace the tree each keystroke. Remember which TextField had focus
     /// (and caret) so typing does not lose the insertion point.
     /// </summary>
@@ -1377,6 +1384,100 @@ public class LiveDesktopAppWindow : Window
         return split;
     }
 
+    /// <summary>
+    /// MAUI Grid with star rows/columns and pixel gaps. Child <c>row:</c>/<c>column:</c> are 0-based.
+    /// Gaps are extra definitions, so a span of N content cells covers N cells plus the gaps between them.
+    /// </summary>
+    private Control BuildStarGrid(StWidgetNode node)
+    {
+        var cols = Math.Max(1, (int)GetDoubleProp(node, "columns", 1));
+        var rows = Math.Max(1, (int)GetDoubleProp(node, "rows", 1));
+        var gap = GetDoubleProp(node, "spacing", 0);
+        var rowLengths = ParseGridTracks(PropAsString(GetProp(node, "rowHeights")), rows);
+        var grid = new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        if (ParseCardBackgroundBrush(node) is { } grad)
+            grid.Background = grad;
+        for (var r = 0; r < rows; r++)
+        {
+            if (r > 0 && gap > 0)
+                grid.RowDefinitions.Add(new RowDefinition(new GridLength(gap, GridUnitType.Pixel)));
+            grid.RowDefinitions.Add(new RowDefinition(rowLengths[r]));
+        }
+        for (var c = 0; c < cols; c++)
+        {
+            if (c > 0 && gap > 0)
+                grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(gap, GridUnitType.Pixel)));
+            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        }
+
+        foreach (var childNode in node.Children)
+        {
+            var child = BuildControl(childNode);
+            child.HorizontalAlignment = HorizontalAlignment.Stretch;
+            child.VerticalAlignment = VerticalAlignment.Stretch;
+            var row = Math.Max(0, (int)GetDoubleProp(childNode, "row", 0));
+            var col = Math.Max(0, (int)GetDoubleProp(childNode, "column", 0));
+            var rowSpan = Math.Max(1, (int)GetDoubleProp(childNode, "rowSpan", 1));
+            var colSpan = Math.Max(1, (int)GetDoubleProp(childNode, "columnSpan", 1));
+            var step = gap > 0 ? 2 : 1;
+            // Row-span must not inflate an Auto row (RPN display vs the C key).
+            // Column-span still reports its height so the entry line is visible.
+            var placed = rowSpan > 1 ? new GridSpanSlot { Child = child } : child;
+            Grid.SetRow(placed, row * step);
+            Grid.SetColumn(placed, col * step);
+            Grid.SetRowSpan(placed, gap > 0 ? rowSpan * 2 - 1 : rowSpan);
+            Grid.SetColumnSpan(placed, gap > 0 ? colSpan * 2 - 1 : colSpan);
+            grid.Children.Add(placed);
+        }
+
+        return grid;
+    }
+
+    /// <summary>
+    /// Grid child that fills its spanned cells without contributing to Auto row/column measure.
+    /// </summary>
+    private sealed class GridSpanSlot : Decorator
+    {
+        protected override Size MeasureOverride(Size available)
+        {
+            Child?.Measure(available);
+            return new Size(0, 0);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            Child?.Arrange(new Rect(finalSize));
+            return finalSize;
+        }
+    }
+
+    /// <summary>MAUI RowDefinition list: <c>auto</c>, <c>*</c>, or <c>2*</c>. Missing entries are <c>*</c>.</summary>
+    private static GridLength[] ParseGridTracks(string? spec, int count)
+    {
+        var parts = (spec ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var lengths = new GridLength[count];
+        for (var i = 0; i < count; i++)
+        {
+            var token = i < parts.Length ? parts[i] : "*";
+            if (token.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                lengths[i] = GridLength.Auto;
+            else if (token == "*")
+                lengths[i] = GridLength.Star;
+            else if (token.EndsWith('*') &&
+                     double.TryParse(token[..^1], System.Globalization.NumberStyles.Float,
+                         System.Globalization.CultureInfo.InvariantCulture, out var weight) &&
+                     weight > 0)
+                lengths[i] = new GridLength(weight, GridUnitType.Star);
+            else
+                lengths[i] = GridLength.Star;
+        }
+        return lengths;
+    }
+
     private Control BuildControl(StWidgetNode node)
     {
         ApplyUserAppThemeFromNode(node);
@@ -1388,7 +1489,8 @@ public class LiveDesktopAppWindow : Window
         {
             case "VerticalStack":
             {
-                // equalChildren: true → MAUI Grid * rows (Calculator keypad / star RowDefinitions).
+                // equalChildren: true → MAUI Grid rows (Calculator * * *; Game of Life Auto,*,Auto,Auto).
+                // rowWeight: 0 (or rowAuto:) → Auto; rowWeight: N>0 → N*; omitted → 1*.
                 if (HasFlag(node, "equalChildren") || GetProp(node, "equalChildren") is true)
                 {
                     var vGap = GetDoubleProp(node, "spacing", 8);
@@ -1398,24 +1500,40 @@ public class LiveDesktopAppWindow : Window
                         VerticalAlignment = VerticalAlignment.Stretch,
                         RowDefinitions = new RowDefinitions()
                     };
+                    var rowIsAuto = new bool[node.Children.Count];
                     for (var i = 0; i < node.Children.Count; i++)
                     {
                         if (i > 0)
                             eq.RowDefinitions.Add(new RowDefinition(new GridLength(vGap, GridUnitType.Pixel)));
-                        var weight = TryGetDoubleProp(node.Children[i], "rowWeight", out var rw) && rw > 0
-                            ? rw
-                            : 1.0;
-                        eq.RowDefinitions.Add(new RowDefinition(new GridLength(weight, GridUnitType.Star)));
+                        var childNode = node.Children[i];
+                        var autoRow = HasFlag(childNode, "rowAuto") ||
+                                      GetProp(childNode, "rowAuto") is true ||
+                                      (TryGetDoubleProp(childNode, "rowWeight", out var rw) && rw <= 0);
+                        rowIsAuto[i] = autoRow;
+                        if (autoRow)
+                            eq.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                        else
+                        {
+                            var weight = TryGetDoubleProp(childNode, "rowWeight", out var starW) && starW > 0
+                                ? starW
+                                : 1.0;
+                            eq.RowDefinitions.Add(new RowDefinition(new GridLength(weight, GridUnitType.Star)));
+                        }
                     }
                     var row = 0;
+                    var childIdx = 0;
                     foreach (var c in node.Children)
                     {
                         var child = BuildControl(c);
                         child.HorizontalAlignment = HorizontalAlignment.Stretch;
-                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                        // Auto rows size to content (MAUI Auto); star rows fill (MAUI *).
+                        child.VerticalAlignment = rowIsAuto[childIdx]
+                            ? VerticalAlignment.Top
+                            : VerticalAlignment.Stretch;
                         Grid.SetRow(child, row);
                         eq.Children.Add(child);
                         row += 2;
+                        childIdx++;
                     }
                     control = eq;
                     break;
@@ -1877,7 +1995,11 @@ public class LiveDesktopAppWindow : Window
                         FontSize = GetDoubleProp(node, "fontSize", 14),
                         FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
                         HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center
+                        VerticalAlignment = VerticalAlignment.Center,
+                        // MAUI CharacterSpacing is in 1/100 em.
+                        LetterSpacing = TryGetDoubleProp(node, "characterSpacing", out var tracking)
+                            ? GetDoubleProp(node, "fontSize", 14) * tracking / 100.0
+                            : 0
                     };
                     if (ResolveWorkspaceFontFamily(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } btnFont)
                         label.FontFamily = btnFont;
@@ -1904,6 +2026,7 @@ public class LiveDesktopAppWindow : Window
                     // Match MAUI Button: stretch full width (ImageSource or text).
                     HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
                     MinHeight = btnMinHeight,
+                    BoxShadow = TryBuildAvatarBoxShadow(node, out var keyShadow) ? keyShadow : default,
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                     Child = btnContent
                 };
@@ -2230,6 +2353,12 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "LifeBoard":
+            {
+                control = BuildOrUpdateLifeBoard(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ProgressBar":
             {
                 // MAUI ProgressBar.Progress — determinate fill in [min, max] (default 0..1).
@@ -2508,6 +2637,11 @@ public class LiveDesktopAppWindow : Window
             {
                 var minLen = GetDoubleProp(node, "minLength", 12);
                 control = new Border { MinWidth = minLen, MinHeight = minLen };
+                break;
+            }
+            case "Grid":
+            {
+                control = BuildStarGrid(node);
                 break;
             }
             default:
@@ -4204,6 +4338,305 @@ public class LiveDesktopAppWindow : Window
         }
 
         return _cameraPreviewChrome;
+    }
+
+    /// <summary>
+    /// MAUI Game of Life <c>AbsoluteLayout</c> culture plate → retained Avalonia cell grid.
+    /// Tap toggles life; <c>isRunning:</c> advances Conway generations every <c>tickMs:</c>.
+    /// </summary>
+    private Control BuildOrUpdateLifeBoard(StWidgetNode node)
+    {
+        var key = PropAsString(GetProp(node, "boardKey")) ?? "life";
+        key = key.Trim().TrimStart('#');
+        if (string.IsNullOrWhiteSpace(key)) key = "life";
+
+        var hasExplicitHeight = TryGetDoubleProp(node, "height", out var heightProp) && heightProp > 0;
+        var tickMs = Math.Max(50, (int)Math.Round(GetDoubleProp(node, "tickMs", 250)));
+        var generation = (int)Math.Round(GetDoubleProp(node, "boardGeneration", 0));
+        var running = GetProp(node, "isRunning") is true || HasFlag(node, "isRunning");
+        if (Equals(GetProp(node, "isRunning"), false))
+            running = false;
+
+        var liveBrush = ParseBrush(GetProp(node, "liveColor"))
+            ?? new SolidColorBrush(Color.Parse("#1F8A4C"));
+        var deadBrush = ParseBrush(GetProp(node, "deadColor"))
+            ?? new SolidColorBrush(Color.Parse("#E9F1DF"));
+
+        if (!_lifeBoards.TryGetValue(key, out var surface))
+        {
+            surface = new LifeBoardSurface(EnqueueMvuWork);
+            _lifeBoards[key] = surface;
+        }
+
+        surface.OnStopped = GetProp(node, "onStopped") as StBlock;
+        surface.LiveBrush = liveBrush;
+        surface.DeadBrush = deadBrush;
+        surface.TickMs = tickMs;
+        surface.ApplyGeneration(generation);
+        surface.SetRunning(running);
+
+        DetachFromVisualParent(surface.Root);
+        if (hasExplicitHeight)
+        {
+            surface.Root.Height = Math.Max(160, heightProp);
+            surface.Root.MinHeight = Math.Max(160, heightProp);
+        }
+        else
+        {
+            surface.Root.ClearValue(Layoutable.HeightProperty);
+            surface.Root.MinHeight = 160;
+        }
+        surface.Root.HorizontalAlignment = HorizontalAlignment.Stretch;
+        surface.Root.VerticalAlignment = VerticalAlignment.Stretch;
+        return surface.Root;
+    }
+
+    private sealed class LifeBoardSurface
+    {
+        private const int MaxCellSize = 30;
+        private const int CellSpacing = 2;
+        private const int MaxCellCount = 400;
+
+        private readonly Action<Action> _enqueueMvu;
+        private readonly Canvas _canvas;
+        private readonly List<LifeCellChrome> _cells = new();
+        private readonly List<(int X, int Y)> _alive = new();
+        private readonly DispatcherTimer _timer;
+
+        private int _cols;
+        private int _rows;
+        private int _cellSize;
+        private int _xMargin;
+        private int _yMargin;
+        private bool[,]? _grid;
+        private int _generation = -1;
+        private bool _running;
+
+        public Border Root { get; }
+        public StBlock? OnStopped { get; set; }
+        public IBrush LiveBrush { get; set; } = new SolidColorBrush(Color.Parse("#1F8A4C"));
+        public IBrush DeadBrush { get; set; } = new SolidColorBrush(Color.Parse("#E9F1DF"));
+        public int TickMs { get; set; } = 250;
+
+        public LifeBoardSurface(Action<Action> enqueueMvu)
+        {
+            _enqueueMvu = enqueueMvu;
+            _canvas = new Canvas
+            {
+                ClipToBounds = true,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Background = Brushes.Transparent
+            };
+            Root = new Border
+            {
+                Background = Brushes.Transparent,
+                ClipToBounds = true,
+                Child = _canvas,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _timer.Tick += (_, _) => OnTimerTick();
+            Root.SizeChanged += (_, _) => Relayout();
+        }
+
+        public void ApplyGeneration(int generation)
+        {
+            if (generation == _generation) return;
+            _generation = generation;
+            _alive.Clear();
+            CreateGridArray();
+            PaintCells();
+        }
+
+        public void SetRunning(bool running)
+        {
+            _timer.Interval = TimeSpan.FromMilliseconds(Math.Max(50, TickMs));
+            if (running == _running)
+            {
+                if (running && !_timer.IsEnabled)
+                    _timer.Start();
+                if (!running && _timer.IsEnabled)
+                    _timer.Stop();
+                return;
+            }
+
+            _running = running;
+            if (_running)
+                _timer.Start();
+            else
+                _timer.Stop();
+        }
+
+        private void Relayout()
+        {
+            var width = Root.Bounds.Width;
+            var height = Root.Bounds.Height;
+            if (width < 8 || height < 8) return;
+
+            var cols = (int)Math.Round(width / MaxCellSize);
+            var rows = (int)Math.Round(height / MaxCellSize);
+            int cellSize;
+            if (cols * rows > MaxCellCount)
+            {
+                cellSize = (int)Math.Sqrt((width * height) / MaxCellCount);
+                cols = Math.Max(1, (int)(width / cellSize));
+                rows = Math.Max(1, (int)(height / cellSize));
+            }
+            else
+            {
+                cols = Math.Max(1, cols);
+                rows = Math.Max(1, rows);
+                cellSize = (int)Math.Min(width / cols, height / rows);
+            }
+
+            var xMargin = (int)((width - cols * cellSize) / 2);
+            var yMargin = (int)((height - rows * cellSize) / 2);
+
+            var sizeChanged = cols != _cols || rows != _rows || cellSize != _cellSize
+                              || xMargin != _xMargin || yMargin != _yMargin;
+            if (!sizeChanged && _cells.Count == cols * rows) return;
+
+            // Drop lives outside the new bounds (MAUI !Wrap).
+            _alive.RemoveAll(c => c.X < 0 || c.X >= cols || c.Y < 0 || c.Y >= rows);
+
+            _cols = cols;
+            _rows = rows;
+            _cellSize = cellSize;
+            _xMargin = xMargin;
+            _yMargin = yMargin;
+            CreateGridArray();
+            RebuildCells();
+            PaintCells();
+        }
+
+        private void RebuildCells()
+        {
+            _canvas.Children.Clear();
+            _cells.Clear();
+            var count = _cols * _rows;
+            for (var i = 0; i < count; i++)
+            {
+                var col = i / _rows;
+                var row = i % _rows;
+                var chrome = new Border
+                {
+                    CornerRadius = new Avalonia.CornerRadius(4),
+                    Background = DeadBrush,
+                    Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+                };
+                var cell = new LifeCellChrome(col, row, chrome);
+                chrome.PointerPressed += (_, e) =>
+                {
+                    if (e.GetCurrentPoint(chrome).Properties.IsLeftButtonPressed)
+                        Toggle(cell.Col, cell.Row);
+                };
+                Canvas.SetLeft(chrome, col * _cellSize + _xMargin + CellSpacing / 2.0);
+                Canvas.SetTop(chrome, row * _cellSize + _yMargin + CellSpacing / 2.0);
+                chrome.Width = Math.Max(2, _cellSize - CellSpacing);
+                chrome.Height = Math.Max(2, _cellSize - CellSpacing);
+                _canvas.Children.Add(chrome);
+                _cells.Add(cell);
+            }
+        }
+
+        private void Toggle(int x, int y)
+        {
+            if (_grid is null || x < 0 || y < 0 || x >= _cols || y >= _rows) return;
+            var alive = !_grid[x, y];
+            if (alive)
+            {
+                if (!_alive.Contains((x, y)))
+                    _alive.Add((x, y));
+            }
+            else
+            {
+                _alive.Remove((x, y));
+            }
+
+            CreateGridArray();
+            PaintCells();
+        }
+
+        private void OnTimerTick()
+        {
+            if (!_running) return;
+            var lifeLeft = Tick();
+            PaintCells();
+            if (!lifeLeft)
+            {
+                _running = false;
+                _timer.Stop();
+                if (OnStopped is StBlock stopped)
+                    _enqueueMvu(() => stopped.Value());
+            }
+        }
+
+        private bool Tick()
+        {
+            if (_grid is null || _cols <= 0 || _rows <= 0)
+            {
+                _alive.Clear();
+                return false;
+            }
+
+            var next = new List<(int X, int Y)>();
+            for (var x = 0; x < _cols; x++)
+            {
+                for (var y = 0; y < _rows; y++)
+                {
+                    var count = 0;
+                    for (var xi = x - 1; xi <= x + 1; xi++)
+                    for (var yi = y - 1; yi <= y + 1; yi++)
+                    {
+                        if (xi >= 0 && yi >= 0 && xi < _cols && yi < _rows && _grid[xi, yi])
+                            count++;
+                    }
+
+                    if (count == 3 || (count == 4 && _grid[x, y]))
+                        next.Add((x, y));
+                }
+            }
+
+            _alive.Clear();
+            _alive.AddRange(next);
+            CreateGridArray();
+            return _alive.Count > 0;
+        }
+
+        private void CreateGridArray()
+        {
+            if (_cols <= 0 || _rows <= 0)
+            {
+                _grid = null;
+                return;
+            }
+
+            _grid = new bool[_cols, _rows];
+            foreach (var (x, y) in _alive)
+            {
+                if (x >= 0 && y >= 0 && x < _cols && y < _rows)
+                    _grid[x, y] = true;
+            }
+        }
+
+        private void PaintCells()
+        {
+            if (_grid is null) return;
+            foreach (var cell in _cells)
+            {
+                var alive = cell.Col < _cols && cell.Row < _rows && _grid[cell.Col, cell.Row];
+                cell.Chrome.Background = alive ? LiveBrush : DeadBrush;
+            }
+        }
+
+        private sealed class LifeCellChrome(int col, int row, Border chrome)
+        {
+            public int Col { get; } = col;
+            public int Row { get; } = row;
+            public Border Chrome { get; } = chrome;
+        }
     }
 
     /// <summary>

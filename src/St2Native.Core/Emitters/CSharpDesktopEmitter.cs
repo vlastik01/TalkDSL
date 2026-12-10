@@ -644,22 +644,38 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                         VerticalAlignment = VerticalAlignment.Stretch,
                         RowDefinitions = new RowDefinitions()
                     };
+                    var rowIsAuto = new bool[node.Children.Count];
                     for (var i = 0; i < node.Children.Count; i++)
                     {
                         if (i > 0)
                             eq.RowDefinitions.Add(new RowDefinition(new GridLength(vGap, GridUnitType.Pixel)));
-                        var weight = node.Children[i].TryGetDoubleProp("rowWeight", out var rw) && rw > 0 ? rw : 1.0;
-                        eq.RowDefinitions.Add(new RowDefinition(new GridLength(weight, GridUnitType.Star)));
+                        var childNode = node.Children[i];
+                        var autoRow = childNode.BoolProp("rowAuto") || childNode.GetProp("rowAuto") is true ||
+                                      (childNode.TryGetDoubleProp("rowWeight", out var rw) && rw <= 0);
+                        rowIsAuto[i] = autoRow;
+                        if (autoRow)
+                            eq.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                        else
+                        {
+                            var weight = childNode.TryGetDoubleProp("rowWeight", out var starW) && starW > 0
+                                ? starW
+                                : 1.0;
+                            eq.RowDefinitions.Add(new RowDefinition(new GridLength(weight, GridUnitType.Star)));
+                        }
                     }
                     var row = 0;
+                    var childIdx = 0;
                     foreach (var c in node.Children)
                     {
                         var child = BuildControl(c);
                         child.HorizontalAlignment = HorizontalAlignment.Stretch;
-                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                        child.VerticalAlignment = rowIsAuto[childIdx]
+                            ? VerticalAlignment.Top
+                            : VerticalAlignment.Stretch;
                         Grid.SetRow(child, row);
                         eq.Children.Add(child);
                         row += 2;
+                        childIdx++;
                     }
                     control = eq;
                     break;
@@ -1696,6 +1712,52 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "LifeBoard":
+            {
+                // Generated desktop: static dead-cell plate chrome (Live host is interactive).
+                var boardH = Math.Max(160, node.DoubleProp("height", 360));
+                var live = ParseBrush(node.GetProp("liveColor"))
+                    ?? new SolidColorBrush(Color.Parse("#1F8A4C"));
+                var dead = ParseBrush(node.GetProp("deadColor"))
+                    ?? new SolidColorBrush(Color.Parse("#E9F1DF"));
+                var plate = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                const int demoRows = 8;
+                const int demoCols = 10;
+                for (var r = 0; r < demoRows; r++)
+                    plate.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+                for (var c = 0; c < demoCols; c++)
+                    plate.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                for (var r = 0; r < demoRows; r++)
+                {
+                    for (var c = 0; c < demoCols; c++)
+                    {
+                        var seed = (r == 3 && c is >= 3 and <= 5) || (r == 4 && c == 4);
+                        var cell = new Border
+                        {
+                            Margin = new Thickness(1),
+                            CornerRadius = new CornerRadius(3),
+                            Background = seed ? live : dead
+                        };
+                        Grid.SetRow(cell, r);
+                        Grid.SetColumn(cell, c);
+                        plate.Children.Add(cell);
+                    }
+                }
+                control = new Border
+                {
+                    Height = boardH,
+                    MinHeight = boardH,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    ClipToBounds = true,
+                    Child = plate
+                };
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ProgressBar":
             {
                 var min = node.DoubleProp("min", 0);
@@ -2197,6 +2259,48 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             {
                 var minLen = node.DoubleProp("minLength", 12);
                 control = new Border { MinWidth = minLen, MinHeight = minLen };
+                break;
+            }
+            case "Grid":
+            {
+                var cols = Math.Max(1, (int)node.DoubleProp("columns", 1));
+                var rows = Math.Max(1, (int)node.DoubleProp("rows", 1));
+                var gap = node.DoubleProp("spacing", 0);
+                var star = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                for (var r = 0; r < rows; r++)
+                {
+                    if (r > 0 && gap > 0)
+                        star.RowDefinitions.Add(new RowDefinition(new GridLength(gap, GridUnitType.Pixel)));
+                    star.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+                }
+                for (var c = 0; c < cols; c++)
+                {
+                    if (c > 0 && gap > 0)
+                        star.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(gap, GridUnitType.Pixel)));
+                    star.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                }
+                foreach (var childNode in node.Children)
+                {
+                    var child = BuildControl(childNode);
+                    child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    child.VerticalAlignment = VerticalAlignment.Stretch;
+                    var row = Math.Max(0, (int)childNode.DoubleProp("row", 0));
+                    var col = Math.Max(0, (int)childNode.DoubleProp("column", 0));
+                    var rowSpan = Math.Max(1, (int)childNode.DoubleProp("rowSpan", 1));
+                    var colSpan = Math.Max(1, (int)childNode.DoubleProp("columnSpan", 1));
+                    var step = gap > 0 ? 2 : 1;
+                    var placed = rowSpan > 1 ? new GridSpanSlot { Child = child } : child;
+                    Grid.SetRow(placed, row * step);
+                    Grid.SetColumn(placed, col * step);
+                    Grid.SetRowSpan(placed, gap > 0 ? rowSpan * 2 - 1 : rowSpan);
+                    Grid.SetColumnSpan(placed, gap > 0 ? colSpan * 2 - 1 : colSpan);
+                    star.Children.Add(placed);
+                }
+                control = star;
                 break;
             }
             default:
@@ -3092,6 +3196,21 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     sp.VerticalAlignment = VerticalAlignment.Bottom;
                     break;
             }
+        }
+    }
+
+    private sealed class GridSpanSlot : Decorator
+    {
+        protected override Size MeasureOverride(Size available)
+        {
+            Child?.Measure(available);
+            return new Size(0, 0);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            Child?.Arrange(new Rect(finalSize));
+            return finalSize;
         }
     }
 }

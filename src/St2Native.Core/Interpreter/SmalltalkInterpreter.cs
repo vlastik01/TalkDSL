@@ -632,6 +632,18 @@ public class SmalltalkInterpreter
                 var needle = args[0]?.ToString() ?? "";
                 return str.Contains(needle, StringComparison.CurrentCulture);
             }
+            // Smalltalk 1-based inclusive copy (RPN entry / backspace).
+            if (selector == "beginsWith:" && args.Length > 0)
+                return str.StartsWith(args[0]?.ToString() ?? "", StringComparison.Ordinal);
+            if (selector == "copyFrom:to:" && args.Length > 1)
+            {
+                var start = Convert.ToInt32(args[0] ?? 1) - 1;
+                var end = Convert.ToInt32(args[1] ?? 0);
+                if (start < 0) start = 0;
+                if (end > str.Length) end = str.Length;
+                if (end <= start || start >= str.Length) return "";
+                return str[start..end];
+            }
             // StatusBar / Color preview — build '#AARRGGBB' from 0..1 channel floats.
             if (selector == "rgbaHexR:g:b:a:" && args.Length == 4)
                 return FormatRgbaHex(args[0], args[1], args[2], args[3]);
@@ -719,6 +731,20 @@ public class SmalltalkInterpreter
             if (selector == "asInteger") return Convert.ToInt32(receiver);
             if (selector == "asNumber") return Convert.ToDouble(receiver);
             if (selector == "asString") return Convert.ToString(receiver, System.Globalization.CultureInfo.InvariantCulture);
+            // MAUI RpnCalculator Math.* on the X register (radians, same as System.Math).
+            if (selector == "sin") return Math.Sin(Convert.ToDouble(receiver));
+            if (selector == "cos") return Math.Cos(Convert.ToDouble(receiver));
+            if (selector == "tan") return Math.Tan(Convert.ToDouble(receiver));
+            if (selector == "asin") return Math.Asin(Convert.ToDouble(receiver));
+            if (selector == "acos") return Math.Acos(Convert.ToDouble(receiver));
+            if (selector == "atan") return Math.Atan(Convert.ToDouble(receiver));
+            if (selector == "ln") return Math.Log(Convert.ToDouble(receiver));
+            if (selector == "log10") return Math.Log10(Convert.ToDouble(receiver));
+            if (selector == "exp") return Math.Exp(Convert.ToDouble(receiver));
+            if (selector == "sqrt") return Math.Sqrt(Convert.ToDouble(receiver));
+            if (selector == "negated") return -Convert.ToDouble(receiver);
+            if (selector == "raisedTo:" && args.Length > 0)
+                return Math.Pow(Convert.ToDouble(receiver), Convert.ToDouble(args[0] ?? 0));
             // MAUI StringFormat='{0:C}' / currency labels (TipCalc TipAmount / Total).
             if (selector == "asCurrency")
                 return Convert.ToDouble(receiver).ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
@@ -937,10 +963,14 @@ public class SmalltalkInterpreter
         var current = className;
         while (!string.IsNullOrEmpty(current) && visited.Add(current))
         {
-            var m = methodsSnapshot.FirstOrDefault(x =>
+            var matches = methodsSnapshot.Where(x =>
                 x.ClassName == current &&
                 x.IsClassSide == isClassSide &&
-                x.Selector == selector);
+                x.Selector == selector).ToList();
+            // Live is the desktop host. Platform files (.ios.st / .android.st / .win.st)
+            // are for emitters; the shared method is the Live implementation.
+            var m = matches.FirstOrDefault(x => x.Platform == TargetPlatform.Shared)
+                    ?? matches.FirstOrDefault();
             if (m is not null) return m;
             current = classesSnapshot.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
         }
@@ -997,7 +1027,8 @@ public class SmalltalkInterpreter
     internal object? EvalBlockBody(string body, Dictionary<string, object?> env)
     {
         var desugared = ComputationExpressionDesugarer.Desugar(body);
-        var clean = Regex.Replace(desugared, "\"[^\"]*\"", " ").Trim();
+        // Strip Smalltalk "comments" without touching "…" characters inside 'string' literals.
+        var clean = StripSmalltalkComments(desugared).Trim();
         if (string.IsNullOrWhiteSpace(clean)) return null;
 
         var tempMatch = Regex.Match(clean, @"^\|\s*([A-Za-z_][A-Za-z0-9_\s]*)\|\s*", RegexOptions.Singleline);
@@ -1134,8 +1165,9 @@ public class SmalltalkInterpreter
             return new StBlock(parameters, body, env, this);
         }
 
-        if (expr.StartsWith('\'') && expr.Length >= 2 && expr.IndexOf('\'', 1) == expr.Length - 1)
-            return expr[1..^1];
+        if (expr.StartsWith('\'') && TryParseSmalltalkString(expr, out var strLit, out var strLen) &&
+            strLen == expr.Length)
+            return strLit;
 
         if (expr.StartsWith('#') && !expr.Contains(' '))
             return new StSymbol(expr[1..]);
@@ -2007,7 +2039,7 @@ public class SmalltalkInterpreter
         else if (expr.StartsWith("#(")) idx = FindClosingDelimiter(expr, 1, '(', ')') + 1;
         else if (expr.StartsWith('\''))
         {
-            idx = expr.IndexOf('\'', 1) + 1;
+            idx = TryParseSmalltalkString(expr, out _, out var strLen) ? strLen : expr.IndexOf('\'', 1) + 1;
         }
         else
         {
@@ -2016,6 +2048,84 @@ public class SmalltalkInterpreter
 
         if (idx <= 0 || idx >= expr.Length) return (expr, "");
         return (expr[..idx].Trim(), expr[idx..].Trim());
+    }
+
+    /// <summary>
+    /// Parse a Smalltalk <c>'…'</c> string with <c>''</c> → apostrophe. Returns the decoded
+    /// value and the number of source characters consumed (including quotes).
+    /// </summary>
+    private static bool TryParseSmalltalkString(string expr, out string value, out int length)
+    {
+        value = "";
+        length = 0;
+        if (string.IsNullOrEmpty(expr) || expr[0] != '\'') return false;
+        var sb = new System.Text.StringBuilder();
+        for (var i = 1; i < expr.Length; i++)
+        {
+            if (expr[i] == '\'')
+            {
+                if (i + 1 < expr.Length && expr[i + 1] == '\'')
+                {
+                    sb.Append('\'');
+                    i++;
+                    continue;
+                }
+
+                value = sb.ToString();
+                length = i + 1;
+                return true;
+            }
+
+            sb.Append(expr[i]);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Remove <c>"…"</c> comments while leaving double quotes inside <c>'string'</c> literals alone.
+    /// </summary>
+    private static string StripSmalltalkComments(string source)
+    {
+        if (string.IsNullOrEmpty(source)) return source;
+        var sb = new System.Text.StringBuilder(source.Length);
+        var inStr = false;
+        for (var i = 0; i < source.Length; i++)
+        {
+            var c = source[i];
+            if (c == '\'')
+            {
+                sb.Append(c);
+                if (inStr && i + 1 < source.Length && source[i + 1] == '\'')
+                {
+                    sb.Append('\'');
+                    i++;
+                    continue;
+                }
+
+                inStr = !inStr;
+                continue;
+            }
+
+            if (inStr)
+            {
+                sb.Append(c);
+                continue;
+            }
+
+            if (c == '"')
+            {
+                i++;
+                while (i < source.Length && source[i] != '"')
+                    i++;
+                sb.Append(' ');
+                continue;
+            }
+
+            sb.Append(c);
+        }
+
+        return sb.ToString();
     }
 
     private static List<string> SplitTopLevel(string text, char separator)
@@ -2028,7 +2138,16 @@ public class SmalltalkInterpreter
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (c == '\'') { inStr = !inStr; continue; }
+            if (c == '\'')
+            {
+                if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    i++;
+                    continue;
+                }
+                inStr = !inStr;
+                continue;
+            }
             if (inStr) continue;
             if (c == '(') paren++;
             else if (c == ')') paren--;
@@ -2061,7 +2180,15 @@ public class SmalltalkInterpreter
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (c == '\'') inStr = !inStr;
+            if (c == '\'')
+            {
+                if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    i++;
+                    continue;
+                }
+                inStr = !inStr;
+            }
             if (!inStr)
             {
                 if (c == '(') paren++;
@@ -2091,7 +2218,16 @@ public class SmalltalkInterpreter
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (c == '\'') { inStr = !inStr; continue; }
+            if (c == '\'')
+            {
+                if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    i++;
+                    continue;
+                }
+                inStr = !inStr;
+                continue;
+            }
             if (inStr) continue;
             if (c == '(') paren++;
             else if (c == ')') paren--;
@@ -2121,7 +2257,16 @@ public class SmalltalkInterpreter
         for (int i = 0; i <= text.Length - token.Length; i++)
         {
             char c = text[i];
-            if (c == '\'') { inStr = !inStr; continue; }
+            if (c == '\'')
+            {
+                if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    i++;
+                    continue;
+                }
+                inStr = !inStr;
+                continue;
+            }
             if (inStr) continue;
             if (c == '(') paren++;
             else if (c == ')') paren--;

@@ -161,6 +161,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("RotateToAsync", subjects);
         Assert.Contains("ColorTo", subjects);
         Assert.Contains("BugBoard", subjects);
+        Assert.Contains("LifeBoard", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -3019,6 +3020,38 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "LifeBoard" => (
+                "MainPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="GameOfLife.MainPage"
+                             Title="Game of Life">
+                    <Grid RowDefinitions="Auto,*,Auto" Padding="20">
+                        <Label Text="Game of Life" />
+                        <Border Grid.Row="1">
+                            <AbsoluteLayout x:Name="absoluteLayout" />
+                        </Border>
+                        <Grid Grid.Row="2" ColumnDefinitions="*,*,*">
+                            <Button x:Name="runButton" Text="Run!" Clicked="OnRunButtonClicked" />
+                            <Button Grid.Column="1" Text="Clear" Clicked="OnClearButtonClicked" />
+                            <Button Grid.Column="2" Text="About" Clicked="OnAboutButtonClicked" />
+                        </Grid>
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                namespace GameOfLife;
+                public partial class MainPage : ContentPage
+                {
+                    public MainPage() { InitializeComponent(); }
+                    void OnRunButtonClicked(object sender, object e) { }
+                    void OnClearButtonClicked(object sender, object e) { }
+                    void OnAboutButtonClicked(object sender, object e) { }
+                }
+                """),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 
@@ -3028,7 +3061,8 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("FadeToAsync", StringComparison.Ordinal) ||
             subject.Equals("RotateToAsync", StringComparison.Ordinal) ||
             subject.Equals("ColorTo", StringComparison.Ordinal) ||
-            subject.Equals("BugBoard", StringComparison.Ordinal))
+            subject.Equals("BugBoard", StringComparison.Ordinal) ||
+            subject.Equals("LifeBoard", StringComparison.Ordinal))
             File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);
         else
             File.WriteAllText(Path.Combine(mauiDir, pageName.Replace("Page", "ViewModel") + ".cs"), vm);
@@ -3111,5 +3145,73 @@ public class MauiBehaviorRemigrateContractTests
             """;
         var vm = $"namespace Test;\npublic partial class {vmName} {{ }}\n";
         return (pageName, xaml, vm);
+    }
+
+    [Fact]
+    public void Remigrate_writes_ios_and_windows_age_signal_bindings()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-age-signals-" + Guid.NewGuid().ToString("N"));
+        var mauiDir = Path.Combine(root, "maui");
+        var outDir = Path.Combine(root, "out");
+        Directory.CreateDirectory(mauiDir);
+        File.WriteAllText(Path.Combine(mauiDir, "App.csproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net9.0</TargetFramework><UseMaui>true</UseMaui></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Xamarin.Google.Android.Play.Age.Signals" Version="0.0.2" />
+              </ItemGroup>
+            </Project>
+            """);
+        Directory.CreateDirectory(Path.Combine(mauiDir, "Services"));
+        File.WriteAllText(Path.Combine(mauiDir, "Services", "AgeSignalService.iOS.cs"), "namespace Test; public partial class AgeSignalService { }");
+        File.WriteAllText(Path.Combine(mauiDir, "Services", "AgeSignalService.Windows.cs"), "namespace Test; public partial class AgeSignalService { }");
+        File.WriteAllText(Path.Combine(mauiDir, "MainPage.xaml"),
+            """
+            <?xml version="1.0" encoding="utf-8" ?>
+            <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                         x:Class="Test.MainPage">
+                <Label Text="Age" />
+            </ContentPage>
+            """);
+
+        try
+        {
+            var result = MauiMigrator.Migrate(mauiDir, outDir);
+            Assert.True(result.GeneratedFiles.Count > 0);
+
+            foreach (var relative in MauiBehaviorRemigrateContracts.AgeSignalsPlatformFiles)
+            {
+                var path = Path.Combine(outDir, relative);
+                Assert.True(File.Exists(path), path);
+            }
+
+            var ios = File.ReadAllText(Path.Combine(outDir, "Platforms", "iOS", "AgeSignalsNative.ios.st"));
+            var win = File.ReadAllText(Path.Combine(outDir, "Platforms", "Windows", "AgeSignalsNative.win.st"));
+            var interop = File.ReadAllText(Path.Combine(outDir, "talkdsl.interop.json"));
+            var swift = File.ReadAllText(Path.Combine(outDir, "Platforms", "iOS", "AgeSignalsAppleBridge.swift"));
+            var csharp = File.ReadAllText(Path.Combine(outDir, "Platforms", "Windows", "AgeSignalsWindowsBridge.cs"));
+
+            Assert.Contains("AgeSignalsAppleBridge checkAgeSignals", ios, StringComparison.Ordinal);
+            Assert.Contains("AgeSignalsWindowsBridge checkAgeSignals", win, StringComparison.Ordinal);
+            Assert.Contains("AgeSignalsAppleBridge.checkAgeSignals()", interop, StringComparison.Ordinal);
+            Assert.Contains("AgeSignalsMauiServiceAdapter.Check()", interop, StringComparison.Ordinal);
+            var playAt = interop.IndexOf("AgeSignalsPlayBridge", StringComparison.Ordinal);
+            var appleAt = interop.IndexOf("AgeSignalsAppleBridge", StringComparison.Ordinal);
+            Assert.DoesNotContain("csharpTemplate", interop[playAt..appleAt], StringComparison.Ordinal);
+            Assert.Contains("csharpDesktopTemplate", interop, StringComparison.Ordinal);
+            Assert.Contains("fake", interop, StringComparison.Ordinal);
+            Assert.Contains("AgeSignalsPlayBridge.checkAgeSignals()", interop, StringComparison.Ordinal);
+            var adapter = File.ReadAllText(Path.Combine(outDir, "Platforms", "Windows", "AgeSignalsMauiServiceAdapter.cs"));
+            Assert.Contains("AgeSignals.Services.AgeSignalService", adapter, StringComparison.Ordinal);
+            Assert.Contains("RequestAgeVerificationAsync", adapter, StringComparison.Ordinal);
+            Assert.Contains("requestAgeRange", swift, StringComparison.Ordinal);
+            Assert.Contains("CheckUserAgeConsentGroupAsync", csharp, StringComparison.Ordinal);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* best-effort */ }
+        }
     }
 }

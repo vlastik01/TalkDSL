@@ -316,11 +316,14 @@ public class SmalltalkWorkspace
         var kotlinEmitter = new KotlinEmitter(Mapper, EmissionMode);
         var csharpEmitter = new CSharpEmitter(Mapper, EmissionMode);
         var desktopEmitter = new CSharpDesktopEmitter(Mapper, EmissionMode);
+        var iosSwiftBridges = CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "iOS"), "*.swift", swiftDir);
+        CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "Windows"), "*.cs", csharpDir);
+        CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "Windows"), "*.cs", desktopDir);
 
         File.WriteAllText(Path.Combine(swiftDir, $"{outFolderName}.swift"), swiftEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(swiftDir, "main.swift"), swiftEmitter.EmitMainSwift(targetClasses, resolved));
         if (resolved is not null)
-            File.WriteAllText(Path.Combine(swiftDir, "Package.swift"), swiftEmitter.EmitPackageSwift(resolved, ProjectRoot, swiftDir));
+            File.WriteAllText(Path.Combine(swiftDir, "Package.swift"), swiftEmitter.EmitPackageSwift(resolved, ProjectRoot, swiftDir, iosSwiftBridges));
 
         var kotlinAppSource = kotlinEmitter.Emit(targetClasses, targetMethods, resolved);
         File.WriteAllText(Path.Combine(kotlinDir, $"{outFolderName}.kt"), kotlinAppSource);
@@ -344,7 +347,8 @@ public class SmalltalkWorkspace
             Path.Combine(swiftDir, $"{outFolderName}.swift"),
             Path.Combine(swiftDir, "main.swift"),
             outFolderName,
-            resolved);
+            resolved,
+            iosSwiftBridges.Select(name => Path.Combine(swiftDir, name)).ToList());
 
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.g.cs"), csharpEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.csproj"), csharpEmitter.EmitCsproj(resolved));
@@ -377,6 +381,25 @@ public class SmalltalkWorkspace
                 File.Copy(srcFile, Path.Combine(drawableDir, drawableName), overwrite: true);
             }
         }
+    }
+
+    /// <summary>
+    /// Copies platform bridge sources (Swift / C#) into a generated target directory.
+    /// Returns the copied file names.
+    /// </summary>
+    private static List<string> CopyPlatformSources(string platformDir, string pattern, string destDir)
+    {
+        var names = new List<string>();
+        if (!Directory.Exists(platformDir))
+            return names;
+        Directory.CreateDirectory(destDir);
+        foreach (var src in Directory.EnumerateFiles(platformDir, pattern, SearchOption.TopDirectoryOnly))
+        {
+            var name = Path.GetFileName(src);
+            File.Copy(src, Path.Combine(destDir, name), overwrite: true);
+            names.Add(name);
+        }
+        return names;
     }
 
     /// <summary>

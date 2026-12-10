@@ -72,6 +72,8 @@ public static class MauiMigrator
         if (project.UsesFlyoutChrome)
             WriteFlyoutPlatformExtensions(fullOut, result);
 
+        AgeSignalsPlatformScaffold.Apply(project, fullOut, result);
+
         // Parser + interpreter first. Flyout pages then go through emission and dotnet build.
         ValidateGeneratedWorkspace(fullOut, emitted.EntryClassName, buildNativeTargets && !route.AppliesToFlyout, result);
         if (route.AppliesToFlyout)
