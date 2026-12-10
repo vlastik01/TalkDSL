@@ -743,6 +743,17 @@ public class SmalltalkInterpreter
             if (selector == "exp") return Math.Exp(Convert.ToDouble(receiver));
             if (selector == "sqrt") return Math.Sqrt(Convert.ToDouble(receiver));
             if (selector == "negated") return -Convert.ToDouble(receiver);
+            if (selector == "to:" && args.Length > 0)
+            {
+                int from = Convert.ToInt32(receiver);
+                int to = Convert.ToInt32(args[0] ?? 0);
+                var range = new List<object?>();
+                if (to >= from)
+                    for (int i = from; i <= to; i++) range.Add(i);
+                else
+                    for (int i = from; i >= to; i--) range.Add(i);
+                return range;
+            }
             if (selector == "raisedTo:" && args.Length > 0)
                 return Math.Pow(Convert.ToDouble(receiver), Convert.ToDouble(args[0] ?? 0));
             // MAUI StringFormat='{0:C}' / currency labels (TipCalc TipAmount / Total).
@@ -830,6 +841,20 @@ public class SmalltalkInterpreter
                 int idx = Convert.ToInt32(args[0]) - 1;
                 if (idx >= 0 && idx < copy.Count) copy.RemoveAt(idx);
                 return copy;
+            }
+            if (selector == "at:putImmutable:" && args.Length > 1)
+            {
+                var copy = new List<object?>(list);
+                int idx = Convert.ToInt32(args[0]) - 1;
+                if (idx >= 0 && idx < copy.Count) copy[idx] = args[1];
+                return copy;
+            }
+            if (selector == "inject:into:" && args.Length > 1 && args[1] is StBlock injectBlock)
+            {
+                var acc = args[0];
+                foreach (var item in list)
+                    acc = injectBlock.Value(acc, item);
+                return acc;
             }
             if (selector == "collect:" && args[0] is StBlock cb)
                 return list.Select(item => cb.Value(item)).ToList();
