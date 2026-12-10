@@ -16,4 +16,17 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\St2Native.Core\St2Native.Core.csproj" />
   </ItemGroup>
+  <!-- App tests live in {App}-TalkDSL/Tests inside a git repo cloned next to TalkDSL. -->
+  <Target Name="IncludeSiblingAppTests" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <_TalkDslRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\'))</_TalkDslRoot>
+    </PropertyGroup>
+    <Exec Command="python3 &quot;$(MSBuildThisFileDirectory)include-sibling-app-tests.py&quot; &quot;$(_TalkDslRoot)&quot;"
+          ConsoleToMSBuild="true">
+      <Output TaskParameter="ConsoleOutput" ItemName="_SiblingAppTest" />
+    </Exec>
+    <ItemGroup>
+      <Compile Include="@(_SiblingAppTest)" Link="AppTests\%(Filename)%(Extension)" />
+    </ItemGroup>
+  </Target>
 </Project>

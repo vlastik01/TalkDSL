@@ -1,0 +1,25 @@
+---
+description: App tests live in sibling repositories of the TalkDSL folder
+alwaysApply: true
+---
+
+# Sibling app repositories
+
+Every application repository is cloned as a sibling of the TalkDSL folder:
+
+```text
+FabulousProjects/
+  TalkDSL-complete/
+  maui-samples/
+  AcmeApp/
+```
+
+Do not add app-specific tests under `tests/St2Native.Core.Tests`. Put them in that app's repository:
+
+```text
+{AppRepo}/**/{App}-TalkDSL/Tests/{App}LogicTests.cs
+```
+
+`Tests` is a sibling of `Shared`. `St2Native.Core.Tests.csproj` compiles those files from every sibling git repository when TalkDSL tests build. A checkout that is not a sibling is ignored.
+
+Use `namespace St2Native.Core.Tests`, `[OptionalSiblingAppFact("WordPuzzle")]`, and `SiblingAppCheckout.App("WordPuzzle")`.

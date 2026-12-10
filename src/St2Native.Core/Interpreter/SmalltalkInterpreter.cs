@@ -1327,8 +1327,8 @@ public class SmalltalkInterpreter
         left = UnwrapSuper(left);
         right = UnwrapSuper(right);
         if (op == ",") return $"{left}{right}";
-        if (op is "==" or "=") return Equals(left, right);
-        if (op is "~=" or "!=") return !Equals(left, right);
+        if (op is "==" or "=") return SameValue(left, right);
+        if (op is "~=" or "!=") return !SameValue(left, right);
         double l = Convert.ToDouble(left ?? 0);
         double r = Convert.ToDouble(right ?? 0);
         return op switch
@@ -1343,6 +1343,14 @@ public class SmalltalkInterpreter
             "<=" => l <= r,
             _ => null
         };
+    }
+
+    private static bool SameValue(object? left, object? right)
+    {
+        if (left is int or long or double or float or decimal &&
+            right is int or long or double or float or decimal)
+            return Convert.ToDouble(left) == Convert.ToDouble(right);
+        return Equals(left, right);
     }
 
     private object? EvalPrimitive(string name, string selector, object?[] args)
