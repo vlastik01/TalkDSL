@@ -635,6 +635,35 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         {
             case "VerticalStack":
             {
+                if (node.BoolProp("equalChildren") || node.GetProp("equalChildren") is true)
+                {
+                    var vGap = node.DoubleProp("spacing", 8);
+                    var eq = new Grid
+                    {
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        VerticalAlignment = VerticalAlignment.Stretch,
+                        RowDefinitions = new RowDefinitions()
+                    };
+                    for (var i = 0; i < node.Children.Count; i++)
+                    {
+                        if (i > 0)
+                            eq.RowDefinitions.Add(new RowDefinition(new GridLength(vGap, GridUnitType.Pixel)));
+                        var weight = node.Children[i].TryGetDoubleProp("rowWeight", out var rw) && rw > 0 ? rw : 1.0;
+                        eq.RowDefinitions.Add(new RowDefinition(new GridLength(weight, GridUnitType.Star)));
+                    }
+                    var row = 0;
+                    foreach (var c in node.Children)
+                    {
+                        var child = BuildControl(c);
+                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                        Grid.SetRow(child, row);
+                        eq.Children.Add(child);
+                        row += 2;
+                    }
+                    control = eq;
+                    break;
+                }
                 var sp = new StackPanel
                 {
                     Orientation = Orientation.Vertical,
@@ -1501,15 +1530,23 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
                 if (fg is not null) tb.Foreground = fg;
                 else tb.Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"));
-                // borderColor: = idle; focusBorderColor: = focused (FocusBorderEffect bake).
-                var idleBorder = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"))
-                    ?? new SolidColorBrush(Color.Parse("#C6C6C8"));
-                var focusBorder = ParseBrush(node.GetProp("focusBorderColor"))
-                    ?? new SolidColorBrush(Color.Parse("#007AFF"));
+                // borderColor: = idle; focusBorderColor: = focused (FocusBorderEffect).
+                // Undeclared / transparent idle → MAUI Entry BorderStyle.None: no ring until focus.
+                var idleBorder = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"));
+                var focusBorder = ParseBrush(node.GetProp("focusBorderColor"));
+                var idleBorderless = idleBorder is null || IsTransparentBrush(idleBorder);
+                idleBorder ??= Brushes.Transparent;
+                focusBorder ??= idleBorderless
+                    ? new SolidColorBrush(Color.Parse("#1C1C1E"))
+                    : new SolidColorBrush(Color.Parse("#007AFF"));
+                var idleThickness = node.TryGetDoubleProp("borderThickness", out var fieldBt)
+                    ? fieldBt
+                    : (idleBorderless ? 0 : 1);
+                var focusThickness = idleBorderless ? Math.Max(1, idleThickness) : Math.Max(2, idleThickness);
                 void ApplyTextFieldBorder(bool focused)
                 {
                     tb.BorderBrush = focused ? focusBorder : idleBorder;
-                    tb.BorderThickness = new Avalonia.Thickness(focused && focusBorder is not null ? 2 : 1);
+                    tb.BorderThickness = new Avalonia.Thickness(focused ? focusThickness : idleThickness);
                 }
                 ApplyTextFieldBorder(false);
                 tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);

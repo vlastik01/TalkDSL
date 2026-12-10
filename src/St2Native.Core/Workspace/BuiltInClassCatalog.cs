@@ -977,7 +977,7 @@ public static class BuiltInClassCatalog
             Name: "TextField",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text placeholder onChange isPassword selectAllOnFocus multiline focusKey nextFocusKey onSubmit",
+            InstanceVariableNames: "text placeholder onChange isPassword selectAllOnFocus multiline focusKey nextFocusKey onSubmit borderColor borderThickness focusBorderColor",
             Comment: "Single-line editable text input view (multiline: for MAUI Editor).",
             IsWidget: true,
             Methods: new[]
@@ -1008,7 +1008,16 @@ public static class BuiltInClassCatalog
                     "actionBlock"),
                 M("TextField", "onChange:", "events", false,
                     "\"Attach a one-argument block called when the text changes.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "changeBlock")
+                    "changeBlock"),
+                M("TextField", "borderColor:", "styling", false,
+                    "\"Idle/unfocused stroke. Transparent or omitted → MAUI Entry borderless until focus.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "colorOrTransparent"),
+                M("TextField", "borderThickness:", "styling", false,
+                    "\"Idle stroke width. Defaults to 0 when borderColor: is transparent/omitted.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("TextField", "focusBorderColor:", "styling", false,
+                    "\"Focused stroke (FocusBorderEffect). Default #1C1C1E when idle is borderless.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aColor")
             }),
 
         new(

@@ -74,6 +74,8 @@ public class MauiBehaviorRemigrateContractTests
             .Select(c => c.Subject)
             .ToHashSet(StringComparer.Ordinal);
         Assert.Contains("SelectAllOnFocusBehavior", subjects);
+        Assert.Contains("FocusBorderEffect", subjects);
+        Assert.Contains("CalculatorGridDisplay", subjects);
         Assert.Contains("SetFocusOnEntryCompletedBehavior", subjects);
         Assert.Contains("IconTintColorBehavior", subjects);
         Assert.Contains("EmailValidationBehavior", subjects);
@@ -203,6 +205,64 @@ public class MauiBehaviorRemigrateContractTests
                 </ContentPage>
                 """,
                 "namespace Test;\npublic partial class SelectAllOnFocusBehaviorViewModel { }\n"),
+
+            "FocusBorderEffect" => (
+                "FocusBorderEffectPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             xmlns:effects="clr-namespace:Test"
+                             x:Class="Test.FocusBorderEffectPage"
+                             x:DataType="local:FocusBorderEffectViewModel">
+                    <Entry Placeholder="Focus border"
+                           effects:FocusBorderEffect.BorderColor="#FF0000">
+                        <Entry.Effects>
+                            <effects:FocusBorderEffect />
+                        </Entry.Effects>
+                    </Entry>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class FocusBorderEffectViewModel { }\npublic sealed class FocusBorderEffect : Microsoft.Maui.Controls.RoutingEffect { public FocusBorderEffect() : base(\"Test.FocusBorderEffect\") { } public static readonly BindableProperty BorderColorProperty = BindableProperty.CreateAttached(\"BorderColor\", typeof(Color), typeof(FocusBorderEffect), Colors.Red); public static Color GetBorderColor(BindableObject o) => (Color)o.GetValue(BorderColorProperty); public static void SetBorderColor(BindableObject o, Color v) => o.SetValue(BorderColorProperty, v); }\n"),
+
+            "CalculatorGridDisplay" => (
+                "CalculatorGridDisplayPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.CalculatorGridDisplayPage"
+                             x:DataType="local:CalculatorGridDisplayViewModel">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <Color x:Key="Light">#b9aaee</Color>
+                            <Style TargetType="Button">
+                                <Setter Property="TextColor" Value="{StaticResource Light}" />
+                                <Setter Property="FontFamily" Value="OpenSansRegular"/>
+                                <Setter Property="FontSize" Value="32"/>
+                            </Style>
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <Grid Padding="16" RowSpacing="2" ColumnSpacing="2"
+                          RowDefinitions="2*,*,*"
+                          ColumnDefinitions="*,*,*,*">
+                        <Label Text="history" FontSize="22" TextColor="{StaticResource Light}"
+                               HorizontalTextAlignment="End" VerticalTextAlignment="Start"
+                               Grid.ColumnSpan="4" Grid.Row="0"/>
+                        <Label Text="0" FontSize="64" FontAttributes="Bold" TextColor="{StaticResource Light}"
+                               HorizontalTextAlignment="End" VerticalTextAlignment="End"
+                               Grid.ColumnSpan="4" Grid.Row="0"/>
+                        <BoxView BackgroundColor="#E5E5E1" HeightRequest="1"
+                                 Grid.Row="0" VerticalOptions="End" Grid.ColumnSpan="4"/>
+                        <Button Text="C" Grid.Row="1" Grid.Column="0"/>
+                        <Button Text="7" Grid.Row="2" Grid.Column="0"/>
+                        <Button Text="÷" Grid.Row="1" Grid.Column="3"/>
+                    </Grid>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class CalculatorGridDisplayViewModel { }\n"),
 
             "SetFocusOnEntryCompletedBehavior" => (
                 "SetFocusOnEntryCompletedBehaviorPage",

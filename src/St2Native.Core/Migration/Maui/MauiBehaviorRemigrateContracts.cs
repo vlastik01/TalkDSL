@@ -26,6 +26,14 @@ public static class MauiBehaviorRemigrateContracts
             ["selectAllOnFocus: true"],
             []),
         new(
+            "FocusBorderEffect",
+            ["focusBorderColor:", "TextField new"],
+            []),
+        new(
+            "CalculatorGridDisplay",
+            ["Overlay new", "equalChildren: true", "fontFamily:"],
+            []),
+        new(
             "SetFocusOnEntryCompletedBehavior",
             ["focusKey:", "nextFocusKey:"],
             []),

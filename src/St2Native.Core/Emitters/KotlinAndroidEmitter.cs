@@ -1073,15 +1073,19 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val onSubmit = node.prop(""onSubmit"")
             val selectAll = node.boolProp(""selectAllOnFocus"")
             val idleBorder = parseComposeColor(node.colorProp(""borderColor"") ?: node.colorProp(""stroke""))
-            val focusBorder = parseComposeColor(node.colorProp(""focusBorderColor""))
+            val focusBorderProp = parseComposeColor(node.colorProp(""focusBorderColor""))
+            // MAUI Entry BorderStyle.None: no idle stroke; dark focus ring unless focusBorderColor: set.
+            val idleBorderless = idleBorder == null
+            val focusBorder = focusBorderProp ?: if (idleBorderless) Color(0xFF1C1C1E) else Color(0xFF007AFF)
             val focusManager = LocalFocusManager.current
             val keyboard = LocalSoftwareKeyboardController.current
             var tfv by remember {
                 mutableStateOf(TextFieldValue(modelText, TextRange(modelText.length)))
             }
             var focused by remember { mutableStateOf(false) }
-            val activeBorder = if (focused) (focusBorder ?: idleBorder) else idleBorder
-            val hideIndicator = activeBorder != null
+            val activeBorder = if (focused) focusBorder else idleBorder
+            // Always hide Material underline — TalkDSL owns the stroke (focus-only by default).
+            val hideIndicator = true
             // Keep Compose text in sync when MVU model text changes (without clobbering selection).
             LaunchedEffect(modelText) {
                 if (modelText != tfv.text) {
@@ -1164,7 +1168,12 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     .then(
                         if (activeBorder != null)
                             Modifier.border(
-                                if (focused && focusBorder != null) 3.dp else 2.dp,
+                                when {
+                                    focused && focusBorderProp != null -> 3.dp
+                                    focused && idleBorderless -> 1.dp
+                                    focused -> 2.dp
+                                    else -> 2.dp
+                                },
                                 activeBorder,
                                 RoundedCornerShape(8.dp)
                             )

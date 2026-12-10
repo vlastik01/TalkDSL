@@ -1815,6 +1815,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 if (TryExtractFirstNumber(node, "FontSize", out var bfs))
                     cascades.Add($"fontSize: {bfs}");
                 AppendFontAttributes(node, cascades);
+                if (node.Attributes.TryGetValue("FontFamily", out var btnFont) &&
+                    !string.IsNullOrWhiteSpace(btnFont) &&
+                    !cascades.Any(c => c.StartsWith("fontFamily:", StringComparison.Ordinal)))
+                    cascades.Add($"fontFamily: {MauiNaming.EscapeSmalltalkString(btnFont.Trim())}");
                 // Mac Catalyst / default MAUI Button: borderless system-blue text (not purple fill).
                 if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
                                        c.StartsWith("color:", StringComparison.Ordinal)))
@@ -1898,10 +1902,19 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     cascades.Add($"fontSize: {tfs}");
                 if (TryExtractColor(node, "TextColor", out var ttc))
                     cascades.Add($"foregroundColor: {ttc}");
-                // Idle stroke (always / unfocused). FocusBorderEffect bakes FocusBorderColor instead.
+                // Idle stroke (unfocused). FocusBorderEffect bakes FocusBorderColor instead.
+                // MAUI Entry often clears the platform border — emit transparent idle + dark focus
+                // so Live/Android show the ring only while focused (TipCalc Field / BorderStyle.None).
                 if (TryExtractColor(node, "BorderColor", out var border) ||
                     TryExtractColor(node, "Stroke", out border))
                     cascades.Add($"borderColor: {border}");
+                else if (TryExtractColor(node, "BackgroundColor", out var entryBg) &&
+                         entryBg.Contains("transparent", StringComparison.OrdinalIgnoreCase))
+                {
+                    cascades.Add("borderColor: #transparent");
+                    if (!TryExtractColor(node, "FocusBorderColor", out _))
+                        cascades.Add("focusBorderColor: '#1C1C1E'");
+                }
                 if (TryExtractColor(node, "FocusBorderColor", out var focusBorder))
                     cascades.Add($"focusBorderColor: {focusBorder}");
                 if (node.Attributes.TryGetValue("selectAllOnFocus", out var saof) &&
@@ -3672,8 +3685,12 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             .OrderBy(g => g.Key)
             .ToList();
 
+        var starRowWeights = ParseStarRowWeights(grid);
+        var useStarRows = starRowWeights.Count >= 2;
         var sb = new StringBuilder();
         sb.AppendLine("VerticalStack new");
+        if (useStarRows)
+            sb.AppendLine($"{pad}equalChildren: true;");
         if (TryExtractFirstNumber(grid, "RowSpacing", out var rs))
             sb.AppendLine($"{pad}spacing: {rs};");
         else
@@ -3688,6 +3705,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             sb.AppendLine($"{pad}alignment: #{gridAlign};");
 
         var starColCount = CountStarColumns(grid);
+        var rowIndex = 0;
         foreach (var rowGroup in rows)
         {
             var rowCells = rowGroup.OrderBy(c => c.GridColumn).ToList();
@@ -3700,17 +3718,32 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     TreeContainsElement(c, "Board")))
             {
                 sb.AppendLine($"{pad}add: ({EmitBugBoardCellOverlay(rowCells, ctx, diagnostics, indentLevel + 1)});");
+                rowIndex++;
+                continue;
+            }
+
+            // Calculator display row: history Label + result Label + BoxView share one cell —
+            // do not collapse to the last sibling.
+            if (rowCells.Count > 1 &&
+                rowCells.Select(c => c.GridColumn).Distinct().Count() == 1 &&
+                rowCells.Count(c => !IsDecorativeOverlayShape(c)) > 1)
+            {
+                var stackExpr = EmitStackedGridCell(rowCells, ctx, diagnostics, indentLevel + 1);
+                if (useStarRows && rowIndex < starRowWeights.Count && starRowWeights[rowIndex] > 1)
+                    stackExpr = InjectRowWeight(stackExpr, starRowWeights[rowIndex]);
+                sb.AppendLine($"{pad}add: ({stackExpr});");
+                rowIndex++;
                 continue;
             }
 
             var orderedCols = CollapseOverlayCells(rowCells);
+            string rowExpr;
             if (orderedCols.Count == 1)
             {
                 var (primary, glow) = orderedCols[0];
-                var childExpr = glow is not null && primary is not null
+                rowExpr = glow is not null && primary is not null
                     ? EmitStageOverlay(glow, primary, ctx, diagnostics, indentLevel + 1)
                     : EmitWidgetExpression(primary!, ctx, diagnostics, indentLevel + 1);
-                sb.AppendLine($"{pad}add: ({childExpr});");
             }
             else
             {
@@ -3765,12 +3798,98 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     }
                 }
                 rowSb.Append($"{colPad}yourself");
-                sb.AppendLine($"{pad}add: ({rowSb});");
+                rowExpr = rowSb.ToString();
             }
+
+            if (useStarRows && rowIndex < starRowWeights.Count && starRowWeights[rowIndex] > 1)
+                rowExpr = InjectRowWeight(rowExpr, starRowWeights[rowIndex]);
+            sb.AppendLine($"{pad}add: ({rowExpr});");
+            rowIndex++;
         }
 
         sb.Append($"{pad}yourself");
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Same-cell Labels + BoxView (Calculator display) → Overlay so CollapseOverlayCells cannot drop them.
+    /// </summary>
+    private static string EmitStackedGridCell(
+        IReadOnlyList<MauiXamlNode> cells,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        var pad = new string(' ', indentLevel * 4);
+        var deeper = new string(' ', (indentLevel + 1) * 4);
+        diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Info,
+            cells[0].SourceFile,
+            cells[0].Line,
+            "Grid.StackedCell",
+            "MAUI same-cell Labels/BoxView → Overlay (history + result + rule kept).",
+            "Calculator display row uses alignment: #end inside the Overlay."));
+
+        var sb = new StringBuilder();
+        sb.AppendLine("Overlay new");
+        foreach (var cell in cells)
+        {
+            var expr = EmitWidgetExpression(cell, ctx, diagnostics, indentLevel + 1);
+            sb.AppendLine($"{deeper}add: ({expr});");
+        }
+        sb.Append($"{pad}yourself");
+        return sb.ToString();
+    }
+
+    private static List<double> ParseStarRowWeights(MauiXamlNode grid)
+    {
+        var weights = new List<double>();
+        if (!grid.Attributes.TryGetValue("RowDefinitions", out var defs) ||
+            string.IsNullOrWhiteSpace(defs))
+            return weights;
+
+        foreach (var part in defs.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var p = part.Trim();
+            if (p.Equals("*", StringComparison.Ordinal) ||
+                p.Equals("Star", StringComparison.OrdinalIgnoreCase))
+            {
+                weights.Add(1);
+                continue;
+            }
+
+            var starIdx = p.IndexOf('*');
+            if (starIdx > 0 &&
+                double.TryParse(p[..starIdx], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var w) &&
+                w > 0)
+            {
+                weights.Add(w);
+                continue;
+            }
+
+            if (p.Contains('*', StringComparison.Ordinal))
+                weights.Add(1);
+        }
+
+        return weights;
+    }
+
+    private static string InjectRowWeight(string widgetExpr, double weight)
+    {
+        var w = weight.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var addIdx = widgetExpr.IndexOf("add:", StringComparison.Ordinal);
+        if (addIdx >= 0)
+        {
+            var lineStart = widgetExpr.LastIndexOf('\n', addIdx) + 1;
+            var pad = widgetExpr[lineStart..addIdx];
+            return widgetExpr.Insert(addIdx, $"rowWeight: {w};\n{pad}");
+        }
+
+        var semiIdx = widgetExpr.LastIndexOf("; yourself", StringComparison.Ordinal);
+        if (semiIdx >= 0)
+            return widgetExpr.Insert(semiIdx, $"; rowWeight: {w}");
+        return widgetExpr;
     }
 
     /// <summary>

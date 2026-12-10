@@ -1388,6 +1388,38 @@ public class LiveDesktopAppWindow : Window
         {
             case "VerticalStack":
             {
+                // equalChildren: true → MAUI Grid * rows (Calculator keypad / star RowDefinitions).
+                if (HasFlag(node, "equalChildren") || GetProp(node, "equalChildren") is true)
+                {
+                    var vGap = GetDoubleProp(node, "spacing", 8);
+                    var eq = new Grid
+                    {
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        VerticalAlignment = VerticalAlignment.Stretch,
+                        RowDefinitions = new RowDefinitions()
+                    };
+                    for (var i = 0; i < node.Children.Count; i++)
+                    {
+                        if (i > 0)
+                            eq.RowDefinitions.Add(new RowDefinition(new GridLength(vGap, GridUnitType.Pixel)));
+                        var weight = TryGetDoubleProp(node.Children[i], "rowWeight", out var rw) && rw > 0
+                            ? rw
+                            : 1.0;
+                        eq.RowDefinitions.Add(new RowDefinition(new GridLength(weight, GridUnitType.Star)));
+                    }
+                    var row = 0;
+                    foreach (var c in node.Children)
+                    {
+                        var child = BuildControl(c);
+                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                        Grid.SetRow(child, row);
+                        eq.Children.Add(child);
+                        row += 2;
+                    }
+                    control = eq;
+                    break;
+                }
                 var sp = new StackPanel
                 {
                     Orientation = Orientation.Vertical,
@@ -1838,14 +1870,18 @@ public class LiveDesktopAppWindow : Window
                 }
                 else
                 {
-                    btnContent = new TextBlock
+                    var label = new TextBlock
                     {
                         Text = btnText,
                         Foreground = fgBrush,
                         FontSize = GetDoubleProp(node, "fontSize", 14),
+                        FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     };
+                    if (ResolveWorkspaceFontFamily(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } btnFont)
+                        label.FontFamily = btnFont;
+                    btnContent = label;
                 }
                 // MAUI Padding="20,0" + HeightRequest="44" must not apply uniform 20px vertical pad
                 // (that clips the label to ~4px). Prefer full thickness; HeightRequest → MinHeight.
@@ -1967,15 +2003,23 @@ public class LiveDesktopAppWindow : Window
                 if (fg is not null) tb.Foreground = fg;
                 else
                     tb.Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"));
-                // borderColor: = idle/unfocused; focusBorderColor: = focused (FocusBorderEffect bake).
-                var idleBorder = ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"))
-                    ?? new SolidColorBrush(Color.Parse("#C6C6C8"));
-                var focusBorder = ParseBrush(GetProp(node, "focusBorderColor"))
-                    ?? new SolidColorBrush(Color.Parse("#007AFF"));
+                // borderColor: = idle; focusBorderColor: = focused (FocusBorderEffect).
+                // Undeclared / transparent idle → MAUI Entry BorderStyle.None: no ring until focus.
+                var idleBorder = ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"));
+                var focusBorder = ParseBrush(GetProp(node, "focusBorderColor"));
+                var idleBorderless = idleBorder is null || IsTransparentBrush(idleBorder);
+                idleBorder ??= Brushes.Transparent;
+                focusBorder ??= idleBorderless
+                    ? new SolidColorBrush(Color.Parse("#1C1C1E"))
+                    : new SolidColorBrush(Color.Parse("#007AFF"));
+                var idleThickness = TryGetDoubleProp(node, "borderThickness", out var fieldBt)
+                    ? fieldBt
+                    : (idleBorderless ? 0 : 1);
+                var focusThickness = idleBorderless ? Math.Max(1, idleThickness) : Math.Max(2, idleThickness);
                 void ApplyTextFieldBorder(bool focused)
                 {
                     tb.BorderBrush = focused ? focusBorder : idleBorder;
-                    tb.BorderThickness = new Avalonia.Thickness(focused ? 2 : 1);
+                    tb.BorderThickness = new Avalonia.Thickness(focused ? focusThickness : idleThickness);
                 }
                 ApplyTextFieldBorder(false);
                 tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
@@ -2379,7 +2423,10 @@ public class LiveDesktopAppWindow : Window
                             ? HorizontalAlignment.Center
                             : HorizontalAlignment.Stretch;
                         child.HorizontalAlignment = ResolveHorizontalAlignment(c, defaultHa);
-                        child.VerticalAlignment = VerticalAlignment.Center;
+                        // Star rows (Calculator): stretch hit targets; otherwise center in the cell.
+                        child.VerticalAlignment = c.Kind is "Button" or "ImageButton"
+                            ? VerticalAlignment.Stretch
+                            : VerticalAlignment.Center;
                         Grid.SetColumn(child, col);
                         eq.Children.Add(child);
                         col += 2;
