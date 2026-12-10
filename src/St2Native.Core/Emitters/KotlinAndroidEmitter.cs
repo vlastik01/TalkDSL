@@ -280,13 +280,19 @@ dependencies {{
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -311,6 +317,13 @@ object TalkDSLAndroid {{
 class MainActivity : ComponentActivity() {{
     override fun onCreate(savedInstanceState: Bundle?) {{
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
         TalkDSLAndroid.hostContext = applicationContext
         try {{
             TalkDSLDevInspector.connect(hostIp = intent?.getStringExtra(""inspectorHost"") ?: ""10.0.2.2"")
@@ -362,7 +375,7 @@ fun TalkDSLRoot(entryApp: String) {{
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .windowInsetsPadding(WindowInsets.navigationBars)
     ) {{
         Box(
             modifier = Modifier
@@ -371,7 +384,9 @@ fun TalkDSLRoot(entryApp: String) {{
         ) {{
             val root = tree
             if (root != null) {{
-                RenderWidget(root) {{ refresh() }}
+                CompositionLocalProvider(LocalTalkDSLStatusInset provides true) {{
+                    RenderWidget(root) {{ refresh() }}
+                }}
             }}
         }}
         // Debug model strip omitted — keep MAUI-like chrome.
@@ -426,6 +441,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -461,13 +479,16 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
@@ -483,6 +504,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -503,6 +526,8 @@ import kotlin.random.Random
  * Live Avalonia must NOT stretch ribbons into a full-bleed banner.
  */
 private val LocalTalkDSLOverlayCentered = compositionLocalOf { false }
+private val LocalTalkDSLMeasureWrap = compositionLocalOf { false }
+internal val LocalTalkDSLStatusInset = compositionLocalOf { false }
 
 /**
  * Bridges `Cmd animate:` → Compose widgets with matching `animationKey:`.
@@ -844,7 +869,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
     }
     when (node.kind) {
         ""ScrollView"" -> {
-            val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color(0xFFF6F5FA)
+            val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
             val pad = node.doubleProp(""padding"", 0.0).dp
             Column(
                 modifier = Modifier
@@ -858,7 +883,6 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         }
         ""VerticalStack"", ""Card"", ""Border"" -> {
             val spacing = node.doubleProp(""spacing"", 8.0).dp
-            val pad = node.doubleProp(""padding"", 0.0).dp
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
             val border = parseComposeColor(node.colorProp(""borderColor"") ?: node.colorProp(""stroke""))
             val borderWidth = if (node.prop(""borderThickness"") != null)
@@ -871,11 +895,27 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val opacity = node.doubleProp(""opacity"", 1.0).toFloat().coerceIn(0f, 1f)
             val shape = RoundedCornerShape(radius)
             val fixedTile = node.prop(""width"") != null && node.prop(""height"") != null
-            // Explicit width (e.g. 64dp ID tile) must not stretch to the row.
-            val widthMod = if (node.prop(""width"") != null) Modifier else Modifier.fillMaxWidth()
+            val equal = node.boolProp(""equalChildren"")
+            val onTap = node.prop(""onTap"")
+            val wrapPass = LocalTalkDSLMeasureWrap.current
+            val insetHere = LocalTalkDSLStatusInset.current
+            val headerChild = node.children.firstOrNull()?.colorProp(""backgroundColor"") != null
+            val passStatusInset = insetHere && equal && headerChild
+            val statusTop = if (insetHere && !passStatusInset && node.colorProp(""backgroundColor"") != null)
+                WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            else 0.dp
+            // A width-less card inside a row sizes to its text. The wrap pass
+            // measures that text; the second pass locks the width so a 3px
+            // underline fills the word and not the screen.
+            val widthMod = when {
+                node.prop(""width"") != null -> Modifier
+                wrapPass -> Modifier.wrapContentWidth()
+                else -> Modifier.fillMaxWidth()
+            }
             Column(
                 modifier = Modifier
-                    .then(widthMod)
+                    .then(node.marginMod())
+                    .then(if (equal) Modifier.fillMaxSize() else widthMod)
                     .then(node.boxSize())
                     .alpha(opacity)
                     .then(
@@ -901,64 +941,157 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         ) else Modifier
                     )
                     .background(bg, shape)
-                    .padding(pad),
+                    .padding(top = statusTop)
+                    .then(if (onTap != null) Modifier.clickable {
+                        ssCallBlock(onTap)
+                        onChanged()
+                    } else Modifier)
+                    .padding(node.paddingValues()),
                 verticalArrangement = if (fixedTile) Arrangement.Center else Arrangement.spacedBy(spacing),
-                horizontalAlignment = if (fixedTile) Alignment.CenterHorizontally else Alignment.Start
+                horizontalAlignment = if (fixedTile || node.stringProp(""alignment"").lowercase().contains(""center""))
+                    Alignment.CenterHorizontally else Alignment.Start
             ) {
-                node.children.forEach { child -> RenderWidget(child, onChanged) }
+                node.children.forEachIndexed { index, child ->
+                    val weight = if (!equal) 0f
+                        else if (child.prop(""rowWeight"") != null && child.doubleProp(""rowWeight"", 0.0) <= 0.0) 0f
+                        else if (child.prop(""rowWeight"") != null) child.doubleProp(""rowWeight"", 1.0).toFloat()
+                        else 1f
+                    CompositionLocalProvider(
+                        LocalTalkDSLStatusInset provides (passStatusInset && index == 0)
+                    ) {
+                        if (weight > 0f) {
+                            Box(Modifier.weight(weight).fillMaxWidth()) {
+                                RenderWidget(child, onChanged)
+                            }
+                        } else {
+                            RenderWidget(child, onChanged)
+                        }
+                    }
+                }
             }
         }
         ""HorizontalStack"" -> {
             val spacing = node.doubleProp(""spacing"", 8.0).dp
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
-            val alignRaw = node.stringProp(""alignment"").lowercase()
             val overlayCentered = LocalTalkDSLOverlayCentered.current
-            // Overlay center layers (ribbons) stay content-sized — do not paint a full-bleed bar.
-            val fillWidth = !overlayCentered
-            val arrangement = when {
-                alignRaw.contains(""center"") ->
-                    if (fillWidth) Arrangement.spacedBy(spacing, Alignment.CenterHorizontally)
-                    else Arrangement.spacedBy(spacing)
-                alignRaw.contains(""end"") || alignRaw.contains(""right"") ->
-                    Arrangement.spacedBy(spacing, Alignment.End)
-                else -> Arrangement.spacedBy(spacing)
-            }
-            Row(
+            SubcomposeLayout(
                 modifier = Modifier
-                    .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+                    .then(if (overlayCentered) Modifier else Modifier.fillMaxWidth())
                     .then(node.marginMod())
                     .background(bg)
-                    .then(node.paddingMod()),
-                horizontalArrangement = arrangement,
+                    .then(node.paddingMod())
+            ) { constraints ->
+                val gap = spacing.roundToPx()
+                val maxH = constraints.maxHeight
+                val placeables = node.children.mapIndexed { index, child ->
+                    val wrapped = subcompose(""wrap-$index"") {
+                        CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
+                            RenderWidget(child, onChanged)
+                        }
+                    }.first().measure(Constraints(maxWidth = Constraints.Infinity, maxHeight = maxH))
+                    subcompose(""exact-$index"") {
+                        RenderWidget(child, onChanged)
+                    }.first().measure(Constraints(
+                        minWidth = wrapped.width,
+                        maxWidth = wrapped.width,
+                        maxHeight = maxH
+                    ))
+                }
+                val contentW = placeables.sumOf { it.width } + gap * (placeables.size - 1).coerceAtLeast(0)
+                val width = if (!overlayCentered && constraints.hasBoundedWidth) constraints.maxWidth
+                    else contentW
+                val height = placeables.maxOfOrNull { it.height } ?: 0
+                val packCenter = node.stringProp(""alignment"").lowercase().contains(""center"")
+                layout(width, height) {
+                    var x = if (packCenter) ((width - contentW) / 2).coerceAtLeast(0) else 0
+                    placeables.forEach { placeable ->
+                        placeable.place(x, ((height - placeable.height) / 2).coerceAtLeast(0))
+                        x += placeable.width + gap
+                    }
+                }
+            }
+        }
+        ""Grid"" -> {
+            val spacing = node.doubleProp(""spacing"", 0.0).dp
+            val tracks = node.stringProp(""columnWidths"", """")
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            Row(
+                modifier = Modifier.fillMaxWidth().then(node.marginMod()).then(node.paddingMod()),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                node.children.forEach { child -> RenderWidget(child, onChanged) }
+                val ordered = node.children.sortedBy { it.doubleProp(""column"", 0.0) }
+                ordered.forEachIndexed { index, child ->
+                    val col = if (child.prop(""column"") != null) child.doubleProp(""column"", 0.0).toInt() else index
+                    val spec = tracks.getOrElse(col) { ""*"" }
+                    val mod = when {
+                        spec.equals(""auto"", ignoreCase = true) -> Modifier.wrapContentWidth()
+                        spec.endsWith(""*"") -> {
+                            val raw = spec.dropLast(1)
+                            val w = if (raw.isEmpty()) 1f else raw.toFloatOrNull() ?: 1f
+                            Modifier.weight(w.coerceAtLeast(0.01f))
+                        }
+                        spec.toFloatOrNull() != null -> Modifier.width(spec.toFloat().dp)
+                        else -> Modifier.weight(1f)
+                    }
+                    Box(modifier = mod, contentAlignment = Alignment.CenterStart) {
+                        RenderWidget(child, onChanged)
+                    }
+                }
             }
         }
         ""Overlay"" -> {
-            // Live parity: base layers size the cell; center layers matchParentSize + center
-            // (BugSweeper ribbons / Play again). Do NOT fillMaxWidth — that made the overlay
-            // page-wide while the garden Card stayed board-sized, so MAUI fit scale
-            // (board.Width / content) blew Play again past the brown frame. Wrap to base.
-            // Never fillMaxSize base under unbounded Column (TOO BAD speck in a tile).
-            fun isCentered(child: TalkDSLWidget): Boolean {
+            // Live parity: base layers size the cell. A layer with alignment or
+            // verticalAlignment is placed on top of that cell (hamburger over the
+            // search field, centered ribbons). Do NOT fillMaxWidth the box — that
+            // made a garden overlay page-wide while the card stayed board-sized.
+            fun isPositioned(child: TalkDSLWidget): Boolean {
                 val a = child.stringProp(""alignment"").lowercase()
-                return a.contains(""center"") || a.contains(""middle"")
+                if (a.contains(""stretch"") || a.contains(""fill"")) return false
+                val v = child.stringProp(""verticalAlignment"").lowercase()
+                return a.contains(""center"") || a.contains(""middle"") || a.contains(""start"") ||
+                    a.contains(""left"") || a.contains(""end"") || a.contains(""right"") ||
+                    v.contains(""center"") || v.contains(""middle"") || v.contains(""top"") ||
+                    v.contains(""bottom"") || v.contains(""start"") || v.contains(""end"")
+            }
+            fun layerAlignment(child: TalkDSLWidget): Alignment {
+                val a = child.stringProp(""alignment"").lowercase()
+                val v = child.stringProp(""verticalAlignment"").lowercase()
+                val col = when {
+                    a.contains(""end"") || a.contains(""right"") -> 2
+                    a.contains(""center"") || a.contains(""middle"") -> 1
+                    else -> 0
+                }
+                val row = when {
+                    v.contains(""bottom"") || v.contains(""end"") -> 2
+                    v.contains(""top"") || v.contains(""start"") -> 0
+                    else -> 1
+                }
+                return arrayOf(
+                    arrayOf(Alignment.TopStart, Alignment.TopCenter, Alignment.TopEnd),
+                    arrayOf(Alignment.CenterStart, Alignment.Center, Alignment.CenterEnd),
+                    arrayOf(Alignment.BottomStart, Alignment.BottomCenter, Alignment.BottomEnd)
+                )[row][col]
             }
             Box(
                 modifier = Modifier
                     .wrapContentSize(align = Alignment.Center)
                     .then(node.boxSize())
             ) {
-                node.children.filterNot(::isCentered).forEach { child ->
+                node.children.filterNot(::isPositioned).forEach { child ->
                     RenderWidget(child, onChanged)
                 }
-                node.children.filter(::isCentered).forEach { child ->
+                node.children.filter(::isPositioned).forEach { child ->
+                    val centered = child.stringProp(""alignment"").lowercase().let {
+                        it.contains(""center"") || it.contains(""middle"")
+                    }
                     Box(
                         modifier = Modifier.matchParentSize(),
-                        contentAlignment = Alignment.Center
+                        contentAlignment = layerAlignment(child)
                     ) {
-                        CompositionLocalProvider(LocalTalkDSLOverlayCentered provides true) {
+                        CompositionLocalProvider(LocalTalkDSLOverlayCentered provides centered) {
                             RenderWidget(child, onChanged)
                         }
                     }
@@ -991,9 +1124,11 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 color = color,
                 fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
                 fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
+                fontFamily = talkdslFontFamily(node.stringProp(""fontFamily"", """")),
                 letterSpacing = (node.doubleProp(""characterSpacing"", 0.0) / 100.0 * node.doubleProp(""fontSize"", 16.0)).sp,
                 textAlign = textAlign,
                 modifier = Modifier
+                    .then(node.marginMod())
                     .then(if (stretchLabel) Modifier.fillMaxWidth() else Modifier)
                     .padding(pad)
             )
@@ -1015,10 +1150,14 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             }
             val rot = node.doubleProp(""rotation"", 0.0).toFloat()
             val imageMod = Modifier.width(w).height(h).then(if (rot != 0f) Modifier.rotate(rot) else Modifier)
+            val scale = if (node.stringProp(""aspect"").lowercase().contains(""fill"")) ContentScale.Crop else ContentScale.Fit
+            val tint = parseComposeColor(node.colorProp(""tintColor"") ?: node.colorProp(""color""))
             if (resId != 0) {
                 Image(
                     painter = painterResource(id = resId),
                     contentDescription = leaf.ifEmpty { null },
+                    contentScale = scale,
+                    colorFilter = tint?.let { ColorFilter.tint(it) },
                     modifier = imageMod
                 )
             } else {
@@ -1070,6 +1209,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     color = fg,
                     fontSize = (if (fontSize > 0.0) fontSize else 16.0).sp,
                     fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                    fontFamily = talkdslFontFamily(node.stringProp(""fontFamily"", """")),
                     letterSpacing = (node.doubleProp(""characterSpacing"", 0.0) / 100.0 * (if (fontSize > 0.0) fontSize else 16.0)).sp,
                     maxLines = 2,
                     softWrap = true,
@@ -1199,10 +1339,15 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 placeholder = {
                     val ph = node.stringProp(""placeholder"", """")
                     val phColor = parseComposeColor(node.colorProp(""placeholderColor"")) ?: Color.Unspecified
-                    if (ph.isNotEmpty()) Text(ph, color = phColor)
+                    if (ph.isNotEmpty()) Text(
+                        ph,
+                        color = phColor,
+                        fontFamily = talkdslFontFamily(node.stringProp(""fontFamily"", """"))
+                    )
                 },
                 textStyle = TextStyle(
                     fontSize = node.doubleProp(""fontSize"", 16.0).sp,
+                    fontFamily = talkdslFontFamily(node.stringProp(""fontFamily"", """")),
                     letterSpacing = (node.doubleProp(""characterSpacing"", 0.0) / 100.0 * node.doubleProp(""fontSize"", 16.0)).sp,
                     color = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
                         ?: Color(0xFF1C1C1E)
@@ -1219,21 +1364,32 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     onSearch = { fireSubmit() }
                 ),
                 // borderColor: idle; focusBorderColor: focused. Hide Material indicator under custom stroke.
-                shape = if (node.boolProp(""searchBar"")) RoundedCornerShape(10.dp) else RoundedCornerShape(0.dp),
+                shape = RoundedCornerShape(node.doubleProp(""cornerRadius"", if (node.boolProp(""searchBar"")) 20.0 else 0.0).dp),
                 leadingIcon = if (node.boolProp(""searchBar"")) {
                     { Text(""⌕"", color = Color(0xFF8E8E93)) }
                 } else null,
                 colors = if (hideIndicator) {
+                    val fieldBg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.White
                     TextFieldDefaults.colors(
+                        focusedContainerColor = fieldBg,
+                        unfocusedContainerColor = fieldBg,
+                        disabledContainerColor = fieldBg,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent
+                        disabledIndicatorColor = Color.Transparent,
+                        cursorColor = Color(0xFF2B2420)
                     )
                 } else {
                     TextFieldDefaults.colors()
                 },
                 modifier = Modifier
+                    .then(node.marginMod())
                     .fillMaxWidth()
+                    .then(
+                        if (node.prop(""height"") != null && !node.boolProp(""searchBar""))
+                            Modifier.height(node.doubleProp(""height"").dp)
+                        else Modifier
+                    )
                     .onFocusChanged { st -> focused = st.isFocused }
                     .onPreviewKeyEvent { e ->
                         if (isSubmitKey(e)) {
@@ -1659,13 +1815,11 @@ fun TalkDSLFlyout(node: TalkDSLWidget, onChanged: () -> Unit) {
         // Scrim close is gated on gesturesEnabled in Material3; keep off until armed.
         gesturesEnabled = isOpen && dismissArmed,
         drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.width(paneWidth)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .background(Color.White)
-                ) {
+            ModalDrawerSheet(modifier = Modifier.width(paneWidth).fillMaxHeight()) {
+                // A bounded height lets equalChildren give the menu its share.
+                // verticalScroll here made that middle row 0 tall, so the pane
+                // showed a header and no items.
+                Box(modifier = Modifier.fillMaxSize()) {
                     if (pane != null && pane.kind.isNotEmpty()) RenderWidget(pane, onChanged)
                 }
             }
@@ -1872,6 +2026,16 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
 private fun Any?.dpSizePx(scope: androidx.compose.ui.layout.MeasureScope): Int {
     val dp = ssDouble(this).dp
     return with(scope) { dp.roundToPx() }
+}
+
+@Composable
+private fun talkdslFontFamily(name: String): FontFamily {
+    if (name.isBlank()) return FontFamily.Default
+    val key = name.lowercase().filter { it.isLetterOrDigit() }
+    val ctx = LocalContext.current
+    val id = ctx.resources.getIdentifier(key, ""font"", ctx.packageName)
+    if (id == 0) return FontFamily.Default
+    return FontFamily(Font(id))
 }
 
 private fun parseComposeColor(color: TalkDSLColor?): Color? {

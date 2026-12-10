@@ -453,7 +453,7 @@ public class SmalltalkInterpreter
                     widget.OnDismiss = dismissBlock;
                 return widget;
             }
-            if (selector is "bold" or "italic" or "aspectFit")
+            if (selector is "bold" or "italic" or "aspectFit" or "searchBar")
             {
                 widget.Props[selector] = true;
                 return widget;
@@ -1226,10 +1226,22 @@ public class SmalltalkInterpreter
             var receiver = EvalExpression(receiverExpr, env);
             firstMsg = firstMsg.Trim();
 
-            // `HorizontalStack new spacing: 12; yourself` — leading unaries (new)
-            // produce the object that receives the keyword and the rest of the cascade.
+            // `HorizontalStack new spacing: 12; yourself` and
+            // `TextField new searchBar; text: …; yourself` — every unary but the
+            // last builds the cascade receiver. The last unary, or the keyword
+            // message, is the first cascaded send.
             var firstKeywords = FindTopLevelKeywords(firstMsg);
-            if (firstKeywords.Count > 0 && firstKeywords[0].Start > 0)
+            if (firstKeywords.Count == 0)
+            {
+                var unaries = SplitTopLevelWhitespace(firstMsg);
+                if (unaries.Count > 1)
+                {
+                    for (var u = 0; u < unaries.Count - 1; u++)
+                        receiver = SendMessage(receiver, unaries[u].Trim());
+                    firstMsg = unaries[^1].Trim();
+                }
+            }
+            else if (firstKeywords[0].Start > 0)
             {
                 var leadingUnary = firstMsg[..firstKeywords[0].Start].Trim();
                 foreach (var tok in SplitTopLevelWhitespace(leadingUnary))

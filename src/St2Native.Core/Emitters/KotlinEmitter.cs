@@ -23,6 +23,8 @@ public class KotlinEmitter
         "isOpen:", "paneWidth:", "onDismiss:",
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
         "equalChildren:", "userAppTheme:",
+        "fontFamily:", "verticalAlignment:", "placeholderColor:", "rowWeight:", "tintColor:",
+        "column:", "columns:", "columnWidths:", "aspect:", "characterSpacing:", "progress:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
         "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
         // BugBoard (BugSweeper) — remigrate: BuiltInClassCatalog + BundledResolvedGaps/BugBoard.md
@@ -32,7 +34,7 @@ public class KotlinEmitter
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
     {
-        "bold", "italic", "aspectFit"
+        "bold", "italic", "aspectFit", "searchBar"
     };
 
     private static readonly HashSet<string> KotlinKeywords = new(StringComparer.Ordinal)
@@ -1530,6 +1532,34 @@ fun ssBugTimerNextSecond(value: Any?): String {
 
 fun ssConcat(lhs: Any?, rhs: Any?): String = ssAsString(lhs) + ssAsString(rhs)
 
+fun ssAsLowercase(value: Any?): String = ssAsString(value).lowercase()
+
+fun ssIncludesSubstring(haystack: Any?, needle: Any?): Boolean =
+    ssAsString(haystack).contains(ssAsString(needle))
+
+fun ssCopyFromTo(value: Any?, start: Any?, endInclusive: Any?): String {
+    val text = ssAsString(value)
+    var from = ssInt(start) - 1
+    var to = ssInt(endInclusive)
+    if (from < 0) from = 0
+    if (to > text.length) to = text.length
+    if (to <= from || from >= text.length) return ""
+    return text.substring(from, to)
+}
+
+fun ssTodayDateString(value: Any?): String = java.time.LocalDate.now().toString()
+
+fun ssOr(lhs: Any?, rhs: Any?): Boolean = ssBool(lhs) || ssBool(ssCallBlock(rhs))
+
+fun ssAnd(lhs: Any?, rhs: Any?): Boolean = ssBool(lhs) && ssBool(ssCallBlock(rhs))
+
+fun ssInject(collection: Any?, initial: Any?, fn: Any?): Any? {
+    var acc = initial
+    for (item in ssCoerceList(collection))
+        acc = ssCallBlock(fn, acc, item)
+    return acc
+}
+
 fun ssAdd(lhs: Any?, rhs: Any?): Any {
     if (lhs is Int && rhs is Int) return lhs + rhs
     return ssDouble(lhs) + ssDouble(rhs)
@@ -2380,6 +2410,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             if (selector == "size") return $"ssSize({kotlinReceiver})";
             if (selector == "asString") return $"ssAsString({kotlinReceiver})";
+            if (selector == "asLowercase") return $"ssAsLowercase({kotlinReceiver})";
+            if (selector == "todayDateString") return $"ssTodayDateString({kotlinReceiver})";
             if (selector == "asInteger") return $"ssInt({kotlinReceiver})";
             if (selector == "asNumber") return $"ssDouble({kotlinReceiver})";
             if (selector == "bugTimerNextSecond") return $"ssBugTimerNextSecond({kotlinReceiver})";
@@ -2520,6 +2552,16 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssCollect({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "select:" && kotlinArgs.Count == 1)
                 return $"ssSelect({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "inject:into:" && kotlinArgs.Count == 2)
+                return $"ssInject({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+            if (selector == "includesSubstring:" && kotlinArgs.Count == 1)
+                return $"ssIncludesSubstring({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "copyFrom:to:" && kotlinArgs.Count == 2)
+                return $"ssCopyFromTo({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+            if (selector == "or:" && kotlinArgs.Count == 1)
+                return $"ssOr({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "and:" && kotlinArgs.Count == 1)
+                return $"ssAnd({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "flatMap:" && kotlinArgs.Count == 1)
                 return $"ssFlatMap({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "concat:" && kotlinArgs.Count == 1)

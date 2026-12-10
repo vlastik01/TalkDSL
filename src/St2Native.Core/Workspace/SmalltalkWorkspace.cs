@@ -364,24 +364,52 @@ public class SmalltalkWorkspace
             var assetsDestDir = Path.Combine(baseOut, "Resources");
             Directory.CreateDirectory(assetsDestDir);
             var drawableDir = Path.Combine(kotlinAndroidDir, "app", "src", "main", "res", "drawable");
+            var fontDir = Path.Combine(kotlinAndroidDir, "app", "src", "main", "res", "font");
             Directory.CreateDirectory(drawableDir);
+            Directory.CreateDirectory(fontDir);
+            foreach (var stale in Directory.GetFiles(drawableDir))
+            {
+                if (!IsAndroidDrawableExtension(Path.GetExtension(stale)))
+                    File.Delete(stale);
+            }
             foreach (var asset in resolved.ResolvedAssets)
             {
                 var srcFile = Path.Combine(assetsSrcDir, asset);
                 if (!File.Exists(srcFile))
                     continue;
                 File.Copy(srcFile, Path.Combine(assetsDestDir, asset), overwrite: true);
-                // Android drawable names: lowercase [a-z0-9_].
                 var leaf = Path.GetFileNameWithoutExtension(asset) ?? "asset";
                 var ext = Path.GetExtension(asset);
-                var drawableName = string.Concat(
-                    leaf.ToLowerInvariant()
-                        .Select(ch => char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_'))
-                    + ext.ToLowerInvariant();
-                File.Copy(srcFile, Path.Combine(drawableDir, drawableName), overwrite: true);
+                if (IsAndroidDrawableExtension(ext))
+                {
+                    // Android drawable names: lowercase [a-z0-9_].
+                    var drawableName = string.Concat(
+                        leaf.ToLowerInvariant()
+                            .Select(ch => char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_'))
+                        + ext.ToLowerInvariant();
+                    File.Copy(srcFile, Path.Combine(drawableDir, drawableName), overwrite: true);
+                }
+                else if (ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase)
+                         || ext.Equals(".otf", StringComparison.OrdinalIgnoreCase))
+                {
+                    // res/font names are lowercase letters and digits. Hyphens are stripped so
+                    // Nunito-SemiBold and NunitoSemiBold resolve to the same file.
+                    var fontName = new string(leaf.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+                    if (fontName.Length == 0 || !char.IsLetter(fontName[0]))
+                        fontName = "font" + fontName;
+                    File.Copy(srcFile, Path.Combine(fontDir, fontName + ext.ToLowerInvariant()), overwrite: true);
+                }
             }
         }
     }
+
+    private static bool IsAndroidDrawableExtension(string ext) =>
+        ext.Equals(".png", StringComparison.OrdinalIgnoreCase)
+        || ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)
+        || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase)
+        || ext.Equals(".webp", StringComparison.OrdinalIgnoreCase)
+        || ext.Equals(".gif", StringComparison.OrdinalIgnoreCase)
+        || ext.Equals(".xml", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Copies platform bridge sources (Swift / C#) into a generated target directory.

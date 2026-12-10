@@ -162,6 +162,7 @@
       <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
       <a href="#overview">1. Execution Model</a>
       <a href="#host-parity">Host chrome vs emitters</a>
+      <a href="user_guide.html#platform-methods">Platform methods</a>
       <a href="#workspace-ast">2. Workspace, AST &amp; Built-Ins</a>
       <a href="#multitasking">3. MVU Multitasking &amp; Effects</a>
       <a href="#monads">4. Computation Expressions</a>
@@ -219,6 +220,16 @@
         (<code>MainWindow.axaml.cs</code>), the emitted desktop runtime (<code>CSharpDesktopEmitter</code>),
         <code>SwiftEmitter</code> (SwiftUI), <code>KotlinEmitter</code> (Swing), and <code>KotlinAndroidEmitter</code>
         (<code>ComposeWidgets.kt</code>) each have their own widget switch.
+        The same selector may also have two bodies. Live resolves it to the shared method
+        (<code>SmalltalkInterpreter.FindMethod</code> keeps <code>TargetPlatform.Shared</code>).
+        Each emitter resolves it to that host’s platform file when one exists:
+        Android keeps <code>.android.st</code>, Swift keeps <code>.ios.st</code> then <code>.macos.st</code>,
+        and C# keeps <code>.cs.st</code>. C# Desktop emits a <code>.win.st</code> or <code>.macos.st</code> body
+        inside an <code>OperatingSystem</code> check and then the shared body.
+        A Live edit to <code>Shared/*.st</code> therefore leaves an Android override in place until that
+        <code>.android.st</code> method is edited and the app is deployed again.
+        The user guide records the file names and the Xaminals header/footer split under
+        <a href="user_guide.html#platform-methods">Platform methods</a>.
         Animation playback (<code>scalePulse</code> and the other kinds) is implemented in the Live host.
         The emitted desktop runtime calls <code>PlayWidgetAnimation</code> for a label and a text field tap.
         Swift and Kotlin do not. A fix in the Live host stays there until the matching emitter is updated.

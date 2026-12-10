@@ -23,6 +23,8 @@ public class SwiftEmitter
         "isOpen:", "paneWidth:", "onDismiss:",
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
         "equalChildren:", "userAppTheme:",
+        "fontFamily:", "verticalAlignment:", "placeholderColor:", "rowWeight:", "tintColor:",
+        "column:", "columns:", "columnWidths:", "aspect:", "characterSpacing:", "progress:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
         "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
         // BugBoard (BugSweeper) — remigrate: BuiltInClassCatalog + BundledResolvedGaps/BugBoard.md
@@ -32,7 +34,7 @@ public class SwiftEmitter
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
     {
-        "bold", "italic", "aspectFit"
+        "bold", "italic", "aspectFit", "searchBar"
     };
 
     private static readonly HashSet<string> SwiftKeywords = new(StringComparer.Ordinal)
@@ -584,6 +586,42 @@ public func ssBugTimerNextSecond(_ value: Any?) -> String {
     }
     total = min(total + 1, 99 * 60 + 59)
     return "\(total / 60):\(String(format: "%02d", total % 60))"
+}
+
+public func ssAsLowercase(_ value: Any?) -> String { ssAsString(value).lowercased() }
+
+public func ssIncludesSubstring(_ haystack: Any?, _ needle: Any?) -> Bool {
+    ssAsString(haystack).contains(ssAsString(needle))
+}
+
+public func ssCopyFromTo(_ value: Any?, _ start: Any?, _ endInclusive: Any?) -> String {
+    let text = ssAsString(value)
+    let chars = Array(text)
+    var from = ssInt(start) - 1
+    var to = ssInt(endInclusive)
+    if from < 0 { from = 0 }
+    if to > chars.count { to = chars.count }
+    if to <= from || from >= chars.count { return "" }
+    return String(chars[from..<to])
+}
+
+public func ssTodayDateString(_ value: Any?) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd"
+    return f.string(from: Date())
+}
+
+public func ssOr(_ lhs: Any?, _ rhs: Any?) -> Bool { ssBool(lhs) || ssBool(ssCallBlock(rhs)) }
+
+public func ssAnd(_ lhs: Any?, _ rhs: Any?) -> Bool { ssBool(lhs) && ssBool(ssCallBlock(rhs)) }
+
+public func ssInject(_ collection: Any?, _ initial: Any?, _ fn: Any?) -> Any? {
+    var acc = initial
+    for item in ssCoerceList(collection) {
+        acc = ssCallBlock(fn, acc, item)
+    }
+    return acc
 }
 
 public func ssConcat(_ lhs: Any?, _ rhs: Any?) -> String {
@@ -2168,6 +2206,8 @@ public struct TalkDSLMVUHostView: View {
 
             if (selector == "size") return $"ssSize({swiftReceiver})";
             if (selector == "asString") return $"ssAsString({swiftReceiver})";
+            if (selector == "asLowercase") return $"ssAsLowercase({swiftReceiver})";
+            if (selector == "todayDateString") return $"ssTodayDateString({swiftReceiver})";
             if (selector == "asInteger") return $"ssInt({swiftReceiver})";
             if (selector == "asNumber") return $"ssDouble({swiftReceiver})";
             if (selector == "bugTimerNextSecond") return $"ssBugTimerNextSecond({swiftReceiver})";
@@ -2300,6 +2340,16 @@ public struct TalkDSLMVUHostView: View {
                 return $"ssCollect({recvSwift}, {swiftArgs[0]})";
             if (selector == "select:" && swiftArgs.Count == 1)
                 return $"ssSelect({recvSwift}, {swiftArgs[0]})";
+            if (selector == "inject:into:" && swiftArgs.Count == 2)
+                return $"ssInject({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+            if (selector == "includesSubstring:" && swiftArgs.Count == 1)
+                return $"ssIncludesSubstring({recvSwift}, {swiftArgs[0]})";
+            if (selector == "copyFrom:to:" && swiftArgs.Count == 2)
+                return $"ssCopyFromTo({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+            if (selector == "or:" && swiftArgs.Count == 1)
+                return $"ssOr({recvSwift}, {swiftArgs[0]})";
+            if (selector == "and:" && swiftArgs.Count == 1)
+                return $"ssAnd({recvSwift}, {swiftArgs[0]})";
             if (selector == "flatMap:" && swiftArgs.Count == 1)
                 return $"ssFlatMap({recvSwift}, {swiftArgs[0]})";
             if (selector == "concat:" && swiftArgs.Count == 1)

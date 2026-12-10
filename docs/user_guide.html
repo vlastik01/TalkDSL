@@ -156,6 +156,7 @@
       <a href="#async-mvu">5. Async MVU &amp; Multitasking</a>
       <a href="#monads">6. Computation Expressions</a>
       <a href="#projects">7. Projects &amp; Platforms</a>
+      <a href="#platform-methods">Platform methods</a>
       <a href="#desktop-nuget">8. Desktop &amp; NuGet</a>
       <a href="#maui-migration">9. Migrating MAUI Apps</a>
       <a href="#maui-gaps-catalog">9b. Gaps, Catalog &amp; Remigrate</a>
@@ -254,6 +255,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
       <h3>Devices</h3>
       <p>
         Deploy emits the project, builds it, and installs that build (Android via Gradle/<code>adb</code>, iOS via the generated Xcode host, plus Mac and Windows desktop targets). The installed app is Swift, Kotlin, or C#. It does not run <code>SmalltalkInterpreter</code>, and a <code>.st</code> save does not update it. Deploy again after the sources change.
+        When the same selector exists in <code>Shared/</code> and in a platform file, Live keeps the shared method and the native build keeps the platform method. See <a href="#platform-methods">Platform methods</a>.
         The installed app can still connect to the browser inspector on <code>127.0.0.1:5199</code> (Android emulator loopback <code>10.0.2.2:5199</code>). <code>self halt</code> pauses there, <strong>Resume Device</strong> continues it, and MVU messages show in the inspector status. That is a debug hook, not a live reload.
       </p>
       <h3>Widgets you can compose, and widgets you cannot add</h3>
@@ -520,9 +522,53 @@ MyDesktopProject class &gt;&gt; spec [
           </tr>
         </tbody>
       </table>
-      <h3>Platform-Specific Files &amp; Pharo Import</h3>
+      <h3 id="platform-methods">Platform methods</h3>
+      <p>
+        A class may define the same selector twice: once in <code>Shared/*.st</code> and once in a platform file.
+        The parser marks the platform from the file name or folder
+        (<code>.ios.st</code>, <code>.android.st</code>, <code>.macos.st</code>, <code>.win.st</code> / <code>.windows.st</code>,
+        <code>.desktop.st</code>, <code>.cs.st</code>, or <code>Platforms/iOS/</code>, <code>Platforms/Android/</code>, and the matching Windows, macOS, and desktop folders).
+        Live and each emitter then keep one body for that selector.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Host</th>
+            <th>Method it runs</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Live (<code>SmalltalkInterpreter</code>)</td>
+            <td>The shared method. A platform file is used only when that selector has no shared method. Saving <code>Shared/*.st</code> reloads the open Live window and leaves the platform file unused.</td>
+          </tr>
+          <tr>
+            <td>Android (Kotlin)</td>
+            <td><code>Platforms/Android/*.android.st</code> when that selector is defined there, otherwise the shared method.</td>
+          </tr>
+          <tr>
+            <td>Swift (iOS / macOS)</td>
+            <td><code>.ios.st</code>, otherwise <code>.macos.st</code>, otherwise the shared method.</td>
+          </tr>
+          <tr>
+            <td>C#</td>
+            <td><code>.cs.st</code>, otherwise the shared method.</td>
+          </tr>
+          <tr>
+            <td>C# Desktop</td>
+            <td>The shared method (or <code>.desktop.st</code>). A <code>.win.st</code> body is emitted under <code>OperatingSystem.IsWindows()</code>, and a <code>.macos.st</code> body under <code>OperatingSystem.IsMacOS()</code>, ahead of the shared body.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        Put the Live page in <code>Shared/</code>. Copy a method into <code>Platforms/Android/</code> only when the phone must keep a different body.
+        Later edits to the shared method reload Live. The next Android deploy still compiles the Android file’s method.
+        Xaminals does this for <code>listHeader:model:dispatch:</code> and <code>bottomChrome:model:dispatch:</code>:
+        the shared methods draw the desktop header and footer, and
+        <code>Xaminals-TalkDSL/Platforms/Android/Xaminals.android.st</code> keeps the phone header and tab bar.
+      </p>
+      <h3>Pharo Import</h3>
       <ul>
-        <li><strong>Platform Overrides:</strong> Place platform-specific methods in files ending with <code>.ios.st</code>, <code>.android.st</code>, <code>.macos.st</code>, <code>.win.st</code> / <code>.windows.st</code>, <code>.desktop.st</code>, or <code>.cs.st</code> (or under matching folders such as <code>Platforms/iOS/</code> and <code>Platforms/Android/</code>).</li>
         <li><strong>Pharo Source Conversion:</strong> <code>PharoImporter</code> supports converting Pharo <strong>Tonel</strong> (<code>.class.st</code>) and <strong>Chunk</strong> (<code>!</code>-delimited) files into TalkDSL syntax (see examples in <code>PharoSamples/</code>).</li>
       </ul>
     </section>
