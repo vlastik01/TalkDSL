@@ -1,0 +1,44 @@
+---
+description: When Android installDebug fails, rebuild the emitter and regenerate Kotlin. Do not patch Generated sources.
+alwaysApply: true
+---
+
+# Android deploy
+
+`installDebug` fails when the phone compiles Kotlin that an old emitter wrote. Fix the emitter, regenerate, then install. Do not hand-edit `Generated/**/*.kt`. The next deploy overwrites it.
+
+## The usual failure
+
+Kotlin says `Unresolved reference`, often `.tintColor()` or another widget prop called as a method. `WidgetPropSelectors` is supposed to emit `ssWidgetProp(receiver, "tintColor", value)`. A stale `St2Native.Cli` or a Live process that was already running still emits `receiver.tintColor(...)`.
+
+1. Rebuild the compiler: `dotnet build src/St2Native.Cli/St2Native.Cli.csproj -t:Rebuild`.
+2. Emit again with that build. `dotnet run --project src/St2Native.Cli` without `--no-build`. A 1-second incremental build can reuse the old DLL.
+3. If deploy is from the Live window, quit that `SmalltalkBrowser` and start it from the rebuild. `RebuildAllTargets` uses the assembly already loaded in the process.
+4. Confirm the new Kotlin contains `ssWidgetProp(..., "tintColor", ...)` before installing.
+5. From `Generated/{Project}/KotlinAndroid`, run `gradle :app:installDebug --rerun-tasks`. An incremental `compileDebugKotlin` can pass while a clean compile fails.
+
+Other compile breaks from the same emitter, fixed the same way:
+
+- A catalog `widgetProp` that is not in the hardcoded whitelist (`group:`, `isChecked:`, `rotateCycle:`, `rotateEvery:`) must be `ssWidgetProp`, not `receiver.group(...)`. The whitelist is the catalog primitive set.
+- A message on an untyped temp (`page init`, `acc at:put:`) must be `ssSend` / `ssAtPut`. `page.init()` and `acc.atPut(...)` do not compile.
+- `ScrollView orientation: #horizontal` is `horizontalScroll`. A vertical scroll nested in a vertical scroll crashes on launch with an infinite height constraint.
+- A fixed grid track wider than the phone (`columnWidths: '*,500'`) must keep the star column on screen. The extra column scrolls in sideways.
+
+`AndroidDeployEmissionTests` emits a tiny app and fails if any of those patterns regress. New catalog `widgetProp` selectors are picked up by Kotlin, Swift, and C# without editing the emitter whitelists.
+
+## Environment
+
+- `JAVA_HOME` = `/Library/Java/JavaVirtualMachines/microsoft-21.jdk/Contents/Home`
+- `ANDROID_HOME` = `~/Library/Android/sdk`
+- Gradle = `/opt/homebrew/bin/gradle`
+- Set `ANDROID_SERIAL` to the device you are installing on.
+
+## Not the failure
+
+- `problems-report.html` Gradle deprecation is a warning.
+- `Activity not started, intent has been delivered to currently running top-most instance` means the old process is still up. `adb shell am force-stop` the app id, then `am start`, then take a screencap.
+
+## Do not
+
+- `pkill -f 'SmalltalkBrowser '` (that matches the shell command line and kills the launcher).
+- Treat `--no-build` as a fresh emit after an emitter change.

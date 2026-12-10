@@ -303,6 +303,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.Context
@@ -339,14 +340,16 @@ class MainActivity : ComponentActivity() {{
 
 @Composable
 fun TalkDSLRoot(entryApp: String) {{
-    val app = remember {{ ssCreateMvuApp(entryApp) }}
+    val idiomPhone = LocalConfiguration.current.smallestScreenWidthDp < 600
+    TalkDSLIdiom.isPhone = idiomPhone
+    val app = remember(idiomPhone) {{ ssCreateMvuApp(entryApp) }}
     if (app == null) {{
         Text(""No MVU app named '$entryApp'"")
         return
     }}
-    val store = remember {{ TalkDSLMVUStore(app) }}
-    var model by remember {{ mutableStateOf(store.model) }}
-    var tree by remember {{ mutableStateOf(store.render()) }}
+    val store = remember(idiomPhone) {{ TalkDSLMVUStore(app) }}
+    var model by remember(idiomPhone) {{ mutableStateOf(store.model) }}
+    var tree by remember(idiomPhone) {{ mutableStateOf(store.render()) }}
     val mainHandler = remember {{ android.os.Handler(android.os.Looper.getMainLooper()) }}
 
     fun refresh() {{
@@ -426,9 +429,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -445,6 +450,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -518,6 +524,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.asImageBitmap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
@@ -871,14 +878,30 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         ""ScrollView"" -> {
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
             val pad = node.doubleProp(""padding"", 0.0).dp
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(bg)
-                    .padding(pad)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                node.children.forEach { child -> RenderWidget(child, onChanged) }
+            // orientation: #horizontal is a carousel inside a vertical page scroll.
+            // Emitting that as verticalScroll measures a scroll with infinite height and the activity dies on launch.
+            val horizontal = node.stringProp(""orientation"").lowercase().contains(""horizontal"")
+            if (horizontal) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(bg)
+                        .padding(pad)
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    node.children.forEach { child -> RenderWidget(child, onChanged) }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                        .background(bg)
+                        .padding(pad)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    node.children.forEach { child -> RenderWidget(child, onChanged) }
+                }
             }
         }
         ""VerticalStack"", ""Card"", ""Border"" -> {
@@ -1017,27 +1040,75 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 .split(',')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
-            Row(
-                modifier = Modifier.fillMaxWidth().then(node.marginMod()).then(node.paddingMod()),
-                horizontalArrangement = Arrangement.spacedBy(spacing),
-                verticalAlignment = Alignment.CenterVertically
+            // Fixed tracks such as 500 stay 500. On a phone that is wider than the
+            // viewport, star columns keep the screen width and the extras scroll in.
+            // weight() cannot do that: a horizontally scrolling row has unbounded width.
+            val gridBg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
+            val fixedHeight = node.prop(""height"") != null
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(node.boxSize())
+                    .then(node.marginMod())
+                    .background(gridBg)
+                    .then(node.paddingMod())
             ) {
-                val ordered = node.children.sortedBy { it.doubleProp(""column"", 0.0) }
-                ordered.forEachIndexed { index, child ->
+                val ordered = node.children.filter { child ->
+                    val vis = child.prop(""visible"")
+                    vis == null || ssBool(vis)
+                }.sortedBy { it.doubleProp(""column"", 0.0) }
+                val specs = ordered.mapIndexed { index, child ->
                     val col = if (child.prop(""column"") != null) child.doubleProp(""column"", 0.0).toInt() else index
                     val spec = tracks.getOrElse(col) { ""*"" }
-                    val mod = when {
-                        spec.equals(""auto"", ignoreCase = true) -> Modifier.wrapContentWidth()
+                    val star = when {
+                        spec.equals(""auto"", ignoreCase = true) -> 0f
                         spec.endsWith(""*"") -> {
                             val raw = spec.dropLast(1)
-                            val w = if (raw.isEmpty()) 1f else raw.toFloatOrNull() ?: 1f
-                            Modifier.weight(w.coerceAtLeast(0.01f))
+                            if (raw.isEmpty()) 1f else raw.toFloatOrNull() ?: 1f
                         }
-                        spec.toFloatOrNull() != null -> Modifier.width(spec.toFloat().dp)
-                        else -> Modifier.weight(1f)
+                        spec.toFloatOrNull() != null -> 0f
+                        else -> 1f
                     }
-                    Box(modifier = mod, contentAlignment = Alignment.CenterStart) {
-                        RenderWidget(child, onChanged)
+                    val fixed = when {
+                        spec.equals(""auto"", ignoreCase = true) -> 0.dp
+                        spec.toFloatOrNull() != null -> spec.toFloat().dp
+                        else -> 0.dp
+                    }
+                    Triple(child, star, fixed)
+                }
+                val gapCount = (specs.size - 1).coerceAtLeast(0)
+                val avail = (maxWidth - spacing * gapCount).coerceAtLeast(0.dp)
+                var fixedSum = 0.dp
+                var starSum = 0f
+                specs.forEach { (_, star, fixed) ->
+                    if (star > 0f) starSum += star else fixedSum += fixed
+                }
+                val leftover = avail - fixedSum
+                val starPool = if (starSum <= 0f) 0.dp
+                    else if (leftover > 0.dp) leftover
+                    else maxWidth
+                // A height: on the grid (the phone tab bar) must not fill the column.
+                // fillMaxHeight on that bar consumed the page and left a blank screen.
+                val heightMod = if (!fixedHeight && maxHeight.value.isFinite()) Modifier.fillMaxHeight() else Modifier
+                var contentPx = 0f
+                specs.forEach { (_, star, fixed) ->
+                    contentPx += (if (star > 0f) starPool * (star / starSum) else fixed).value
+                }
+                val contentW = contentPx.dp + spacing * gapCount
+                val scroll = if (contentW > maxWidth + 1.dp) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+                Row(
+                    modifier = heightMod.then(scroll),
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    specs.forEach { (child, star, fixed) ->
+                        val w = if (star > 0f) starPool * (star / starSum) else fixed
+                        Box(
+                            modifier = Modifier.width(w.coerceAtLeast(0.dp)).then(heightMod),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            RenderWidget(child, onChanged)
+                        }
                     }
                 }
             }
@@ -1135,22 +1206,60 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         }
         ""Image"" -> {
             val source = node.stringProp(""source"", """")
+            val w = node.doubleProp(""width"", 44.0).dp
+            val h = node.doubleProp(""height"", 44.0).dp
+            val scale = if (node.stringProp(""aspect"").lowercase().contains(""fill"")) ContentScale.Crop else ContentScale.Fit
+            if (source.startsWith(""http://"") || source.startsWith(""https://"")) {
+                var remote by remember(source) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+                LaunchedEffect(source) {
+                    remote = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            java.net.URL(source).openStream().use { stream ->
+                                android.graphics.BitmapFactory.decodeStream(stream)
+                                    ?.asImageBitmap()
+                            }
+                        }.getOrNull()
+                    }
+                }
+                val loaded = remote
+                if (loaded != null) {
+                    Image(
+                        bitmap = loaded,
+                        contentDescription = null,
+                        contentScale = scale,
+                        modifier = Modifier.width(w).height(h).clip(androidx.compose.foundation.shape.CircleShape)
+                    )
+                } else {
+                    Box(modifier = Modifier.width(w).height(h))
+                }
+            } else {
             val leaf = source.substringAfterLast('/').substringAfterLast('\\')
             val drawableName = leaf
                 .substringBeforeLast('.')
                 .lowercase()
                 .replace('-', '_')
                 .replace(Regex(""[^a-z0-9_]""), ""_"")
-            val w = node.doubleProp(""width"", 44.0).dp
-            val h = node.doubleProp(""height"", 44.0).dp
             val ctx = LocalContext.current
             val resId = remember(drawableName) {
                 if (drawableName.isEmpty()) 0
                 else ctx.resources.getIdentifier(drawableName, ""drawable"", ctx.packageName)
             }
             val rot = node.doubleProp(""rotation"", 0.0).toFloat()
-            val imageMod = Modifier.width(w).height(h).then(if (rot != 0f) Modifier.rotate(rot) else Modifier)
-            val scale = if (node.stringProp(""aspect"").lowercase().contains(""fill"")) ContentScale.Crop else ContentScale.Fit
+            val cycle = (node.prop(""rotateCycle"") as? List<*>)?.mapNotNull { (it as? Number)?.toFloat() }.orEmpty()
+            val cycleMs = node.doubleProp(""rotateEvery"", 300.0).toLong().coerceAtLeast(50L)
+            var cycleAngle by remember(cycle) { mutableStateOf(if (cycle.isNotEmpty()) cycle[0] else rot) }
+            if (cycle.isNotEmpty()) {
+                LaunchedEffect(cycle, cycleMs) {
+                    var i = 0
+                    while (true) {
+                        cycleAngle = cycle[i]
+                        i = (i + 1) % cycle.size
+                        delay(cycleMs)
+                    }
+                }
+            }
+            val shownRot = if (cycle.isNotEmpty()) cycleAngle else rot
+            val imageMod = Modifier.width(w).height(h).then(if (shownRot != 0f) Modifier.rotate(shownRot) else Modifier)
             val tint = parseComposeColor(node.colorProp(""tintColor"") ?: node.colorProp(""color""))
             if (resId != 0) {
                 Image(
@@ -1170,6 +1279,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 ) {
                     Text(""IMG"", color = Color(0xFF5B5670), fontSize = 10.sp)
                 }
+            }
             }
         }
         ""Button"" -> {
@@ -1342,6 +1452,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     if (ph.isNotEmpty()) Text(
                         ph,
                         color = phColor,
+                        fontSize = node.doubleProp(""fontSize"", 16.0).sp,
                         fontFamily = talkdslFontFamily(node.stringProp(""fontFamily"", """"))
                     )
                 },
@@ -1487,6 +1598,24 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         }
         ""DockPanel"" -> TalkDSLDock(node, onChanged)
         ""Flyout"" -> TalkDSLFlyout(node, onChanged)
+        ""WebView"" -> {
+            val url = node.stringProp(""source"", ""about:blank"")
+            AndroidView(
+                modifier = Modifier.fillMaxSize().then(node.boxSize()),
+                factory = { context ->
+                    android.webkit.WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.setGeolocationEnabled(false)
+                        webViewClient = android.webkit.WebViewClient()
+                        loadUrl(url)
+                    }
+                },
+                update = { view ->
+                    if (url.isNotEmpty() && view.url != url) view.loadUrl(url)
+                }
+            )
+        }
         else -> {
             // Unknown widgets still paint children so pages aren't blank (e.g. future containers).
             if (node.children.isNotEmpty()) {

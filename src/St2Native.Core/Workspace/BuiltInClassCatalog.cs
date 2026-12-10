@@ -55,6 +55,30 @@ public static class BuiltInClassCatalog
 
     public static bool IsWidgetClass(string name) => WidgetClassNames.Contains(name);
 
+    /// <summary>Selectors whose body is <c>&lt;primitive: #widgetProp&gt;</c>. Emitters must write these as props, not method calls.</summary>
+    public static bool IsWidgetProp(string selector) => WidgetPropSelectors.Contains(selector);
+
+    /// <summary>Selectors whose body is <c>&lt;primitive: #widgetFlag&gt;</c>.</summary>
+    public static bool IsWidgetFlag(string selector) => WidgetFlagSelectors.Contains(selector);
+
+    private static readonly HashSet<string> WidgetPropSelectors = CollectPrimitiveSelectors("widgetProp");
+    private static readonly HashSet<string> WidgetFlagSelectors = CollectPrimitiveSelectors("widgetFlag");
+
+    private static HashSet<string> CollectPrimitiveSelectors(string primitiveName)
+    {
+        var marker = $"<primitive: #{primitiveName}>";
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var spec in All)
+        {
+            foreach (var method in spec.Methods)
+            {
+                if ((method.BodySource ?? "").Contains(marker, StringComparison.Ordinal))
+                    set.Add(method.Selector);
+            }
+        }
+        return set;
+    }
+
     public static string? GetSuperclassName(string name)
         => ByName.TryGetValue(name, out var spec) ? spec.SuperclassName : null;
 
@@ -1226,7 +1250,27 @@ public static class BuiltInClassCatalog
                     "\"Scale the image uniformly to fit within its bounds.\"\n    <primitive: #widgetFlag>\n    ^ self"),
                 M("Image", "rotation:", "styling", false,
                     "\"MAUI Rotation in degrees (clockwise).\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "degrees")
+                    "degrees"),
+                M("Image", "rotateCycle:", "animation", false,
+                    "\"Host-local headings in degrees. The control steps through them without an MVU rebuild.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "degrees"),
+                M("Image", "rotateEvery:", "animation", false,
+                    "\"Milliseconds between rotateCycle: steps. Default 300.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "milliseconds")
+            }),
+
+        new(
+            Name: "WebView",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "source",
+            Comment: "MAUI WebView. Android hosts load source: as a URL.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("WebView", "source:", "content", false,
+                    "\"URL or HTML source loaded by the host web view.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "urlOrHtml")
             }),
 
         new(

@@ -1788,7 +1788,7 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "isError") return $"TalkDSLRuntime.IsError({csReceiver})";
         if (selector == "error") return $"TalkDSLRuntime.ErrorValue({csReceiver})";
         if (selector == "zero" && rawReceiver != "super") return $"TalkDSLRuntime.MonadZero({csReceiver})";
-        if (CSharpCodegenHelpers.WidgetFlagSelectors.Contains(selector))
+        if (CSharpCodegenHelpers.WidgetFlagSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetFlag(selector))
             return $"TalkDSLRuntime.WidgetFlag({csReceiver}, {CSharpCodegenHelpers.EscapeString(selector)})";
 
         if (rawReceiver == "Screen")
@@ -1965,7 +1965,9 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"TalkDSLRuntime.WidgetSetChild({recvCs}, 0, {csArgs[0]})";
         if (selector == "detail:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.WidgetSetChild({recvCs}, 1, {csArgs[0]})";
-        if (CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) && csArgs.Count == 1)
+        if ((CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+            && csArgs.Count == 1
+            && recvTrim is not "self" and not "super")
             return $"TalkDSLRuntime.WidgetProp({recvCs}, {CSharpCodegenHelpers.EscapeString(selector.TrimEnd(':'))}, {csArgs[0]})";
 
         // Transcript

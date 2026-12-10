@@ -802,6 +802,12 @@ public class LiveDesktopAppWindow : Window
     private string? _scrollNavKey;
     private int _scrollRestoreIndex;
     private int _scrollRestoreGeneration;
+    /// <summary>
+    /// Previous view tree and the mounted root. Same idea as a Fabulous ViewNode:
+    /// the next render diffs against these and keeps controls whose widget kind did not change.
+    /// </summary>
+    private StWidgetNode? _diffPrevRoot;
+    private Control? _diffMounted;
 
     public LiveDesktopAppWindow(
         St2Native.Core.Workspace.SmalltalkWorkspace workspace,
@@ -1244,6 +1250,18 @@ public class LiveDesktopAppWindow : Window
         void Apply()
         {
             if (_isClosed) return;
+            if (rootWidget is StWidgetNode w
+                && _diffMounted is not null
+                && _diffPrevRoot is not null
+                && ReferenceEquals(_host.Child, _diffMounted)
+                && !string.Equals(w.Kind, "Flyout", StringComparison.Ordinal)
+                && TryApplyWidgetDiff(_diffMounted, _diffPrevRoot, w))
+            {
+                _diffPrevRoot = w;
+                _stateBar.Text = stateText;
+                return;
+            }
+
             CaptureFocusedTextField();
             CaptureScrollOffsets();
             _scrollRestoreIndex = 0;
@@ -1251,12 +1269,14 @@ public class LiveDesktopAppWindow : Window
             _textFieldsByFocusKey.Clear();
             _textFieldFocusSeq = 0;
             _userAppThemeIsDark = false;
-            if (rootWidget is StWidgetNode w)
+            _diffPrevRoot = null;
+            _diffMounted = null;
+            if (rootWidget is StWidgetNode built)
             {
                 // Keep the same SplitView instance across MVU renders so open/close animates.
-                if (string.Equals(w.Kind, "Flyout", StringComparison.Ordinal))
+                if (string.Equals(built.Kind, "Flyout", StringComparison.Ordinal))
                 {
-                    _host.Child = BuildOrUpdateFlyout(w);
+                    _host.Child = BuildOrUpdateFlyout(built);
                 }
                 else
                 {
@@ -1268,7 +1288,9 @@ public class LiveDesktopAppWindow : Window
                     _animationTargets.Clear();
                     try
                     {
-                        _host.Child = BuildControl(w);
+                        _host.Child = BuildControl(built);
+                        _diffPrevRoot = built;
+                        _diffMounted = _host.Child;
                     }
                     catch (Exception ex)
                     {
@@ -1278,7 +1300,7 @@ public class LiveDesktopAppWindow : Window
                         {
                             Content = new TextBlock
                             {
-                                Text = $"Live render error ({w.Kind}):\n{ex.GetType().Name}: {ex.Message}\n\n{ex.StackTrace}",
+                                Text = $"Live render error ({built.Kind}):\n{ex.GetType().Name}: {ex.Message}\n\n{ex.StackTrace}",
                                 TextWrapping = TextWrapping.Wrap,
                                 Margin = new Avalonia.Thickness(16),
                                 Foreground = new SolidColorBrush(Color.Parse("#B00020"))
@@ -1300,6 +1322,194 @@ public class LiveDesktopAppWindow : Window
         else
             Dispatcher.UIThread.Post(Apply);
     }
+
+    /// <summary>
+    /// Fabulous-style structural diff. Same widget kind and same props keep the Avalonia control.
+    /// Children are reconciled in place, so a ScrollViewer stays mounted and the page does not shake.
+    /// A changed leaf is replaced. A container whose own props changed is rebuilt.
+    /// Returns false when this control cannot be updated and the caller must replace it.
+    /// </summary>
+    private bool TryApplyWidgetDiff(Control control, StWidgetNode prev, StWidgetNode next)
+    {
+        if (!string.Equals(prev.Kind, next.Kind, StringComparison.Ordinal))
+            return false;
+        if (WidgetTreeEquals(prev, next))
+            return true;
+        if (!WidgetPropsEqual(prev, next))
+            return false;
+        if (prev.Children.Count != next.Children.Count && control is Grid)
+            return false;
+
+        if (control is ScrollViewer scroll && scroll.Content is Panel scrollBody
+            && scrollBody.Children.Count == prev.Children.Count)
+        {
+            ReconcilePanelChildren(scrollBody, prev.Children, next.Children);
+            return true;
+        }
+
+        if (control is StackPanel or WrapPanel or Grid
+            && control is Panel panel
+            && panel.Children.Count == prev.Children.Count)
+        {
+            ReconcilePanelChildren(panel, prev.Children, next.Children);
+            return true;
+        }
+
+        if (control is Decorator decorator && decorator.Child is Panel wrapped
+            && wrapped.Children.Count == prev.Children.Count
+            && decorator is not GridSpanSlot)
+        {
+            ReconcilePanelChildren(wrapped, prev.Children, next.Children);
+            return true;
+        }
+
+        if (control is Decorator one && prev.Children.Count == 1 && one.Child is Control only)
+        {
+            if (TryApplyWidgetDiff(only, prev.Children[0], next.Children[0]))
+                return true;
+            var fresh = BuildControl(next.Children[0]);
+            PreserveCellSlot(only, fresh);
+            one.Child = fresh;
+            return true;
+        }
+
+        return false;
+    }
+
+    private void ReconcilePanelChildren(Panel panel, List<StWidgetNode> prev, List<StWidgetNode> next)
+    {
+        var shared = Math.Min(prev.Count, next.Count);
+        for (var i = 0; i < shared; i++)
+        {
+            var slot = panel.Children[i];
+            if (slot is GridSpanSlot span && span.Child is Control spanned)
+            {
+                if (TryApplyWidgetDiff(spanned, prev[i], next[i]))
+                    continue;
+                var freshSpan = BuildControl(next[i]);
+                PreserveCellSlot(spanned, freshSpan);
+                span.Child = freshSpan;
+                continue;
+            }
+
+            if (TryApplyWidgetDiff(slot, prev[i], next[i]))
+                continue;
+            var fresh = BuildControl(next[i]);
+            PreserveCellSlot(slot, fresh);
+            panel.Children.RemoveAt(i);
+            panel.Children.Insert(i, fresh);
+        }
+
+        while (panel.Children.Count > next.Count)
+            panel.Children.RemoveAt(panel.Children.Count - 1);
+        for (var i = prev.Count; i < next.Count; i++)
+            panel.Children.Add(BuildControl(next[i]));
+    }
+
+    private static void PreserveCellSlot(Control from, Control to)
+    {
+        to.HorizontalAlignment = from.HorizontalAlignment;
+        to.VerticalAlignment = from.VerticalAlignment;
+        Grid.SetRow(to, Grid.GetRow(from));
+        Grid.SetColumn(to, Grid.GetColumn(from));
+        Grid.SetRowSpan(to, Grid.GetRowSpan(from));
+        Grid.SetColumnSpan(to, Grid.GetColumnSpan(from));
+    }
+
+    private static bool WidgetTreeEquals(StWidgetNode a, StWidgetNode b)
+    {
+        if (!string.Equals(a.Kind, b.Kind, StringComparison.Ordinal))
+            return false;
+        if (!WidgetPropsEqual(a, b))
+            return false;
+        if (a.Children.Count != b.Children.Count)
+            return false;
+        for (var i = 0; i < a.Children.Count; i++)
+        {
+            if (!WidgetTreeEquals(a.Children[i], b.Children[i]))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool WidgetPropsEqual(StWidgetNode a, StWidgetNode b)
+    {
+        if (a.Props.Count != b.Props.Count)
+            return false;
+        if (!DiffValuesEqual(a.OnTap, b.OnTap) || !DiffValuesEqual(a.OnDismiss, b.OnDismiss))
+            return false;
+        foreach (var kv in a.Props)
+        {
+            if (!b.Props.TryGetValue(kv.Key, out var other) || !DiffValuesEqual(kv.Value, other))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool DiffValuesEqual(object? a, object? b, int depth = 0)
+    {
+        if (depth > 32)
+            return false;
+        if (ReferenceEquals(a, b))
+            return true;
+        if (a is null || b is null)
+            return false;
+        if (a is StSymbol sa && b is StSymbol sb)
+            return string.Equals(sa.Name, sb.Name, StringComparison.Ordinal);
+        if (a is StBlock ba && b is StBlock bb)
+        {
+            if (!string.Equals(ba.Body, bb.Body, StringComparison.Ordinal))
+                return false;
+            if (ba.Parameters.Count != bb.Parameters.Count)
+                return false;
+            for (var i = 0; i < ba.Parameters.Count; i++)
+            {
+                if (!string.Equals(ba.Parameters[i], bb.Parameters[i], StringComparison.Ordinal))
+                    return false;
+            }
+            if (ba.CapturedEnv.Count != bb.CapturedEnv.Count)
+                return false;
+            foreach (var kv in ba.CapturedEnv)
+            {
+                if (!bb.CapturedEnv.TryGetValue(kv.Key, out var other) || !DiffValuesEqual(kv.Value, other, depth + 1))
+                    return false;
+            }
+            return true;
+        }
+        if (IsDiffNumber(a) && IsDiffNumber(b))
+            return Convert.ToDouble(a, System.Globalization.CultureInfo.InvariantCulture)
+                .Equals(Convert.ToDouble(b, System.Globalization.CultureInfo.InvariantCulture));
+        if (a is string astr && b is string bstr)
+            return string.Equals(astr, bstr, StringComparison.Ordinal);
+        if (a is System.Collections.IDictionary da && b is System.Collections.IDictionary db)
+        {
+            if (da.Count != db.Count)
+                return false;
+            foreach (System.Collections.DictionaryEntry entry in da)
+            {
+                if (!db.Contains(entry.Key) || !DiffValuesEqual(entry.Value, db[entry.Key], depth + 1))
+                    return false;
+            }
+            return true;
+        }
+        if (a is System.Collections.IEnumerable ea && b is System.Collections.IEnumerable eb)
+        {
+            var left = ea.Cast<object?>().ToList();
+            var right = eb.Cast<object?>().ToList();
+            if (left.Count != right.Count)
+                return false;
+            for (var i = 0; i < left.Count; i++)
+            {
+                if (!DiffValuesEqual(left[i], right[i], depth + 1))
+                    return false;
+            }
+            return true;
+        }
+        return Equals(a, b);
+    }
+
+    private static bool IsDiffNumber(object value)
+        => value is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal;
 
     private Control BuildOrUpdateFlyout(StWidgetNode node)
     {
@@ -1464,6 +1674,9 @@ public class LiveDesktopAppWindow : Window
 
         foreach (var childNode in node.Children)
         {
+            // {OnIdiom Phone=False} collapses the child. Leave it out so it does not take a column.
+            if (TryGetVisibleProp(childNode, out var childVisible) && !childVisible)
+                continue;
             var child = BuildControl(childNode);
             // A fixed width/height stays that size and centers in the cell (color swatch, icon button).
             child.HorizontalAlignment = TryGetDoubleProp(childNode, "width", out _)
@@ -3594,14 +3807,20 @@ public class LiveDesktopAppWindow : Window
 
     private static object? GetProp(StWidgetNode node, string key)
     {
-        if (node.Props.TryGetValue(key, out var exact))
-            return exact;
-        foreach (var kv in node.Props)
+        object? raw = null;
+        if (!node.Props.TryGetValue(key, out raw))
         {
-            if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
-                return kv.Value;
+            foreach (var kv in node.Props)
+            {
+                if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    raw = kv.Value;
+                    break;
+                }
+            }
         }
-        return null;
+        // Live is the desktop idiom (MAUI Mac Catalyst). Phone values apply on Android.
+        return OnIdiomResolver.ResolveValue(raw, isPhone: false);
     }
 
     /// <summary>
@@ -3746,6 +3965,61 @@ public class LiveDesktopAppWindow : Window
             return;
         control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
         control.RenderTransform = new RotateTransform(degrees);
+    }
+
+    /// <summary>
+    /// Step this control through rotateCycle: on a local timer. Does not dispatch, so the page is not rebuilt.
+    /// </summary>
+    private static void StartRotateCycle(Control control, StWidgetNode node)
+    {
+        if (GetProp(node, "rotateCycle") is not System.Collections.IEnumerable raw || raw is string)
+            return;
+        var degrees = new List<double>();
+        foreach (var item in raw)
+        {
+            if (item is null) continue;
+            try
+            {
+                degrees.Add(Convert.ToDouble(item, System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch (FormatException)
+            {
+            }
+            catch (InvalidCastException)
+            {
+            }
+        }
+        if (degrees.Count == 0) return;
+        var ms = 300.0;
+        if (TryGetDoubleProp(node, "rotateEvery", out var every) && every >= 50)
+            ms = every;
+        var index = 0;
+        var rotate = new RotateTransform(degrees[0]);
+        control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+        control.RenderTransform = rotate;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+        timer.Tick += (_, _) =>
+        {
+            index = (index + 1) % degrees.Count;
+            rotate.Angle = degrees[index];
+        };
+        // Reparenting during the first layout detaches the control once. Stop only while it
+        // is actually out of the tree, and start again when it comes back.
+        control.AttachedToVisualTree += (_, _) =>
+        {
+            if (!timer.IsEnabled)
+                timer.Start();
+        };
+        control.DetachedFromVisualTree += (_, _) =>
+        {
+            timer.Stop();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (control.IsAttachedToVisualTree())
+                    timer.Start();
+            }, DispatcherPriority.Background);
+        };
+        timer.Start();
     }
 
     private static void ApplyPlaceholderColor(TextBox box, IBrush brush)
@@ -6453,6 +6727,7 @@ public class LiveDesktopAppWindow : Window
             : ResolveHorizontalAlignment(node, HorizontalAlignment.Center);
         visual.VerticalAlignment = VerticalAlignment.Center;
         ApplyRotation(visual, node);
+        StartRotateCycle(visual, node);
         var tap = GetProp(node, "onTap") ?? node.OnTap;
         var longPress = GetProp(node, "onLongPress");
         if (tap is null && longPress is null && string.IsNullOrWhiteSpace(pressedSrc))
@@ -6718,13 +6993,37 @@ public class LiveDesktopAppWindow : Window
             }
 
             var path = ResolveLocalImagePath(source);
+            if ((path is null || !File.Exists(path)) &&
+                source.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            {
+                var svgSource = Path.ChangeExtension(source, ".svg");
+                path = ResolveLocalImagePath(svgSource);
+            }
+
             if (path is null || !File.Exists(path))
             {
                 ImageCache[source] = null;
                 return null;
             }
 
-            var bmp = new Bitmap(path);
+            Bitmap bmp;
+            if (path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+            {
+                var png = St2Native.Core.Migration.Maui.MauiSvgRaster.ToPng(path);
+                if (png is null)
+                {
+                    ImageCache[source] = null;
+                    return null;
+                }
+
+                using var ms = new MemoryStream(png);
+                bmp = new Bitmap(ms);
+            }
+            else
+            {
+                bmp = new Bitmap(path);
+            }
+
             ImageCache[source] = bmp;
             return bmp;
         }

@@ -1,0 +1,47 @@
+---
+description: After a MAUI migration, close gaps, match Live to MAUI, and lock anything reusable into code.
+alwaysApply: true
+---
+
+# MAUI migration closeout
+
+A migrate that only writes `MigrationGaps/` and a Live window full of placeholders is not finished. Do this in the same effort, before starting another app.
+
+## 1. Close as many gaps as you can
+
+- Read every `MigrationGaps/*.md` and the MAUI source it cites.
+- Replace placeholders in `Shared/*.st` with the widget, data, and `update:model:` behavior the page actually uses.
+- Set **Status: Resolved** and the Smalltalk that implements it.
+- A package the page never calls (Windows toast, Win32 tray) is not a Live feature. Say that on the gap and close it. Do not leave it open as unfinished work, and do not invent a fake API.
+
+## 2. Live must look and behave like MAUI
+
+- Open the MAUI app and the Live window. Match layout, colors, fonts, spacing, images, and the actions a person can take on that page.
+- Read `Resources/Styles` first. Use those colors and font files. Do not add buttons, toolbars, or status lines the MAUI page does not show.
+- Behavior lives in `update:model:`. `view:dispatch:` only builds the tree and dispatches.
+
+## 3. Lock anything the next app can reuse
+
+Hand-tuning one `Shared/*.st` is not the lock. Land the reusable part in the same change:
+
+1. Live host and the desktop emitter
+2. Interpreter helper, when many pages need the same logic
+3. `BuiltInClassCatalog`, hoister, and `TalkDSLMvuEmitter` when a widget prop is missing
+4. `BundledResolvedGaps/<Name>.md` for a Smalltalk pattern other migrates should paste
+5. `MauiBehaviorRemigrateContracts` plus `MauiBehaviorRemigrateContractTests`
+
+App-only data (a forecast list, a fake quit) stays in that app's `.st` and gap file. Do not copy it into `BundledResolvedGaps`.
+
+## 4. Deterministic steps become code
+
+If the same step will happen on the next migrate, put it in code and a test. Do not leave it as a chat recipe.
+
+```text
+MAUI SVG icons  →  MauiSvgRaster + CopyMauiImageAssets writes name.png
+                   Live loads name.png, or the SVG when the PNG is missing
+                   MauiSvgRasterTests asserts the PNG header
+```
+
+A shell one-off that only this session knows about is not the lock.
+
+Tests of the ported app go in that app's repository, `{App}-TalkDSL/Tests/`, not in `tests/St2Native.Core.Tests`. Migrator, host, and remigrate-contract tests stay in TalkDSL.

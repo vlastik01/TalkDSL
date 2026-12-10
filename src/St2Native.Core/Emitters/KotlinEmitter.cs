@@ -843,13 +843,13 @@ class TalkDSLWidget(val kind: String) {
     val props: MutableMap<String, Any?> = linkedMapOf()
     val children: MutableList<TalkDSLWidget> = mutableListOf()
 
-    fun prop(key: String): Any? = props[key]
+    fun prop(key: String): Any? = ssResolveIdiomValue(props[key])
     fun stringProp(key: String, default: String = ""): String =
-        props[key]?.let { ssAsString(it) } ?: default
+        prop(key)?.let { ssAsString(it) } ?: default
     fun doubleProp(key: String, default: Double = 0.0): Double =
-        props[key]?.let { ssDouble(it) } ?: default
-    fun boolProp(key: String): Boolean = ssBool(props[key])
-    fun colorProp(key: String): TalkDSLColor? = ssColor(props[key])
+        prop(key)?.let { ssDouble(it) } ?: default
+    fun boolProp(key: String): Boolean = ssBool(prop(key))
+    fun colorProp(key: String): TalkDSLColor? = ssColor(prop(key))
 
     override fun toString(): String = "a $kind(children: ${children.size})"
 }
@@ -863,6 +863,38 @@ data class TalkDSLColor(val argb: Long)
 object TalkDSLTheme {
     @Volatile
     var isDark: Boolean = false
+}
+
+/** MAUI DeviceIdiom.Phone is smallest width under 600dp. Android sets this before the tree is built. */
+object TalkDSLIdiom {
+    @Volatile
+    var isPhone: Boolean = false
+}
+
+fun ssResolveIdiomValue(value: Any?): Any? {
+    if (value !is String || !value.contains("OnIdiom", ignoreCase = true)) return value
+    val body = Regex("(?i)\\{\\s*OnIdiom\\s*(.*)\\}").find(value.trim().trim('\'', '"'))?.groupValues?.get(1)
+        ?: return value
+    val args = linkedMapOf<String, String>()
+    val named = Regex("(?i)(Phone|Tablet|Desktop|Default|TV|Watch)\\s*=\\s*('[^']*'|\"[^\"]*\"|\\{[^{}]*\\}|[^,\\s]+)")
+    for (match in named.findAll(body)) {
+        var picked = match.groupValues[2].trim()
+        if (picked.length >= 2 && ((picked.startsWith("'") && picked.endsWith("'")) || (picked.startsWith("\"") && picked.endsWith("\""))))
+            picked = picked.substring(1, picked.length - 1)
+        args[match.groupValues[1].lowercase()] = picked
+    }
+    val chosen = (if (TalkDSLIdiom.isPhone)
+        args["phone"] ?: args["default"] ?: args["desktop"]
+    else
+        args["desktop"] ?: args["default"] ?: args["tablet"] ?: args["phone"])
+        ?: return value
+    return when {
+        chosen.equals("true", ignoreCase = true) -> true
+        chosen.equals("false", ignoreCase = true) -> false
+        !chosen.contains(',') && !chosen.contains('*') && !chosen.contains(' ') ->
+            chosen.toDoubleOrNull() ?: chosen
+        else -> chosen
+    }
 }
 
 /** Pick Light/Dark/Default from MAUI AppThemeBinding markup (parity with AppThemeBindingResolver). */
@@ -1449,6 +1481,19 @@ fun ssAt(collection: Any?, key: Any?): Any? {
         if (idx in collection.indices) return collection[idx]
     }
     return null
+}
+
+fun ssAtPut(target: Any?, key: Any?, value: Any?): Any? {
+    val map = target as? MutableMap<Any?, Any?> ?: return value
+    map[ssKeyString(key)] = value
+    return value
+}
+
+fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
+    if (target == null) return null
+    val method = target.javaClass.methods.firstOrNull { it.name == name && it.parameterCount == args.size }
+        ?: return null
+    return method.invoke(target, *args)
 }
 
 fun ssAtPutImmutable(collection: Any?, key: Any?, value: Any?): Map<String, Any?> {
@@ -2424,7 +2469,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "isError") return $"ssIsError({kotlinReceiver})";
             if (selector == "error") return $"ssErrorValue({kotlinReceiver})";
             if (selector == "zero" && rawReceiver != "super") return $"ssMonadZero({kotlinReceiver})";
-            if (WidgetFlagSelectors.Contains(selector))
+            if (WidgetFlagSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetFlag(selector))
                 return $"ssWidgetFlag({kotlinReceiver}, {EscapeKotlinString(selector)})";
 
             if (rawReceiver == "Screen")
@@ -2453,11 +2498,11 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             }
 
             var mappedName = EscapeKotlinIdent(ToCamelCase(selector));
-            var target = _varTypes.TryGetValue(rawReceiver, out var knownType)
-                ? $"({kotlinReceiver} as {knownType})"
-                : kotlinReceiver;
-
-            return $"{target}.{mappedName}()";
+            if (kotlinReceiver is "this" or "super")
+                return $"{kotlinReceiver}.{mappedName}()";
+            if (_varTypes.TryGetValue(rawReceiver, out var knownType))
+                return $"({kotlinReceiver} as {knownType}).{mappedName}()";
+            return $"ssSend({kotlinReceiver}, \"{mappedName}\")";
         }
 
         private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false)
@@ -2538,6 +2583,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             // Built-in collection & block messages
             if (selector == "at:" && kotlinArgs.Count == 1)
                 return $"ssAt({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "at:put:" && kotlinArgs.Count == 2)
+                return $"ssAtPut({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
             if (selector == "at:putImmutable:" && kotlinArgs.Count == 2)
                 return $"ssAtPutImmutable({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
             if (selector == "addImmutable:" && kotlinArgs.Count == 1)
@@ -2613,7 +2660,11 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssWidgetSetChild({recvKotlin}, 0, {kotlinArgs[0]})";
             if (selector == "detail:" && kotlinArgs.Count == 1)
                 return $"ssWidgetSetChild({recvKotlin}, 1, {kotlinArgs[0]})";
-            if (WidgetPropSelectors.Contains(selector) && kotlinArgs.Count == 1)
+            // visible: on a widget is a prop. visible: on self is an app method
+            // (FavoritesPageApp >> visible:). A self/super send must stay a method call.
+            if ((WidgetPropSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetProp(selector))
+                && kotlinArgs.Count == 1
+                && recvTrim is not "self" and not "super")
                 return $"ssWidgetProp({recvKotlin}, {EscapeKotlinString(selector.TrimEnd(':'))}, {kotlinArgs[0]})";
 
             // Transcript
@@ -2648,13 +2699,14 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return rendered;
             }
 
-            // General Kotlin method call (this, super, workspace class instances)
+            // Typed receivers (this, a known class) keep a direct call.
+            // Untyped temps are Any?; a direct call does not compile (page.init()).
             var methodName = EscapeKotlinIdent(ToCamelCase(selector));
-            var target = _varTypes.TryGetValue(recvTrim, out var knownType)
-                ? $"({recvKotlin} as {knownType})"
-                : recvKotlin;
+            if (_varTypes.TryGetValue(recvTrim, out var knownType))
+                return $"({recvKotlin} as {knownType}).{methodName}({string.Join(", ", kotlinArgs)})";
 
-            return $"{target}.{methodName}({string.Join(", ", kotlinArgs)})";
+            var sendArgs = kotlinArgs.Count == 0 ? "" : ", " + string.Join(", ", kotlinArgs);
+            return $"ssSend({recvKotlin}, \"{methodName}\"{sendArgs})";
         }
 
         private string TranspileAssociationList(string inner)

@@ -625,6 +625,42 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         return Lookup(dict, "route") + "|" + Lookup(dict, "sample");
     }
 
+    private static void StartDesktopRotateCycle(Control control, TalkDSLWidget node)
+    {
+        if (node.GetProp("rotateCycle") is not System.Collections.IEnumerable raw || raw is string)
+            return;
+        var degrees = new List<double>();
+        foreach (var item in raw)
+        {
+            if (item is null) continue;
+            try
+            {
+                degrees.Add(Convert.ToDouble(item, System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch (FormatException)
+            {
+            }
+            catch (InvalidCastException)
+            {
+            }
+        }
+        if (degrees.Count == 0) return;
+        var ms = 300.0;
+        if (node.TryGetDoubleProp("rotateEvery", out var every) && every >= 50)
+            ms = every;
+        var index = 0;
+        control.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        control.RenderTransform = new RotateTransform(degrees[0]);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+        timer.Tick += (_, _) =>
+        {
+            index = (index + 1) % degrees.Count;
+            control.RenderTransform = new RotateTransform(degrees[index]);
+        };
+        control.DetachedFromVisualTree += (_, _) => timer.Stop();
+        timer.Start();
+    }
+
     private Control BuildControl(TalkDSLWidget node)
     {
         ApplyUserAppThemeFromNode(node);
@@ -2335,6 +2371,11 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                             src
                         };
                         var path = candidates.FirstOrDefault(File.Exists);
+                        if (path is not null && path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var png = System.IO.Path.ChangeExtension(path, ".png");
+                            path = File.Exists(png) ? png : null;
+                        }
                         if (path is not null) bmp = new Bitmap(path);
                     }
                 }
@@ -2368,6 +2409,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     control.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
                     control.RenderTransform = new RotateTransform(imageDegrees);
                 }
+                StartDesktopRotateCycle(control, node);
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -3318,6 +3360,11 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     source
                 };
                 var path = candidates.FirstOrDefault(File.Exists);
+                if (path is not null && path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+                {
+                    var png = System.IO.Path.ChangeExtension(path, ".png");
+                    path = File.Exists(png) ? png : null;
+                }
                 if (path is not null) bmp = new Bitmap(path);
             }
         }

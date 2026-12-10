@@ -5,6 +5,8 @@ alwaysApply: true
 
 # Sibling app repositories
 
+Tests for a ported app live in that app's repository. Do not add them under `tests/St2Native.Core.Tests`.
+
 Every application repository is cloned as a sibling of the TalkDSL folder:
 
 ```text

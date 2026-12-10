@@ -243,6 +243,12 @@ public static class MauiMigrator
             }
         }
 
+        foreach (var png in MauiSvgRaster.WritePngSiblings(assetsDir))
+        {
+            if (!copied.Contains(png, StringComparer.OrdinalIgnoreCase))
+                copied.Add(png);
+        }
+
         return copied.OrderBy(a => a, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
