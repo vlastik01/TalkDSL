@@ -424,6 +424,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
@@ -1045,6 +1046,11 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val stretch = node.stringProp(""alignment"").contains(""stretch"")
             val edge = node.dockEdge()
             val fontSize = node.doubleProp(""fontSize"", 0.0)
+            val bold = node.boolProp(""bold"")
+            val imageSource = node.stringProp(""imageSource"", """")
+            val contentLayout = node.stringProp(""contentLayout"", ""left"").removePrefix(""#"").lowercase()
+            val imageOnTop = contentLayout == ""top"" || contentLayout == ""bottom""
+            val minW = node.doubleProp(""minimumWidth"", 0.0)
             // Margin must be OUTSIDE height/width — Compose chain is outer→inner; height then
             // padding(top:110) collapses Play again to 0×0 (110 > 44).
             val buttonMod = when (edge) {
@@ -1054,7 +1060,8 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     node.marginMod().then(Modifier.fillMaxWidth()).then(node.boxSize())
                 else ->
                     node.marginMod()
-                        .then(if (stretch) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
+                        .then(if (stretch && minW <= 0.0) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
+                        .then(if (minW > 0.0) Modifier.widthIn(min = minW.dp) else Modifier)
                         .then(node.boxSize())
             }
             val label = @Composable {
@@ -1062,12 +1069,45 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     text = text,
                     color = fg,
                     fontSize = (if (fontSize > 0.0) fontSize else 16.0).sp,
+                    fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
                     letterSpacing = (node.doubleProp(""characterSpacing"", 0.0) / 100.0 * (if (fontSize > 0.0) fontSize else 16.0)).sp,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
+                    softWrap = true,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
+            }
+            val buttonBody = @Composable {
+                if (imageSource.isEmpty()) {
+                    label()
+                } else {
+                    val leaf = imageSource.substringAfterLast('/').substringAfterLast('\\')
+                    val drawableName = leaf.substringBeforeLast('.').lowercase().replace('-', '_').replace(Regex(""[^a-z0-9_]""), ""_"")
+                    val ctx = LocalContext.current
+                    val resId = remember(drawableName) {
+                        if (drawableName.isEmpty()) 0 else ctx.resources.getIdentifier(drawableName, ""drawable"", ctx.packageName)
+                    }
+                    val iconW = node.doubleProp(""imageWidth"", 56.0).dp
+                    val iconH = node.doubleProp(""imageHeight"", 56.0).dp
+                    val icon = @Composable {
+                        if (resId != 0) {
+                            Image(painter = painterResource(id = resId), contentDescription = leaf, modifier = Modifier.width(iconW).height(iconH))
+                        } else {
+                            Box(Modifier.width(iconW).height(iconH))
+                        }
+                    }
+                    if (imageOnTop) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (contentLayout != ""bottom"") icon()
+                            label()
+                            if (contentLayout == ""bottom"") icon()
+                        }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (contentLayout == ""right"") { label(); icon() } else { icon(); label() }
+                        }
+                    }
+                }
             }
             val stroke = parseComposeColor(node.colorProp(""borderColor""))
             val strokeW = node.doubleProp(""borderThickness"", 0.0)
@@ -1081,7 +1121,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     },
                     modifier = buttonMod.then(outlined),
                     contentPadding = padValues
-                ) { label() }
+                ) { buttonBody() }
             } else {
                 Button(
                     onClick = {
@@ -1095,7 +1135,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         contentColor = fg
                     ),
                     shape = shape
-                ) { label() }
+                ) { buttonBody() }
             }
         }
         ""TextField"" -> {
@@ -1179,6 +1219,10 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     onSearch = { fireSubmit() }
                 ),
                 // borderColor: idle; focusBorderColor: focused. Hide Material indicator under custom stroke.
+                shape = if (node.boolProp(""searchBar"")) RoundedCornerShape(10.dp) else RoundedCornerShape(0.dp),
+                leadingIcon = if (node.boolProp(""searchBar"")) {
+                    { Text(""⌕"", color = Color(0xFF8E8E93)) }
+                } else null,
                 colors = if (hideIndicator) {
                     TextFieldDefaults.colors(
                         focusedIndicatorColor = Color.Transparent,

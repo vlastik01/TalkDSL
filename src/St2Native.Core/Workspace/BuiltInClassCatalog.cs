@@ -667,6 +667,9 @@ public static class BuiltInClassCatalog
                 M("Grid", "columns:", "layout", false,
                     "\"Number of star columns.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "count"),
+                M("Grid", "columnWidths:", "layout", false,
+                    "\"Column tracks: 4*,3*,30,auto (star, pixel, or auto).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "trackList"),
                 M("Grid", "rows:", "layout", false,
                     "\"Number of star rows.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "count"),
@@ -1048,6 +1051,15 @@ public static class BuiltInClassCatalog
                 M("Button", "imageHeight:", "layout", false,
                     "\"Optional ImageSource height (default 48 when imageSource: is set).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "height"),
+                M("Button", "contentLayout:", "layout", false,
+                    "\"MAUI Button.ContentLayout position: #top stacks ImageSource above the caption.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "position"),
+                M("Button", "contentSpacing:", "layout", false,
+                    "\"Gap between Button image and caption (MAUI ContentLayout spacing).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("Button", "minimumWidth:", "sizing", false,
+                    "\"MAUI MinimumWidthRequest. The button may grow wider than this.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
                 M("Button", "tintColor:", "styling", false,
                     "\"Optional image tint (MAUI IconTintColorBehavior on ImageButton).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color"),
@@ -1112,7 +1124,9 @@ public static class BuiltInClassCatalog
                     "hundredthsOfEm"),
                 M("TextField", "placeholderColor:", "styling", false,
                     "\"MAUI PlaceholderColor for the empty hint.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "aColor")
+                    "aColor"),
+                M("TextField", "searchBar", "content", false,
+                    "\"MAUI SearchBar chrome: rounded field and a leading magnifier.\"\n    <primitive: #widgetFlag>\n    ^ self")
             }),
 
         new(
@@ -1188,7 +1202,7 @@ public static class BuiltInClassCatalog
             Name: "Image",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "source pressedSource aspectFit tintColor onTap",
+            InstanceVariableNames: "source pressedSource aspect aspectFit tintColor onTap",
             Comment: "Displays a local asset or remote image. tintColor: mirrors MAUI IconTintColorBehavior; pressedSource: mirrors ImageTouchBehavior.",
             IsWidget: true,
             Methods: new[]
@@ -1205,6 +1219,9 @@ public static class BuiltInClassCatalog
                 M("Image", "onTap:", "events", false,
                     "\"Optional tap handler (ImageButton parity).\"\n    <primitive: #widgetOnTap>\n    ^ self",
                     "actionBlock"),
+                M("Image", "aspect:", "layout", false,
+                    "\"MAUI Aspect. #fill crops to the bounds (AspectFill). #fit letterboxes (AspectFit).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "fitOrFill"),
                 M("Image", "aspectFit", "layout", false,
                     "\"Scale the image uniformly to fit within its bounds.\"\n    <primitive: #widgetFlag>\n    ^ self"),
                 M("Image", "rotation:", "styling", false,
@@ -1316,6 +1333,23 @@ public static class BuiltInClassCatalog
                     "\"Preferred width.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
                 M("Path", "height:", "sizing", false,
                     "\"Preferred height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels")
+            }),
+
+        new(
+            Name: "DoughnutChart",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "slices width height",
+            Comment: "MAUI SfCircularChart doughnut. slices: is a list of #{ #title #value #color }. Arcs start at 3 o'clock and run clockwise; labels sit outside the ring.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("DoughnutChart", "slices:", "content", false,
+                    "\"Slice dicts: #title, #value (or #count), #color.\"\n    <primitive: #widgetProp>\n    ^ self", "sliceList"),
+                M("DoughnutChart", "width:", "sizing", false,
+                    "\"Chart width, including outside labels.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("DoughnutChart", "height:", "sizing", false,
+                    "\"Chart height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels")
             }),
 
         new(

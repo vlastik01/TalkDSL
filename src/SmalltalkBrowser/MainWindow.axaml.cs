@@ -740,7 +740,9 @@ public class LiveDesktopAppWindow : Window
     /// <summary>Local + remote bitmaps keyed by source string (asset name or URL).</summary>
     private static readonly ConcurrentDictionary<string, Bitmap?> ImageCache =
         new(StringComparer.OrdinalIgnoreCase);
-    private static readonly HttpClient ImageHttp = new() { Timeout = TimeSpan.FromSeconds(8) };
+    // Recipe sites (cookieandkate, wellplated, …) answer 403 to the default HttpClient
+    // and 200 once the request looks like a browser. Without this, every remote Image stays a gray box.
+    private static readonly HttpClient ImageHttp = CreateImageHttp();
     private static int _imageReloadQueued;
 
     /// <summary>
@@ -1043,6 +1045,7 @@ public class LiveDesktopAppWindow : Window
     private void DispatchMessage(object? msg)
     {
         if (_isClosed) return;
+        TryLaunchExternalUrl(msg);
         var (nextModel, nextCmd) = StTransition.Unwrap(
             _workspace.Interpreter.SendMessage(_instance, "update:model:", msg, _model));
         _model = nextModel;
@@ -1051,6 +1054,44 @@ public class LiveDesktopAppWindow : Window
         _workspace.Interpreter.Debugger.ResetStepState();
         RenderCurrentModel();
         _effectRunner.Execute(nextCmd);
+    }
+
+    /// <summary>
+    /// MAUI <c>Launcher.OpenAsync</c> for a dispatched <c>#{ #type -&gt; #openUrl. #value -&gt; url }</c>.
+    /// Only http(s) URLs are opened.
+    /// </summary>
+    private static void TryLaunchExternalUrl(object? msg)
+    {
+        if (msg is not Dictionary<object, object?> dict)
+            return;
+        string? type = null;
+        string? url = null;
+        foreach (var kv in dict)
+        {
+            var key = kv.Key is StSymbol sym ? sym.Name : kv.Key?.ToString();
+            var value = kv.Value is StSymbol vs ? vs.Name : kv.Value?.ToString();
+            if (string.Equals(key, "type", StringComparison.Ordinal))
+                type = value;
+            else if (string.Equals(key, "value", StringComparison.Ordinal))
+                url = value;
+        }
+        if (!string.Equals(type, "openUrl", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(url))
+            return;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            return;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri)
+            {
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            // Leave the recipe page up if the browser cannot be launched.
+        }
     }
 
     /// <summary>
@@ -1390,9 +1431,16 @@ public class LiveDesktopAppWindow : Window
     /// </summary>
     private Control BuildStarGrid(StWidgetNode node)
     {
+        var columnSpec = PropAsString(GetProp(node, "columnWidths"));
         var cols = Math.Max(1, (int)GetDoubleProp(node, "columns", 1));
+        if (!string.IsNullOrWhiteSpace(columnSpec))
+        {
+            var declaredCols = columnSpec.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Length;
+            if (declaredCols > cols) cols = declaredCols;
+        }
         var rows = Math.Max(1, (int)GetDoubleProp(node, "rows", 1));
         var gap = GetDoubleProp(node, "spacing", 0);
+        var colLengths = ParseGridTracks(columnSpec, cols);
         var rowLengths = ParseGridTracks(PropAsString(GetProp(node, "rowHeights")), rows);
         var grid = new Grid
         {
@@ -1411,14 +1459,19 @@ public class LiveDesktopAppWindow : Window
         {
             if (c > 0 && gap > 0)
                 grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(gap, GridUnitType.Pixel)));
-            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            grid.ColumnDefinitions.Add(new ColumnDefinition(colLengths[c]));
         }
 
         foreach (var childNode in node.Children)
         {
             var child = BuildControl(childNode);
-            child.HorizontalAlignment = HorizontalAlignment.Stretch;
-            child.VerticalAlignment = VerticalAlignment.Stretch;
+            // A fixed width/height stays that size and centers in the cell (color swatch, icon button).
+            child.HorizontalAlignment = TryGetDoubleProp(childNode, "width", out _)
+                ? HorizontalAlignment.Center
+                : HorizontalAlignment.Stretch;
+            child.VerticalAlignment = TryGetDoubleProp(childNode, "height", out _)
+                ? VerticalAlignment.Center
+                : VerticalAlignment.Stretch;
             var row = Math.Max(0, (int)GetDoubleProp(childNode, "row", 0));
             var col = Math.Max(0, (int)GetDoubleProp(childNode, "column", 0));
             var rowSpan = Math.Max(1, (int)GetDoubleProp(childNode, "rowSpan", 1));
@@ -1472,6 +1525,10 @@ public class LiveDesktopAppWindow : Window
                          System.Globalization.CultureInfo.InvariantCulture, out var weight) &&
                      weight > 0)
                 lengths[i] = new GridLength(weight, GridUnitType.Star);
+            else if (double.TryParse(token, System.Globalization.NumberStyles.Float,
+                         System.Globalization.CultureInfo.InvariantCulture, out var px) &&
+                     px >= 0)
+                lengths[i] = new GridLength(px, GridUnitType.Pixel);
             else
                 lengths[i] = GridLength.Star;
         }
@@ -1987,10 +2044,39 @@ public class LiveDesktopAppWindow : Window
                 var btnText = GetProp(node, "text")?.ToString() ?? "Button";
                 var imageSource = PropAsString(GetProp(node, "imageSource"));
                 var hasImage = !string.IsNullOrWhiteSpace(imageSource);
+                var layoutRaw = (PropAsString(GetProp(node, "contentLayout")) ?? "left")
+                    .Trim().TrimStart('#').ToLowerInvariant();
+                var imageOnTop = layoutRaw is "top" or "bottom";
+                var imageAfter = layoutRaw is "right" or "bottom";
+                var contentGap = TryGetDoubleProp(node, "contentSpacing", out var declaredGap)
+                    ? declaredGap
+                    : (imageOnTop ? 0 : 10);
+                TextBlock MakeButtonLabel()
+                {
+                    var fontSize = GetDoubleProp(node, "fontSize", 14);
+                    var label = new TextBlock
+                    {
+                        Text = btnText,
+                        Foreground = fgBrush,
+                        FontSize = fontSize,
+                        FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
+                        FontStyle = HasFlag(node, "italic") ? FontStyle.Italic : FontStyle.Normal,
+                        TextAlignment = TextAlignment.Center,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        // MAUI CharacterSpacing is in 1/100 em.
+                        LetterSpacing = TryGetDoubleProp(node, "characterSpacing", out var tracking)
+                            ? fontSize * tracking / 100.0
+                            : 0
+                    };
+                    if (ResolveWorkspaceFontFamily(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } btnFont)
+                        label.FontFamily = btnFont;
+                    return label;
+                }
                 Control btnContent;
                 if (hasImage)
                 {
-                    // MAUI Button ImageSource is visually ~56–64 on Catalyst/desktop samples.
+                    // MAUI Button ImageSource is visually ~56–64 unless imageWidth:/imageHeight: say otherwise.
                     var iconW = TryGetDoubleProp(node, "imageWidth", out var iw) ? iw : 56;
                     var iconH = TryGetDoubleProp(node, "imageHeight", out var ih) ? ih : 56;
                     var icon = BuildImageVisual(
@@ -2004,43 +2090,31 @@ public class LiveDesktopAppWindow : Window
                     }
                     else
                     {
-                        var label = new TextBlock
-                        {
-                            Text = btnText,
-                            Foreground = fgBrush,
-                            VerticalAlignment = VerticalAlignment.Center
-                        };
+                        // ContentLayout Top,0 stacks the image above the caption (category tiles).
                         var row = new StackPanel
                         {
-                            Orientation = Orientation.Horizontal,
-                            Spacing = 10,
-                            // MAUI Button HorizontalContentAlignment defaults to Center.
+                            Orientation = imageOnTop ? Orientation.Vertical : Orientation.Horizontal,
+                            Spacing = contentGap,
                             HorizontalAlignment = HorizontalAlignment.Center,
                             VerticalAlignment = VerticalAlignment.Center
                         };
-                        row.Children.Add(icon);
-                        row.Children.Add(label);
+                        var label = MakeButtonLabel();
+                        if (imageAfter)
+                        {
+                            row.Children.Add(label);
+                            row.Children.Add(icon);
+                        }
+                        else
+                        {
+                            row.Children.Add(icon);
+                            row.Children.Add(label);
+                        }
                         btnContent = row;
                     }
                 }
                 else
                 {
-                    var label = new TextBlock
-                    {
-                        Text = btnText,
-                        Foreground = fgBrush,
-                        FontSize = GetDoubleProp(node, "fontSize", 14),
-                        FontWeight = HasFlag(node, "bold") ? FontWeight.Bold : FontWeight.Normal,
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        // MAUI CharacterSpacing is in 1/100 em.
-                        LetterSpacing = TryGetDoubleProp(node, "characterSpacing", out var tracking)
-                            ? GetDoubleProp(node, "fontSize", 14) * tracking / 100.0
-                            : 0
-                    };
-                    if (ResolveWorkspaceFontFamily(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } btnFont)
-                        label.FontFamily = btnFont;
-                    btnContent = label;
+                    btnContent = MakeButtonLabel();
                 }
                 // MAUI Padding="20,0" + HeightRequest="44" must not apply uniform 20px vertical pad
                 // (that clips the label to ~4px). Prefer full thickness; HeightRequest → MinHeight.
@@ -2063,6 +2137,9 @@ public class LiveDesktopAppWindow : Window
                     // Match MAUI Button: stretch full width (ImageSource or text).
                     HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
                     MinHeight = btnMinHeight,
+                    MinWidth = TryGetDoubleProp(node, "minimumWidth", out var btnMinW) && btnMinW > 0
+                        ? btnMinW
+                        : 0,
                     BoxShadow = TryBuildAvatarBoxShadow(node, out var keyShadow) ? keyShadow : default,
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                     Child = btnContent
@@ -2117,6 +2194,12 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "DoughnutChart":
+            {
+                control = BuildDoughnutChart(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "EasingCard":
             {
                 control = BuildEasingCardControl(node);
@@ -2152,10 +2235,13 @@ public class LiveDesktopAppWindow : Window
                 };
                 if (HasFlag(node, "isPassword"))
                     tb.PasswordChar = '•';
-                if (TryGetDoubleProp(node, "padding", out var fieldPad))
-                    tb.Padding = new Avalonia.Thickness(fieldPad);
+                tb.Focusable = true;
+                tb.IsHitTestVisible = true;
+                tb.VerticalContentAlignment = VerticalAlignment.Center;
+                if (TryParseThickness(GetProp(node, "padding"), out var fieldPadTh))
+                    tb.Padding = fieldPadTh;
                 else
-                    tb.Padding = new Avalonia.Thickness(12, 10);
+                    tb.Padding = new Avalonia.Thickness(12, 8);
                 var bg = ParseBrush(GetProp(node, "backgroundColor"));
                 // Transparent Entry on white Live canvas is invisible — use MAUI-like field surface.
                 IBrush surface = bg is null || IsTransparentBrush(bg)
@@ -2293,7 +2379,12 @@ public class LiveDesktopAppWindow : Window
                         }, Avalonia.Threading.DispatcherPriority.Input);
                     };
                 }
-                control = tb;
+                if (TryGetDoubleProp(node, "cornerRadius", out var fieldCr))
+                    tb.CornerRadius = new Avalonia.CornerRadius(fieldCr);
+                // MAUI SearchBar: rounded field plus a leading magnifier. Placeholder color stays declared.
+                control = HasFlag(node, "searchBar")
+                    ? WrapSearchChrome(tb, new SolidColorBrush(Color.Parse("#8E8E93")))
+                    : tb;
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -2724,7 +2815,10 @@ public class LiveDesktopAppWindow : Window
         {
             // MAUI Button HeightRequest is a minimum; fixing Height + large Padding clips text
             // (BugSweeper Play again: padding 20,0 / height 44).
-            if (string.Equals(node.Kind, "Button", StringComparison.OrdinalIgnoreCase))
+            // Button and TextField height: is a minimum. A fixed Height clips the caret
+            // (SearchBar height 36 + padding leaves the editor with no hit target).
+            if (string.Equals(node.Kind, "Button", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(node.Kind, "TextField", StringComparison.OrdinalIgnoreCase))
                 result.MinHeight = Math.Max(result.MinHeight, height);
             else
                 result.Height = height;
@@ -3661,6 +3755,70 @@ public class LiveDesktopAppWindow : Window
         {
             Setters = { new Setter(TextBlock.ForegroundProperty, brush) }
         });
+    }
+
+    /// <summary>
+    /// MAUI SearchBar chrome: rounded fill plus a leading magnifier.
+    /// The icon is a sibling column, not a layer over the TextBox, so clicks and the caret reach the editor.
+    /// </summary>
+    private static Control WrapSearchChrome(TextBox tb, IBrush iconBrush)
+    {
+        if (tb.CornerRadius.TopLeft < 1)
+            tb.CornerRadius = new Avalonia.CornerRadius(10);
+        var fill = tb.Background ?? Brushes.Transparent;
+        var radius = tb.CornerRadius;
+        // The rounded shell owns the fill. A transparent editor still hit-tests across its column.
+        PinTextFieldSurface(tb, Brushes.Transparent);
+        tb.CornerRadius = new Avalonia.CornerRadius(0);
+        tb.BorderThickness = new Avalonia.Thickness(0);
+        tb.MinHeight = Math.Max(36, tb.MinHeight);
+        tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+        tb.VerticalAlignment = VerticalAlignment.Stretch;
+        var icon = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse("M9.5,3.5 a4.5,4.5 0 1 1 0,9 a4.5,4.5 0 1 1 0,-9 M12.8,12.2 L16.5,16"),
+            Stroke = iconBrush,
+            StrokeThickness = 1.5,
+            StrokeJoin = PenLineJoin.Round,
+            StrokeLineCap = PenLineCap.Round,
+            Width = 14,
+            Height = 14,
+            Stretch = Stretch.None,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        var gutter = new Border
+        {
+            Width = 28,
+            Background = Brushes.Transparent,
+            IsHitTestVisible = false,
+            Child = icon,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        Grid.SetColumn(gutter, 0);
+        Grid.SetColumn(tb, 1);
+        grid.Children.Add(gutter);
+        grid.Children.Add(tb);
+        var shell = new Border
+        {
+            Background = fill,
+            CornerRadius = radius,
+            Child = grid,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MinHeight = 36
+        };
+        shell.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(shell).Properties.IsLeftButtonPressed && !tb.IsFocused)
+                tb.Focus();
+        };
+        return shell;
     }
 
     private static bool TryParseDashArray(object? raw, out double[] dashes)
@@ -5377,6 +5535,162 @@ public class LiveDesktopAppWindow : Window
         return WorkspaceFontCollection.Resolve(_workspace.ProjectRoot, name);
     }
 
+    /// <summary>
+    /// MAUI SfCircularChart doughnut (DeveloperBalance task categories).
+    /// Slices start at 3 o'clock and run clockwise. Labels sit outside the ring.
+    /// </summary>
+    private Control BuildDoughnutChart(StWidgetNode node)
+    {
+        var slices = new List<(string Title, double Value, IBrush Brush)>();
+        if (GetProp(node, "slices") is System.Collections.IEnumerable rawSlices)
+        {
+            foreach (var item in rawSlices)
+            {
+                if (item is not Dictionary<object, object?> dict) continue;
+                var title = DoughnutField(dict, "title")?.ToString()?.TrimStart('#') ?? "";
+                if (string.IsNullOrWhiteSpace(title)) continue;
+                var valueRaw = DoughnutField(dict, "value") ?? DoughnutField(dict, "count");
+                if (valueRaw is null || !double.TryParse(
+                        Convert.ToString(valueRaw, System.Globalization.CultureInfo.InvariantCulture),
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var value) || value <= 0)
+                    continue;
+                var brush = ParseBrush(DoughnutField(dict, "color"))
+                            ?? new SolidColorBrush(Color.Parse("#512BD4"));
+                slices.Add((title, value, brush));
+            }
+        }
+
+        var width = TryGetDoubleProp(node, "width", out var w) ? w : 560;
+        var height = TryGetDoubleProp(node, "height", out var h) ? h : 250;
+        var canvas = new Canvas
+        {
+            Width = width,
+            Height = height,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            ClipToBounds = false
+        };
+        if (slices.Count == 0)
+            return canvas;
+
+        var total = slices.Sum(s => s.Value);
+        var cx = width / 2;
+        var cy = height / 2;
+        var outer = Math.Min(width, height) * 0.30;
+        var inner = outer * 0.68;
+        var labelBrush = new SolidColorBrush(Color.Parse(_userAppThemeIsDark ? "#C3C3C3" : "#0D0D0D"));
+        const double fontSize = 18;
+        var angle = 0.0;
+
+        Point OnCircle(double radius, double radians) =>
+            new(cx + radius * Math.Cos(radians), cy + radius * Math.Sin(radians));
+
+        foreach (var slice in slices)
+        {
+            var sweep = slice.Value / total * Math.PI * 2;
+            if (sweep >= Math.PI * 2) sweep = Math.PI * 2 - 0.001;
+            var a0 = angle;
+            var a1 = angle + sweep;
+            angle = a1;
+
+            var geo = new PathGeometry();
+            var fig = new PathFigure { StartPoint = OnCircle(outer, a0), IsClosed = true };
+            AddDoughnutArc(fig, OnCircle, outer, a0, a1, SweepDirection.Clockwise);
+            fig.Segments.Add(new LineSegment { Point = OnCircle(inner, a1) });
+            AddDoughnutArc(fig, OnCircle, inner, a1, a0, SweepDirection.CounterClockwise);
+            geo.Figures.Add(fig);
+            canvas.Children.Add(new Avalonia.Controls.Shapes.Path
+            {
+                Data = geo,
+                Fill = slice.Brush,
+                StrokeThickness = 0
+            });
+
+            var mid = (a0 + a1) / 2;
+            var edge = OnCircle(outer + 1, mid);
+            var right = Math.Cos(mid) >= 0;
+            var endX = right ? cx + outer + 28 : cx - outer - 28;
+            canvas.Children.Add(new Avalonia.Controls.Shapes.Line
+            {
+                StartPoint = edge,
+                EndPoint = new Point(endX, edge.Y),
+                Stroke = slice.Brush,
+                StrokeThickness = 3
+            });
+
+            var count = Math.Abs(slice.Value - Math.Round(slice.Value)) < 0.001
+                ? ((int)Math.Round(slice.Value)).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : slice.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            var text = slice.Title + ": " + count;
+            var label = new TextBlock
+            {
+                Text = text,
+                FontSize = fontSize,
+                Foreground = labelBrush
+            };
+            var textWidth = text.Length * fontSize * 0.52;
+            Canvas.SetLeft(label, right ? endX + 8 : endX - 8 - textWidth);
+            Canvas.SetTop(label, edge.Y - fontSize * 0.65);
+            canvas.Children.Add(label);
+        }
+
+        return canvas;
+    }
+
+    private static void AddDoughnutArc(
+        PathFigure figure,
+        Func<double, double, Point> onCircle,
+        double radius,
+        double from,
+        double to,
+        SweepDirection direction)
+    {
+        var delta = to - from;
+        var abs = Math.Abs(delta);
+        if (abs < 0.0001) return;
+        if (abs > Math.PI * 1.999)
+        {
+            var mid = from + delta / 2;
+            figure.Segments.Add(new ArcSegment
+            {
+                Point = onCircle(radius, mid),
+                Size = new Size(radius, radius),
+                SweepDirection = direction,
+                IsLargeArc = false
+            });
+            figure.Segments.Add(new ArcSegment
+            {
+                Point = onCircle(radius, to),
+                Size = new Size(radius, radius),
+                SweepDirection = direction,
+                IsLargeArc = false
+            });
+            return;
+        }
+
+        figure.Segments.Add(new ArcSegment
+        {
+            Point = onCircle(radius, to),
+            Size = new Size(radius, radius),
+            SweepDirection = direction,
+            IsLargeArc = abs > Math.PI
+        });
+    }
+
+    private static object? DoughnutField(Dictionary<object, object?> dict, string name)
+    {
+        foreach (var kv in dict)
+        {
+            var key = kv.Key is StSymbol sym
+                ? sym.Name
+                : kv.Key?.ToString()?.TrimStart('#');
+            if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
+                return kv.Value;
+        }
+        return null;
+    }
+
     private Control BuildPathControl(StWidgetNode node)
     {
         var data = PropAsString(GetProp(node, "data") ?? GetProp(node, "pathData")) ?? "";
@@ -6125,11 +6439,18 @@ public class LiveDesktopAppWindow : Window
     {
         var src = ResolveThemedString(PropAsString(GetProp(node, "source")) ?? "");
         var pressedSrc = ResolveThemedString(PropAsString(GetProp(node, "pressedSource")) ?? "");
-        var w = TryGetDoubleProp(node, "width", out var width) ? width : 56;
-        var h = TryGetDoubleProp(node, "height", out var height) ? height : 56;
+        var aspect = (PropAsString(GetProp(node, "aspect")) ?? "").Trim().TrimStart('#').ToLowerInvariant();
+        var fill = aspect is "fill" or "aspectfill";
+        var hasWidth = TryGetDoubleProp(node, "width", out var width);
+        var hasHeight = TryGetDoubleProp(node, "height", out var height);
+        // aspect: #fill is MAUI AspectFill: stretch to the parent and crop, instead of a 56px thumbnail.
+        var w = hasWidth ? width : (fill ? double.NaN : 56);
+        var h = hasHeight ? height : (fill ? double.NaN : 56);
         var tint = ParseBrush(GetProp(node, "tintColor") ?? GetProp(node, "color"));
-        var visual = BuildImageVisual(src, w, h, tint);
-        visual.HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center);
+        var visual = BuildImageVisual(src, w, h, tint, fill);
+        visual.HorizontalAlignment = fill && !hasWidth
+            ? HorizontalAlignment.Stretch
+            : ResolveHorizontalAlignment(node, HorizontalAlignment.Center);
         visual.VerticalAlignment = VerticalAlignment.Center;
         ApplyRotation(visual, node);
         var tap = GetProp(node, "onTap") ?? node.OnTap;
@@ -6145,7 +6466,7 @@ public class LiveDesktopAppWindow : Window
             // Keep both images mounted and toggle Opacity. Swapping Border.Child on press
             // raises PointerExited and immediately snaps back to idle (no "pressed down" look).
             var idleVisual = visual;
-            var pressedVisual = BuildImageVisual(pressedSrc!, w, h, tint);
+            var pressedVisual = BuildImageVisual(pressedSrc!, w, h, tint, fill);
             pressedVisual.Opacity = 0;
             idleVisual.Opacity = 1;
             var layer = new Grid
@@ -6175,11 +6496,11 @@ public class LiveDesktopAppWindow : Window
             Background = Brushes.Transparent,
             Child = content,
             Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Width = w,
-            Height = h
+            HorizontalAlignment = fill && !hasWidth ? HorizontalAlignment.Stretch : HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
         };
+        if (!double.IsNaN(w)) hit.Width = w;
+        if (!double.IsNaN(h)) hit.Height = h;
 
         if (showPressed is not null && showIdle is not null)
         {
@@ -6314,20 +6635,20 @@ public class LiveDesktopAppWindow : Window
         };
     }
 
-    private Control BuildImageVisual(string source, double width, double height, IBrush? tint)
+    private Control BuildImageVisual(string source, double width, double height, IBrush? tint, bool fill = false)
     {
         var bmp = TryResolveBitmap(source);
+        var stretch = fill ? Stretch.UniformToFill : Stretch.Uniform;
         if (bmp is null)
         {
-            return new Border
+            var placeholder = new Border
             {
-                Width = width,
-                Height = height,
                 Background = new SolidColorBrush(Color.Parse("#E5E5EA")),
                 CornerRadius = new Avalonia.CornerRadius(6),
+                ClipToBounds = true,
                 Child = new TextBlock
                 {
-                    Text = string.IsNullOrWhiteSpace(source) ? "[Image]" : Path.GetFileName(source),
+                    Text = string.IsNullOrWhiteSpace(source) ? "[Image]" : Path.GetFileName(source.Split('?')[0]),
                     FontSize = 10,
                     Foreground = new SolidColorBrush(Color.Parse("#8E8E93")),
                     HorizontalAlignment = HorizontalAlignment.Center,
@@ -6336,32 +6657,37 @@ public class LiveDesktopAppWindow : Window
                     TextAlignment = TextAlignment.Center
                 }
             };
+            if (!double.IsNaN(width)) placeholder.Width = width;
+            if (!double.IsNaN(height)) placeholder.Height = height;
+            return placeholder;
         }
 
         if (tint is null || IsTransparentBrush(tint))
         {
-            return new Avalonia.Controls.Image
+            var image = new Avalonia.Controls.Image
             {
                 Source = bmp,
-                Width = width,
-                Height = height,
-                Stretch = Stretch.Uniform
+                Stretch = stretch
             };
+            if (!double.IsNaN(width)) image.Width = width;
+            if (!double.IsNaN(height)) image.Height = height;
+            return image;
         }
 
         // Solid tint via OpacityMask — matches IconTintColorBehavior for monochrome icons.
-        return new Avalonia.Controls.Shapes.Rectangle
+        var tinted = new Avalonia.Controls.Shapes.Rectangle
         {
-            Width = width,
-            Height = height,
             Fill = tint,
             OpacityMask = new ImageBrush(bmp)
             {
-                Stretch = Stretch.Uniform,
+                Stretch = stretch,
                 AlignmentX = Avalonia.Media.AlignmentX.Center,
                 AlignmentY = Avalonia.Media.AlignmentY.Center
             }
         };
+        if (!double.IsNaN(width)) tinted.Width = width;
+        if (!double.IsNaN(height)) tinted.Height = height;
+        return tinted;
     }
 
     private Bitmap? TryResolveBitmap(string source)
@@ -6483,16 +6809,49 @@ public class LiveDesktopAppWindow : Window
         return candidates.FirstOrDefault(File.Exists);
     }
 
+    private static HttpClient CreateImageHttp()
+    {
+        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+        // Prefer JPEG/PNG. Unsplash answers image/avif when it is listed first, and Avalonia cannot decode AVIF
+        // (the card then stays a gray filename box). WebP from recipe blogs does decode.
+        http.DefaultRequestHeaders.Accept.ParseAdd("image/jpeg,image/png,image/webp,image/*;q=0.8,*/*;q=0.5");
+        return http;
+    }
+
     private async Task PrefetchRemoteImageAsync(string key, Uri uri)
     {
         if (!ImageCache.TryAdd(key, null))
             return; // already loading or cached
+        byte[] bytes;
         try
         {
-            var bytes = await ImageHttp.GetByteArrayAsync(uri).ConfigureAwait(false);
-            await using var ms = new MemoryStream(bytes);
-            var bmp = new Bitmap(ms);
-            ImageCache[key] = bmp;
+            bytes = await ImageHttp.GetByteArrayAsync(uri).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Drop the placeholder so a later render can retry. A stored null would stick forever.
+            ImageCache.TryRemove(key, out _);
+            return;
+        }
+
+        // Decode on the UI thread. A bitmap built on the pool often paints blank after the reload.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed)
+                return;
+            try
+            {
+                using var ms = new MemoryStream(bytes);
+                ImageCache[key] = new Bitmap(ms);
+            }
+            catch
+            {
+                ImageCache.TryRemove(key, out _);
+                return;
+            }
+
             if (Interlocked.Exchange(ref _imageReloadQueued, 1) == 0)
             {
                 Dispatcher.UIThread.Post(() =>
@@ -6502,11 +6861,7 @@ public class LiveDesktopAppWindow : Window
                         RenderCurrentModel();
                 });
             }
-        }
-        catch
-        {
-            ImageCache[key] = null;
-        }
+        });
     }
 
     private static string? PropAsString(object? value)

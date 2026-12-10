@@ -3093,6 +3093,65 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic partial class TypewriterChromePage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
+            "RecipeCategoryChrome" => (
+                "RecipeCategoryChromePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.RecipeCategoryChromePage">
+                    <ContentPage.Resources>
+                        <ResourceDictionary>
+                            <Style x:Key="RecipeCategoryButtonStyle" TargetType="Button">
+                                <Setter Property="TextColor" Value="{AppThemeBinding Dark=White, Light=#176515}" />
+                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Dark=#2A2A2A, Light=#F7F7F7}" />
+                                <Setter Property="ContentLayout" Value="Top,0" />
+                                <Setter Property="FontAttributes" Value="Bold" />
+                                <Setter Property="Padding" Value="5,15" />
+                                <Setter Property="FontSize" Value="24" />
+                                <Setter Property="MinimumWidthRequest" Value="150" />
+                            </Style>
+                            <Style TargetType="SearchBar">
+                                <Setter Property="PlaceholderColor" Value="{AppThemeBinding Dark=LightGray, Light=#176515}" />
+                                <Setter Property="FontSize" Value="14" />
+                            </Style>
+                        </ResourceDictionary>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout>
+                        <SearchBar Placeholder="Search recipes" />
+                        <Button Text="Breakfast" ImageSource="breakfast.png" Style="{StaticResource RecipeCategoryButtonStyle}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class RecipeCategoryChromePage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "DoughnutChart" => (
+                "DoughnutChartPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:chart="clr-namespace:Syncfusion.Maui.Toolkit.Charts;assembly=Syncfusion.Maui.Toolkit"
+                             x:Class="Test.DoughnutChartPage">
+                    <chart:SfCircularChart HeightRequest="250">
+                        <chart:DoughnutSeries ItemsSource="{Binding TodoCategoryData}" />
+                    </chart:SfCircularChart>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class DoughnutChartPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "ImageAspectFill" => (
+                "ImageAspectFillPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.ImageAspectFillPage">
+                    <Image Source="https://example.com/recipe.jpg" Aspect="AspectFill" HeightRequest="220" />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class ImageAspectFillPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 

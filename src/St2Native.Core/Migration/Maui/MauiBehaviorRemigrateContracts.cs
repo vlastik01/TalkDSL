@@ -754,6 +754,29 @@ public static class MauiBehaviorRemigrateContracts
                 "rotation: -8"
             ],
             []),
+        new(
+            "RecipeCategoryChrome",
+            [
+                "contentLayout: #top",
+                "contentSpacing: 0",
+                "minimumWidth: 150",
+                "fontSize: 24",
+                "searchBar",
+                "placeholderColor:"
+            ],
+            []),
+        new(
+            "ImageAspectFill",
+            [
+                "aspect: #fill"
+            ],
+            []),
+        new(
+            "DoughnutChart",
+            [
+                "DoughnutChart new"
+            ],
+            []),
     ];
 
     /// <summary>

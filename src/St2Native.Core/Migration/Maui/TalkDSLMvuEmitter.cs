@@ -1752,6 +1752,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "CollectionView" or "ListView" or "CarouselView" => "ListView",
             "Picker" => "Picker",
             "Image" => "Image",
+            "SfCircularChart" => "DoughnutChart",
             "BoxView" or "Line" => "Spacer",
             _ => null
         };
@@ -1871,6 +1872,31 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 else if (node.Attributes.TryGetValue("Source", out var btnImgSrc) ||
                     node.Attributes.TryGetValue("ImageSource", out btnImgSrc))
                     cascades.Add($"imageSource: {MauiNaming.EscapeSmalltalkString(btnImgSrc)}");
+                if (node.Attributes.TryGetValue("ContentLayout", out var contentLayout) &&
+                    !string.IsNullOrWhiteSpace(contentLayout))
+                {
+                    var layoutParts = contentLayout.Split(',');
+                    var position = layoutParts[0].Trim().ToLowerInvariant();
+                    var layoutSymbol = position switch
+                    {
+                        "top" => "#top",
+                        "bottom" => "#bottom",
+                        "right" => "#right",
+                        "left" => "#left",
+                        _ => null
+                    };
+                    if (layoutSymbol is not null)
+                        cascades.Add($"contentLayout: {layoutSymbol}");
+                    if (layoutParts.Length > 1 &&
+                        double.TryParse(layoutParts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var layoutGap))
+                    {
+                        cascades.Add($"contentSpacing: {layoutGap.ToString(CultureInfo.InvariantCulture)}");
+                    }
+                }
+                if (TryExtractFirstNumber(node, "MinimumWidthRequest", out var minWidth) &&
+                    double.TryParse(minWidth, NumberStyles.Float, CultureInfo.InvariantCulture, out var minWidthValue) &&
+                    minWidthValue > 0)
+                    cascades.Add($"minimumWidth: {minWidth}");
                 if (TryExtractColor(node, "tintColor", out var btnTint) ||
                     TryExtractColor(node, "TintColor", out btnTint))
                     cascades.Add($"tintColor: {btnTint}");
@@ -1907,6 +1933,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
             case "TextField":
             {
+                if (node.ElementName.Equals("SearchBar", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("searchBar");
                 if (node.Bindings.TryGetValue("Text", out var textBinding) && textBinding.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(textBinding.Path);
@@ -2260,9 +2288,14 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 if (node.Attributes.TryGetValue("pressedSource", out var pressed) ||
                     node.Attributes.TryGetValue("PressedImageSource", out pressed))
                     cascades.Add($"pressedSource: {MauiNaming.EscapeSmalltalkString(pressed)}");
-                if (node.Attributes.TryGetValue("Aspect", out var aspect) &&
-                    aspect.Contains("Fit", StringComparison.OrdinalIgnoreCase))
-                    cascades.Add("aspectFit");
+                if (node.Attributes.TryGetValue("Aspect", out var aspect))
+                {
+                    // AspectFill contains "Fit", so Fill has to win.
+                    if (aspect.Contains("Fill", StringComparison.OrdinalIgnoreCase))
+                        cascades.Add("aspect: #fill");
+                    else if (aspect.Contains("Fit", StringComparison.OrdinalIgnoreCase))
+                        cascades.Add("aspectFit");
+                }
                 if (TryExtractFirstNumber(node, "Rotation", out var imageRotation))
                     cascades.Add($"rotation: {imageRotation}");
                 if (TryExtractColor(node, "tintColor", out var imgTint) ||
