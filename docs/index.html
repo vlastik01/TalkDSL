@@ -347,6 +347,11 @@
         </a>
       </li>
       <li>
+        <a href="user_guide.html#sibling-repos">
+          <strong>Sibling app repositories</strong>
+          <em>Layout</em>
+          <span>Clone each app next to TalkDSL. Tests and commits stay in that app.</span>
+        </a>
         <a href="https://github.com/vlastik01/TalkDSL/blob/main/README.md">
           <strong>README on GitHub</strong>
           <em>Repo</em>
@@ -358,7 +363,12 @@
 
   <section class="section" id="example">
     <h2>Shape of an app</h2>
-    <p>State changes stay in <code>update:model:</code>. The view only declares widgets and dispatches messages.</p>
+    <p>
+      Clone each application repository next to the TalkDSL folder. The migrated workspace and its tests
+      stay in that repository, under <code>{App}-TalkDSL/Shared</code> and <code>{App}-TalkDSL/Tests</code>.
+      Commit TalkDSL and the application separately.
+      State changes stay in <code>update:model:</code>. The view only declares widgets and dispatches messages.
+    </p>
     <pre class="code-block"><code><span class="c">CounterApp >> update: msg model: model [</span>
     ^ msg match: #{
         <span class="k">#increment</span> -> [ model at: #count putImmutable: ((model at: #count) + 1) ].

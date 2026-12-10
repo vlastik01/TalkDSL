@@ -171,6 +171,7 @@
       <a href="#emitters">8. Emitters &amp; Interop</a>
       <a href="#maui-migrator">9. MAUI Migrator &amp; Routing</a>
       <a href="#maui-catalog">9b. Resolved Catalog &amp; Remigrate</a>
+      <a href="#sibling-repos">9c. Sibling App Repositories</a>
       <a href="#visual-designer">10. Visual Designer</a>
       <a href="#browser">11. SmalltalkBrowser &amp; CLI</a>
     </div>
@@ -635,6 +636,30 @@ AsyncTimerProject class &gt;&gt; spec [
         messages must be wrapped as <code>#{ #type -&gt; #sampleMsg. #msg -&gt; … }</code> and forwarded.
         When Live launches the page class as root, the page must also unwrap <code>#sampleMsg</code> or
         the delayed tick never reaches the intended branch (e.g. <code>#openedEventTick</code>).
+      </p>
+    </section>
+
+    <section id="sibling-repos">
+      <h2>9c. Sibling Application Repositories</h2>
+      <p>
+        Application checkouts sit next to the TalkDSL folder. TalkDSL does not vendor those repositories.
+        Each one is committed on its own.
+      </p>
+      <pre>FabulousProjects/
+  TalkDSL-complete/
+  maui-samples/
+  AcmeApp/</pre>
+      <p>
+        App-specific interpreter tests live in the application repository at
+        <code>{AppRepo}/**/{App}-TalkDSL/Tests/*.cs</code>, beside <code>Shared/</code>.
+        <code>tests/St2Native.Core.Tests/include-sibling-app-tests.py</code> runs before
+        <code>CoreCompile</code> and adds those files from every sibling that has a <code>.git</code> directory.
+        <code>SiblingAppCheckout</code> resolves <code>{App}-TalkDSL</code> the same way at runtime.
+        <code>OptionalSiblingAppFact</code> skips a test when that sibling folder is missing.
+      </p>
+      <p>
+        Host, interpreter, catalog, and remigrate changes stay in the TalkDSL repository.
+        <code>Shared/*.st</code> and <code>Tests/*.cs</code> for a migrated app stay in the application repository.
       </p>
     </section>
 

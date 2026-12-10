@@ -159,6 +159,7 @@
       <a href="#desktop-nuget">8. Desktop &amp; NuGet</a>
       <a href="#maui-migration">9. Migrating MAUI Apps</a>
       <a href="#maui-gaps-catalog">9b. Gaps, Catalog &amp; Remigrate</a>
+      <a href="#sibling-repos">9c. Sibling App Repositories</a>
       <a href="#cli">10. CLI &amp; Native Runners</a>
     </div>
   </nav>
@@ -733,6 +734,46 @@ dotnet run --project src/SmalltalkBrowser -- MauiSamples/SimpleFlyoutMaui/Simple
         and Return Result (<code>DisplayAlert</code> stand-in after CLOSE / outside dismiss) are covered by
         bundled gaps + the <code>Popups</code> remigrate contract.
       </div>
+    </section>
+
+    <section id="sibling-repos">
+      <h2>9c. Sibling App Repositories</h2>
+      <p>
+        An application repository is its own Git checkout. Clone it as a <strong>sibling of the TalkDSL folder</strong>,
+        not inside TalkDSL and not in an arbitrary directory.
+      </p>
+      <pre>FabulousProjects/
+  TalkDSL-complete/          TalkDSL repository
+  maui-samples/              application repository
+  AcmeApp/                   another application repository</pre>
+      <p>
+        Migration output stays in the application repository, next to the original MAUI project when that project
+        lives in a samples tree:
+      </p>
+      <pre>maui-samples/11.0/Apps/WordPuzzle/WordPuzzle-TalkDSL/
+  Shared/WordPuzzle.st
+  Tests/WordPuzzleLogicTests.cs
+  Projects/
+  Assets/
+
+AcmeApp/AcmeApp-TalkDSL/
+  Shared/
+  Tests/AcmeAppLogicTests.cs</pre>
+      <p>
+        <code>Tests</code> is a sibling of <code>Shared</code>. Those C# files belong to the application repository.
+        They are not stored under <code>tests/St2Native.Core.Tests</code>.
+      </p>
+      <p>
+        When TalkDSL runs <code>dotnet test</code>, <code>St2Native.Core.Tests.csproj</code> looks at every
+        sibling Git repository and compiles <code>**/{App}-TalkDSL/Tests/**/*.cs</code> into the TalkDSL test
+        assembly. A checkout that is not a sibling is ignored. A TalkDSL clone with no sibling app repositories
+        still builds; those app tests are simply absent.
+      </p>
+      <p>
+        Mark an app test with <code>[OptionalSiblingAppFact("WordPuzzle")]</code> and open the workspace with
+        <code>SiblingAppCheckout.App("WordPuzzle")</code>. Commit the TalkDSL repository and the application
+        repository separately. A commit in one does not record files in the other.
+      </p>
     </section>
 
     <section id="cli">
