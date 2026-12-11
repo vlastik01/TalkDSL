@@ -20,7 +20,7 @@
                   Width="190"
                   ItemsSource="{Binding EmissionModeOptions}"
                   SelectedItem="{Binding SelectedEmissionModeOption}"
-                  ToolTip.Tip="Existing keeps #sourceLocation / #line / // Source: maps back to .st; Pure Native emits clean native sources"/>
+                  ToolTip.Tip="Existing keeps source maps back to .st. Pure Native strips them. Release also turns literal message symbols into Msg objects."/>
         <Button Content="Save (Ctrl+S)"
                 Command="{Binding SaveMethodCommand}"/>
         <Button Name="RunDesktopAppButton"

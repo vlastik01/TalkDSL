@@ -152,7 +152,8 @@ public partial class SystemBrowserViewModel : ObservableObject
     public ObservableCollection<string> EmissionModeOptions { get; } = new()
     {
         "Existing (source maps)",
-        "Pure Native (Clean)"
+        "Pure Native (Clean)",
+        "Release (Msg objects)"
     };
     public ObservableCollection<DeployDevice> DeployDevices { get; } = new();
     private readonly Dictionary<DeployTargetOs, string> _lastDeviceByOs = new();
@@ -340,9 +341,12 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     partial void OnSelectedEmissionModeOptionChanged(string? value)
     {
-        Workspace.EmissionMode = value is not null && value.StartsWith("Pure Native", StringComparison.Ordinal)
-            ? NativeEmissionMode.PureNative
-            : NativeEmissionMode.Existing;
+        Workspace.EmissionMode = value switch
+        {
+            not null when value.StartsWith("Pure Native", StringComparison.Ordinal) => NativeEmissionMode.PureNative,
+            not null when value.StartsWith("Release", StringComparison.Ordinal) => NativeEmissionMode.Release,
+            _ => NativeEmissionMode.Existing
+        };
         RefreshPreviews();
         StatusMessage = $"Emission mode: {Workspace.EmissionMode}";
     }

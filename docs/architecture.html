@@ -446,6 +446,20 @@ AsyncTimerProject class &gt;&gt; spec [
         Both C# emitters share <code>CSharpTranspiler.cs</code> (<code>CSharpMethodBodyTranspiler</code> and
         <code>CSharpCodegenHelpers</code>).
       </p>
+      <p>
+        <code>NativeEmissionMode</code> selects what those emitters write.
+        <strong>Existing</strong> (<code>--debug</code> or <code>--existing</code>, the default) keeps source maps
+        and emits message symbols as <code>TalkDSLSymbol</code>.
+        <strong>PureNative</strong> (<code>--pure-native</code>) drops source maps, banners, and
+        <code>TalkDSLDevInspector</code>, and still emits symbols.
+        <strong>Release</strong> (<code>--release</code>) strips the same debug hooks and rewrites literal MVU
+        message symbols into a <code>Msg</code> type: <code>sealed class Msg</code> with <code>data object</code>
+        cases in Kotlin, an <code>enum Msg</code> in Swift, and a <code>Msg</code> class in C#.
+        <code>ReleaseMessageCatalog</code> collects those names from <code>match:</code> keys,
+        <code>dispatch value:</code>, <code>msg ==</code>, <code>Cmd</code> <code>msg:</code>, and
+        <code>#type -&gt;</code>. The <code>#_</code> wildcard and model keys stay symbols.
+        A <code>&lt;primitive&gt;</code> is not a Smalltalk body, so a source map never enters it.
+      </p>
       <table>
         <thead>
           <tr>
@@ -718,7 +732,7 @@ AsyncTimerProject class &gt;&gt; spec [
       <h2>11. SmalltalkBrowser &amp; CLI (<code>st2native</code>)</h2>
       <ul>
         <li><strong><code>SmalltalkBrowser</code> (Avalonia UI):</strong> Dark workbench theme (<code>#121215</code> canvas, <code>#1B1B20</code> panels, <code>#0A0A0D</code> chrome). Four-pane browser (<strong>Packages</strong>, <strong>Classes (Inheritance)</strong> with <strong>Built-ins</strong> / <strong>Class Side</strong> / <strong>Class Def</strong> controls and <strong>+ Class</strong>, <strong>Protocols</strong> with <strong>+ Protocol</strong>, and <strong>Methods</strong> with <strong>+ Method</strong>), surgical <code>Ctrl+S</code> / <code>Cmd+S</code> saving, Visual Designer + lower workspace tabs (<strong>Smalltalk Source (.st)</strong>, extraction manifest, four extracted target previews, <strong>Workspace (Print It: Ctrl+P)</strong>, <strong>Debugger</strong>, and <strong>Transcript &amp; Trace</strong>), <strong>&#9654; Run Desktop App</strong> launching the live SplitView-capable host, <strong>Import MAUI...</strong> for folder migration, and <strong>&#9654; Resume Device</strong> plus inspector status for Android WebSocket halts on <code>:5199/inspector</code>.</li>
-        <li><strong><code>St2Native.Cli</code> (<code>st2native</code>):</strong> Supports one-shot expression evaluation with optional execution tracing (<code>st2native eval [--trace] &lt;projectDir&gt; "&lt;expr&gt;"</code>), automated MAUI migration with Flyout routing (<code>st2native migrate-maui &lt;mauiProjectDir&gt; [outputDir] [--build]</code>; exit <code>0</code> promoted, <code>3</code> escalated to Flyout agent, <code>2</code> validation failure), and declarative project extraction + multi-target code generation into <code>Generated/&lt;ProjectName&gt;/</code>.</li>
+        <li><strong><code>St2Native.Cli</code> (<code>st2native</code>):</strong> Supports one-shot expression evaluation with optional execution tracing (<code>st2native eval [--trace] &lt;projectDir&gt; "&lt;expr&gt;"</code>), automated MAUI migration with Flyout routing (<code>st2native migrate-maui &lt;mauiProjectDir&gt; [outputDir] [--build]</code>; exit <code>0</code> promoted, <code>3</code> escalated to Flyout agent, <code>2</code> validation failure), and declarative project extraction + multi-target code generation into <code>Generated/&lt;ProjectName&gt;/</code>. Emission flags are <code>--debug</code> / <code>--existing</code> (source maps, symbols), <code>--pure-native</code> (no maps, symbols), and <code>--release</code> (no maps, <code>Msg</code> objects). The browser emission dropdown matches those three modes.</li>
       </ul>
       <div class="callout">
         <strong>Parity Guarantee:</strong> All computation expression desugaring, selector normalization, widget

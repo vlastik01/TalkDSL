@@ -12,6 +12,7 @@ public class KotlinEmitter
 {
     private readonly SelectorMapper _mapper;
     private readonly NativeEmissionMode _mode;
+    private IReadOnlyList<string>? _releaseMessages;
 
     private static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
     {
@@ -95,6 +96,11 @@ public class KotlinEmitter
             i.EndsWith(".OfflineSyncEngine", StringComparison.Ordinal));
 
         EmitKotlinRuntime(sb, includeFallbackOfflineSyncEngine: !hasOfflineSyncImport);
+        _releaseMessages = EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
+            ? ReleaseMessageCatalog.Collect(methods)
+            : null;
+        if (_releaseMessages is not null)
+            ReleaseMessageCatalog.EmitKotlin(sb, _releaseMessages);
 
         var workspaceClassNames = classes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var filteredClasses = classes
@@ -253,7 +259,8 @@ object TalkDSLDevInspector {
             sourceName,
             m.StartLine,
             m.BodySource,
-            _mode);
+            _mode,
+            _releaseMessages);
 
         var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
         if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
@@ -1993,6 +2000,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
         private readonly int _startLine;
         private readonly string _body;
         private readonly NativeEmissionMode _mode;
+        private readonly IReadOnlyList<string>? _releaseMessages;
         private int _tempCounter;
 
         public MethodBodyTranspiler(
@@ -2006,7 +2014,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             string sourceFile,
             int startLine,
             string body,
-            NativeEmissionMode mode = NativeEmissionMode.Existing)
+            NativeEmissionMode mode = NativeEmissionMode.Existing,
+            IReadOnlyList<string>? releaseMessages = null)
         {
             _mapper = mapper;
             _workspaceClasses = workspaceClasses;
@@ -2019,6 +2028,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             _startLine = startLine;
             _body = body;
             _mode = mode;
+            _releaseMessages = releaseMessages;
         }
 
         private int HaltSourceLine()
@@ -2294,7 +2304,13 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             // Symbol literal `#foo`
             if (expr.StartsWith('#') && Regex.IsMatch(expr, @"^#[A-Za-z0-9_]+$"))
-                return $"TalkDSLSymbol({EscapeKotlinString(expr[1..])})";
+            {
+                var symbol = expr[1..];
+                if (EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
+                    && ReleaseMessageCatalog.Contains(_releaseMessages, symbol))
+                    return $"Msg.{ReleaseMessageCatalog.Pascal(symbol)}";
+                return $"TalkDSLSymbol({EscapeKotlinString(symbol)})";
+            }
 
             // Numeric literal
             if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))

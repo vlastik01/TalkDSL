@@ -293,6 +293,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
         <li><strong>Call Stack, Source &amp; Variables:</strong> When paused, the <strong>Debugger</strong> tab activates automatically, highlights the next statement with <code>&#9654;</code>, lists call frames (including <code>--- Async boundary: ... ---</code> origin markers across worker threads), and displays parameters, temporaries, and <code>self.&lt;ivar&gt;</code> fields.</li>
         <li><strong>Evaluate in Paused Frame:</strong> Use the <strong>Evaluate in Paused Frame</strong> input box below the Variables list to inspect expressions (for example <code>model at: #count</code>) without mutating or re-breaking the live session.</li>
         <li><strong>Transcript &amp; Trace:</strong> Write diagnostic output from any method using <code>Transcript show:</code>, <code>Transcript showCr:</code>, <code>Transcript cr</code>, <code>Transcript clear</code>, or <code>value inspect</code>. Toggle <strong>Trace</strong> in the toolbar (or <strong>Enable Execution Trace</strong> in the <strong>Transcript &amp; Trace</strong> tab) to log every method call, return value, and statement.</li>
+        <li><strong>Primitives:</strong> A method marked <code>&lt;primitive: #...&gt;</code> runs in the C# interpreter, and native emits call a runtime helper such as <code>ssWidgetProp</code>. A debug source map covers the Smalltalk line that sends the message. It does not step into the primitive body. Release emit has no source maps.</li>
       </ul>
       <pre>CounterApp &gt;&gt; update: msg model: model [
     &lt;protocol: 'mvu-lifecycle'&gt;
@@ -843,6 +844,18 @@ AcmeApp/AcmeApp-TalkDSL/
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- migrate-maui &lt;mauiDir&gt; [outDir] [--build]</code></td>
             <td>Migrates a .NET MAUI (XAML + MVVM / <code>FlyoutPage</code>) project into TalkDSL MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- --debug &lt;projectDir&gt; [Project]</code></td>
+            <td>Debug emit (also <code>--existing</code>, and the default). Keeps source maps: Kotlin <code>// Source:</code>, Swift <code>#sourceLocation</code>, C# <code>#line</code>. Message symbols stay <code>TalkDSLSymbol</code>. The browser calls this <strong>Existing (source maps)</strong>.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- --release &lt;projectDir&gt; [Project]</code></td>
+            <td>Release emit. Strips source maps, banners, and the dev inspector. Literal MVU message symbols become <code>Msg</code> objects (<code>Msg.Increment</code> in Kotlin and C#, <code>Msg.increment</code> in Swift). Model keys such as <code>#count</code> stay symbols. The browser calls this <strong>Release (Msg objects)</strong>. TalkDSL <code>.st</code> stays the source; emit again after a change.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- --pure-native &lt;projectDir&gt; [Project]</code></td>
+            <td>Strips source maps and the inspector, and still emits message symbols. The browser calls this <strong>Pure Native (Clean)</strong>.</td>
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- eval &lt;projectDir&gt; "&lt;expr&gt;"</code></td>

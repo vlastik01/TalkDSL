@@ -12,6 +12,7 @@ public class SwiftEmitter
 {
     private readonly SelectorMapper _mapper;
     private readonly NativeEmissionMode _mode;
+    private IReadOnlyList<string>? _releaseMessages;
 
     private static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
     {
@@ -84,6 +85,11 @@ public class SwiftEmitter
         sb.AppendLine();
 
         EmitSwiftRuntime(sb);
+        _releaseMessages = EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
+            ? ReleaseMessageCatalog.Collect(methods)
+            : null;
+        if (_releaseMessages is not null)
+            ReleaseMessageCatalog.EmitSwift(sb, _releaseMessages);
 
         var workspaceClassNames = classes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var filteredClasses = classes
@@ -141,7 +147,8 @@ public class SwiftEmitter
                     ivars,
                     m.Parameters.ToHashSet(StringComparer.Ordinal),
                     m.Temporaries.ToHashSet(StringComparer.Ordinal),
-                    _mode);
+                    _mode,
+                    _releaseMessages);
 
                 var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
                 if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
@@ -1790,6 +1797,7 @@ public struct TalkDSLMVUHostView: View {
         private readonly Dictionary<string, int> _blockParamDepth = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _varTypes = new(StringComparer.Ordinal);
         private readonly NativeEmissionMode _mode;
+        private readonly IReadOnlyList<string>? _releaseMessages;
         private int _tempCounter;
 
         public MethodBodyTranspiler(
@@ -1798,7 +1806,8 @@ public struct TalkDSLMVUHostView: View {
             HashSet<string> ivars,
             HashSet<string> paramsSet,
             HashSet<string> localsSet,
-            NativeEmissionMode mode = NativeEmissionMode.Existing)
+            NativeEmissionMode mode = NativeEmissionMode.Existing,
+            IReadOnlyList<string>? releaseMessages = null)
         {
             _mapper = mapper;
             _workspaceClasses = workspaceClasses;
@@ -1806,6 +1815,7 @@ public struct TalkDSLMVUHostView: View {
             _params = paramsSet;
             _locals = new HashSet<string>(localsSet, StringComparer.Ordinal);
             _mode = mode;
+            _releaseMessages = releaseMessages;
         }
 
         public List<string> Transpile(string body, IReadOnlyList<string> headerTemps)
@@ -2048,7 +2058,13 @@ public struct TalkDSLMVUHostView: View {
 
             // Symbol literal `#foo`
             if (expr.StartsWith('#') && Regex.IsMatch(expr, @"^#[A-Za-z0-9_]+$"))
-                return $"TalkDSLSymbol({EscapeSwiftString(expr[1..])})";
+            {
+                var symbol = expr[1..];
+                if (EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
+                    && ReleaseMessageCatalog.Contains(_releaseMessages, symbol))
+                    return $"Msg.{symbol}";
+                return $"TalkDSLSymbol({EscapeSwiftString(symbol)})";
+            }
 
             // Numeric literal
             if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))

@@ -98,7 +98,9 @@ foreach (var arg in args)
 {
     if (arg is "--pure-native")
         emissionMode = NativeEmissionMode.PureNative;
-    else if (arg is "--existing")
+    else if (arg is "--release")
+        emissionMode = NativeEmissionMode.Release;
+    else if (arg is "--existing" or "--debug")
         emissionMode = NativeEmissionMode.Existing;
     else
         positionalArgs.Add(arg);

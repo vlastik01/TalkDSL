@@ -8,6 +8,7 @@ public class CSharpDesktopEmitter
 {
     private readonly SelectorMapper _mapper;
     private readonly NativeEmissionMode _mode;
+    private IReadOnlyList<string>? _releaseMessages;
 
     public CSharpDesktopEmitter(SelectorMapper mapper, NativeEmissionMode mode = NativeEmissionMode.Existing)
     {
@@ -35,6 +36,10 @@ public class CSharpDesktopEmitter
         sb.AppendLine();
         sb.AppendLine("namespace TalkDSL.Desktop;");
         sb.AppendLine();
+
+        _releaseMessages = EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
+            ? ReleaseMessageCatalog.Collect(methods)
+            : null;
 
         var workspaceClassNames = classes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var filteredClasses = classes
@@ -109,7 +114,8 @@ public class CSharpDesktopEmitter
                         _mapper, true, workspaceClassNames, ivarScope,
                         winMethod.Parameters.ToHashSet(StringComparer.Ordinal),
                         winMethod.Temporaries.ToHashSet(StringComparer.Ordinal),
-                        _mode);
+                        _mode,
+                        _releaseMessages);
                     foreach (var line in winTranspiler.Transpile(winMethod.BodySource, winMethod.Temporaries))
                         sb.AppendLine("            " + line);
                     sb.AppendLine("        }");
@@ -123,7 +129,8 @@ public class CSharpDesktopEmitter
                         _mapper, true, workspaceClassNames, ivarScope,
                         macMethod.Parameters.ToHashSet(StringComparer.Ordinal),
                         macMethod.Temporaries.ToHashSet(StringComparer.Ordinal),
-                        _mode);
+                        _mode,
+                        _releaseMessages);
                     foreach (var line in macTranspiler.Transpile(macMethod.BodySource, macMethod.Temporaries))
                         sb.AppendLine("            " + line);
                     sb.AppendLine("        }");
@@ -135,7 +142,8 @@ public class CSharpDesktopEmitter
                         _mapper, true, workspaceClassNames, ivarScope,
                         sharedMethod.Parameters.ToHashSet(StringComparer.Ordinal),
                         sharedMethod.Temporaries.ToHashSet(StringComparer.Ordinal),
-                        _mode);
+                        _mode,
+                        _releaseMessages);
                     foreach (var line in sharedTranspiler.Transpile(sharedMethod.BodySource, sharedMethod.Temporaries))
                         sb.AppendLine("        " + line);
                 }
@@ -255,6 +263,8 @@ public class CSharpDesktopEmitter
         sb.AppendLine();
 
         CSharpCodegenHelpers.EmitSharedRuntimeClasses(sb);
+        if (_releaseMessages is not null)
+            ReleaseMessageCatalog.EmitCSharp(sb, _releaseMessages);
 
         sb.AppendLine("""
 

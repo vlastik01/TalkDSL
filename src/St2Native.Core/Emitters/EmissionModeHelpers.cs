@@ -9,7 +9,10 @@ internal static class EmissionModeHelpers
         RegexOptions.Compiled);
 
     public static bool IsPureNative(NativeEmissionMode mode)
-        => mode == NativeEmissionMode.PureNative;
+        => mode is NativeEmissionMode.PureNative or NativeEmissionMode.Release;
+
+    public static bool ShouldEmitReleaseMessages(NativeEmissionMode mode)
+        => mode == NativeEmissionMode.Release;
 
     public static bool ShouldEmitSourceMaps(NativeEmissionMode mode)
         => mode == NativeEmissionMode.Existing;

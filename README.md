@@ -70,6 +70,12 @@ dotnet run --project src/SmalltalkBrowser
 
 # Migrate a MAUI sample into TalkDSL
 dotnet run --project src/St2Native.Cli -- migrate-maui /path/to/MauiApp ./Out-TalkDSL
+
+# Debug emit (source maps, message symbols). --existing is the same, and is the default.
+dotnet run --project src/St2Native.Cli -- --debug SampleApp
+
+# Release emit (no source maps; literal MVU messages become Msg objects)
+dotnet run --project src/St2Native.Cli -- --release SampleApp
 ```
 
 ## Links

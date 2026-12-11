@@ -1354,6 +1354,7 @@ internal sealed class CSharpMethodBodyTranspiler
     private readonly Dictionary<string, int> _blockParamDepth = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _varTypes = new(StringComparer.Ordinal);
     private readonly NativeEmissionMode _mode;
+    private readonly IReadOnlyList<string>? _releaseMessages;
     private int _tempCounter;
 
     public CSharpMethodBodyTranspiler(
@@ -1363,7 +1364,8 @@ internal sealed class CSharpMethodBodyTranspiler
         HashSet<string> ivars,
         HashSet<string> paramsSet,
         HashSet<string> localsSet,
-        NativeEmissionMode mode = NativeEmissionMode.Existing)
+        NativeEmissionMode mode = NativeEmissionMode.Existing,
+        IReadOnlyList<string>? releaseMessages = null)
     {
         _mapper = mapper;
         _isDesktop = isDesktop;
@@ -1372,6 +1374,7 @@ internal sealed class CSharpMethodBodyTranspiler
         _params = paramsSet;
         _locals = new HashSet<string>(localsSet, StringComparer.Ordinal);
         _mode = mode;
+        _releaseMessages = releaseMessages;
     }
 
     public List<string> Transpile(string body, IReadOnlyList<string> headerTemps)
@@ -1617,7 +1620,13 @@ internal sealed class CSharpMethodBodyTranspiler
 
         // Symbol literal `#foo`
         if (expr.StartsWith('#') && Regex.IsMatch(expr, @"^#[A-Za-z0-9_]+$"))
-            return $"new TalkDSLSymbol({CSharpCodegenHelpers.EscapeString(expr[1..])})";
+        {
+            var symbol = expr[1..];
+            if (EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
+                && ReleaseMessageCatalog.Contains(_releaseMessages, symbol))
+                return $"Msg.{ReleaseMessageCatalog.Pascal(symbol)}";
+            return $"new TalkDSLSymbol({CSharpCodegenHelpers.EscapeString(symbol)})";
+        }
 
         // Numeric literal
         if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))

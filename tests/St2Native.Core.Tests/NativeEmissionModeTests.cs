@@ -45,6 +45,40 @@ public class NativeEmissionModeTests
         Assert.DoesNotContain("#line ", desktop, StringComparison.Ordinal);
         Assert.DoesNotContain("// Smalltalk:", swift, StringComparison.Ordinal);
         Assert.DoesNotContain("// Smalltalk:", csharp, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLSymbol(\"increment\")", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("sealed class Msg", kotlin, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Release_mode_emits_msg_objects_without_source_maps()
+    {
+        using var dir = TempProject.Create();
+        var ws = new SmalltalkWorkspace(dir.Path) { EmissionMode = NativeEmissionMode.Release };
+        ws.ActiveProject = ws.DiscoveredProjects.FirstOrDefault();
+        var swift = ws.EmitSwift();
+        var kotlin = ws.EmitKotlin();
+        var csharp = ws.EmitCSharp();
+
+        Assert.DoesNotContain("#sourceLocation", swift, StringComparison.Ordinal);
+        Assert.DoesNotContain("// Source:", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("#line ", csharp, StringComparison.Ordinal);
+        Assert.DoesNotContain("TalkDSLDevInspector", kotlin, StringComparison.Ordinal);
+
+        Assert.Contains("sealed class Msg", kotlin, StringComparison.Ordinal);
+        Assert.Contains("data object Increment", kotlin, StringComparison.Ordinal);
+        Assert.Contains("Msg.Increment", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("TalkDSLSymbol(\"increment\")", kotlin, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLSymbol(\"count\")", kotlin, StringComparison.Ordinal);
+
+        Assert.Contains("enum Msg", swift, StringComparison.Ordinal);
+        Assert.Contains("case increment", swift, StringComparison.Ordinal);
+        Assert.Contains("Msg.increment", swift, StringComparison.Ordinal);
+        Assert.DoesNotContain("TalkDSLSymbol(\"increment\")", swift, StringComparison.Ordinal);
+
+        Assert.Contains("class Msg", csharp, StringComparison.Ordinal);
+        Assert.Contains("Msg.Increment", csharp, StringComparison.Ordinal);
+        Assert.DoesNotContain("new TalkDSLSymbol(\"increment\")", csharp, StringComparison.Ordinal);
+        Assert.Contains("new TalkDSLSymbol(\"count\")", csharp, StringComparison.Ordinal);
     }
 
     private sealed class TempProject : IDisposable

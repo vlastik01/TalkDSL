@@ -8,6 +8,7 @@ public class CSharpEmitter
 {
     private readonly SelectorMapper _mapper;
     private readonly NativeEmissionMode _mode;
+    private IReadOnlyList<string>? _releaseMessages;
 
     public CSharpEmitter(SelectorMapper mapper, NativeEmissionMode mode = NativeEmissionMode.Existing)
     {
@@ -36,7 +37,12 @@ public class CSharpEmitter
         sb.AppendLine("namespace TalkDSL.Generated;");
         sb.AppendLine();
 
+        _releaseMessages = EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
+            ? ReleaseMessageCatalog.Collect(methods)
+            : null;
         EmitRuntime(sb);
+        if (_releaseMessages is not null)
+            ReleaseMessageCatalog.EmitCSharp(sb, _releaseMessages);
 
         var workspaceClassNames = classes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var filteredClasses = classes
@@ -101,7 +107,8 @@ public class CSharpEmitter
                     m.IsClassSide ? new HashSet<string>(StringComparer.Ordinal) : ivars,
                     m.Parameters.ToHashSet(StringComparer.Ordinal),
                     m.Temporaries.ToHashSet(StringComparer.Ordinal),
-                    _mode);
+                    _mode,
+                    _releaseMessages);
 
                 var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
                 if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
