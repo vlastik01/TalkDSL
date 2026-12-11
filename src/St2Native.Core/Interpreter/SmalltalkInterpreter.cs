@@ -569,6 +569,9 @@ public class SmalltalkInterpreter
             // MAUI DatePicker / DateTimeOffsetConverter — today's yyyy-MM-dd (any receiver).
             if (selector == "todayDateString")
                 return DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            // MAUI shell title: DateTime.Now.ToString("dddd, MMM d") in en-US ("Friday, Dec 11").
+            if (selector == "headingDateString")
+                return DateTime.Now.ToString("dddd, MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
             // DateTimeOffset.ToString() stand-in: "M/d/yyyy h:mm:ss tt +00:00" (en-US, UTC midnight).
             if (selector == "asDateTimeOffsetDisplay")
                 return FormatDateTimeOffsetDisplay(str);

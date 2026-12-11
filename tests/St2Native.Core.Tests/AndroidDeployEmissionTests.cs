@@ -18,6 +18,8 @@ public class AndroidDeployEmissionTests
         Assert.True(BuiltInClassCatalog.IsWidgetProp("isChecked:"));
         Assert.True(BuiltInClassCatalog.IsWidgetProp("rotateCycle:"));
         Assert.True(BuiltInClassCatalog.IsWidgetProp("rotateEvery:"));
+        Assert.True(BuiltInClassCatalog.IsWidgetProp("fill:"));
+        Assert.True(BuiltInClassCatalog.IsWidgetClass("Hamburger"));
         Assert.True(BuiltInClassCatalog.IsWidgetFlag("aspectFit"));
         Assert.False(BuiltInClassCatalog.IsWidgetProp("pageFor:"));
         Assert.False(BuiltInClassCatalog.IsWidgetProp("at:put:"));
@@ -49,6 +51,16 @@ public class AndroidDeployEmissionTests
         Assert.Contains("fun ssSend(", kotlin, StringComparison.Ordinal);
         Assert.Contains("fun ssAtPut(", kotlin, StringComparison.Ordinal);
         Assert.Contains("ssWidgetProp(", kotlin, StringComparison.Ordinal);
+        Assert.Contains("\"value\", 15", kotlin, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLWidget(\"Slider\")", kotlin, StringComparison.Ordinal);
+        Assert.Contains("ssAsCurrency(", kotlin, StringComparison.Ordinal);
+        Assert.Contains("ssTryParseFloat(", kotlin, StringComparison.Ordinal);
+        Assert.Contains("ssDoubleToIntRatio(", kotlin, StringComparison.Ordinal);
+        Assert.Contains("ssNot(", kotlin, StringComparison.Ordinal);
+        Assert.Contains("ssNot(", swift, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLRuntime.Not(", csharp, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"tryParseFloat\"", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"asCurrency\"", kotlin, StringComparison.Ordinal);
         Assert.Contains("\"group\"", kotlin, StringComparison.Ordinal);
         Assert.Contains("\"isChecked\"", kotlin, StringComparison.Ordinal);
         Assert.Contains("\"rotateCycle\"", kotlin, StringComparison.Ordinal);
@@ -66,6 +78,18 @@ public class AndroidDeployEmissionTests
         Assert.DoesNotContain("page.init()", kotlin, StringComparison.Ordinal);
 
         Assert.Contains("horizontalScroll", compose, StringComparison.Ordinal);
+        Assert.Contains("PathParser", compose, StringComparison.Ordinal);
+        Assert.Contains("\"Slider\" ->", compose, StringComparison.Ordinal);
+        Assert.Contains("import androidx.compose.ui.graphics.drawscope.scale", compose, StringComparison.Ordinal);
+        Assert.Contains("import androidx.compose.ui.graphics.drawscope.translate", compose, StringComparison.Ordinal);
+        Assert.Contains("firstOrNull()", compose, StringComparison.Ordinal);
+        Assert.DoesNotContain(".first()", compose, StringComparison.Ordinal);
+        Assert.Contains("\"CheckBox\" ->", compose, StringComparison.Ordinal);
+        Assert.Contains("\"Hamburger\" ->", compose, StringComparison.Ordinal);
+        Assert.Contains("gesturesEnabled = gestures", compose, StringComparison.Ordinal);
+        Assert.Contains("awaitEachGesture", compose, StringComparison.Ordinal);
+        Assert.Contains("\"DoughnutChart\" ->", compose, StringComparison.Ordinal);
+        Assert.Contains("wrapContentHeight()", compose, StringComparison.Ordinal);
         Assert.Contains("contains(\"horizontal\")", compose, StringComparison.Ordinal);
         Assert.Contains("starPool", compose, StringComparison.Ordinal);
         Assert.Contains("ssResolveIdiomValue", kotlin, StringComparison.Ordinal);
@@ -163,6 +187,11 @@ DeployProbeApp >> view: model dispatch: dispatch [
         add: (Image new source: 'needle.png'; rotateCycle: #(98 84); rotateEvery: 300; yourself);
         add: (ScrollView new orientation: #horizontal; add: (Label new text: (self visible: model) asString; visible: true; yourself); yourself);
         add: (Grid new columns: 2; columnWidths: '*,500'; add: (Label new text: 'main'; yourself); yourself);
+        add: (Slider new value: 15; min: 0; max: 100; yourself);
+        add: (Label new text: (0 asCurrency); yourself);
+        add: (Label new text: ('15' tryParseFloat) asString; yourself);
+        add: (Label new text: (1.25 doubleToIntRatio: 2) asString; yourself);
+        add: (Label new text: (false not) asString; yourself);
         yourself
 ]
 """);

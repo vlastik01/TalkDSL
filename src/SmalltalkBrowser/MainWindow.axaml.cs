@@ -753,8 +753,8 @@ public class LiveDesktopAppWindow : Window
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Sliders survive MVU rebuilds so ValueChanged can dispatch live (TipCalc tip %) without
-    /// destroying the thumb mid-drag. Keyed by <c>sliderKey:</c> (default <c>slider</c>).
+    /// Sliders survive MVU rebuilds. While dragging, the same control stays in the tree
+    /// so live tip-percent updates do not drop pointer capture. Keyed by <c>sliderKey:</c>.
     /// </summary>
     private readonly Dictionary<string, SliderSurface> _slidersByKey =
         new(StringComparer.OrdinalIgnoreCase);
@@ -1395,9 +1395,19 @@ public class LiveDesktopAppWindow : Window
             if (TryApplyWidgetDiff(slot, prev[i], next[i]))
                 continue;
             var fresh = BuildControl(next[i]);
+            // Same instance already in this slot (slider mid-drag). Leave it so pointer capture holds.
+            if (ReferenceEquals(fresh, slot) &&
+                i < panel.Children.Count &&
+                ReferenceEquals(panel.Children[i], fresh))
+                continue;
             PreserveCellSlot(slot, fresh);
-            panel.Children.RemoveAt(i);
-            panel.Children.Insert(i, fresh);
+            // A retained slider (or drawing surface) detaches itself inside BuildControl.
+            // RemoveAt(i) would then delete the next sibling and the loop walks off the end.
+            var stillThere = i < panel.Children.Count && ReferenceEquals(panel.Children[i], slot);
+            if (stillThere)
+                panel.Children.RemoveAt(i);
+            if (!ReferenceEquals(fresh.Parent, panel))
+                panel.Children.Insert(Math.Min(i, panel.Children.Count), fresh);
         }
 
         while (panel.Children.Count > next.Count)
@@ -2635,6 +2645,49 @@ public class LiveDesktopAppWindow : Window
                 if (GetProp(node, "onChange") is StBlock changeBlock && ts.IsEnabled)
                     ts.IsCheckedChanged += (_, _) => EnqueueMvuWork(() => changeBlock.Value(ts.IsChecked == true));
                 control = ts;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Hamburger":
+            {
+                // MAUI Shell flyout icon: three equal bars, no filled disc.
+                var barBrush = ParseBrush(GetProp(node, "color") ?? GetProp(node, "foregroundColor"))
+                               ?? new SolidColorBrush(Color.Parse("#0D0D0D"));
+                var bars = new StackPanel
+                {
+                    Orientation = Avalonia.Layout.Orientation.Vertical,
+                    Spacing = 5,
+                    Background = Brushes.Transparent
+                };
+                for (var i = 0; i < 3; i++)
+                {
+                    bars.Children.Add(new Border
+                    {
+                        Width = 18,
+                        Height = 2,
+                        CornerRadius = new Avalonia.CornerRadius(1),
+                        Background = barBrush
+                    });
+                }
+                var hit = new Border
+                {
+                    Background = Brushes.Transparent,
+                    Padding = new Avalonia.Thickness(12, 10),
+                    Child = bars,
+                    Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+                };
+                if ((GetProp(node, "onTap") ?? node.OnTap) is StBlock hamburgerTap)
+                {
+                    // Open on release. Press opens the pane under the pointer, and the
+                    // same click's release is the light-dismiss that closes it again.
+                    hit.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
+                    {
+                        if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Left) return;
+                        e.Handled = true;
+                        EnqueueMvuWork(() => hamburgerTap.Value());
+                    }, RoutingStrategies.Tunnel, handledEventsToo: true);
+                }
+                control = hit;
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -5741,13 +5794,12 @@ public class LiveDesktopAppWindow : Window
             };
             _slidersByKey[key] = surface;
         }
-        else
+        else if (!surface.Dragging)
         {
             DetachFromVisualParent(surface.Slider);
             surface.Slider.Minimum = min;
             surface.Slider.Maximum = max;
-            // Keep thumb under the pointer while dragging; sync from model when idle.
-            if (!surface.Dragging && Math.Abs(surface.Slider.Value - value) > 0.0001)
+            if (Math.Abs(surface.Slider.Value - value) > 0.0001)
                 surface.Slider.Value = value;
         }
 
@@ -5786,7 +5838,8 @@ public class LiveDesktopAppWindow : Window
                 held.Dragging = false;
                 CommitIfChanged();
             }, RoutingStrategies.Bubble, handledEventsToo: true);
-            // Live tip % / MAUI TwoWay: dispatch while dragging; retention keeps the thumb.
+            // Live tip % while the thumb moves. Dragging skips detach so this rebuild
+            // does not drop pointer capture.
             held.Slider.ValueChanged += (_, _) => CommitIfChanged();
         }
 

@@ -282,6 +282,8 @@ public static class TalkDSLRuntime
 
     public static bool Bool(object? value) => value is true;
 
+    public static bool Not(object? value) => !Bool(value);
+
     public static string AsString(object? value) => value switch
     {
         null => "nil",
@@ -320,6 +322,23 @@ public static class TalkDSLRuntime
     };
 
     public static string Concat(object? lhs, object? rhs) => AsString(lhs) + AsString(rhs);
+
+    public static double? TryParseFloat(object? value)
+    {
+        var text = AsString(value).Trim();
+        return double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n)
+            ? n
+            : null;
+    }
+
+    public static string AsCurrency(object? value)
+        => Double(value).ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static string HeadingDateString(object? value)
+        => DateTime.Now.ToString("dddd, MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static int DoubleToIntRatio(object? value, object? ratio)
+        => (int)Math.Round(Double(value) * Double(ratio));
 
     public static object Add(object? lhs, object? rhs)
     {
@@ -1705,6 +1724,7 @@ internal sealed class CSharpMethodBodyTranspiler
         var first = parts[0].Trim();
         var (recvRaw, firstMsg) = SplitCascadeReceiverAndFirstMessage(first);
         var recvCs = TranspileExpression(recvRaw);
+        var widgetCascade = IsWidgetNewReceiver(recvRaw);
         var tmp = $"_r{++_tempCounter}";
 
         var stmts = new List<string> { $"object? {tmp} = {recvCs};" };
@@ -1722,7 +1742,7 @@ internal sealed class CSharpMethodBodyTranspiler
             var kw = SplitKeywordMessage($"{tmp} {m}");
             if (kw is not null)
             {
-                call = TranspileKeywordSend(tmp, kw.Value.Selector, kw.Value.Args, receiverAlreadyTranspiled: true);
+                call = TranspileKeywordSend(tmp, kw.Value.Selector, kw.Value.Args, receiverAlreadyTranspiled: true, forceWidgetProps: widgetCascade);
             }
             else
             {
@@ -1785,6 +1805,11 @@ internal sealed class CSharpMethodBodyTranspiler
 
         if (selector == "size") return $"TalkDSLRuntime.Size({csReceiver})";
         if (selector == "asString") return $"TalkDSLRuntime.AsString({csReceiver})";
+        if (selector == "asCurrency") return $"TalkDSLRuntime.AsCurrency({csReceiver})";
+        if (selector == "not") return $"TalkDSLRuntime.Not({csReceiver})";
+        if (selector == "asUppercase") return $"TalkDSLRuntime.AsString({csReceiver}).ToUpperInvariant()";
+        if (selector == "headingDateString") return $"TalkDSLRuntime.HeadingDateString({csReceiver})";
+        if (selector == "tryParseFloat") return $"TalkDSLRuntime.TryParseFloat({csReceiver})";
         if (selector == "asInteger") return $"TalkDSLRuntime.Int({csReceiver})";
         if (selector == "asNumber") return $"TalkDSLRuntime.Double({csReceiver})";
         if (selector == "bugTimerNextSecond") return $"TalkDSLRuntime.BugTimerNextSecond({csReceiver})";
@@ -1826,7 +1851,15 @@ internal sealed class CSharpMethodBodyTranspiler
         return $"{target}.{mappedName}()";
     }
 
-    private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false)
+    private static bool IsWidgetNewReceiver(string recvRaw)
+    {
+        var tokens = recvRaw.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return tokens.Length >= 2
+            && tokens[^1] == "new"
+            && BuiltInClassCatalog.IsWidgetClass(tokens[0]);
+    }
+
+    private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false, bool forceWidgetProps = false)
     {
         var recvTrim = recvRaw.Trim();
         var recvCs = receiverAlreadyTranspiled ? recvTrim : TranspileExpression(recvTrim);
@@ -1845,6 +1878,12 @@ internal sealed class CSharpMethodBodyTranspiler
         }
 
         var csArgs = argRaws.Select(TranspileExpression).ToList();
+
+        if (forceWidgetProps
+            && csArgs.Count == 1
+            && (CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+            && recvTrim is not "self" and not "super")
+            return $"TalkDSLRuntime.WidgetProp({recvCs}, {CSharpCodegenHelpers.EscapeString(selector.TrimEnd(':'))}, {csArgs[0]})";
 
         // Built-in Option & Result constructors
         if (recvTrim == "Option" && selector == "some:" && csArgs.Count == 1)
@@ -1915,6 +1954,8 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"TalkDSLRuntime.AddImmutable({recvCs}, {csArgs[0]})";
         if (selector == "removeAtImmutable:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.RemoveAtImmutable({recvCs}, {csArgs[0]})";
+        if (selector == "doubleToIntRatio:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.DoubleToIntRatio({recvCs}, {csArgs[0]})";
         if (selector == "value:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.CallBlock({recvCs}, {csArgs[0]})";
         if (selector == "value:value:" && csArgs.Count == 2)

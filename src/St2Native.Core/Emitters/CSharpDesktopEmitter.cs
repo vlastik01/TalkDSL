@@ -2056,6 +2056,48 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "Hamburger":
+            {
+                var barBrush = ParseBrush(node.GetProp("color") ?? node.GetProp("foregroundColor"))
+                               ?? new SolidColorBrush(Color.Parse("#0D0D0D"));
+                var bars = new StackPanel
+                {
+                    Orientation = Orientation.Vertical,
+                    Spacing = 5,
+                    Background = Brushes.Transparent
+                };
+                for (var i = 0; i < 3; i++)
+                {
+                    bars.Children.Add(new Border
+                    {
+                        Width = 18,
+                        Height = 2,
+                        CornerRadius = new CornerRadius(1),
+                        Background = barBrush
+                    });
+                }
+                var hit = new Border
+                {
+                    Background = Brushes.Transparent,
+                    Padding = new Thickness(12, 10),
+                    Child = bars,
+                    Cursor = new Cursor(StandardCursorType.Hand)
+                };
+                var hamburgerTap = node.GetProp("onTap");
+                if (hamburgerTap is not null)
+                {
+                    // Release, not press: the opening press would land on the light-dismiss overlay.
+                    hit.PointerReleased += (_, e) =>
+                    {
+                        if (e.InitialPressMouseButton != MouseButton.Left) return;
+                        TalkDSLRuntime.CallBlock(hamburgerTap);
+                        e.Handled = true;
+                    };
+                }
+                control = hit;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "CheckBox":
             {
                 var isChecked = node.BoolProp("isChecked") || node.BoolProp("isOn");
@@ -3049,11 +3091,15 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
     private static Control BuildDesktopPathControl(TalkDSLWidget node)
     {
         var data = node.StringProp("data", node.StringProp("pathData", ""));
-        var stroke = ParseBrush(node.GetProp("stroke") ?? node.GetProp("pathStroke"))
-                     ?? new SolidColorBrush(Color.Parse("#EC4899"));
-        var thickness = node.DoubleProp("strokeThickness", 2.5);
+        var fill = ParseBrush(node.GetProp("fill") ?? node.GetProp("backgroundColor"));
+        var strokeRaw = node.GetProp("stroke") ?? node.GetProp("pathStroke");
+        var stroke = ParseBrush(strokeRaw);
+        var hasWidth = node.Props.ContainsKey("width");
         var w = node.DoubleProp("width", 124);
-        var h = node.DoubleProp("height", 84);
+        var h = node.DoubleProp("height", fill is not null ? 10 : 84);
+        var thickness = node.DoubleProp("strokeThickness", fill is not null && strokeRaw is null ? 0 : 2.5);
+        if (stroke is null && fill is null)
+            stroke = new SolidColorBrush(Color.Parse("#EC4899"));
         Geometry? geo = null;
         if (!string.IsNullOrWhiteSpace(data))
         {
@@ -3061,21 +3107,30 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             catch { /* ignore */ }
         }
 
-        return new Border
+        var stretch = hasWidth ? Stretch.Uniform : Stretch.Fill;
+        var shape = new Avalonia.Controls.Shapes.Path
         {
-            Width = w,
+            Data = geo,
+            Fill = fill,
+            Stroke = stroke,
+            StrokeThickness = thickness,
+            Stretch = stretch,
+            Height = h,
+            HorizontalAlignment = hasWidth ? HorizontalAlignment.Center : HorizontalAlignment.Stretch
+        };
+        if (hasWidth)
+            shape.Width = w;
+
+        var chrome = new Border
+        {
             Height = h,
             Background = Brushes.Transparent,
-            Child = new Avalonia.Controls.Shapes.Path
-            {
-                Data = geo,
-                Stroke = stroke,
-                StrokeThickness = thickness,
-                Stretch = Stretch.Uniform,
-                Width = w,
-                Height = h
-            }
+            HorizontalAlignment = hasWidth ? HorizontalAlignment.Center : HorizontalAlignment.Stretch,
+            Child = shape
         };
+        if (hasWidth)
+            chrome.Width = w;
+        return chrome;
     }
 
     private static void WireDesktopDrawingSurface(DesktopDrawingSurfaceState state)

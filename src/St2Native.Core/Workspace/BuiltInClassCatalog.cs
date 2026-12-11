@@ -1042,6 +1042,9 @@ public static class BuiltInClassCatalog
                 M("Label", "characterSpacing:", "typography", false,
                     "\"MAUI CharacterSpacing in 1/100 em (2 tracks a typewriter overline).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "hundredthsOfEm"),
+                M("Label", "maxLines:", "typography", false,
+                    "\"MAUI MaxLines. 1 keeps a dashed rule on one line.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "count"),
                 M("Label", "bold", "typography", false,
                     "\"Render label text in bold font weight.\"\n    <primitive: #widgetFlag>\n    ^ self"),
                 M("Label", "italic", "typography", false,
@@ -1174,6 +1177,29 @@ public static class BuiltInClassCatalog
                 M("Switch", "enabled:", "layout", false,
                     "\"MAUI IsEnabled — false greys out the toggle (no user interaction).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aBoolean")
+            }),
+
+        new(
+            Name: "Hamburger",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "color onTap",
+            Comment: "MAUI Shell flyout icon — three equal bars, no disc. color: is the bar color. onTap: opens the menu.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Hamburger", "color:", "styling", false,
+                    "\"Bar color. AppThemeBinding Light/Dark follows the page theme.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Hamburger", "onTap:", "events", false,
+                    "\"Block invoked when the icon is tapped.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
+                M("Hamburger", "alignment:", "layout", false,
+                    "\"Horizontal placement in an Overlay (start is the shell leading edge).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignment"),
+                M("Hamburger", "verticalAlignment:", "layout", false,
+                    "\"Vertical placement in an Overlay.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignment")
             }),
 
         new(
@@ -1362,13 +1388,15 @@ public static class BuiltInClassCatalog
             Name: "Path",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "data stroke strokeThickness width height",
-            Comment: "MAUI Shapes Path — SVG-ish path data stroked by the Live/desktop host.",
+            InstanceVariableNames: "data fill stroke strokeThickness width height",
+            Comment: "MAUI Shapes Path — SVG-ish path data. fill: paints a torn edge; stroke: paints a curve.",
             IsWidget: true,
             Methods: new[]
             {
                 M("Path", "data:", "content", false,
                     "\"Path markup (M/L/C…).\"\n    <primitive: #widgetProp>\n    ^ self", "pathData"),
+                M("Path", "fill:", "styling", false,
+                    "\"Fill color. A filled path with no width stretches across the parent (torn check edge).\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
                 M("Path", "stroke:", "styling", false,
                     "\"Stroke color.\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
                 M("Path", "strokeThickness:", "styling", false,

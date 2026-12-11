@@ -1496,7 +1496,10 @@ fun ssAtPut(target: Any?, key: Any?, value: Any?): Any? {
     return value
 }
 
+fun ssNot(value: Any?): Boolean = !ssBool(value)
+
 fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
+    if (name == "not" && args.isEmpty()) return ssNot(target)
     if (target == null) return null
     val method = target.javaClass.methods.firstOrNull { it.name == name && it.parameterCount == args.size }
         ?: return null
@@ -1563,7 +1566,7 @@ fun ssAsString(value: Any?): String = when (value) {
     is String -> value
     is TalkDSLSymbol -> value.toString()
     is Int -> value.toString()
-    is Double -> value.toString()
+    is Double -> if (value % 1.0 == 0.0 && value.isFinite()) value.toLong().toString() else value.toString()
     is Boolean -> if (value) "true" else "false"
     else -> value.toString()
 }
@@ -1586,6 +1589,18 @@ fun ssConcat(lhs: Any?, rhs: Any?): String = ssAsString(lhs) + ssAsString(rhs)
 
 fun ssAsLowercase(value: Any?): String = ssAsString(value).lowercase()
 
+/** MAUI NumericValidationBehavior / Double.TryParse. nil when the text is not a number. */
+fun ssTryParseFloat(value: Any?): Double? =
+    ssAsString(value).trim().toDoubleOrNull()
+
+/** MAUI StringFormat='{0:C}' (en-US). */
+fun ssAsCurrency(value: Any?): String =
+    java.text.NumberFormat.getCurrencyInstance(java.util.Locale.US).format(ssDouble(value))
+
+/** MAUI DoubleToIntConverter — (int)Math.Round(value * ratio). */
+fun ssDoubleToIntRatio(value: Any?, ratio: Any?): Int =
+    kotlin.math.round(ssDouble(value) * ssDouble(ratio)).toInt()
+
 fun ssIncludesSubstring(haystack: Any?, needle: Any?): Boolean =
     ssAsString(haystack).contains(ssAsString(needle))
 
@@ -1600,6 +1615,11 @@ fun ssCopyFromTo(value: Any?, start: Any?, endInclusive: Any?): String {
 }
 
 fun ssTodayDateString(value: Any?): String = java.time.LocalDate.now().toString()
+
+fun ssHeadingDateString(value: Any?): String =
+    java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.US))
+
+fun ssAsUppercase(value: Any?): String = ssAsString(value).uppercase()
 
 fun ssOr(lhs: Any?, rhs: Any?): Boolean = ssBool(lhs) || ssBool(ssCallBlock(rhs))
 
@@ -2388,6 +2408,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             var first = parts[0].Trim();
             var (recvRaw, firstMsg) = SplitCascadeReceiverAndFirstMessage(first);
             var recvKotlin = TranspileExpression(recvRaw);
+            var widgetCascade = IsWidgetNewReceiver(recvRaw);
             var tmp = $"_r{++_tempCounter}";
 
             var stmts = new List<string> { $"val {tmp}: Any? = {recvKotlin}" };
@@ -2405,7 +2426,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 var kw = SplitKeywordMessage($"{tmp} {m}");
                 if (kw is not null)
                 {
-                    call = TranspileKeywordSend(tmp, kw.Value.Selector, kw.Value.Args, receiverAlreadyTranspiled: true);
+                    call = TranspileKeywordSend(tmp, kw.Value.Selector, kw.Value.Args, receiverAlreadyTranspiled: true, forceWidgetProps: widgetCascade);
                 }
                 else
                 {
@@ -2471,8 +2492,13 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             if (selector == "size") return $"ssSize({kotlinReceiver})";
             if (selector == "asString") return $"ssAsString({kotlinReceiver})";
+            if (selector == "asCurrency") return $"ssAsCurrency({kotlinReceiver})";
+            if (selector == "tryParseFloat") return $"ssTryParseFloat({kotlinReceiver})";
             if (selector == "asLowercase") return $"ssAsLowercase({kotlinReceiver})";
+            if (selector == "not") return $"ssNot({kotlinReceiver})";
+            if (selector == "asUppercase") return $"ssAsUppercase({kotlinReceiver})";
             if (selector == "todayDateString") return $"ssTodayDateString({kotlinReceiver})";
+            if (selector == "headingDateString") return $"ssHeadingDateString({kotlinReceiver})";
             if (selector == "asInteger") return $"ssInt({kotlinReceiver})";
             if (selector == "asNumber") return $"ssDouble({kotlinReceiver})";
             if (selector == "bugTimerNextSecond") return $"ssBugTimerNextSecond({kotlinReceiver})";
@@ -2521,7 +2547,15 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             return $"ssSend({kotlinReceiver}, \"{mappedName}\")";
         }
 
-        private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false)
+        private static bool IsWidgetNewReceiver(string recvRaw)
+        {
+            var tokens = recvRaw.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return tokens.Length >= 2
+                && tokens[^1] == "new"
+                && BuiltInClassCatalog.IsWidgetClass(tokens[0]);
+        }
+
+        private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false, bool forceWidgetProps = false)
         {
             var recvTrim = recvRaw.Trim();
             var recvKotlin = receiverAlreadyTranspiled ? recvTrim : TranspileExpression(recvTrim);
@@ -2535,6 +2569,14 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             }
 
             var kotlinArgs = argRaws.Select(TranspileExpression).ToList();
+
+            // Slider/Stepper/DatePicker value: is a widget prop. Block value: stays a call
+            // unless this cascade is `Widget new`.
+            if (forceWidgetProps
+                && kotlinArgs.Count == 1
+                && (WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+                && recvTrim is not "self" and not "super")
+                return $"ssWidgetProp({recvKotlin}, {EscapeKotlinString(selector.TrimEnd(':'))}, {kotlinArgs[0]})";
 
             // Built-in Option & Result constructors
             if (recvTrim == "Option" && selector == "some:" && kotlinArgs.Count == 1)
@@ -2617,6 +2659,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssSelect({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "inject:into:" && kotlinArgs.Count == 2)
                 return $"ssInject({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+            if (selector == "doubleToIntRatio:" && kotlinArgs.Count == 1)
+                return $"ssDoubleToIntRatio({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "includesSubstring:" && kotlinArgs.Count == 1)
                 return $"ssIncludesSubstring({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "copyFrom:to:" && kotlinArgs.Count == 2)

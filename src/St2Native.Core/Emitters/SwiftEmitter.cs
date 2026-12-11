@@ -578,7 +578,10 @@ public func ssAsString(_ value: Any?) -> String {
     if let s = v as? String { return s }
     if let sym = v as? TalkDSLSymbol { return sym.description }
     if let i = v as? Int { return String(i) }
-    if let d = v as? Double { return String(d) }
+    if let d = v as? Double {
+        if d.isFinite, d.rounded() == d { return String(Int(d)) }
+        return String(d)
+    }
     if let b = v as? Bool { return b ? "true" : "false" }
     return String(describing: v)
 }
@@ -597,6 +600,22 @@ public func ssBugTimerNextSecond(_ value: Any?) -> String {
 
 public func ssAsLowercase(_ value: Any?) -> String { ssAsString(value).lowercased() }
 
+public func ssTryParseFloat(_ value: Any?) -> Double? {
+    Double(ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines))
+}
+
+public func ssAsCurrency(_ value: Any?) -> String {
+    let n = ssDouble(value)
+    let fmt = NumberFormatter()
+    fmt.numberStyle = .currency
+    fmt.locale = Locale(identifier: "en_US")
+    return fmt.string(from: NSNumber(value: n)) ?? "$0.00"
+}
+
+public func ssDoubleToIntRatio(_ value: Any?, _ ratio: Any?) -> Int {
+    Int((ssDouble(value) * ssDouble(ratio)).rounded())
+}
+
 public func ssIncludesSubstring(_ haystack: Any?, _ needle: Any?) -> Bool {
     ssAsString(haystack).contains(ssAsString(needle))
 }
@@ -610,6 +629,16 @@ public func ssCopyFromTo(_ value: Any?, _ start: Any?, _ endInclusive: Any?) -> 
     if to > chars.count { to = chars.count }
     if to <= from || from >= chars.count { return "" }
     return String(chars[from..<to])
+}
+
+public func ssAsUppercase(_ value: Any?) -> String { ssAsString(value).uppercased() }
+public func ssNot(_ value: Any?) -> Bool { !ssBool(value) }
+
+public func ssHeadingDateString(_ value: Any?) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US")
+    f.dateFormat = "EEEE, MMM d"
+    return f.string(from: Date())
 }
 
 public func ssTodayDateString(_ value: Any?) -> String {
@@ -1339,8 +1368,31 @@ private struct SsFlyoutHost: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
     @State private var syncing = false
     @State private var armed = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
+        if sizeClass == .compact {
+            // iPhone: the page stays put and the menu covers it. NavigationSplitView
+            // on a compact width shows the sidebar as the whole screen.
+            ZStack(alignment: .leading) {
+                Group {
+                    if let detail { detail } else { EmptyView() }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.white)
+                if isOpen {
+                    Color.black.opacity(0.35)
+                        .ignoresSafeArea()
+                        .onTapGesture { _ = ssCallBlock(onDismiss) }
+                    Group {
+                        if let pane { pane } else { EmptyView() }
+                    }
+                    .frame(width: paneWidth, alignment: .topLeading)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background(Color.white)
+                }
+            }
+        } else {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             // MAUI FlyoutPage chrome (light grouped background).
             Group {
@@ -1378,7 +1430,22 @@ private struct SsFlyoutHost: View {
             guard armed, !syncing, isOpen, visibility == .detailOnly else { return }
             _ = ssCallBlock(onDismiss)
         }
+        }
     }
+}
+
+private func ssOverlayAlignment(_ node: TalkDSLWidget) -> Alignment {
+    let h = ssAsString(node.props["alignment"] ?? "").lowercased()
+    let v = ssAsString((node.props["verticalAlignment"] ?? nil) ?? (node.props["vAlign"] ?? "")).lowercased()
+    let horizontal: HorizontalAlignment =
+        (h.contains("end") || h.contains("right") || h.contains("trail")) ? .trailing
+        : (h.contains("start") || h.contains("left") || h.contains("lead")) ? .leading
+        : .center
+    let vertical: VerticalAlignment =
+        (v.contains("bottom") || v.contains("end")) ? .bottom
+        : (v.contains("top") || v.contains("start")) ? .top
+        : .center
+    return Alignment(horizontal: horizontal, vertical: vertical)
 }
 
 public func ssColor(_ value: Any?) -> Color? {
@@ -1449,30 +1516,80 @@ public struct TalkDSLWidgetView: View {
     public var body: some View { renderNode(node) }
 
     private func renderNode(_ node: TalkDSLWidget) -> AnyView {
+        if let stored = node.props["visible"], let value = stored, !ssBool(value) {
+            return AnyView(EmptyView())
+        }
+        if let stored = node.props["userAppTheme"], let theme = stored {
+            ssThemeIsDark = ssAsString(theme).lowercased().contains("dark")
+        }
         let base: AnyView
         switch node.kind {
         case "VerticalStack", "Card":
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
-            base = AnyView(VStack(spacing: spacing) {
+            base = AnyView(VStack(alignment: .leading, spacing: spacing) {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
                     renderNode(child)
                 }
             })
         case "HorizontalStack", "ResponsiveStack":
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
-            base = AnyView(HStack(spacing: spacing) {
+            base = AnyView(HStack(alignment: .center, spacing: spacing) {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
                     renderNode(child)
                 }
             })
-        case "ScrollView":
-            base = AnyView(SwiftUI.ScrollView {
-                VStack(spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
-                    ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                        renderNode(child)
-                    }
+        case "Overlay":
+            let fillHeight = node.children.contains { child in
+                let v = ssAsString((child.props["verticalAlignment"] ?? nil) ?? (child.props["vAlign"] ?? "")).lowercased()
+                return v.contains("bottom") || v.contains("end")
+            }
+            base = AnyView(ZStack {
+                ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                    renderNode(child)
+                        .frame(
+                            maxWidth: .infinity,
+                            maxHeight: fillHeight ? .infinity : nil,
+                            alignment: ssOverlayAlignment(child)
+                        )
                 }
             })
+        case "Hamburger":
+            let bar = ssColor((node.props["color"] ?? nil) ?? (node.props["foregroundColor"] ?? nil))
+                ?? Color(red: 13.0/255.0, green: 13.0/255.0, blue: 13.0/255.0)
+            let hamburgerTap = node.props["onTap"] ?? nil
+            base = AnyView(
+                VStack(spacing: 5) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 1)
+                            .fill(bar)
+                            .frame(width: 18, height: 2)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+                .onTapGesture { _ = ssCallBlock(hamburgerTap) }
+            )
+        case "ScrollView":
+            let horizontal = ssAsString(node.props["orientation"] ?? "").lowercased().contains("horizontal")
+            if horizontal {
+                base = AnyView(SwiftUI.ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
+                        ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                        }
+                    }
+                })
+            } else {
+                base = AnyView(SwiftUI.ScrollView {
+                    VStack(alignment: .leading, spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
+                        ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                })
+            }
         case "Flyout":
             let paneWidth = CGFloat(ssDouble(node.props["paneWidth"] ?? 250))
             let isOpen = ssBool(node.props["isOpen"] ?? nil)
@@ -2141,6 +2258,7 @@ public struct TalkDSLMVUHostView: View {
             var first = parts[0].Trim();
             var (recvRaw, firstMsg) = SplitCascadeReceiverAndFirstMessage(first);
             var recvSwift = TranspileExpression(recvRaw);
+            var widgetCascade = IsWidgetNewReceiver(recvRaw);
             var tmp = $"_r{++_tempCounter}";
 
             var stmts = new List<string> { $"let {tmp}: Any? = {recvSwift}" };
@@ -2158,7 +2276,7 @@ public struct TalkDSLMVUHostView: View {
                 var kw = SplitKeywordMessage($"{tmp} {m}");
                 if (kw is not null)
                 {
-                    call = TranspileKeywordSend(tmp, kw.Value.Selector, kw.Value.Args, receiverAlreadyTranspiled: true);
+                    call = TranspileKeywordSend(tmp, kw.Value.Selector, kw.Value.Args, receiverAlreadyTranspiled: true, forceWidgetProps: widgetCascade);
                 }
                 else
                 {
@@ -2222,8 +2340,15 @@ public struct TalkDSLMVUHostView: View {
 
             if (selector == "size") return $"ssSize({swiftReceiver})";
             if (selector == "asString") return $"ssAsString({swiftReceiver})";
+            if (selector == "asCurrency") return $"ssAsCurrency({swiftReceiver})";
+            if (selector == "tryParseFloat") return $"ssTryParseFloat({swiftReceiver})";
             if (selector == "asLowercase") return $"ssAsLowercase({swiftReceiver})";
+            if (selector == "not") return $"ssNot({swiftReceiver})";
+            if (selector == "notNil") return $"({swiftReceiver} != nil)";
+            if (selector == "isNil") return $"({swiftReceiver} == nil)";
+            if (selector == "asUppercase") return $"ssAsUppercase({swiftReceiver})";
             if (selector == "todayDateString") return $"ssTodayDateString({swiftReceiver})";
+            if (selector == "headingDateString") return $"ssHeadingDateString({swiftReceiver})";
             if (selector == "asInteger") return $"ssInt({swiftReceiver})";
             if (selector == "asNumber") return $"ssDouble({swiftReceiver})";
             if (selector == "bugTimerNextSecond") return $"ssBugTimerNextSecond({swiftReceiver})";
@@ -2264,7 +2389,15 @@ public struct TalkDSLMVUHostView: View {
             return $"{swiftReceiver}.{mappedName}()";
         }
 
-        private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false)
+        private static bool IsWidgetNewReceiver(string recvRaw)
+        {
+            var tokens = recvRaw.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return tokens.Length >= 2
+                && tokens[^1] == "new"
+                && BuiltInClassCatalog.IsWidgetClass(tokens[0]);
+        }
+
+        private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false, bool forceWidgetProps = false)
         {
             var recvTrim = recvRaw.Trim();
             var recvSwift = receiverAlreadyTranspiled ? recvTrim : TranspileExpression(recvTrim);
@@ -2278,6 +2411,12 @@ public struct TalkDSLMVUHostView: View {
             }
 
             var swiftArgs = argRaws.Select(TranspileExpression).ToList();
+
+            if (forceWidgetProps
+                && swiftArgs.Count == 1
+                && (WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+                && recvTrim is not "self" and not "super")
+                return $"ssWidgetProp({recvSwift}, {EscapeSwiftString(selector.TrimEnd(':'))}, {swiftArgs[0]})";
 
             // Built-in Option & Result constructors
             if (recvTrim == "Option" && selector == "some:" && swiftArgs.Count == 1)
@@ -2358,6 +2497,8 @@ public struct TalkDSLMVUHostView: View {
                 return $"ssSelect({recvSwift}, {swiftArgs[0]})";
             if (selector == "inject:into:" && swiftArgs.Count == 2)
                 return $"ssInject({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+            if (selector == "doubleToIntRatio:" && swiftArgs.Count == 1)
+                return $"ssDoubleToIntRatio({recvSwift}, {swiftArgs[0]})";
             if (selector == "includesSubstring:" && swiftArgs.Count == 1)
                 return $"ssIncludesSubstring({recvSwift}, {swiftArgs[0]})";
             if (selector == "copyFrom:to:" && swiftArgs.Count == 2)
@@ -2433,6 +2574,8 @@ public struct TalkDSLMVUHostView: View {
                 return $"(!ssBool({recvSwift}) ? ssCallBlock({swiftArgs[0]}) : nil)";
             if (selector == "ifTrue:ifFalse:" && swiftArgs.Count == 2)
                 return $"(ssBool({recvSwift}) ? ssCallBlock({swiftArgs[0]}) : ssCallBlock({swiftArgs[1]}))";
+            if (selector == "ifFalse:ifTrue:" && swiftArgs.Count == 2)
+                return $"(ssBool({recvSwift}) ? ssCallBlock({swiftArgs[1]}) : ssCallBlock({swiftArgs[0]}))";
 
             // SelectorMapper interop rules (PricingEngine, BiometricVault, OfflineSyncEngine, etc.)
             var receiverTypeHint = _varTypes.TryGetValue(recvTrim, out var inferred) ? inferred : recvTrim;

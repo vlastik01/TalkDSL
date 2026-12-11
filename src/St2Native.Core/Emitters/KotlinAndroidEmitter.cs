@@ -427,6 +427,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.viewinterop.AndroidView
@@ -445,6 +446,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -458,6 +460,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -484,6 +490,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -493,10 +502,16 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -881,6 +896,9 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             // orientation: #horizontal is a carousel inside a vertical page scroll.
             // Emitting that as verticalScroll measures a scroll with infinite height and the activity dies on launch.
             val horizontal = node.stringProp(""orientation"").lowercase().contains(""horizontal"")
+            val statusTop = if (!horizontal && LocalTalkDSLStatusInset.current)
+                WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            else 0.dp
             if (horizontal) {
                 Row(
                     modifier = Modifier
@@ -898,6 +916,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         .fillMaxHeight()
                         .background(bg)
                         .padding(pad)
+                        .padding(top = statusTop)
                         .verticalScroll(rememberScrollState())
                 ) {
                     node.children.forEach { child -> RenderWidget(child, onChanged) }
@@ -1006,15 +1025,22 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             ) { constraints ->
                 val gap = spacing.roundToPx()
                 val maxH = constraints.maxHeight
-                val placeables = node.children.mapIndexed { index, child ->
+                // A hidden child (visible: false) emits no composable. Taking the first
+                // slot of that empty composition throws and the activity dies on launch.
+                val visibleChildren = node.children.filter { child ->
+                    val vis = child.prop(""visible"")
+                    vis == null || ssBool(vis)
+                }
+                val placeables = visibleChildren.mapIndexedNotNull { index, child ->
                     val wrapped = subcompose(""wrap-$index"") {
                         CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
                             RenderWidget(child, onChanged)
                         }
-                    }.first().measure(Constraints(maxWidth = Constraints.Infinity, maxHeight = maxH))
+                    }.firstOrNull()?.measure(Constraints(maxWidth = Constraints.Infinity, maxHeight = maxH))
+                        ?: return@mapIndexedNotNull null
                     subcompose(""exact-$index"") {
                         RenderWidget(child, onChanged)
-                    }.first().measure(Constraints(
+                    }.firstOrNull()?.measure(Constraints(
                         minWidth = wrapped.width,
                         maxWidth = wrapped.width,
                         maxHeight = maxH
@@ -1146,29 +1172,121 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     arrayOf(Alignment.BottomStart, Alignment.BottomCenter, Alignment.BottomEnd)
                 )[row][col]
             }
-            Box(
-                modifier = Modifier
-                    .wrapContentSize(align = Alignment.Center)
-                    .then(node.boxSize())
-            ) {
-                node.children.filterNot(::isPositioned).forEach { child ->
-                    RenderWidget(child, onChanged)
-                }
-                node.children.filter(::isPositioned).forEach { child ->
-                    val centered = child.stringProp(""alignment"").lowercase().let {
-                        it.contains(""center"") || it.contains(""middle"")
+            val base = node.children.filterNot(::isPositioned)
+            val layers = node.children.filter(::isPositioned)
+            // A title bar is only positioned children (centered title, start hamburger).
+            // matchParentSize on an empty base collapses that bar to 0 and the title vanishes.
+            if (base.isEmpty() && layers.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .wrapContentHeight()
+                        .then(node.marginMod())
+                        .then(node.boxSize())
+                ) {
+                    layers.forEach { child ->
+                        val centered = child.stringProp(""alignment"").lowercase().let {
+                            it.contains(""center"") || it.contains(""middle"")
+                        }
+                        Box(modifier = Modifier.align(layerAlignment(child))) {
+                            CompositionLocalProvider(LocalTalkDSLOverlayCentered provides centered) {
+                                RenderWidget(child, onChanged)
+                            }
+                        }
                     }
-                    Box(
-                        modifier = Modifier.matchParentSize(),
-                        contentAlignment = layerAlignment(child)
-                    ) {
-                        CompositionLocalProvider(LocalTalkDSLOverlayCentered provides centered) {
-                            RenderWidget(child, onChanged)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .wrapContentSize(align = Alignment.Center)
+                        .then(node.marginMod())
+                        .then(node.boxSize())
+                ) {
+                    base.forEach { child ->
+                        RenderWidget(child, onChanged)
+                    }
+                    layers.forEach { child ->
+                        val centered = child.stringProp(""alignment"").lowercase().let {
+                            it.contains(""center"") || it.contains(""middle"")
+                        }
+                        Box(
+                            modifier = Modifier.matchParentSize(),
+                            contentAlignment = layerAlignment(child)
+                        ) {
+                            CompositionLocalProvider(LocalTalkDSLOverlayCentered provides centered) {
+                                RenderWidget(child, onChanged)
+                            }
                         }
                     }
                 }
             }
         }
+        ""Hamburger"" -> {
+            // MAUI Shell flyout icon: three equal bars. No filled disc.
+            val bar = parseComposeColor(node.colorProp(""color"") ?: node.colorProp(""foregroundColor""))
+                ?: Color(0xFF0D0D0D)
+            val onTap = node.prop(""onTap"")
+            Column(
+                modifier = Modifier
+                    .then(node.marginMod())
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    // A finger slides a few pixels. clickable cancels past touch slop, and the
+                    // drawer swipe (while gestures are on) takes the rest. Any release that
+                    // started here is the menu tap.
+                    .pointerInput(onTap) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            var released = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    released = true
+                                    change.consume()
+                                    break
+                                }
+                            }
+                            if (released && onTap != null) {
+                                ssCallBlock(onTap)
+                                onChanged()
+                            }
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                repeat(3) {
+                    Box(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .height(2.dp)
+                            .background(bar, RoundedCornerShape(1.dp))
+                    )
+                }
+            }
+        }
+        ""CheckBox"" -> {
+            val checked = node.boolProp(""isChecked"") || node.boolProp(""isOn"")
+            val onChange = node.prop(""onChange"")
+            val accent = parseComposeColor(node.colorProp(""foregroundColor"")) ?: Color(0xFF512BD4)
+            Checkbox(
+                checked = checked,
+                onCheckedChange = { next ->
+                    if (onChange != null) {
+                        ssCallBlock(onChange, next)
+                        onChanged()
+                    }
+                },
+                colors = CheckboxDefaults.colors(
+                    checkedColor = accent,
+                    uncheckedColor = accent,
+                    checkmarkColor = Color.White
+                ),
+                modifier = Modifier.then(node.marginMod()).then(node.boxSize())
+            )
+        }
+        ""DoughnutChart"" -> TalkDSLDoughnutChart(node)
         ""BugBoard"" -> TalkDSLBugBoard(node, onChanged)
         ""LifeBoard"" -> TalkDSLLifeBoard(node, onChanged)
         ""Label"" -> {
@@ -1178,7 +1296,8 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 ?: Color(0xFF1C1C1E)
             val bold = node.boolProp(""bold"")
             val italic = node.boolProp(""italic"")
-            val pad = node.doubleProp(""padding"", 0.0).dp
+            val labelBg = parseComposeColor(node.colorProp(""backgroundColor""))
+            val labelRadius = node.doubleProp(""cornerRadius"", 0.0).dp
             val alignRaw = node.stringProp(""alignment"").lowercase()
             val textAlign = when {
                 alignRaw.contains(""center"") -> TextAlign.Center
@@ -1198,10 +1317,14 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 fontFamily = talkdslFontFamily(node.stringProp(""fontFamily"", """")),
                 letterSpacing = (node.doubleProp(""characterSpacing"", 0.0) / 100.0 * node.doubleProp(""fontSize"", 16.0)).sp,
                 textAlign = textAlign,
+                maxLines = if (node.prop(""maxLines"") != null) node.doubleProp(""maxLines"", 1.0).toInt().coerceAtLeast(1) else Int.MAX_VALUE,
+                softWrap = node.prop(""maxLines"") == null,
+                overflow = TextOverflow.Clip,
                 modifier = Modifier
                     .then(node.marginMod())
                     .then(if (stretchLabel) Modifier.fillMaxWidth() else Modifier)
-                    .padding(pad)
+                    .then(if (labelBg != null) Modifier.background(labelBg, RoundedCornerShape(labelRadius)) else Modifier)
+                    .then(if (node.prop(""padding"") != null) node.paddingMod() else Modifier)
             )
         }
         ""Image"" -> {
@@ -1616,6 +1739,54 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 }
             )
         }
+        ""Slider"" -> {
+            val min = node.doubleProp(""min"", 0.0).toFloat()
+            val max = node.doubleProp(""max"", 1.0).toFloat().coerceAtLeast(min)
+            val value = node.doubleProp(""value"", min.toDouble()).toFloat().coerceIn(min, max)
+            val accent = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+                ?: Color(0xFF512BD4)
+            val onChange = node.prop(""onChange"")
+            Slider(
+                value = value,
+                onValueChange = { next ->
+                    if (onChange != null) ssCallBlock(onChange, next.toDouble())
+                },
+                valueRange = min..max,
+                modifier = Modifier.fillMaxWidth().then(node.marginMod()),
+                colors = SliderDefaults.colors(
+                    thumbColor = accent,
+                    activeTrackColor = accent,
+                    inactiveTrackColor = Color(0xFFD0D0D0)
+                )
+            )
+        }
+        ""Path"" -> {
+            val data = node.stringProp(""data"", """")
+            val fill = parseComposeColor(node.colorProp(""fill"") ?: node.colorProp(""backgroundColor""))
+                ?: Color(0xFFFFFDF6)
+            val h = node.doubleProp(""height"", 10.0)
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier.fillMaxWidth().height(h.dp)
+            ) {
+                if (data.isNotEmpty()) {
+                    val parsed = androidx.compose.ui.graphics.vector.PathParser()
+                        .parsePathString(data)
+                        .toPath()
+                    val b = parsed.getBounds()
+                    if (b.width > 0f && b.height > 0f) {
+                        scale(
+                            size.width / b.width,
+                            size.height / b.height,
+                            pivot = androidx.compose.ui.geometry.Offset.Zero
+                        ) {
+                            translate(left = -b.left, top = -b.top) {
+                                drawPath(parsed, fill)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         else -> {
             // Unknown widgets still paint children so pages aren't blank (e.g. future containers).
             if (node.children.isNotEmpty()) {
@@ -1909,29 +2080,31 @@ fun TalkDSLFlyout(node: TalkDSLWidget, onChanged: () -> Unit) {
     val detail = node.children.getOrNull(1)
     val onDismiss = node.prop(""onDismiss"")
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    // Same race as Avalonia SplitView: the Open-menu tap lands on the scrim as the drawer
-    // opens and would immediately dismiss. Arm scrim/gesture dismiss only after open settles.
-    var dismissArmed by remember { mutableStateOf(false) }
+    // Honor a close only after the drawer has actually reached Open.
+    var opened by remember { mutableStateOf(false) }
+    // Swipes stay off until open() finishes. While they are on, a finger that
+    // starts on the icon and moves a few pixels is the drawer drag: the tap is
+    // cancelled and a short drag snaps shut, so the menu never appears.
+    var gestures by remember { mutableStateOf(false) }
 
     LaunchedEffect(isOpen) {
         if (isOpen) {
-            dismissArmed = false
-            if (drawerState.targetValue != DrawerValue.Open) {
-                drawerState.open()
-            }
-            // Let the opening pointer-up finish before scrim clicks can close.
-            delay(50)
-            dismissArmed = true
+            opened = false
+            gestures = false
+            drawerState.open()
+            opened = drawerState.currentValue == DrawerValue.Open
+            gestures = opened
         } else {
-            dismissArmed = false
-            if (drawerState.targetValue != DrawerValue.Closed) {
+            opened = false
+            gestures = false
+            if (drawerState.currentValue != DrawerValue.Closed) {
                 drawerState.close()
             }
         }
     }
-    LaunchedEffect(drawerState.currentValue, isOpen, dismissArmed) {
-        if (isOpen && dismissArmed && drawerState.currentValue == DrawerValue.Closed) {
-            dismissArmed = false
+    LaunchedEffect(drawerState.currentValue) {
+        if (opened && isOpen && drawerState.currentValue == DrawerValue.Closed) {
+            opened = false
             if (onDismiss != null) {
                 ssCallBlock(onDismiss)
                 onChanged()
@@ -1941,8 +2114,7 @@ fun TalkDSLFlyout(node: TalkDSLWidget, onChanged: () -> Unit) {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        // Scrim close is gated on gesturesEnabled in Material3; keep off until armed.
-        gesturesEnabled = isOpen && dismissArmed,
+        gesturesEnabled = gestures,
         drawerContent = {
             ModalDrawerSheet(modifier = Modifier.width(paneWidth).fillMaxHeight()) {
                 // A bounded height lets equalChildren give the menu its share.
@@ -1958,6 +2130,74 @@ fun TalkDSLFlyout(node: TalkDSLWidget, onChanged: () -> Unit) {
             if (detail != null && detail.kind.isNotEmpty()) RenderWidget(detail, onChanged)
         }
     }
+}
+
+@Composable
+private fun TalkDSLDoughnutChart(node: TalkDSLWidget) {
+    val heightDp = node.doubleProp(""height"", 200.0).dp
+    val labelColor = if (TalkDSLTheme.isDark) android.graphics.Color.parseColor(""#C3C3C3"")
+        else android.graphics.Color.parseColor(""#0D0D0D"")
+    val slices = doughnutSlices(node.prop(""slices""))
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(heightDp)
+            .then(node.marginMod())
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val total = slices.sumOf { it.second.toDouble() }.toFloat()
+            if (total <= 0f) return@Canvas
+            val outer = minOf(size.width, size.height) * 0.30f
+            val thickness = outer * 0.32f
+            val radius = outer - thickness / 2f
+            val topLeft = Offset(center.x - radius, center.y - radius)
+            val arc = Size(radius * 2f, radius * 2f)
+            var start = 0f
+            val paint = android.graphics.Paint().apply {
+                isAntiAlias = true
+                textSize = 14.sp.toPx()
+                color = labelColor
+            }
+            slices.forEach { (title, value, color) ->
+                val sweep = (value / total) * 360f
+                drawArc(
+                    color = color,
+                    startAngle = start,
+                    sweepAngle = sweep.coerceAtMost(359.9f),
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arc,
+                    style = Stroke(width = thickness, cap = StrokeCap.Butt)
+                )
+                val mid = Math.toRadians((start + sweep / 2f).toDouble())
+                val edgeX = center.x + (radius + thickness / 2f) * kotlin.math.cos(mid).toFloat()
+                val edgeY = center.y + (radius + thickness / 2f) * kotlin.math.sin(mid).toFloat()
+                val right = kotlin.math.cos(mid) >= 0
+                val endX = if (right) edgeX + 28.dp.toPx() else edgeX - 28.dp.toPx()
+                drawLine(color = color, start = Offset(edgeX, edgeY), end = Offset(endX, edgeY), strokeWidth = 3.dp.toPx())
+                val count = if (kotlin.math.abs(value - value.toInt()) < 0.001f) value.toInt().toString() else value.toString()
+                val text = ""$title: $count""
+                val textWidth = paint.measureText(text)
+                val textX = if (right) endX + 8.dp.toPx() else endX - 8.dp.toPx() - textWidth
+                drawContext.canvas.nativeCanvas.drawText(text, textX, edgeY + paint.textSize * 0.35f, paint)
+                start += sweep
+            }
+        }
+    }
+}
+
+private fun doughnutSlices(raw: Any?): List<Triple<String, Float, Color>> {
+    val list = raw as? List<*> ?: return emptyList()
+    val slices = mutableListOf<Triple<String, Float, Color>>()
+    for (item in list) {
+        val map = item as? Map<*, *> ?: continue
+        val title = ssAsString(map[""title""] ?: map[""Title""]).trim().removePrefix(""#"")
+        val value = ssDouble(map[""value""] ?: map[""count""] ?: map[""Value""]).toFloat()
+        if (title.isEmpty() || value <= 0f) continue
+        val color = parseComposeColor(ssColor(map[""color""] ?: map[""Color""])) ?: Color(0xFF512BD4)
+        slices.add(Triple(title, value, color))
+    }
+    return slices
 }
 
 private fun TalkDSLWidget.boxSize(): Modifier {

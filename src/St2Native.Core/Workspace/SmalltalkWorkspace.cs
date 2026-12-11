@@ -398,6 +398,13 @@ public class SmalltalkWorkspace
                     if (fontName.Length == 0 || !char.IsLetter(fontName[0]))
                         fontName = "font" + fontName;
                     File.Copy(srcFile, Path.Combine(fontDir, fontName + ext.ToLowerInvariant()), overwrite: true);
+                    // CourierPrime-Regular is requested as CourierPrime, not courierprimeregular.
+                    if (fontName.EndsWith("regular", StringComparison.Ordinal) && fontName.Length > "regular".Length)
+                    {
+                        var alias = fontName[..^"regular".Length];
+                        if (alias.Length > 0 && char.IsLetter(alias[0]))
+                            File.Copy(srcFile, Path.Combine(fontDir, alias + ext.ToLowerInvariant()), overwrite: true);
+                    }
                 }
             }
         }

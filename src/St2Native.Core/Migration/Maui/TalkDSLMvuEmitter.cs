@@ -3421,6 +3421,19 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return "'#EC4899'";
     }
 
+    /// <summary>
+    /// Keep AppThemeBinding fills as TalkDSL strings. Solid colors use the same quoted form as stroke:.
+    /// </summary>
+    private static string FormatPathFillLiteral(MauiXamlNode node, string raw)
+    {
+        if (TryExtractColor(node, "Fill", out var solid) &&
+            !solid.Contains('{', StringComparison.Ordinal) &&
+            !solid.Contains("StaticResource", StringComparison.OrdinalIgnoreCase) &&
+            !solid.Contains("AppThemeBinding", StringComparison.OrdinalIgnoreCase))
+            return solid;
+        return MauiNaming.EscapeSmalltalkString(raw.Trim());
+    }
+
     private static string EmitPathWidget(
         MauiXamlNode node,
         PageEmitContext ctx,
@@ -3436,19 +3449,27 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             cascades.Add($"data: (model at: #{prop.Key}) asString");
         }
 
-        cascades.Add($"stroke: {ResolvePathStrokeLiteral(node)}");
+        var hasFill = node.Attributes.TryGetValue("Fill", out var fillRaw) &&
+                       !string.IsNullOrWhiteSpace(fillRaw);
+        if (hasFill)
+        {
+            cascades.Add($"fill: {FormatPathFillLiteral(node, fillRaw!)}");
+            cascades.Add("alignment: #stretch");
+        }
+        else
+            cascades.Add($"stroke: {ResolvePathStrokeLiteral(node)}");
         if (TryExtractFirstNumber(node, "StrokeThickness", out var thickness))
             cascades.Add($"strokeThickness: {thickness}");
         else
-            cascades.Add("strokeThickness: 2.5");
+            cascades.Add(hasFill ? "strokeThickness: 0" : "strokeThickness: 2.5");
         if (TryExtractFirstNumber(node, "WidthRequest", out var width))
             cascades.Add($"width: {width}");
-        else
+        else if (!hasFill)
             cascades.Add("width: 124");
         if (TryExtractFirstNumber(node, "HeightRequest", out var height))
             cascades.Add($"height: {height}");
         else
-            cascades.Add("height: 84");
+            cascades.Add(hasFill ? "height: 10" : "height: 84");
 
         AppendCommonVisualProps(node, cascades, diagnostics);
         diagnostics.Add(new MauiMigrationDiagnostic(
