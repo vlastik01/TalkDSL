@@ -342,13 +342,20 @@ public class SmalltalkWorkspace
         // iOS device host scaffold (Xcode project generated next to shared Swift sources).
         var swiftIosDir = Path.Combine(baseOut, "SwiftIOS");
         Directory.CreateDirectory(swiftIosDir);
+        var iosFonts = resolved?.ResolvedAssets
+            .Where(asset => asset.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase)
+                            || asset.EndsWith(".otf", StringComparison.OrdinalIgnoreCase))
+            .Select(asset => Path.Combine(ProjectRoot, "Assets", asset))
+            .Where(File.Exists)
+            .ToList();
         SwiftIosEmitter.WriteProject(
             swiftIosDir,
             Path.Combine(swiftDir, $"{outFolderName}.swift"),
             Path.Combine(swiftDir, "main.swift"),
             outFolderName,
             resolved,
-            iosSwiftBridges.Select(name => Path.Combine(swiftDir, name)).ToList());
+            iosSwiftBridges.Select(name => Path.Combine(swiftDir, name)).ToList(),
+            iosFonts);
 
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.g.cs"), csharpEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.csproj"), csharpEmitter.EmitCsproj(resolved));
