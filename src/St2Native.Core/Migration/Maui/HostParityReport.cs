@@ -31,11 +31,12 @@ public static class HostParityReport
     [
         new(
             "FlyoutSlide",
-            "Live slides the menu in over 320ms and fades the shade (SlideFlyout). " +
-            "The iPhone host inserts the pane with `if isOpen`, so it pops. " +
-            "The Android host uses the Material drawer's default open(). " +
-            "Both emitters need the same overlay slide and shade fade, without rebuilding the page mid-slide.",
-            "SlideFlyout",
+            "The menu slides over the page in 320ms and the shade fades. " +
+            "Live keeps the SplitView (TrySlideFlyout). " +
+            "Swift offsets the pane with easeOut(duration: 0.32). " +
+            "Kotlin opens the drawer with tween(320). " +
+            "Inserting the pane only while it is open makes it pop.",
+            "TrySlideFlyout",
             "easeOut(duration: 0.32)",
             "tween(320)")
     ];

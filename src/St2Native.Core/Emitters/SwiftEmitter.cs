@@ -1380,18 +1380,20 @@ private struct SsFlyoutHost: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(red: 242.0/255.0, green: 242.0/255.0, blue: 242.0/255.0))
-                if isOpen {
-                    Color.black.opacity(0.35)
-                        .ignoresSafeArea()
-                        .onTapGesture { _ = ssCallBlock(onDismiss) }
-                    Group {
-                        if let pane { pane } else { EmptyView() }
-                    }
-                    .frame(width: paneWidth, alignment: .topLeading)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .background(Color.white)
+                Color.black.opacity(isOpen ? 0.35 : 0)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(isOpen)
+                    .onTapGesture { _ = ssCallBlock(onDismiss) }
+                Group {
+                    if let pane { pane } else { EmptyView() }
                 }
+                .frame(width: paneWidth, alignment: .topLeading)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(Color.white)
+                .offset(x: isOpen ? 0 : -paneWidth)
+                .allowsHitTesting(isOpen)
             }
+            .animation(.easeOut(duration: 0.32), value: isOpen)
         } else {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             // MAUI FlyoutPage chrome (light grouped background).

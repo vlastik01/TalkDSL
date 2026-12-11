@@ -25,8 +25,8 @@ alwaysApply: true
 ## Smalltalk owns the menu. The host owns the slide
 - `.st` is the source of what the menu is: `isOpen:`, `paneWidth:`, `onDismiss:`, `flyout:`, `detail:`. `#toggleFlyout` / `#closeFlyout` only flip `#isFlyoutOpen`.
 - Do not put animation, `SplitView`, or Avalonia code in the Smalltalk. A slide is not a widget prop.
-- The Live host (`src/SmalltalkBrowser/MainWindow.axaml.cs`, `SlideFlyout`) reads `isOpen:` and moves the existing pane. Open slides in from the left over 320ms and the detail shade fades in. Close slides the pane back out.
-- Keep that slide on the same `SplitView`. Rebuilding the page in the same turn as `isOpen:` changes makes the menu pop. If the pane or detail actually changed, swap that tree after the slide finishes.
+- The Live host (`MainWindow.axaml.cs`, `TrySlideFlyout`) keeps the same `SplitView` and sets `IsPaneOpen`. Fluent slides the pane. Do not set `PART_PaneRoot` width or `RenderTransform`, and do not force the light-dismiss layer visible: that pins the menu over the page.
+- Rebuilding the page in the same turn as `isOpen:` changes makes the menu pop. If the pane or detail actually changed, swap that tree after the slide finishes.
 - This is Live host chrome. It is not a change to the original MAUI iOS app. Android, iOS, and the desktop emitter are separate hosts of the same `.st`.
 - `st2native host-parity` writes `HostParityGaps.md`. It lists Live behaviors the Swift and Kotlin emitters still lack. MigrationGaps does not.
 

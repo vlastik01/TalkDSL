@@ -736,11 +736,6 @@ public class LiveDesktopAppWindow : Window
     private StWidgetNode? _flyoutPrevDetail;
     private StWidgetNode? _flyoutPendingPane;
     private StWidgetNode? _flyoutPendingDetail;
-    private Panel? _flyoutPaneRoot;
-    private Control? _flyoutShade;
-    private TranslateTransform? _flyoutPaneShift;
-    private CancellationTokenSource? _flyoutSlideCts;
-    private bool? _flyoutSlideTarget;
     /// <summary>True while applying model isOpen to IsPaneOpen so PaneClosing must not cancel or re-dispatch.</summary>
     private bool _flyoutApplyingModel;
 
@@ -1307,12 +1302,6 @@ public class LiveDesktopAppWindow : Window
                     _flyoutPrevDetail = null;
                     _flyoutPendingPane = null;
                     _flyoutPendingDetail = null;
-                    _flyoutPaneRoot = null;
-                    _flyoutShade = null;
-                    _flyoutPaneShift = null;
-                    _flyoutSlideTarget = null;
-                    _flyoutAttachHooked = false;
-                    _flyoutSlideCts?.Cancel();
                     _animationTargets.Clear();
                     try
                     {
@@ -1617,141 +1606,23 @@ public class LiveDesktopAppWindow : Window
         _flyoutWasOpen = isOpen;
     }
 
+    /// <summary>
+    /// Opens or closes the existing SplitView. Fluent animates the pane width.
+    /// Do not set PART_PaneRoot Width or RenderTransform: a local width pins the
+    /// menu open and the shade stays on the page.
+    /// </summary>
     private void ApplyFlyoutOpen(SplitView split, bool open)
     {
-        if (split.IsPaneOpen != open)
-        {
-            _flyoutApplyingModel = true;
-            try
-            {
-                split.IsPaneOpen = open;
-            }
-            finally
-            {
-                _flyoutApplyingModel = false;
-            }
-        }
-
-        SlideFlyout(split, open);
-    }
-
-    /// <summary>
-    /// Live host slide for a TalkDSL <c>Flyout</c>. Smalltalk only flips <c>isOpen:</c>
-    /// (<c>#toggleFlyout</c> / <c>#closeFlyout</c>). This method moves the existing pane
-    /// 320ms and fades the shade. Rebuilding the page here makes the menu pop.
-    /// Fluent animates width, which reflows every frame, so the slide is a transform.
-    /// Contract: <c>.cursor/rules/talkdsl-flyout.mdc</c>.
-    /// </summary>
-    private void SlideFlyout(SplitView split, bool open)
-    {
-        if (_flyoutSlideTarget == open && split.IsPaneOpen == open && _flyoutPaneShift is not null)
+        if (split.IsPaneOpen == open)
             return;
-        _flyoutSlideTarget = open;
-        EnsureFlyoutMotionParts(split);
-        if (_flyoutPaneRoot is null || _flyoutPaneShift is null)
-            return;
-
-        var width = Math.Max(1, split.OpenPaneLength);
-        _flyoutPaneRoot.Width = width;
-        if (_flyoutShade is not null)
-        {
-            _flyoutShade.IsVisible = true;
-            _flyoutShade.IsHitTestVisible = open;
-            _flyoutShade.Opacity = open ? 1 : 0;
-        }
-
-        var to = open ? 0d : -width;
-        var from = _flyoutPaneShift.X;
-        if (Math.Abs(from - to) < 0.5)
-        {
-            _flyoutPaneShift.X = to;
-            return;
-        }
-
-        _flyoutSlideCts?.Cancel();
-        _flyoutSlideCts = new CancellationTokenSource();
-        var token = _flyoutSlideCts.Token;
-        var shift = _flyoutPaneShift;
-        var anim = new Animation
-        {
-            Duration = TimeSpan.FromMilliseconds(320),
-            Easing = new CubicEaseOut(),
-            FillMode = FillMode.Forward,
-            Children =
-            {
-                new KeyFrame
-                {
-                    Cue = new Cue(0d),
-                    Setters = { new Setter(TranslateTransform.XProperty, from) }
-                },
-                new KeyFrame
-                {
-                    Cue = new Cue(1d),
-                    Setters = { new Setter(TranslateTransform.XProperty, to) }
-                }
-            }
-        };
-        _ = RunFlyoutSlideAsync(anim, shift, token);
-    }
-
-    private static async Task RunFlyoutSlideAsync(Animation anim, TranslateTransform shift, CancellationToken token)
-    {
+        _flyoutApplyingModel = true;
         try
         {
-            await anim.RunAsync(shift, token);
+            split.IsPaneOpen = open;
         }
-        catch (OperationCanceledException)
+        finally
         {
-            // A newer open or close replaced this slide.
-        }
-    }
-
-    private bool _flyoutAttachHooked;
-
-    private void EnsureFlyoutMotionParts(SplitView split)
-    {
-        if (_flyoutPaneRoot is not null && _flyoutPaneShift is not null)
-            return;
-        if (!split.IsAttachedToVisualTree())
-        {
-            if (!_flyoutAttachHooked)
-            {
-                _flyoutAttachHooked = true;
-                split.AttachedToVisualTree += (_, _) =>
-                {
-                    if (_flyoutSlideTarget is bool open && ReferenceEquals(_flyoutSplit, split))
-                        SlideFlyout(split, open);
-                };
-            }
-            return;
-        }
-
-        split.ApplyTemplate();
-        _flyoutPaneRoot ??= split.GetVisualDescendants().OfType<Panel>().FirstOrDefault(p => p.Name == "PART_PaneRoot");
-        _flyoutShade ??= split.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == "LightDismissLayer");
-        if (_flyoutPaneRoot is null)
-            return;
-
-        var width = Math.Max(1, split.OpenPaneLength);
-        _flyoutPaneRoot.Width = width;
-        _flyoutPaneRoot.ClipToBounds = true;
-        var shift = new TranslateTransform(-width, 0);
-        _flyoutPaneRoot.RenderTransform = shift;
-        _flyoutPaneShift = shift;
-        if (_flyoutShade is not null)
-        {
-            _flyoutShade.IsVisible = true;
-            _flyoutShade.Opacity = 0;
-            _flyoutShade.IsHitTestVisible = false;
-            _flyoutShade.Transitions = new Transitions
-            {
-                new DoubleTransition
-                {
-                    Property = Visual.OpacityProperty,
-                    Duration = TimeSpan.FromMilliseconds(320),
-                    Easing = new CubicEaseOut()
-                }
-            };
+            _flyoutApplyingModel = false;
         }
     }
 

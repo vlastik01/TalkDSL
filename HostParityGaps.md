@@ -17,12 +17,11 @@ dotnet run --project src/St2Native.Cli -- host-parity
 
 Exit code 2 means at least one gap is open. Exit code 0 means every listed behavior is in all three hosts.
 
-Gaps: 1
+Gaps: 0
 
 ## FlyoutSlide
 
 - **Live:** present
-- **Swift:** missing
-- **Kotlin:** missing
-- **What to fix:** Live slides the menu in over 320ms and fades the shade (SlideFlyout). The iPhone host inserts the pane with `if isOpen`, so it pops. The Android host uses the Material drawer's default open(). Both emitters need the same overlay slide and shade fade, without rebuilding the page mid-slide.
+- **Swift:** present
+- **Kotlin:** present
 

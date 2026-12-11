@@ -43,7 +43,7 @@ The Smalltalk browser shows the same list on the **Host Gaps** tab, next to Migr
 - `src/St2Native.Core/Emitters/SwiftEmitter.cs` (iOS)
 - `src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs` (Android)
 
-A **missing** marker is a gap: the device build will not do what Live does. Exit code 2 while any gap is open. Close a row by adding that host's marker, then run the command again. `HostParityReportTests` keeps the current Flyout slide gap honest.
+A **missing** marker is a gap: the device build will not do what Live does. Exit code 2 while any gap is open. Close a row by adding that host's marker, then run the command again. `HostParityReportTests` locks the Flyout slide on Live, Swift, and Kotlin.
 
 ## Related
 

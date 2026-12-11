@@ -2091,14 +2091,14 @@ fun TalkDSLFlyout(node: TalkDSLWidget, onChanged: () -> Unit) {
         if (isOpen) {
             opened = false
             gestures = false
-            drawerState.open()
+            drawerState.animateTo(DrawerValue.Open, tween(320))
             opened = drawerState.currentValue == DrawerValue.Open
             gestures = opened
         } else {
             opened = false
             gestures = false
             if (drawerState.currentValue != DrawerValue.Closed) {
-                drawerState.close()
+                drawerState.animateTo(DrawerValue.Closed, tween(320))
             }
         }
     }
