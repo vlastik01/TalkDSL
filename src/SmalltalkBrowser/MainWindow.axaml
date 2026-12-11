@@ -815,6 +815,42 @@
           </DockPanel>
         </TabItem>
 
+        <TabItem Header="{Binding HostParityTabHeader}">
+          <DockPanel Margin="8">
+            <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
+              <TextBlock Text="{Binding HostParityGapsStatus}" Foreground="#A6ADC8" TextWrapping="Wrap"/>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="↻ Refresh"
+                        Command="{Binding RefreshHostParityGapsCommand}"
+                        FontSize="12" Padding="8,4"/>
+                <Button Content="Copy what to fix"
+                        Command="{Binding CopyHostParityFixCommand}"
+                        Background="#A6E3A1" Foreground="#11111B" FontWeight="SemiBold"
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Copy the fix notes for the selected host gap"/>
+              </StackPanel>
+            </StackPanel>
+            <Grid ColumnDefinitions="220, 8, *">
+              <ListBox Grid.Column="0"
+                       ItemsSource="{Binding HostParityGaps}"
+                       SelectedItem="{Binding SelectedHostParityGap}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Title}" FontFamily="Consolas, Menlo, monospace" FontSize="12" TextWrapping="Wrap"/>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBox Grid.Column="2"
+                       Text="{Binding SelectedHostParityGap.Detail}"
+                       IsReadOnly="True"
+                       AcceptsReturn="True"
+                       TextWrapping="Wrap"
+                       FontFamily="Consolas, Menlo, monospace"
+                       FontSize="12"/>
+            </Grid>
+          </DockPanel>
+        </TabItem>
+
         <TabItem Header="Transcript &amp; Trace">
           <DockPanel Margin="8">
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,8">

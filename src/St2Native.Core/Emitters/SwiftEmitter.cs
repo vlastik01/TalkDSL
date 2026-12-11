@@ -1434,6 +1434,18 @@ private struct SsFlyoutHost: View {
     }
 }
 
+private func ssOverlayPositioned(_ child: TalkDSLWidget) -> Bool {
+    let h = ssAsString(child.props["alignment"] ?? "").lowercased()
+    if h.contains("stretch") || h.contains("fill") { return false }
+    let v = ssAsString((child.props["verticalAlignment"] ?? nil) ?? (child.props["vAlign"] ?? "")).lowercased()
+    let horizontal = h.contains("center") || h.contains("middle") || h.contains("start")
+        || h.contains("left") || h.contains("end") || h.contains("right")
+        || h.contains("lead") || h.contains("trail")
+    let vertical = v.contains("center") || v.contains("middle") || v.contains("top")
+        || v.contains("bottom") || v.contains("start") || v.contains("end")
+    return horizontal || vertical
+}
+
 private func ssOverlayAlignment(_ node: TalkDSLWidget) -> Alignment {
     let h = ssAsString(node.props["alignment"] ?? "").lowercased()
     let v = ssAsString((node.props["verticalAlignment"] ?? nil) ?? (node.props["vAlign"] ?? "")).lowercased()
@@ -1666,11 +1678,23 @@ public struct TalkDSLWidgetView: View {
         switch node.kind {
         case "VerticalStack", "Card":
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
+            // equalChildren + rowWeight: the shell title stays content height (weight 0)
+            // and the page scroll takes the rest. A plain VStack lets a ScrollView
+            // squeeze that title to nothing and draw the heading through it.
+            let equal = ssBool(node.props["equalChildren"] ?? nil)
             base = AnyView(VStack(alignment: .leading, spacing: spacing) {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                    renderNode(child)
+                    let specified = child.props["rowWeight"] ?? nil
+                    let weight = equal ? (specified == nil ? 1.0 : ssDouble(specified)) : 0.0
+                    if weight > 0 {
+                        renderNode(child)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    } else {
+                        renderNode(child)
+                    }
                 }
-            })
+            }
+            .frame(maxWidth: .infinity, maxHeight: equal ? .infinity : nil, alignment: .topLeading))
         case "HorizontalStack", "ResponsiveStack":
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
             base = AnyView(HStack(alignment: .center, spacing: spacing) {
@@ -1679,20 +1703,49 @@ public struct TalkDSLWidgetView: View {
                 }
             })
         case "Overlay":
-            let fillHeight = node.children.contains { child in
+            // A child with alignment is a layer (hamburger, title, + button).
+            // The unaligned child is the page and sizes the stack. Giving every
+            // child maxHeight and centering it clips the title into the heading.
+            let layers = node.children.filter(ssOverlayPositioned)
+            let bases = node.children.filter { !ssOverlayPositioned($0) }
+            let fillHeight = layers.contains { child in
                 let v = ssAsString((child.props["verticalAlignment"] ?? nil) ?? (child.props["vAlign"] ?? "")).lowercased()
                 return v.contains("bottom") || v.contains("end")
             }
-            base = AnyView(ZStack {
-                ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                    renderNode(child)
-                        .frame(
-                            maxWidth: .infinity,
-                            maxHeight: fillHeight ? .infinity : nil,
-                            alignment: ssOverlayAlignment(child)
-                        )
-                }
-            })
+            if bases.isEmpty {
+                base = AnyView(
+                    ZStack {
+                        ForEach(Array(layers.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                                .frame(maxWidth: .infinity, alignment: ssOverlayAlignment(child))
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                )
+            } else {
+                base = AnyView(
+                    ZStack(alignment: .topLeading) {
+                        ForEach(Array(bases.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                                .frame(
+                                    maxWidth: .infinity,
+                                    maxHeight: fillHeight ? .infinity : nil,
+                                    alignment: .topLeading
+                                )
+                        }
+                        ForEach(Array(layers.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                                .frame(
+                                    maxWidth: .infinity,
+                                    maxHeight: fillHeight ? .infinity : nil,
+                                    alignment: ssOverlayAlignment(child)
+                                )
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
+                )
+            }
         case "Hamburger":
             let bar = ssColor((node.props["color"] ?? nil) ?? (node.props["foregroundColor"] ?? nil))
                 ?? Color(red: 13.0/255.0, green: 13.0/255.0, blue: 13.0/255.0)
@@ -1886,6 +1939,14 @@ public struct TalkDSLWidgetView: View {
         if boxW != nil || boxH != nil {
             styled = AnyView(styled.frame(width: boxW, height: boxH, alignment: .leading))
         }
+        // Cards and columns fill the page width. An explicit width (project card 200)
+        // stays fixed. A horizontal scroll proposes unbounded width, so maxWidth
+        // infinity there keeps the card's own width.
+        let fillWidth = boxW == nil && (node.kind == "VerticalStack" || node.kind == "Card"
+            || (isButton && ssAsString(node.props["alignment"] ?? "").lowercased().contains("stretch")))
+        if fillWidth {
+            styled = AnyView(styled.frame(maxWidth: .infinity, alignment: .leading))
+        }
         if let bg = ssColor(node.props["backgroundColor"] ?? nil) {
             styled = AnyView(styled.background(bg))
         } else if isButton {
@@ -1893,6 +1954,10 @@ public struct TalkDSLWidgetView: View {
         }
         if let radius = node.props["cornerRadius"] ?? nil {
             styled = AnyView(styled.clipShape(RoundedRectangle(cornerRadius: CGFloat(ssDouble(radius)), style: .continuous)))
+        }
+        // Margin sits outside the sized, painted box (the + button stays 60×60).
+        if let margin = ssEdgeInsets(node.props["margin"] ?? nil) {
+            styled = AnyView(styled.padding(margin))
         }
         if let opacity = node.props["opacity"] ?? nil {
             styled = AnyView(styled.opacity(ssDouble(opacity)))

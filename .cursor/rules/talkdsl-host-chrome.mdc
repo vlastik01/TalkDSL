@@ -7,6 +7,7 @@ alwaysApply: true
 
 ## Flyout
 - Host `Flyout` as Overlay + light-dismiss shade. Never flip to Inline/CompactInline on width — that pushes the page.
+- Smalltalk only toggles `isOpen:`. The Live host slides the pane (320ms, shade fades). Do not rebuild the page during that slide. See `talkdsl-flyout.mdc`.
 
 ## Colors
 - Do **not** invent hover, press, or focus fill colors unless the user asks.

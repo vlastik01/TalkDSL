@@ -63,6 +63,30 @@ if (args.Length >= 1 && args[0] == "migrate-maui")
     return result.EscalatedToAgent ? 3 : 2;
 }
 
+if (args.Length >= 1 && args[0] == "host-parity")
+{
+    var start = args.Length >= 2 && !args[1].EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+        ? Path.GetFullPath(args[1])
+        : Directory.GetCurrentDirectory();
+    var repo = HostParityReport.TryFindRepoRoot(start)
+        ?? HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory);
+    if (repo is null)
+    {
+        Console.Error.WriteLine("TalkDSL repo not found (looked for src/St2Native.Core/Emitters/SwiftEmitter.cs).");
+        return 1;
+    }
+
+    var rows = HostParityReport.Evaluate(repo);
+    var report = HostParityReport.Format(rows);
+    var reportPath = args.Length >= 2 && args[^1].EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+        ? Path.GetFullPath(args[^1])
+        : Path.Combine(repo, "HostParityGaps.md");
+    File.WriteAllText(reportPath, report);
+    Console.Write(report);
+    Console.WriteLine($"Report: {reportPath}");
+    return rows.Any(r => r.IsGap) ? 2 : 0;
+}
+
 if (args.Length >= 3 && args[0] == "eval")
 {
     bool trace = false;

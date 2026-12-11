@@ -33,9 +33,22 @@ TalkDSL `.st` is the source of truth for **intent** (widget tree, messages, `Cmd
 - [ ] Remigrate contract + CI assert
 - [ ] Critical path smoke on a second host when the bug was host-specific
 
+## Host parity report
+
+`MigrationGaps/` is only the MAUI → Smalltalk migrate. It does not compare Live with the native emitters.
+
+The Smalltalk browser shows the same list on the **Host Gaps** tab, next to Migration Gaps. `dotnet run --project src/St2Native.Cli -- host-parity` also writes `HostParityGaps.md` at the repo root. Each check in `HostParityReport.Checks` looks for a marker in:
+
+- `src/SmalltalkBrowser/MainWindow.axaml.cs` (Live)
+- `src/St2Native.Core/Emitters/SwiftEmitter.cs` (iOS)
+- `src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs` (Android)
+
+A **missing** marker is a gap: the device build will not do what Live does. Exit code 2 while any gap is open. Close a row by adding that host's marker, then run the command again. `HostParityReportTests` keeps the current Flyout slide gap honest.
+
 ## Related
 
 - Generic remigrate layers: `.cursor/rules/maui-migration-generic-fixes.mdc`
 - Contracts: `src/St2Native.Core/Migration/Maui/MauiBehaviorRemigrateContracts.cs`
 - Tests: `tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs`
+- Live vs native emitters: `src/St2Native.Core/Migration/Maui/HostParityReport.cs`, `HostParityGaps.md`
 - Catalog: `BundledResolvedGaps/README.md`

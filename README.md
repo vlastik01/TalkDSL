@@ -49,7 +49,7 @@ To publish as **GitHub Pages** at `https://vlastik01.github.io/TalkDSL/`, the re
 | Path | Role |
 |------|------|
 | `src/St2Native.Core` | Parser, interpreter, emitters, MAUI migrator |
-| `src/St2Native.Cli` | CLI (`migrate-maui`, emit, project tools) |
+| `src/St2Native.Cli` | CLI (`migrate-maui`, `host-parity`, emit, project tools) |
 | `src/SmalltalkBrowser` | Live Avalonia host / browser |
 | `docs/` | HTML documentation and GitHub Pages site |
 | `MauiSamples/` | Sample MAUI → TalkDSL migrations (incl. `SampleMAUI/` Community Toolkit golden sample) |
@@ -76,7 +76,19 @@ dotnet run --project src/St2Native.Cli -- --debug SampleApp
 
 # Release emit (no source maps; literal MVU messages become Msg objects)
 dotnet run --project src/St2Native.Cli -- --release SampleApp
+
+# Live vs Swift/Kotlin host gaps (writes HostParityGaps.md, exit 2 while any gap is open)
+dotnet run --project src/St2Native.Cli -- host-parity
 ```
+
+## Two gap reports
+
+| Report | Command | What it lists |
+|--------|---------|----------------|
+| `MigrationGaps/` | `migrate-maui` | MAUI that did not become Smalltalk |
+| `HostParityGaps.md` | `host-parity` | Live behavior the SwiftUI or Compose emitter does not implement yet |
+
+Smalltalk says what the screen does. Live, Swift, and Kotlin each do it themselves. A working Live window does not mean the phone build does the same thing. `host-parity` is the list of those differences. Checks are markers in `HostParityReport.Checks`. A row closes when the missing emitter contains its marker and you run the command again.
 
 ## Links
 

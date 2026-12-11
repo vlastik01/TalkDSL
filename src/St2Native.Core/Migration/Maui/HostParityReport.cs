@@ -1,0 +1,114 @@
+namespace St2Native.Core.Migration.Maui;
+
+/// <summary>
+/// One Live host behavior the Swift and Kotlin emitters must implement too.
+/// Markers are source snippets. A missing marker is a gap: the phone build will not do what Live does.
+/// </summary>
+public sealed record HostParityCheck(
+    string Subject,
+    string WhatToFix,
+    string LiveMarker,
+    string SwiftMarker,
+    string KotlinMarker);
+
+public sealed record HostParityRow(
+    string Subject,
+    string WhatToFix,
+    bool Live,
+    bool Swift,
+    bool Kotlin)
+{
+    public bool IsGap => Live && (!Swift || !Kotlin);
+}
+
+/// <summary>
+/// Compares the Live host with the SwiftUI and Compose emitters.
+/// MigrationGaps only covers MAUI → Smalltalk. This report covers Live → native hosts.
+/// </summary>
+public static class HostParityReport
+{
+    public static IReadOnlyList<HostParityCheck> Checks { get; } =
+    [
+        new(
+            "FlyoutSlide",
+            "Live slides the menu in over 320ms and fades the shade (SlideFlyout). " +
+            "The iPhone host inserts the pane with `if isOpen`, so it pops. " +
+            "The Android host uses the Material drawer's default open(). " +
+            "Both emitters need the same overlay slide and shade fade, without rebuilding the page mid-slide.",
+            "SlideFlyout",
+            "easeOut(duration: 0.32)",
+            "tween(320)")
+    ];
+
+    public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)
+    {
+        var live = Read(Path.Combine(repoRoot, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var swift = Read(Path.Combine(repoRoot, "src", "St2Native.Core", "Emitters", "SwiftEmitter.cs"));
+        var kotlin = Read(Path.Combine(repoRoot, "src", "St2Native.Core", "Emitters", "KotlinAndroidEmitter.cs"));
+        return Checks.Select(check => new HostParityRow(
+            check.Subject,
+            check.WhatToFix,
+            live.Contains(check.LiveMarker, StringComparison.Ordinal),
+            swift.Contains(check.SwiftMarker, StringComparison.Ordinal),
+            kotlin.Contains(check.KotlinMarker, StringComparison.Ordinal))).ToList();
+    }
+
+    public static string Format(IReadOnlyList<HostParityRow> rows)
+    {
+        var gaps = rows.Where(r => r.IsGap).ToList();
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("# Host parity gaps");
+        sb.AppendLine();
+        sb.AppendLine("Smalltalk says what the screen does. Each host does it on its own.");
+        sb.AppendLine("Live can implement a behavior while the SwiftUI and Compose emitters still skip it.");
+        sb.AppendLine("A device build then does not match the Live window.");
+        sb.AppendLine();
+        sb.AppendLine("`MigrationGaps/` is written only by `migrate-maui`. It lists MAUI that did not become Smalltalk.");
+        sb.AppendLine("This file is written by `st2native host-parity`. It lists Live behaviors the native emitters still lack.");
+        sb.AppendLine();
+        sb.AppendLine("Checks live in `HostParityReport.Checks`. Each check looks for a source marker:");
+        sb.AppendLine("`MainWindow.axaml.cs` (Live), `SwiftEmitter.cs` (iOS), `KotlinAndroidEmitter.cs` (Android).");
+        sb.AppendLine("A row closes when the missing emitter contains its marker. Run the command again to refresh this file.");
+        sb.AppendLine();
+        sb.AppendLine("```bash");
+        sb.AppendLine("dotnet run --project src/St2Native.Cli -- host-parity");
+        sb.AppendLine("```");
+        sb.AppendLine();
+        sb.AppendLine("Exit code 2 means at least one gap is open. Exit code 0 means every listed behavior is in all three hosts.");
+        sb.AppendLine();
+        sb.AppendLine($"Gaps: {gaps.Count}");
+        sb.AppendLine();
+        foreach (var row in rows)
+        {
+            sb.AppendLine($"## {row.Subject}");
+            sb.AppendLine();
+            sb.AppendLine($"- **Live:** {Mark(row.Live)}");
+            sb.AppendLine($"- **Swift:** {Mark(row.Swift)}");
+            sb.AppendLine($"- **Kotlin:** {Mark(row.Kotlin)}");
+            if (row.IsGap)
+            {
+                sb.AppendLine($"- **What to fix:** {row.WhatToFix}");
+            }
+            sb.AppendLine();
+        }
+        return sb.ToString();
+    }
+
+    public static string? TryFindRepoRoot(string start)
+    {
+        var dir = start;
+        while (!string.IsNullOrEmpty(dir))
+        {
+            var marker = Path.Combine(dir, "src", "St2Native.Core", "Emitters", "SwiftEmitter.cs");
+            if (File.Exists(marker))
+                return dir;
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        return null;
+    }
+
+    private static string Mark(bool present) => present ? "present" : "missing";
+
+    private static string Read(string path)
+        => File.Exists(path) ? File.ReadAllText(path) : "";
+}

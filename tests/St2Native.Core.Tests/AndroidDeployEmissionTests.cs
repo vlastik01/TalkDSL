@@ -58,6 +58,8 @@ public class AndroidDeployEmissionTests
         Assert.Contains("ssDoubleToIntRatio(", kotlin, StringComparison.Ordinal);
         Assert.Contains("ssNot(", kotlin, StringComparison.Ordinal);
         Assert.Contains("ssNot(", swift, StringComparison.Ordinal);
+        Assert.Contains(".fixedSize(horizontal: false, vertical: true)", swift, StringComparison.Ordinal);
+        Assert.Contains("node.props[\"margin\"]", swift, StringComparison.Ordinal);
         Assert.Contains("TalkDSLRuntime.Not(", csharp, StringComparison.Ordinal);
         Assert.DoesNotContain("\"tryParseFloat\"", kotlin, StringComparison.Ordinal);
         Assert.DoesNotContain("\"asCurrency\"", kotlin, StringComparison.Ordinal);

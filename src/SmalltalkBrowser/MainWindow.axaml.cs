@@ -6,6 +6,8 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -726,10 +728,19 @@ public class LiveDesktopAppWindow : Window
     /// (Live canvas stays Light per host-chrome rules).
     /// </summary>
     private bool _userAppThemeIsDark;
-    /// <summary>Reused SplitView so FluentTheme can animate IsPaneOpen across MVU cycles.</summary>
+    /// <summary>Reused SplitView so open/close can slide without rebuilding the page.</summary>
     private SplitView? _flyoutSplit;
     private StBlock? _flyoutOnDismiss;
     private bool _flyoutHandlersWired;
+    private StWidgetNode? _flyoutPrevPane;
+    private StWidgetNode? _flyoutPrevDetail;
+    private StWidgetNode? _flyoutPendingPane;
+    private StWidgetNode? _flyoutPendingDetail;
+    private Panel? _flyoutPaneRoot;
+    private Control? _flyoutShade;
+    private TranslateTransform? _flyoutPaneShift;
+    private CancellationTokenSource? _flyoutSlideCts;
+    private bool? _flyoutSlideTarget;
     /// <summary>True while applying model isOpen to IsPaneOpen so PaneClosing must not cancel or re-dispatch.</summary>
     private bool _flyoutApplyingModel;
 
@@ -1250,6 +1261,13 @@ public class LiveDesktopAppWindow : Window
         void Apply()
         {
             if (_isClosed) return;
+            // Open/close must not rebuild the page first. A full rebuild on the UI thread
+            // stalls the slide, which is what makes the flyout feel like it jumps.
+            if (rootWidget is StWidgetNode motionNode && TrySlideFlyout(motionNode))
+            {
+                _stateBar.Text = stateText;
+                return;
+            }
             if (rootWidget is StWidgetNode w
                 && _diffMounted is not null
                 && _diffPrevRoot is not null
@@ -1285,6 +1303,16 @@ public class LiveDesktopAppWindow : Window
                     _flyoutOnDismiss = null;
                     _flyoutWasOpen = false;
                     _flyoutDismissArmed = false;
+                    _flyoutPrevPane = null;
+                    _flyoutPrevDetail = null;
+                    _flyoutPendingPane = null;
+                    _flyoutPendingDetail = null;
+                    _flyoutPaneRoot = null;
+                    _flyoutShade = null;
+                    _flyoutPaneShift = null;
+                    _flyoutSlideTarget = null;
+                    _flyoutAttachHooked = false;
+                    _flyoutSlideCts?.Cancel();
                     _animationTargets.Clear();
                     try
                     {
@@ -1456,7 +1484,7 @@ public class LiveDesktopAppWindow : Window
         return true;
     }
 
-    private static bool DiffValuesEqual(object? a, object? b, int depth = 0)
+    private static bool DiffValuesEqual(object? a, object? b, int depth = 0, bool ignoreBlockEnv = false)
     {
         if (depth > 32)
             return false;
@@ -1477,11 +1505,13 @@ public class LiveDesktopAppWindow : Window
                 if (!string.Equals(ba.Parameters[i], bb.Parameters[i], StringComparison.Ordinal))
                     return false;
             }
+            if (ignoreBlockEnv)
+                return true;
             if (ba.CapturedEnv.Count != bb.CapturedEnv.Count)
                 return false;
             foreach (var kv in ba.CapturedEnv)
             {
-                if (!bb.CapturedEnv.TryGetValue(kv.Key, out var other) || !DiffValuesEqual(kv.Value, other, depth + 1))
+                if (!bb.CapturedEnv.TryGetValue(kv.Key, out var other) || !DiffValuesEqual(kv.Value, other, depth + 1, ignoreBlockEnv))
                     return false;
             }
             return true;
@@ -1497,7 +1527,7 @@ public class LiveDesktopAppWindow : Window
                 return false;
             foreach (System.Collections.DictionaryEntry entry in da)
             {
-                if (!db.Contains(entry.Key) || !DiffValuesEqual(entry.Value, db[entry.Key], depth + 1))
+                if (!db.Contains(entry.Key) || !DiffValuesEqual(entry.Value, db[entry.Key], depth + 1, ignoreBlockEnv))
                     return false;
             }
             return true;
@@ -1510,7 +1540,7 @@ public class LiveDesktopAppWindow : Window
                 return false;
             for (var i = 0; i < left.Count; i++)
             {
-                if (!DiffValuesEqual(left[i], right[i], depth + 1))
+                if (!DiffValuesEqual(left[i], right[i], depth + 1, ignoreBlockEnv))
                     return false;
             }
             return true;
@@ -1521,6 +1551,281 @@ public class LiveDesktopAppWindow : Window
     private static bool IsDiffNumber(object value)
         => value is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal;
 
+    /// <summary>
+    /// Slide the existing pane when the menu opens or closes. Rebuilding the page in that
+    /// same turn is what made the flyout stutter.
+    /// </summary>
+    private bool TrySlideFlyout(StWidgetNode node)
+    {
+        var split = _flyoutSplit;
+        if (split is null || _flyoutPrevPane is null || _flyoutPrevDetail is null)
+            return false;
+        if (!string.Equals(node.Kind, "Flyout", StringComparison.Ordinal))
+            return false;
+
+        var isOpen = GetProp(node, "isOpen") is true;
+        var paneNode = node.Children.ElementAtOrDefault(0);
+        var detailNode = node.Children.ElementAtOrDefault(1);
+        if (paneNode is not { Kind.Length: > 0 } || detailNode is not { Kind.Length: > 0 })
+            return false;
+
+        _flyoutOnDismiss = GetProp(node, "onDismiss") as StBlock;
+        var paneWidth = GetDoubleProp(node, "paneWidth", 250);
+        split.OpenPaneLength = paneWidth;
+
+        var same = FlyoutChromeEquals(_flyoutPrevPane, paneNode) && FlyoutChromeEquals(_flyoutPrevDetail, detailNode);
+        var moving = isOpen != split.IsPaneOpen;
+        if (!same && !moving)
+            return false;
+
+        if (!same)
+        {
+            _flyoutPendingPane = paneNode;
+            _flyoutPendingDetail = detailNode;
+        }
+
+        ApplyFlyoutOpen(split, isOpen);
+        NoteFlyoutOpen(isOpen);
+        // PaneOpened/PaneClosed fire when IsPaneOpen changes, before the slide finishes.
+        if (_flyoutPendingPane is not null || _flyoutPendingDetail is not null)
+            ScheduleFlyoutFlush();
+        return true;
+    }
+
+    private int _flyoutFlushGeneration;
+
+    private void ScheduleFlyoutFlush()
+    {
+        var generation = ++_flyoutFlushGeneration;
+        _ = WaitAndFlushFlyout(generation);
+    }
+
+    private async Task WaitAndFlushFlyout(int generation)
+    {
+        await Task.Delay(300);
+        if (generation != _flyoutFlushGeneration || _isClosed)
+            return;
+        await Dispatcher.UIThread.InvokeAsync(FlushFlyoutPending);
+    }
+
+    private void NoteFlyoutOpen(bool isOpen)
+    {
+        if (!isOpen)
+            _flyoutWasOpen = false;
+        else if (!_flyoutWasOpen)
+            _flyoutDismissArmed = false;
+        _flyoutWasOpen = isOpen;
+    }
+
+    private void ApplyFlyoutOpen(SplitView split, bool open)
+    {
+        if (split.IsPaneOpen != open)
+        {
+            _flyoutApplyingModel = true;
+            try
+            {
+                split.IsPaneOpen = open;
+            }
+            finally
+            {
+                _flyoutApplyingModel = false;
+            }
+        }
+
+        SlideFlyout(split, open);
+    }
+
+    /// <summary>
+    /// Live host slide for a TalkDSL <c>Flyout</c>. Smalltalk only flips <c>isOpen:</c>
+    /// (<c>#toggleFlyout</c> / <c>#closeFlyout</c>). This method moves the existing pane
+    /// 320ms and fades the shade. Rebuilding the page here makes the menu pop.
+    /// Fluent animates width, which reflows every frame, so the slide is a transform.
+    /// Contract: <c>.cursor/rules/talkdsl-flyout.mdc</c>.
+    /// </summary>
+    private void SlideFlyout(SplitView split, bool open)
+    {
+        if (_flyoutSlideTarget == open && split.IsPaneOpen == open && _flyoutPaneShift is not null)
+            return;
+        _flyoutSlideTarget = open;
+        EnsureFlyoutMotionParts(split);
+        if (_flyoutPaneRoot is null || _flyoutPaneShift is null)
+            return;
+
+        var width = Math.Max(1, split.OpenPaneLength);
+        _flyoutPaneRoot.Width = width;
+        if (_flyoutShade is not null)
+        {
+            _flyoutShade.IsVisible = true;
+            _flyoutShade.IsHitTestVisible = open;
+            _flyoutShade.Opacity = open ? 1 : 0;
+        }
+
+        var to = open ? 0d : -width;
+        var from = _flyoutPaneShift.X;
+        if (Math.Abs(from - to) < 0.5)
+        {
+            _flyoutPaneShift.X = to;
+            return;
+        }
+
+        _flyoutSlideCts?.Cancel();
+        _flyoutSlideCts = new CancellationTokenSource();
+        var token = _flyoutSlideCts.Token;
+        var shift = _flyoutPaneShift;
+        var anim = new Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(320),
+            Easing = new CubicEaseOut(),
+            FillMode = FillMode.Forward,
+            Children =
+            {
+                new KeyFrame
+                {
+                    Cue = new Cue(0d),
+                    Setters = { new Setter(TranslateTransform.XProperty, from) }
+                },
+                new KeyFrame
+                {
+                    Cue = new Cue(1d),
+                    Setters = { new Setter(TranslateTransform.XProperty, to) }
+                }
+            }
+        };
+        _ = RunFlyoutSlideAsync(anim, shift, token);
+    }
+
+    private static async Task RunFlyoutSlideAsync(Animation anim, TranslateTransform shift, CancellationToken token)
+    {
+        try
+        {
+            await anim.RunAsync(shift, token);
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer open or close replaced this slide.
+        }
+    }
+
+    private bool _flyoutAttachHooked;
+
+    private void EnsureFlyoutMotionParts(SplitView split)
+    {
+        if (_flyoutPaneRoot is not null && _flyoutPaneShift is not null)
+            return;
+        if (!split.IsAttachedToVisualTree())
+        {
+            if (!_flyoutAttachHooked)
+            {
+                _flyoutAttachHooked = true;
+                split.AttachedToVisualTree += (_, _) =>
+                {
+                    if (_flyoutSlideTarget is bool open && ReferenceEquals(_flyoutSplit, split))
+                        SlideFlyout(split, open);
+                };
+            }
+            return;
+        }
+
+        split.ApplyTemplate();
+        _flyoutPaneRoot ??= split.GetVisualDescendants().OfType<Panel>().FirstOrDefault(p => p.Name == "PART_PaneRoot");
+        _flyoutShade ??= split.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == "LightDismissLayer");
+        if (_flyoutPaneRoot is null)
+            return;
+
+        var width = Math.Max(1, split.OpenPaneLength);
+        _flyoutPaneRoot.Width = width;
+        _flyoutPaneRoot.ClipToBounds = true;
+        var shift = new TranslateTransform(-width, 0);
+        _flyoutPaneRoot.RenderTransform = shift;
+        _flyoutPaneShift = shift;
+        if (_flyoutShade is not null)
+        {
+            _flyoutShade.IsVisible = true;
+            _flyoutShade.Opacity = 0;
+            _flyoutShade.IsHitTestVisible = false;
+            _flyoutShade.Transitions = new Transitions
+            {
+                new DoubleTransition
+                {
+                    Property = Visual.OpacityProperty,
+                    Duration = TimeSpan.FromMilliseconds(320),
+                    Easing = new CubicEaseOut()
+                }
+            };
+        }
+    }
+
+    private void FlushFlyoutPending()
+    {
+        var split = _flyoutSplit;
+        var pane = _flyoutPendingPane;
+        var detail = _flyoutPendingDetail;
+        _flyoutPendingPane = null;
+        _flyoutPendingDetail = null;
+        if (split is null || (pane is null && detail is null))
+            return;
+
+        _animationTargets.Clear();
+        if (pane is { Kind.Length: > 0 })
+        {
+            split.Pane = BuildControl(pane);
+            _flyoutPrevPane = pane;
+        }
+
+        if (detail is { Kind.Length: > 0 })
+        {
+            var built = BuildControl(detail);
+            built.HorizontalAlignment = HorizontalAlignment.Stretch;
+            built.VerticalAlignment = VerticalAlignment.Stretch;
+            if (split.Content is Border host)
+                host.Child = built;
+            else
+                split.Content = MakeFlyoutDetailHost(built);
+            _flyoutPrevDetail = detail;
+        }
+    }
+
+    private static Border MakeFlyoutDetailHost(Control? detail) => new()
+    {
+        Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Stretch,
+        ClipToBounds = true,
+        BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+        BorderThickness = new Avalonia.Thickness(0),
+        Child = detail
+    };
+
+    private static bool FlyoutChromeEquals(StWidgetNode a, StWidgetNode b)
+    {
+        if (!string.Equals(a.Kind, b.Kind, StringComparison.Ordinal))
+            return false;
+        if (!FlyoutPropsEqual(a, b))
+            return false;
+        if (a.Children.Count != b.Children.Count)
+            return false;
+        for (var i = 0; i < a.Children.Count; i++)
+        {
+            if (!FlyoutChromeEquals(a.Children[i], b.Children[i]))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool FlyoutPropsEqual(StWidgetNode a, StWidgetNode b)
+    {
+        if (a.Props.Count != b.Props.Count)
+            return false;
+        if (!DiffValuesEqual(a.OnTap, b.OnTap, ignoreBlockEnv: true) || !DiffValuesEqual(a.OnDismiss, b.OnDismiss, ignoreBlockEnv: true))
+            return false;
+        foreach (var kv in a.Props)
+        {
+            if (!b.Props.TryGetValue(kv.Key, out var other) || !DiffValuesEqual(kv.Value, other, ignoreBlockEnv: true))
+                return false;
+        }
+        return true;
+    }
+
     private Control BuildOrUpdateFlyout(StWidgetNode node)
     {
         var paneWidth = GetDoubleProp(node, "paneWidth", 250);
@@ -1528,6 +1833,8 @@ public class LiveDesktopAppWindow : Window
         var paneNode = node.Children.ElementAtOrDefault(0);
         var detailNode = node.Children.ElementAtOrDefault(1);
         _flyoutOnDismiss = GetProp(node, "onDismiss") as StBlock;
+        _flyoutPendingPane = null;
+        _flyoutPendingDetail = null;
 
         var split = _flyoutSplit;
         var created = split is null;
@@ -1567,17 +1874,11 @@ public class LiveDesktopAppWindow : Window
             detail.HorizontalAlignment = HorizontalAlignment.Stretch;
             detail.VerticalAlignment = VerticalAlignment.Stretch;
         }
-        split.Content = new Border
-        {
-            Background = new SolidColorBrush(Color.Parse("#FFFFFF")),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            ClipToBounds = true,
-            // Bottom border under a NavigationPage-style title when present.
-            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
-            BorderThickness = new Avalonia.Thickness(0),
-            Child = detail
-        };
+        split.Content = MakeFlyoutDetailHost(detail);
+        if (paneNode is { Kind.Length: > 0 })
+            _flyoutPrevPane = paneNode;
+        if (detailNode is { Kind.Length: > 0 })
+            _flyoutPrevDetail = detailNode;
 
         if (!_flyoutHandlersWired)
         {
@@ -1608,38 +1909,19 @@ public class LiveDesktopAppWindow : Window
             };
         }
 
-        if (!isOpen)
-            _flyoutWasOpen = false;
-        else if (!_flyoutWasOpen)
-            _flyoutDismissArmed = false; // re-armed from PaneOpened (deferred) after open
-        _flyoutWasOpen = isOpen;
-
-        // Toggle IsPaneOpen on the same instance so FluentTheme runs the pane slide.
-        void ApplyPaneOpen(bool open)
-        {
-            if (split.IsPaneOpen == open) return;
-            _flyoutApplyingModel = true;
-            try
-            {
-                split.IsPaneOpen = open;
-            }
-            finally
-            {
-                _flyoutApplyingModel = false;
-            }
-        }
+        NoteFlyoutOpen(isOpen);
 
         if (created && isOpen)
         {
             Dispatcher.UIThread.Post(() =>
             {
                 if (_isClosed || !ReferenceEquals(_flyoutSplit, split)) return;
-                ApplyPaneOpen(true);
+                ApplyFlyoutOpen(split, true);
             }, DispatcherPriority.Loaded);
         }
         else
         {
-            ApplyPaneOpen(isOpen);
+            ApplyFlyoutOpen(split, isOpen);
         }
 
         return split;

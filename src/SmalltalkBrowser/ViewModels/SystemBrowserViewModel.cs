@@ -46,12 +46,18 @@ public sealed record MigrationGapItem(
     string SuggestedSmalltalk,
     string AgentPrompt);
 
+public sealed record HostParityGapItem(
+    string Title,
+    string Detail,
+    string WhatToFix);
+
 public partial class SystemBrowserViewModel : ObservableObject
 {
     public const int VisualDesignerTabIndex = 1;
     public const int DebuggerTabIndex = 8;
     public const int MigrationGapsTabIndex = 9;
-    public const int TranscriptTabIndex = 10;
+    public const int HostParityTabIndex = 10;
+    public const int TranscriptTabIndex = 11;
     public const string AllProtocolsLabel = "-- all --";
     public const string AllPackagesLabel = "-- all --";
     private const int MaxTraceEntries = 500;
@@ -81,6 +87,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     public ObservableCollection<string> ActiveBreakpoints { get; } = new();
     public ObservableCollection<string> TraceEntries { get; } = new();
     public ObservableCollection<MigrationGapItem> MigrationGaps { get; } = new();
+    public ObservableCollection<HostParityGapItem> HostParityGaps { get; } = new();
 
     /// <summary>Raised when the UI should copy text to the system clipboard.</summary>
     public event Action<string>? CopyToClipboardRequested;
@@ -147,6 +154,9 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private MigrationGapItem? selectedMigrationGap;
     [ObservableProperty] private string migrationGapsStatus = "No MigrationGaps/ folder in this workspace.";
     [ObservableProperty] private bool showResolvedMigrationGaps;
+    [ObservableProperty] private HostParityGapItem? selectedHostParityGap;
+    [ObservableProperty] private string hostParityGapsStatus = "Host parity has not been checked.";
+    [ObservableProperty] private string hostParityTabHeader = "Host Gaps";
 
     public ObservableCollection<string> DeployOsOptions { get; } = new() { "Android", "iOS", "Mac", "Windows" };
     public ObservableCollection<string> EmissionModeOptions { get; } = new()
@@ -183,6 +193,7 @@ public partial class SystemBrowserViewModel : ObservableObject
         Designer.SyncFromWorkspace();
         RefreshDeployDevices();
         LoadMigrationGaps();
+        LoadHostParityGaps();
     }
 
     public void LoadMigrationGaps()
@@ -247,6 +258,58 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     [RelayCommand]
     private void RefreshMigrationGaps() => LoadMigrationGaps();
+
+    public void LoadHostParityGaps()
+    {
+        HostParityGaps.Clear();
+        SelectedHostParityGap = null;
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Workspace.ProjectRoot);
+        if (repo is null)
+        {
+            HostParityGapsStatus = "TalkDSL repo not found — cannot compare Live with the Swift and Kotlin emitters.";
+            HostParityTabHeader = "Host Gaps";
+            return;
+        }
+
+        foreach (var row in HostParityReport.Evaluate(repo).Where(r => r.IsGap))
+        {
+            var missing = new List<string>();
+            if (!row.Swift)
+                missing.Add("Swift");
+            if (!row.Kotlin)
+                missing.Add("Kotlin");
+            HostParityGaps.Add(new HostParityGapItem(
+                $"{row.Subject} — {string.Join(", ", missing)}",
+                HostParityReport.Format([row]),
+                row.WhatToFix));
+        }
+
+        HostParityTabHeader = HostParityGaps.Count == 0
+            ? "Host Gaps"
+            : $"Host Gaps ({HostParityGaps.Count})";
+        HostParityGapsStatus = HostParityGaps.Count == 0
+            ? $"No host parity gaps. Live, Swift, and Kotlin match ({repo})."
+            : $"{HostParityGaps.Count} host gap(s). Live has these; the named emitters do not ({repo}).";
+        if (HostParityGaps.Count > 0)
+            SelectedHostParityGap = HostParityGaps[0];
+    }
+
+    [RelayCommand]
+    private void RefreshHostParityGaps() => LoadHostParityGaps();
+
+    [RelayCommand]
+    private void CopyHostParityFix()
+    {
+        if (SelectedHostParityGap is null || string.IsNullOrWhiteSpace(SelectedHostParityGap.WhatToFix))
+        {
+            StatusMessage = "No host gap selected.";
+            return;
+        }
+
+        CopyToClipboardRequested?.Invoke(SelectedHostParityGap.WhatToFix);
+        StatusMessage = $"Copied fix notes for '{SelectedHostParityGap.Title}'.";
+    }
 
     [RelayCommand]
     private void CopyMigrationGapSmalltalk()
