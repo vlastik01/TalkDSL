@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.Text;
 
 namespace St2Native.Core.Interpreter;
 
@@ -112,6 +113,16 @@ public sealed class StTask
     /// <summary>
     /// HTTP GET returning a Base64 string of the response body (MAUI <c>GetByteArrayAsync</c> stand-in).
     /// </summary>
+    public static StTask HttpPost(string url, object? headers, string body, string? originSummary = null, CancellationToken externalToken = default)
+    {
+        var cts = externalToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(externalToken)
+            : new CancellationTokenSource();
+
+        var task = RunHttpPostAsync(url, headers, body, cts.Token);
+        return new StTask(task, cts, $"Http post: {url}", originSummary);
+    }
+
     public static StTask HttpGetBytes(string url, string? originSummary = null, CancellationToken externalToken = default)
     {
         var cts = externalToken.CanBeCanceled
@@ -259,6 +270,45 @@ public sealed class StTask
             throw new StTaskException($"HTTP {(int)response.StatusCode} {response.ReasonPhrase} ({url})");
         }
         return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+
+    private static readonly HttpClient PostHttpClient = new()
+    {
+        Timeout = TimeSpan.FromSeconds(90)
+    };
+
+    private static async Task<object?> RunHttpPostAsync(string url, object? headers, string body, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(body ?? "", Encoding.UTF8, "application/json")
+        };
+        if (headers is System.Collections.IDictionary dict)
+        {
+            foreach (System.Collections.DictionaryEntry entry in dict)
+            {
+                var name = HeaderName(entry.Key);
+                if (name.Length == 0 || name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                request.Headers.TryAddWithoutValidation(name, entry.Value?.ToString() ?? "");
+            }
+        }
+
+        using var response = await PostHttpClient.SendAsync(request, ct).ConfigureAwait(false);
+        var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            throw new StTaskException($"HTTP {(int)response.StatusCode} {text}");
+        return text;
+    }
+
+    private static string HeaderName(object? key)
+    {
+        var name = key switch
+        {
+            StSymbol symbol => symbol.Name,
+            _ => key?.ToString() ?? ""
+        };
+        return name.StartsWith('#') ? name[1..] : name;
     }
 
     private static async Task<object?> RunHttpGetBytesAsync(string url, CancellationToken ct)

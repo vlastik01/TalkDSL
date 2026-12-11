@@ -34,6 +34,7 @@
 			isa = PBXGroup;
 			children = (
 				A50000000000000000000002 /* Sources */,
+				F50000000000000000000001 /* Fonts */,
 				A30000000000000000000002 /* Info.plist */,
 				A50000000000000000000003 /* Products */,
 			);
@@ -46,6 +47,13 @@
 				A20000000000000000000002 /* CounterMobileApp.swift */,
 			);
 			path = Sources;
+			sourceTree = "<group>";
+		};
+		F50000000000000000000001 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Fonts;
 			sourceTree = "<group>";
 		};
 		A50000000000000000000003 /* Products */ = {
@@ -64,6 +72,7 @@
 			buildConfigurationList = A80000000000000000000003 /* Build configuration list for PBXNativeTarget "CounterMobileApp" */;
 			buildPhases = (
 				A70000000000000000000001 /* Sources */,
+				F70000000000000000000001 /* Resources */,
 				A40000000000000000000001 /* Frameworks */,
 			);
 			buildRules = (
@@ -114,6 +123,16 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F70000000000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
 		A80000000000000000000011 /* Debug */ = {

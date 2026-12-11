@@ -293,7 +293,10 @@ public static class BuiltInClassCatalog
                     "urlString"),
                 M("Http", "getBytes:", "requests", isClassSide: true,
                     "\"Perform an asynchronous HTTP GET and return a Task resolving to a Base64 string of the response body (MAUI GetByteArrayAsync).\"\n    <primitive: #httpGetBytes>\n    ^ self",
-                    "urlString")
+                    "urlString"),
+                M("Http", "post:headers:body:", "requests", isClassSide: true,
+                    "\"POST a string body. headers is a dictionary of request headers. Content-Type is application/json. Returns a Task of the response body.\"\n    <primitive: #httpPost>\n    ^ self",
+                    "urlString", "headers", "bodyString")
             }),
 
         new(

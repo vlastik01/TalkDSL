@@ -418,6 +418,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     public void RefreshDeployDevices()
     {
         var os = DeployTargetOsExtensions.ParseDisplayName(SelectedDeployOs) ?? DeployTargetOs.Android;
+        var keepId = SelectedDeployDevice?.Id;
         DeployDevices.Clear();
         IReadOnlyList<DeployDevice> found;
         try
@@ -435,7 +436,9 @@ public partial class SystemBrowserViewModel : ObservableObject
             DeployDevices.Add(d);
 
         DeployDevice? pick = null;
-        if (_lastDeviceByOs.TryGetValue(os, out var lastId))
+        if (!string.IsNullOrEmpty(keepId))
+            pick = DeployDevices.FirstOrDefault(d => d.Id == keepId);
+        if (pick is null && _lastDeviceByOs.TryGetValue(os, out var lastId))
             pick = DeployDevices.FirstOrDefault(d => d.Id == lastId && d.IsOnline);
         pick ??= DeployDevices.Count == 1 && DeployDevices[0].IsOnline ? DeployDevices[0] : null;
         pick ??= DeployDevices.FirstOrDefault(d => d.IsOnline);
@@ -471,6 +474,13 @@ public partial class SystemBrowserViewModel : ObservableObject
             StatusMessage = DeployDevices.Count == 0
                 ? $"No online {os.Value.ToDisplayName()} device. Connect one and Refresh."
                 : "Pick a connected device, then Deploy.";
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(device.UnavailableReason))
+        {
+            StatusMessage = device.UnavailableReason;
+            DeployStatusText = "Deploy blocked.";
             return;
         }
 

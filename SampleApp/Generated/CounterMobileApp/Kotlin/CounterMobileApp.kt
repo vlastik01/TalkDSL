@@ -27,6 +27,9 @@ data class TalkDSLSymbol(val name: String) {
     override fun toString(): String = "#$name"
 }
 
+/** A Smalltalk class used as a value, so `page new` can construct it. */
+class TalkDSLClassRef(val name: String, val create: () -> Any?)
+
 open class TalkDSLObject {
     open fun yourself(): Any? = this
 }
@@ -42,13 +45,13 @@ class TalkDSLWidget(val kind: String) {
     val props: MutableMap<String, Any?> = linkedMapOf()
     val children: MutableList<TalkDSLWidget> = mutableListOf()
 
-    fun prop(key: String): Any? = props[key]
+    fun prop(key: String): Any? = ssResolveIdiomValue(props[key])
     fun stringProp(key: String, default: String = ""): String =
-        props[key]?.let { ssAsString(it) } ?: default
+        prop(key)?.let { ssAsString(it) } ?: default
     fun doubleProp(key: String, default: Double = 0.0): Double =
-        props[key]?.let { ssDouble(it) } ?: default
-    fun boolProp(key: String): Boolean = ssBool(props[key])
-    fun colorProp(key: String): TalkDSLColor? = ssColor(props[key])
+        prop(key)?.let { ssDouble(it) } ?: default
+    fun boolProp(key: String): Boolean = ssBool(prop(key))
+    fun colorProp(key: String): TalkDSLColor? = ssColor(prop(key))
 
     override fun toString(): String = "a $kind(children: ${children.size})"
 }
@@ -62,6 +65,38 @@ data class TalkDSLColor(val argb: Long)
 object TalkDSLTheme {
     @Volatile
     var isDark: Boolean = false
+}
+
+/** MAUI DeviceIdiom.Phone is smallest width under 600dp. Android sets this before the tree is built. */
+object TalkDSLIdiom {
+    @Volatile
+    var isPhone: Boolean = false
+}
+
+fun ssResolveIdiomValue(value: Any?): Any? {
+    if (value !is String || !value.contains("OnIdiom", ignoreCase = true)) return value
+    val body = Regex("(?i)\\{\\s*OnIdiom\\s*(.*)\\}").find(value.trim().trim('\'', '"'))?.groupValues?.get(1)
+        ?: return value
+    val args = linkedMapOf<String, String>()
+    val named = Regex("(?i)(Phone|Tablet|Desktop|Default|TV|Watch)\\s*=\\s*('[^']*'|\"[^\"]*\"|\\{[^{}]*\\}|[^,\\s]+)")
+    for (match in named.findAll(body)) {
+        var picked = match.groupValues[2].trim()
+        if (picked.length >= 2 && ((picked.startsWith("'") && picked.endsWith("'")) || (picked.startsWith("\"") && picked.endsWith("\""))))
+            picked = picked.substring(1, picked.length - 1)
+        args[match.groupValues[1].lowercase()] = picked
+    }
+    val chosen = (if (TalkDSLIdiom.isPhone)
+        args["phone"] ?: args["default"] ?: args["desktop"]
+    else
+        args["desktop"] ?: args["default"] ?: args["tablet"] ?: args["phone"])
+        ?: return value
+    return when {
+        chosen.equals("true", ignoreCase = true) -> true
+        chosen.equals("false", ignoreCase = true) -> false
+        !chosen.contains(',') && !chosen.contains('*') && !chosen.contains(' ') ->
+            chosen.toDoubleOrNull() ?: chosen
+        else -> chosen
+    }
 }
 
 /** Pick Light/Dark/Default from MAUI AppThemeBinding markup (parity with AppThemeBindingResolver). */
@@ -293,6 +328,36 @@ object TalkDSLHttp {
                         throw TalkDSLTaskException("HTTP ${resp.statusCode()} ($url)")
                     }
                     java.util.Base64.getEncoder().encodeToString(resp.body())
+                }
+            TalkDSLTask(fut)
+        } catch (ex: Throwable) {
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
+        }
+    }
+
+    fun post(urlObj: Any?, headersObj: Any?, bodyObj: Any?): TalkDSLTask {
+        val url = ssAsString(urlObj)
+        val body = ssAsString(bodyObj)
+        return try {
+            val builder = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(90))
+                .header("Content-Type", "application/json")
+            if (headersObj is Map<*, *>) {
+                for ((k, v) in headersObj) {
+                    val name = ssAsString(k)
+                    if (name.equals("Content-Type", ignoreCase = true)) continue
+                    builder.header(name, ssAsString(v))
+                }
+            }
+            val req = builder.POST(HttpRequest.BodyPublishers.ofString(body)).build()
+            val fut = TalkDSLAsyncPools.httpClient
+                .sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .thenApply<Any?> { resp ->
+                    if (resp.statusCode() >= 400) {
+                        throw TalkDSLTaskException("HTTP ${resp.statusCode()} ${resp.body()}")
+                    }
+                    resp.body()
                 }
             TalkDSLTask(fut)
         } catch (ex: Throwable) {
@@ -650,6 +715,23 @@ fun ssAt(collection: Any?, key: Any?): Any? {
     return null
 }
 
+fun ssAtPut(target: Any?, key: Any?, value: Any?): Any? {
+    val map = target as? MutableMap<Any?, Any?> ?: return value
+    map[ssKeyString(key)] = value
+    return value
+}
+
+fun ssNot(value: Any?): Boolean = !ssBool(value)
+
+fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
+    if (name == "not" && args.isEmpty()) return ssNot(target)
+    if (name == "new" && args.isEmpty() && target is TalkDSLClassRef) return target.create()
+    if (target == null) return null
+    val method = target.javaClass.methods.firstOrNull { it.name == name && it.parameterCount == args.size }
+        ?: return null
+    return method.invoke(target, *args)
+}
+
 fun ssAtPutImmutable(collection: Any?, key: Any?, value: Any?): Map<String, Any?> {
     val copy = linkedMapOf<String, Any?>()
     if (collection is Map<*, *>) {
@@ -710,7 +792,7 @@ fun ssAsString(value: Any?): String = when (value) {
     is String -> value
     is TalkDSLSymbol -> value.toString()
     is Int -> value.toString()
-    is Double -> value.toString()
+    is Double -> if (value % 1.0 == 0.0 && value.isFinite()) value.toLong().toString() else value.toString()
     is Boolean -> if (value) "true" else "false"
     else -> value.toString()
 }
@@ -730,6 +812,113 @@ fun ssBugTimerNextSecond(value: Any?): String {
 }
 
 fun ssConcat(lhs: Any?, rhs: Any?): String = ssAsString(lhs) + ssAsString(rhs)
+
+fun ssAsLowercase(value: Any?): String = ssAsString(value).lowercase()
+
+/** MAUI NumericValidationBehavior / Double.TryParse. nil when the text is not a number. */
+fun ssTryParseFloat(value: Any?): Double? =
+    ssAsString(value).trim().toDoubleOrNull()
+
+/** MAUI StringFormat='{0:C}' (en-US). */
+fun ssAsCurrency(value: Any?): String =
+    java.text.NumberFormat.getCurrencyInstance(java.util.Locale.US).format(ssDouble(value))
+
+/** MAUI DoubleToIntConverter — (int)Math.Round(value * ratio). */
+fun ssDoubleToIntRatio(value: Any?, ratio: Any?): Int =
+    kotlin.math.round(ssDouble(value) * ssDouble(ratio)).toInt()
+
+fun ssIncludesSubstring(haystack: Any?, needle: Any?): Boolean =
+    ssAsString(haystack).contains(ssAsString(needle))
+
+fun ssIndexOfSubstring(haystack: Any?, needle: Any?): Int {
+    val at = ssAsString(haystack).indexOf(ssAsString(needle))
+    return if (at < 0) 0 else at + 1
+}
+
+fun ssTrim(value: Any?): String = ssAsString(value).trim()
+
+fun ssJsonEscape(value: Any?): String {
+    val sb = StringBuilder()
+    for (c in ssAsString(value)) {
+        when (c) {
+            '\\' -> sb.append("\\\\")
+            '"' -> sb.append("\\\"")
+            '\n' -> sb.append("\\n")
+            '\r' -> sb.append("\\r")
+            '\t' -> sb.append("\\t")
+            else -> sb.append(c)
+        }
+    }
+    return sb.toString()
+}
+
+fun ssJsonField(json: Any?, field: Any?): String {
+    val text = ssAsString(json)
+    val marker = "\"${ssAsString(field)}\":\""
+    val start = text.indexOf(marker)
+    if (start < 0) return ""
+    var i = start + marker.length
+    val sb = StringBuilder()
+    while (i < text.length) {
+        val c = text[i++]
+        if (c == '\\' && i < text.length) {
+            when (val n = text[i++]) {
+                'n' -> sb.append('\n')
+                'r' -> sb.append('\r')
+                't' -> sb.append('\t')
+                '"' -> sb.append('"')
+                '\\' -> sb.append('\\')
+                else -> sb.append(n)
+            }
+            continue
+        }
+        if (c == '"') break
+        sb.append(c)
+    }
+    return sb.toString()
+}
+
+fun ssLocalShortTime(value: Any?): String =
+    java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+
+fun ssOsEnv(name: Any?): String = System.getenv(ssAsString(name)) ?: ""
+
+fun ssMauiDefaultDevicePlatform(): String {
+    val os = (System.getProperty("os.name") ?: "").lowercase()
+    return when {
+        os.contains("win") -> "WinUI"
+        os.contains("mac") -> "MacCatalyst"
+        else -> "Android"
+    }
+}
+
+fun ssCopyFromTo(value: Any?, start: Any?, endInclusive: Any?): String {
+    val text = ssAsString(value)
+    var from = ssInt(start) - 1
+    var to = ssInt(endInclusive)
+    if (from < 0) from = 0
+    if (to > text.length) to = text.length
+    if (to <= from || from >= text.length) return ""
+    return text.substring(from, to)
+}
+
+fun ssTodayDateString(value: Any?): String = java.time.LocalDate.now().toString()
+
+fun ssHeadingDateString(value: Any?): String =
+    java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.US))
+
+fun ssAsUppercase(value: Any?): String = ssAsString(value).uppercase()
+
+fun ssOr(lhs: Any?, rhs: Any?): Boolean = ssBool(lhs) || ssBool(ssCallBlock(rhs))
+
+fun ssAnd(lhs: Any?, rhs: Any?): Boolean = ssBool(lhs) && ssBool(ssCallBlock(rhs))
+
+fun ssInject(collection: Any?, initial: Any?, fn: Any?): Any? {
+    var acc = initial
+    for (item in ssCoerceList(collection))
+        acc = ssCallBlock(fn, acc, item)
+    return acc
+}
 
 fun ssAdd(lhs: Any?, rhs: Any?): Any {
     if (lhs is Int && rhs is Int) return lhs + rhs
@@ -1216,7 +1405,7 @@ open class MyCounterApp : CounterApp() {
     override fun viewDispatch(model: Any?, dispatch: Any?): Any? {
         // ST (App.st:104): ^ (super view: model dispatch: dispatch) backgroundColor: #blue; yourself
         // Smalltalk: view:dispatch:
-        return run { val _r1: Any? = super.viewDispatch(model, dispatch); ssWidgetProp(_r1, "backgroundColor", TalkDSLSymbol("blue")); _r1 }
+        return run { val _r1: Any? = ssSend(super, "viewDispatch", model, dispatch); ssWidgetProp(_r1, "backgroundColor", TalkDSLSymbol("blue")); _r1 }
     }
 }
 

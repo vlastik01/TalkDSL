@@ -443,6 +443,32 @@ public struct TalkDSLSymbol: Hashable, CustomStringConvertible {
     public var description: String { "#\(name)" }
 }
 
+/// A Smalltalk class used as a value, so `page new` can construct it.
+public final class TalkDSLClassRef {
+    public let name: String
+    public let create: () -> Any?
+    public init(_ name: String, _ create: @escaping () -> Any?) {
+        self.name = name
+        self.create = create
+    }
+}
+
+public func ssNew(_ target: Any?) -> Any? {
+    (target as? TalkDSLClassRef)?.create()
+}
+
+public func ssSend(_ target: Any?, _ name: String, _ args: Any?...) -> Any? {
+    if name == "new" { return ssNew(target) }
+    guard let app = target as? TalkDSLMVUApp else { return nil }
+    switch name {
+    case "initModel": return app.initModel()
+    case "update": return app.update(args.count > 0 ? args[0] : nil, model: args.count > 1 ? args[1] : nil)
+    case "view": return app.view(args.count > 0 ? args[0] : nil, dispatch: args.count > 1 ? args[1] : nil)
+    case "subscriptions": return app.subscriptions(args.count > 0 ? args[0] : nil)
+    default: return nil
+    }
+}
+
 open class TalkDSLObject: NSObject {
     public override init() { super.init() }
     open func yourself() -> Any? { return self }
@@ -618,6 +644,81 @@ public func ssDoubleToIntRatio(_ value: Any?, _ ratio: Any?) -> Int {
 
 public func ssIncludesSubstring(_ haystack: Any?, _ needle: Any?) -> Bool {
     ssAsString(haystack).contains(ssAsString(needle))
+}
+
+public func ssIndexOfSubstring(_ haystack: Any?, _ needle: Any?) -> Int {
+    let text = ssAsString(haystack)
+    let found = text.range(of: ssAsString(needle))
+    guard let found else { return 0 }
+    return text.distance(from: text.startIndex, to: found.lowerBound) + 1
+}
+
+public func ssTrim(_ value: Any?) -> String {
+    ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+public func ssJsonEscape(_ value: Any?) -> String {
+    var out = ""
+    for c in ssAsString(value) {
+        switch c {
+        case "\\": out += "\\\\"
+        case "\"": out += "\\\""
+        case "\n": out += "\\n"
+        case "\r": out += "\\r"
+        case "\t": out += "\\t"
+        default: out.append(c)
+        }
+    }
+    return out
+}
+
+public func ssJsonField(_ json: Any?, _ field: Any?) -> String {
+    let text = ssAsString(json)
+    let marker = "\"\(ssAsString(field))\":\""
+    guard let range = text.range(of: marker) else { return "" }
+    var i = range.upperBound
+    var out = ""
+    while i < text.endIndex {
+        let c = text[i]
+        text.formIndex(after: &i)
+        if c == "\\" && i < text.endIndex {
+            let n = text[i]
+            text.formIndex(after: &i)
+            switch n {
+            case "n": out.append("\n")
+            case "r": out.append("\r")
+            case "t": out.append("\t")
+            case "\"": out.append("\"")
+            case "\\": out.append("\\")
+            default: out.append(n)
+            }
+            continue
+        }
+        if c == "\"" { break }
+        out.append(c)
+    }
+    return out
+}
+
+public func ssLocalShortTime(_ value: Any?) -> String {
+    let f = DateFormatter()
+    f.timeStyle = .short
+    f.dateStyle = .none
+    return f.string(from: Date())
+}
+
+public func ssOsEnv(_ name: Any?) -> String {
+    ProcessInfo.processInfo.environment[ssAsString(name)] ?? ""
+}
+
+public func ssMauiDefaultDevicePlatform() -> String {
+    #if os(iOS)
+    return "iOS"
+    #elseif os(macOS)
+    return "MacCatalyst"
+    #else
+    return "Android"
+    #endif
 }
 
 public func ssCopyFromTo(_ value: Any?, _ start: Any?, _ endInclusive: Any?) -> String {
@@ -1210,6 +1311,33 @@ public enum TalkDSLHttp {
                 throw TalkDSLTaskError("HTTP \(http.statusCode) (\(urlStr))")
             }
             return data.base64EncodedString()
+        })
+    }
+
+    public static func post(_ urlObj: Any?, _ headersObj: Any?, _ bodyObj: Any?) -> TalkDSLTask {
+        let urlStr = ssAsString(urlObj)
+        let body = ssAsString(bodyObj)
+        return TalkDSLTask(_Concurrency.Task.detached {
+            guard let url = URL(string: urlStr) else {
+                throw TalkDSLTaskError("Invalid URL: \(urlStr)")
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 90
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if let headers = headersObj as? [String: Any?] {
+                for (name, value) in headers {
+                    if name.caseInsensitiveCompare("Content-Type") == .orderedSame { continue }
+                    request.setValue(ssAsString(value), forHTTPHeaderField: name)
+                }
+            }
+            request.httpBody = body.data(using: .utf8)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+                let text = String(data: data, encoding: .utf8) ?? ""
+                throw TalkDSLTaskError("HTTP \(http.statusCode) \(text)")
+            }
+            return String(data: data, encoding: .utf8) ?? ""
         })
     }
 }
@@ -2451,6 +2579,8 @@ public struct TalkDSLMVUHostView: View {
                     if (expr == "result") return "ResultBuilder.shared";
                     if (expr is "list" or "seq") return "ListBuilder.shared";
                 }
+                if (!IsLocallyBound(expr) && _workspaceClasses.Contains(expr))
+                    return $"TalkDSLClassRef({EscapeSwiftString(expr)}) {{ {EscapeSwiftIdent(expr)}() }}";
                 return IsInstanceVar(expr) ? $"self.{EscapeSwiftIdent(expr)}" : EscapeSwiftIdent(expr);
             }
 
@@ -2597,6 +2727,10 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "notNil") return $"({swiftReceiver} != nil)";
             if (selector == "isNil") return $"({swiftReceiver} == nil)";
             if (selector == "asUppercase") return $"ssAsUppercase({swiftReceiver})";
+            if (selector is "trim" or "trimmed") return $"ssTrim({swiftReceiver})";
+            if (selector == "jsonEscape") return $"ssJsonEscape({swiftReceiver})";
+            if (selector == "localShortTime") return $"ssLocalShortTime({swiftReceiver})";
+            if (selector == "mauiDefaultDevicePlatform") return "ssMauiDefaultDevicePlatform()";
             if (selector == "todayDateString") return $"ssTodayDateString({swiftReceiver})";
             if (selector == "headingDateString") return $"ssHeadingDateString({swiftReceiver})";
             if (selector == "asInteger") return $"ssInt({swiftReceiver})";
@@ -2635,8 +2769,9 @@ public struct TalkDSLMVUHostView: View {
             var mappedName = MapUnarySelectorToSwift(selector);
             if (rawReceiver is "self" or "super" || _workspaceClasses.Contains(rawReceiver))
                 return $"{swiftReceiver}.{mappedName}()";
-
-            return $"{swiftReceiver}.{mappedName}()";
+            if (selector == "new")
+                return $"ssNew({swiftReceiver})";
+            return $"ssSend({swiftReceiver}, {EscapeSwiftString(mappedName)})";
         }
 
         private static bool IsWidgetNewReceiver(string recvRaw)
@@ -2693,6 +2828,10 @@ public struct TalkDSLMVUHostView: View {
                 return $"TalkDSLHttp.get({swiftArgs[0]})";
             if (recvTrim == "Http" && selector == "getBytes:" && swiftArgs.Count == 1)
                 return $"TalkDSLHttp.getBytes({swiftArgs[0]})";
+            if (recvTrim == "Http" && selector == "post:headers:body:" && swiftArgs.Count == 3)
+                return $"TalkDSLHttp.post({swiftArgs[0]}, {swiftArgs[1]}, {swiftArgs[2]})";
+            if (recvTrim == "Os" && selector == "env:" && swiftArgs.Count == 1)
+                return $"ssOsEnv({swiftArgs[0]})";
             if (recvTrim == "Cmd" && selector is "ofMsg:" or "dispatch:" && swiftArgs.Count == 1)
                 return $"TalkDSLCmd.ofMsg({swiftArgs[0]})";
             if (recvTrim == "Cmd" && selector is "delay:msg:" or "delay:dispatch:" && swiftArgs.Count == 2)
@@ -2751,6 +2890,10 @@ public struct TalkDSLMVUHostView: View {
                 return $"ssDoubleToIntRatio({recvSwift}, {swiftArgs[0]})";
             if (selector == "includesSubstring:" && swiftArgs.Count == 1)
                 return $"ssIncludesSubstring({recvSwift}, {swiftArgs[0]})";
+            if (selector == "indexOfSubstring:" && swiftArgs.Count == 1)
+                return $"ssIndexOfSubstring({recvSwift}, {swiftArgs[0]})";
+            if (selector == "jsonField:" && swiftArgs.Count == 1)
+                return $"ssJsonField({recvSwift}, {swiftArgs[0]})";
             if (selector == "copyFrom:to:" && swiftArgs.Count == 2)
                 return $"ssCopyFromTo({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
             if (selector == "or:" && swiftArgs.Count == 1)
@@ -2858,6 +3001,15 @@ public struct TalkDSLMVUHostView: View {
             }
 
             var methodName = EscapeSwiftIdent(parts[0]);
+            if (recvTrim is not "self" and not "super"
+                && !_workspaceClasses.Contains(recvTrim)
+                && !_varTypes.ContainsKey(recvTrim))
+            {
+                return swiftArgs.Count == 0
+                    ? $"ssSend({recvSwift}, {EscapeSwiftString(methodName)})"
+                    : $"ssSend({recvSwift}, {EscapeSwiftString(methodName)}, {string.Join(", ", swiftArgs)})";
+            }
+
             var target = _varTypes.TryGetValue(recvTrim, out var knownType)
                 ? $"({recvSwift} as! {knownType})"
                 : recvSwift;

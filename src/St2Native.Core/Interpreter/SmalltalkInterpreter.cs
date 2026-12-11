@@ -630,6 +630,17 @@ public class SmalltalkInterpreter
             // MAUI IsNullOrWhiteSpace / migrator emit `trim`; catalog samples also use `trimmed`.
             if (selector is "trim" or "trimmed")
                 return str.Trim();
+            if (selector == "jsonEscape")
+                return JsonEscape(str);
+            if (selector == "localShortTime")
+                return DateTime.Now.ToString("t");
+            if (selector == "jsonField:" && args.Length > 0)
+                return JsonStringField(str, args[0]?.ToString() ?? "");
+            if (selector == "indexOfSubstring:" && args.Length > 0)
+            {
+                var at = str.IndexOf(args[0]?.ToString() ?? "", StringComparison.Ordinal);
+                return at < 0 ? 0 : at + 1;
+            }
             if (selector == "includesSubstring:" && args.Length > 0)
             {
                 var needle = args[0]?.ToString() ?? "";
@@ -1433,6 +1444,15 @@ public class SmalltalkInterpreter
             };
         }
 
+        if (name == "Os")
+        {
+            return selector switch
+            {
+                "env:" => Environment.GetEnvironmentVariable(args.ElementAtOrDefault(0)?.ToString() ?? "") ?? "",
+                _ => null
+            };
+        }
+
         if (name == "Http")
         {
             return selector switch
@@ -1442,6 +1462,11 @@ public class SmalltalkInterpreter
                     Debugger.CaptureOriginSummary()),
                 "getBytes:" => StTask.HttpGetBytes(
                     args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    Debugger.CaptureOriginSummary()),
+                "post:headers:body:" => StTask.HttpPost(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    args.ElementAtOrDefault(1),
+                    args.ElementAtOrDefault(2)?.ToString() ?? string.Empty,
                     Debugger.CaptureOriginSummary()),
                 _ => null
             };
@@ -1973,6 +1998,55 @@ public class SmalltalkInterpreter
     /// Mirrors CommunityToolkit.Maui <c>EmailValidationBehavior</c> primary regex
     /// (<c>^[^@\s]+@[^@\s]+\.[^@\s]+$</c>, IgnoreCase) after trim — sample uses DecorationsFlags.Trim.
     /// </summary>
+    private static string JsonEscape(string text)
+    {
+        var sb = new StringBuilder(text.Length + 8);
+        foreach (var c in text)
+        {
+            switch (c)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '"': sb.Append("\\\""); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default: sb.Append(c); break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>First JSON string value of <paramref name="field"/>, with simple escapes undone.</summary>
+    private static string JsonStringField(string json, string field)
+    {
+        var marker = "\"" + field + "\":\"";
+        var i = json.IndexOf(marker, StringComparison.Ordinal);
+        if (i < 0) return "";
+        i += marker.Length;
+        var sb = new StringBuilder();
+        while (i < json.Length)
+        {
+            var c = json[i++];
+            if (c == '\\' && i < json.Length)
+            {
+                var n = json[i++];
+                sb.Append(n switch
+                {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    '"' => '"',
+                    '\\' => '\\',
+                    _ => n
+                });
+                continue;
+            }
+            if (c == '"') break;
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
     private static bool IsValidEmailAddress(string text)
     {
         var trimmed = text.Trim();

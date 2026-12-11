@@ -216,6 +216,8 @@ public static class TalkDSLRuntime
 
     public static bool Bool(object? value) => value is true;
 
+    public static bool Not(object? value) => !Bool(value);
+
     public static string AsString(object? value) => value switch
     {
         null => "nil",
@@ -254,6 +256,88 @@ public static class TalkDSLRuntime
     };
 
     public static string Concat(object? lhs, object? rhs) => AsString(lhs) + AsString(rhs);
+
+    public static double? TryParseFloat(object? value)
+    {
+        var text = AsString(value).Trim();
+        return double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n)
+            ? n
+            : null;
+    }
+
+    public static string AsCurrency(object? value)
+        => Double(value).ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static string HeadingDateString(object? value)
+        => DateTime.Now.ToString("dddd, MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static string LocalShortTime(object? value)
+        => DateTime.Now.ToString("t");
+
+    public static string JsonEscape(object? value)
+    {
+        var text = AsString(value);
+        var sb = new StringBuilder(text.Length + 8);
+        foreach (var c in text)
+        {
+            switch (c)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '"': sb.Append("\\\""); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default: sb.Append(c); break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    public static int IndexOfSubstring(object? haystack, object? needle)
+    {
+        var at = AsString(haystack).IndexOf(AsString(needle), StringComparison.Ordinal);
+        return at < 0 ? 0 : at + 1;
+    }
+
+    public static string JsonField(object? json, object? field)
+    {
+        var text = AsString(json);
+        var marker = "\"" + AsString(field) + "\":\"";
+        var i = text.IndexOf(marker, StringComparison.Ordinal);
+        if (i < 0) return "";
+        i += marker.Length;
+        var sb = new StringBuilder();
+        while (i < text.Length)
+        {
+            var c = text[i++];
+            if (c == '\\' && i < text.Length)
+            {
+                var n = text[i++];
+                sb.Append(n switch
+                {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    '"' => '"',
+                    '\\' => '\\',
+                    _ => n
+                });
+                continue;
+            }
+            if (c == '"') break;
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    public static string MauiDefaultDevicePlatform()
+        => OperatingSystem.IsWindows() ? "WinUI"
+            : OperatingSystem.IsMacOS() ? "MacCatalyst"
+            : OperatingSystem.IsIOS() ? "iOS"
+            : "Android";
+
+    public static int DoubleToIntRatio(object? value, object? ratio)
+        => (int)Math.Round(Double(value) * Double(ratio));
 
     public static object Add(object? lhs, object? rhs)
     {
@@ -687,11 +771,48 @@ public static class TalkDSLHttp
         return new TalkDSLTask(RunGetAsync(url, cts.Token), cts);
     }
 
+    public static TalkDSLTask Post(object? urlObj, object? headers, object? bodyObj)
+    {
+        var url = TalkDSLRuntime.AsString(urlObj);
+        var body = TalkDSLRuntime.AsString(bodyObj);
+        var cts = new CancellationTokenSource();
+        return new TalkDSLTask(RunPostAsync(url, headers, body, cts.Token), cts);
+    }
+
     public static TalkDSLTask GetBytes(object? urlObj)
     {
         var url = TalkDSLRuntime.AsString(urlObj);
         var cts = new CancellationTokenSource();
         return new TalkDSLTask(RunGetBytesAsync(url, cts.Token), cts);
+    }
+
+    private static readonly HttpClient PostClient = new()
+    {
+        Timeout = TimeSpan.FromSeconds(90)
+    };
+
+    private static async Task<object?> RunPostAsync(string url, object? headers, string body, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+        };
+        if (headers is System.Collections.IDictionary dict)
+        {
+            foreach (System.Collections.DictionaryEntry entry in dict)
+            {
+                var name = entry.Key?.ToString() ?? "";
+                if (name.StartsWith('#')) name = name[1..];
+                if (name.Length == 0 || name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                request.Headers.TryAddWithoutValidation(name, entry.Value?.ToString() ?? "");
+            }
+        }
+        using var resp = await PostClient.SendAsync(request, ct).ConfigureAwait(false);
+        var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw new TalkDSLTaskException($"HTTP {(int)resp.StatusCode} {text}");
+        return text;
     }
 
     private static async Task<object?> RunGetAsync(string url, CancellationToken ct)

@@ -12,7 +12,8 @@ public sealed record DeployDevice(
     DeployTargetOs Os,
     string Id,
     string DisplayName,
-    bool IsOnline)
+    bool IsOnline,
+    string? UnavailableReason = null)
 {
     public override string ToString() => DisplayName;
 }

@@ -69,6 +69,10 @@ public class AndroidDeployEmissionTests
         Assert.Contains("\"rotateEvery\"", kotlin, StringComparison.Ordinal);
         Assert.Contains("ssAtPut(", kotlin, StringComparison.Ordinal);
         Assert.Contains("ssSend(page, \"init\")", kotlin, StringComparison.Ordinal);
+        Assert.Contains("class TalkDSLClassRef(", kotlin, StringComparison.Ordinal);
+        Assert.Contains("target is TalkDSLClassRef", kotlin, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLClassRef(\"HomeProbe\") { HomeProbe() }", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("{ HomeProbe }", kotlin, StringComparison.Ordinal);
         Assert.Contains("ssSend(this, \"visible\"", kotlin, StringComparison.Ordinal);
         Assert.DoesNotContain("ssWidgetProp(this, \"visible\"", kotlin, StringComparison.Ordinal);
 
@@ -97,6 +101,10 @@ public class AndroidDeployEmissionTests
         Assert.Contains("ssResolveIdiomValue", kotlin, StringComparison.Ordinal);
         Assert.Contains("smallestScreenWidthDp < 600", activity, StringComparison.Ordinal);
 
+        Assert.Contains("class TalkDSLClassRef", swift, StringComparison.Ordinal);
+        Assert.Contains("func ssNew(", swift, StringComparison.Ordinal);
+        Assert.Contains("func ssSend(", swift, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLClassRef(\"HomeProbe\") { HomeProbe() }", swift, StringComparison.Ordinal);
         Assert.Contains("ssWidgetProp(", swift, StringComparison.Ordinal);
         Assert.Contains("\"group\"", swift, StringComparison.Ordinal);
         Assert.Contains("WidgetProp(", csharp, StringComparison.Ordinal);
@@ -180,6 +188,14 @@ DeployProbeApp >> remember: loc [
 DeployProbeApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
     ^ model
+]
+
+DeployProbeApp >> pageClass: name [
+    <protocol: 'mvu-lifecycle'>
+    ^ name asString match: #{
+        'home' -> [ HomeProbe ].
+        #_ -> [ nil ]
+    }
 ]
 
 DeployProbeApp >> view: model dispatch: dispatch [

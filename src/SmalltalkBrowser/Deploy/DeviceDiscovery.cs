@@ -113,8 +113,14 @@ public static class DeviceDiscovery
                     continue;
 
                 var name = "iOS Device";
-                if (item.TryGetProperty("deviceProperties", out var dp) && dp.TryGetProperty("name", out var n))
-                    name = n.GetString() ?? name;
+                var boot = "";
+                if (item.TryGetProperty("deviceProperties", out var dp))
+                {
+                    if (dp.TryGetProperty("name", out var n))
+                        name = n.GetString() ?? name;
+                    if (dp.TryGetProperty("bootState", out var bootEl))
+                        boot = bootEl.GetString() ?? "";
+                }
 
                 var reality = "";
                 if (item.TryGetProperty("hardwareProperties", out var hw))
@@ -135,14 +141,16 @@ public static class DeviceDiscovery
                     || name.Contains("Simulator", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                var online = true;
+                var pairing = "";
                 if (item.TryGetProperty("connectionProperties", out var cp)
-                    && cp.TryGetProperty("tunnelState", out var ts))
-                {
-                    var state = ts.GetString() ?? "";
-                    online = !state.Equals("disconnected", StringComparison.OrdinalIgnoreCase)
-                             && !state.Equals("unavailable", StringComparison.OrdinalIgnoreCase);
-                }
+                    && cp.TryGetProperty("pairingState", out var pairEl))
+                    pairing = pairEl.GetString() ?? "";
+
+                // A USB-paired phone often reports tunnelState "disconnected" until
+                // a developer tunnel is opened. That phone is still the deploy target.
+                var paired = pairing.Equals("paired", StringComparison.OrdinalIgnoreCase);
+                var booted = !boot.Equals("shutdown", StringComparison.OrdinalIgnoreCase);
+                var online = paired && booted;
 
                 devices.Add(new DeployDevice(
                     DeployTargetOs.iOS,

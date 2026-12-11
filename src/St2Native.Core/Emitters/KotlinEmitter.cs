@@ -835,6 +835,9 @@ data class TalkDSLSymbol(val name: String) {
     override fun toString(): String = "#$name"
 }
 
+/** A Smalltalk class used as a value, so `page new` can construct it. */
+class TalkDSLClassRef(val name: String, val create: () -> Any?)
+
 open class TalkDSLObject {
     open fun yourself(): Any? = this
 }
@@ -1133,6 +1136,36 @@ object TalkDSLHttp {
                         throw TalkDSLTaskException("HTTP ${resp.statusCode()} ($url)")
                     }
                     java.util.Base64.getEncoder().encodeToString(resp.body())
+                }
+            TalkDSLTask(fut)
+        } catch (ex: Throwable) {
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
+        }
+    }
+
+    fun post(urlObj: Any?, headersObj: Any?, bodyObj: Any?): TalkDSLTask {
+        val url = ssAsString(urlObj)
+        val body = ssAsString(bodyObj)
+        return try {
+            val builder = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(90))
+                .header("Content-Type", "application/json")
+            if (headersObj is Map<*, *>) {
+                for ((k, v) in headersObj) {
+                    val name = ssAsString(k)
+                    if (name.equals("Content-Type", ignoreCase = true)) continue
+                    builder.header(name, ssAsString(v))
+                }
+            }
+            val req = builder.POST(HttpRequest.BodyPublishers.ofString(body)).build()
+            val fut = TalkDSLAsyncPools.httpClient
+                .sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .thenApply<Any?> { resp ->
+                    if (resp.statusCode() >= 400) {
+                        throw TalkDSLTaskException("HTTP ${resp.statusCode()} ${resp.body()}")
+                    }
+                    resp.body()
                 }
             TalkDSLTask(fut)
         } catch (ex: Throwable) {
@@ -1500,6 +1533,7 @@ fun ssNot(value: Any?): Boolean = !ssBool(value)
 
 fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
     if (name == "not" && args.isEmpty()) return ssNot(target)
+    if (name == "new" && args.isEmpty() && target is TalkDSLClassRef) return target.create()
     if (target == null) return null
     val method = target.javaClass.methods.firstOrNull { it.name == name && it.parameterCount == args.size }
         ?: return null
@@ -1603,6 +1637,68 @@ fun ssDoubleToIntRatio(value: Any?, ratio: Any?): Int =
 
 fun ssIncludesSubstring(haystack: Any?, needle: Any?): Boolean =
     ssAsString(haystack).contains(ssAsString(needle))
+
+fun ssIndexOfSubstring(haystack: Any?, needle: Any?): Int {
+    val at = ssAsString(haystack).indexOf(ssAsString(needle))
+    return if (at < 0) 0 else at + 1
+}
+
+fun ssTrim(value: Any?): String = ssAsString(value).trim()
+
+fun ssJsonEscape(value: Any?): String {
+    val sb = StringBuilder()
+    for (c in ssAsString(value)) {
+        when (c) {
+            '\\' -> sb.append("\\\\")
+            '"' -> sb.append("\\\"")
+            '\n' -> sb.append("\\n")
+            '\r' -> sb.append("\\r")
+            '\t' -> sb.append("\\t")
+            else -> sb.append(c)
+        }
+    }
+    return sb.toString()
+}
+
+fun ssJsonField(json: Any?, field: Any?): String {
+    val text = ssAsString(json)
+    val marker = "\"${ssAsString(field)}\":\""
+    val start = text.indexOf(marker)
+    if (start < 0) return ""
+    var i = start + marker.length
+    val sb = StringBuilder()
+    while (i < text.length) {
+        val c = text[i++]
+        if (c == '\\' && i < text.length) {
+            when (val n = text[i++]) {
+                'n' -> sb.append('\n')
+                'r' -> sb.append('\r')
+                't' -> sb.append('\t')
+                '"' -> sb.append('"')
+                '\\' -> sb.append('\\')
+                else -> sb.append(n)
+            }
+            continue
+        }
+        if (c == '"') break
+        sb.append(c)
+    }
+    return sb.toString()
+}
+
+fun ssLocalShortTime(value: Any?): String =
+    java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+
+fun ssOsEnv(name: Any?): String = System.getenv(ssAsString(name)) ?: ""
+
+fun ssMauiDefaultDevicePlatform(): String {
+    val os = (System.getProperty("os.name") ?: "").lowercase()
+    return when {
+        os.contains("win") -> "WinUI"
+        os.contains("mac") -> "MacCatalyst"
+        else -> "Android"
+    }
+}
 
 fun ssCopyFromTo(value: Any?, start: Any?, endInclusive: Any?): String {
     val text = ssAsString(value)
@@ -2351,6 +2447,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                     if (expr == "result") return "ResultBuilder.shared";
                     if (expr is "list" or "seq") return "ListBuilder.shared";
                 }
+                if (!IsLocallyBound(expr) && _workspaceClasses.Contains(expr))
+                    return $"TalkDSLClassRef({EscapeKotlinString(expr)}) {{ {EscapeKotlinIdent(expr)}() }}";
                 return IsInstanceVar(expr) ? $"this.{EscapeKotlinIdent(expr)}" : EscapeKotlinIdent(expr);
             }
 
@@ -2497,6 +2595,10 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "asLowercase") return $"ssAsLowercase({kotlinReceiver})";
             if (selector == "not") return $"ssNot({kotlinReceiver})";
             if (selector == "asUppercase") return $"ssAsUppercase({kotlinReceiver})";
+            if (selector is "trim" or "trimmed") return $"ssTrim({kotlinReceiver})";
+            if (selector == "jsonEscape") return $"ssJsonEscape({kotlinReceiver})";
+            if (selector == "localShortTime") return $"ssLocalShortTime({kotlinReceiver})";
+            if (selector == "mauiDefaultDevicePlatform") return "ssMauiDefaultDevicePlatform()";
             if (selector == "todayDateString") return $"ssTodayDateString({kotlinReceiver})";
             if (selector == "headingDateString") return $"ssHeadingDateString({kotlinReceiver})";
             if (selector == "asInteger") return $"ssInt({kotlinReceiver})";
@@ -2603,6 +2705,10 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"TalkDSLHttp.get({kotlinArgs[0]})";
             if (recvTrim == "Http" && selector == "getBytes:" && kotlinArgs.Count == 1)
                 return $"TalkDSLHttp.getBytes({kotlinArgs[0]})";
+            if (recvTrim == "Http" && selector == "post:headers:body:" && kotlinArgs.Count == 3)
+                return $"TalkDSLHttp.post({kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
+            if (recvTrim == "Os" && selector == "env:" && kotlinArgs.Count == 1)
+                return $"ssOsEnv({kotlinArgs[0]})";
             if (recvTrim == "Cmd" && selector is "ofMsg:" or "dispatch:" && kotlinArgs.Count == 1)
                 return $"TalkDSLCmd.ofMsg({kotlinArgs[0]})";
             if (recvTrim == "Cmd" && selector is "delay:msg:" or "delay:dispatch:" && kotlinArgs.Count == 2)
@@ -2661,6 +2767,10 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssInject({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
             if (selector == "doubleToIntRatio:" && kotlinArgs.Count == 1)
                 return $"ssDoubleToIntRatio({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "indexOfSubstring:" && kotlinArgs.Count == 1)
+                return $"ssIndexOfSubstring({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "jsonField:" && kotlinArgs.Count == 1)
+                return $"ssJsonField({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "includesSubstring:" && kotlinArgs.Count == 1)
                 return $"ssIncludesSubstring({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "copyFrom:to:" && kotlinArgs.Count == 2)

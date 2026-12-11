@@ -337,6 +337,71 @@ public static class TalkDSLRuntime
     public static string HeadingDateString(object? value)
         => DateTime.Now.ToString("dddd, MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
 
+    public static string LocalShortTime(object? value)
+        => DateTime.Now.ToString("t");
+
+    public static string JsonEscape(object? value)
+    {
+        var text = AsString(value);
+        var sb = new StringBuilder(text.Length + 8);
+        foreach (var c in text)
+        {
+            switch (c)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '"': sb.Append("\\\""); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default: sb.Append(c); break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    public static int IndexOfSubstring(object? haystack, object? needle)
+    {
+        var at = AsString(haystack).IndexOf(AsString(needle), StringComparison.Ordinal);
+        return at < 0 ? 0 : at + 1;
+    }
+
+    public static string JsonField(object? json, object? field)
+    {
+        var text = AsString(json);
+        var marker = "\"" + AsString(field) + "\":\"";
+        var i = text.IndexOf(marker, StringComparison.Ordinal);
+        if (i < 0) return "";
+        i += marker.Length;
+        var sb = new StringBuilder();
+        while (i < text.Length)
+        {
+            var c = text[i++];
+            if (c == '\\' && i < text.Length)
+            {
+                var n = text[i++];
+                sb.Append(n switch
+                {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    '"' => '"',
+                    '\\' => '\\',
+                    _ => n
+                });
+                continue;
+            }
+            if (c == '"') break;
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    public static string MauiDefaultDevicePlatform()
+        => OperatingSystem.IsWindows() ? "WinUI"
+            : OperatingSystem.IsMacOS() ? "MacCatalyst"
+            : OperatingSystem.IsIOS() ? "iOS"
+            : "Android";
+
     public static int DoubleToIntRatio(object? value, object? ratio)
         => (int)Math.Round(Double(value) * Double(ratio));
 
@@ -772,11 +837,48 @@ public static class TalkDSLHttp
         return new TalkDSLTask(RunGetAsync(url, cts.Token), cts);
     }
 
+    public static TalkDSLTask Post(object? urlObj, object? headers, object? bodyObj)
+    {
+        var url = TalkDSLRuntime.AsString(urlObj);
+        var body = TalkDSLRuntime.AsString(bodyObj);
+        var cts = new CancellationTokenSource();
+        return new TalkDSLTask(RunPostAsync(url, headers, body, cts.Token), cts);
+    }
+
     public static TalkDSLTask GetBytes(object? urlObj)
     {
         var url = TalkDSLRuntime.AsString(urlObj);
         var cts = new CancellationTokenSource();
         return new TalkDSLTask(RunGetBytesAsync(url, cts.Token), cts);
+    }
+
+    private static readonly HttpClient PostClient = new()
+    {
+        Timeout = TimeSpan.FromSeconds(90)
+    };
+
+    private static async Task<object?> RunPostAsync(string url, object? headers, string body, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+        };
+        if (headers is System.Collections.IDictionary dict)
+        {
+            foreach (System.Collections.DictionaryEntry entry in dict)
+            {
+                var name = entry.Key?.ToString() ?? "";
+                if (name.StartsWith('#')) name = name[1..];
+                if (name.Length == 0 || name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                request.Headers.TryAddWithoutValidation(name, entry.Value?.ToString() ?? "");
+            }
+        }
+        using var resp = await PostClient.SendAsync(request, ct).ConfigureAwait(false);
+        var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw new TalkDSLTaskException($"HTTP {(int)resp.StatusCode} {text}");
+        return text;
     }
 
     private static async Task<object?> RunGetAsync(string url, CancellationToken ct)
@@ -1808,6 +1910,10 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "asCurrency") return $"TalkDSLRuntime.AsCurrency({csReceiver})";
         if (selector == "not") return $"TalkDSLRuntime.Not({csReceiver})";
         if (selector == "asUppercase") return $"TalkDSLRuntime.AsString({csReceiver}).ToUpperInvariant()";
+        if (selector is "trim" or "trimmed") return $"TalkDSLRuntime.AsString({csReceiver}).Trim()";
+        if (selector == "jsonEscape") return $"TalkDSLRuntime.JsonEscape({csReceiver})";
+        if (selector == "localShortTime") return $"TalkDSLRuntime.LocalShortTime({csReceiver})";
+        if (selector == "mauiDefaultDevicePlatform") return "TalkDSLRuntime.MauiDefaultDevicePlatform()";
         if (selector == "headingDateString") return $"TalkDSLRuntime.HeadingDateString({csReceiver})";
         if (selector == "tryParseFloat") return $"TalkDSLRuntime.TryParseFloat({csReceiver})";
         if (selector == "asInteger") return $"TalkDSLRuntime.Int({csReceiver})";
@@ -1910,6 +2016,10 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"TalkDSLHttp.Get({csArgs[0]})";
         if (recvTrim == "Http" && selector == "getBytes:" && csArgs.Count == 1)
             return $"TalkDSLHttp.GetBytes({csArgs[0]})";
+        if (recvTrim == "Http" && selector == "post:headers:body:" && csArgs.Count == 3)
+            return $"TalkDSLHttp.Post({csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
+        if (recvTrim == "Os" && selector == "env:" && csArgs.Count == 1)
+            return $"(Environment.GetEnvironmentVariable(TalkDSLRuntime.AsString({csArgs[0]})) ?? \"\")";
         if (recvTrim == "Cmd" && selector is "ofMsg:" or "dispatch:" && csArgs.Count == 1)
             return $"TalkDSLCmd.OfMsg({csArgs[0]})";
         if (recvTrim == "Cmd" && selector is "delay:msg:" or "delay:dispatch:" && csArgs.Count == 2)
@@ -2007,6 +2117,11 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"TalkDSLRuntime.MatchSomeNone({recvCs}, {csArgs[0]}, {csArgs[1]})";
         if (selector == "matchOk:error:" && csArgs.Count == 2)
             return $"TalkDSLRuntime.MatchOkError({recvCs}, {csArgs[0]}, {csArgs[1]})";
+
+        if (selector == "indexOfSubstring:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.IndexOfSubstring({recvCs}, {csArgs[0]})";
+        if (selector == "jsonField:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.JsonField({recvCs}, {csArgs[0]})";
 
         // Widget container & property messages
         if (selector == "add:" && csArgs.Count == 1)

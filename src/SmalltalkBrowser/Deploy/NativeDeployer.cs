@@ -189,17 +189,26 @@ public static class NativeDeployer
                 "Physical-device install needs a generated Xcode iOS host.");
 
         progress?.Report($"Building iOS app for {device.DisplayName}…");
-        var derived = Path.Combine(iosDir, "build");
+        // Derived data stays out of the repo. Xcode writes the local environment into it.
+        var derived = Path.Combine(Path.GetTempPath(), "talkdsl-ios-" + SanitizeAppId(projectName));
         var (buildOk, buildLog) = await RunAsync(
             "xcodebuild",
             $"-project \"{projectName}.xcodeproj\" -scheme \"{projectName}\" -configuration Debug " +
-            $"-destination \"id={device.Id}\" -derivedDataPath \"{derived}\" build",
+            $"-destination \"id={device.Id}\" -derivedDataPath \"{derived}\" -allowProvisioningUpdates build",
             iosDir,
             null,
             ct,
             progress).ConfigureAwait(false);
         if (!buildOk)
-            return new NativeDeployResult { Succeeded = false, Message = "xcodebuild failed.", Log = buildLog };
+        {
+            var message = "xcodebuild failed.";
+            if (buildLog.Contains("No Accounts", StringComparison.OrdinalIgnoreCase))
+                message = "Xcode has no Apple ID. Open Xcode, choose Settings, then Accounts, sign in, and Deploy again.";
+            else if (buildLog.Contains("No profiles", StringComparison.OrdinalIgnoreCase)
+                     || buildLog.Contains("requires a development team", StringComparison.OrdinalIgnoreCase))
+                message = "This Mac has no iOS development certificate for the app. Sign in to Xcode with your Apple ID, then Deploy again.";
+            return new NativeDeployResult { Succeeded = false, Message = message, Log = buildLog };
+        }
 
         var appPath = Directory.GetDirectories(derived, "*.app", SearchOption.AllDirectories)
             .FirstOrDefault(p => p.Contains("/Debug-iphoneos/", StringComparison.OrdinalIgnoreCase)

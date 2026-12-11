@@ -19,6 +19,32 @@ public struct TalkDSLSymbol: Hashable, CustomStringConvertible {
     public var description: String { "#\(name)" }
 }
 
+/// A Smalltalk class used as a value, so `page new` can construct it.
+public final class TalkDSLClassRef {
+    public let name: String
+    public let create: () -> Any?
+    public init(_ name: String, _ create: @escaping () -> Any?) {
+        self.name = name
+        self.create = create
+    }
+}
+
+public func ssNew(_ target: Any?) -> Any? {
+    (target as? TalkDSLClassRef)?.create()
+}
+
+public func ssSend(_ target: Any?, _ name: String, _ args: Any?...) -> Any? {
+    if name == "new" { return ssNew(target) }
+    guard let app = target as? TalkDSLMVUApp else { return nil }
+    switch name {
+    case "initModel": return app.initModel()
+    case "update": return app.update(args.count > 0 ? args[0] : nil, model: args.count > 1 ? args[1] : nil)
+    case "view": return app.view(args.count > 0 ? args[0] : nil, dispatch: args.count > 1 ? args[1] : nil)
+    case "subscriptions": return app.subscriptions(args.count > 0 ? args[0] : nil)
+    default: return nil
+    }
+}
+
 open class TalkDSLObject: NSObject {
     public override init() { super.init() }
     open func yourself() -> Any? { return self }
@@ -154,7 +180,10 @@ public func ssAsString(_ value: Any?) -> String {
     if let s = v as? String { return s }
     if let sym = v as? TalkDSLSymbol { return sym.description }
     if let i = v as? Int { return String(i) }
-    if let d = v as? Double { return String(d) }
+    if let d = v as? Double {
+        if d.isFinite, d.rounded() == d { return String(Int(d)) }
+        return String(d)
+    }
     if let b = v as? Bool { return b ? "true" : "false" }
     return String(describing: v)
 }
@@ -169,6 +198,143 @@ public func ssBugTimerNextSecond(_ value: Any?) -> String {
     }
     total = min(total + 1, 99 * 60 + 59)
     return "\(total / 60):\(String(format: "%02d", total % 60))"
+}
+
+public func ssAsLowercase(_ value: Any?) -> String { ssAsString(value).lowercased() }
+
+public func ssTryParseFloat(_ value: Any?) -> Double? {
+    Double(ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines))
+}
+
+public func ssAsCurrency(_ value: Any?) -> String {
+    let n = ssDouble(value)
+    let fmt = NumberFormatter()
+    fmt.numberStyle = .currency
+    fmt.locale = Locale(identifier: "en_US")
+    return fmt.string(from: NSNumber(value: n)) ?? "$0.00"
+}
+
+public func ssDoubleToIntRatio(_ value: Any?, _ ratio: Any?) -> Int {
+    Int((ssDouble(value) * ssDouble(ratio)).rounded())
+}
+
+public func ssIncludesSubstring(_ haystack: Any?, _ needle: Any?) -> Bool {
+    ssAsString(haystack).contains(ssAsString(needle))
+}
+
+public func ssIndexOfSubstring(_ haystack: Any?, _ needle: Any?) -> Int {
+    let text = ssAsString(haystack)
+    let found = text.range(of: ssAsString(needle))
+    guard let found else { return 0 }
+    return text.distance(from: text.startIndex, to: found.lowerBound) + 1
+}
+
+public func ssTrim(_ value: Any?) -> String {
+    ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+public func ssJsonEscape(_ value: Any?) -> String {
+    var out = ""
+    for c in ssAsString(value) {
+        switch c {
+        case "\\": out += "\\\\"
+        case "\"": out += "\\\""
+        case "\n": out += "\\n"
+        case "\r": out += "\\r"
+        case "\t": out += "\\t"
+        default: out.append(c)
+        }
+    }
+    return out
+}
+
+public func ssJsonField(_ json: Any?, _ field: Any?) -> String {
+    let text = ssAsString(json)
+    let marker = "\"\(ssAsString(field))\":\""
+    guard let range = text.range(of: marker) else { return "" }
+    var i = range.upperBound
+    var out = ""
+    while i < text.endIndex {
+        let c = text[i]
+        text.formIndex(after: &i)
+        if c == "\\" && i < text.endIndex {
+            let n = text[i]
+            text.formIndex(after: &i)
+            switch n {
+            case "n": out.append("\n")
+            case "r": out.append("\r")
+            case "t": out.append("\t")
+            case "\"": out.append("\"")
+            case "\\": out.append("\\")
+            default: out.append(n)
+            }
+            continue
+        }
+        if c == "\"" { break }
+        out.append(c)
+    }
+    return out
+}
+
+public func ssLocalShortTime(_ value: Any?) -> String {
+    let f = DateFormatter()
+    f.timeStyle = .short
+    f.dateStyle = .none
+    return f.string(from: Date())
+}
+
+public func ssOsEnv(_ name: Any?) -> String {
+    ProcessInfo.processInfo.environment[ssAsString(name)] ?? ""
+}
+
+public func ssMauiDefaultDevicePlatform() -> String {
+    #if os(iOS)
+    return "iOS"
+    #elseif os(macOS)
+    return "MacCatalyst"
+    #else
+    return "Android"
+    #endif
+}
+
+public func ssCopyFromTo(_ value: Any?, _ start: Any?, _ endInclusive: Any?) -> String {
+    let text = ssAsString(value)
+    let chars = Array(text)
+    var from = ssInt(start) - 1
+    var to = ssInt(endInclusive)
+    if from < 0 { from = 0 }
+    if to > chars.count { to = chars.count }
+    if to <= from || from >= chars.count { return "" }
+    return String(chars[from..<to])
+}
+
+public func ssAsUppercase(_ value: Any?) -> String { ssAsString(value).uppercased() }
+public func ssNot(_ value: Any?) -> Bool { !ssBool(value) }
+
+public func ssHeadingDateString(_ value: Any?) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US")
+    f.dateFormat = "EEEE, MMM d"
+    return f.string(from: Date())
+}
+
+public func ssTodayDateString(_ value: Any?) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd"
+    return f.string(from: Date())
+}
+
+public func ssOr(_ lhs: Any?, _ rhs: Any?) -> Bool { ssBool(lhs) || ssBool(ssCallBlock(rhs)) }
+
+public func ssAnd(_ lhs: Any?, _ rhs: Any?) -> Bool { ssBool(lhs) && ssBool(ssCallBlock(rhs)) }
+
+public func ssInject(_ collection: Any?, _ initial: Any?, _ fn: Any?) -> Any? {
+    var acc = initial
+    for item in ssCoerceList(collection) {
+        acc = ssCallBlock(fn, acc, item)
+    }
+    return acc
 }
 
 public func ssConcat(_ lhs: Any?, _ rhs: Any?) -> String {
@@ -723,6 +889,33 @@ public enum TalkDSLHttp {
             return data.base64EncodedString()
         })
     }
+
+    public static func post(_ urlObj: Any?, _ headersObj: Any?, _ bodyObj: Any?) -> TalkDSLTask {
+        let urlStr = ssAsString(urlObj)
+        let body = ssAsString(bodyObj)
+        return TalkDSLTask(_Concurrency.Task.detached {
+            guard let url = URL(string: urlStr) else {
+                throw TalkDSLTaskError("Invalid URL: \(urlStr)")
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 90
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if let headers = headersObj as? [String: Any?] {
+                for (name, value) in headers {
+                    if name.caseInsensitiveCompare("Content-Type") == .orderedSame { continue }
+                    request.setValue(ssAsString(value), forHTTPHeaderField: name)
+                }
+            }
+            request.httpBody = body.data(using: .utf8)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+                let text = String(data: data, encoding: .utf8) ?? ""
+                throw TalkDSLTaskError("HTTP \(http.statusCode) \(text)")
+            }
+            return String(data: data, encoding: .utf8) ?? ""
+        })
+    }
 }
 
 public indirect enum TalkDSLCmd: @unchecked Sendable, CustomStringConvertible {
@@ -879,8 +1072,33 @@ private struct SsFlyoutHost: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
     @State private var syncing = false
     @State private var armed = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
+        if sizeClass == .compact {
+            // iPhone: the page stays put and the menu covers it. NavigationSplitView
+            // on a compact width shows the sidebar as the whole screen.
+            ZStack(alignment: .leading) {
+                Group {
+                    if let detail { detail } else { EmptyView() }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(red: 242.0/255.0, green: 242.0/255.0, blue: 242.0/255.0))
+                Color.black.opacity(isOpen ? 0.35 : 0)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(isOpen)
+                    .onTapGesture { _ = ssCallBlock(onDismiss) }
+                Group {
+                    if let pane { pane } else { EmptyView() }
+                }
+                .frame(width: paneWidth, alignment: .topLeading)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(Color.white)
+                .offset(x: isOpen ? 0 : -paneWidth)
+                .allowsHitTesting(isOpen)
+            }
+            .animation(.easeOut(duration: 0.32), value: isOpen)
+        } else {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             // MAUI FlyoutPage chrome (light grouped background).
             Group {
@@ -918,12 +1136,172 @@ private struct SsFlyoutHost: View {
             guard armed, !syncing, isOpen, visibility == .detailOnly else { return }
             _ = ssCallBlock(onDismiss)
         }
+        }
+    }
+}
+
+private func ssOverlayPositioned(_ child: TalkDSLWidget) -> Bool {
+    let h = ssAsString(child.props["alignment"] ?? "").lowercased()
+    if h.contains("stretch") || h.contains("fill") { return false }
+    let v = ssAsString((child.props["verticalAlignment"] ?? nil) ?? (child.props["vAlign"] ?? "")).lowercased()
+    let horizontal = h.contains("center") || h.contains("middle") || h.contains("start")
+        || h.contains("left") || h.contains("end") || h.contains("right")
+        || h.contains("lead") || h.contains("trail")
+    let vertical = v.contains("center") || v.contains("middle") || v.contains("top")
+        || v.contains("bottom") || v.contains("start") || v.contains("end")
+    return horizontal || vertical
+}
+
+private func ssOverlayAlignment(_ node: TalkDSLWidget) -> Alignment {
+    let h = ssAsString(node.props["alignment"] ?? "").lowercased()
+    let v = ssAsString((node.props["verticalAlignment"] ?? nil) ?? (node.props["vAlign"] ?? "")).lowercased()
+    let horizontal: HorizontalAlignment =
+        (h.contains("end") || h.contains("right") || h.contains("trail")) ? .trailing
+        : (h.contains("start") || h.contains("left") || h.contains("lead")) ? .leading
+        : .center
+    let vertical: VerticalAlignment =
+        (v.contains("bottom") || v.contains("end")) ? .bottom
+        : (v.contains("top") || v.contains("start")) ? .top
+        : .center
+    return Alignment(horizontal: horizontal, vertical: vertical)
+}
+
+private var ssThemeIsDark = false
+
+private func ssResolveThemeColor(_ raw: String) -> String {
+    func grab(_ name: String) -> String? {
+        guard let range = raw.range(of: name + "=", options: .caseInsensitive) else { return nil }
+        var rest = raw[range.upperBound...]
+        while rest.first == " " { rest = rest.dropFirst() }
+        let end = rest.firstIndex(where: { $0 == "," || $0 == "}" }) ?? rest.endIndex
+        let value = rest[..<end].trimmingCharacters(in: .whitespaces)
+        return value.isEmpty ? nil : value
+    }
+    if ssThemeIsDark {
+        return grab("Dark") ?? grab("Default") ?? grab("Light") ?? raw
+    }
+    return grab("Light") ?? grab("Default") ?? grab("Dark") ?? raw
+}
+
+private func ssEdgeInsets(_ value: Any?) -> EdgeInsets? {
+    guard let value else { return nil }
+    let parts = ssAsString(value).split(separator: ",").compactMap {
+        Double($0.trimmingCharacters(in: .whitespaces))
+    }
+    switch parts.count {
+    case 1:
+        return EdgeInsets(top: parts[0], leading: parts[0], bottom: parts[0], trailing: parts[0])
+    case 2:
+        return EdgeInsets(top: parts[1], leading: parts[0], bottom: parts[1], trailing: parts[0])
+    case 4:
+        return EdgeInsets(top: parts[1], leading: parts[0], bottom: parts[3], trailing: parts[2])
+    default:
+        return nil
+    }
+}
+
+private func ssIosFontName(_ family: String) -> String {
+    let key = family.lowercased().replacingOccurrences(of: " ", with: "")
+    if key.contains("fluent") { return "FluentSystemIcons-Regular" }
+    if key.contains("opensans") && key.contains("semibold") { return "OpenSans-Semibold" }
+    if key.contains("opensans") { return "OpenSans-Regular" }
+    if key.contains("segoe") { return "SegoeUI-Semibold" }
+    return family
+}
+
+private struct SsDoughnutSlice {
+    let title: String
+    let value: Double
+    let color: Color
+}
+
+private func ssDoughnutSlices(_ raw: Any?) -> [SsDoughnutSlice] {
+    let list = (raw as? [Any?]) ?? ssCoerceList(raw)
+    var slices: [SsDoughnutSlice] = []
+    for item in list {
+        let title = ssAsString(ssDictGet(item, "title")).trimmingCharacters(in: .whitespaces)
+        let value = ssDouble(ssDictGet(item, "value") ?? ssDictGet(item, "count"))
+        if title.isEmpty || value <= 0 { continue }
+        let color = ssColor(ssDictGet(item, "color")) ?? Color(red: 81.0/255.0, green: 43.0/255.0, blue: 212.0/255.0)
+        slices.append(SsDoughnutSlice(title: title, value: value, color: color))
+    }
+    return slices
+}
+
+private func ssDictGet(_ item: Any?, _ key: String) -> Any? {
+    if let map = item as? [String: Any?] {
+        return map[key] ?? nil
+    }
+    if let map = item as? [String: Any] {
+        return map[key]
+    }
+    if let map = item as? NSDictionary {
+        return map[key]
+    }
+    return nil
+}
+
+private struct SsDoughnutChart: View {
+    let node: TalkDSLWidget
+    var body: some View {
+        let height = CGFloat(ssDouble(node.props["height"] ?? 200))
+        let slices = ssDoughnutSlices(node.props["slices"] ?? nil)
+        Canvas { context, size in
+            let total = slices.reduce(0.0) { $0 + $1.value }
+            guard total > 0 else { return }
+            let outer = min(size.width, size.height) * 0.30
+            let thickness = outer * 0.32
+            let radius = outer - thickness / 2
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            var start = 0.0
+            let label = ssThemeIsDark
+                ? Color(red: 195.0/255.0, green: 195.0/255.0, blue: 195.0/255.0)
+                : Color(red: 13.0/255.0, green: 13.0/255.0, blue: 13.0/255.0)
+            for slice in slices {
+                let sweep = slice.value / total * 360.0
+                var arc = Path()
+                arc.addArc(
+                    center: center,
+                    radius: radius,
+                    startAngle: .degrees(start),
+                    endAngle: .degrees(start + sweep),
+                    clockwise: true
+                )
+                context.stroke(arc, with: .color(slice.color), style: StrokeStyle(lineWidth: thickness, lineCap: .butt))
+                let mid = (start + sweep / 2) * Double.pi / 180
+                let edge = CGPoint(
+                    x: center.x + (radius + thickness / 2) * cos(mid),
+                    y: center.y + (radius + thickness / 2) * sin(mid)
+                )
+                let right = cos(mid) >= 0
+                let end = CGPoint(x: edge.x + (right ? 28 : -28), y: edge.y)
+                var line = Path()
+                line.move(to: edge)
+                line.addLine(to: end)
+                context.stroke(line, with: .color(slice.color), lineWidth: 3)
+                let count = abs(slice.value - slice.value.rounded()) < 0.001
+                    ? String(Int(slice.value.rounded()))
+                    : String(slice.value)
+                let resolved = context.resolve(
+                    Text("\(slice.title): \(count)").font(.system(size: 14)).foregroundColor(label)
+                )
+                let textWidth = resolved.measure(in: size).width
+                let origin = CGPoint(x: right ? end.x + 8 : end.x - 8 - textWidth, y: end.y - 8)
+                context.draw(resolved, at: origin, anchor: .topLeading)
+                start += sweep
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
     }
 }
 
 public func ssColor(_ value: Any?) -> Color? {
     guard let v = value else { return nil }
-    let raw = ((v as? TalkDSLSymbol)?.name ?? ssAsString(v)).trimmingCharacters(in: .whitespacesAndNewlines)
+    var raw = ((v as? TalkDSLSymbol)?.name ?? ssAsString(v)).trimmingCharacters(in: .whitespacesAndNewlines)
+    if raw.lowercased().contains("appthemebinding") {
+        raw = ssResolveThemeColor(raw)
+    }
     switch raw.lowercased() {
     case "blue": return .blue
     case "red": return .red
@@ -943,6 +1321,13 @@ public func ssColor(_ value: Any?) -> Color? {
     case "brown": return .brown
     default:
         let hex = raw.hasPrefix("#") ? String(raw.dropFirst()) : raw
+        if hex.count == 8, let n = UInt64(hex, radix: 16) {
+            let a = Double((n >> 24) & 0xFF) / 255.0
+            let r = Double((n >> 16) & 0xFF) / 255.0
+            let g = Double((n >> 8) & 0xFF) / 255.0
+            let b = Double(n & 0xFF) / 255.0
+            return Color(.sRGB, red: r, green: g, blue: b, opacity: a)
+        }
         if hex.count == 6, let n = UInt64(hex, radix: 16) {
             let r = Double((n >> 16) & 0xFF) / 255.0
             let g = Double((n >> 8) & 0xFF) / 255.0
@@ -989,30 +1374,121 @@ public struct TalkDSLWidgetView: View {
     public var body: some View { renderNode(node) }
 
     private func renderNode(_ node: TalkDSLWidget) -> AnyView {
+        if let stored = node.props["visible"], let value = stored, !ssBool(value) {
+            return AnyView(EmptyView())
+        }
+        if let stored = node.props["userAppTheme"], let theme = stored {
+            ssThemeIsDark = ssAsString(theme).lowercased().contains("dark")
+        }
         let base: AnyView
         switch node.kind {
         case "VerticalStack", "Card":
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
-            base = AnyView(VStack(spacing: spacing) {
+            // equalChildren + rowWeight: the shell title stays content height (weight 0)
+            // and the page scroll takes the rest. A plain VStack lets a ScrollView
+            // squeeze that title to nothing and draw the heading through it.
+            let equal = ssBool(node.props["equalChildren"] ?? nil)
+            base = AnyView(VStack(alignment: .leading, spacing: spacing) {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                    renderNode(child)
-                }
-            })
-        case "HorizontalStack", "ResponsiveStack":
-            let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
-            base = AnyView(HStack(spacing: spacing) {
-                ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                    renderNode(child)
-                }
-            })
-        case "ScrollView":
-            base = AnyView(SwiftUI.ScrollView {
-                VStack(spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
-                    ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                    let specified = child.props["rowWeight"] ?? nil
+                    let weight = equal ? (specified == nil ? 1.0 : ssDouble(specified)) : 0.0
+                    if weight > 0 {
+                        renderNode(child)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    } else {
                         renderNode(child)
                     }
                 }
+            }
+            .frame(maxWidth: .infinity, maxHeight: equal ? .infinity : nil, alignment: .topLeading))
+        case "HorizontalStack", "ResponsiveStack":
+            let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
+            base = AnyView(HStack(alignment: .center, spacing: spacing) {
+                ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                    renderNode(child)
+                }
             })
+        case "Overlay":
+            // A child with alignment is a layer (hamburger, title, + button).
+            // The unaligned child is the page and sizes the stack. Giving every
+            // child maxHeight and centering it clips the title into the heading.
+            let layers = node.children.filter(ssOverlayPositioned)
+            let bases = node.children.filter { !ssOverlayPositioned($0) }
+            let fillHeight = layers.contains { child in
+                let v = ssAsString((child.props["verticalAlignment"] ?? nil) ?? (child.props["vAlign"] ?? "")).lowercased()
+                return v.contains("bottom") || v.contains("end")
+            }
+            if bases.isEmpty {
+                base = AnyView(
+                    ZStack {
+                        ForEach(Array(layers.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                                .frame(maxWidth: .infinity, alignment: ssOverlayAlignment(child))
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                )
+            } else {
+                base = AnyView(
+                    ZStack(alignment: .topLeading) {
+                        ForEach(Array(bases.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                                .frame(
+                                    maxWidth: .infinity,
+                                    maxHeight: fillHeight ? .infinity : nil,
+                                    alignment: .topLeading
+                                )
+                        }
+                        ForEach(Array(layers.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                                .frame(
+                                    maxWidth: .infinity,
+                                    maxHeight: fillHeight ? .infinity : nil,
+                                    alignment: ssOverlayAlignment(child)
+                                )
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
+                )
+            }
+        case "Hamburger":
+            let bar = ssColor((node.props["color"] ?? nil) ?? (node.props["foregroundColor"] ?? nil))
+                ?? Color(red: 13.0/255.0, green: 13.0/255.0, blue: 13.0/255.0)
+            let hamburgerTap = node.props["onTap"] ?? nil
+            base = AnyView(
+                VStack(spacing: 5) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 1)
+                            .fill(bar)
+                            .frame(width: 18, height: 2)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+                .onTapGesture { _ = ssCallBlock(hamburgerTap) }
+            )
+        case "ScrollView":
+            let horizontal = ssAsString(node.props["orientation"] ?? "").lowercased().contains("horizontal")
+            if horizontal {
+                base = AnyView(SwiftUI.ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
+                        ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                        }
+                    }
+                })
+            } else {
+                base = AnyView(SwiftUI.ScrollView {
+                    VStack(alignment: .leading, spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
+                        ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                })
+            }
         case "Flyout":
             let paneWidth = CGFloat(ssDouble(node.props["paneWidth"] ?? 250))
             let isOpen = ssBool(node.props["isOpen"] ?? nil)
@@ -1033,21 +1509,55 @@ public struct TalkDSLWidgetView: View {
             let text = ssAsString(node.props["text"] ?? "")
             let size = CGFloat(ssDouble(node.props["fontSize"] ?? 16))
             let weight: Font.Weight = ssBool(node.props["bold"] ?? nil) ? .bold : .regular
+            let family = ssAsString(node.props["fontFamily"] ?? "")
+            let font: Font = family.isEmpty
+                ? .system(size: size, weight: weight)
+                : .custom(ssIosFontName(family), size: size)
             // MAUI / iOS label primary when color is omitted.
             let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
                 ?? Color(red: 28.0/255.0, green: 28.0/255.0, blue: 30.0/255.0)
-            var txt = Text(text).font(.system(size: size, weight: weight)).foregroundColor(fg)
+            var txt = Text(text).font(font).foregroundColor(fg)
             if ssBool(node.props["italic"] ?? nil) { txt = txt.italic() }
             base = AnyView(txt)
+        case "CheckBox":
+            let checked = ssBool(node.props["isChecked"] ?? nil) || ssBool(node.props["isOn"] ?? nil)
+            let onChange = node.props["onChange"] ?? nil
+            let accent = ssColor(node.props["foregroundColor"] ?? nil)
+                ?? Color(red: 81.0/255.0, green: 43.0/255.0, blue: 212.0/255.0)
+            base = AnyView(
+                SwiftUI.Button(action: { _ = ssCallBlock(onChange, !checked) }) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(checked ? accent : Color.clear)
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(accent, lineWidth: 2))
+                            .frame(width: 22, height: 22)
+                        if checked {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            )
+        case "DoughnutChart":
+            base = AnyView(SsDoughnutChart(node: node))
         case "Button":
             let title = ssAsString(node.props["text"] ?? "Button")
             let onTap = node.props["onTap"] ?? nil
-            // Mac Catalyst / default MAUI Button: system-blue text (not purple fill).
+            let stretch = ssAsString(node.props["alignment"] ?? "").lowercased().contains("stretch")
+            let fontSize = ssDouble(node.props["fontSize"] ?? 0)
+            let size = CGFloat(fontSize > 0 ? fontSize : 16)
+            let weight: Font.Weight = ssBool(node.props["bold"] ?? nil) ? .bold : .regular
+            // Mac Catalyst / default MAUI Button: system-blue text when no color is set.
             let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
                 ?? Color(red: 0, green: 122.0/255.0, blue: 1.0)
             base = AnyView(
                 SwiftUI.Button(action: { _ = ssCallBlock(onTap) }) {
-                    Text(title).frame(maxWidth: .infinity, alignment: .leading).foregroundColor(fg)
+                    Text(title)
+                        .font(.system(size: size, weight: weight))
+                        .foregroundColor(fg)
+                        .frame(maxWidth: stretch ? .infinity : nil, alignment: .center)
                 }
                 .buttonStyle(.plain)
             )
@@ -1125,10 +1635,23 @@ public struct TalkDSLWidgetView: View {
         var styled = base
         // Mac Catalyst MAUI Button: transparent fill by default; white fill gets a hairline border.
         let isButton = node.kind == "Button"
-        if let pad = node.props["padding"] ?? nil {
-            styled = AnyView(styled.padding(CGFloat(ssDouble(pad))))
+        if let pad = ssEdgeInsets(node.props["padding"] ?? nil) {
+            styled = AnyView(styled.padding(pad))
         } else if isButton {
             styled = AnyView(styled.padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)))
+        }
+        let boxW: CGFloat? = (node.props["width"] ?? nil).map { CGFloat(ssDouble($0)) }
+        let boxH: CGFloat? = (node.props["height"] ?? nil).map { CGFloat(ssDouble($0)) }
+        if boxW != nil || boxH != nil {
+            styled = AnyView(styled.frame(width: boxW, height: boxH, alignment: .leading))
+        }
+        // Cards and columns fill the page width. An explicit width (project card 200)
+        // stays fixed. A horizontal scroll proposes unbounded width, so maxWidth
+        // infinity there keeps the card's own width.
+        let fillWidth = boxW == nil && (node.kind == "VerticalStack" || node.kind == "Card"
+            || (isButton && ssAsString(node.props["alignment"] ?? "").lowercased().contains("stretch")))
+        if fillWidth {
+            styled = AnyView(styled.frame(maxWidth: .infinity, alignment: .leading))
         }
         if let bg = ssColor(node.props["backgroundColor"] ?? nil) {
             styled = AnyView(styled.background(bg))
@@ -1136,10 +1659,18 @@ public struct TalkDSLWidgetView: View {
             styled = AnyView(styled.background(Color.clear))
         }
         if let radius = node.props["cornerRadius"] ?? nil {
-            styled = AnyView(styled.cornerRadius(CGFloat(ssDouble(radius))))
+            styled = AnyView(styled.clipShape(RoundedRectangle(cornerRadius: CGFloat(ssDouble(radius)), style: .continuous)))
+        }
+        // Margin sits outside the sized, painted box (the + button stays 60×60).
+        if let margin = ssEdgeInsets(node.props["margin"] ?? nil) {
+            styled = AnyView(styled.padding(margin))
         }
         if let opacity = node.props["opacity"] ?? nil {
             styled = AnyView(styled.opacity(ssDouble(opacity)))
+        }
+        if let tap = node.props["onTap"] ?? nil,
+           node.kind != "Button", node.kind != "Hamburger", node.kind != "CheckBox" {
+            styled = AnyView(styled.contentShape(Rectangle()).onTapGesture { _ = ssCallBlock(tap) })
         }
         return styled
     }

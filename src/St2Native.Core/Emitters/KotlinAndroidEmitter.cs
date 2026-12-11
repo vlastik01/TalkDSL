@@ -138,6 +138,39 @@ public static class KotlinAndroidEmitter
             TalkDSLTask.rejected(ex.message ?: ex.toString())
         }
     }
+
+    fun post(urlObj: Any?, headersObj: Any?, bodyObj: Any?): TalkDSLTask {
+        val url = ssAsString(urlObj)
+        val body = ssAsString(bodyObj)
+        return try {
+            val fut = CompletableFuture.supplyAsync({
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 90_000
+                    requestMethod = ""POST""
+                    doOutput = true
+                    setRequestProperty(""Content-Type"", ""application/json"")
+                    if (headersObj is Map<*, *>) {
+                        for ((k, v) in headersObj) {
+                            val name = ssAsString(k)
+                            if (!name.equals(""Content-Type"", ignoreCase = true)) {
+                                setRequestProperty(name, ssAsString(v))
+                            }
+                        }
+                    }
+                }
+                conn.outputStream.bufferedWriter().use { it.write(body) }
+                val code = conn.responseCode
+                val stream = if (code >= 400) conn.errorStream else conn.inputStream
+                val text = stream?.bufferedReader()?.use { it.readText() } ?: """"
+                if (code >= 400) throw TalkDSLTaskException(""HTTP $code $text"")
+                text as Any?
+            }, TalkDSLAsyncPools.workers)
+            TalkDSLTask(fut)
+        } catch (ex: Throwable) {
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
+        }
+    }
 }";
 
     private const string AndroidDevInspectorStub =
