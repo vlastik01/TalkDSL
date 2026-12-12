@@ -38,7 +38,9 @@ Static site sources live in [`docs/`](docs/) (landing page: [`docs/index.html`](
 |-----|-------------|
 | [Landing page](docs/index.html) | TalkDSL overview and quick links |
 | [User guide](docs/user_guide.html) | Language, widgets, Live workflow |
+| [Author a mobile app](docs/authoring-a-mobile-app.html) | End-to-end tutorial: the Errands app, Live, iOS, and Android |
 | [Architecture](docs/architecture.html) | Interpreter, emitters, MVU runtime |
+| [Primitives](docs/primitives.html) | `<primitive: #…>` tags and where Live, Kotlin, Swift, and C# implement them |
 | [Smalltalk on C#](docs/smalltalk_on_csharp.html) | How the hosted Smalltalk model maps onto .NET |
 | [Roslyn source generator](docs/roslyn_source_generator.html) | Codegen / generator notes |
 
@@ -54,6 +56,7 @@ To publish as **GitHub Pages** at `https://vlastik01.github.io/TalkDSL/`, the re
 | `docs/` | HTML documentation and GitHub Pages site |
 | `MauiSamples/` | Sample MAUI → TalkDSL migrations (incl. `SampleMAUI/` Community Toolkit golden sample) |
 | `SampleApp/` | Example TalkDSL apps |
+| `tutorials/Errands/` | Errands app from the [mobile tutorial](docs/authoring-a-mobile-app.html) |
 
 ## Quick start
 

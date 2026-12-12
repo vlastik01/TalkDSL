@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TalkDSL — Primitives</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #162032;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #34d399;
+      --accent-2: #38bdf8;
+      --border: #334155;
+      --code-bg: #0b1120;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 2.5rem 2rem;
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 1.25rem; }
+    h1 { margin: 0 0 0.5rem; font-size: 2.1rem; color: #f8fafc; }
+    .subtitle { color: var(--muted); font-size: 1.05rem; max-width: 820px; margin: 0; }
+    nav {
+      background: var(--panel-alt);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    nav .container {
+      display: flex;
+      gap: 1.25rem;
+      overflow-x: auto;
+      padding-top: 0.75rem;
+      padding-bottom: 0.75rem;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    nav a:hover { color: var(--accent); }
+    main { padding: 2rem 0 4rem; }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.75rem;
+      margin-bottom: 1.75rem;
+    }
+    h2 {
+      margin-top: 0;
+      font-size: 1.45rem;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.5rem;
+    }
+    h3 { color: #f1f5f9; margin-top: 1.35rem; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: var(--code-bg);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      color: #6ee7b7;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      color: #e2e8f0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+      font-size: 0.92rem;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.65rem 0.8rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: var(--panel-alt); color: #f8fafc; }
+    .badge {
+      display: inline-block;
+      background: rgba(52, 211, 153, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      border-radius: 999px;
+      padding: 0.15rem 0.6rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-bottom: 0.4rem;
+    }
+    .tip {
+      background: var(--panel-alt);
+      border-left: 4px solid var(--accent-2);
+      padding: 0.85rem 1rem;
+      border-radius: 0 6px 6px 0;
+      margin-top: 1rem;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      padding: 2rem 0;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <span class="badge">Language</span>
+      <h1>Primitives</h1>
+      <p class="subtitle">
+        A <code>&lt;primitive: #name&gt;</code> method in the browser is a host operation, not Smalltalk you can step into.
+        The same tag is implemented by the Live interpreter and rewritten by the Swift, Kotlin, and C# emitters.
+      </p>
+    </div>
+  </header>
+
+  <nav>
+    <div class="container">
+      <a href="user_guide.html">User Guide</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="primitives.html">Primitives</a>
+      <a href="#what">What a primitive is</a>
+      <a href="#where">Where the code lives</a>
+      <a href="#widgets">Widgets</a>
+      <a href="#language">Language</a>
+      <a href="#effects">Effects</a>
+      <a href="#services">Tasks and services</a>
+      <a href="#http-get-bytes">Finding #httpGetBytes</a>
+      <a href="#monads">Option and Result</a>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section id="what">
+      <h2>What a primitive is</h2>
+      <p>
+        The brackets come from Smalltalk-80. A classic image marks a virtual-machine operation with a number,
+        <code>&lt;primitive: 60&gt;</code>, or a Pharo plugin name. The statements after the tag are the fallback
+        when the primitive fails. TalkDSL keeps the brackets and uses a symbol instead of a number.
+      </p>
+      <p>
+        Every built-in method is declared in
+        <code>src/St2Native.Core/Workspace/BuiltInClassCatalog.cs</code>.
+        The browser shows that declaration. The comment on the method is the documentation for that selector.
+        This page documents the primitive <em>names</em>: one name covers many selectors.
+      </p>
+      <pre>Button &gt;&gt; onTap: actionBlock [
+    &lt;protocol: 'events'&gt;
+    "Attach a zero-argument block invoked when clicked."
+    &lt;primitive: #widgetOnTap&gt;
+    ^ self
+]</pre>
+      <div class="tip">
+        The Smalltalk browser cannot jump from that method to the host. Search the TalkDSL repo for the helper
+        in the table below (<code>ssWidgetProp</code>, <code>ssWidgetAdd</code>, <code>selector == "add:"</code>).
+        A debug source map covers the Smalltalk line that <em>sends</em> the message. It does not enter the primitive.
+      </div>
+    </section>
+
+    <section id="where">
+      <h2>Where the code lives</h2>
+      <p>
+        There is one catalog and four hosts. Kotlin, Swift, and C# do not have a second primitive table.
+        The emitter reads the catalog tag and writes a helper call. The generated app then reads the widget
+        node when it draws the screen.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Host</th>
+            <th>Stores the value</th>
+            <th>Draws the widget</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Live (Avalonia)</td>
+            <td><code>SmalltalkInterpreter</code> on an <code>StWidgetNode</code>. A keyword message stores <code>Props[selector without the colon]</code>. <code>add:</code> appends <code>Children</code>.</td>
+            <td><code>MainWindow.axaml.cs</code> reads <code>GetProp(node, "text")</code> and <code>node.Children</code> in the widget <code>switch</code>.</td>
+          </tr>
+          <tr>
+            <td>Android (Kotlin)</td>
+            <td><code>KotlinEmitter</code> emits <code>ssWidgetProp</code>, <code>ssWidgetFlag</code>, <code>ssWidgetAdd</code>, and <code>ssWidgetSetChild</code>. Those functions are pasted into the generated <code>.kt</code> file.</td>
+            <td><code>KotlinAndroidEmitter</code> reads <code>node.props</code> and <code>node.children</code> when it builds Compose.</td>
+          </tr>
+          <tr>
+            <td>iOS (Swift)</td>
+            <td><code>SwiftEmitter</code> emits <code>ssWidgetProp</code>, <code>ssWidgetFlag</code>, <code>ssWidgetAdd</code>, and <code>ssWidgetSetChild</code>.</td>
+            <td><code>SwiftEmitter</code> / <code>SwiftIosEmitter</code> read <code>node.props</code> when they build SwiftUI.</td>
+          </tr>
+          <tr>
+            <td>C# desktop</td>
+            <td><code>CSharpTranspiler</code> emits <code>TalkDSLRuntime.WidgetProp</code>, <code>WidgetAdd</code>, and <code>WidgetSetChild</code>.</td>
+            <td>The generated desktop host reads the same widget node.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        <code>text: 'hi'</code> becomes <code>ssWidgetProp(field, "text", "hi")</code> in Kotlin and Swift,
+        and <code>Props["text"] = "hi"</code> in the Live interpreter. <code>Card</code>, <code>Button</code>,
+        and <code>Label</code> share that one helper. Only the key changes.
+      </p>
+      <p>
+        <code>BuiltInClassCatalog.IsWidgetProp</code> and <code>IsWidgetFlag</code> collect selectors whose
+        body contains <code>&lt;primitive: #widgetProp&gt;</code> or <code>&lt;primitive: #widgetFlag&gt;</code>.
+        Emitters use that set so a new catalog property is emitted as a property store without a new primitive name.
+      </p>
+    </section>
+
+    <section id="widgets">
+      <h2>Widget primitives</h2>
+      <p>These build the view tree. They do not run as Smalltalk methods.</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Primitive</th>
+            <th>What a send does</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>#widgetNew</code></td>
+            <td><code>Button new</code> (and every other widget class) builds a node whose kind is the class name. Live: <code>EvalPrimitive</code> when the selector is <code>new</code> and the class is a UI widget.</td>
+          </tr>
+          <tr>
+            <td><code>#widgetProp</code></td>
+            <td>A keyword message stores one property. <code>text:</code> stores <code>text</code>, <code>spacing:</code> stores <code>spacing</code>, <code>row:</code> stores <code>row</code>. This is the large set (padding, colors, grid placement, animation specs, and the rest of the catalog keyword props).</td>
+          </tr>
+          <tr>
+            <td><code>#widgetFlag</code></td>
+            <td>A message with no argument stores <code>true</code>. The four selectors are <code>bold</code>, <code>italic</code>, <code>searchBar</code>, and <code>aspectFit</code>.</td>
+          </tr>
+          <tr>
+            <td><code>#widgetAddChild</code></td>
+            <td><code>add:</code> appends a child. Used by <code>VerticalStack</code>, <code>HorizontalStack</code>, <code>Grid</code>, <code>WrapStack</code>, <code>DockPanel</code>, <code>ResponsiveStack</code>, <code>Card</code>, <code>Overlay</code>, <code>ModalLayer</code>, and <code>ScrollView</code>.</td>
+          </tr>
+          <tr>
+            <td><code>#widgetSetChild</code></td>
+            <td><code>flyout:</code> puts the menu in child slot 0. <code>detail:</code> puts the page in child slot 1.</td>
+          </tr>
+          <tr>
+            <td><code>#widgetOnTap</code></td>
+            <td><code>onTap:</code> on <code>Button</code>, <code>Image</code>, and <code>ImageButton</code> stores the zero-argument block under the property <code>onTap</code>. Live reads <code>GetProp(node, "onTap")</code> and runs <code>tapBlock.Value()</code> on click. Kotlin and Swift read <code>node.props["onTap"]</code> and call <code>ssCallBlock</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+      <pre>Button new
+    text: '+';
+    onTap: [ dispatch value: #increment ];
+    yourself</pre>
+    </section>
+
+    <section id="language">
+      <h2>Language primitives</h2>
+      <p>These run in the interpreter when you Print It, and as runtime helpers when a host is emitted.</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Primitive</th>
+            <th>Message</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>#instantiate</code></td><td><code>new</code> on an ordinary class (not a widget).</td></tr>
+          <tr><td><code>#asString</code></td><td><code>asString</code></td></tr>
+          <tr><td><code>#match</code></td><td><code>match:</code>. The dictionary must include the <code>#_</code> wildcard.</td></tr>
+          <tr><td><code>#halt</code></td><td><code>halt</code>. Pauses the TalkDSL debugger.</td></tr>
+          <tr><td><code>#haltIf</code></td><td><code>haltIf:</code>. Pauses when the condition is true.</td></tr>
+          <tr><td><code>#inspect</code></td><td><code>inspect</code>. Writes the receiver to the Transcript.</td></tr>
+          <tr><td><code>#withCmd</code></td><td><code>withCmd:</code>. Pairs a model with a <code>Cmd</code>.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="effects">
+      <h2>Effect primitives</h2>
+      <p><code>Cmd</code>, <code>Sub</code>, and <code>Transition</code> are primitives. The browser method is the specification. The host schedules the effect.</p>
+      <h3>Cmd</h3>
+      <ul>
+        <li><code>#cmdNone</code> — no effect.</li>
+        <li><code>#cmdOfMsg</code> — dispatch a message on the next cycle (<code>Cmd ofMsg:</code> and its alias).</li>
+        <li><code>#cmdDelayMsg</code> — dispatch after a delay.</li>
+        <li><code>#cmdDelayKeyMsg</code> and <code>#cmdKeyDelayDispatch</code> — a keyed delay that a later command with the same key replaces.</li>
+        <li><code>#cmdRun</code> and <code>#cmdKeyRun</code> — run a block off the UI thread, then dispatch the message the success or error block returns.</li>
+        <li><code>#cmdBatch</code> — run an array of commands together.</li>
+        <li><code>#cmdCancel</code> — cancel the in-flight command with that key.</li>
+        <li><code>#cmdAnimate</code> — play the animation registered under an <code>animationKey:</code>.</li>
+      </ul>
+      <h3>Sub</h3>
+      <ul>
+        <li><code>#subNone</code> — no subscription.</li>
+        <li><code>#subBatch</code> — combine an array of subscriptions.</li>
+        <li><code>#subKeyEveryDispatch</code> — dispatch a message on an interval while that key stays in <code>subscriptions:</code>.</li>
+      </ul>
+      <h3>Transition</h3>
+      <ul>
+        <li><code>#transitionModel</code> — the next model from an update that returned a model and a command.</li>
+        <li><code>#transitionCmd</code> — the command half of that pair.</li>
+      </ul>
+    </section>
+
+    <section id="services">
+      <h2>Tasks and host services</h2>
+      <h3>Task</h3>
+      <ul>
+        <li><code>#taskRun</code>, <code>#taskDelay</code>, <code>#taskResolved</code>, <code>#taskRejected</code>, <code>#taskAll</code></li>
+        <li><code>#taskThen</code>, <code>#taskCatch</code>, <code>#taskFinally</code>, <code>#taskCancel</code></li>
+        <li><code>#taskAwait</code> — block for the value. Meant for Workspace Print It and CLI eval, not for <code>update:model:</code>.</li>
+        <li><code>#taskToCmd</code> and <code>#taskToCmdKey</code> — turn a <code>Task</code> into a <code>Cmd</code>.</li>
+      </ul>
+      <h3>HTTP</h3>
+      <p>
+        <code>Http</code> is a built-in class, not a widget. The three class-side methods are
+        <code>get:</code>, <code>getBytes:</code>, and <code>post:headers:body:</code>.
+        Each returns a <code>Task</code>.
+      </p>
+      <ul>
+        <li><code>#httpGet</code> — <code>Http get:</code>. GET, task of the body string.</li>
+        <li><code>#httpGetBytes</code> — <code>Http getBytes:</code>. GET, task of the body as a Base64 string (the MAUI <code>GetByteArrayAsync</code> stand-in).</li>
+        <li><code>#httpPost</code> — <code>Http post:headers:body:</code>. POST a string body. <code>headers</code> is a dictionary. Content-Type is <code>application/json</code>.</li>
+      </ul>
+      <h3 id="http-get-bytes">Finding <code>#httpGetBytes</code></h3>
+      <p>
+        The browser shows the catalog method only. Searching the repo for <code>httpGetBytes</code> finds that one line in
+        <code>BuiltInClassCatalog.cs</code> (<code>Http class &gt;&gt; getBytes:</code>).
+        The hosts do not mention the primitive name. They match the receiver <code>Http</code> and the selector <code>getBytes:</code>.
+      </p>
+      <pre>Http getBytes: 'https://example.com/dotNetBot.png'</pre>
+      <table>
+        <thead>
+          <tr>
+            <th>Host</th>
+            <th>Where the send is rewritten</th>
+            <th>Where the GET runs</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Live</td>
+            <td><code>SmalltalkInterpreter</code>, the <code>name == "Http"</code> switch, case <code>"getBytes:"</code>. It calls <code>StTask.HttpGetBytes</code>.</td>
+            <td><code>RunHttpGetBytesAsync</code> in <code>SmalltalkAsync.cs</code>. It reads the response bytes and returns <code>Convert.ToBase64String</code>.</td>
+          </tr>
+          <tr>
+            <td>Android</td>
+            <td><code>KotlinEmitter</code> emits <code>TalkDSLHttp.getBytes(...)</code> when the receiver is <code>Http</code> and the selector is <code>getBytes:</code>.</td>
+            <td><code>fun getBytes</code> in the same emitter. It is pasted into the generated <code>.kt</code> file, GETs the URL, and Base64-encodes the body.</td>
+          </tr>
+          <tr>
+            <td>iOS</td>
+            <td><code>SwiftEmitter</code> emits <code>TalkDSLHttp.getBytes(...)</code> for the same send.</td>
+            <td><code>TalkDSLHttp.getBytes</code> in <code>SwiftEmitter.cs</code>. It uses <code>URLSession</code> and returns <code>data.base64EncodedString()</code>.</td>
+          </tr>
+          <tr>
+            <td>C# desktop</td>
+            <td><code>CSharpTranspiler</code> emits <code>TalkDSLHttp.GetBytes(...)</code>.</td>
+            <td>The generated desktop runtime's <code>TalkDSLHttp.GetBytes</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="tip">
+        The same split applies to the other service primitives. The catalog tag
+        (<code>#httpGet</code>, <code>#folderPick</code>, <code>#speechStop</code>) is the browser label.
+        The implementation is a <code>switch</code> on the class name and selector in
+        <code>SmalltalkInterpreter.EvalPrimitive</code>, and a matching <code>if (recvTrim == "Http" &amp;&amp; selector == "getBytes:")</code>
+        in each emitter. Search for the selector, not the primitive symbol.
+      </div>
+      <h3>Folders, speech, and speech out</h3>
+      <ul>
+        <li><code>#folderPick</code>, <code>#folderPickInitial</code>, <code>#folderCountFiles</code></li>
+        <li><code>#speechStartLocaleOnDevice</code>, <code>#speechStop</code>, <code>#speechLocales</code></li>
+        <li><code>#ttsSpeak</code>, <code>#ttsSpeakLocale</code></li>
+      </ul>
+    </section>
+
+    <section id="monads">
+      <h2>Option, Result, and lists</h2>
+      <p>
+        <code>Option</code> and <code>Result</code> are primitives, not classes with Smalltalk methods you can edit.
+        Emitters rewrite the constructors to <code>TalkDSLOption</code> / <code>TalkDSLResult</code> (Kotlin and the C# runtime use the same idea; Swift uses the Swift equivalents).
+      </p>
+      <ul>
+        <li><code>Option</code>: <code>#optionSome</code>, <code>#optionNone</code>, <code>#optionOfNullable</code>, <code>#optionIsSome</code>, <code>#optionIsNone</code>, <code>#optionValue</code>, <code>#optionDefaultValue</code>, <code>#optionDefaultWith</code>, <code>#optionMap</code>, <code>#optionBind</code>, <code>#optionFilter</code>, <code>#optionMatch</code></li>
+        <li><code>Result</code>: <code>#resultOk</code>, <code>#resultError</code>, <code>#resultIsOk</code>, <code>#resultIsError</code>, <code>#resultValue</code>, <code>#resultErrorValue</code>, <code>#resultDefaultValue</code>, <code>#resultMap</code>, <code>#resultMapError</code>, <code>#resultBind</code>, <code>#resultMatch</code></li>
+        <li><code>#monadFor</code> — desugaring of <code>for!</code></li>
+        <li><code>#listBind</code> — <code>bind:</code> over a list</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    TalkDSL primitives — catalog in <code>BuiltInClassCatalog.cs</code>
+  </footer>
+</body>
+</html>

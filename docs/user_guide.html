@@ -144,7 +144,9 @@
 
   <nav>
     <div class="container">
+      <a href="authoring-a-mobile-app.html">Author a mobile app</a>
       <a href="architecture.html">Architecture</a>
+      <a href="primitives.html">Primitives</a>
       <a href="user_guide.html">User Guide</a>
       <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
       <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
@@ -293,7 +295,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
         <li><strong>Call Stack, Source &amp; Variables:</strong> When paused, the <strong>Debugger</strong> tab activates automatically, highlights the next statement with <code>&#9654;</code>, lists call frames (including <code>--- Async boundary: ... ---</code> origin markers across worker threads), and displays parameters, temporaries, and <code>self.&lt;ivar&gt;</code> fields.</li>
         <li><strong>Evaluate in Paused Frame:</strong> Use the <strong>Evaluate in Paused Frame</strong> input box below the Variables list to inspect expressions (for example <code>model at: #count</code>) without mutating or re-breaking the live session.</li>
         <li><strong>Transcript &amp; Trace:</strong> Write diagnostic output from any method using <code>Transcript show:</code>, <code>Transcript showCr:</code>, <code>Transcript cr</code>, <code>Transcript clear</code>, or <code>value inspect</code>. Toggle <strong>Trace</strong> in the toolbar (or <strong>Enable Execution Trace</strong> in the <strong>Transcript &amp; Trace</strong> tab) to log every method call, return value, and statement.</li>
-        <li><strong>Primitives:</strong> A method marked <code>&lt;primitive: #...&gt;</code> runs in the C# interpreter, and native emits call a runtime helper such as <code>ssWidgetProp</code>. A debug source map covers the Smalltalk line that sends the message. It does not step into the primitive body. Release emit has no source maps.</li>
+        <li><strong>Primitives:</strong> A method marked <code>&lt;primitive: #...&gt;</code> runs in the C# interpreter, and native emits call a runtime helper such as <code>ssWidgetProp</code>. A debug source map covers the Smalltalk line that sends the message. It does not step into the primitive body. Release emit has no source maps. The names and the file that implements each one are listed in <a href="primitives.html">Primitives</a>.</li>
       </ul>
       <pre>CounterApp &gt;&gt; update: msg model: model [
     &lt;protocol: 'mvu-lifecycle'&gt;

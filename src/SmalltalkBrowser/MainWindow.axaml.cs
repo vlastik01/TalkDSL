@@ -91,6 +91,8 @@ public partial class MainWindow : Window
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
 
         SmalltalkEditor.TextArea.TextView.BackgroundRenderers.Add(_breakpointRenderer);
+        TalkDslIntelliSense.Attach(SmalltalkEditor, () => DataContext as SystemBrowserViewModel);
+        TalkDslIntelliSense.Attach(WorkspaceEditor, () => DataContext as SystemBrowserViewModel);
         SmalltalkEditor.TextArea.AddHandler(
             PointerPressedEvent,
             OnEditorGutterPressed,
@@ -124,6 +126,7 @@ public partial class MainWindow : Window
                 LaunchLiveApp(vm);
         };
         ImportMauiButton.Click += async (_, _) => await ImportMauiProjectAsync();
+        CreateProjectButton.Click += async (_, _) => await CreateProjectAsync();
         DebugItButton.Click += (_, _) =>
         {
             if (DataContext is SystemBrowserViewModel vm)
@@ -245,6 +248,7 @@ public partial class MainWindow : Window
         _boundVm = vm;
         if (vm is null) return;
 
+        Title = $"TalkDSL — {vm.Workspace.ProjectRoot}";
         StartSourceWatcher(vm);
 
         SmalltalkEditor.Text = vm.EditorText;
@@ -370,6 +374,108 @@ public partial class MainWindow : Window
                 vm.StatusMessage = $"MAUI migration failed: {ex.Message}";
         }
     }
+
+    private async Task CreateProjectAsync()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Choose an empty folder for the new TalkDSL project",
+            AllowMultiple = false
+        });
+
+        var selected = folders.FirstOrDefault();
+        var folder = selected?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+            return;
+
+        if (Directory.EnumerateFiles(folder, "*.st", SearchOption.AllDirectories).Any())
+        {
+            if (DataContext is SystemBrowserViewModel busy)
+                busy.StatusMessage = $"That folder already has Smalltalk files: {folder}";
+            return;
+        }
+
+        var stem = ProjectStem(folder);
+        var appClass = stem + "App";
+        var projectClass = stem + "Project";
+        Directory.CreateDirectory(Path.Combine(folder, "Projects"));
+        Directory.CreateDirectory(Path.Combine(folder, "Shared"));
+        File.WriteAllText(Path.Combine(folder, "Projects", "Projects.st"), ProjectSpecSource(projectClass, appClass, stem));
+        File.WriteAllText(Path.Combine(folder, "Shared", stem + ".st"), AppSource(appClass));
+
+        var workspace = new SmalltalkWorkspace(folder);
+        var newVm = new SystemBrowserViewModel(workspace)
+        {
+            StatusMessage = $"Created {appClass} in {folder}. Run Desktop App starts it."
+        };
+        newVm.RefreshProjectsAndPackages(preferredClassName: appClass);
+        DataContext = newVm;
+    }
+
+    private static string ProjectStem(string folder)
+    {
+        var sb = new StringBuilder();
+        foreach (var ch in new DirectoryInfo(folder).Name)
+        {
+            if (char.IsLetterOrDigit(ch))
+                sb.Append(ch);
+        }
+        if (sb.Length == 0)
+            return "Talk";
+        if (!char.IsLetter(sb[0]))
+            sb.Insert(0, 'A');
+        if (char.IsLower(sb[0]))
+            sb[0] = char.ToUpperInvariant(sb[0]);
+        return sb.ToString();
+    }
+
+    private static string ProjectSpecSource(string projectClass, string appClass, string name) =>
+        $$"""
+        TalkDSLProject subclass: #{{projectClass}}
+            instanceVariableNames: ''
+            classVariableNames: ''.
+
+        {{projectClass}} class >> spec [
+            <protocol: 'project-spec'>
+            ^ #{
+                #name -> '{{name}}'.
+                #entryClass -> #{{appClass}}.
+                #packages -> #( 'App' ).
+                #targets -> #( #swift #kotlin #csharpDesktop ).
+                #excludeProtocols -> #( 'tests' 'dev-playground' 'project-spec' ).
+                #interopLibraries -> #( ).
+                #assets -> #( )
+            }
+        ]
+        """;
+
+    private static string AppSource(string appClass) =>
+        $$"""
+        SmalltalkMVUApp subclass: #{{appClass}}
+            instanceVariableNames: ''
+            classVariableNames: ''.
+
+        {{appClass}} >> init [
+            <protocol: 'mvu-lifecycle'>
+            ^ #{ #count -> 0 }
+        ]
+
+        {{appClass}} >> update: msg model: model [
+            <protocol: 'mvu-lifecycle'>
+            (msg == #increment) ifTrue: [ ^ model at: #count putImmutable: ((model at: #count) + 1) ].
+            ^ model
+        ]
+
+        {{appClass}} >> view: model dispatch: dispatch [
+            <protocol: 'ui-views'>
+            ^ VerticalStack new
+                spacing: 12;
+                padding: 24;
+                add: (Label new text: (model at: #count) asString; yourself);
+                add: (Button new text: '+'; onTap: [ dispatch value: #increment ]; yourself);
+                yourself
+        ]
+        """;
 
     private void StartInspectorServer()
     {
