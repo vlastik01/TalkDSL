@@ -1482,6 +1482,11 @@ public class LiveDesktopAppWindow : Window
             return false;
         if (WidgetTreeEquals(prev, next))
             return true;
+        // TextField text:/onChange: change every keystroke. Replacing the TextBox
+        // drops caret and focus. Patch the mounted editor instead.
+        if (string.Equals(next.Kind, "TextField", StringComparison.Ordinal)
+            && TryPatchTextFieldInPlace(control, next))
+            return true;
         if (!WidgetPropsEqual(prev, next))
             return false;
         if (prev.Children.Count != next.Children.Count && control is Grid)
@@ -7712,6 +7717,26 @@ public class LiveDesktopAppWindow : Window
         _retainTextCaret = tb.CaretIndex;
         _retainTextSelStart = tb.SelectionStart;
         _retainTextSelEnd = tb.SelectionEnd;
+    }
+
+    /// <summary>
+    /// Keep a mounted <see cref="TextBox"/> across MVU diffs. Bound <c>text:</c> is
+    /// applied only when the field is not focused so typing is not overwritten.
+    /// </summary>
+    private bool TryPatchTextFieldInPlace(Control control, StWidgetNode next)
+    {
+        var tb = control as TextBox;
+        if (tb is null && control is Decorator dec)
+            tb = dec.Child as TextBox;
+        if (tb is null)
+            return false;
+        RegisterTextFieldFocusKey(tb, next);
+        if (tb.IsFocused)
+            return true;
+        var incoming = GetProp(next, "text")?.ToString() ?? "";
+        if (!string.Equals(tb.Text ?? "", incoming, StringComparison.Ordinal))
+            tb.Text = incoming;
+        return true;
     }
 
     private void RegisterTextFieldFocusKey(TextBox tb, StWidgetNode node)
