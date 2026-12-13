@@ -74,6 +74,16 @@ Anim class >> parallel: anims [
 Anim class >> sequence: anims [
     ^ #{ #kind -> #sequence. #anims -> anims }
 ]
+
+Anim class >> slideInFromRight [
+    "NavigationPage push — 320ms CubicEaseOut (Flyout host chrome)."
+    ^ #{ #kind -> #slideInFromRight. #ms -> 320. #easing -> #CubicOut }
+]
+
+Anim class >> slideInFromLeft [
+    "NavigationPage pop — leading-edge enter."
+    ^ #{ #kind -> #slideInFromLeft. #ms -> 320. #easing -> #CubicOut }
+]
 ```
 
 Host kinds also used by BotAnim demos (`RotateToAsync` / `ScaleToAsync` / `TranslateToAsync`): `#rotateTo`, `#translateTo`, `#parallel`, `#sequence` (Live `PlayWidgetAnimationCoreAsync`).

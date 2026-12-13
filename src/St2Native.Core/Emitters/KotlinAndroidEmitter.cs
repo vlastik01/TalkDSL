@@ -476,6 +476,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -533,6 +534,8 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -749,6 +752,8 @@ private suspend fun talkdslPlayAnim(
     scale: Animatable<Float, *>,
     rotation: Animatable<Float, *>,
     alpha: Animatable<Float, *>,
+    offsetX: Animatable<Float, *>,
+    pageWidthPx: Float,
     scaleToOverride: Float? = null
 ) {
     if (spec == null) return
@@ -782,16 +787,33 @@ private suspend fun talkdslPlayAnim(
             rotation.snapTo(from)
             talkdslAnimTo(rotation, to, spec)
         }
+        // MAUI NavigationPage PushAsync — translate only (same as Live / Flyout chrome; no alpha fade).
+        ""slideinfromright"" -> {
+            val width = if (pageWidthPx > 1f) pageWidthPx else talkdslAnimFloat(spec, ""to"", 400f)
+            alpha.snapTo(1f)
+            offsetX.snapTo(width)
+            talkdslAnimTo(offsetX, 0f, spec)
+            offsetX.snapTo(0f)
+        }
+        // MAUI NavigationPage PopAsync — revealed page settles from the leading edge.
+        ""slideinfromleft"" -> {
+            val width = if (pageWidthPx > 1f) pageWidthPx else talkdslAnimFloat(spec, ""to"", 400f)
+            val from = -kotlin.math.abs(width) * 0.3f
+            alpha.snapTo(1f)
+            offsetX.snapTo(from)
+            talkdslAnimTo(offsetX, 0f, spec)
+            offsetX.snapTo(0f)
+        }
         ""parallel"" -> {
             coroutineScope {
                 for (kid in talkdslAnimKids(spec)) {
-                    launch { talkdslPlayAnim(kid, scale, rotation, alpha, scaleToOverride) }
+                    launch { talkdslPlayAnim(kid, scale, rotation, alpha, offsetX, pageWidthPx, scaleToOverride) }
                 }
             }
         }
         ""sequence"" -> {
             for (kid in talkdslAnimKids(spec)) {
-                talkdslPlayAnim(kid, scale, rotation, alpha, scaleToOverride)
+                talkdslPlayAnim(kid, scale, rotation, alpha, offsetX, pageWidthPx, scaleToOverride)
             }
         }
         else -> {
@@ -830,22 +852,27 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
     }
     val rotation = remember(animKey) { Animatable(if (alreadyDone) 0f else talkdslAnimInitialRotation(animSpec)) }
     val alpha = remember(animKey) { Animatable(1f) }
+    val offsetX = remember(animKey) { Animatable(0f) }
     val tick = TalkDSLAnimationBus.tick
     var started by remember(animKey) { mutableStateOf(alreadyDone) }
     var finished by remember(animKey) { mutableStateOf(alreadyDone) }
     val measured = !overlayCentered || (parentW > 0 && contentW > 0)
 
-    suspend fun playOnce(to: Float) {
-        if (started) return
+    suspend fun playOnce(to: Float, force: Boolean = false) {
+        if (started && !force) return
         started = true
         finished = false
         TalkDSLAnimRetention.markPlayed(animKey)
         try {
             scale.snapTo(fromScale)
             rotation.snapTo(talkdslAnimInitialRotation(animSpec))
-            talkdslPlayAnim(animSpec, scale, rotation, alpha, scaleToOverride = to)
+            talkdslPlayAnim(
+                animSpec, scale, rotation, alpha, offsetX,
+                pageWidthPx = parentW.toFloat().coerceAtLeast(contentW.toFloat()),
+                scaleToOverride = to)
             val end = maxOf(scale.value, to, 1f)
             scale.snapTo(end)
+            offsetX.snapTo(0f)
             TalkDSLAnimRetention.putScale(animKey, end)
             finished = true
         } catch (ex: kotlinx.coroutines.CancellationException) {
@@ -853,6 +880,8 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
             val end = maxOf(to, 1f)
             scale.snapTo(end)
             rotation.snapTo(0f)
+            offsetX.snapTo(0f)
+            alpha.snapTo(1f)
             TalkDSLAnimRetention.putScale(animKey, end)
             finished = true
             throw ex
@@ -860,10 +889,17 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
     }
 
     // Do NOT key on targetScale — that cancelled enter anims mid-flight (Play again stuck at 0).
+    // Do NOT key on animSpec — navAnimFor builds a fresh dict each view; that cancelled slides.
+    // Cmd animate: must replay every time (NavigationPage push/pop reuses #navPage).
     LaunchedEffect(animKey, tick, measured) {
-        if (!measured || started) return@LaunchedEffect
+        if (!measured) return@LaunchedEffect
         val busHit = TalkDSLAnimationBus.consume(animKey)
-        if (busHit || fromScale < 0.05f) playOnce(targetScale)
+        if (busHit) {
+            playOnce(targetScale, force = true)
+            return@LaunchedEffect
+        }
+        if (started) return@LaunchedEffect
+        if (fromScale < 0.05f) playOnce(targetScale)
     }
     // Late MAUI fit only AFTER enter completes — never snap mid Linear/SpringOut
     // (was jumping TOO BAD from speck → full board as soon as scale crossed 1).
@@ -875,18 +911,17 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
         }
     }
 
-    // Content-sized chrome (MAUI Center + Margin). Read parent width via coordinates —
-    // do NOT fillMaxWidth here (that turned Play again into a full-bleed slab under the board).
+    // Overlay ribbons stay wrapContentSize. Page / ScrollView chrome (NavigationPage slide)
+    // must fillMaxSize — wrapContentSize collapses the body to empty under the nav bar.
+    val sizeMod = if (overlayCentered) Modifier.wrapContentSize() else Modifier.fillMaxSize()
     Box(
-        modifier = Modifier
-            .wrapContentSize()
+        modifier = sizeMod
             .onGloballyPositioned { coords ->
-                if (overlayCentered) {
-                    val pw = coords.parentLayoutCoordinates?.size?.width ?: 0
-                    if (pw > 0) parentW = pw
-                }
+                val pw = coords.parentLayoutCoordinates?.size?.width ?: 0
+                if (pw > 0) parentW = pw
             }
             .onSizeChanged { contentW = it.width }
+            .offset { IntOffset(offsetX.value.roundToInt(), 0) }
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
@@ -895,7 +930,7 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
                 clip = false
                 transformOrigin = TransformOrigin.Center
             },
-        contentAlignment = Alignment.Center
+        contentAlignment = if (overlayCentered) Alignment.Center else Alignment.TopStart
     ) {
         content()
     }
@@ -979,6 +1014,9 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val statusTop = if (insetHere && !passStatusInset && node.colorProp(""backgroundColor"") != null)
                 WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             else 0.dp
+            // navBar + ScrollView pages need a bounded column + weight on the scroll,
+            // or fillMaxHeight() on ScrollView collapses to 0 under unbounded Column max.
+            val hasScrollChild = node.children.any { it.kind == ""ScrollView"" }
             // A width-less card inside a row sizes to its text. The wrap pass
             // measures that text; the second pass locks the width so a 3px
             // underline fills the word and not the screen.
@@ -990,7 +1028,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             Column(
                 modifier = Modifier
                     .then(node.marginMod())
-                    .then(if (equal) Modifier.fillMaxSize() else widthMod)
+                    .then(if (equal || hasScrollChild) Modifier.fillMaxSize() else widthMod)
                     .then(node.boxSize())
                     .alpha(opacity)
                     .then(
@@ -1027,15 +1065,18 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     Alignment.CenterHorizontally else Alignment.Start
             ) {
                 node.children.forEachIndexed { index, child ->
-                    val weight = if (!equal) 0f
-                        else if (child.prop(""rowWeight"") != null && child.doubleProp(""rowWeight"", 0.0) <= 0.0) 0f
-                        else if (child.prop(""rowWeight"") != null) child.doubleProp(""rowWeight"", 1.0).toFloat()
-                        else 1f
+                    val weight = when {
+                        child.kind == ""ScrollView"" && hasScrollChild -> 1f
+                        !equal -> 0f
+                        child.prop(""rowWeight"") != null && child.doubleProp(""rowWeight"", 0.0) <= 0.0 -> 0f
+                        child.prop(""rowWeight"") != null -> child.doubleProp(""rowWeight"", 1.0).toFloat()
+                        else -> 1f
+                    }
                     CompositionLocalProvider(
                         LocalTalkDSLStatusInset provides (passStatusInset && index == 0)
                     ) {
                         if (weight > 0f) {
-                            Box(Modifier.weight(weight).fillMaxWidth()) {
+                            Box(Modifier.weight(weight).fillMaxSize()) {
                                 RenderWidget(child, onChanged)
                             }
                         } else {
@@ -1338,9 +1379,27 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 else -> TextAlign.Start
             }
             // Overlay-centered ribbons must wrap text — fillMaxWidth under matchParentSize
-            // turns TOO BAD into a full-bleed strip.
+            // turns TOO BAD into a full-bleed strip. Side-docked chips also wrap (count /
+            // role labels) so DockPanel center titles keep their width.
             val overlayCentered = LocalTalkDSLOverlayCentered.current
-            val stretchLabel = !overlayCentered && textAlign != TextAlign.Start
+            val dockEdge = node.stringProp(""dock"").lowercase()
+            val sideDocked = dockEdge.contains(""left"") || dockEdge.contains(""right"")
+            val stretchLabel = !overlayCentered && !sideDocked && textAlign != TextAlign.Start
+            val onTap = node.prop(""onTap"")
+            val labelMod = Modifier
+                .then(node.marginMod())
+                .then(if (stretchLabel) Modifier.fillMaxWidth() else Modifier)
+                .then(if (labelBg != null) Modifier.background(labelBg, RoundedCornerShape(labelRadius)) else Modifier)
+                .then(if (node.prop(""padding"") != null) node.paddingMod() else Modifier)
+                .then(
+                    if (onTap != null) Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable {
+                            ssCallBlock(onTap)
+                            onChanged()
+                        }
+                    else Modifier
+                )
             Text(
                 text = text,
                 fontSize = size,
@@ -1353,11 +1412,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 maxLines = if (node.prop(""maxLines"") != null) node.doubleProp(""maxLines"", 1.0).toInt().coerceAtLeast(1) else Int.MAX_VALUE,
                 softWrap = node.prop(""maxLines"") == null,
                 overflow = TextOverflow.Clip,
-                modifier = Modifier
-                    .then(node.marginMod())
-                    .then(if (stretchLabel) Modifier.fillMaxWidth() else Modifier)
-                    .then(if (labelBg != null) Modifier.background(labelBg, RoundedCornerShape(labelRadius)) else Modifier)
-                    .then(if (node.prop(""padding"") != null) node.paddingMod() else Modifier)
+                modifier = labelMod
             )
         }
         ""Image"" -> {
@@ -2333,6 +2388,9 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
     val gap = node.doubleProp(""spacing"", 0.0)
     val hGap = node.doubleProp(""horizontalSpacing"", if (gap > 0.0) gap else 15.0).dp
     val vGap = node.doubleProp(""verticalSpacing"", if (gap > 0.0) gap else 10.0).dp
+    // Nav-bar docks must WRAP height. lastChildFill + parent fillMaxSize used to
+    // force the title to Constraints.fixed(fullW, fullH) and eat the ScrollView.
+    val fillHeight = node.prop(""height"") != null || node.boolProp(""fillHeight"")
     Layout(
         modifier = Modifier.fillMaxWidth().then(node.boxSize()),
         content = {
@@ -2342,22 +2400,26 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
         val hGapPx = hGap.roundToPx()
         val vGapPx = vGap.roundToPx()
         val maxW = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
-        val maxH = if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.minHeight
+        val parentBoundedH = constraints.hasBoundedHeight
+        val useFillH = fillHeight && parentBoundedH
+        val maxH = when {
+            useFillH -> constraints.maxHeight
+            parentBoundedH -> constraints.maxHeight
+            else -> Constraints.Infinity
+        }
         var left = 0
         var top = 0
         var right = maxW.coerceAtLeast(0)
-        var bottom = maxH.coerceAtLeast(0)
+        var bottom = if (maxH == Constraints.Infinity) 0 else maxH.coerceAtLeast(0)
         val positions = ArrayList<Triple<androidx.compose.ui.layout.Placeable, Int, Int>>(measurables.size)
         measurables.forEachIndexed { index, measurable ->
             val child = node.children.getOrNull(index)
             val edge = child?.dockEdge()
             val remainW = (right - left).coerceAtLeast(0)
-            val remainH = (bottom - top).coerceAtLeast(0)
+            val remainH = if (useFillH) (bottom - top).coerceAtLeast(0) else Constraints.Infinity
             val isLast = index == measurables.lastIndex
             val childConstraints = when (edge) {
                 ""top"", ""bottom"" -> {
-                    // An explicit height wins. Otherwise wrap the content; do not
-                    // hand the whole remainder to the first top or bottom chip.
                     val fixedH = child?.prop(""height"")?.let { it.dpSizePx(this) }
                     if (fixedH != null) {
                         Constraints(
@@ -2377,16 +2439,24 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
                 }
                 ""left"", ""right"" -> {
                     val fixedW = child?.prop(""width"")?.let { it.dpSizePx(this) }
-                    val w = fixedW ?: remainW
+                    // Use intrinsic width when unset. Center-aligned Labels use
+                    // fillMaxWidth, which would otherwise expand to remainW and
+                    // leave zero width for the center NAVIGATION STACK title.
+                    val w = fixedW
+                        ?: measurable.maxIntrinsicWidth(if (remainH == Constraints.Infinity) Constraints.Infinity else remainH)
+                            .coerceIn(0, remainW)
                     Constraints(
                         minWidth = w,
                         maxWidth = w,
-                        minHeight = remainH,
+                        minHeight = 0,
                         maxHeight = remainH
                     )
                 }
-                else -> if (isLast && lastFill) {
+                else -> if (isLast && lastFill && useFillH) {
                     Constraints.fixed(remainW, remainH)
+                } else if (isLast && lastFill) {
+                    // Fill remaining WIDTH only; height wraps to the title/label.
+                    Constraints(minWidth = remainW, maxWidth = remainW, minHeight = 0, maxHeight = remainH)
                 } else {
                     Constraints(maxWidth = remainW, maxHeight = remainH)
                 }
@@ -2398,17 +2468,20 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
                     top += placeable.height + vGapPx
                 }
                 ""bottom"" -> {
-                    // Gap sits above the bar, matching Avalonia's bottom margin.
-                    bottom -= placeable.height
-                    positions.add(Triple(placeable, left, bottom.coerceAtLeast(top)))
-                    bottom -= vGapPx
+                    if (useFillH) {
+                        bottom -= placeable.height
+                        positions.add(Triple(placeable, left, bottom.coerceAtLeast(top)))
+                        bottom -= vGapPx
+                    } else {
+                        positions.add(Triple(placeable, left, top))
+                        top += placeable.height + vGapPx
+                    }
                 }
                 ""left"" -> {
                     positions.add(Triple(placeable, left, top))
                     left += placeable.width + hGapPx
                 }
                 ""right"" -> {
-                    // Gap sits to the left of the bar, between it and the center.
                     right -= placeable.width
                     positions.add(Triple(placeable, right.coerceAtLeast(left), top))
                     right -= hGapPx
@@ -2419,8 +2492,18 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
                 }
             }
         }
-        layout(maxW.coerceAtLeast(0), maxH.coerceAtLeast(0)) {
-            positions.forEach { (placeable, x, y) -> placeable.placeRelative(x, y) }
+        val contentH = positions.maxOfOrNull { (p, _, y) -> y + p.height } ?: 0
+        val layoutH = when {
+            useFillH -> maxH.coerceAtLeast(0)
+            else -> contentH.coerceAtLeast(0)
+        }
+        // Vertically center strip children in the toolbar row.
+        val stripH = if (useFillH) layoutH else contentH
+        layout(maxW.coerceAtLeast(0), layoutH) {
+            positions.forEach { (placeable, x, y) ->
+                val dy = if (!useFillH && (y == 0)) ((stripH - placeable.height) / 2).coerceAtLeast(0) else 0
+                placeable.placeRelative(x, y + dy)
+            }
         }
     }
 }

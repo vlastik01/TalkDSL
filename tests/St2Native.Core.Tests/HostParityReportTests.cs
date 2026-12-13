@@ -18,4 +18,18 @@ public class HostParityReportTests
         Assert.True(slide.Kotlin);
         Assert.False(slide.IsGap);
     }
+
+    [Fact]
+    public void NavigationPage_slide_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var slide = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "NavigationPageSlide");
+        Assert.True(slide.Live);
+        Assert.True(slide.Swift);
+        Assert.True(slide.Kotlin);
+        Assert.False(slide.IsGap);
+    }
 }

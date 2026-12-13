@@ -25,3 +25,9 @@ Gaps: 0
 - **Swift:** present
 - **Kotlin:** present
 
+## NavigationPageSlide
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+

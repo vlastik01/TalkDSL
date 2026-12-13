@@ -1320,10 +1320,19 @@ class TalkDSLMVUStore(private val app: TalkDSLMVUApp) {
             snapshotListeners = listeners.toList()
         }
         reconcileSubscriptions(nextSub)
-        for (listener in snapshotListeners) {
-            listener(snapshotModel, tree)
+        // Queue Cmd animate: before listeners flush the tree so AnimChrome can consume
+        // the pending key on the same frame (NavigationPage slide).
+        if (nextCmd is TalkDSLCmd.Animate) {
+            execute(nextCmd)
+            for (listener in snapshotListeners) {
+                listener(snapshotModel, tree)
+            }
+        } else {
+            for (listener in snapshotListeners) {
+                listener(snapshotModel, tree)
+            }
+            execute(nextCmd)
         }
-        execute(nextCmd)
     }
 
     fun reconcileSubscriptions(rawSub: Any?) {
@@ -1534,6 +1543,23 @@ fun ssNot(value: Any?): Boolean = !ssBool(value)
 fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
     if (name == "not" && args.isEmpty()) return ssNot(target)
     if (name == "new" && args.isEmpty() && target is TalkDSLClassRef) return target.create()
+    // Class-side messages: `Anim slideInFromRight` → Companion.slideInFromRight()
+    // (instance ssSend on TalkDSLClassRef has no such method and used to return null,
+    // leaving NavigationPage animate: nil and skipping the slide entirely).
+    if (target is TalkDSLClassRef) {
+        val probe = target.create() ?: return null
+        try {
+            val companionField = probe.javaClass.getDeclaredField("Companion")
+            companionField.isAccessible = true
+            val companion = companionField.get(null)
+            val classMethod = companion?.javaClass?.methods?.firstOrNull {
+                it.name == name && it.parameterCount == args.size
+            }
+            if (classMethod != null) return classMethod.invoke(companion, *args)
+        } catch (_: Throwable) {
+        }
+        return null
+    }
     if (target == null) return null
     val method = target.javaClass.methods.firstOrNull { it.name == name && it.parameterCount == args.size }
         ?: return null
@@ -1598,7 +1624,9 @@ fun ssBool(value: Any?): Boolean = value as? Boolean ?: false
 fun ssAsString(value: Any?): String = when (value) {
     null -> "nil"
     is String -> value
-    is TalkDSLSymbol -> value.toString()
+    // Live `StSymbol asString` returns the bare name — not `#name` (toString).
+    // Page ids like #page1 must compare equal to 'page1' in NavigationPage samples.
+    is TalkDSLSymbol -> value.name
     is Int -> value.toString()
     is Double -> if (value % 1.0 == 0.0 && value.isFinite()) value.toLong().toString() else value.toString()
     is Boolean -> if (value) "true" else "false"
@@ -1637,6 +1665,17 @@ fun ssDoubleToIntRatio(value: Any?, ratio: Any?): Int =
 
 fun ssIncludesSubstring(haystack: Any?, needle: Any?): Boolean =
     ssAsString(haystack).contains(ssAsString(needle))
+
+/** 1-based collection index, or 0 when missing (Live `indexOf:`). Not Java List.indexOf (-1). */
+fun ssIndexOf(collection: Any?, needle: Any?): Int {
+    val list = ssCoerceList(collection)
+    val want = ssAsString(needle)
+    for (i in list.indices) {
+        val item = list[i]
+        if (item == needle || ssAsString(item) == want) return i + 1
+    }
+    return 0
+}
 
 fun ssIndexOfSubstring(haystack: Any?, needle: Any?): Int {
     val at = ssAsString(haystack).indexOf(ssAsString(needle))
@@ -2767,6 +2806,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssInject({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
             if (selector == "doubleToIntRatio:" && kotlinArgs.Count == 1)
                 return $"ssDoubleToIntRatio({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "indexOf:" && kotlinArgs.Count == 1)
+                return $"ssIndexOf({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "indexOfSubstring:" && kotlinArgs.Count == 1)
                 return $"ssIndexOfSubstring({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "jsonField:" && kotlinArgs.Count == 1)

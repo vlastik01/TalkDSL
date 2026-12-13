@@ -280,6 +280,33 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "NavStackChrome",
+            SuperclassName: "SmalltalkObject",
+            PackageName: "Navigation",
+            InstanceVariableNames: "",
+            Comment:
+                "Reusable MVU helpers for NavigationPage-style stacks: #navTransition, Cmd animate: #navPage, Anim slide on scroll body (320ms Flyout chrome). Copy Shared/NavStackChrome.st + Anim.st.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("NavStackChrome", "navTransitionKey", "navigation-stack", isClassSide: true,
+                    "\"Model key for #push / #pop / #none before Cmd animate:.\"\n    ^ #navTransition"),
+                M("NavStackChrome", "navAnimationKey", "navigation-stack", isClassSide: true,
+                    "\"animationKey: target for scroll body chrome.\"\n    ^ #navPage"),
+                M("NavStackChrome", "initFields", "navigation-stack", isClassSide: true,
+                    "\"Merge into app init.\"\n    ^ #{ #navTransition -> #none }"),
+                M("NavStackChrome", "withNav:model:", "navigation-stack", isClassSide: true,
+                    "\"After stack putImmutable:, set navTransition and return withCmd: (Cmd animate:).\"\n    ^ self",
+                    "kind", "next"),
+                M("NavStackChrome", "navAnimFor:", "navigation-stack", isClassSide: true,
+                    "\"Anim slideInFromRight / slideInFromLeft for current transition.\"\n    ^ self",
+                    "model"),
+                M("NavStackChrome", "applyToScroll:model:", "navigation-stack", isClassSide: true,
+                    "\"Wrap ScrollView (nav bar stays outside).\"\n    ^ self",
+                    "scroll", "model")
+            }),
+
+        new(
             Name: "Http",
             SuperclassName: "SmalltalkObject",
             PackageName: AsyncPackage,

@@ -359,6 +359,19 @@ public static class TalkDSLRuntime
         return sb.ToString();
     }
 
+    public static int IndexOf(object? collection, object? needle)
+    {
+        var list = CoerceList(collection);
+        var want = AsString(needle);
+        for (var i = 0; i < list.Count; i++)
+        {
+            var item = list[i];
+            if (Equals(item, needle) || string.Equals(AsString(item), want, StringComparison.Ordinal))
+                return i + 1;
+        }
+        return 0;
+    }
+
     public static int IndexOfSubstring(object? haystack, object? needle)
     {
         var at = AsString(haystack).IndexOf(AsString(needle), StringComparison.Ordinal);
@@ -2118,6 +2131,8 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "matchOk:error:" && csArgs.Count == 2)
             return $"TalkDSLRuntime.MatchOkError({recvCs}, {csArgs[0]}, {csArgs[1]})";
 
+        if (selector == "indexOf:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.IndexOf({recvCs}, {csArgs[0]})";
         if (selector == "indexOfSubstring:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.IndexOfSubstring({recvCs}, {csArgs[0]})";
         if (selector == "jsonField:" && csArgs.Count == 1)

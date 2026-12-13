@@ -38,7 +38,16 @@ public static class HostParityReport
             "Inserting the pane only while it is open makes it pop.",
             "TrySlideFlyout",
             "easeOut(duration: 0.32)",
-            "tween(320)")
+            "tween(320)"),
+        new(
+            "NavigationPageSlide",
+            "PushAsync slides the new page in from the right; PopAsync reveals from the left. " +
+            "Live plays slideInFromRight / slideInFromLeft via Cmd animate:. " +
+            "Swift TalkDSLAnimChrome.play bridges the same keys. " +
+            "Kotlin AnimChrome handles slideinfromright / slideinfromleft with offsetX.",
+            "slideInFromRight",
+            "slideInFromRight",
+            "slideinfromright")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

@@ -63,6 +63,7 @@ public partial class MainWindow : Window
     private readonly List<LiveDesktopAppWindow> _liveWindows = new();
     private readonly List<WebSocket> _connectedDevices = new();
     private readonly object _socketLock = new();
+    private bool _autoLiveLaunched;
     private HttpListener? _inspectorListener;
     private volatile bool _isClosed;
     private SystemBrowserViewModel? _boundVm;
@@ -308,6 +309,26 @@ public partial class MainWindow : Window
             });
         };
         vm.CopyToClipboardRequested += _vmCopyHandler;
+
+        // Opening a project path from the CLI should show the Live host immediately
+        // (same as clicking Run Desktop App) so MAUI ↔ Live compare is one step.
+        var initialPath = Program.InitialProjectPath;
+        if (!_autoLiveLaunched
+            && !string.IsNullOrWhiteSpace(initialPath)
+            && string.Equals(
+                Path.GetFullPath(initialPath),
+                Path.GetFullPath(vm.Workspace.ProjectRoot),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            _autoLiveLaunched = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed || !ReferenceEquals(DataContext, vm))
+                    return;
+                if (_liveWindows.Count == 0)
+                    LaunchLiveApp(vm);
+            }, DispatcherPriority.Loaded);
+        }
     }
 
     private void StartSourceWatcher(SystemBrowserViewModel vm)
@@ -997,13 +1018,16 @@ public class LiveDesktopAppWindow : Window
         _host.ClipToBounds = true;
 
         var dock = new DockPanel();
+        // Dev state strip stays available for pause/errors but is hidden by default —
+        // MAUI pages do not show a model dump under the content.
         var footer = new Border
         {
             Background = new SolidColorBrush(Color.Parse("#F2F2F7")),
             BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
             BorderThickness = new Avalonia.Thickness(0, 1, 0, 0),
             Padding = new Avalonia.Thickness(10, 6),
-            Child = _stateBar
+            Child = _stateBar,
+            IsVisible = false
         };
         _stateBar.Foreground = new SolidColorBrush(Color.Parse("#3A3A3C"));
         DockPanel.SetDock(footer, Dock.Bottom);
@@ -1647,6 +1671,15 @@ public class LiveDesktopAppWindow : Window
         => value is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal;
 
     /// <summary>
+    /// Same duration / easing Fluent uses for <see cref="SplitView"/> pane open
+    /// (HostParity FlyoutSlide: Live / Swift 0.32s / Kotlin tween(320)).
+    /// NavigationPage push/pop reuses this chrome slide — do not invent a second curve.
+    /// </summary>
+    private static readonly TimeSpan HostChromeSlideDuration = TimeSpan.FromMilliseconds(320);
+
+    private static readonly Easing HostChromeSlideEasing = new CubicEaseOut();
+
+    /// <summary>
     /// Slide the existing pane when the menu opens or closes. Rebuilding the page in that
     /// same turn is what made the flyout stutter.
     /// </summary>
@@ -1697,7 +1730,8 @@ public class LiveDesktopAppWindow : Window
 
     private async Task WaitAndFlushFlyout(int generation)
     {
-        await Task.Delay(300);
+        // Match HostChromeSlideDuration (Fluent pane slide); a hair under so content swaps as it settles.
+        await Task.Delay((int)HostChromeSlideDuration.TotalMilliseconds - 20);
         if (generation != _flyoutFlushGeneration || _isClosed)
             return;
         await Dispatcher.UIThread.InvokeAsync(FlushFlyoutPending);
@@ -2422,6 +2456,15 @@ public class LiveDesktopAppWindow : Window
                 var alignRaw = GetProp(node, "alignment") is StSymbol asym
                     ? asym.Name
                     : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
+                // Side-docked Labels must size to text. A Stretch Grid DesiredWidth is 0 under
+                // infinite Dock measure, which hid "Current page" / stack-row captions.
+                var dockRawForLabel = GetProp(node, "dock");
+                var dockNameForLabel = dockRawForLabel is StSymbol dsym
+                    ? dsym.Name
+                    : dockRawForLabel?.ToString()?.TrimStart('#');
+                var sideDockedLabel = !string.IsNullOrWhiteSpace(dockNameForLabel) &&
+                    (dockNameForLabel.Equals("left", StringComparison.OrdinalIgnoreCase) ||
+                     dockNameForLabel.Equals("right", StringComparison.OrdinalIgnoreCase));
                 var centerAlign = false;
                 if (!string.IsNullOrWhiteSpace(alignRaw))
                 {
@@ -2432,9 +2475,16 @@ public class LiveDesktopAppWindow : Window
                             // wrap in a Grid so parent Stretch (Card) still fills while text stays
                             // centered on both axes (TextBlock alone tops itself when stretched).
                             tb.TextAlignment = TextAlignment.Center;
-                            tb.HorizontalAlignment = HorizontalAlignment.Stretch;
                             tb.VerticalAlignment = VerticalAlignment.Center;
-                            centerAlign = true;
+                            if (sideDockedLabel)
+                            {
+                                tb.HorizontalAlignment = HorizontalAlignment.Center;
+                            }
+                            else
+                            {
+                                tb.HorizontalAlignment = HorizontalAlignment.Stretch;
+                                centerAlign = true;
+                            }
                             break;
                         case "end":
                         case "right":
@@ -3228,11 +3278,13 @@ public class LiveDesktopAppWindow : Window
                     control = eq;
                     break;
                 }
+                // Toolbar / stack-row docks wrap height (MAUI). Stretch only when fillHeight:.
+                var fillHeight = GetProp(node, "height") is not null || GetProp(node, "fillHeight") is true;
                 var panel = new DockPanel
                 {
                     LastChildFill = lastFill,
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Stretch,
+                    VerticalAlignment = fillHeight ? VerticalAlignment.Stretch : VerticalAlignment.Top,
                     // Finite viewport for fill-child ScrollViewers (AppShell Menu/Back + sample).
                     ClipToBounds = true
                 };
@@ -3259,12 +3311,14 @@ public class LiveDesktopAppWindow : Window
                         if (edge is { } d)
                         {
                             DockPanel.SetDock(child, d);
-                            // MAUI DockLayout: Left/Right stretch to the remaining column height
-                            // (same band as Center). Opt into center/top/bottom via alignment:.
+                            // Side chips wrap to content width — Stretch on Label/Image zeroed
+                            // right-docked "Current page" / "1 page" under LastChildFill titles.
                             if (d is Dock.Left or Dock.Right)
                             {
                                 child.VerticalAlignment = ResolveDockSideVerticalAlignment(c);
-                                child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                                child.HorizontalAlignment = c.Kind is "Label" or "Image" or "ImageButton"
+                                    ? (d == Dock.Right ? HorizontalAlignment.Right : HorizontalAlignment.Left)
+                                    : HorizontalAlignment.Stretch;
                             }
                             else if (d is Dock.Top or Dock.Bottom)
                             {
@@ -3378,7 +3432,8 @@ public class LiveDesktopAppWindow : Window
 
     /// <summary>
     /// Host chrome for AnimationBehavior and MVU chrome animations:
-    /// scalePulse / scaleTo / fadePulse / fadeTo / slideUp / slideDown / colorTo from a ST dict
+    /// scalePulse / scaleTo / fadePulse / fadeTo / slideUp / slideDown /
+    /// slideInFromRight / slideInFromLeft / colorTo from a ST dict
     /// <c>#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }</c>
     /// <c>#{ #kind -> #scaleTo. #from -> 0. #to -> 1. #ms -> 250 }</c>
     /// <c>#{ #kind -> #fadeTo. #from -> 0. #to -> 1. #ms -> 250 }</c>
@@ -3535,6 +3590,21 @@ public class LiveDesktopAppWindow : Window
                     toOpacity: 0,
                     ms,
                     slideDownEasing).ConfigureAwait(true);
+                break;
+            }
+            case "slideinfromright":
+            {
+                // MAUI PushAsync — same host chrome slide as Flyout (320ms CubicEaseOut / Fluent).
+                var width = ResolveSlideWidth(control, to);
+                await PlayHostChromeSlideXAsync(control, fromX: width, toX: 0).ConfigureAwait(true);
+                break;
+            }
+            case "slideinfromleft":
+            {
+                // MAUI PopAsync — same Flyout chrome curve; enter from the leading edge.
+                var width = ResolveSlideWidth(control, to);
+                await PlayHostChromeSlideXAsync(control, fromX: -Math.Abs(width) * 0.3, toX: 0)
+                    .ConfigureAwait(true);
                 break;
             }
             case "colorto":
@@ -4095,9 +4165,53 @@ public class LiveDesktopAppWindow : Window
         }).ConfigureAwait(true);
     }
 
-    private static Task AnimateDoubleAsync(int ms, Action<double> apply)
-        => AnimateDoubleAsync(ms, rateMs: 16, apply);
+    /// <summary>
+    /// Same property transition Fluent uses under SplitView (Flyout): DoubleTransition on
+    /// TranslateTransform.X for <see cref="HostChromeSlideDuration"/> with
+    /// <see cref="HostChromeSlideEasing"/>. NavigationPage push/pop call this — one chrome curve.
+    /// </summary>
+    private static async Task PlayHostChromeSlideXAsync(Control control, double fromX, double toX)
+    {
+        var tt = EnsureTranslateTransform(control);
+        control.Opacity = 1;
+        // Snap without a transition so the off-screen pose is not itself animated.
+        tt.Transitions = null;
+        tt.X = fromX;
+        tt.Y = 0;
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
 
+        tt.Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = TranslateTransform.XProperty,
+                Duration = HostChromeSlideDuration,
+                Easing = HostChromeSlideEasing
+            }
+        };
+        tt.X = toX;
+        await Task.Delay(HostChromeSlideDuration);
+        if (tt.Transitions is not null)
+            tt.Transitions = null;
+        tt.X = toX;
+    }
+
+    private static double ResolveSlideWidth(Control control, double toHint)
+    {
+        if (control.Bounds.Width > 1)
+            return control.Bounds.Width;
+        if (Math.Abs(toHint) > 1)
+            return Math.Abs(toHint);
+        return 400;
+    }
+
+    private static Task AnimateDoubleAsync(int ms, Action<double> apply)
+        => AnimateDoubleAsync(ms, rateMs: 8, apply);
+
+    /// <summary>
+    /// UI-thread tween for scale/fade pulses. Page / Flyout slides use
+    /// <see cref="PlayHostChromeSlideXAsync"/> (Fluent DoubleTransition).
+    /// </summary>
     private static async Task AnimateDoubleAsync(int ms, int rateMs, Action<double> apply)
     {
         if (ms <= 0)

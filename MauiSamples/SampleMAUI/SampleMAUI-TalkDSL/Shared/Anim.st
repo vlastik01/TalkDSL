@@ -106,3 +106,15 @@ Anim class >> sequence: anims [
     <protocol: 'animation'>
     ^ #{ #kind -> #sequence. #anims -> anims }
 ]
+
+Anim class >> slideInFromRight [
+    <protocol: 'animation'>
+    "NavigationPage push — 320ms CubicEaseOut (Flyout host chrome)."
+    ^ #{ #kind -> #slideInFromRight. #ms -> 320. #easing -> #CubicOut }
+]
+
+Anim class >> slideInFromLeft [
+    <protocol: 'animation'>
+    "NavigationPage pop — leading-edge enter."
+    ^ #{ #kind -> #slideInFromLeft. #ms -> 320. #easing -> #CubicOut }
+]

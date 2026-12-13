@@ -49,6 +49,8 @@ public class AndroidDeployEmissionTests
         var csharp = File.ReadAllText(csharpPath);
 
         Assert.Contains("fun ssSend(", kotlin, StringComparison.Ordinal);
+        Assert.Contains("fun ssIndexOf(", kotlin, StringComparison.Ordinal);
+        Assert.Contains("ssIndexOf(", kotlin, StringComparison.Ordinal);
         Assert.Contains("fun ssAtPut(", kotlin, StringComparison.Ordinal);
         Assert.Contains("ssWidgetProp(", kotlin, StringComparison.Ordinal);
         Assert.Contains("\"value\", 15", kotlin, StringComparison.Ordinal);
@@ -84,6 +86,17 @@ public class AndroidDeployEmissionTests
         Assert.DoesNotContain("page.init()", kotlin, StringComparison.Ordinal);
 
         Assert.Contains("horizontalScroll", compose, StringComparison.Ordinal);
+        // NavigationPage-style VerticalStack + ScrollView must weight the scroll or the body is blank.
+        Assert.Contains("hasScrollChild", compose, StringComparison.Ordinal);
+        Assert.Contains("child.kind == \"ScrollView\"", compose, StringComparison.Ordinal);
+        // DockPanel nav bars wrap height — lastChildFill must not eat the page under fillMaxSize.
+        Assert.Contains("fillHeight", compose, StringComparison.Ordinal);
+        Assert.Contains("useFillH", compose, StringComparison.Ordinal);
+        // Symbol asString must match Live (bare name) so #page1 compares to 'page1'.
+        Assert.Contains("is TalkDSLSymbol -> value.name", kotlin, StringComparison.Ordinal);
+        // Class-side Anim slideInFromRight must resolve via Companion (not null).
+        Assert.Contains("getDeclaredField(\"Companion\")", kotlin, StringComparison.Ordinal);
+        Assert.Contains("force = true", compose, StringComparison.Ordinal);
         Assert.Contains("PathParser", compose, StringComparison.Ordinal);
         Assert.Contains("\"Slider\" ->", compose, StringComparison.Ordinal);
         Assert.Contains("import androidx.compose.ui.graphics.drawscope.scale", compose, StringComparison.Ordinal);
@@ -92,6 +105,9 @@ public class AndroidDeployEmissionTests
         Assert.DoesNotContain(".first()", compose, StringComparison.Ordinal);
         Assert.Contains("\"CheckBox\" ->", compose, StringComparison.Ordinal);
         Assert.Contains("\"Hamburger\" ->", compose, StringComparison.Ordinal);
+        // NavigationPage back chevron is a Label onTap: — must dispatch #pop on Android.
+        Assert.Contains("val onTap = node.prop(\"onTap\")", compose, StringComparison.Ordinal);
+        Assert.Contains("if (onTap != null) Modifier", compose, StringComparison.Ordinal);
         Assert.Contains("gesturesEnabled = gestures", compose, StringComparison.Ordinal);
         Assert.Contains("awaitEachGesture", compose, StringComparison.Ordinal);
         Assert.Contains("\"DoughnutChart\" ->", compose, StringComparison.Ordinal);
