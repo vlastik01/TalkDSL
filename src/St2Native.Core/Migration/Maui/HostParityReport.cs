@@ -65,7 +65,43 @@ public static class HostParityReport
             "Kotlin cornerShape maps to RoundedCornerShape topStart/topEnd/bottomEnd/bottomStart.",
             "HOST_PARITY: BorderAsymmetricCornerRadius",
             "HOST_PARITY: BorderAsymmetricCornerRadius",
-            "HOST_PARITY: BorderAsymmetricCornerRadius")
+            "HOST_PARITY: BorderAsymmetricCornerRadius"),
+        new(
+            "EditorMultilineTop",
+            "MAUI Editor is a tall multiline field; typing starts on the first line (top), not vertically centered. " +
+            "Live sets AcceptsReturn + VerticalContentAlignment.Top for multiline: true. " +
+            "Swift uses TextEditor with topLeading alignment. " +
+            "Kotlin sets singleLine=false and fillMaxHeight for multiline.",
+            "HOST_PARITY: EditorMultilineTop",
+            "HOST_PARITY: EditorMultilineTop",
+            "HOST_PARITY: EditorMultilineTop"),
+        new(
+            "ImageHeightOnlyAspect",
+            "MAUI ImageButton HeightRequest-only keeps intrinsic aspect (tall rocket, not a 56px square). " +
+            "Live BuildImageControl leaves width NaN when only height: is set. " +
+            "Desktop emitter skips Width when NaN. " +
+            "Kotlin Image/ImageButton applies height without forcing width.",
+            "HOST_PARITY: ImageHeightOnlyAspect",
+            "HOST_PARITY: ImageHeightOnlyAspect",
+            "HOST_PARITY: ImageHeightOnlyAspect"),
+        new(
+            "SearchBarClearButton",
+            "MAUI SearchBar shows a trailing Clear (×) when text is present. " +
+            "Live WrapSearchChrome and desktop WrapDesktopSearchChrome add the × column. " +
+            "Swift FocusBorderTextField searchBar shows ✕. " +
+            "Kotlin TextField trailingIcon clears when searchBar text is non-empty.",
+            "HOST_PARITY: SearchBarClearButton",
+            "HOST_PARITY: SearchBarClearButton",
+            "HOST_PARITY: SearchBarClearButton"),
+        new(
+            "SearchBarTextFieldInPlacePatch",
+            "SearchBar onChange rebuilds the MVU tree each keystroke. " +
+            "Live FindMountedTextBox unwraps Border→Grid chrome so TryPatchTextFieldInPlace keeps the TextBox focused. " +
+            "Swift FocusBorderTextField keeps @Binding text without remounting the field identity for searchBar. " +
+            "Kotlin remember(tfv) keeps the Compose TextField across model text updates.",
+            "HOST_PARITY: SearchBarTextFieldInPlacePatch",
+            "HOST_PARITY: SearchBarTextFieldInPlacePatch",
+            "HOST_PARITY: SearchBarTextFieldInPlacePatch")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

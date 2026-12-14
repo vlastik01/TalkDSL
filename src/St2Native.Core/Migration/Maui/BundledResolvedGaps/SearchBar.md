@@ -36,3 +36,4 @@ add: (TextField new
 ## Host / emitter notes
 
 - Optional: `#behavior_UserStoppedTypingBehavior` debounce via `Cmd` delay; compose with `TextField` only in MVP.
+- `searchBar` host chrome includes a trailing Clear (×) when text is present (see also `SearchBarPropertySearch.md`).

@@ -2929,7 +2929,15 @@ public class LiveDesktopAppWindow : Window
                     tb.PasswordChar = '•';
                 tb.Focusable = true;
                 tb.IsHitTestVisible = true;
-                tb.VerticalContentAlignment = VerticalAlignment.Center;
+                // Entry: center one line. MAUI Editor: type from the top of the field.
+                // HOST_PARITY: EditorMultilineTop
+                var isMultiline = HasFlag(node, "multiline") || HasFlag(node, "acceptsReturn") ||
+                                  GetProp(node, "multiline") is true ||
+                                  string.Equals(GetProp(node, "multiline")?.ToString(), "true",
+                                      StringComparison.OrdinalIgnoreCase);
+                tb.VerticalContentAlignment = isMultiline
+                    ? VerticalAlignment.Top
+                    : VerticalAlignment.Center;
                 if (TryParseThickness(GetProp(node, "padding"), out var fieldPadTh))
                     tb.Padding = fieldPadTh;
                 else
@@ -3049,7 +3057,7 @@ public class LiveDesktopAppWindow : Window
                     }, RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
                 // MAUI Editor parity — AcceptsReturn + wrap (SelectAllTextBehavior sample).
-                if (HasFlag(node, "multiline") || HasFlag(node, "acceptsReturn"))
+                if (isMultiline)
                 {
                     tb.AcceptsReturn = true;
                     tb.TextWrapping = TextWrapping.Wrap;
@@ -4725,8 +4733,9 @@ public class LiveDesktopAppWindow : Window
     }
 
     /// <summary>
-    /// MAUI SearchBar chrome: rounded fill plus a leading magnifier.
-    /// The icon is a sibling column, not a layer over the TextBox, so clicks and the caret reach the editor.
+    /// MAUI SearchBar chrome: rounded fill, leading magnifier, and a trailing Clear (×) when text is present.
+    /// Icons are sibling columns, not layers over the TextBox, so clicks and the caret reach the editor.
+    /// HOST_PARITY: SearchBarClearButton
     /// </summary>
     private static Control WrapSearchChrome(TextBox tb, IBrush iconBrush)
     {
@@ -4763,15 +4772,52 @@ public class LiveDesktopAppWindow : Window
             Child = icon,
             VerticalAlignment = VerticalAlignment.Stretch
         };
+        var clearGlyph = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse("M5,5 L13,13 M13,5 L5,13"),
+            Stroke = iconBrush,
+            StrokeThickness = 1.6,
+            StrokeLineCap = PenLineCap.Round,
+            Width = 14,
+            Height = 14,
+            Stretch = Stretch.None,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        var clearHit = new Border
+        {
+            Width = 32,
+            Background = Brushes.Transparent,
+            Child = clearGlyph,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            IsVisible = !string.IsNullOrEmpty(tb.Text)
+        };
+        clearHit.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(clearHit).Properties.IsLeftButtonPressed)
+                return;
+            e.Handled = true;
+            tb.Text = "";
+            clearHit.IsVisible = false;
+            tb.Focus();
+        };
+        tb.TextChanged += (_, _) =>
+        {
+            clearHit.IsVisible = !string.IsNullOrEmpty(tb.Text);
+        };
         var grid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         Grid.SetColumn(gutter, 0);
         Grid.SetColumn(tb, 1);
+        Grid.SetColumn(clearHit, 2);
         grid.Children.Add(gutter);
         grid.Children.Add(tb);
+        grid.Children.Add(clearHit);
         var shell = new Border
         {
             Background = fill,
@@ -4924,7 +4970,9 @@ public class LiveDesktopAppWindow : Window
     private Control BuildPickerControl(StWidgetNode node)
     {
         var items = new List<string>();
-        if (GetProp(node, "items") is IEnumerable<object?> rawItems)
+        // Accept List<object?>, ArrayList, and other IEnumerable (literal #('Aqua' …) arrays).
+        var itemsRaw = GetProp(node, "items");
+        if (itemsRaw is System.Collections.IEnumerable rawItems && itemsRaw is not string)
         {
             foreach (var item in rawItems)
             {
@@ -4935,6 +4983,7 @@ public class LiveDesktopAppWindow : Window
         }
 
         var selected = GetProp(node, "selectedItem")?.ToString() ?? "";
+        var title = PropAsString(GetProp(node, "title") ?? GetProp(node, "placeholder")) ?? "";
         var combo = new ComboBox
         {
             ItemsSource = items,
@@ -4942,7 +4991,10 @@ public class LiveDesktopAppWindow : Window
             MinHeight = 40,
             MinWidth = 180,
             Margin = new Avalonia.Thickness(0, 4),
-            PlaceholderText = items.Count == 0 ? "Select…" : null
+            // MAUI Picker.Title — shown until a color is chosen.
+            PlaceholderText = !string.IsNullOrWhiteSpace(title)
+                ? title
+                : (items.Count == 0 ? "Select…" : null)
         };
         if (!string.IsNullOrEmpty(selected))
         {
@@ -7428,8 +7480,10 @@ public class LiveDesktopAppWindow : Window
         var hasWidth = TryGetDoubleProp(node, "width", out var width);
         var hasHeight = TryGetDoubleProp(node, "height", out var height);
         // aspect: #fill is MAUI AspectFill: stretch to the parent and crop, instead of a 56px thumbnail.
-        var w = hasWidth ? width : (fill ? double.NaN : 56);
-        var h = hasHeight ? height : (fill ? double.NaN : 56);
+        // Height-only (MAUI ImageButton HeightRequest=160): keep width free so Uniform scales by aspect.
+        // HOST_PARITY: ImageHeightOnlyAspect
+        var w = hasWidth ? width : (fill || hasHeight ? double.NaN : 56);
+        var h = hasHeight ? height : (fill || hasWidth ? double.NaN : 56);
         var tint = ParseBrush(GetProp(node, "tintColor") ?? GetProp(node, "color"));
         var visual = BuildImageVisual(src, w, h, tint, fill);
         visual.HorizontalAlignment = fill && !hasWidth
@@ -8044,12 +8098,12 @@ public class LiveDesktopAppWindow : Window
     /// <summary>
     /// Keep a mounted <see cref="TextBox"/> across MVU diffs. Bound <c>text:</c> is
     /// applied only when the field is not focused so typing is not overwritten.
+    /// HOST_PARITY: SearchBarTextFieldInPlacePatch — unwrap Border→Grid SearchBar chrome
+    /// so each keystroke does not replace the editor (focus loss).
     /// </summary>
     private bool TryPatchTextFieldInPlace(Control control, StWidgetNode next)
     {
-        var tb = control as TextBox;
-        if (tb is null && control is Decorator dec)
-            tb = dec.Child as TextBox;
+        var tb = FindMountedTextBox(control);
         if (tb is null)
             return false;
         RegisterTextFieldFocusKey(tb, next);
@@ -8059,6 +8113,30 @@ public class LiveDesktopAppWindow : Window
         if (!string.Equals(tb.Text ?? "", incoming, StringComparison.Ordinal))
             tb.Text = incoming;
         return true;
+    }
+
+    /// <summary>
+    /// Resolve the editor inside optional MAUI SearchBar chrome (Border → Grid → TextBox).
+    /// Plain TextField is the control itself; Entry may be wrapped in a single Decorator.
+    /// </summary>
+    internal static TextBox? FindMountedTextBox(Control control)
+    {
+        if (control is TextBox direct)
+            return direct;
+        if (control is not Decorator shell)
+            return null;
+        if (shell.Child is TextBox child)
+            return child;
+        // HOST_PARITY: SearchBarTextFieldInPlacePatch
+        if (shell.Child is Grid grid)
+        {
+            foreach (var c in grid.Children)
+            {
+                if (c is TextBox tb)
+                    return tb;
+            }
+        }
+        return null;
     }
 
     private void AbsorbTextFieldsIntoModel(object? msg)

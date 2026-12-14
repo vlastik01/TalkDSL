@@ -48,6 +48,12 @@ public class MauiBehaviorRemigrateContractTests
                     $"Contract '{subject}' missing substring '{needle}' in Shared.");
             }
 
+            if (subject.Equals("LabelColorResourceName", StringComparison.Ordinal))
+            {
+                Assert.DoesNotContain("text: '#16A34A'", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("text: '#3B82F6'", shared, StringComparison.Ordinal);
+            }
+
             foreach (var symbol in contract.RequiredNonHollowSymbols)
             {
                 Assert.True(
@@ -170,6 +176,13 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("VerticalOptionsCenter", subjects);
         Assert.Contains("AutoStarAutoGridRow", subjects);
         Assert.Contains("GridMixedTracks", subjects);
+        Assert.Contains("LabelColorResourceName", subjects);
+        Assert.Contains("ButtonClickCounter", subjects);
+        Assert.Contains("EditorMultiline", subjects);
+        Assert.Contains("ImageButtonClickCounter", subjects);
+        Assert.Contains("PickerColorItems", subjects);
+        Assert.Contains("RadioButtonChoiceLabels", subjects);
+        Assert.Contains("SearchBarPropertySearch", subjects);
         Assert.Contains("SizedCardZeroPadding", subjects);
         Assert.Contains("BorderAsymmetricCorner", subjects);
         Assert.Contains("FlexLayoutColumnCard", subjects);
@@ -3338,6 +3351,224 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic partial class GridDemoPage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
+            "LabelColorResourceName" => (
+                "ColorNamePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.ColorNamePage"
+                             Title="Colors">
+                    <HorizontalStackLayout Spacing="10">
+                        <BoxView Color="{StaticResource Green}"
+                                 HeightRequest="30"
+                                 WidthRequest="30" />
+                        <Label Text="Green" FontSize="20" />
+                        <BoxView Color="{StaticResource Blue}"
+                                 HeightRequest="30"
+                                 WidthRequest="30" />
+                        <Label Text="Blue" FontSize="20" />
+                    </HorizontalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class ColorNamePage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "ButtonClickCounter" => (
+                "ButtonDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.ButtonDemoPage"
+                             Title="Button">
+                    <VerticalStackLayout Spacing="20">
+                        <Button Text="Click Me!" Clicked="OnButtonClicked" />
+                        <Label x:Name="label" Text="0 button clicks" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System;
+                using Microsoft.Maui.Controls;
+                public partial class ButtonDemoPage : ContentPage
+                {
+                    static int clickTotal;
+                    public ButtonDemoPage() { InitializeComponent(); }
+                    void OnButtonClicked(object sender, EventArgs e)
+                    {
+                        clickTotal += 1;
+                        label.Text = String.Format("{0} button click{1}",
+                            clickTotal, clickTotal == 1 ? "" : "s");
+                    }
+                }
+                """),
+
+            "EditorMultiline" => (
+                "EditorDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.EditorDemoPage"
+                             Title="Editor">
+                    <Editor Placeholder="Type as many lines as you like." />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class EditorDemoPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "ImageButtonClickCounter" => (
+                "ImageButtonDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.ImageButtonDemoPage"
+                             Title="ImageButton">
+                    <VerticalStackLayout Spacing="20">
+                        <ImageButton Source="dotnet_bot.png"
+                                     HeightRequest="160"
+                                     HorizontalOptions="Center"
+                                     Clicked="OnImageButtonClicked" />
+                        <Label x:Name="label" Text="0 ImageButton clicks" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System;
+                using Microsoft.Maui.Controls;
+                public partial class ImageButtonDemoPage : ContentPage
+                {
+                    int clickTotal;
+                    public ImageButtonDemoPage() { InitializeComponent(); }
+                    void OnImageButtonClicked(object sender, EventArgs e)
+                    {
+                        clickTotal += 1;
+                        label.Text = String.Format("{0} ImageButton click{1}",
+                            clickTotal, clickTotal == 1 ? "" : "s");
+                    }
+                }
+                """),
+
+            "PickerColorItems" => (
+                "PickerDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.PickerDemoPage"
+                             Title="Picker">
+                    <VerticalStackLayout Spacing="20">
+                        <Picker Title="Color" SelectedIndexChanged="OnPickerSelectedIndexChanged">
+                            <Picker.Items>
+                                <x:String>Aqua</x:String>
+                                <x:String>Black</x:String>
+                                <x:String>Blue</x:String>
+                                <x:String>Fuchsia</x:String>
+                                <x:String>Gray</x:String>
+                                <x:String>Green</x:String>
+                                <x:String>Lime</x:String>
+                                <x:String>Maroon</x:String>
+                                <x:String>Navy</x:String>
+                                <x:String>Olive</x:String>
+                                <x:String>Purple</x:String>
+                                <x:String>Red</x:String>
+                                <x:String>Silver</x:String>
+                                <x:String>Teal</x:String>
+                                <x:String>White</x:String>
+                                <x:String>Yellow</x:String>
+                            </Picker.Items>
+                        </Picker>
+                        <BoxView x:Name="boxView"
+                                 CornerRadius="24"
+                                 WidthRequest="150"
+                                 HeightRequest="150"
+                                 HorizontalOptions="Center" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System;
+                using Microsoft.Maui.Controls;
+                public partial class PickerDemoPage : ContentPage
+                {
+                    public PickerDemoPage() { InitializeComponent(); }
+                    void OnPickerSelectedIndexChanged(object sender, EventArgs e) { }
+                }
+                """),
+
+            "RadioButtonChoiceLabels" => (
+                "RadioButtonDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.RadioButtonDemoPage"
+                             Title="RadioButton">
+                    <VerticalStackLayout Spacing="20">
+                        <RadioButton Content="Red" GroupName="colors"
+                                     CheckedChanged="OnColorsRadioButtonCheckedChanged" />
+                        <RadioButton Content="Green" GroupName="colors"
+                                     CheckedChanged="OnColorsRadioButtonCheckedChanged" />
+                        <Label x:Name="colorLabel" Text="You have chosen:" />
+                        <RadioButton Content="Apple" GroupName="fruits"
+                                     CheckedChanged="OnFruitsRadioButtonCheckedChanged" />
+                        <RadioButton Content="Banana" GroupName="fruits"
+                                     CheckedChanged="OnFruitsRadioButtonCheckedChanged" />
+                        <Label x:Name="fruitLabel" Text="You have chosen:" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public partial class RadioButtonDemoPage : ContentPage
+                {
+                    public RadioButtonDemoPage() { InitializeComponent(); }
+                    void OnColorsRadioButtonCheckedChanged(object sender, CheckedChangedEventArgs e)
+                    {
+                        var button = sender as RadioButton;
+                        colorLabel.Text = $"You have chosen: {button.Content}";
+                    }
+                    void OnFruitsRadioButtonCheckedChanged(object sender, CheckedChangedEventArgs e)
+                    {
+                        var button = sender as RadioButton;
+                        fruitLabel.Text = $"You have chosen: {button.Content}";
+                    }
+                }
+                """),
+
+            "SearchBarPropertySearch" => (
+                "SearchBarDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.SearchBarDemoPage"
+                             Title="SearchBar">
+                    <VerticalStackLayout>
+                        <SearchBar Placeholder=".NET MAUI property"
+                                   SearchButtonPressed="OnSearchBarButtonPressed" />
+                        <Label x:Name="resultsLabel"
+                               Text="Results appear here. Try searching for Color or Margin." />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public partial class SearchBarDemoPage : ContentPage
+                {
+                    public SearchBarDemoPage() { InitializeComponent(); }
+                    void OnSearchBarButtonPressed(object sender, EventArgs args)
+                    {
+                        resultsLabel.Text = "No .NET MAUI properties with the name of X were found";
+                    }
+                }
+                """),
+
             "SizedCardZeroPadding" => (
                 "AvatarPage",
                 """
@@ -3551,6 +3782,13 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("VerticalOptionsCenter", StringComparison.Ordinal) ||
             subject.Equals("AutoStarAutoGridRow", StringComparison.Ordinal) ||
             subject.Equals("GridMixedTracks", StringComparison.Ordinal) ||
+            subject.Equals("LabelColorResourceName", StringComparison.Ordinal) ||
+            subject.Equals("ButtonClickCounter", StringComparison.Ordinal) ||
+            subject.Equals("EditorMultiline", StringComparison.Ordinal) ||
+            subject.Equals("ImageButtonClickCounter", StringComparison.Ordinal) ||
+            subject.Equals("PickerColorItems", StringComparison.Ordinal) ||
+            subject.Equals("RadioButtonChoiceLabels", StringComparison.Ordinal) ||
+            subject.Equals("SearchBarPropertySearch", StringComparison.Ordinal) ||
             subject.Equals("SizedCardZeroPadding", StringComparison.Ordinal) ||
             subject.Equals("BorderAsymmetricCorner", StringComparison.Ordinal) ||
             subject.Equals("FlexLayoutColumnCard", StringComparison.Ordinal) ||
@@ -3563,8 +3801,30 @@ public class MauiBehaviorRemigrateContractTests
                     "namespace Test;\npublic partial class RowPage : Microsoft.Maui.Controls.ContentPage { }\n");
                 File.WriteAllText(Path.Combine(mauiDir, "RowPageViewModel.cs"), vm);
             }
+            else if (subject.Equals("ButtonClickCounter", StringComparison.Ordinal) ||
+                     subject.Equals("ImageButtonClickCounter", StringComparison.Ordinal) ||
+                     subject.Equals("RadioButtonChoiceLabels", StringComparison.Ordinal) ||
+                     subject.Equals("SearchBarPropertySearch", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);
+            }
             else
                 File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);
+
+            if (subject.Equals("LabelColorResourceName", StringComparison.Ordinal))
+            {
+                var stylesDir = Path.Combine(mauiDir, "Resources", "Styles");
+                Directory.CreateDirectory(stylesDir);
+                File.WriteAllText(Path.Combine(stylesDir, "Colors.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                        <Color x:Key="Green">#16A34A</Color>
+                        <Color x:Key="Blue">#3B82F6</Color>
+                    </ResourceDictionary>
+                    """);
+            }
         }
         else
             File.WriteAllText(Path.Combine(mauiDir, pageName.Replace("Page", "ViewModel") + ".cs"), vm);

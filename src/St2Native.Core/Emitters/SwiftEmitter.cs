@@ -650,6 +650,33 @@ public func ssTryParseFloat(_ value: Any?) -> Double? {
     Double(ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines))
 }
 
+/// ControlGallery SearchBarDemoPage — curated MAUI property name search (Live parity).
+public func ssSearchMauiProperties(_ value: Any?) -> String {
+    let q = ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines)
+    if q.isEmpty { return "No .NET MAUI properties with the name of  were found" }
+    let catalog: [(String, String, String)] = [
+        ("VisualElement", "Margin", "Thickness"),
+        ("View", "Margin", "Thickness"),
+        ("BoxView", "Color", "Color"),
+        ("CheckBox", "Color", "Color"),
+        ("ActivityIndicator", "Color", "Color"),
+        ("Label", "TextColor", "Color"),
+        ("Button", "TextColor", "Color"),
+        ("Entry", "TextColor", "Color"),
+        ("Frame", "BorderColor", "Color"),
+        ("ProgressBar", "ProgressColor", "Color")
+    ]
+    let hits = catalog.filter { $0.1 == q }
+    if hits.isEmpty { return "No .NET MAUI properties with the name of \(q) were found" }
+    var s = "The "
+    for (i, hit) in hits.enumerated() {
+        s += "\(hit.0) type defines a property named \(q) of type \(hit.2)"
+        if i < hits.count - 1 { s += "; and the " }
+    }
+    s += "."
+    return s
+}
+
 public func ssAsCurrency(_ value: Any?) -> String {
     let n = ssDouble(value)
     let fmt = NumberFormatter()
@@ -1826,12 +1853,17 @@ public func ssColor(_ value: Any?) -> Color? {
 }
 
 /// TextField borders: borderColor = idle, focusBorderColor = focused.
+/// multiline: true → TextEditor (MAUI Editor); typing starts at the top of a tall field.
+/// searchBar: magnifier + Clear (×) when text is present (HOST_PARITY: SearchBarClearButton).
+/// HOST_PARITY: SearchBarTextFieldInPlacePatch — @Binding keeps the field across onChange rebuilds.
 private struct FocusBorderTextField: View {
     let placeholder: String
     @Binding var text: String
     let idleBorder: Color?
     let focusBorder: Color?
     let onSubmit: () -> Void
+    var multiline: Bool = false
+    var searchBar: Bool = false
     @FocusState private var focused: Bool
 
     private var activeBorder: Color? {
@@ -1844,14 +1876,49 @@ private struct FocusBorderTextField: View {
     }
 
     var body: some View {
-        SwiftUI.TextField(placeholder, text: $text)
-            .textFieldStyle(.roundedBorder)
-            .focused($focused)
-            .onSubmit(onSubmit)
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(activeBorder ?? Color.clear, lineWidth: lineWidth)
-            )
+        Group {
+            if multiline {
+                ZStack(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text(placeholder)
+                            .foregroundColor(Color(white: 0.55))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 8)
+                    }
+                    TextEditor(text: $text)
+                        .scrollContentBackground(.hidden)
+                        .frame(minHeight: 120, maxHeight: .infinity, alignment: .topLeading)
+                }
+            } else if searchBar {
+                HStack(spacing: 6) {
+                    Text("⌕")
+                        .foregroundColor(Color(white: 0.55))
+                    SwiftUI.TextField(placeholder, text: $text)
+                        .textFieldStyle(.plain)
+                        .onSubmit(onSubmit)
+                    if !text.isEmpty {
+                        Button(action: { text = "" }) {
+                            Text("✕")
+                                .foregroundColor(Color(white: 0.55))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 8)
+                .background(Color(white: 0.96))
+                .cornerRadius(10)
+            } else {
+                SwiftUI.TextField(placeholder, text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(onSubmit)
+            }
+        }
+        .focused($focused)
+        .overlay(
+            RoundedRectangle(cornerRadius: searchBar ? 10 : 6)
+                .stroke(activeBorder ?? Color.clear, lineWidth: lineWidth)
+        )
     }
 }
 
@@ -1892,7 +1959,7 @@ public struct TalkDSLWidgetView: View {
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
             base = AnyView(HStack(alignment: .center, spacing: spacing) {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                    let fixedW = child.props["width"] != nil || child.kind == "Image" || child.kind == "Button"
+                    let fixedW = child.props["width"] != nil || child.kind == "Image" || child.kind == "ImageButton" || child.kind == "Button"
                     if fixedW {
                         renderNode(child)
                     } else {
@@ -2058,6 +2125,9 @@ public struct TalkDSLWidgetView: View {
             let placeholder = ssAsString(node.props["placeholder"] ?? "")
             let onChange = node.props["onChange"] ?? nil
             let onSubmit = node.props["onSubmit"] ?? nil
+            // HOST_PARITY: EditorMultilineTop
+            let isMultiline = ssBool(node.props["multiline"] ?? nil) || ssBool(node.props["acceptsReturn"] ?? nil)
+            let isSearchBar = ssBool(node.props["searchBar"] ?? nil)
             let idleBorder = ssColor((node.props["borderColor"] ?? nil) ?? (node.props["stroke"] ?? nil))
             let focusBorder = ssColor(node.props["focusBorderColor"] ?? nil)
             let binding = Binding<String>(
@@ -2069,8 +2139,30 @@ public struct TalkDSLWidgetView: View {
                 text: binding,
                 idleBorder: idleBorder,
                 focusBorder: focusBorder,
-                onSubmit: { _ = ssCallBlock(onSubmit) }
+                onSubmit: { _ = ssCallBlock(onSubmit) },
+                multiline: isMultiline,
+                searchBar: isSearchBar
             ))
+        case "Image", "ImageButton":
+            // HOST_PARITY: ImageHeightOnlyAspect — height-only keeps aspect (no forced 56pt width).
+            let src = ssAsString(node.props["source"] ?? "")
+            let leaf = (src as NSString).lastPathComponent
+            let name = (leaf as NSString).deletingPathExtension
+            let onTap = node.props["onTap"] ?? nil
+            let hasW = node.props["width"] != nil
+            let hasH = node.props["height"] != nil
+            let imgW = hasW ? CGFloat(ssDouble(node.props["width"]!)) : nil
+            let imgH = hasH ? CGFloat(ssDouble(node.props["height"]!)) : nil
+            var img = AnyView(
+                Image(name.isEmpty ? "dotnet_bot" : name)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: imgW, height: imgH)
+            )
+            if onTap != nil {
+                img = AnyView(img.onTapGesture { _ = ssCallBlock(onTap) })
+            }
+            base = img
         case "Switch":
             let currentOn = ssBool(node.props["isOn"] ?? nil)
             let label = ssAsString(node.props["text"] ?? "")
@@ -2806,6 +2898,7 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "asString") return $"ssAsString({swiftReceiver})";
             if (selector == "asCurrency") return $"ssAsCurrency({swiftReceiver})";
             if (selector == "tryParseFloat") return $"ssTryParseFloat({swiftReceiver})";
+            if (selector == "searchMauiProperties") return $"ssSearchMauiProperties({swiftReceiver})";
             if (selector == "asLowercase") return $"ssAsLowercase({swiftReceiver})";
             if (selector == "not") return $"ssNot({swiftReceiver})";
             if (selector == "notNil") return $"({swiftReceiver} != nil)";

@@ -730,6 +730,9 @@ public class SmalltalkInterpreter
             // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
             if (selector == "colorConverterMetrics")
                 return MauiColorConverterSupport.MetricsFor(str);
+            // ControlGallery SearchBarDemoPage — curated .NET MAUI property name search.
+            if (selector == "searchMauiProperties")
+                return MauiSearchBarSupport.SearchProperties(str);
             // BugSweeper timer label "m:ss" → next second (capped display).
             if (selector == "bugTimerNextSecond")
             {

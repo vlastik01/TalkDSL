@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
+using St2Native.Core.Interpreter;
 using St2Native.Core.Parsing;
 using St2Native.Core.Workspace;
 
@@ -342,6 +343,10 @@ public static class TalkDSLRuntime
             ? n
             : null;
     }
+
+    /// <summary>ControlGallery SearchBarDemoPage — curated MAUI property name lookup.</summary>
+    public static string SearchMauiProperties(object? value)
+        => MauiSearchBarSupport.SearchProperties(AsString(value));
 
     public static string AsCurrency(object? value)
         => Double(value).ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
@@ -1949,6 +1954,7 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "nowUniversalSortableString") return $"TalkDSLRuntime.NowUniversalSortableString({csReceiver})";
         if (selector == "todayDateString") return $"TalkDSLRuntime.TodayDateString({csReceiver})";
         if (selector == "tryParseFloat") return $"TalkDSLRuntime.TryParseFloat({csReceiver})";
+        if (selector == "searchMauiProperties") return $"TalkDSLRuntime.SearchMauiProperties({csReceiver})";
         if (selector == "asInteger") return $"TalkDSLRuntime.Int({csReceiver})";
         if (selector == "asNumber") return $"TalkDSLRuntime.Double({csReceiver})";
         if (selector == "bugTimerNextSecond") return $"TalkDSLRuntime.BugTimerNextSecond({csReceiver})";

@@ -284,6 +284,30 @@ public sealed class MauiPageInfo
     /// <c>fade</c>, <c>rotate</c>, <c>scale</c>, <c>translate</c>, or <c>colorPage</c> (ColorTo on page BackgroundColor).
     /// </summary>
     public string? BotAnimDemo { get; set; }
+
+    /// <summary>
+    /// Code-behind <c>OnButtonClicked</c> increments a click counter label
+    /// (<c>N button click(s)</c>) — ControlGallery Button demo.
+    /// </summary>
+    public bool HasButtonClickCounter { get; set; }
+
+    /// <summary>
+    /// Code-behind <c>OnImageButtonClicked</c> increments
+    /// (<c>N ImageButton click(s)</c>) — ControlGallery ImageButton demo.
+    /// </summary>
+    public bool HasImageButtonClickCounter { get; set; }
+
+    /// <summary>
+    /// Code-behind <c>OnColorsRadioButtonCheckedChanged</c> /
+    /// <c>OnFruitsRadioButtonCheckedChanged</c> updates "You have chosen:" labels.
+    /// </summary>
+    public bool HasRadioButtonChoiceLabels { get; set; }
+
+    /// <summary>
+    /// ControlGallery SearchBarDemoPage: <c>SearchButtonPressed</c> reflects MAUI
+    /// property names into <c>resultsLabel</c>.
+    /// </summary>
+    public bool HasSearchBarPropertySearch { get; set; }
 }
 
 /// <summary>One BindableLayout demo row (title, subtitle, destination page type).</summary>

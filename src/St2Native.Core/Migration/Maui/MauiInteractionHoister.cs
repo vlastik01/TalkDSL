@@ -1762,7 +1762,8 @@ public static class MauiInteractionHoister
     {
         if (mauiEvent.Contains("Complete", StringComparison.OrdinalIgnoreCase) ||
             mauiEvent.Contains("Submit", StringComparison.OrdinalIgnoreCase) ||
-            mauiEvent.Contains("Return", StringComparison.OrdinalIgnoreCase))
+            mauiEvent.Contains("Return", StringComparison.OrdinalIgnoreCase) ||
+            mauiEvent.Equals("SearchButtonPressed", StringComparison.OrdinalIgnoreCase))
             return "onSubmit";
         if (mauiEvent.Contains("Focus", StringComparison.OrdinalIgnoreCase))
             return "onFocus";

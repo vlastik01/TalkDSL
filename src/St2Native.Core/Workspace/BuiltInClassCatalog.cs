@@ -1104,8 +1104,8 @@ public static class BuiltInClassCatalog
             Name: "Picker",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "items selectedItem",
-            Comment: "MAUI Picker — compact dropdown (Avalonia ComboBox). items:/selectedItem:/onSelect:.",
+            InstanceVariableNames: "items selectedItem title",
+            Comment: "MAUI Picker — compact dropdown (Avalonia ComboBox). items:/selectedItem:/title:/onSelect:.",
             IsWidget: true,
             Methods: new[]
             {
@@ -1115,6 +1115,9 @@ public static class BuiltInClassCatalog
                 M("Picker", "selectedItem:", "data", false,
                     "\"Currently selected value (must be in items:).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "value"),
+                M("Picker", "title:", "content", false,
+                    "\"MAUI Picker.Title — placeholder until an item is selected.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aString"),
                 M("Picker", "onSelect:", "actions", false,
                     "\"One-arg block invoked with the newly selected item.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "actionBlock")
@@ -1252,7 +1255,7 @@ public static class BuiltInClassCatalog
                     "\"MAUI PlaceholderColor for the empty hint.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aColor"),
                 M("TextField", "searchBar", "content", false,
-                    "\"MAUI SearchBar chrome: rounded field and a leading magnifier.\"\n    <primitive: #widgetFlag>\n    ^ self")
+                    "\"MAUI SearchBar chrome: rounded field, leading magnifier, and trailing Clear (×) when text is present.\"\n    <primitive: #widgetFlag>\n    ^ self")
             }),
 
         new(

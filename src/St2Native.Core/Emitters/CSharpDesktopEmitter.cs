@@ -1580,7 +1580,8 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             case "Picker":
             {
                 var pickItems = new List<string>();
-                if (node.GetProp("items") is IEnumerable<object?> rawPickItems)
+                var pickItemsRaw = node.GetProp("items");
+                if (pickItemsRaw is System.Collections.IEnumerable rawPickItems && pickItemsRaw is not string)
                 {
                     foreach (var item in rawPickItems)
                     {
@@ -1590,13 +1591,19 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     }
                 }
                 var pickSelected = node.GetProp("selectedItem")?.ToString() ?? "";
+                var pickTitle = node.StringProp("title", "");
+                if (string.IsNullOrWhiteSpace(pickTitle))
+                    pickTitle = node.StringProp("placeholder", "");
                 var combo = new ComboBox
                 {
                     ItemsSource = pickItems,
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     MinHeight = 40,
                     MinWidth = 180,
-                    Margin = new Thickness(0, 4)
+                    Margin = new Thickness(0, 4),
+                    PlaceholderText = !string.IsNullOrWhiteSpace(pickTitle)
+                        ? pickTitle
+                        : (pickItems.Count == 0 ? "Select…" : null)
                 };
                 if (!string.IsNullOrEmpty(pickSelected))
                 {
@@ -1828,7 +1835,13 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                         if (onTap is not null) TalkDSLRuntime.CallBlock(onTap);
                     }, RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
-                if (node.BoolProp("multiline") || node.BoolProp("acceptsReturn"))
+                var isMultiline = node.BoolProp("multiline") || node.BoolProp("acceptsReturn");
+                // Entry centers one line; MAUI Editor types from the top of a tall field.
+                // HOST_PARITY: EditorMultilineTop
+                tb.VerticalContentAlignment = isMultiline
+                    ? VerticalAlignment.Top
+                    : VerticalAlignment.Center;
+                if (isMultiline)
                 {
                     tb.AcceptsReturn = true;
                     tb.TextWrapping = TextWrapping.Wrap;
@@ -2452,8 +2465,12 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             case "Image":
             {
                 var src = node.StringProp("source", "");
-                var w = node.DoubleProp("width", 56);
-                var h = node.DoubleProp("height", 56);
+                // Height-only ImageButton: leave the free axis unset so Uniform keeps aspect.
+                // HOST_PARITY: ImageHeightOnlyAspect
+                var hasW = node.TryGetDoubleProp("width", out var declaredW);
+                var hasH = node.TryGetDoubleProp("height", out var declaredH);
+                var w = hasW ? declaredW : (hasH ? double.NaN : 56);
+                var h = hasH ? declaredH : (hasW ? double.NaN : 56);
                 var tint = ParseBrush(node.GetProp("tintColor") ?? node.GetProp("color"));
                 Bitmap? bmp = null;
                 try
@@ -2505,24 +2522,32 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 var imageStretch = imageFill ? Stretch.UniformToFill : Stretch.Uniform;
                 if (bmp is null)
                 {
-                    control = new Border
+                    var placeholder = new Border
                     {
-                        Width = w, Height = h,
                         Background = new SolidColorBrush(Color.Parse("#E5E5EA")),
                         Child = new TextBlock { Text = "[Image]", FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
                     };
+                    if (!double.IsNaN(w)) placeholder.Width = w;
+                    if (!double.IsNaN(h)) placeholder.Height = h;
+                    control = placeholder;
                 }
                 else if (tint is null)
                 {
-                    control = new Avalonia.Controls.Image { Source = bmp, Width = w, Height = h, Stretch = imageStretch };
+                    var image = new Avalonia.Controls.Image { Source = bmp, Stretch = imageStretch };
+                    if (!double.IsNaN(w)) image.Width = w;
+                    if (!double.IsNaN(h)) image.Height = h;
+                    control = image;
                 }
                 else
                 {
-                    control = new Avalonia.Controls.Shapes.Rectangle
+                    var tinted = new Avalonia.Controls.Shapes.Rectangle
                     {
-                        Width = w, Height = h, Fill = tint,
+                        Fill = tint,
                         OpacityMask = new ImageBrush(bmp) { Stretch = imageStretch }
                     };
+                    if (!double.IsNaN(w)) tinted.Width = w;
+                    if (!double.IsNaN(h)) tinted.Height = h;
+                    control = tinted;
                 }
                 if (node.TryGetDoubleProp("rotation", out var imageDegrees) && Math.Abs(imageDegrees) > 0.01)
                 {
@@ -3415,12 +3440,14 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         return true;
     }
 
+    // HOST_PARITY: SearchBarClearButton — trailing Clear (×) when text is present.
     private static Control WrapDesktopSearchChrome(TextBox tb)
     {
         if (tb.CornerRadius.TopLeft < 1)
             tb.CornerRadius = new CornerRadius(10);
         var fill = tb.Background ?? Brushes.Transparent;
         var radius = tb.CornerRadius;
+        var iconBrush = new SolidColorBrush(Color.Parse("#8E8E93"));
         PinTextFieldSurface(tb, Brushes.Transparent);
         tb.CornerRadius = new CornerRadius(0);
         tb.BorderThickness = new Thickness(0);
@@ -3432,7 +3459,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         var icon = new Avalonia.Controls.Shapes.Path
         {
             Data = Geometry.Parse("M9.5,3.5 a4.5,4.5 0 1 1 0,9 a4.5,4.5 0 1 1 0,-9 M12.8,12.2 L16.5,16"),
-            Stroke = new SolidColorBrush(Color.Parse("#8E8E93")),
+            Stroke = iconBrush,
             StrokeThickness = 1.5,
             StrokeJoin = PenLineJoin.Round,
             StrokeLineCap = PenLineCap.Round,
@@ -3449,15 +3476,52 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             IsHitTestVisible = false,
             Child = icon
         };
+        var clearGlyph = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse("M5,5 L13,13 M13,5 L5,13"),
+            Stroke = iconBrush,
+            StrokeThickness = 1.6,
+            StrokeLineCap = PenLineCap.Round,
+            Width = 14,
+            Height = 14,
+            Stretch = Stretch.None,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        var clearHit = new Border
+        {
+            Width = 32,
+            Background = Brushes.Transparent,
+            Child = clearGlyph,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+            IsVisible = !string.IsNullOrEmpty(tb.Text)
+        };
+        clearHit.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(clearHit).Properties.IsLeftButtonPressed)
+                return;
+            e.Handled = true;
+            tb.Text = "";
+            clearHit.IsVisible = false;
+            tb.Focus();
+        };
+        tb.TextChanged += (_, _) =>
+        {
+            clearHit.IsVisible = !string.IsNullOrEmpty(tb.Text);
+        };
         var grid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         Grid.SetColumn(gutter, 0);
         Grid.SetColumn(tb, 1);
+        Grid.SetColumn(clearHit, 2);
         grid.Children.Add(gutter);
         grid.Children.Add(tb);
+        grid.Children.Add(clearHit);
         var shell = new Border
         {
             Background = fill,

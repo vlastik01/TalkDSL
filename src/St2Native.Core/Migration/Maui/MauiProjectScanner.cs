@@ -460,6 +460,33 @@ public static class MauiProjectScanner
         if (text.Contains("UserAppTheme", StringComparison.Ordinal))
             page.UsesUserAppTheme = true;
 
+        // ControlGallery ButtonDemoPage: static clickTotal + "N button click(s)" label.
+        if ((text.Contains("OnButtonClicked", StringComparison.Ordinal) ||
+             text.Contains("clickTotal", StringComparison.Ordinal)) &&
+            text.Contains("button click", StringComparison.OrdinalIgnoreCase) &&
+            !text.Contains("ImageButton click", StringComparison.OrdinalIgnoreCase))
+            page.HasButtonClickCounter = true;
+
+        // ControlGallery ImageButtonDemoPage: clickTotal + "N ImageButton click(s)".
+        if ((text.Contains("OnImageButtonClicked", StringComparison.Ordinal) ||
+             (text.Contains("clickTotal", StringComparison.Ordinal) &&
+              text.Contains("ImageButton", StringComparison.Ordinal))) &&
+            text.Contains("ImageButton click", StringComparison.OrdinalIgnoreCase))
+            page.HasImageButtonClickCounter = true;
+
+        // ControlGallery RadioButtonDemoPage: CheckedChanged → "You have chosen: {Content}".
+        if ((text.Contains("OnColorsRadioButtonCheckedChanged", StringComparison.Ordinal) ||
+             text.Contains("OnFruitsRadioButtonCheckedChanged", StringComparison.Ordinal)) &&
+            text.Contains("You have chosen:", StringComparison.Ordinal))
+            page.HasRadioButtonChoiceLabels = true;
+
+        // ControlGallery SearchBarDemoPage: SearchButtonPressed → resultsLabel property reflection.
+        if ((text.Contains("OnSearchBarButtonPressed", StringComparison.Ordinal) ||
+             text.Contains("SearchButtonPressed", StringComparison.Ordinal)) &&
+            (text.Contains("resultsLabel", StringComparison.Ordinal) ||
+             text.Contains("No .NET MAUI properties", StringComparison.Ordinal)))
+            page.HasSearchBarPropertySearch = true;
+
         // Animations BotImg demos only — ignore ribbon/celebration RotateToAsync (BugSweeper MainPage).
         var hasBotImgAnim =
             Regex.IsMatch(text, @"BotImg\.(Fade|Rotate|Scale|Translate)ToAsync\s*\(") ||

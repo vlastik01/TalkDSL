@@ -206,8 +206,11 @@ public sealed class MauiStyleCatalog
 
         // Expand AppThemeBinding + StaticResource keys to hex so Live / emitters get real colors
         // (PrimaryLight → #512BD4), not unresolved theme token names.
+        // Only color-valued properties — Label Text="Green" must stay the word Green, not #16A34A.
         foreach (var key in node.Attributes.Keys.ToList())
         {
+            if (!IsColorValuedAttribute(key))
+                continue;
             var raw = node.Attributes[key];
             if (TryExpandAppThemeBindingToColors(raw, out var expanded))
                 node.Attributes[key] = expanded;
@@ -256,6 +259,35 @@ public sealed class MauiStyleCatalog
             string.IsNullOrWhiteSpace(light) ? null : light,
             string.IsNullOrWhiteSpace(dark) ? null : dark);
         return !string.Equals(expanded, raw?.Trim().Trim('\'', '"'), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Attributes whose values are paints — safe to rewrite Color resource keys to hex.
+    /// <c>Text</c>, <c>Title</c>, placeholders, etc. must not be rewritten (Green → #16A34A).
+    /// </summary>
+    internal static bool IsColorValuedAttribute(string attributeName)
+    {
+        if (string.IsNullOrWhiteSpace(attributeName))
+            return false;
+        var leaf = attributeName;
+        var dot = attributeName.LastIndexOf('.');
+        if (dot >= 0 && dot < attributeName.Length - 1)
+            leaf = attributeName[(dot + 1)..];
+
+        return leaf.Equals("Background", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("BackgroundColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("TextColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("Color", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("Fill", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("Stroke", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("BorderColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("TintColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("ShadowColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("PlaceholderColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("CaretColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("UnderlineColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("pressedBackgroundColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("hoveredBackgroundColor", StringComparison.OrdinalIgnoreCase);
     }
 
     public bool TryResolveColorToken(string? raw, out string hex)

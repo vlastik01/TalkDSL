@@ -564,6 +564,23 @@ public static class MauiXamlParser
                     // Keep Behaviors/Effects/VSM/Triggers/gestures/AnimationType so the hoister can lower them.
                     node.Children.Add(ParseElement(child, relativePath, diagnostics));
                 }
+                else if (propName.Equals("Items", StringComparison.OrdinalIgnoreCase))
+                {
+                    // <Picker.Items><x:String>Aqua</x:String>… → Items attribute (newline-separated).
+                    var entries = new List<string>();
+                    foreach (var grand in child.Elements())
+                    {
+                        var local = grand.Name.LocalName;
+                        if (local.Equals("String", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var text = grand.Value?.Trim();
+                            if (!string.IsNullOrEmpty(text))
+                                entries.Add(text);
+                        }
+                    }
+                    if (entries.Count > 0)
+                        node.Attributes["Items"] = string.Join("\n", entries);
+                }
                 else if (propName.Equals("FormattedText", StringComparison.OrdinalIgnoreCase))
                 {
                     ApplyFormattedText(node, child);

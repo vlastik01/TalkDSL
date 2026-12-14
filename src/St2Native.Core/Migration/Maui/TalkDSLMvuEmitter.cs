@@ -175,6 +175,18 @@ public static class TalkDSLMvuEmitter
         /// <summary>Game of Life AbsoluteLayout culture plate.</summary>
         public bool HasLifeBoard { get; set; }
 
+        /// <summary>MAUI OnButtonClicked → #clickCount / #clickStatus label.</summary>
+        public bool HasButtonClickCounter { get; set; }
+
+        /// <summary>MAUI OnImageButtonClicked → #clickCount / #clickStatus label.</summary>
+        public bool HasImageButtonClickCounter { get; set; }
+
+        /// <summary>MAUI RadioButton CheckedChanged → #colorStatus / #fruitStatus.</summary>
+        public bool HasRadioButtonChoiceLabels { get; set; }
+
+        /// <summary>MAUI SearchBar SearchButtonPressed → #searchQuery / #searchResults.</summary>
+        public bool HasSearchBarPropertySearch { get; set; }
+
         public string ClassName { get; set; } = "";
 
         /// <summary>Page is hosted by a PushModalAsync shell (<c>#pushModal</c>).</summary>
@@ -277,6 +289,23 @@ public static class TalkDSLMvuEmitter
             ?? (page.HasFadeToAsyncDemo ? "fade" : null);
         if (ctx.HasBotAnimDemo)
             EnsureBotAnimDemoModel(ctx);
+
+        ctx.HasButtonClickCounter = page.HasButtonClickCounter ||
+                                    TreeHasButtonClickCounter(page.RootContent);
+        if (ctx.HasButtonClickCounter)
+            EnsureButtonClickCounterModel(ctx);
+        ctx.HasImageButtonClickCounter = page.HasImageButtonClickCounter ||
+                                         TreeHasImageButtonClickCounter(page.RootContent);
+        if (ctx.HasImageButtonClickCounter)
+            EnsureImageButtonClickCounterModel(ctx);
+        ctx.HasRadioButtonChoiceLabels = page.HasRadioButtonChoiceLabels ||
+                                         TreeHasRadioButtonChoiceLabels(page.RootContent);
+        if (ctx.HasRadioButtonChoiceLabels)
+            EnsureRadioButtonChoiceLabelsModel(ctx);
+        ctx.HasSearchBarPropertySearch = page.HasSearchBarPropertySearch ||
+                                         TreeHasSearchBarPropertySearch(page.RootContent);
+        if (ctx.HasSearchBarPropertySearch)
+            EnsureSearchBarPropertySearchModel(ctx);
 
         if (ctx.UsesAppTheme)
         {
@@ -624,9 +653,215 @@ public static class TalkDSLMvuEmitter
         if (ctx.HasLifeBoard)
             EmitLifeBoardUpdateBranches(sb, emittedBranches);
 
+        if (ctx.HasButtonClickCounter)
+            EmitButtonClickCounterUpdateBranches(sb, emittedBranches);
+
+        if (ctx.HasImageButtonClickCounter)
+            EmitImageButtonClickCounterUpdateBranches(sb, emittedBranches);
+
+        if (ctx.HasRadioButtonChoiceLabels)
+            EmitRadioButtonChoiceLabelsUpdateBranches(sb, emittedBranches);
+
+        if (ctx.HasSearchBarPropertySearch)
+            EmitSearchBarPropertySearchUpdateBranches(sb, emittedBranches);
+
         sb.AppendLine("        #_ -> [ model ]");
         sb.AppendLine("    }");
         sb.AppendLine("]");
+    }
+
+    private static void EnsureButtonClickCounterModel(PageEmitContext ctx)
+    {
+        var count = ctx.EnsureProperty("ClickCount");
+        count.TypeName = "int";
+        count.TalkDSLDefault = "0";
+        var status = ctx.EnsureProperty("ClickStatus");
+        status.TalkDSLDefault = "'0 button clicks'";
+    }
+
+    private static void EnsureImageButtonClickCounterModel(PageEmitContext ctx)
+    {
+        // Dedicated keys — avoid colliding with Button demo #clickCount/#clickStatus in a shared shell model.
+        var count = ctx.EnsureProperty("ImageButtonClickCount");
+        count.TypeName = "int";
+        count.TalkDSLDefault = "0";
+        var status = ctx.EnsureProperty("ImageButtonClickStatus");
+        status.TalkDSLDefault = "'0 ImageButton clicks'";
+    }
+
+    private static void EmitButtonClickCounterUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (!emittedBranches.Add("buttonClicked"))
+            return;
+
+        sb.AppendLine("        #buttonClicked -> [");
+        sb.AppendLine("            | next count status |");
+        sb.AppendLine("            count := model at: #clickCount.");
+        sb.AppendLine("            (count == nil) ifTrue: [ count := 0 ].");
+        sb.AppendLine("            count := (count asInteger) + 1.");
+        sb.AppendLine("            status := (count asString) , ' button click' , (count = 1 ifTrue: [ '' ] ifFalse: [ 's' ]).");
+        sb.AppendLine("            next := model at: #clickCount putImmutable: count.");
+        sb.AppendLine("            next at: #clickStatus putImmutable: status");
+        sb.AppendLine("        ].");
+    }
+
+    private static void EmitImageButtonClickCounterUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (!emittedBranches.Add("imageButtonClicked"))
+            return;
+
+        sb.AppendLine("        #imageButtonClicked -> [");
+        sb.AppendLine("            | next count status |");
+        sb.AppendLine("            count := model at: #imageButtonClickCount.");
+        sb.AppendLine("            (count == nil) ifTrue: [ count := 0 ].");
+        sb.AppendLine("            count := (count asInteger) + 1.");
+        sb.AppendLine("            status := (count asString) , ' ImageButton click' , (count = 1 ifTrue: [ '' ] ifFalse: [ 's' ]).");
+        sb.AppendLine("            next := model at: #imageButtonClickCount putImmutable: count.");
+        sb.AppendLine("            next at: #imageButtonClickStatus putImmutable: status");
+        sb.AppendLine("        ].");
+    }
+
+    private static bool TreeHasButtonClickCounter(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals("Button", StringComparison.OrdinalIgnoreCase) &&
+            node.Attributes.TryGetValue("Clicked", out var clicked) &&
+            clicked.Contains("ButtonClicked", StringComparison.OrdinalIgnoreCase) &&
+            !clicked.Contains("ImageButtonClicked", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (node.Attributes.TryGetValue("Text", out var text) &&
+            Regex.IsMatch(text.Trim(), @"^\d+\s+button\s+clicks?$", RegexOptions.IgnoreCase))
+            return true;
+        foreach (var child in node.Children)
+        {
+            if (TreeHasButtonClickCounter(child))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool TreeHasImageButtonClickCounter(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals("ImageButton", StringComparison.OrdinalIgnoreCase) &&
+            node.Attributes.TryGetValue("Clicked", out var clicked) &&
+            clicked.Contains("ImageButtonClicked", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (node.Attributes.TryGetValue("Text", out var text) &&
+            Regex.IsMatch(text.Trim(), @"^\d+\s+ImageButton\s+clicks?$", RegexOptions.IgnoreCase))
+            return true;
+        foreach (var child in node.Children)
+        {
+            if (TreeHasImageButtonClickCounter(child))
+                return true;
+        }
+        return false;
+    }
+
+    private static void EnsureRadioButtonChoiceLabelsModel(PageEmitContext ctx)
+    {
+        var colorChoice = ctx.EnsureProperty("ColorChoice");
+        colorChoice.TalkDSLDefault = "''";
+        var fruitChoice = ctx.EnsureProperty("FruitChoice");
+        fruitChoice.TalkDSLDefault = "''";
+        var colorStatus = ctx.EnsureProperty("ColorStatus");
+        colorStatus.TalkDSLDefault = "'You have chosen:'";
+        var fruitStatus = ctx.EnsureProperty("FruitStatus");
+        fruitStatus.TalkDSLDefault = "'You have chosen:'";
+    }
+
+    private static void EmitRadioButtonChoiceLabelsUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (emittedBranches.Add("selectColorChoice"))
+        {
+            sb.AppendLine("        #selectColorChoice -> [");
+            sb.AppendLine("            | next choice |");
+            sb.AppendLine("            choice := (msg at: #value) asString.");
+            sb.AppendLine("            next := model at: #colorChoice putImmutable: choice.");
+            sb.AppendLine("            next at: #colorStatus putImmutable: ('You have chosen: ' , choice)");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("selectFruitChoice"))
+        {
+            sb.AppendLine("        #selectFruitChoice -> [");
+            sb.AppendLine("            | next choice |");
+            sb.AppendLine("            choice := (msg at: #value) asString.");
+            sb.AppendLine("            next := model at: #fruitChoice putImmutable: choice.");
+            sb.AppendLine("            next at: #fruitStatus putImmutable: ('You have chosen: ' , choice)");
+            sb.AppendLine("        ].");
+        }
+    }
+
+    private static bool TreeHasRadioButtonChoiceLabels(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals("RadioButton", StringComparison.OrdinalIgnoreCase) &&
+            node.Attributes.TryGetValue("CheckedChanged", out var handler) &&
+            (handler.Contains("ColorsRadioButton", StringComparison.OrdinalIgnoreCase) ||
+             handler.Contains("FruitsRadioButton", StringComparison.OrdinalIgnoreCase)))
+            return true;
+        if (node.Attributes.TryGetValue("Text", out var text) &&
+            text.Trim().StartsWith("You have chosen:", StringComparison.OrdinalIgnoreCase))
+            return true;
+        foreach (var child in node.Children)
+        {
+            if (TreeHasRadioButtonChoiceLabels(child))
+                return true;
+        }
+        return false;
+    }
+
+    private static void EnsureSearchBarPropertySearchModel(PageEmitContext ctx)
+    {
+        var query = ctx.EnsureProperty("SearchQuery");
+        query.TalkDSLDefault = "''";
+        var results = ctx.EnsureProperty("SearchResults");
+        results.TalkDSLDefault =
+            "'Results appear here. Try searching for Color or Margin.'";
+    }
+
+    private static void EmitSearchBarPropertySearchUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (emittedBranches.Add("setSearchQuery"))
+        {
+            sb.AppendLine("        #setSearchQuery -> [");
+            sb.AppendLine("            model at: #searchQuery putImmutable: (msg at: #value) asString");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("search"))
+        {
+            sb.AppendLine("        #search -> [");
+            sb.AppendLine("            model at: #searchResults putImmutable: ((model at: #searchQuery) asString searchMauiProperties)");
+            sb.AppendLine("        ].");
+        }
+    }
+
+    private static bool TreeHasSearchBarPropertySearch(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals("SearchBar", StringComparison.OrdinalIgnoreCase) &&
+            node.Attributes.TryGetValue("SearchButtonPressed", out var handler) &&
+            handler.Contains("SearchBar", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (TryXamlNameModelKey(node, out var name) &&
+            name.Equals("resultsLabel", StringComparison.OrdinalIgnoreCase))
+            return true;
+        foreach (var child in node.Children)
+        {
+            if (TreeHasSearchBarPropertySearch(child))
+                return true;
+        }
+        return false;
     }
 
     private static void EmitEasingGalleryUpdateBranches(
@@ -1976,6 +2211,49 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 {
                     textExpr = "(model at: #timeText) asString";
                 }
+                else if (ctx.HasButtonClickCounter &&
+                         (Regex.IsMatch(
+                              textExpr.Trim('\''),
+                              @"^\d+\s+button\s+clicks?$",
+                              RegexOptions.IgnoreCase) ||
+                          (TryXamlNameModelKey(node, out var clickLabel) &&
+                           clickLabel.Equals("label", StringComparison.OrdinalIgnoreCase))))
+                {
+                    textExpr =
+                        "(((model at: #clickStatus) == nil) ifTrue: [ '0 button clicks' ] ifFalse: [ (model at: #clickStatus) asString ])";
+                }
+                else if (ctx.HasImageButtonClickCounter &&
+                         (Regex.IsMatch(
+                              textExpr.Trim('\''),
+                              @"^\d+\s+ImageButton\s+clicks?$",
+                              RegexOptions.IgnoreCase) ||
+                          (TryXamlNameModelKey(node, out var imgClickLabel) &&
+                           imgClickLabel.Equals("label", StringComparison.OrdinalIgnoreCase))))
+                {
+                    textExpr =
+                        "(((model at: #imageButtonClickStatus) == nil) ifTrue: [ '0 ImageButton clicks' ] ifFalse: [ (model at: #imageButtonClickStatus) asString ])";
+                }
+                else if (ctx.HasRadioButtonChoiceLabels &&
+                         TryXamlNameModelKey(node, out var choiceLabelName))
+                {
+                    if (choiceLabelName.Equals("colorLabel", StringComparison.OrdinalIgnoreCase))
+                    {
+                        textExpr =
+                            "(((model at: #colorStatus) == nil) ifTrue: [ 'You have chosen:' ] ifFalse: [ (model at: #colorStatus) asString ])";
+                    }
+                    else if (choiceLabelName.Equals("fruitLabel", StringComparison.OrdinalIgnoreCase))
+                    {
+                        textExpr =
+                            "(((model at: #fruitStatus) == nil) ifTrue: [ 'You have chosen:' ] ifFalse: [ (model at: #fruitStatus) asString ])";
+                    }
+                }
+                else if (ctx.HasSearchBarPropertySearch &&
+                         TryXamlNameModelKey(node, out var searchResultsLabel) &&
+                         searchResultsLabel.Equals("resultsLabel", StringComparison.OrdinalIgnoreCase))
+                {
+                    textExpr =
+                        "(((model at: #searchResults) == nil) ifTrue: [ 'Results appear here. Try searching for Color or Margin.' ] ifFalse: [ (model at: #searchResults) asString ])";
+                }
                 if (node.Attributes.TryGetValue("TextTransform", out var transform) &&
                     transform.Equals("Uppercase", StringComparison.OrdinalIgnoreCase) &&
                     textExpr.Length >= 2 && textExpr[0] == '\'')
@@ -2125,7 +2403,19 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             {
                 if (node.ElementName.Equals("SearchBar", StringComparison.OrdinalIgnoreCase))
                     cascades.Add("searchBar");
-                if (node.Bindings.TryGetValue("Text", out var textBinding) && textBinding.Path != ".")
+                // MAUI Editor → multiline TextField (AcceptsReturn + top-aligned caret).
+                if (el.Equals("Editor", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("multiline: true");
+                if (ctx.HasSearchBarPropertySearch &&
+                    node.ElementName.Equals("SearchBar", StringComparison.OrdinalIgnoreCase))
+                {
+                    cascades.Insert(0, "text: (model at: #searchQuery) asString");
+                    cascades.Add(
+                        "onChange: [ :val | dispatch value: #{ #type -> #setSearchQuery. #value -> val } ]");
+                    cascades.Add("onSubmit: [ dispatch value: #search ]");
+                    cascades.Add("focusKey: #searchQuery");
+                }
+                else if (node.Bindings.TryGetValue("Text", out var textBinding) && textBinding.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(textBinding.Path);
                     var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
@@ -2184,7 +2474,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 if (node.Attributes.TryGetValue("nextFocusKey", out var nextFocusKey) &&
                     !string.IsNullOrWhiteSpace(nextFocusKey))
                     cascades.Add($"nextFocusKey: #{MauiNaming.ToCamelCase(nextFocusKey)}");
-                AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
+                // Property-search SearchBar already owns onChange/onSubmit.
+                if (!(ctx.HasSearchBarPropertySearch &&
+                      node.ElementName.Equals("SearchBar", StringComparison.OrdinalIgnoreCase)))
+                    AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
                 AppendHoistedAnimations(node, cascades);
                 break;
             }
@@ -2291,6 +2584,14 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
             case "RadioButton":
             {
+                var radioLabel = ResolveTextExpression(node, ctx, fallback: "");
+                if (radioLabel == "''" && node.Attributes.TryGetValue("Content", out var contentLit))
+                    radioLabel = MauiNaming.EscapeSmalltalkString(
+                        contentLit.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
+                var contentPlain = radioLabel.Length >= 2 && radioLabel[0] == '\''
+                    ? radioLabel.Trim('\'').Replace("''", "'")
+                    : "";
+
                 if (node.Bindings.TryGetValue("IsChecked", out var radioChecked) && radioChecked.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(radioChecked.Path, isBoolean: true);
@@ -2298,6 +2599,21 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     cascades.Insert(0, $"isChecked: (model at: #{prop.Key})");
                     cascades.Add(
                         $"onChange: [ :on | (on == true) ifTrue: [ dispatch value: #{{ #type -> #{setterSym}. #value -> true }} ] ]");
+                }
+                else if (ctx.HasRadioButtonChoiceLabels &&
+                         node.Attributes.TryGetValue("CheckedChanged", out var checkedHandler) &&
+                         !string.IsNullOrWhiteSpace(contentPlain))
+                {
+                    var choiceKey = checkedHandler.Contains("Fruit", StringComparison.OrdinalIgnoreCase)
+                        ? "fruitChoice"
+                        : "colorChoice";
+                    var msgSym = checkedHandler.Contains("Fruit", StringComparison.OrdinalIgnoreCase)
+                        ? "selectFruitChoice"
+                        : "selectColorChoice";
+                    cascades.Insert(0,
+                        $"isChecked: (((model at: #{choiceKey}) asString) = {MauiNaming.EscapeSmalltalkString(contentPlain)})");
+                    cascades.Add(
+                        $"onChange: [ :on | (on == true) ifTrue: [ dispatch value: #{{ #type -> #{msgSym}. #value -> {MauiNaming.EscapeSmalltalkString(contentPlain)} }} ] ]");
                 }
                 else if (node.Attributes.TryGetValue("IsChecked", out var litChecked) &&
                          litChecked.Equals("True", StringComparison.OrdinalIgnoreCase))
@@ -2309,10 +2625,6 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     cascades.Insert(0, "isChecked: false");
                 }
 
-                var radioLabel = ResolveTextExpression(node, ctx, fallback: "");
-                if (radioLabel == "''" && node.Attributes.TryGetValue("Content", out var contentLit))
-                    radioLabel = MauiNaming.EscapeSmalltalkString(
-                        contentLit.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ').Trim());
                 if (radioLabel != "''" && !cascades.Any(c => c.StartsWith("text:", StringComparison.Ordinal)))
                     cascades.Add($"text: {radioLabel}");
 
@@ -2320,7 +2632,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     !string.IsNullOrWhiteSpace(groupName))
                     cascades.Add($"group: {MauiNaming.EscapeSmalltalkString(groupName)}");
 
-                AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
+                if (!cascades.Any(c => c.StartsWith("onChange:", StringComparison.Ordinal)))
+                    AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
                 diagnostics.Add(new MauiMigrationDiagnostic(
                     MauiDiagnosticSeverity.Info,
                     node.SourceFile,
@@ -2530,7 +2843,13 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 }
                 else if (node.Attributes.TryGetValue("Source", out var imgBtnLit))
                     cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(imgBtnLit)}");
-                AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
+                if (node.Attributes.TryGetValue("Clicked", out var imgBtnClicked))
+                {
+                    var sym = MapClickedHandlerSymbol(imgBtnClicked);
+                    cascades.Add($"onTap: [ dispatch value: #{sym} ]");
+                }
+                else
+                    AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                 AppendHoistedAnimations(node, cascades);
                 break;
             }
@@ -5147,15 +5466,22 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             return;
         }
 
+        // ControlGallery PickerDemo: inline <Picker.Items><x:String>Aqua</x:String>…
+        if (TryGetInlinePickerItems(node, out var inlineItems) && inlineItems.Count > 0)
+        {
+            SeedInlinePickerColorBox(ctx, inlineItems);
+            return;
+        }
+
         // ColorsConverter / unbound Picker — seed color names + metrics.
-        var colorNames = ctx.EnsureProperty("ColorNames", isCollection: true);
-        colorNames.TalkDSLDefault = "'' mauiColorNames";
-        var selectedColor = ctx.EnsureProperty("SelectedColor");
-        selectedColor.TalkDSLDefault = "'MediumOrchid'";
+        var colorNamesFallback = ctx.EnsureProperty("ColorNames", isCollection: true);
+        colorNamesFallback.TalkDSLDefault = "'' mauiColorNames";
+        var selectedColorFallback = ctx.EnsureProperty("SelectedColor");
+        selectedColorFallback.TalkDSLDefault = "'MediumOrchid'";
         var metrics = ctx.EnsureProperty("Metrics");
         metrics.TalkDSLDefault = "'MediumOrchid' colorConverterMetrics";
-        var bg = ctx.EnsureProperty("BackgroundColor");
-        bg.TalkDSLDefault = "(('MediumOrchid' colorConverterMetrics) at: #hex)";
+        var bgFallback = ctx.EnsureProperty("BackgroundColor");
+        bgFallback.TalkDSLDefault = "(('MediumOrchid' colorConverterMetrics) at: #hex)";
         EnsureFlyoutCommand(
             ctx,
             "SelectColorCommand",
@@ -5252,6 +5578,20 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             return;
         }
 
+        // Inline Picker.Items (ControlGallery color list) before ColorsConverter fallback.
+        if (TryGetInlinePickerItems(node, out var inlineCascades) && inlineCascades.Count > 0)
+        {
+            SeedInlinePickerColorBox(ctx, inlineCascades);
+            cascades.Insert(0, "items: (model at: #colorNames)");
+            cascades.Add("selectedItem: (model at: #selectedColor)");
+            if (node.Attributes.TryGetValue("Title", out var pickerTitle) &&
+                !string.IsNullOrWhiteSpace(pickerTitle))
+                cascades.Add($"title: {MauiNaming.EscapeSmalltalkString(pickerTitle.Trim())}");
+            cascades.Add(
+                "onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ]");
+            return;
+        }
+
         // ColorsConverter default
         var colorNames = ctx.EnsureProperty("ColorNames", isCollection: true);
         colorNames.TalkDSLDefault = "'' mauiColorNames";
@@ -5268,6 +5608,43 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             new SetPropertyOp("backgroundColor", "((model at: #metrics) at: #hex)"));
         cascades.Add(
             "onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ]");
+    }
+
+    private static void SeedInlinePickerColorBox(PageEmitContext ctx, IReadOnlyList<string> inlineItems)
+    {
+        var colorNames = ctx.EnsureProperty("ColorNames", isCollection: true);
+        colorNames.TalkDSLDefault = FormatSmalltalkStringArray(inlineItems);
+        var selectedColor = ctx.EnsureProperty("SelectedColor");
+        selectedColor.TalkDSLDefault = "''";
+        var bg = ctx.EnsureProperty("BackgroundColor");
+        bg.TalkDSLDefault = "'#000000'";
+        EnsureFlyoutCommand(
+            ctx,
+            "SelectColorCommand",
+            "selectColor",
+            new SetPropertyOp("selectedColor", "(msg at: #value) asString"),
+            new SetPropertyOp(
+                "backgroundColor",
+                "(((msg at: #value) asString colorConverterMetrics) at: #hex)"));
+    }
+
+    private static bool TryGetInlinePickerItems(MauiXamlNode node, out List<string> items)
+    {
+        items = new List<string>();
+        if (!node.Attributes.TryGetValue("Items", out var raw) || string.IsNullOrWhiteSpace(raw))
+            return false;
+        foreach (var line in raw.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!string.IsNullOrWhiteSpace(line))
+                items.Add(line);
+        }
+        return items.Count > 0;
+    }
+
+    private static string FormatSmalltalkStringArray(IReadOnlyList<string> items)
+    {
+        var parts = items.Select(MauiNaming.EscapeSmalltalkString);
+        return "#(" + string.Join(" ", parts) + ")";
     }
 
     /// <summary>

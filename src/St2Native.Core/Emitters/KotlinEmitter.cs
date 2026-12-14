@@ -1655,6 +1655,34 @@ fun ssAsLowercase(value: Any?): String = ssAsString(value).lowercase()
 fun ssTryParseFloat(value: Any?): Double? =
     ssAsString(value).trim().toDoubleOrNull()
 
+/** ControlGallery SearchBarDemoPage — curated MAUI property name search (Live parity). */
+fun ssSearchMauiProperties(value: Any?): String {
+    val q = ssAsString(value).trim()
+    if (q.isEmpty()) return "No .NET MAUI properties with the name of  were found"
+    val catalog = listOf(
+        "VisualElement" to ("Margin" to "Thickness"),
+        "View" to ("Margin" to "Thickness"),
+        "BoxView" to ("Color" to "Color"),
+        "CheckBox" to ("Color" to "Color"),
+        "ActivityIndicator" to ("Color" to "Color"),
+        "Label" to ("TextColor" to "Color"),
+        "Button" to ("TextColor" to "Color"),
+        "Entry" to ("TextColor" to "Color"),
+        "Frame" to ("BorderColor" to "Color"),
+        "ProgressBar" to ("ProgressColor" to "Color")
+    )
+    val hits = catalog.filter { it.second.first == q }
+    if (hits.isEmpty()) return "No .NET MAUI properties with the name of $q were found"
+    return buildString {
+        append("The ")
+        hits.forEachIndexed { i, hit ->
+            append("${hit.first} type defines a property named $q of type ${hit.second.second}")
+            if (i < hits.lastIndex) append("; and the ")
+        }
+        append('.')
+    }
+}
+
 /** MAUI StringFormat='{0:C}' (en-US). */
 fun ssAsCurrency(value: Any?): String =
     java.text.NumberFormat.getCurrencyInstance(java.util.Locale.US).format(ssDouble(value))
@@ -2652,6 +2680,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "asString") return $"ssAsString({kotlinReceiver})";
             if (selector == "asCurrency") return $"ssAsCurrency({kotlinReceiver})";
             if (selector == "tryParseFloat") return $"ssTryParseFloat({kotlinReceiver})";
+            if (selector == "searchMauiProperties") return $"ssSearchMauiProperties({kotlinReceiver})";
             if (selector == "asLowercase") return $"ssAsLowercase({kotlinReceiver})";
             if (selector == "not") return $"ssNot({kotlinReceiver})";
             if (selector == "asUppercase") return $"ssAsUppercase({kotlinReceiver})";

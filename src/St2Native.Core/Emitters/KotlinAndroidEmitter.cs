@@ -476,6 +476,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -1464,15 +1465,22 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 modifier = labelMod
             )
         }
-        ""Image"" -> {
+        ""Image"", ""ImageButton"" -> {
+            // HOST_PARITY: ImageHeightOnlyAspect — height-only keeps width free (Uniform / Fit).
             val source = node.stringProp(""source"", """")
             val hasW = node.prop(""width"") != null
             val hasH = node.prop(""height"") != null
             val w = node.doubleProp(""width"", 44.0).dp
             val h = node.doubleProp(""height"", 44.0).dp
+            val onTap = node.prop(""onTap"")
             val imageBox = Modifier
                 .then(if (hasW) Modifier.width(w) else Modifier)
                 .then(if (hasH) Modifier.height(h) else if (!hasW) Modifier.height(h) else Modifier)
+                .then(
+                    if (onTap != null)
+                        Modifier.clickable { ssCallBlock(onTap); onChanged() }
+                    else Modifier
+                )
             val scale = if (node.stringProp(""aspect"").lowercase().contains(""fill"")) ContentScale.Crop else ContentScale.Fit
             if (source.startsWith(""http://"") || source.startsWith(""https://"")) {
                 var remote by remember(source) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -1658,6 +1666,9 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val onChange = node.prop(""onChange"")
             val onSubmit = node.prop(""onSubmit"")
             val selectAll = node.boolProp(""selectAllOnFocus"")
+            // MAUI Editor → multiline: true (AcceptsReturn + top-aligned text).
+            // HOST_PARITY: EditorMultilineTop
+            val isMultiline = node.boolProp(""multiline"") || node.boolProp(""acceptsReturn"")
             val idleBorder = parseComposeColor(node.colorProp(""borderColor"") ?: node.colorProp(""stroke""))
             val focusBorderProp = parseComposeColor(node.colorProp(""focusBorderColor""))
             // MAUI Entry BorderStyle.None: no idle stroke; dark focus ring unless focusBorderColor: set.
@@ -1673,6 +1684,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             // Always hide Material underline — TalkDSL owns the stroke (focus-only by default).
             val hideIndicator = true
             // Keep Compose text in sync when MVU model text changes (without clobbering selection).
+            // HOST_PARITY: SearchBarTextFieldInPlacePatch — remember(tfv) retains focus across onChange.
             LaunchedEffect(modelText) {
                 if (modelText != tfv.text) {
                     tfv = TextFieldValue(modelText, TextRange(modelText.length))
@@ -1693,13 +1705,14 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 onChanged()
             }
             fun isSubmitKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean =
-                (e.key == Key.Enter || e.key == Key.NumPadEnter) &&
+                !isMultiline &&
+                    (e.key == Key.Enter || e.key == Key.NumPadEnter) &&
                     (e.type == KeyEventType.KeyUp || e.type == KeyEventType.KeyDown)
             TextField(
                 value = tfv,
                 onValueChange = { incoming ->
-                    // Soft keyboards / adb sometimes insert '\n' instead of IME Done.
-                    if (incoming.text.contains('\n') || incoming.text.contains('\r')) {
+                    // Soft keyboards / adb sometimes insert '\n' instead of IME Done (Entry only).
+                    if (!isMultiline && (incoming.text.contains('\n') || incoming.text.contains('\r'))) {
                         val cleaned = incoming.text.replace(""\r"", """").replace(""\n"", """")
                         tfv = incoming.copy(text = cleaned, selection = TextRange(cleaned.length))
                         if (onChange != null) ssCallBlock(onChange, cleaned)
@@ -1728,9 +1741,11 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     color = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
                         ?: Color(0xFF1C1C1E)
                 ),
-                singleLine = true,
+                singleLine = !isMultiline,
                 keyboardOptions = KeyboardOptions(
-                    imeAction = ImeAction.Done,
+                    imeAction = if (isMultiline) ImeAction.Default
+                        else if (node.boolProp(""searchBar"")) ImeAction.Search
+                        else ImeAction.Done,
                     keyboardType = KeyboardType.Text
                 ),
                 keyboardActions = KeyboardActions(
@@ -1743,6 +1758,20 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 shape = RoundedCornerShape(node.doubleProp(""cornerRadius"", if (node.boolProp(""searchBar"")) 20.0 else 0.0).dp),
                 leadingIcon = if (node.boolProp(""searchBar"")) {
                     { Text(""⌕"", color = Color(0xFF8E8E93)) }
+                } else null,
+                // HOST_PARITY: SearchBarClearButton — trailing Clear (×) when text is present.
+                trailingIcon = if (node.boolProp(""searchBar"") && tfv.text.isNotEmpty()) {
+                    {
+                        Text(
+                            ""✕"",
+                            color = Color(0xFF8E8E93),
+                            modifier = Modifier.clickable {
+                                tfv = TextFieldValue("""", TextRange(0))
+                                if (onChange != null) ssCallBlock(onChange, """")
+                                onChanged()
+                            }
+                        )
+                    }
                 } else null,
                 colors = if (hideIndicator) {
                     val fieldBg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.White
@@ -1764,6 +1793,8 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     .then(
                         if (node.prop(""height"") != null && !node.boolProp(""searchBar""))
                             Modifier.height(node.doubleProp(""height"").dp)
+                        else if (isMultiline)
+                            Modifier.heightIn(min = 120.dp).fillMaxHeight()
                         else Modifier
                     )
                     .onFocusChanged { st -> focused = st.isFocused }

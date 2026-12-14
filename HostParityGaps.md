@@ -25,7 +25,31 @@ Gaps: 0
 - **Swift:** present
 - **Kotlin:** present
 
+## CardBackgroundBrush
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
 ## NavigationPageSlide
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## BorderAsymmetricCornerRadius
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## EditorMultilineTop
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## ImageHeightOnlyAspect
 
 - **Live:** present
 - **Swift:** present

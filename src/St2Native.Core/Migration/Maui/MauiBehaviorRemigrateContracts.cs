@@ -94,6 +94,33 @@ public static class MauiBehaviorRemigrateContracts
             ["RadioButton new", "isChecked:", "group:", "text:"],
             []),
         new(
+            "RadioButtonChoiceLabels",
+            [
+                "#selectColorChoice -> [",
+                "#selectFruitChoice -> [",
+                "#colorStatus",
+                "#fruitStatus",
+                "You have chosen:",
+                "onChange: [ :on | (on == true) ifTrue: [ dispatch value: #{ #type -> #selectColorChoice. #value -> 'Red' } ] ]",
+                "group: 'colors'",
+                "group: 'fruits'"
+            ],
+            ["selectColorChoice", "selectFruitChoice"]),
+        new(
+            "SearchBarPropertySearch",
+            [
+                "#searchQuery",
+                "#searchResults",
+                "#setSearchQuery -> [",
+                "#search -> [",
+                "searchMauiProperties",
+                "searchBar",
+                "focusKey: #searchQuery",
+                "onSubmit: [ dispatch value: #search ]",
+                "Results appear here. Try searching for Color or Margin."
+            ],
+            ["setSearchQuery", "search"]),
+        new(
             "TouchBehavior",
             ["onTap:", "onLongPress:", "animateOnTap:", "hoveredScale:", "hoveredBackgroundColor:"],
             ["increaseTouchCount", "increaseLongPressCount"]),
@@ -884,6 +911,56 @@ public static class MauiBehaviorRemigrateContracts
                 "Fixed 100x100"
             ],
             []),
+        new(
+            "LabelColorResourceName",
+            [
+                "text: 'Green'",
+                "text: 'Blue'",
+                "backgroundColor: '#16A34A'",
+                "backgroundColor: '#3B82F6'"
+            ],
+            []),
+        new(
+            "ButtonClickCounter",
+            [
+                "#buttonClicked -> [",
+                "#clickCount",
+                "#clickStatus",
+                "button click",
+                "Click Me!",
+                "onTap: [ dispatch value: #buttonClicked ]"
+            ],
+            []),
+        new(
+            "EditorMultiline",
+            [
+                "multiline: true",
+                "Type as many lines as you like."
+            ],
+            []),
+        new(
+            "ImageButtonClickCounter",
+            [
+                "#imageButtonClicked -> [",
+                "#imageButtonClickCount",
+                "#imageButtonClickStatus",
+                "ImageButton click",
+                "dotnet_bot.png",
+                "height: 160",
+                "onTap: [ dispatch value: #imageButtonClicked ]"
+            ],
+            []),
+        new(
+            "PickerColorItems",
+            [
+                "#('Aqua'",
+                "title: 'Color'",
+                "items: (model at: #colorNames)",
+                "onSelect: [ :item | dispatch value: #{ #type -> #selectColor. #value -> item asString } ]",
+                "colorConverterMetrics",
+                "#backgroundColor"
+            ],
+            ["selectColor"]),
         new(
             "SizedCardZeroPadding",
             [
