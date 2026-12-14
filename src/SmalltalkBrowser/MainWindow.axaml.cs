@@ -2367,14 +2367,10 @@ public class LiveDesktopAppWindow : Window
                 {
                     var only = node.Children[0];
                     cardContent = BuildControl(only);
-                    // An explicit width (progress fill) must stay left-aligned inside the track.
-                    // Other single children still stretch so DockPanel fill keeps working.
-                    if (TryGetDoubleProp(only, "width", out _))
-                        cardContent.HorizontalAlignment = HorizontalAlignment.Left;
-                    else
-                        cardContent.HorizontalAlignment = HorizontalAlignment.Stretch;
-                    if (!TryGetDoubleProp(only, "height", out _))
-                        cardContent.VerticalAlignment = VerticalAlignment.Stretch;
+                    // Honor explicit alignment:/verticalAlignment: (MAUI Border HorizontalOptions /
+                    // VerticalOptions). Width-only children pack start (progress fills). Otherwise
+                    // stretch so DockPanel LastChildFill still works.
+                    ApplyCardChildAlignment(only, cardContent);
                 }
                 else
                 {
@@ -2426,10 +2422,11 @@ public class LiveDesktopAppWindow : Window
                     // MAUI ContentView / frame: white surface, light hairline (unless touch chrome).
                     Background = cardBg,
                     Padding = cardPad,
-                    CornerRadius = new Avalonia.CornerRadius(GetDoubleProp(node, "cornerRadius", 4)),
+                    CornerRadius = ParseCornerRadiusProp(GetProp(node, "cornerRadius"), 4),
                     BorderBrush = cardBorderBrush,
                     BorderThickness = new Avalonia.Thickness(cardBorderThickness),
                     HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
+                    VerticalAlignment = ResolveVerticalAlignment(node, VerticalAlignment.Stretch),
                     Child = cardContent
                 };
                 if (TryBuildAvatarBoxShadow(node, out var cardShadow))
@@ -2452,7 +2449,7 @@ public class LiveDesktopAppWindow : Window
                     dashHost.Children.Add(BuildDashedStroke(
                         cardBorderBrush,
                         dashThickness,
-                        GetDoubleProp(node, "cornerRadius", 4),
+                        ParseCornerRadiusProp(GetProp(node, "cornerRadius"), 4).TopLeft,
                         dashArray));
                     control = dashHost;
                 }
@@ -7424,6 +7421,49 @@ public class LiveDesktopAppWindow : Window
             "stretch" or "fill" => HorizontalAlignment.Stretch,
             _ => fallback
         };
+    }
+
+    private static VerticalAlignment ResolveVerticalAlignment(
+        StWidgetNode node,
+        VerticalAlignment fallback)
+    {
+        var raw = GetProp(node, "verticalAlignment") is StSymbol sym
+            ? sym.Name
+            : (GetProp(node, "verticalAlignment") ?? GetProp(node, "vAlign"))?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(raw))
+            return fallback;
+        return raw.ToLowerInvariant() switch
+        {
+            "top" or "start" or "leading" => VerticalAlignment.Top,
+            "center" or "middle" => VerticalAlignment.Center,
+            "bottom" or "end" or "trailing" => VerticalAlignment.Bottom,
+            "stretch" or "fill" => VerticalAlignment.Stretch,
+            _ => fallback
+        };
+    }
+
+    /// <summary>
+    /// MAUI Border inside DemoSurface: HorizontalOptions/VerticalOptions must pack the child
+    /// (ControlGallery Border demo). Do not force Stretch when alignment: is set.
+    /// </summary>
+    private static void ApplyCardChildAlignment(StWidgetNode only, Control cardContent)
+    {
+        var hasWidth = TryGetDoubleProp(only, "width", out _);
+        var hasHeight = TryGetDoubleProp(only, "height", out _);
+        var hasAlign = GetProp(only, "alignment") is not null;
+        var hasVAlign = GetProp(only, "verticalAlignment") is not null || GetProp(only, "vAlign") is not null;
+
+        if (hasAlign)
+            cardContent.HorizontalAlignment = ResolveHorizontalAlignment(only, HorizontalAlignment.Center);
+        else if (hasWidth)
+            cardContent.HorizontalAlignment = HorizontalAlignment.Left;
+        else
+            cardContent.HorizontalAlignment = HorizontalAlignment.Stretch;
+
+        if (hasVAlign)
+            cardContent.VerticalAlignment = ResolveVerticalAlignment(only, VerticalAlignment.Center);
+        else if (!hasHeight)
+            cardContent.VerticalAlignment = VerticalAlignment.Stretch;
     }
 
     /// <summary>

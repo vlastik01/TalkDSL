@@ -170,6 +170,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("VerticalOptionsCenter", subjects);
         Assert.Contains("AutoStarAutoGridRow", subjects);
         Assert.Contains("SizedCardZeroPadding", subjects);
+        Assert.Contains("BorderAsymmetricCorner", subjects);
         Assert.Contains("ModalPageChrome", subjects);
     }
 
@@ -3258,6 +3259,30 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic partial class AvatarPage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
+            "BorderAsymmetricCorner" => (
+                "BorderPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.BorderPage">
+                    <Border Stroke="#F59E0B"
+                            StrokeThickness="4"
+                            Background="#7C5CFF"
+                            Padding="20,10"
+                            HorizontalOptions="Center"
+                            VerticalOptions="Center">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="40,0,0,40" />
+                        </Border.StrokeShape>
+                        <Label Text=".NET MAUI"
+                               TextColor="White"
+                               FontSize="18" />
+                    </Border>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class BorderPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
             // Catalog helper files are asserted via Shared after migrate copies them.
             "ModalPageChrome" => (
                 "MainPage",
@@ -3412,6 +3437,7 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("VerticalOptionsCenter", StringComparison.Ordinal) ||
             subject.Equals("AutoStarAutoGridRow", StringComparison.Ordinal) ||
             subject.Equals("SizedCardZeroPadding", StringComparison.Ordinal) ||
+            subject.Equals("BorderAsymmetricCorner", StringComparison.Ordinal) ||
             subject.Equals("ModalPageChrome", StringComparison.Ordinal))
         {
             if (subject.Equals("AutoStarAutoGridRow", StringComparison.Ordinal))

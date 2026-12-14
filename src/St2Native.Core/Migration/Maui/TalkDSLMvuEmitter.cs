@@ -2824,12 +2824,23 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
         if (TryExtractFirstNumber(node, "Spacing", out var spacing))
             cascades.Add($"spacing: {spacing}");
-        if (TryExtractFirstNumber(node, "CornerRadius", out var radius))
-            cascades.Add($"cornerRadius: {radius}");
+        // MAUI CornerRadius / StrokeShape RoundRectangle may be "40,0,0,40" (asymmetric).
+        if (node.Attributes.TryGetValue("CornerRadius", out var cornerRaw) &&
+            !string.IsNullOrWhiteSpace(cornerRaw))
+        {
+            if (cornerRaw.Contains(',', StringComparison.Ordinal))
+                cascades.Add($"cornerRadius: {MauiNaming.EscapeSmalltalkString(cornerRaw.Trim())}");
+            else if (TryExtractFirstNumber(node, "CornerRadius", out var radius))
+                cascades.Add($"cornerRadius: {radius}");
+        }
+        else if (TryExtractFirstNumber(node, "CornerRadius", out var radiusOnly))
+            cascades.Add($"cornerRadius: {radiusOnly}");
         if (TryExtractFirstNumber(node, "WidthRequest", out var width))
             cascades.Add($"width: {width}");
         if (TryExtractFirstNumber(node, "HeightRequest", out var height))
             cascades.Add($"height: {height}");
+        else if (TryExtractFirstNumber(node, "MinimumHeightRequest", out var minHeight))
+            cascades.Add($"height: {minHeight}");
 
         var hasOpacity = TryExtractFirstNumber(node, "Opacity", out var opacity);
         if (node.Attributes.TryGetValue("IsVisible", out var vis) &&

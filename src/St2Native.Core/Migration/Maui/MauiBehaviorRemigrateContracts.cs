@@ -867,6 +867,16 @@ public static class MauiBehaviorRemigrateContracts
                 "JD"
             ],
             []),
+        new(
+            "BorderAsymmetricCorner",
+            [
+                "cornerRadius: '40,0,0,40'",
+                "alignment: #center",
+                "verticalAlignment: #center",
+                "borderThickness: 4",
+                ".NET MAUI"
+            ],
+            []),
         // ShellFlyoutSample look (Flyout + Hamburger + hierarchy cards) is locked by
         // sibling ShellFlyoutSampleLogicTests + BundledResolvedGaps/AppShell.md catalog fill.
         // DisplayAlert / ActionSheet / Prompt: catalog fill locked by

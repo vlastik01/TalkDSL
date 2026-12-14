@@ -910,12 +910,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 {
                     var only = node.Children[0];
                     cardContent = BuildControl(only);
-                    if (only.TryGetDoubleProp("width", out _))
-                        cardContent.HorizontalAlignment = HorizontalAlignment.Left;
-                    else
-                        cardContent.HorizontalAlignment = HorizontalAlignment.Stretch;
-                    if (!only.TryGetDoubleProp("height", out _))
-                        cardContent.VerticalAlignment = VerticalAlignment.Stretch;
+                    ApplyDesktopCardChildAlignment(only, cardContent);
                 }
                 else
                 {
@@ -940,13 +935,15 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     Background = ParseDesktopCardBackgroundBrush(node)
                         ?? new SolidColorBrush(Color.Parse("#FFFFFF")),
                     Padding = new Thickness(node.DoubleProp("padding", sizedAvatar ? 0 : 16)),
-                    CornerRadius = new CornerRadius(node.DoubleProp("cornerRadius", 10)),
+                    CornerRadius = ParseDesktopCornerRadius(node.GetProp("cornerRadius"), 10),
                     BorderBrush = node.GetProp("borderColor") is null && node.GetProp("borderThickness") is null
                         ? new SolidColorBrush(Color.Parse("#C6C6C8"))
                         : ParseBrush(node.GetProp("borderColor")) ?? Brushes.Transparent,
                     BorderThickness = new Thickness(node.TryGetDoubleProp("borderThickness", out var cardBt)
                         ? cardBt
                         : (node.GetProp("borderColor") is null ? 1 : 0)),
+                    HorizontalAlignment = ResolveDesktopHorizontalAlignment(node, HorizontalAlignment.Stretch),
+                    VerticalAlignment = ResolveDesktopVerticalAlignment(node, VerticalAlignment.Stretch),
                     Child = cardContent
                 };
                 if (TryBuildDesktopAvatarBoxShadow(node, out var cardShadow) && control is Border cardFace)
@@ -3491,6 +3488,60 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             double.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bl))
             return new CornerRadius(Math.Max(0, tl), Math.Max(0, tr), Math.Max(0, br), Math.Max(0, bl));
         return new CornerRadius(fallback);
+    }
+
+    private static HorizontalAlignment ResolveDesktopHorizontalAlignment(
+        TalkDSLWidget node, HorizontalAlignment fallback)
+    {
+        var raw = node.GetProp("alignment") is TalkDSLSymbol sym
+            ? sym.Name
+            : node.GetProp("alignment")?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        return raw.ToLowerInvariant() switch
+        {
+            "leading" or "start" or "left" => HorizontalAlignment.Left,
+            "center" => HorizontalAlignment.Center,
+            "trailing" or "end" or "right" => HorizontalAlignment.Right,
+            "stretch" or "fill" => HorizontalAlignment.Stretch,
+            _ => fallback
+        };
+    }
+
+    private static VerticalAlignment ResolveDesktopVerticalAlignment(
+        TalkDSLWidget node, VerticalAlignment fallback)
+    {
+        var raw = node.GetProp("verticalAlignment") is TalkDSLSymbol sym
+            ? sym.Name
+            : (node.GetProp("verticalAlignment") ?? node.GetProp("vAlign"))?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        return raw.ToLowerInvariant() switch
+        {
+            "top" or "start" or "leading" => VerticalAlignment.Top,
+            "center" or "middle" => VerticalAlignment.Center,
+            "bottom" or "end" or "trailing" => VerticalAlignment.Bottom,
+            "stretch" or "fill" => VerticalAlignment.Stretch,
+            _ => fallback
+        };
+    }
+
+    private static void ApplyDesktopCardChildAlignment(TalkDSLWidget only, Control cardContent)
+    {
+        var hasWidth = only.TryGetDoubleProp("width", out _);
+        var hasHeight = only.TryGetDoubleProp("height", out _);
+        var hasAlign = only.GetProp("alignment") is not null;
+        var hasVAlign = only.GetProp("verticalAlignment") is not null || only.GetProp("vAlign") is not null;
+
+        if (hasAlign)
+            cardContent.HorizontalAlignment = ResolveDesktopHorizontalAlignment(only, HorizontalAlignment.Center);
+        else if (hasWidth)
+            cardContent.HorizontalAlignment = HorizontalAlignment.Left;
+        else
+            cardContent.HorizontalAlignment = HorizontalAlignment.Stretch;
+
+        if (hasVAlign)
+            cardContent.VerticalAlignment = ResolveDesktopVerticalAlignment(only, VerticalAlignment.Center);
+        else if (!hasHeight)
+            cardContent.VerticalAlignment = VerticalAlignment.Stretch;
     }
 
     private static bool IsTransparentBrush(IBrush brush)

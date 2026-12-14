@@ -1024,8 +1024,13 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             // A width-less card inside a row sizes to its text. The wrap pass
             // measures that text; the second pass locks the width so a 3px
             // underline fills the word and not the screen.
+            // MAUI Border HorizontalOptions=Center/End must wrap (ControlGallery Border demo).
+            val alignPack = node.stringProp(""alignment"").trimStart('#').lowercase()
+            val packHoriz = alignPack == ""center"" || alignPack == ""end"" || alignPack == ""trailing"" ||
+                alignPack == ""start"" || alignPack == ""leading"" || alignPack == ""left"" || alignPack == ""right""
             val widthMod = when {
                 node.prop(""width"") != null -> Modifier
+                packHoriz -> Modifier.wrapContentWidth()
                 wrapPass -> Modifier.wrapContentWidth()
                 else -> Modifier.fillMaxWidth()
             }
