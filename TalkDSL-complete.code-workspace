@@ -9,5 +9,12 @@
 			"path": "../maui-samples"
 		}
 	],
-	"settings": {}
+	"settings": {
+		"git.autoRepositoryDetection": true,
+		"git.repositoryScanMaxDepth": 1,
+		"git.scanRepositories": [
+			".",
+			"../maui-samples"
+		]
+	}
 }

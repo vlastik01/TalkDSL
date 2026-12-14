@@ -867,6 +867,8 @@ public static class MauiBehaviorRemigrateContracts
                 "JD"
             ],
             []),
+        // ShellFlyoutSample look (Flyout + Hamburger + hierarchy cards) is locked by
+        // sibling ShellFlyoutSampleLogicTests + BundledResolvedGaps/AppShell.md catalog fill.
         // DisplayAlert / ActionSheet / Prompt: catalog fill locked by
         // DisplayAlertActionSheetPromptBundledTests (migrate emits no hollow stubs yet).
     ];
