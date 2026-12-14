@@ -601,6 +601,18 @@ public static class MauiBehaviorRemigrateContracts
                 "easingPlayDone"
             ]),
         new(
+            "FlexLayoutColumnCard",
+            [
+                "DockPanel new",
+                "fillHeight",
+                "dock: #bottom",
+                "Learn more",
+                "seatedmonkey.jpg",
+                "Seated Monkey",
+                "orientation: #both"
+            ],
+            []),
+        new(
             "AnimationsHome",
             [
                 "backgroundBrushStart:",
@@ -859,6 +871,20 @@ public static class MauiBehaviorRemigrateContracts
             ],
             []),
         new(
+            "GridMixedTracks",
+            [
+                "Grid new",
+                "columnWidths: 'auto,*,100'",
+                "rowHeights: 'auto,*,100'",
+                "rowSpan: 2",
+                "columnSpan: 2",
+                "Autosized cell",
+                "Leftover space",
+                "Span 2 columns",
+                "Fixed 100x100"
+            ],
+            []),
+        new(
             "SizedCardZeroPadding",
             [
                 "width: 44",
@@ -875,6 +901,15 @@ public static class MauiBehaviorRemigrateContracts
                 "verticalAlignment: #center",
                 "borderThickness: 4",
                 ".NET MAUI"
+            ],
+            []),
+        new(
+            "AbsoluteLayout",
+            [
+                "AbsoluteLayout new",
+                "layoutBounds:",
+                "layoutFlags: #positionProportional",
+                "AbsoluteLayout"
             ],
             []),
         // ShellFlyoutSample look (Flyout + Hamburger + hierarchy cards) is locked by

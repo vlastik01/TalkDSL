@@ -46,4 +46,18 @@ public class HostParityReportTests
         Assert.True(brush.Kotlin);
         Assert.False(brush.IsGap);
     }
+
+    [Fact]
+    public void Border_asymmetric_corner_radius_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var corners = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "BorderAsymmetricCornerRadius");
+        Assert.True(corners.Live);
+        Assert.True(corners.Swift);
+        Assert.True(corners.Kotlin);
+        Assert.False(corners.IsGap);
+    }
 }

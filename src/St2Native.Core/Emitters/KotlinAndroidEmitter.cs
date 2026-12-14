@@ -1004,10 +1004,12 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             else
                 node.doubleProp(""strokeThickness"", 1.0)
             val defaultRadius = if (node.kind == ""Card"" || node.kind == ""Border"") 10.0 else 0.0
+            // HOST_PARITY: BorderAsymmetricCornerRadius
+            // MAUI CornerRadius string TL,TR,BL,BR → Compose topStart/topEnd/bottomEnd/bottomStart.
+            val shape = node.cornerShape(defaultRadius)
             val radius = node.doubleProp(""cornerRadius"", defaultRadius).dp
             val dashRaw = node.stringProp(""strokeDashArray"", """")
             val opacity = node.doubleProp(""opacity"", 1.0).toFloat().coerceIn(0f, 1f)
-            val shape = RoundedCornerShape(radius)
             val fixedTile = node.prop(""width"") != null && node.prop(""height"") != null
             val equal = node.boolProp(""equalChildren"")
             val onTap = node.prop(""onTap"")
@@ -2345,6 +2347,26 @@ private fun TalkDSLWidget.boxSize(): Modifier {
     if (prop(""width"") != null) m = m.width(doubleProp(""width"").dp)
     if (prop(""height"") != null) m = m.height(doubleProp(""height"").dp)
     return m
+}
+
+/**
+ * MAUI CornerRadius / RoundRectangle: uniform number or TL,TR,BL,BR list.
+ * Compose RoundedCornerShape uses topStart, topEnd, bottomEnd, bottomStart (LTR = TL,TR,BR,BL).
+ */
+private fun TalkDSLWidget.cornerShape(defaultRadius: Double = 0.0): RoundedCornerShape {
+    val raw = prop(""cornerRadius"") ?: return RoundedCornerShape(defaultRadius.dp)
+    val text = ssAsString(raw).trim().trim('\'')
+    val parts = text.split(',', ' ').mapNotNull { it.trim().toFloatOrNull() }
+    return when {
+        parts.size >= 4 -> RoundedCornerShape(
+            topStart = parts[0].dp,
+            topEnd = parts[1].dp,
+            bottomEnd = parts[3].dp,
+            bottomStart = parts[2].dp
+        )
+        parts.size == 1 -> RoundedCornerShape(parts[0].dp)
+        else -> RoundedCornerShape(defaultRadius.dp)
+    }
 }
 
 /** MAUI / Avalonia margin: number or 'left,top,right,bottom' / 'h,v'. */

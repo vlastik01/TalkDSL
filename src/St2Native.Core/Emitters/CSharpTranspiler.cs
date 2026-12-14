@@ -127,13 +127,25 @@ public sealed class TalkDSLWidget
     public bool TryGetDoubleProp(string key, out double value)
     {
         var raw = GetProp(key);
-        if (raw is not null)
+        if (raw is null)
         {
-            value = TalkDSLRuntime.Double(raw);
-            return true;
+            value = 0.0;
+            return false;
         }
-        value = 0.0;
-        return false;
+
+        // Multi-value strings ("40,0,0,40") are not scalars — callers use ParseDesktopCornerRadius.
+        if (raw is string s)
+        {
+            var t = s.Trim().Trim('\'', '"');
+            if (t.IndexOfAny([',', ' ']) >= 0)
+            {
+                value = 0.0;
+                return false;
+            }
+        }
+
+        value = TalkDSLRuntime.Double(raw);
+        return true;
     }
 
     public bool BoolProp(string key) => TalkDSLRuntime.Bool(GetProp(key));

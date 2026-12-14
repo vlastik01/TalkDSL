@@ -701,7 +701,13 @@ public static class BuiltInClassCatalog
                     "color"),
                 M("View", "verticalAlignment:", "layout", false,
                     "\"Cross-axis alignment inside HorizontalStack (#center, #top, #bottom, #stretch).\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "alignSymbol")
+                    "alignSymbol"),
+                M("View", "layoutBounds:", "layout", false,
+                    "\"MAUI AbsoluteLayout.LayoutBounds as 'x,y' or 'x,y,w,h' (proportional when layoutFlags: #positionProportional).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "boundsString"),
+                M("View", "layoutFlags:", "layout", false,
+                    "\"MAUI AbsoluteLayout.LayoutFlags (#positionProportional / PositionProportional).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "flagsSymbol")
             }),
 
         new(
@@ -763,6 +769,9 @@ public static class BuiltInClassCatalog
                 M("Grid", "rows:", "layout", false,
                     "\"Number of star rows.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "count"),
+                M("Grid", "rowHeights:", "layout", false,
+                    "\"Row tracks: auto,*,100 (star, pixel, or auto).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "trackList"),
                 M("Grid", "spacing:", "layout", false,
                     "\"Gap in px between rows and columns (MAUI RowSpacing / ColumnSpacing).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "pixels"),
@@ -974,6 +983,30 @@ public static class BuiltInClassCatalog
                     "pixels"),
                 M("Overlay", "height:", "sizing", false,
                     "\"Preferred overlay height (badge / same-cell Grid mode).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels")
+            }),
+
+        new(
+            Name: "AbsoluteLayout",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "minHeight width height",
+            Comment:
+                "MAUI AbsoluteLayout: children use layoutBounds: 'x,y' or 'x,y,w,h' and optional layoutFlags: #positionProportional. Live Avalonia Canvas host.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("AbsoluteLayout", "add:", "children", false,
+                    "\"Append a child positioned by layoutBounds: / layoutFlags:.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView"),
+                M("AbsoluteLayout", "minHeight:", "sizing", false,
+                    "\"Minimum host height so DemoSurface AbsoluteLayout demos fill remaining space.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("AbsoluteLayout", "width:", "sizing", false,
+                    "\"Fixed width (optional).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("AbsoluteLayout", "height:", "sizing", false,
+                    "\"Fixed height (optional).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "pixels")
             }),
 

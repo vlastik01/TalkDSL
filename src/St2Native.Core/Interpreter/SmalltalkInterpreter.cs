@@ -314,11 +314,25 @@ public class SmalltalkInterpreter
             if (selector == "notNil") return false;
             if (selector is "isNullOrEmpty" or "isNullOrWhiteSpace") return true;
             if (selector is "notNullOrEmpty" or "notNullOrWhiteSpace") return false;
+            // Standard Smalltalk nil guards used throughout Shared MVU apps.
+            if (selector == "ifNil:" && args.Length > 0)
+                return args[0] is StBlock nb ? nb.Value() : args[0];
+            if (selector == "ifNotNil:" && args.Length > 0)
+                return null;
+            if (selector == "ifNil:ifNotNil:" && args.Length > 1)
+                return args[0] is StBlock nb2 ? nb2.Value() : args[0];
+            if (selector == "asString") return "";
             return null;
         }
 
         if (selector == "isNil") return false;
         if (selector == "notNil") return true;
+        if (selector == "ifNil:" && args.Length > 0)
+            return receiver;
+        if (selector == "ifNotNil:" && args.Length > 0)
+            return args[0] is StBlock nnb ? nnb.Value(receiver) : args[0];
+        if (selector == "ifNil:ifNotNil:" && args.Length > 1)
+            return args[1] is StBlock nnb2 ? nnb2.Value(receiver) : args[1];
 
         if (receiver is SuperRef sref)
         {
@@ -760,6 +774,10 @@ public class SmalltalkInterpreter
             if (selector == "exp") return Math.Exp(Convert.ToDouble(receiver));
             if (selector == "sqrt") return Math.Sqrt(Convert.ToDouble(receiver));
             if (selector == "negated") return -Convert.ToDouble(receiver);
+            if (selector == "abs") return Math.Abs(Convert.ToDouble(receiver));
+            if (selector == "floor") return Math.Floor(Convert.ToDouble(receiver));
+            if (selector == "ceiling") return Math.Ceiling(Convert.ToDouble(receiver));
+            if (selector == "rounded") return Math.Round(Convert.ToDouble(receiver));
             if (selector == "to:" && args.Length > 0)
             {
                 int from = Convert.ToInt32(receiver);
@@ -1283,8 +1301,9 @@ public class SmalltalkInterpreter
             return EvalSingleMessageChain(recVal, expr[topKeywords[0].Start..].Trim(), env);
         }
 
+        // Longer ops before shorter ("//" before "/", Smalltalk "\\" modulo = two backslashes).
         // "=" after "==" / "~=" / "!=" so those are matched first (same as emitters).
-        foreach (var op in new[] { "==", "~=", "!=", ">=", "<=", "=", ">", "<", "+", "-", "*", "/", "," })
+        foreach (var op in new[] { "==", "~=", "!=", ">=", "<=", "//", "\\\\", "=", ">", "<", "+", "-", "*", "/", "," })
         {
             var opIdx = FindTopLevelBinaryOp(expr, op);
             if (opIdx > 0)
@@ -1366,6 +1385,13 @@ public class SmalltalkInterpreter
             "-" => (left is int && right is int) ? (int)(l - r) : l - r,
             "*" => (left is int && right is int) ? (int)(l * r) : l * r,
             "/" => r == 0 ? 0 : l / r,
+            // Smalltalk integer division / modulo (ControlGallery AbsoluteLayout bounce).
+            "//" => r == 0 ? 0 : (left is int && right is int)
+                ? Math.DivRem(Convert.ToInt32(left), Convert.ToInt32(right), out _)
+                : Math.Floor(l / r),
+            "\\\\" => r == 0 ? 0 : (left is int && right is int)
+                ? Convert.ToInt32(left) % Convert.ToInt32(right)
+                : l % r,
             ">" => l > r,
             "<" => l < r,
             ">=" => l >= r,

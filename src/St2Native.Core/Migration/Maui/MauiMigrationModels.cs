@@ -63,6 +63,8 @@ public sealed class MauiXamlNode
     public List<MauiXamlNode> Children { get; } = new();
     public int GridRow { get; set; }
     public int GridColumn { get; set; }
+    public int GridRowSpan { get; set; } = 1;
+    public int GridColumnSpan { get; set; } = 1;
     public bool HasItemTemplate { get; set; }
 
     /// <summary>CollectionView/ListView item template root (DataTemplate unwrapped).</summary>

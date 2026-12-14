@@ -1515,6 +1515,19 @@ public class LiveDesktopAppWindow : Window
         if (string.Equals(next.Kind, "TextField", StringComparison.Ordinal)
             && TryPatchTextFieldInPlace(control, next))
             return true;
+        // AbsoluteLayout bounce: only layoutBounds: change each tick — reposition in place.
+        if (string.Equals(next.Kind, "AbsoluteLayout", StringComparison.Ordinal)
+            && control is Grid absHost
+            && absHost.Tag is AbsoluteLayoutSurface absSurface
+            && WidgetPropsEqual(prev, next)
+            && prev.Children.Count == next.Children.Count
+            && absSurface.Entries.Count == next.Children.Count)
+        {
+            for (var i = 0; i < next.Children.Count; i++)
+                absSurface.Entries[i] = (absSurface.Entries[i].Control, next.Children[i]);
+            LayoutAbsoluteLayoutSurface(absHost, absSurface);
+            return true;
+        }
         if (!WidgetPropsEqual(prev, next))
             return false;
         if (prev.Children.Count != next.Children.Count && control is Grid)
@@ -1529,7 +1542,8 @@ public class LiveDesktopAppWindow : Window
 
         if (control is StackPanel or WrapPanel or Grid
             && control is Panel panel
-            && panel.Children.Count == prev.Children.Count)
+            && panel.Children.Count == prev.Children.Count
+            && control.Tag is not AbsoluteLayoutSurface)
         {
             ReconcilePanelChildren(panel, prev.Children, next.Children);
             return true;
@@ -1671,11 +1685,16 @@ public class LiveDesktopAppWindow : Window
     {
         if (a.Props.Count != b.Props.Count)
             return false;
-        if (!DiffValuesEqual(a.OnTap, b.OnTap) || !DiffValuesEqual(a.OnDismiss, b.OnDismiss))
+        // Ignore block captured env: each MVU paint builds a fresh NativeDispatchBlock, so
+        // ControlGallery #absTick (33ms) would otherwise rebuild the back button every frame
+        // and make #pop untappable.
+        if (!DiffValuesEqual(a.OnTap, b.OnTap, ignoreBlockEnv: true)
+            || !DiffValuesEqual(a.OnDismiss, b.OnDismiss, ignoreBlockEnv: true))
             return false;
         foreach (var kv in a.Props)
         {
-            if (!b.Props.TryGetValue(kv.Key, out var other) || !DiffValuesEqual(kv.Value, other))
+            if (!b.Props.TryGetValue(kv.Key, out var other)
+                || !DiffValuesEqual(kv.Value, other, ignoreBlockEnv: true))
                 return false;
         }
         return true;
@@ -2298,6 +2317,53 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "AbsoluteLayout":
+            {
+                // HOST_PARITY: AbsoluteLayout Canvas PositionProportional
+                // MAUI AbsoluteLayout → fill host + Canvas.SetLeft/Top (ControlGallery bounce).
+                // Grid host gets the star-row size; bare Canvas often stays 0×0 until too late.
+                var host = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    ClipToBounds = true,
+                    MinHeight = TryGetDoubleProp(node, "minHeight", out var absMinH) ? absMinH : 220
+                };
+                if (TryGetDoubleProp(node, "height", out var absH))
+                    host.Height = absH;
+                if (TryGetDoubleProp(node, "width", out var absW))
+                    host.Width = absW;
+                var canvas = new Canvas
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    ClipToBounds = true
+                };
+                var surface = new AbsoluteLayoutSurface(canvas);
+                foreach (var c in node.Children)
+                {
+                    var child = BuildControl(c);
+                    // Content-sized so PositionProportional uses (host - child) like MAUI AutoSize.
+                    child.HorizontalAlignment = HorizontalAlignment.Left;
+                    child.VerticalAlignment = VerticalAlignment.Top;
+                    canvas.Children.Add(child);
+                    surface.Entries.Add((child, c));
+                }
+                host.Children.Add(canvas);
+                host.Tag = surface;
+
+                void LayoutAbsoluteChildren() => LayoutAbsoluteLayoutSurface(host, surface);
+
+                host.SizeChanged += (_, _) => LayoutAbsoluteChildren();
+                host.AttachedToVisualTree += (_, _) =>
+                {
+                    Dispatcher.UIThread.Post(LayoutAbsoluteChildren, DispatcherPriority.Loaded);
+                    Dispatcher.UIThread.Post(LayoutAbsoluteChildren, DispatcherPriority.Render);
+                };
+                control = host;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ModalLayer":
             {
                 // Full-bleed scrim + centered (or aligned) sheet as siblings so light-dismiss
@@ -2482,8 +2548,12 @@ public class LiveDesktopAppWindow : Window
             }
             case "ScrollView":
             {
-                var orient = GetProp(node, "orientation")?.ToString()?.TrimStart('#');
-                var isHoriz = string.Equals(orient, "horizontal", StringComparison.OrdinalIgnoreCase);
+                var orient = GetProp(node, "orientation")?.ToString()?.TrimStart('#') ?? "";
+                var isBoth = string.Equals(orient, "both", StringComparison.OrdinalIgnoreCase);
+                var isHoriz = isBoth ||
+                              string.Equals(orient, "horizontal", StringComparison.OrdinalIgnoreCase);
+                // MAUI Orientation=Both (FlexLayout monkey cards): horizontal row that can
+                // also scroll vertically when the Live window is shorter than the cards.
                 var sp = new StackPanel
                 {
                     Orientation = isHoriz ? Orientation.Horizontal : Orientation.Vertical,
@@ -2505,7 +2575,8 @@ public class LiveDesktopAppWindow : Window
                         : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                     // Always show a vertical bar when content can overflow (SampleMAUI Gravatar
                     // Enable cache / Slider sit below the fold in the Live window).
-                    VerticalScrollBarVisibility = isHoriz
+                    // Both keeps vertical Auto so 530px FlexLayout cards remain reachable.
+                    VerticalScrollBarVisibility = isHoriz && !isBoth
                         ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
                         : Avalonia.Controls.Primitives.ScrollBarVisibility.Visible,
                     Content = sp
@@ -3479,6 +3550,8 @@ public class LiveDesktopAppWindow : Window
         }
 
         if (TryGetDoubleProp(node, "width", out var width)) result.Width = width;
+        if (TryGetDoubleProp(node, "minHeight", out var minHeight))
+            result.MinHeight = Math.Max(result.MinHeight, minHeight);
         if (TryGetDoubleProp(node, "height", out var height))
         {
             // MAUI Button HeightRequest is a minimum; fixing Height + large Padding clips text
@@ -4362,6 +4435,91 @@ public class LiveDesktopAppWindow : Window
     /// Overlay z-stack layer alignment. <c>alignment: #center</c> stays content-sized
     /// (BugSweeper ribbons / Play again); other layers stretch to fill the cell.
     /// </summary>
+    /// <summary>
+    /// Retained AbsoluteLayout host: Avalonia <see cref="Canvas"/> plus child nodes for bounds.
+    /// </summary>
+    private sealed class AbsoluteLayoutSurface(Canvas canvas)
+    {
+        public Canvas Canvas { get; } = canvas;
+        public List<(Control Control, StWidgetNode Node)> Entries { get; } = new();
+    }
+
+    private static void LayoutAbsoluteLayoutSurface(Grid host, AbsoluteLayoutSurface surface)
+    {
+        var pw = host.Bounds.Width;
+        var ph = host.Bounds.Height;
+        if (pw <= 0 || ph <= 0) return;
+        if (Math.Abs(surface.Canvas.Width - pw) > 0.5)
+            surface.Canvas.Width = pw;
+        if (Math.Abs(surface.Canvas.Height - ph) > 0.5)
+            surface.Canvas.Height = ph;
+        foreach (var (child, childNode) in surface.Entries)
+        {
+            child.Measure(Size.Infinity);
+            var cw = child.DesiredSize.Width;
+            var ch = child.DesiredSize.Height;
+            ParseAbsoluteLayoutBounds(
+                childNode,
+                out var bx, out var by, out var bw, out var bh,
+                out var proportional);
+            if (bw > 0) { child.Width = proportional ? bw * pw : bw; cw = child.Width; }
+            if (bh > 0) { child.Height = proportional ? bh * ph : bh; ch = child.Height; }
+            var left = proportional ? bx * Math.Max(0, pw - cw) : bx;
+            var top = proportional ? by * Math.Max(0, ph - ch) : by;
+            Canvas.SetLeft(child, left);
+            Canvas.SetTop(child, top);
+        }
+    }
+
+    /// <summary>
+    /// MAUI AbsoluteLayout.LayoutBounds + LayoutFlags=PositionProportional.
+    /// Bounds: <c>x,y</c> or <c>x,y,w,h</c>. Auto size when w/h omitted or negative.
+    /// </summary>
+    private static void ParseAbsoluteLayoutBounds(
+        StWidgetNode node,
+        out double x, out double y, out double w, out double h,
+        out bool positionProportional)
+    {
+        x = 0; y = 0; w = -1; h = -1;
+        var flagsRaw = PropAsString(
+            GetProp(node, "layoutFlags") ?? GetProp(node, "LayoutFlags") ?? "") ?? "";
+        positionProportional = flagsRaw.Contains("PositionProportional", StringComparison.OrdinalIgnoreCase)
+            || flagsRaw.Contains("positionProportional", StringComparison.OrdinalIgnoreCase)
+            || flagsRaw.TrimStart('#').Equals("positionProportional", StringComparison.OrdinalIgnoreCase);
+
+        var boundsRaw = PropAsString(
+            GetProp(node, "layoutBounds") ?? GetProp(node, "LayoutBounds") ?? "") ?? "";
+        if (string.IsNullOrWhiteSpace(boundsRaw))
+            return;
+
+        var parts = boundsRaw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2
+            && TryParseAbsoluteCoord(parts[0], out x)
+            && TryParseAbsoluteCoord(parts[1], out y))
+        {
+            if (parts.Length >= 4)
+            {
+                if (TryParseAbsoluteCoord(parts[2], out var pw)) w = pw;
+                if (TryParseAbsoluteCoord(parts[3], out var ph)) h = ph;
+            }
+            // Defensive: unit-interval x/y without flags still means MAUI PositionProportional
+            // (ControlGallery bounce uses '0,0' / '1,0' style pairs).
+            if (!positionProportional && x is >= 0 and <= 1 && y is >= 0 and <= 1)
+                positionProportional = true;
+        }
+    }
+
+    private static bool TryParseAbsoluteCoord(string raw, out double value)
+    {
+        value = -1;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        if (raw.Equals("AutoSize", StringComparison.OrdinalIgnoreCase) ||
+            raw.Equals("-1", StringComparison.Ordinal))
+            return false;
+        return double.TryParse(raw, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out value);
+    }
+
     private static void ApplyOverlayLayerAlignment(
         Control layer,
         StWidgetNode node,
@@ -4690,17 +4848,32 @@ public class LiveDesktopAppWindow : Window
     private static bool TryGetDoubleProp(StWidgetNode node, string key, out double value)
     {
         var raw = GetProp(node, key);
-        if (raw is not null)
+        if (raw is null)
         {
-            try
-            {
-                value = Convert.ToDouble(raw);
-                return true;
-            }
-            catch
-            {
-            }
+            value = 0;
+            return false;
         }
+
+        if (raw is double or float or int or long or decimal)
+        {
+            value = Convert.ToDouble(raw, System.Globalization.CultureInfo.InvariantCulture);
+            return true;
+        }
+
+        // Reject multi-value strings ("40,0,0,40", "20,10") — Convert.ToDouble would
+        // treat commas as thousands separators (en-US: "40,0,0,40" → 400040 → capsule).
+        var s = raw is StSymbol sym ? sym.Name : raw.ToString() ?? "";
+        s = s.Trim().Trim('\'', '"');
+        if (string.IsNullOrWhiteSpace(s) || s.IndexOfAny([',', ' ']) >= 0)
+        {
+            value = 0;
+            return false;
+        }
+
+        if (double.TryParse(s, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out value))
+            return true;
+
         value = 0;
         return false;
     }
@@ -7234,10 +7407,12 @@ public class LiveDesktopAppWindow : Window
         if (parts.Length >= 4 &&
             double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tl) &&
             double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tr) &&
-            double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var br) &&
-            double.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bl))
+            double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bl) &&
+            double.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var br))
         {
-            // MAUI CornerRadius order: TopLeft, TopRight, BottomRight, BottomLeft.
+            // HOST_PARITY: BorderAsymmetricCornerRadius
+            // MAUI CornerRadius / RoundRectangle string is TL,TR,BL,BR.
+            // Avalonia CornerRadius ctor is TL,TR,BR,BL — swap the bottom pair.
             return new Avalonia.CornerRadius(Math.Max(0, tl), Math.Max(0, tr), Math.Max(0, br), Math.Max(0, bl));
         }
 

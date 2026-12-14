@@ -416,6 +416,16 @@ public static class MauiXamlParser
                 node.GridColumn = col;
                 continue;
             }
+            if (localName == "Grid.RowSpan" && int.TryParse(val, out var rowSpan) && rowSpan > 0)
+            {
+                node.GridRowSpan = rowSpan;
+                continue;
+            }
+            if (localName == "Grid.ColumnSpan" && int.TryParse(val, out var colSpan) && colSpan > 0)
+            {
+                node.GridColumnSpan = colSpan;
+                continue;
+            }
 
             if (TryParseBinding(val, out var binding))
             {
@@ -495,6 +505,23 @@ public static class MauiXamlParser
                         else
                             node.Children.Add(ParseElement(grand, relativePath, diagnostics));
                     }
+                }
+                else if (propName.Equals("RowDefinitions", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("ColumnDefinitions", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Nested <RowDefinition Height="Auto"/> / <ColumnDefinition Width="*"/> →
+                    // shorthand attribute so emitters can read RowDefinitions / ColumnDefinitions.
+                    var tracks = new List<string>();
+                    foreach (var def in child.Elements())
+                    {
+                        var defName = def.Name.LocalName;
+                        if (defName.Equals("RowDefinition", StringComparison.OrdinalIgnoreCase))
+                            tracks.Add(def.Attribute("Height")?.Value?.Trim() ?? "*");
+                        else if (defName.Equals("ColumnDefinition", StringComparison.OrdinalIgnoreCase))
+                            tracks.Add(def.Attribute("Width")?.Value?.Trim() ?? "*");
+                    }
+                    if (tracks.Count > 0)
+                        node.Attributes[propName] = string.Join(",", tracks);
                 }
                 else if (propName.Equals("StrokeShape", StringComparison.OrdinalIgnoreCase))
                 {

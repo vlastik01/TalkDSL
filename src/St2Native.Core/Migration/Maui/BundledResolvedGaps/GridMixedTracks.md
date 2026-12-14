@@ -1,0 +1,28 @@
+# Migration gap — GridMixedTracks
+
+- **Category:** `Layout`
+- **Source:** `Grid` with nested `RowDefinitions` / `ColumnDefinitions` (`Auto`, `*`, fixed) plus `Grid.RowSpan` / `Grid.ColumnSpan`
+- **Message:** ControlGallery Grid demo was flattened to packed stacks; star cells and spans collapsed to content-sized labels.
+- **Status:** Resolved (bundled TalkDSL catalog).
+
+## Implemented Smalltalk
+
+```smalltalk
+"MAUI Auto,*,100 + RowSpan/ColumnSpan → first-class Grid."
+^ Grid new
+    columns: 3;
+    rows: 3;
+    columnWidths: 'auto,*,100';
+    rowHeights: 'auto,*,100';
+    spacing: 8;
+    add: (Label new text: 'Autosized cell'; row: 0; column: 0; yourself);
+    add: (Label new text: 'Leftover space'; row: 1; column: 1; yourself);
+    add: (Label new text: 'Span two rows'; row: 0; column: 2; rowSpan: 2; yourself);
+    add: (Label new text: 'Span 2 columns'; row: 2; column: 0; columnSpan: 2; yourself);
+    add: (Label new text: 'Fixed 100x100'; row: 2; column: 2; yourself);
+    yourself
+```
+
+## Host / emitter notes
+
+`MauiXamlParser` flattens nested `RowDefinition` / `ColumnDefinition` into `RowDefinitions` / `ColumnDefinitions` attributes and reads `Grid.RowSpan` / `Grid.ColumnSpan`. `TalkDSLMvuEmitter.ShouldEmitFirstClassGrid` emits a real `Grid` when any child spans cells or any track is a fixed pixel size; `Auto,*,Auto` list rows without spans still use `EmitGridAsStacks` / `DockPanel`. Live `BuildStarGrid` and the desktop emitter honor `rowHeights:` alongside `columnWidths:`. Colored `BoxView` fills become `Card` with `backgroundColor:`.

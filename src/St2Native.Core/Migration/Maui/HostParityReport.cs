@@ -56,7 +56,16 @@ public static class HostParityReport
             "Kotlin AnimChrome handles slideinfromright / slideinfromleft with offsetX.",
             "slideInFromRight",
             "slideInFromRight",
-            "slideinfromright")
+            "slideinfromright"),
+        new(
+            "BorderAsymmetricCornerRadius",
+            "MAUI RoundRectangle CornerRadius=\"40,0,0,40\" is TL,TR,BL,BR (diagonal on Border demo). " +
+            "Live ParseCornerRadiusProp and desktop ParseDesktopCornerRadius map to Avalonia TL,TR,BR,BL. " +
+            "Swift ssCornerShape uses UnevenRoundedRectangle. " +
+            "Kotlin cornerShape maps to RoundedCornerShape topStart/topEnd/bottomEnd/bottomStart.",
+            "HOST_PARITY: BorderAsymmetricCornerRadius",
+            "HOST_PARITY: BorderAsymmetricCornerRadius",
+            "HOST_PARITY: BorderAsymmetricCornerRadius")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

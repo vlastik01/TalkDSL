@@ -594,6 +594,25 @@ public func ssDouble(_ value: Any?) -> Double {
     return 0.0
 }
 
+/// MAUI CornerRadius / RoundRectangle: uniform or "TL,TR,BL,BR".
+public func ssCornerShape(_ value: Any?) -> AnyShape {
+    let text = ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines)
+        .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
+    let parts = text.split(whereSeparator: { $0 == "," || $0 == " " })
+        .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+    if parts.count >= 4 {
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: parts[0],
+            bottomLeadingRadius: parts[2],
+            bottomTrailingRadius: parts[3],
+            topTrailingRadius: parts[1],
+            style: .continuous)
+        return AnyShape(shape)
+    }
+    let r = parts.first ?? ssDouble(value)
+    return AnyShape(RoundedRectangle(cornerRadius: CGFloat(r), style: .continuous))
+}
+
 public func ssBool(_ value: Any?) -> Bool {
     if let b = value as? Bool { return b }
     return false
@@ -2144,7 +2163,9 @@ public struct TalkDSLWidgetView: View {
             styled = AnyView(styled.background(Color.clear))
         }
         if let radius = node.props["cornerRadius"] ?? nil {
-            styled = AnyView(styled.clipShape(RoundedRectangle(cornerRadius: CGFloat(ssDouble(radius)), style: .continuous)))
+            // HOST_PARITY: BorderAsymmetricCornerRadius
+            // MAUI CornerRadius string TL,TR,BL,BR → UnevenRoundedRectangle.
+            styled = AnyView(styled.clipShape(ssCornerShape(radius)))
         }
         // Margin sits outside the sized, painted box (the + button stays 60×60).
         if let margin = ssEdgeInsets(node.props["margin"] ?? nil) {

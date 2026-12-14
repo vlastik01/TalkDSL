@@ -1836,10 +1836,22 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if ((el is "CollectionView" or "ListView") && node.ItemTemplate is not null)
             return EmitTemplatedCollection(node, ctx, diagnostics, indentLevel);
 
-        // Handle Grid by lowering rows/columns to nested VerticalStack / HorizontalStack.
+        // Grid: first-class TalkDSL Grid when spans or fixed tracks matter; else flatten to stacks.
         if (el == "Grid")
         {
             ctx.WidgetsMapped++;
+            if (ShouldEmitFirstClassGrid(node))
+            {
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    "Grid",
+                    "MAUI <Grid> with spans/fixed tracks emitted as first-class Grid (columnWidths:/rowHeights:).",
+                    "Live BuildStarGrid + desktop emitter honor auto/star/pixel tracks and rowSpan/columnSpan."));
+                return EmitMauiGrid(node, ctx, diagnostics, indentLevel);
+            }
+
             diagnostics.Add(new MauiMigrationDiagnostic(
                 MauiDiagnosticSeverity.Warning,
                 node.SourceFile,
@@ -1902,6 +1914,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "Frame" or "Border" => "Card",
             // DockLayout → DockPanel (MAUI edges + last-child fill). Other layout shells stay stacks.
             "DockLayout" => "DockPanel",
+            "AbsoluteLayout" => "AbsoluteLayout",
             "ContentView" or "UniformItemsLayout" or "SemanticOrderView" => "VerticalStack",
             "Label" => "Label",
             "Button" => "Button",
@@ -1918,6 +1931,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "Picker" => "Picker",
             "Image" => "Image",
             "SfCircularChart" => "DoughnutChart",
+            // Colored BoxView fills a Grid cell (ControlGallery) → Card, not Spacer.
+            // HeightRequest=0 placeholders (Sky strip) stay Spacer so Auto rows stay tight.
+            "BoxView" when HasSolidBoxFill(node) && !IsZeroSizeBox(node) => "Card",
             "BoxView" or "Line" => "Spacer",
             _ => null
         };
@@ -2654,12 +2670,17 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
             case "ScrollView":
             {
-                if (node.Attributes.TryGetValue("Orientation", out var so) &&
-                    so.Equals("Horizontal", StringComparison.OrdinalIgnoreCase))
-                    cascades.Add("orientation: #horizontal");
+                if (node.Attributes.TryGetValue("Orientation", out var so))
+                {
+                    if (so.Equals("Both", StringComparison.OrdinalIgnoreCase))
+                        cascades.Add("orientation: #both");
+                    else if (so.Equals("Horizontal", StringComparison.OrdinalIgnoreCase))
+                        cascades.Add("orientation: #horizontal");
+                }
                 goto case "__layoutChildren";
             }
 
+            case "AbsoluteLayout":
             case "VerticalStack":
             case "HorizontalStack":
             case "WrapStack":
@@ -2840,7 +2861,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (TryExtractFirstNumber(node, "HeightRequest", out var height))
             cascades.Add($"height: {height}");
         else if (TryExtractFirstNumber(node, "MinimumHeightRequest", out var minHeight))
-            cascades.Add($"height: {minHeight}");
+            cascades.Add($"minHeight: {minHeight}");
 
         var hasOpacity = TryExtractFirstNumber(node, "Opacity", out var opacity);
         if (node.Attributes.TryGetValue("IsVisible", out var vis) &&
@@ -2861,6 +2882,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
         if (TryExtractColor(node, "BackgroundColor", out var bg) ||
             TryExtractColor(node, "Background", out bg))
+            cascades.Add($"backgroundColor: {bg}");
+        else if (node.ElementName.Equals("BoxView", StringComparison.OrdinalIgnoreCase) &&
+                 TryExtractColor(node, "Color", out bg))
             cascades.Add($"backgroundColor: {bg}");
 
         if (TryExtractColor(node, "hoveredBackgroundColor", out var hoverBg) ||
@@ -2903,8 +2927,125 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
         if (TryMapHorizontalAlignment(node, out var align))
             cascades.Add($"alignment: #{align}");
+        else if (TryMapFlexAlignSelf(node, out var alignSelf))
+            cascades.Add($"alignment: #{alignSelf}");
         if (TryMapVerticalAlignment(node, out var vAlign))
             cascades.Add($"verticalAlignment: #{vAlign}");
+
+        // MAUI AbsoluteLayout.LayoutBounds / LayoutFlags (attached or leaf alias).
+        if (TryGetAbsoluteLayoutBounds(node, out var bounds))
+            cascades.Add($"layoutBounds: {MauiNaming.EscapeSmalltalkString(bounds)}");
+        if (TryGetAbsoluteLayoutFlags(node, out var flags))
+            cascades.Add($"layoutFlags: #{flags}");
+
+        AppendGridCellPlacement(node, cascades);
+    }
+
+    private static void AppendGridCellPlacement(MauiXamlNode node, List<string> cascades)
+    {
+        var rowSpan = Math.Max(1, node.GridRowSpan);
+        var colSpan = Math.Max(1, node.GridColumnSpan);
+        if (node.GridRow == 0 && node.GridColumn == 0 && rowSpan == 1 && colSpan == 1)
+            return;
+
+        cascades.Add($"row: {node.GridRow}");
+        cascades.Add($"column: {node.GridColumn}");
+        if (rowSpan > 1)
+            cascades.Add($"rowSpan: {rowSpan}");
+        if (colSpan > 1)
+            cascades.Add($"columnSpan: {colSpan}");
+    }
+
+    private static bool HasSolidBoxFill(MauiXamlNode node)
+    {
+        if (node.Attributes.TryGetValue("Color", out var color) &&
+            !string.IsNullOrWhiteSpace(color) &&
+            !color.StartsWith("{", StringComparison.Ordinal))
+            return true;
+        if (TryExtractColor(node, "Color", out _))
+            return true;
+        if (TryExtractColor(node, "BackgroundColor", out _) ||
+            TryExtractColor(node, "Background", out _))
+            return true;
+        return false;
+    }
+
+    private static bool IsZeroSizeBox(MauiXamlNode node)
+    {
+        if (TryExtractFirstNumber(node, "HeightRequest", out var hText) &&
+            double.TryParse(hText, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var h) &&
+            h <= 0)
+            return true;
+        if (TryExtractFirstNumber(node, "WidthRequest", out var wText) &&
+            double.TryParse(wText, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var w) &&
+            w <= 0)
+            return true;
+        return false;
+    }
+
+    private static bool TryMapFlexAlignSelf(MauiXamlNode node, out string align)
+    {
+        align = "";
+        foreach (var key in new[] { "FlexLayout.AlignSelf", "AlignSelf", "Flex.AlignSelf" })
+        {
+            if (!node.Attributes.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw))
+                continue;
+            align = raw.Trim().ToLowerInvariant() switch
+            {
+                "center" => "center",
+                "start" or "flexstart" => "start",
+                "end" or "flexend" => "end",
+                "stretch" => "stretch",
+                _ => ""
+            };
+            return align.Length > 0;
+        }
+
+        return false;
+    }
+
+    private static bool TryGetAbsoluteLayoutBounds(MauiXamlNode node, out string bounds)
+    {
+        bounds = "";
+        foreach (var key in new[]
+                 {
+                     "AbsoluteLayout.LayoutBounds", "LayoutBounds", "layoutBounds"
+                 })
+        {
+            if (node.Attributes.TryGetValue(key, out var raw) && !string.IsNullOrWhiteSpace(raw))
+            {
+                bounds = raw.Trim();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryGetAbsoluteLayoutFlags(MauiXamlNode node, out string flagsCamel)
+    {
+        flagsCamel = "";
+        foreach (var key in new[]
+                 {
+                     "AbsoluteLayout.LayoutFlags", "LayoutFlags", "layoutFlags"
+                 })
+        {
+            if (!node.Attributes.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw))
+                continue;
+            var t = raw.Trim();
+            if (t.Contains("PositionProportional", StringComparison.OrdinalIgnoreCase))
+            {
+                flagsCamel = "positionProportional";
+                return true;
+            }
+
+            flagsCamel = MauiNaming.ToCamelCase(t.Replace("|", "", StringComparison.Ordinal).Trim());
+            return flagsCamel.Length > 0;
+        }
+
+        return false;
     }
 
     private static void AppendFontAttributes(MauiXamlNode node, List<string> cascades)
@@ -3444,7 +3585,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         ctx.WidgetsMapped++;
         var wrap = node.Attributes.TryGetValue("Wrap", out var wrapAttr) &&
                    wrapAttr.Equals("Wrap", StringComparison.OrdinalIgnoreCase);
-        var stackKind = wrap ? "WrapStack" : "HorizontalStack";
+        var isColumn = node.Attributes.TryGetValue("Direction", out var dirAttr) &&
+                       dirAttr.Equals("Column", StringComparison.OrdinalIgnoreCase);
+        // Direction=Column → VerticalStack; Wrap → WrapStack; else row HorizontalStack.
+        var stackKind = wrap ? "WrapStack" : (isColumn ? "VerticalStack" : "HorizontalStack");
         var pad = new string(' ', indentLevel * 4);
 
         var visibleChildren = node.Children
@@ -3473,10 +3617,12 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (current is { Count: > 0 })
             segments.Add((null, current));
 
-        // No section breaks → single WrapStack / HorizontalStack.
+        // No section breaks → single stack (possibly Column with Order/Grow).
         if (segments.Count <= 1 && segments.All(s => s.Break is null))
         {
             var items = segments.Count == 1 ? segments[0].Items : visibleChildren;
+            if (isColumn)
+                return EmitFlexColumnWithOrderAndGrow(items, ctx, diagnostics, indentLevel);
             return EmitStackWithChildren(stackKind, items, ctx, diagnostics, indentLevel, spacing: 8);
         }
 
@@ -3508,6 +3654,119 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "Emitted FlexLayout Wrap as WrapStack with Basis=100% section breaks.",
             "MAUI FlexLayout.Wrap + FlexLayout.Basis → TalkDSL WrapStack / VerticalStack."));
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// MAUI <c>FlexLayout Direction="Column"</c> with <c>Order</c> / <c>Grow</c>
+    /// (ControlGallery monkey cards: image Order=-1 on top, Grow spacer + Button at bottom).
+    /// </summary>
+    private static string EmitFlexColumnWithOrderAndGrow(
+        List<MauiXamlNode> children,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        var pad = new string(' ', indentLevel * 4);
+        var ordered = children
+            .Select((c, i) => (Node: c, Index: i, Order: GetFlexOrder(c)))
+            .OrderBy(x => x.Order)
+            .ThenBy(x => x.Index)
+            .Select(x => x.Node)
+            .ToList();
+
+        // Grow spacer + trailing Button → DockPanel (button docked bottom, content fills).
+        MauiXamlNode? growSpacer = null;
+        MauiXamlNode? bottomButton = null;
+        for (var i = ordered.Count - 1; i >= 0; i--)
+        {
+            var c = ordered[i];
+            if (bottomButton is null &&
+                c.ElementName.Equals("Button", StringComparison.OrdinalIgnoreCase))
+            {
+                bottomButton = c;
+                continue;
+            }
+
+            if (growSpacer is null && IsFlexGrowSpacer(c))
+            {
+                growSpacer = c;
+                break;
+            }
+        }
+
+        if (bottomButton is not null && growSpacer is not null)
+        {
+            var content = ordered
+                .Where(c => !ReferenceEquals(c, bottomButton) && !ReferenceEquals(c, growSpacer))
+                .ToList();
+            var sb = new StringBuilder();
+            sb.AppendLine("DockPanel new");
+            sb.AppendLine($"{pad}fillHeight;");
+            var btnExpr = EmitWidgetExpression(bottomButton, ctx, diagnostics, indentLevel + 1);
+            // Inject dock: #bottom after "Button new".
+            btnExpr = InjectCascadeAfterNew(btnExpr, "dock: #bottom");
+            sb.AppendLine($"{pad}add: ({btnExpr});");
+            var body = EmitStackWithChildren("VerticalStack", content, ctx, diagnostics, indentLevel + 1, spacing: 0);
+            sb.AppendLine($"{pad}add: ({body});");
+            sb.Append($"{pad}yourself");
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                bottomButton.SourceFile,
+                bottomButton.Line,
+                "FlexLayout",
+                "Emitted FlexLayout Direction=Column with Grow + Button as DockPanel.",
+                "MAUI FlexLayout.Order / Grow → image-first VerticalStack + docked Learn more."));
+            return sb.ToString();
+        }
+
+        return EmitStackWithChildren("VerticalStack", ordered, ctx, diagnostics, indentLevel, spacing: 0);
+    }
+
+    private static int GetFlexOrder(MauiXamlNode node)
+    {
+        foreach (var key in new[] { "FlexLayout.Order", "Order", "Flex.Order" })
+        {
+            if (node.Attributes.TryGetValue(key, out var raw) &&
+                int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var order))
+                return order;
+        }
+
+        return 0;
+    }
+
+    private static bool IsFlexGrowSpacer(MauiXamlNode node)
+    {
+        var grow = false;
+        foreach (var key in new[] { "FlexLayout.Grow", "Grow", "Flex.Grow" })
+        {
+            if (node.Attributes.TryGetValue(key, out var raw) &&
+                double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var g) &&
+                g > 0)
+            {
+                grow = true;
+                break;
+            }
+        }
+
+        if (!grow)
+            return false;
+
+        // Empty Label used as flex spacer (ControlGallery FlexLayout cards).
+        if (!node.ElementName.Equals("Label", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (node.Attributes.TryGetValue("Text", out var text) && !string.IsNullOrWhiteSpace(text))
+            return false;
+        return true;
+    }
+
+    private static string InjectCascadeAfterNew(string expr, string cascade)
+    {
+        const string marker = " new";
+        var idx = expr.IndexOf(marker, StringComparison.Ordinal);
+        if (idx < 0)
+            return expr;
+        var insertAt = idx + marker.Length;
+        return expr.Insert(insertAt, $"\n    {cascade};");
     }
 
     private static bool IsFlexBasisFullWidth(MauiXamlNode node)
@@ -4123,6 +4382,147 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             $"{pad}add: ({glowExpr});\n" +
             $"{pad}add: ({contentExpr});\n" +
             $"{pad}yourself";
+    }
+
+    /// <summary>
+    /// First-class Grid when children span cells or tracks use fixed pixels
+    /// (ControlGallery Auto,*,100 + RowSpan). Pure star / Auto,*,Auto list rows stay stacks.
+    /// </summary>
+    private static bool ShouldEmitFirstClassGrid(MauiXamlNode grid)
+    {
+        if (grid.Children.Any(c => c.GridRowSpan > 1 || c.GridColumnSpan > 1))
+            return true;
+
+        return TrackListHasAbsolute(GetGridTrackList(grid, "RowDefinitions")) ||
+               TrackListHasAbsolute(GetGridTrackList(grid, "ColumnDefinitions"));
+    }
+
+    private static string GetGridTrackList(MauiXamlNode grid, string attributeName)
+    {
+        if (grid.Attributes.TryGetValue(attributeName, out var defs) &&
+            !string.IsNullOrWhiteSpace(defs))
+            return defs.Trim();
+        return "";
+    }
+
+    private static bool TrackListHasAbsolute(string defs)
+    {
+        if (string.IsNullOrWhiteSpace(defs))
+            return false;
+
+        foreach (var part in defs.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var p = part.Trim();
+            if (p.Equals("Auto", StringComparison.OrdinalIgnoreCase) ||
+                p.Equals("*", StringComparison.Ordinal) ||
+                p.Equals("Star", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (p.EndsWith('*'))
+                continue;
+            if (double.TryParse(p, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out _))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static string FormatTalkDslTrackList(string defs, int fallbackCount)
+    {
+        var parts = string.IsNullOrWhiteSpace(defs)
+            ? Array.Empty<string>()
+            : defs.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+        {
+            if (fallbackCount <= 0)
+                return "*";
+            return string.Join(",", Enumerable.Repeat("*", fallbackCount));
+        }
+
+        var normalized = new List<string>(parts.Length);
+        foreach (var part in parts)
+        {
+            var p = part.Trim();
+            if (p.Equals("Auto", StringComparison.OrdinalIgnoreCase))
+                normalized.Add("auto");
+            else if (p.Equals("Star", StringComparison.OrdinalIgnoreCase))
+                normalized.Add("*");
+            else
+                normalized.Add(p);
+        }
+
+        return string.Join(",", normalized);
+    }
+
+    private static string EmitMauiGrid(
+        MauiXamlNode grid,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        var pad = new string(' ', (indentLevel + 1) * 4);
+        var rowDefs = GetGridTrackList(grid, "RowDefinitions");
+        var colDefs = GetGridTrackList(grid, "ColumnDefinitions");
+        var rowCount = Math.Max(
+            CountTrackParts(rowDefs),
+            grid.Children.Count == 0 ? 1 : grid.Children.Max(c => c.GridRow + Math.Max(1, c.GridRowSpan)));
+        var colCount = Math.Max(
+            CountTrackParts(colDefs),
+            grid.Children.Count == 0 ? 1 : grid.Children.Max(c => c.GridColumn + Math.Max(1, c.GridColumnSpan)));
+        if (rowCount < 1) rowCount = 1;
+        if (colCount < 1) colCount = 1;
+
+        var sb = new StringBuilder();
+        sb.AppendLine("Grid new");
+        sb.AppendLine($"{pad}columns: {colCount};");
+        sb.AppendLine($"{pad}rows: {rowCount};");
+        sb.AppendLine($"{pad}columnWidths: {MauiNaming.EscapeSmalltalkString(FormatTalkDslTrackList(colDefs, colCount))};");
+        sb.AppendLine($"{pad}rowHeights: {MauiNaming.EscapeSmalltalkString(FormatTalkDslTrackList(rowDefs, rowCount))};");
+
+        if (TryExtractFirstNumber(grid, "RowSpacing", out var rs) ||
+            TryExtractFirstNumber(grid, "ColumnSpacing", out rs) ||
+            TryExtractFirstNumber(grid, "Spacing", out rs))
+            sb.AppendLine($"{pad}spacing: {rs};");
+        else
+            sb.AppendLine($"{pad}spacing: 8;");
+
+        if (TryEmitThicknessProp(grid, "Padding", "padding", out var padCascade))
+            sb.AppendLine($"{pad}{padCascade};");
+        if (TryExtractColor(grid, "BackgroundColor", out var gridBg) ||
+            TryExtractColor(grid, "Background", out gridBg))
+            sb.AppendLine($"{pad}backgroundColor: {gridBg};");
+
+        foreach (var child in grid.Children
+                     .OrderBy(c => c.GridRow)
+                     .ThenBy(c => c.GridColumn))
+        {
+            var expr = EmitWidgetExpression(child, ctx, diagnostics, indentLevel + 1);
+            sb.AppendLine($"{pad}add: ({expr});");
+        }
+
+        sb.Append($"{pad}yourself");
+        return sb.ToString();
+    }
+
+    private static int CountTrackParts(string defs)
+    {
+        if (string.IsNullOrWhiteSpace(defs))
+            return 0;
+        return defs.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Length;
+    }
+
+    private static bool TryEmitThicknessProp(
+        MauiXamlNode node,
+        string mauiName,
+        string talkName,
+        out string cascade)
+    {
+        cascade = "";
+        var list = new List<string>();
+        if (!TryEmitThicknessProp(node, mauiName, talkName, list) || list.Count == 0)
+            return false;
+        cascade = list[0];
+        return true;
     }
 
     private static string EmitGridAsStacks(

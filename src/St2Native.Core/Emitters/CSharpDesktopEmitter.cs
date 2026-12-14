@@ -840,6 +840,64 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "AbsoluteLayout":
+            {
+                // HOST_PARITY: AbsoluteLayout Canvas PositionProportional
+                // Grid host fills the star row; bare Canvas often stays 0×0 in Border children.
+                var host = new Grid
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    ClipToBounds = true,
+                    MinHeight = node.TryGetDoubleProp("minHeight", out var absMinH) ? absMinH : 220
+                };
+                if (node.TryGetDoubleProp("height", out var absH)) host.Height = absH;
+                if (node.TryGetDoubleProp("width", out var absW)) host.Width = absW;
+                var canvas = new Canvas
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    ClipToBounds = true
+                };
+                var absChildren = new List<(Control Control, TalkDSLWidget Node)>();
+                foreach (var c in node.Children)
+                {
+                    var child = BuildControl(c);
+                    child.HorizontalAlignment = HorizontalAlignment.Left;
+                    child.VerticalAlignment = VerticalAlignment.Top;
+                    canvas.Children.Add(child);
+                    absChildren.Add((child, c));
+                }
+                host.Children.Add(canvas);
+                void LayoutAbs()
+                {
+                    var pw = host.Bounds.Width;
+                    var ph = host.Bounds.Height;
+                    if (pw <= 0 || ph <= 0) return;
+                    if (Math.Abs(canvas.Width - pw) > 0.5) canvas.Width = pw;
+                    if (Math.Abs(canvas.Height - ph) > 0.5) canvas.Height = ph;
+                    foreach (var (child, childNode) in absChildren)
+                    {
+                        child.Measure(Size.Infinity);
+                        var cw = child.DesiredSize.Width;
+                        var ch = child.DesiredSize.Height;
+                        ParseDesktopAbsoluteLayoutBounds(childNode, out var bx, out var by, out var bw, out var bh, out var proportional);
+                        if (bw > 0) { child.Width = proportional ? bw * pw : bw; cw = child.Width; }
+                        if (bh > 0) { child.Height = proportional ? bh * ph : bh; ch = child.Height; }
+                        Canvas.SetLeft(child, proportional ? bx * Math.Max(0, pw - cw) : bx);
+                        Canvas.SetTop(child, proportional ? by * Math.Max(0, ph - ch) : by);
+                    }
+                }
+                host.SizeChanged += (_, _) => LayoutAbs();
+                host.AttachedToVisualTree += (_, _) =>
+                {
+                    Dispatcher.UIThread.Post(LayoutAbs, DispatcherPriority.Loaded);
+                    Dispatcher.UIThread.Post(LayoutAbs, DispatcherPriority.Render);
+                };
+                control = host;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ModalLayer":
             {
                 // Scrim + sheet as siblings so onDismiss light-dismiss does not swallow sheet taps.
@@ -1000,8 +1058,10 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             }
             case "ScrollView":
             {
-                var orient = node.GetProp("orientation")?.ToString()?.TrimStart('#');
-                var isHoriz = string.Equals(orient, "horizontal", StringComparison.OrdinalIgnoreCase);
+                var orient = node.GetProp("orientation")?.ToString()?.TrimStart('#') ?? "";
+                var isBoth = string.Equals(orient, "both", StringComparison.OrdinalIgnoreCase);
+                var isHoriz = isBoth ||
+                              string.Equals(orient, "horizontal", StringComparison.OrdinalIgnoreCase);
                 var sp = new StackPanel
                 {
                     Orientation = isHoriz ? Orientation.Horizontal : Orientation.Vertical,
@@ -1015,7 +1075,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     HorizontalScrollBarVisibility = isHoriz
                         ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
                         : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                    VerticalScrollBarVisibility = isHoriz
+                    VerticalScrollBarVisibility = isHoriz && !isBoth
                         ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
                         : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                     Content = sp
@@ -2485,9 +2545,14 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 var columnParts = string.IsNullOrWhiteSpace(columnSpec)
                     ? Array.Empty<string>()
                     : columnSpec.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                var rowSpec = node.StringProp("rowHeights", "");
+                var rowParts = string.IsNullOrWhiteSpace(rowSpec)
+                    ? Array.Empty<string>()
+                    : rowSpec.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
                 var cols = Math.Max(1, (int)node.DoubleProp("columns", 1));
                 if (columnParts.Length > cols) cols = columnParts.Length;
                 var rows = Math.Max(1, (int)node.DoubleProp("rows", 1));
+                if (rowParts.Length > rows) rows = rowParts.Length;
                 var gap = node.DoubleProp("spacing", 0);
                 var star = new Grid
                 {
@@ -2498,21 +2563,15 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 {
                     if (r > 0 && gap > 0)
                         star.RowDefinitions.Add(new RowDefinition(new GridLength(gap, GridUnitType.Pixel)));
-                    star.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+                    var rowToken = r < rowParts.Length ? rowParts[r] : "*";
+                    star.RowDefinitions.Add(new RowDefinition(ParseDesktopGridTrack(rowToken)));
                 }
                 for (var c = 0; c < cols; c++)
                 {
                     if (c > 0 && gap > 0)
                         star.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(gap, GridUnitType.Pixel)));
                     var token = c < columnParts.Length ? columnParts[c] : "*";
-                    GridLength len = GridLength.Star;
-                    if (token.Equals("auto", StringComparison.OrdinalIgnoreCase))
-                        len = GridLength.Auto;
-                    else if (token.EndsWith('*') && double.TryParse(token[..^1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var weight) && weight > 0)
-                        len = new GridLength(weight, GridUnitType.Star);
-                    else if (double.TryParse(token, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var px) && px >= 0)
-                        len = new GridLength(px, GridUnitType.Pixel);
-                    star.ColumnDefinitions.Add(new ColumnDefinition(len));
+                    star.ColumnDefinitions.Add(new ColumnDefinition(ParseDesktopGridTrack(token)));
                 }
                 foreach (var childNode in node.Children)
                 {
@@ -2578,6 +2637,8 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         }
 
         if (node.TryGetDoubleProp("width", out var width)) result.Width = width;
+        if (node.TryGetDoubleProp("minHeight", out var minHeight))
+            result.MinHeight = Math.Max(result.MinHeight, minHeight);
         if (node.TryGetDoubleProp("height", out var height))
         {
             if (string.Equals(node.Kind, "Button", StringComparison.OrdinalIgnoreCase) ||
@@ -2592,6 +2653,24 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         else if (node.GetProp("visible") is string visStr && bool.TryParse(visStr, out var visParsed))
             result.IsVisible = visParsed;
         return result;
+    }
+
+    private static GridLength ParseDesktopGridTrack(string token)
+    {
+        if (token.Equals("auto", StringComparison.OrdinalIgnoreCase))
+            return GridLength.Auto;
+        if (token == "*" || token.Equals("Star", StringComparison.OrdinalIgnoreCase))
+            return GridLength.Star;
+        if (token.EndsWith('*') &&
+            double.TryParse(token[..^1], System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var weight) &&
+            weight > 0)
+            return new GridLength(weight, GridUnitType.Star);
+        if (double.TryParse(token, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var px) &&
+            px >= 0)
+            return new GridLength(px, GridUnitType.Pixel);
+        return GridLength.Star;
     }
 
     private void ApplyUserAppThemeFromNode(TalkDSLWidget node)
@@ -3484,9 +3563,13 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         if (parts.Length >= 4 &&
             double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tl) &&
             double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var tr) &&
-            double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var br) &&
-            double.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bl))
+            double.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bl) &&
+            double.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var br))
+        {
+            // HOST_PARITY: BorderAsymmetricCornerRadius
+            // MAUI string TL,TR,BL,BR → Avalonia ctor TL,TR,BR,BL.
             return new CornerRadius(Math.Max(0, tl), Math.Max(0, tr), Math.Max(0, br), Math.Max(0, bl));
+        }
         return new CornerRadius(fallback);
     }
 
@@ -3522,6 +3605,39 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             "stretch" or "fill" => VerticalAlignment.Stretch,
             _ => fallback
         };
+    }
+
+    private static void ParseDesktopAbsoluteLayoutBounds(
+        TalkDSLWidget node,
+        out double x, out double y, out double w, out double h,
+        out bool positionProportional)
+    {
+        x = 0; y = 0; w = -1; h = -1;
+        var flagsRaw = node.StringProp("layoutFlags", "") + node.StringProp("LayoutFlags", "");
+        positionProportional = flagsRaw.Contains("PositionProportional", StringComparison.OrdinalIgnoreCase)
+            || flagsRaw.Contains("positionProportional", StringComparison.OrdinalIgnoreCase);
+        var boundsRaw = node.StringProp("layoutBounds", "");
+        if (string.IsNullOrWhiteSpace(boundsRaw))
+            boundsRaw = node.StringProp("LayoutBounds", "");
+        if (string.IsNullOrWhiteSpace(boundsRaw)) return;
+        var parts = boundsRaw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        static bool TryCoord(string raw, out double v)
+        {
+            v = -1;
+            if (raw.Equals("AutoSize", StringComparison.OrdinalIgnoreCase) || raw == "-1") return false;
+            return double.TryParse(raw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out v);
+        }
+        if (parts.Length >= 2 && TryCoord(parts[0], out x) && TryCoord(parts[1], out y))
+        {
+            if (parts.Length >= 4)
+            {
+                if (TryCoord(parts[2], out var pw)) w = pw;
+                if (TryCoord(parts[3], out var ph)) h = ph;
+            }
+            if (!positionProportional && x is >= 0 and <= 1 && y is >= 0 and <= 1)
+                positionProportional = true;
+        }
     }
 
     private static void ApplyDesktopCardChildAlignment(TalkDSLWidget only, Control cardContent)

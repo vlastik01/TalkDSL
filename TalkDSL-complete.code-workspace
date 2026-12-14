@@ -11,10 +11,12 @@
 	],
 	"settings": {
 		"git.autoRepositoryDetection": true,
-		"git.repositoryScanMaxDepth": 1,
+		"git.detectSubmodules": false,
+		"git.openRepositoryInParentFolders": "always",
+		"git.repositoryScanMaxDepth": 2,
 		"git.scanRepositories": [
-			".",
-			"../maui-samples"
-		]
+			"/Users/vlastik01/FabulousProjects/maui-samples"
+		],
+		"scm.repositories.visible": 10
 	}
 }

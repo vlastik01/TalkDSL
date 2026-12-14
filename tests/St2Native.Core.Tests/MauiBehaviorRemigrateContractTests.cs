@@ -169,8 +169,11 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("PushModalPage", subjects);
         Assert.Contains("VerticalOptionsCenter", subjects);
         Assert.Contains("AutoStarAutoGridRow", subjects);
+        Assert.Contains("GridMixedTracks", subjects);
         Assert.Contains("SizedCardZeroPadding", subjects);
         Assert.Contains("BorderAsymmetricCorner", subjects);
+        Assert.Contains("FlexLayoutColumnCard", subjects);
+        Assert.Contains("AbsoluteLayout", subjects);
         Assert.Contains("ModalPageChrome", subjects);
     }
 
@@ -2796,6 +2799,35 @@ public class MauiBehaviorRemigrateContractTests
                 public static class MaterialIcons { public const string TouchApp = "\ue913"; }
                 """),
 
+            "FlexLayoutColumnCard" => (
+                "FlexLayoutDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.FlexLayoutDemoPage"
+                             Title="FlexLayout">
+                    <ScrollView Orientation="Both">
+                        <FlexLayout>
+                            <Border WidthRequest="300" HeightRequest="530">
+                                <FlexLayout Direction="Column">
+                                    <Label Text="Seated Monkey" />
+                                    <Label Text="This monkey is laid back." />
+                                    <Image Source="seatedmonkey.jpg"
+                                           WidthRequest="180"
+                                           HeightRequest="180"
+                                           FlexLayout.Order="-1"
+                                           FlexLayout.AlignSelf="Center" />
+                                    <Label FlexLayout.Grow="1" />
+                                    <Button Text="Learn more" />
+                                </FlexLayout>
+                            </Border>
+                        </FlexLayout>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class FlexLayoutDemoPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
             "AnimationsHome" => (
                 "MainPage",
                 """
@@ -3245,6 +3277,67 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "GridMixedTracks" => (
+                "GridDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.GridDemoPage"
+                             Title="Grid">
+                    <Border Padding="12">
+                        <Grid RowSpacing="8" ColumnSpacing="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="100" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="100" />
+                            </Grid.ColumnDefinitions>
+                            <Label Text="Autosized cell"
+                                   Grid.Column="0" Grid.Row="0"
+                                   TextColor="White"
+                                   Background="#1D4ED8"
+                                   Padding="8" />
+                            <BoxView Color="#0284C7"
+                                     Grid.Column="1" Grid.Row="0"
+                                     HeightRequest="0" />
+                            <BoxView Color="#7C5CFF"
+                                     Grid.Column="0" Grid.Row="1" />
+                            <Label Text="Leftover space"
+                                   Grid.Column="1" Grid.Row="1"
+                                   TextColor="White"
+                                   Background="#5B21B6"
+                                   HorizontalTextAlignment="Center"
+                                   VerticalTextAlignment="Center" />
+                            <Label Text="Span two rows (or more if you want)"
+                                   Grid.Column="2" Grid.Row="0" Grid.RowSpan="2"
+                                   TextColor="White"
+                                   Background="#0F766E"
+                                   Padding="8"
+                                   HorizontalTextAlignment="Center"
+                                   VerticalTextAlignment="Center" />
+                            <Label Text="Span 2 columns"
+                                   Grid.Column="0" Grid.ColumnSpan="2" Grid.Row="2"
+                                   TextColor="White"
+                                   Background="#BE123C"
+                                   HorizontalTextAlignment="Center"
+                                   VerticalTextAlignment="Center" />
+                            <Label Text="Fixed 100x100"
+                                   Grid.Column="2" Grid.Row="2"
+                                   TextColor="White"
+                                   Background="#BE185D"
+                                   HorizontalTextAlignment="Center"
+                                   VerticalTextAlignment="Center" />
+                        </Grid>
+                    </Border>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class GridDemoPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
             "SizedCardZeroPadding" => (
                 "AvatarPage",
                 """
@@ -3282,6 +3375,27 @@ public class MauiBehaviorRemigrateContractTests
                 </ContentPage>
                 """,
                 "namespace Test;\npublic partial class BorderPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "AbsoluteLayout" => (
+                "AbsoluteLayoutDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.AbsoluteLayoutDemoPage"
+                             Title="AbsoluteLayout">
+                    <AbsoluteLayout>
+                        <Label Text="AbsoluteLayout"
+                               AbsoluteLayout.LayoutFlags="PositionProportional"
+                               AbsoluteLayout.LayoutBounds="0.25,0.25,AutoSize,AutoSize" />
+                        <Label Text="AbsoluteLayout"
+                               TextColor="#512BD4"
+                               AbsoluteLayout.LayoutFlags="PositionProportional"
+                               AbsoluteLayout.LayoutBounds="0.75,0.25,AutoSize,AutoSize" />
+                    </AbsoluteLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AbsoluteLayoutDemoPage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
             // Catalog helper files are asserted via Shared after migrate copies them.
             "ModalPageChrome" => (
@@ -3436,8 +3550,11 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("PushModalPage", StringComparison.Ordinal) ||
             subject.Equals("VerticalOptionsCenter", StringComparison.Ordinal) ||
             subject.Equals("AutoStarAutoGridRow", StringComparison.Ordinal) ||
+            subject.Equals("GridMixedTracks", StringComparison.Ordinal) ||
             subject.Equals("SizedCardZeroPadding", StringComparison.Ordinal) ||
             subject.Equals("BorderAsymmetricCorner", StringComparison.Ordinal) ||
+            subject.Equals("FlexLayoutColumnCard", StringComparison.Ordinal) ||
+            subject.Equals("AbsoluteLayout", StringComparison.Ordinal) ||
             subject.Equals("ModalPageChrome", StringComparison.Ordinal))
         {
             if (subject.Equals("AutoStarAutoGridRow", StringComparison.Ordinal))
