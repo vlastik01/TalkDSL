@@ -303,6 +303,9 @@ public sealed class MauiProjectInfo
     /// <summary>MAUI <c>InsertPageBefore</c> / <c>PopToRootAsync</c> login-style NavigationPage stack.</summary>
     public bool UsesInsertPageNavigation { get; set; }
 
+    /// <summary>MAUI <c>Navigation.PushAsync</c> / <c>PopAsync</c> hierarchical stack (not InsertPageBefore).</summary>
+    public bool UsesPushPopNavigation { get; set; }
+
     /// <summary>MAUI <c>PushModalAsync</c> full-page modal (not a centered popup).</summary>
     public bool UsesModalNavigation { get; set; }
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();

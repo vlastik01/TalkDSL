@@ -784,44 +784,53 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 foreach (var c in node.Children)
                 {
                     var layer = BuildControl(c);
-                    var alignRaw = c.GetProp("alignment") is TalkDSLSymbol asym
-                        ? asym.Name
-                        : c.GetProp("alignment")?.ToString()?.TrimStart('#');
-                    var valignRaw = c.GetProp("verticalAlignment") is TalkDSLSymbol vsym
-                        ? vsym.Name
-                        : (c.GetProp("verticalAlignment") ?? c.GetProp("vAlign"))?.ToString()?.TrimStart('#');
-                    var align = (alignRaw ?? "").ToLowerInvariant();
-                    var valign = (valignRaw ?? "").ToLowerInvariant();
-                    if (align is "center" or "middle")
-                    {
-                        layer.HorizontalAlignment = HorizontalAlignment.Center;
-                        layer.VerticalAlignment = valign switch
-                        {
-                            "top" or "start" => VerticalAlignment.Top,
-                            "bottom" or "end" => VerticalAlignment.Bottom,
-                            _ => VerticalAlignment.Center
-                        };
-                    }
-                    else if (hasSize)
-                    {
-                        layer.HorizontalAlignment = align switch
-                        {
-                            "end" or "trailing" or "right" => HorizontalAlignment.Right,
-                            "start" or "leading" or "left" => HorizontalAlignment.Left,
-                            _ => HorizontalAlignment.Stretch
-                        };
-                        layer.VerticalAlignment = valign switch
-                        {
-                            "top" or "start" => VerticalAlignment.Top,
-                            "bottom" or "end" => VerticalAlignment.Bottom,
-                            "center" => VerticalAlignment.Center,
-                            _ => VerticalAlignment.Stretch
-                        };
-                    }
-                    else
+                    // ModalLayer owns sheet alignment; keep the layer full-bleed so the scrim is not banded.
+                    if (string.Equals(c.Kind, "ModalLayer", StringComparison.OrdinalIgnoreCase))
                     {
                         layer.HorizontalAlignment = HorizontalAlignment.Stretch;
                         layer.VerticalAlignment = VerticalAlignment.Stretch;
+                    }
+                    else
+                    {
+                        var alignRaw = c.GetProp("alignment") is TalkDSLSymbol asym
+                            ? asym.Name
+                            : c.GetProp("alignment")?.ToString()?.TrimStart('#');
+                        var valignRaw = c.GetProp("verticalAlignment") is TalkDSLSymbol vsym
+                            ? vsym.Name
+                            : (c.GetProp("verticalAlignment") ?? c.GetProp("vAlign"))?.ToString()?.TrimStart('#');
+                        var align = (alignRaw ?? "").ToLowerInvariant();
+                        var valign = (valignRaw ?? "").ToLowerInvariant();
+                        if (align is "center" or "middle")
+                        {
+                            layer.HorizontalAlignment = HorizontalAlignment.Center;
+                            layer.VerticalAlignment = valign switch
+                            {
+                                "top" or "start" => VerticalAlignment.Top,
+                                "bottom" or "end" => VerticalAlignment.Bottom,
+                                _ => VerticalAlignment.Center
+                            };
+                        }
+                        else if (hasSize)
+                        {
+                            layer.HorizontalAlignment = align switch
+                            {
+                                "end" or "trailing" or "right" => HorizontalAlignment.Right,
+                                "start" or "leading" or "left" => HorizontalAlignment.Left,
+                                _ => HorizontalAlignment.Stretch
+                            };
+                            layer.VerticalAlignment = valign switch
+                            {
+                                "top" or "start" => VerticalAlignment.Top,
+                                "bottom" or "end" => VerticalAlignment.Bottom,
+                                "center" => VerticalAlignment.Center,
+                                _ => VerticalAlignment.Stretch
+                            };
+                        }
+                        else
+                        {
+                            layer.HorizontalAlignment = HorizontalAlignment.Stretch;
+                            layer.VerticalAlignment = VerticalAlignment.Stretch;
+                        }
                     }
                     Grid.SetRow(layer, 0);
                     Grid.SetColumn(layer, 0);

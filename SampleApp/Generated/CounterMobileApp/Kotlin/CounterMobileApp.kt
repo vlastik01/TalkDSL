@@ -946,6 +946,10 @@ fun ssTodayDateString(value: Any?): String = java.time.LocalDate.now().toString(
 fun ssHeadingDateString(value: Any?): String =
     java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.US))
 
+fun ssNowUniversalSortableString(value: Any?): String =
+    java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)
+        .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss'Z'"))
+
 fun ssAsUppercase(value: Any?): String = ssAsString(value).uppercase()
 
 fun ssOr(lhs: Any?, rhs: Any?): Boolean = ssBool(lhs) || ssBool(ssCallBlock(rhs))

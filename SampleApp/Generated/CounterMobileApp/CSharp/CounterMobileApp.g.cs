@@ -271,6 +271,12 @@ public static class TalkDSLRuntime
     public static string HeadingDateString(object? value)
         => DateTime.Now.ToString("dddd, MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
 
+    public static string TodayDateString(object? value)
+        => DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string NowUniversalSortableString(object? value)
+        => DateTime.Now.ToString("u", System.Globalization.CultureInfo.InvariantCulture);
+
     public static string LocalShortTime(object? value)
         => DateTime.Now.ToString("t");
 

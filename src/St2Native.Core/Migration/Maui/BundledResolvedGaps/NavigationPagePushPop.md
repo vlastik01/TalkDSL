@@ -9,12 +9,14 @@
 
 Copy **`Shared/NavStackChrome.st`** + **`Shared/Anim.st`** (see `BundledResolvedGaps/NavStackChrome.md` and `Anim.md`). Keep `#stack` in the app model.
 
+`TalkDSLPushPopNavEmitter` writes a shell when the MAUI app uses `PushAsync`/`PopAsync` (and not `InsertPageBefore`). Constructor dates use `'' nowUniversalSortableString` (MAUI `DateTime.Now.ToString("u")`). BindingContext contact fields are copied into the model before push.
+
 ```smalltalk
-#pushPage2 -> [
-    NavStackChrome withNav: #push model: (model at: #stack putImmutable: (stack addImmutable: #page2))
+#navigateButtonClicked -> [
+    NavStackChrome withNav: #push model: (model at: #stack putImmutable: (stack addImmutable: #second))
 ].
 
-add: (NavStackChrome applyToScroll: (ScrollView new … yourself) model: model);
+add: (NavStackChrome applyToScroll: body model: model);
 ```
 
 Nav bar stays outside `applyToScroll:` so the title updates while the body slides (Flyout-matched 320 ms).

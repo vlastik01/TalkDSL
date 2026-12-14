@@ -100,6 +100,8 @@ public static class MauiProjectScanner
             var csText = File.ReadAllText(csFile);
             if (Regex.IsMatch(csText, @"\b(InsertPageBefore|PopToRootAsync)\b"))
                 project.UsesInsertPageNavigation = true;
+            if (Regex.IsMatch(csText, @"\bPushAsync\b") || Regex.IsMatch(csText, @"\bPopAsync\b"))
+                project.UsesPushPopNavigation = true;
             if (Regex.IsMatch(csText, @"\bPushModalAsync\b"))
                 project.UsesModalNavigation = true;
             NoteRemovedMauiArtifacts(csText, rel, project);
@@ -146,7 +148,9 @@ public static class MauiProjectScanner
                 : BuildAppClassName(
                     parsed.PageName,
                     project.ProjectName,
-                    project.UsesInsertPageNavigation || project.UsesModalNavigation);
+                    project.UsesInsertPageNavigation ||
+                    project.UsesPushPopNavigation ||
+                    project.UsesModalNavigation);
             project.Pages.Add(parsed);
         }
 

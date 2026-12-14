@@ -164,6 +164,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("BugBoard", subjects);
         Assert.Contains("LifeBoard", subjects);
         Assert.Contains("InsertPageBeforeNavStack", subjects);
+        Assert.Contains("PushPopNavStack", subjects);
         Assert.Contains("LoginFlowLook", subjects);
         Assert.Contains("PushModalPage", subjects);
         Assert.Contains("VerticalOptionsCenter", subjects);
@@ -3351,6 +3352,48 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "PushPopNavStack" => (
+                "MainPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.MainPage"
+                             Title="Main Page">
+                    <ScrollView>
+                        <VerticalStackLayout>
+                            <Label x:Name="dateLabel" Text="Date" />
+                            <Button Text="Next Page" Clicked="OnNavigateButtonClicked" />
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class MainPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    public MainPage(string date)
+                    {
+                        InitializeComponent();
+                        dateLabel.Text = date;
+                    }
+
+                    async void OnNavigateButtonClicked(object? sender, EventArgs e)
+                    {
+                        var contact = new Contact
+                        {
+                            Name = "Jane Doe",
+                            Age = 30,
+                            Occupation = "Developer",
+                            Country = "USA"
+                        };
+                        var secondPage = new SecondPage();
+                        secondPage.BindingContext = contact;
+                        await Navigation.PushAsync(secondPage);
+                    }
+                }
+                """),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 
@@ -3363,6 +3406,7 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("BugBoard", StringComparison.Ordinal) ||
             subject.Equals("LifeBoard", StringComparison.Ordinal) ||
             subject.Equals("InsertPageBeforeNavStack", StringComparison.Ordinal) ||
+            subject.Equals("PushPopNavStack", StringComparison.Ordinal) ||
             subject.Equals("LoginFlowLook", StringComparison.Ordinal) ||
             subject.Equals("PushModalPage", StringComparison.Ordinal) ||
             subject.Equals("VerticalOptionsCenter", StringComparison.Ordinal) ||
@@ -3519,6 +3563,52 @@ public class MauiBehaviorRemigrateContractTests
                 {
                     protected override Window CreateWindow(IActivationState? activationState)
                         => new Window(new NavigationPage(new LoginPage()));
+                }
+                """);
+        }
+
+        if (subject.Equals("PushPopNavStack", StringComparison.Ordinal))
+        {
+            File.WriteAllText(Path.Combine(mauiDir, "SecondPage.xaml"),
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.SecondPage"
+                             Title="Second Page">
+                    <VerticalStackLayout>
+                        <Label Text="{Binding Name}" />
+                        <Button Text="Previous Page" Clicked="OnNavigateButtonClicked" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "SecondPage.xaml.cs"),
+                """
+                namespace Test;
+                public partial class SecondPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    async void OnNavigateButtonClicked(object? sender, EventArgs e)
+                        => await Navigation.PopAsync();
+                }
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "Contact.cs"),
+                """
+                namespace Test;
+                public class Contact
+                {
+                    public string Name { get; set; } = "";
+                    public int Age { get; set; }
+                    public string Occupation { get; set; } = "";
+                    public string Country { get; set; } = "";
+                }
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "App.xaml.cs"),
+                """
+                namespace Test;
+                public partial class App : Microsoft.Maui.Controls.Application
+                {
+                    protected override Window CreateWindow(IActivationState? activationState)
+                        => new Window(new NavigationPage(new MainPage(DateTime.Now.ToString("u"))));
                 }
                 """);
         }

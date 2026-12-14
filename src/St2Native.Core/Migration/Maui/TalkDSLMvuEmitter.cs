@@ -101,6 +101,8 @@ public static class TalkDSLMvuEmitter
 
         if (TalkDSLNavStackEmitter.TryAppendShell(project, appSb, out var shellEntry))
             entryClassName = shellEntry;
+        else if (TalkDSLPushPopNavEmitter.TryAppendShell(project, appSb, out var pushPopEntry))
+            entryClassName = pushPopEntry;
         else if (TalkDSLModalPageEmitter.TryAppendShell(project, appSb, out var modalEntry))
             entryClassName = modalEntry;
 
@@ -4633,12 +4635,19 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "RotateRight" => "↻",
             "OpenWith" => "⤢",
             "ZoomOutMap" => "⛶",
-            // Material Icons Round codepoints (LoginFlow / gallery Icon style).
+            // Material Icons Round codepoints (LoginFlow / gallery / PassingData Icon style).
             "Event" => "\ue878",
             "Info" => "\ue88e",
             "Key" => "\ue73c",
             "Mail" => "\ue158",
             "TaskAlt" => "\ue2e6",
+            "Schedule" => "\ue8b5",
+            "DataObject" => "\uead3",
+            "Help" => "\ue887",
+            "Share" => "\ue80d",
+            "Delete" => "\ue872",
+            "Person" => "\ue7fd",
+            "Calculate" => "\uea5f",
             _ => "•"
         };
     }

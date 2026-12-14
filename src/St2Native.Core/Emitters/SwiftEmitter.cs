@@ -759,6 +759,14 @@ public func ssTodayDateString(_ value: Any?) -> String {
     return f.string(from: Date())
 }
 
+public func ssNowUniversalSortableString(_ value: Any?) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = TimeZone(secondsFromGMT: 0)
+    f.dateFormat = "yyyy-MM-dd HH:mm:ss'Z'"
+    return f.string(from: Date())
+}
+
 public func ssOr(_ lhs: Any?, _ rhs: Any?) -> Bool { ssBool(lhs) || ssBool(ssCallBlock(rhs)) }
 
 public func ssAnd(_ lhs: Any?, _ rhs: Any?) -> Bool { ssBool(lhs) && ssBool(ssCallBlock(rhs)) }
@@ -2788,6 +2796,7 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "mauiDefaultDevicePlatform") return "ssMauiDefaultDevicePlatform()";
             if (selector == "todayDateString") return $"ssTodayDateString({swiftReceiver})";
             if (selector == "headingDateString") return $"ssHeadingDateString({swiftReceiver})";
+            if (selector == "nowUniversalSortableString") return $"ssNowUniversalSortableString({swiftReceiver})";
             if (selector == "asInteger") return $"ssInt({swiftReceiver})";
             if (selector == "asNumber") return $"ssDouble({swiftReceiver})";
             if (selector == "bugTimerNextSecond") return $"ssBugTimerNextSecond({swiftReceiver})";

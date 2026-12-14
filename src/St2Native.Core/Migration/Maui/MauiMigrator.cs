@@ -130,7 +130,7 @@ public static class MauiMigrator
         string outputDir,
         MauiMigrationResult? result)
     {
-        if (!project.UsesInsertPageNavigation)
+        if (!project.UsesInsertPageNavigation && !project.UsesPushPopNavigation)
             return;
         CopySharedHelpers(outputDir, result,
             "NavStackChrome.st",

@@ -2277,9 +2277,19 @@ public class LiveDesktopAppWindow : Window
                 foreach (var c in node.Children)
                 {
                     var layer = BuildControl(c);
-                    var alignRaw = PropAsString(GetProp(c, "alignment")) ?? "";
-                    var valignRaw = PropAsString(GetProp(c, "verticalAlignment") ?? GetProp(c, "vAlign")) ?? "";
-                    ApplyOverlayLayerAlignment(layer, c, hasSize, alignRaw, valignRaw);
+                    // ModalLayer owns sheet alignment via its own verticalAlignment:/horizontalAlignment:.
+                    // Never shrink the layer to the sheet — that leaves a banded scrim (RESULT stays bright).
+                    if (string.Equals(c.Kind, "ModalLayer", StringComparison.OrdinalIgnoreCase))
+                    {
+                        layer.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        layer.VerticalAlignment = VerticalAlignment.Stretch;
+                    }
+                    else
+                    {
+                        var alignRaw = PropAsString(GetProp(c, "alignment")) ?? "";
+                        var valignRaw = PropAsString(GetProp(c, "verticalAlignment") ?? GetProp(c, "vAlign")) ?? "";
+                        ApplyOverlayLayerAlignment(layer, c, hasSize, alignRaw, valignRaw);
+                    }
                     Grid.SetRow(layer, 0);
                     Grid.SetColumn(layer, 0);
                     grid.Children.Add(layer);

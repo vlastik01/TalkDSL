@@ -789,6 +789,17 @@ public static class MauiBehaviorRemigrateContracts
             ],
             []),
         new(
+            "PushPopNavStack",
+            [
+                "NavStackChrome withNav:",
+                "nowUniversalSortableString",
+                "#navigateButtonClicked",
+                "Jane Doe",
+                "#stack ->",
+                "applyToScroll:"
+            ],
+            ["navigateButtonClicked", "pop"]),
+        new(
             "LoginFlowLook",
             [
                 "isPassword: true",
@@ -856,6 +867,8 @@ public static class MauiBehaviorRemigrateContracts
                 "JD"
             ],
             []),
+        // DisplayAlert / ActionSheet / Prompt: catalog fill locked by
+        // DisplayAlertActionSheetPromptBundledTests (migrate emits no hollow stubs yet).
     ];
 
     /// <summary>

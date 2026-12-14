@@ -337,6 +337,12 @@ public static class TalkDSLRuntime
     public static string HeadingDateString(object? value)
         => DateTime.Now.ToString("dddd, MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
 
+    public static string TodayDateString(object? value)
+        => DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string NowUniversalSortableString(object? value)
+        => DateTime.Now.ToString("u", System.Globalization.CultureInfo.InvariantCulture);
+
     public static string LocalShortTime(object? value)
         => DateTime.Now.ToString("t");
 
@@ -1928,6 +1934,8 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "localShortTime") return $"TalkDSLRuntime.LocalShortTime({csReceiver})";
         if (selector == "mauiDefaultDevicePlatform") return "TalkDSLRuntime.MauiDefaultDevicePlatform()";
         if (selector == "headingDateString") return $"TalkDSLRuntime.HeadingDateString({csReceiver})";
+        if (selector == "nowUniversalSortableString") return $"TalkDSLRuntime.NowUniversalSortableString({csReceiver})";
+        if (selector == "todayDateString") return $"TalkDSLRuntime.TodayDateString({csReceiver})";
         if (selector == "tryParseFloat") return $"TalkDSLRuntime.TryParseFloat({csReceiver})";
         if (selector == "asInteger") return $"TalkDSLRuntime.Int({csReceiver})";
         if (selector == "asNumber") return $"TalkDSLRuntime.Double({csReceiver})";

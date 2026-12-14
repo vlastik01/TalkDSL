@@ -572,6 +572,9 @@ public class SmalltalkInterpreter
             // MAUI shell title: DateTime.Now.ToString("dddd, MMM d") in en-US ("Friday, Dec 11").
             if (selector == "headingDateString")
                 return DateTime.Now.ToString("dddd, MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            // MAUI DateTime.Now.ToString("u") — universal sortable with Z (PassingData constructor).
+            if (selector == "nowUniversalSortableString")
+                return DateTime.Now.ToString("u", System.Globalization.CultureInfo.InvariantCulture);
             // DateTimeOffset.ToString() stand-in: "M/d/yyyy h:mm:ss tt +00:00" (en-US, UTC midnight).
             if (selector == "asDateTimeOffsetDisplay")
                 return FormatDateTimeOffsetDisplay(str);

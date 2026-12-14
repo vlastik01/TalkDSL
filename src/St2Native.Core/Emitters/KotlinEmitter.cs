@@ -1754,6 +1754,10 @@ fun ssTodayDateString(value: Any?): String = java.time.LocalDate.now().toString(
 fun ssHeadingDateString(value: Any?): String =
     java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.US))
 
+fun ssNowUniversalSortableString(value: Any?): String =
+    java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)
+        .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss'Z'"))
+
 fun ssAsUppercase(value: Any?): String = ssAsString(value).uppercase()
 
 fun ssOr(lhs: Any?, rhs: Any?): Boolean = ssBool(lhs) || ssBool(ssCallBlock(rhs))
@@ -2657,6 +2661,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "mauiDefaultDevicePlatform") return "ssMauiDefaultDevicePlatform()";
             if (selector == "todayDateString") return $"ssTodayDateString({kotlinReceiver})";
             if (selector == "headingDateString") return $"ssHeadingDateString({kotlinReceiver})";
+            if (selector == "nowUniversalSortableString") return $"ssNowUniversalSortableString({kotlinReceiver})";
             if (selector == "asInteger") return $"ssInt({kotlinReceiver})";
             if (selector == "asNumber") return $"ssDouble({kotlinReceiver})";
             if (selector == "bugTimerNextSecond") return $"ssBugTimerNextSecond({kotlinReceiver})";
