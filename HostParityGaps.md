@@ -55,3 +55,33 @@ Gaps: 0
 - **Swift:** present
 - **Kotlin:** present
 
+## SearchBarClearButton
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## SearchBarTextFieldInPlacePatch
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## ActivityIndicatorIsRunning
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## CarouselIndicatorPosition
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## RefreshViewPointerPull
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+

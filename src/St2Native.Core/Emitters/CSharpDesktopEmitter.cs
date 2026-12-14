@@ -1317,6 +1317,50 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "SwipeView":
+            {
+                // HOST_PARITY: SwipeViewReveal — desktop shows content; Live hosts the swipe gesture.
+                var root = new Panel { ClipToBounds = true };
+                if (node.GetProp("rightItems") is StWidgetNode actions)
+                {
+                    var a = BuildControl(actions);
+                    a.HorizontalAlignment = HorizontalAlignment.Right;
+                    root.Children.Add(a);
+                }
+                if (node.Children.Count > 0)
+                    root.Children.Add(BuildControl(node.Children[0]));
+                control = root;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "RefreshView":
+            {
+                // HOST_PARITY: RefreshViewPointerPull — spinner chrome; Live wires pointer pull.
+                var refreshing = node.GetProp("isRefreshing") is true;
+                var root = new DockPanel { LastChildFill = true };
+                var glyph = new TextBlock
+                {
+                    Text = "⟳",
+                    FontSize = 28,
+                    Foreground = new SolidColorBrush(Color.Parse("#512BD4")),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsVisible = refreshing
+                };
+                var chrome = new Border
+                {
+                    Height = refreshing ? 48 : 0,
+                    IsVisible = refreshing,
+                    Child = glyph
+                };
+                DockPanel.SetDock(chrome, Dock.Top);
+                root.Children.Add(chrome);
+                root.Children.Add(node.Children.Count > 0
+                    ? BuildControl(node.Children[0])
+                    : new Panel());
+                control = root;
+                break;
+            }
             case "ScrollView":
             {
                 // HOST_PARITY: CarouselIndicatorPosition — horizontal carouselPosition:/onCarouselPosition:

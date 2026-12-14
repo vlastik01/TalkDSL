@@ -88,4 +88,48 @@ public class HostParityReportTests
         Assert.True(row.Kotlin);
         Assert.False(row.IsGap);
     }
+
+    [Fact]
+    public void RefreshView_pointer_pull_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "RefreshViewPointerPull");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+
+        // Live must not reintroduce wheel/trackpad fling → #refresh.
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        var wireStart = live.IndexOf("private void WireRefreshPull(", StringComparison.Ordinal);
+        Assert.True(wireStart >= 0);
+        var wireEnd = live.IndexOf("private void WireCarouselPager(", wireStart, StringComparison.Ordinal);
+        Assert.True(wireEnd > wireStart);
+        var wire = live[wireStart..wireEnd];
+        Assert.Contains("HOST_PARITY: RefreshViewPointerPull", wire, StringComparison.Ordinal);
+        Assert.DoesNotContain("PointerWheelChangedEvent", wire, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SwipeView_reveal_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "SwipeViewReveal");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        Assert.Contains("BuildSwipeView", live, StringComparison.Ordinal);
+        Assert.Contains("HOST_PARITY: SwipeViewReveal", live, StringComparison.Ordinal);
+        // Must not regress to always-visible inline Delete rows.
+        Assert.DoesNotContain("actions shown inline on Live", live, StringComparison.Ordinal);
+    }
 }

@@ -3896,6 +3896,100 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "RefreshViewDemo" => (
+                "RefreshViewDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:viewModels="clr-namespace:Test"
+                             x:Class="Test.RefreshViewDemoPage"
+                             Title="RefreshView"
+                             x:DataType="viewModels:RefreshViewDemoPageViewModel">
+                    <Grid>
+                        <Label Text="Pull down to add items" />
+                        <RefreshView IsRefreshing="{Binding IsRefreshing}"
+                                     Command="{Binding RefreshCommand}">
+                            <ScrollView>
+                                <FlexLayout Direction="Row"
+                                            Wrap="Wrap"
+                                            BindableLayout.ItemsSource="{Binding Items}" />
+                            </ScrollView>
+                        </RefreshView>
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.ObjectModel;
+                using System.Windows.Input;
+                using Microsoft.Maui.Controls;
+                public class RefreshViewDemoPageViewModel
+                {
+                    public bool IsRefreshing { get; set; }
+                    public ObservableCollection<object> Items { get; } = new();
+                    public ICommand RefreshCommand => new Command(() => { });
+                }
+                public partial class RefreshViewDemoPage : ContentPage
+                {
+                    public RefreshViewDemoPage()
+                    {
+                        InitializeComponent();
+                        BindingContext = new RefreshViewDemoPageViewModel();
+                    }
+                }
+                """),
+
+            "SwipeViewDemo" => (
+                "SwipeViewDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:viewModels="clr-namespace:Test"
+                             x:Class="Test.SwipeViewDemoPage"
+                             Title="SwipeView"
+                             x:DataType="viewModels:SwipeViewDemoPageViewModel">
+                    <CollectionView ItemsSource="{Binding Items}">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <SwipeView>
+                                    <SwipeView.RightItems>
+                                        <SwipeItems>
+                                            <SwipeItem Text="Delete"
+                                                       BackgroundColor="#BE123C"
+                                                       Command="{Binding Source={RelativeSource AncestorType={x:Type viewModels:SwipeViewDemoPageViewModel}}, Path=DeleteCommand}" />
+                                        </SwipeItems>
+                                    </SwipeView.RightItems>
+                                    <Border>
+                                        <Label Text="{Binding Name}" />
+                                    </Border>
+                                </SwipeView>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.ObjectModel;
+                using System.Windows.Input;
+                using Microsoft.Maui.Controls;
+                public class SwipeViewDemoPageViewModel
+                {
+                    public ObservableCollection<object> Items { get; } = new();
+                    public ICommand DeleteCommand => new Command(() => { });
+                }
+                public partial class SwipeViewDemoPage : ContentPage
+                {
+                    public SwipeViewDemoPage()
+                    {
+                        InitializeComponent();
+                        BindingContext = new SwipeViewDemoPageViewModel();
+                    }
+                }
+                """),
+
             "SizedCardZeroPadding" => (
                 "AvatarPage",
                 """
@@ -4149,6 +4243,8 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("CarouselAnimalCards", StringComparison.Ordinal) ||
             subject.Equals("CollectionViewGridSpan", StringComparison.Ordinal) ||
             subject.Equals("IndicatorCarouselDemo", StringComparison.Ordinal) ||
+            subject.Equals("RefreshViewDemo", StringComparison.Ordinal) ||
+            subject.Equals("SwipeViewDemo", StringComparison.Ordinal) ||
             subject.Equals("SizedCardZeroPadding", StringComparison.Ordinal) ||
             subject.Equals("BoxViewFilledRectangle", StringComparison.Ordinal) ||
             subject.Equals("BorderAsymmetricCorner", StringComparison.Ordinal) ||
@@ -4174,6 +4270,8 @@ public class MauiBehaviorRemigrateContractTests
                      subject.Equals("CarouselAnimalCards", StringComparison.Ordinal) ||
                      subject.Equals("CollectionViewGridSpan", StringComparison.Ordinal) ||
                      subject.Equals("IndicatorCarouselDemo", StringComparison.Ordinal) ||
+                     subject.Equals("RefreshViewDemo", StringComparison.Ordinal) ||
+                     subject.Equals("SwipeViewDemo", StringComparison.Ordinal) ||
                      subject.Equals("BoxViewFilledRectangle", StringComparison.Ordinal))
             {
                 File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);

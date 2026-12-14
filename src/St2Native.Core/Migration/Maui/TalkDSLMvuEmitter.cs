@@ -205,6 +205,12 @@ public static class TalkDSLMvuEmitter
         /// <summary>MAUI IndicatorView + CarouselView Position dots (#indicatorIndex).</summary>
         public bool HasIndicatorCarouselDemo { get; set; }
 
+        /// <summary>MAUI RefreshView pull-to-refresh + FlexLayout item cards.</summary>
+        public bool HasRefreshViewDemo { get; set; }
+
+        /// <summary>MAUI SwipeView RightItems Delete + animal/list rows.</summary>
+        public bool HasSwipeViewDemo { get; set; }
+
         public string ClassName { get; set; } = "";
 
         /// <summary>Page is hosted by a PushModalAsync shell (<c>#pushModal</c>).</summary>
@@ -276,6 +282,12 @@ public static class TalkDSLMvuEmitter
                                        TreeHasIndicatorCarouselDemo(page.DetailContent);
         if (ctx.HasIndicatorCarouselDemo)
             EnsureIndicatorCarouselDemoModel(ctx);
+        ctx.HasRefreshViewDemo = page.RootContent is not null && TreeHasRefreshViewDemo(page.RootContent);
+        if (ctx.HasRefreshViewDemo)
+            EnsureRefreshViewDemoModel(ctx);
+        ctx.HasSwipeViewDemo = page.RootContent is not null && TreeHasSwipeViewDemo(page.RootContent);
+        if (ctx.HasSwipeViewDemo)
+            EnsureSwipeViewDemoModel(ctx);
 
         // Pre-scan XAML bindings to capture two-way Entry/Editor bindings & any unbound properties.
         if (page.RootContent is not null)
@@ -729,6 +741,11 @@ public static class TalkDSLMvuEmitter
         if (ctx.HasIndicatorCarouselDemo)
             EmitIndicatorCarouselDemoUpdateBranches(sb, emittedBranches);
 
+        if (ctx.HasRefreshViewDemo)
+            EmitRefreshViewDemoUpdateBranches(sb, emittedBranches);
+        if (ctx.HasSwipeViewDemo)
+            EmitSwipeViewDemoUpdateBranches(sb, emittedBranches);
+
         sb.AppendLine("        #_ -> [ model ]");
         sb.AppendLine("    }");
         sb.AppendLine("]");
@@ -738,6 +755,11 @@ public static class TalkDSLMvuEmitter
 
         if (ctx.HasIndicatorCarouselDemo)
             EmitIndicatorCarouselDemoExtraMethods(cls, ctx);
+
+        if (ctx.HasRefreshViewDemo)
+            EmitRefreshViewDemoExtraMethods(cls, ctx);
+        if (ctx.HasSwipeViewDemo)
+            EmitSwipeViewDemoExtraMethods(cls, ctx);
     }
 
     private static void EnsureButtonClickCounterModel(PageEmitContext ctx)
@@ -1090,6 +1112,199 @@ public static class TalkDSLMvuEmitter
         index.TalkDSLDefault = "0";
         if (!ctx.PropsByKey.ContainsKey("status"))
             ctx.EnsureProperty("Status");
+    }
+
+    private static void EnsureRefreshViewDemoModel(PageEmitContext ctx)
+    {
+        var refreshing = ctx.EnsureProperty("IsRefreshing", isBoolean: true);
+        refreshing.TalkDSLDefault = "false";
+        var items = ctx.EnsureProperty("Items", isCollection: true);
+        items.TalkDSLDefault = "(self makeItems: 50 startingAt: 1)";
+        var next = ctx.EnsureProperty("NextItemNumber");
+        next.TypeName = "int";
+        next.TalkDSLDefault = "51";
+    }
+
+    private static void EnsureSwipeViewDemoModel(PageEmitContext ctx)
+    {
+        var items = ctx.EnsureProperty("Items", isCollection: true);
+        if (string.IsNullOrWhiteSpace(items.TalkDSLDefault) || items.TalkDSLDefault == "#( )")
+            items.TalkDSLDefault = "('' mauiAnimals)";
+    }
+
+    private static bool TreeHasRefreshViewDemo(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals("RefreshView", StringComparison.OrdinalIgnoreCase))
+            return true;
+        foreach (var child in node.Children)
+            if (TreeHasRefreshViewDemo(child))
+                return true;
+        return false;
+    }
+
+    private static bool TreeHasSwipeViewDemo(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals("SwipeView", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (node.ItemTemplate is not null && TreeHasSwipeViewDemo(node.ItemTemplate))
+            return true;
+        foreach (var child in node.Children)
+            if (TreeHasSwipeViewDemo(child))
+                return true;
+        return false;
+    }
+
+    private static MauiXamlNode? FindXamlDescendant(MauiXamlNode node, string elementName)
+    {
+        if (node.ElementName.Equals(elementName, StringComparison.OrdinalIgnoreCase))
+            return node;
+        if (node.ItemTemplate is not null)
+        {
+            var inTemplate = FindXamlDescendant(node.ItemTemplate, elementName);
+            if (inTemplate is not null)
+                return inTemplate;
+        }
+        foreach (var child in node.Children)
+        {
+            var found = FindXamlDescendant(child, elementName);
+            if (found is not null)
+                return found;
+        }
+        return null;
+    }
+
+    private static void EmitRefreshViewDemoUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (emittedBranches.Add("refresh"))
+        {
+            sb.AppendLine("        #refresh -> [");
+            sb.AppendLine("            | next |");
+            sb.AppendLine("            (((model at: #isRefreshing) == true) ifTrue: [ ^ model ]).");
+            sb.AppendLine("            next := model at: #isRefreshing putImmutable: true.");
+            sb.AppendLine("            ^ next withCmd: (Cmd delay: 2000 msg: #{ #type -> #refreshDone })");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("refreshDone"))
+        {
+            sb.AppendLine("        #refreshDone -> [");
+            sb.AppendLine("            | items start added next n |");
+            sb.AppendLine("            items := (model at: #items) ifNil: [ #( ) ].");
+            sb.AppendLine("            start := (model at: #nextItemNumber) ifNil: [ ((items size) + 1) ].");
+            sb.AppendLine("            added := self makeItems: 50 startingAt: start.");
+            sb.AppendLine("            items := added inject: items into: [ :acc :item | acc addImmutable: item ].");
+            sb.AppendLine("            n := start + 50.");
+            sb.AppendLine("            next := model at: #items putImmutable: items.");
+            sb.AppendLine("            next := next at: #nextItemNumber putImmutable: n.");
+            sb.AppendLine("            next at: #isRefreshing putImmutable: false");
+            sb.AppendLine("        ].");
+        }
+    }
+
+    private static void EmitRefreshViewDemoExtraMethods(string cls, PageEmitContext ctx)
+    {
+        ctx.ExtraMethods.Add(
+            $"{cls} >> palette [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    ^ #( '#7C5CFF' '#3B82F6' '#0284C7' '#0D9488' '#16A34A' '#F59E0B' '#EA580C' '#F43F5E' '#EC4899' )\n" +
+            "]");
+        ctx.ExtraMethods.Add(
+            $"{cls} >> makeItems: count startingAt: start [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    | palette |\n" +
+            "    palette := self palette.\n" +
+            "    ^ (1 to: count) inject: #( ) into: [ :items :i |\n" +
+            "        items addImmutable: #{\n" +
+            "            #name -> ('Item ' , ((start + i - 1) asString)).\n" +
+            "            #color -> (palette atRandom)\n" +
+            "        }\n" +
+            "    ]\n" +
+            "]");
+        ctx.ExtraMethods.Add(
+            $"{cls} >> refreshItemCard: item [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    ^ VerticalStack new\n" +
+            "        width: 96;\n" +
+            "        spacing: 6;\n" +
+            "        margin: 6;\n" +
+            "        add: (Card new\n" +
+            "            width: 96;\n" +
+            "            height: 96;\n" +
+            "            cornerRadius: 20;\n" +
+            "            padding: 0;\n" +
+            "            borderThickness: 0;\n" +
+            "            backgroundColor: ((item at: #color) ifNil: [ '#7C5CFF' ]);\n" +
+            "            yourself);\n" +
+            "        add: (Label new\n" +
+            "            text: ((item at: #name) ifNil: [ '' ]) asString;\n" +
+            "            fontSize: 13;\n" +
+            "            fontFamily: 'InterRegular';\n" +
+            "            alignment: #center;\n" +
+            "            color: '{AppThemeBinding Light=#5B5670, Dark=#ADA8BF}';\n" +
+            "            yourself);\n" +
+            "        yourself\n" +
+            "]");
+        ctx.ExtraMethods.Add(
+            $"{cls} >> refreshItemsWrap: model [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    | items |\n" +
+            "    items := (model at: #items) ifNil: [ #( ) ].\n" +
+            "    ^ items inject: (WrapStack new spacing: 0; yourself) into: [ :row :item |\n" +
+            "        row add: (self refreshItemCard: item)\n" +
+            "    ]\n" +
+            "]");
+    }
+
+    private static void EmitSwipeViewDemoUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (emittedBranches.Add("deleteAnimal"))
+        {
+            sb.AppendLine("        #deleteAnimal -> [");
+            sb.AppendLine("            | name items next |");
+            sb.AppendLine("            name := (msg at: #value) asString.");
+            sb.AppendLine("            items := (model at: #items) ifNil: [ #( ) ].");
+            sb.AppendLine("            next := items select: [ :a | (((a at: #name) asString) = name) not ].");
+            sb.AppendLine("            model at: #items putImmutable: next");
+            sb.AppendLine("        ].");
+        }
+    }
+
+    private static void EmitSwipeViewDemoExtraMethods(string cls, PageEmitContext ctx)
+    {
+        ctx.ExtraMethods.Add(
+            $"{cls} >> swipeItemRow: item dispatch: dispatch [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    | name |\n" +
+            "    name := (item at: #name) asString.\n" +
+            "    ^ SwipeView new\n" +
+            "        rightItems: (Button new\n" +
+            "            text: 'Delete';\n" +
+            "            width: 88;\n" +
+            "            backgroundColor: '#BE123C';\n" +
+            "            foregroundColor: '#FFFFFF';\n" +
+            "            onTap: [ dispatch value: #{ #type -> #deleteAnimal. #value -> name } ];\n" +
+            "            yourself);\n" +
+            "        add: (Card new\n" +
+            "            padding: 12;\n" +
+            "            cornerRadius: 18;\n" +
+            "            add: (DockPanel new\n" +
+            "                spacing: 14;\n" +
+            "                add: (Image new source: ((item at: #image) ifNil: [ '' ]) asString; width: 40; height: 40; yourself);\n" +
+            "                add: (VerticalStack new\n" +
+            "                    spacing: 2;\n" +
+            "                    add: (Label new text: name; fontFamily: 'InterSemiBold'; yourself);\n" +
+            "                    add: (Label new text: ((item at: #location) ifNil: [ '' ]) asString; yourself);\n" +
+            "                    yourself);\n" +
+            "                yourself);\n" +
+            "            yourself);\n" +
+            "        yourself\n" +
+            "]");
     }
 
     private static void EmitIndicatorCarouselDemoUpdateBranches(
@@ -2617,6 +2832,82 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 "MAUI <IndicatorView> → indicatorDots: (#indicatorIndex + MaximumVisible 12).",
                 "Carousel #selectCarouselItem updates Position; tap a dot dispatches #selectIndicator."));
             return "self indicatorDots: model dispatch: dispatch";
+        }
+
+        // MAUI SwipeView → SwipeView rightItems: + content (HOST_PARITY: SwipeViewReveal).
+        if (el.Equals("SwipeView", StringComparison.OrdinalIgnoreCase))
+        {
+            ctx.WidgetsMapped++;
+            ctx.HasSwipeViewDemo = true;
+            EnsureSwipeViewDemoModel(ctx);
+            var content = node.Children.FirstOrDefault(c =>
+                !c.ElementName.Contains("RightItems", StringComparison.OrdinalIgnoreCase) &&
+                !c.ElementName.Equals("SwipeItems", StringComparison.OrdinalIgnoreCase) &&
+                !c.ElementName.Equals("SwipeItem", StringComparison.OrdinalIgnoreCase));
+            var swipeItem = FindXamlDescendant(node, "SwipeItem");
+            var actionText = "Delete";
+            var actionBg = "#BE123C";
+            var actionMsg = "deleteAnimal";
+            if (swipeItem is not null)
+            {
+                if (swipeItem.Attributes.TryGetValue("Text", out var t) && !string.IsNullOrWhiteSpace(t))
+                    actionText = t.Replace("'", "''", StringComparison.Ordinal).Trim();
+                if (swipeItem.HoistedEventCommands.TryGetValue("onTap", out var hoisted))
+                    actionMsg = hoisted;
+            }
+
+            var contentExpr = content is null
+                ? "Card new yourself"
+                : EmitWidgetExpression(content, ctx, diagnostics, indentLevel + 1).Trim();
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                node.SourceFile,
+                node.Line,
+                "SwipeView",
+                "MAUI <SwipeView> → SwipeView rightItems:/add: (swipe left to reveal).",
+                "Live BuildSwipeView; HOST_PARITY: SwipeViewReveal."));
+            // Item-template rows use swipeItemRow: so Delete gets the animal name.
+            if (ctx.TemplatedListCount > 0)
+                return "self swipeItemRow: item dispatch: dispatch";
+            return
+                "SwipeView new\n" +
+                $"{pad}    rightItems: (Button new\n" +
+                $"{pad}        text: '{actionText}';\n" +
+                $"{pad}        width: 88;\n" +
+                $"{pad}        backgroundColor: '{actionBg}';\n" +
+                $"{pad}        foregroundColor: '#FFFFFF';\n" +
+                $"{pad}        onTap: [ dispatch value: #{{ #type -> #{actionMsg} }} ];\n" +
+                $"{pad}        yourself);\n" +
+                $"{pad}    add: ({contentExpr});\n" +
+                $"{pad}    yourself";
+        }
+
+        // MAUI RefreshView → RefreshView isRefreshing:/onRefresh: around ScrollView content.
+        if (el.Equals("RefreshView", StringComparison.OrdinalIgnoreCase))
+        {
+            ctx.WidgetsMapped++;
+            ctx.HasRefreshViewDemo = true;
+            EnsureRefreshViewDemoModel(ctx);
+            var child = node.Children.FirstOrDefault();
+            var childExpr = child is null
+                ? "ScrollView new yourself"
+                : EmitWidgetExpression(child, ctx, diagnostics, indentLevel + 1).Trim();
+            var refreshMsg = node.HoistedEventCommands.TryGetValue("onRefresh", out var hoisted)
+                ? hoisted
+                : "refresh";
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                node.SourceFile,
+                node.Line,
+                "RefreshView",
+                "MAUI <RefreshView> → RefreshView isRefreshing:/onRefresh: (pull-to-refresh).",
+                "Live BuildRefreshView; Cmd delay: 2000 → #refreshDone adds items."));
+            return
+                "RefreshView new\n" +
+                $"{pad}    isRefreshing: ((model at: #isRefreshing) == true);\n" +
+                $"{pad}    onRefresh: [ dispatch value: #{{ #type -> #{refreshMsg} }} ];\n" +
+                $"{pad}    add: ({childExpr});\n" +
+                $"{pad}    yourself";
         }
 
         // Grid: first-class TalkDSL Grid when spans or fixed tracks matter; else flatten to stacks.
@@ -4472,6 +4763,11 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         ctx.WidgetsMapped++;
         var wrap = node.Attributes.TryGetValue("Wrap", out var wrapAttr) &&
                    wrapAttr.Equals("Wrap", StringComparison.OrdinalIgnoreCase);
+        // RefreshView demo: BindableLayout Items → WrapStack of refreshItemCard: (not empty Wrap).
+        if (ctx.HasRefreshViewDemo &&
+            wrap &&
+            (node.Bindings.ContainsKey("ItemsSource") || node.HasItemTemplate))
+            return "self refreshItemsWrap: model";
         var isColumn = node.Attributes.TryGetValue("Direction", out var dirAttr) &&
                        dirAttr.Equals("Column", StringComparison.OrdinalIgnoreCase);
         // Direction=Column → VerticalStack; Wrap → WrapStack; else row HorizontalStack.

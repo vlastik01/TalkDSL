@@ -1499,7 +1499,14 @@ public static class MauiInteractionHoister
             node.Bindings.TryGetValue("Command", out var refreshCmd))
         {
             var msg = ResolveOrCreateCommand(vm, refreshCmd.Path, page.XamlFilePath, node.Line);
-            node.HoistedEventCommands["onTap"] = msg;
+            node.HoistedEventCommands["onRefresh"] = msg;
+            if (node.Bindings.TryGetValue("IsRefreshing", out var refreshingBind))
+            {
+                var key = MauiNaming.ToCamelCase(refreshingBind.Path);
+                EnsureStateProperty(vm, key, "false", page.XamlFilePath, node.Line);
+            }
+            else
+                EnsureStateProperty(vm, "isRefreshing", "false", page.XamlFilePath, node.Line);
             Record(project, vm, new MauiHoistedInteraction
             {
                 Kind = "Behavior",
@@ -1508,7 +1515,25 @@ public static class MauiInteractionHoister
                 Line = node.Line,
                 ControlElement = node.ElementName,
                 MessageSymbol = msg,
-                Summary = $"RefreshView.Command → #{msg}."
+                Summary = $"RefreshView.Command → #{msg} (onRefresh: + isRefreshing:)."
+            });
+        }
+
+        // MAUI SwipeItem.Command → rightItems: Button onTap: (revealed by SwipeView host).
+        if (node.ElementName.Equals("SwipeItem", StringComparison.OrdinalIgnoreCase) &&
+            node.Bindings.TryGetValue("Command", out var swipeCmd))
+        {
+            var msg = ResolveOrCreateCommand(vm, swipeCmd.Path, page.XamlFilePath, node.Line);
+            node.HoistedEventCommands["onTap"] = msg;
+            Record(project, vm, new MauiHoistedInteraction
+            {
+                Kind = "Behavior",
+                SourceType = "SwipeItem.Command",
+                SourceFile = page.XamlFilePath,
+                Line = node.Line,
+                ControlElement = node.ElementName,
+                MessageSymbol = msg,
+                Summary = $"SwipeItem.Command → #{msg} (SwipeView rightItems: onTap:)."
             });
         }
 

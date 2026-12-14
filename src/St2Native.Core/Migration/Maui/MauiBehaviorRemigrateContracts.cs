@@ -193,6 +193,36 @@ public static class MauiBehaviorRemigrateContracts
             ],
             ["selectCarouselItem", "selectIndicator", "swipeToIndicator"]),
         new(
+            "RefreshViewDemo",
+            [
+                "RefreshView new",
+                "isRefreshing:",
+                "onRefresh:",
+                "makeItems:",
+                "refreshItemCard:",
+                "refreshItemsWrap:",
+                "palette",
+                "Cmd delay: 2000",
+                "#refreshDone",
+                "WrapStack new",
+                "Pull down to add items",
+                // Host chrome: Live/Swift/Kotlin HOST_PARITY RefreshViewPointerPull (no wheel fling).
+                "dispatch value: #{ #type -> #refresh }"
+            ],
+            ["refresh", "refreshDone"]),
+        new(
+            "SwipeViewDemo",
+            [
+                "SwipeView new",
+                "rightItems:",
+                "swipeItemRow:",
+                "Delete",
+                "#BE123C",
+                "#deleteAnimal",
+                "putImmutable:"
+            ],
+            ["deleteAnimal"]),
+        new(
             "RadioButton",
             ["RadioButton new", "isChecked:", "group:", "text:"],
             []),

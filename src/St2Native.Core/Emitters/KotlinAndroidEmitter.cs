@@ -464,7 +464,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -504,6 +506,8 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -959,6 +963,7 @@ fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
     // Parity with Live: userAppTheme: drives AppThemeBinding Light/Dark resolution in ssColor.
@@ -966,6 +971,53 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         TalkDSLTheme.isDark = ssKeyString(theme).trimStart('#').equals(""dark"", ignoreCase = true)
     }
     when (node.kind) {
+        ""RefreshView"" -> {
+            // HOST_PARITY: RefreshViewPointerPull — gesture pull only (not fling-as-refresh).
+            val refreshing = node.boolProp(""isRefreshing"")
+            val onRefresh = node.prop(""onRefresh"") ?: node.prop(""onTap"")
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    if (onRefresh != null) {
+                        ssCallBlock(onRefresh)
+                        onChanged()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().fillMaxHeight()
+            ) {
+                node.children.forEach { child -> RenderWidget(child, onChanged) }
+            }
+        }
+        ""SwipeView"" -> {
+            // HOST_PARITY: SwipeViewReveal — swipe left to reveal rightItems: (not always-visible Delete).
+            val actions = node.prop(""rightItems"") as? TalkDSLWidget
+            var offsetX by remember { mutableStateOf(0f) }
+            val actionW = 88f
+            Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
+                if (actions != null) {
+                    Box(modifier = Modifier.align(Alignment.CenterEnd).width(actionW.dp).fillMaxHeight()) {
+                        RenderWidget(actions, onChanged)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset { IntOffset(offsetX.roundToInt(), 0) }
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    offsetX = if (offsetX < -actionW * 0.45f) -actionW else 0f
+                                },
+                                onHorizontalDrag = { _, dragAmount ->
+                                    offsetX = (offsetX + dragAmount).coerceIn(-actionW, 0f)
+                                }
+                            )
+                        }
+                ) {
+                    node.children.forEach { child -> RenderWidget(child, onChanged) }
+                }
+            }
+        }
         ""ScrollView"" -> {
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
             val pad = node.doubleProp(""padding"", 0.0).dp

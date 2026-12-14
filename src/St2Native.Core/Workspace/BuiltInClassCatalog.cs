@@ -1037,6 +1037,43 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "RefreshView",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isRefreshing",
+            Comment: "MAUI RefreshView — pointer pull-to-refresh around a ScrollView (HOST_PARITY: RefreshViewPointerPull).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("RefreshView", "add:", "children", false,
+                    "\"Install scrollable content (usually a ScrollView).\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView"),
+                M("RefreshView", "isRefreshing:", "state", false,
+                    "\"True while the host shows the refresh spinner (MAUI IsRefreshing).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("RefreshView", "onRefresh:", "events", false,
+                    "\"Block fired when the user pulls to refresh (MAUI RefreshView.Command).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "refreshBlock")
+            }),
+
+        new(
+            Name: "SwipeView",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "rightItems",
+            Comment: "MAUI SwipeView — swipe content left to reveal rightItems: actions (HOST_PARITY: SwipeViewReveal).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("SwipeView", "add:", "children", false,
+                    "\"Install the row content revealed by default.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView"),
+                M("SwipeView", "rightItems:", "children", false,
+                    "\"Action chrome revealed by swiping left (MAUI SwipeView.RightItems).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionView")
+            }),
+
+        new(
             Name: "ScrollView",
             SuperclassName: "Layout",
             PackageName: UiPackage,

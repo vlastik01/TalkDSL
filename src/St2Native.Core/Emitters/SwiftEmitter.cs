@@ -1691,6 +1691,42 @@ private func ssCarouselPageForPosition(_ position: Int, _ dotCount: Int, _ pageC
     return Int((Double(position) * Double(pageCount - 1) / Double(dotCount - 1)).rounded())
 }
 
+/// HOST_PARITY: SwipeViewReveal — swipe left to reveal rightItems:.
+private struct SsSwipeView: View {
+    let node: TalkDSLWidget
+    let render: (TalkDSLWidget) -> AnyView
+    @State private var offsetX: CGFloat = 0
+    private let actionW: CGFloat = 88
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if let actions = node.props["rightItems"] as? TalkDSLWidget {
+                render(actions)
+                    .frame(width: actionW)
+            }
+            Group {
+                ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                    render(child)
+                }
+            }
+            .offset(x: offsetX)
+            .gesture(
+                DragGesture()
+                    .onChanged { value in
+                        let dx = value.translation.width
+                        offsetX = min(0, max(-actionW, dx))
+                    }
+                    .onEnded { value in
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            offsetX = value.translation.width < -actionW * 0.45 ? -actionW : 0
+                        }
+                    }
+            )
+        }
+        .clipped()
+    }
+}
+
 /// HOST_PARITY: CarouselIndicatorPosition — carouselPosition:/onCarouselPosition:
 private struct SsCarouselPager: View {
     let node: TalkDSLWidget
@@ -2224,6 +2260,22 @@ public struct TalkDSLWidgetView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { _ = ssCallBlock(hamburgerTap) }
             )
+        case "RefreshView":
+            // HOST_PARITY: RefreshViewPointerPull — gesture pull only (not fling-as-refresh).
+            let onRefresh = node.props["onRefresh"] ?? nil
+            base = AnyView(
+                Group {
+                    ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                        renderNode(child)
+                    }
+                }
+                .refreshable {
+                    _ = ssCallBlock(onRefresh)
+                }
+            )
+        case "SwipeView":
+            // HOST_PARITY: SwipeViewReveal — swipe left to reveal rightItems: (not always-visible Delete).
+            base = AnyView(SsSwipeView(node: node, render: renderNode))
         case "ScrollView":
             let horizontal = ssAsString(node.props["orientation"] ?? "").lowercased().contains("horizontal")
             if horizontal {

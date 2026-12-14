@@ -116,7 +116,23 @@ public static class HostParityReport
             "Live/desktop WireCarouselPager; Swift SsCarouselPager TabView; Kotlin HorizontalPager.",
             "HOST_PARITY: CarouselIndicatorPosition",
             "HOST_PARITY: CarouselIndicatorPosition",
-            "HOST_PARITY: CarouselIndicatorPosition")
+            "HOST_PARITY: CarouselIndicatorPosition"),
+        new(
+            "RefreshViewPointerPull",
+            "MAUI RefreshView.Command is gesture pull-to-refresh only. " +
+            "Live WireRefreshPull arms on pointer drag at Offset.Y≈0 (no PointerWheelChanged — flings were false-firing). " +
+            "Swift uses .refreshable. Kotlin uses PullToRefreshBox.",
+            "HOST_PARITY: RefreshViewPointerPull",
+            "HOST_PARITY: RefreshViewPointerPull",
+            "HOST_PARITY: RefreshViewPointerPull"),
+        new(
+            "SwipeViewReveal",
+            "MAUI SwipeView reveals RightItems only after a left swipe; Delete is not always visible. " +
+            "Live BuildSwipeView translates content over rightItems:. " +
+            "Swift offset + DragGesture; Kotlin offset + horizontal drag.",
+            "HOST_PARITY: SwipeViewReveal",
+            "HOST_PARITY: SwipeViewReveal",
+            "HOST_PARITY: SwipeViewReveal")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

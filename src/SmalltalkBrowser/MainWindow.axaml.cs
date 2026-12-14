@@ -2585,6 +2585,20 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "RefreshView":
+            {
+                // HOST_PARITY: RefreshViewPointerPull — MAUI RefreshView pull-to-refresh.
+                control = BuildRefreshView(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "SwipeView":
+            {
+                // HOST_PARITY: SwipeViewReveal — swipe left to reveal rightItems:; Delete is not always visible.
+                control = BuildSwipeView(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "ScrollView":
             {
                 // HOST_PARITY: CarouselIndicatorPosition — horizontal carouselPosition:/onCarouselPosition:
@@ -8539,6 +8553,304 @@ public class LiveDesktopAppWindow : Window
                 sv.Offset = offset;
         }
         sv.LayoutUpdated += OnLayout;
+    }
+
+    private sealed class RefreshViewState
+    {
+        public bool IsRefreshing { get; set; }
+        public StBlock? OnRefresh { get; set; }
+        public bool PullArmed { get; set; }
+        public double PullPx { get; set; }
+        public Avalonia.Point? PullOrigin { get; set; }
+    }
+
+    /// <summary>
+    /// HOST_PARITY: RefreshViewPointerPull — spinner while <c>isRefreshing:</c>;
+    /// pointer pull at top fires <c>onRefresh:</c> (MAUI Command). No wheel/fling refresh.
+    /// </summary>
+    private Control BuildRefreshView(StWidgetNode node)
+    {
+        var refreshing = GetProp(node, "isRefreshing") is true;
+        var onRefresh = GetProp(node, "onRefresh") as StBlock
+                        ?? GetProp(node, "onTap") as StBlock;
+
+        var root = new DockPanel { LastChildFill = true };
+        var state = new RefreshViewState { IsRefreshing = refreshing, OnRefresh = onRefresh };
+        root.Tag = state;
+
+        var accent = new SolidColorBrush(Color.Parse("#512BD4"));
+        var glyph = new TextBlock
+        {
+            Text = "⟳",
+            FontSize = 28,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = accent,
+            Width = 36,
+            Height = 36,
+            TextAlignment = TextAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        if (refreshing)
+            StartIndeterminateSpin(glyph);
+
+        var chrome = new Border
+        {
+            Height = refreshing ? 48 : 0,
+            IsVisible = refreshing,
+            Background = Brushes.Transparent,
+            Child = new Panel { Children = { glyph } }
+        };
+        DockPanel.SetDock(chrome, Dock.Top);
+        root.Children.Add(chrome);
+
+        Control body = node.Children.Count > 0
+            ? BuildControl(node.Children[0])
+            : new Panel();
+        root.Children.Add(body);
+
+        if (FindDescendantScrollViewer(body) is { } sv)
+            WireRefreshPull(sv, state);
+
+        return root;
+    }
+
+    private static ScrollViewer? FindDescendantScrollViewer(Control root)
+    {
+        if (root is ScrollViewer sv)
+            return sv;
+        if (root is Panel panel)
+        {
+            foreach (var child in panel.Children)
+            {
+                if (child is Control c && FindDescendantScrollViewer(c) is { } found)
+                    return found;
+            }
+        }
+        else if (root is Decorator dec && dec.Child is Control inner)
+            return FindDescendantScrollViewer(inner);
+        else if (root is ContentControl cc && cc.Content is Control content)
+            return FindDescendantScrollViewer(content);
+        return null;
+    }
+
+    private void WireRefreshPull(ScrollViewer sv, RefreshViewState state)
+    {
+        // HOST_PARITY: RefreshViewPointerPull — pointer drag only (no wheel/trackpad fling).
+        const double threshold = 72;
+
+        void ResetPull()
+        {
+            state.PullArmed = false;
+            state.PullPx = 0;
+            state.PullOrigin = null;
+        }
+
+        void Fire()
+        {
+            if (_isClosed || state.IsRefreshing || state.OnRefresh is null)
+                return;
+            state.IsRefreshing = true;
+            ResetPull();
+            var block = state.OnRefresh;
+            EnqueueMvuWork(() => block?.Value());
+        }
+
+        sv.ScrollChanged += (_, _) =>
+        {
+            // Any real scroll away from the top cancels an in-progress pull.
+            if (sv.Offset.Y > 1)
+                ResetPull();
+        };
+
+        sv.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (state.IsRefreshing || sv.Offset.Y > 1) return;
+            state.PullArmed = true;
+            state.PullPx = 0;
+            state.PullOrigin = e.GetPosition(sv);
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        sv.AddHandler(InputElement.PointerMovedEvent, (_, e) =>
+        {
+            if (!state.PullArmed || state.IsRefreshing || state.PullOrigin is null) return;
+            if (sv.Offset.Y > 1)
+            {
+                ResetPull();
+                return;
+            }
+
+            var y = e.GetPosition(sv).Y - state.PullOrigin.Value.Y;
+            // Drag toward top-of-list content (negative Y) is a normal scroll, not pull.
+            if (y <= 0)
+            {
+                state.PullPx = 0;
+                return;
+            }
+
+            state.PullPx = y;
+            if (state.PullPx >= threshold)
+                Fire();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        sv.AddHandler(InputElement.PointerReleasedEvent, (_, _) =>
+        {
+            ResetPull();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        sv.AddHandler(InputElement.PointerCaptureLostEvent, (_, _) =>
+        {
+            ResetPull();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private sealed class SwipeViewState
+    {
+        public TranslateTransform ContentX { get; set; } = new();
+        public double ActionWidth { get; set; } = 88;
+        public bool Dragging { get; set; }
+        public Avalonia.Point? Origin { get; set; }
+        public double StartX { get; set; }
+        public Action? SyncChrome { get; set; }
+    }
+
+    // Only one SwipeView open at a time (MAUI closes siblings).
+    private static WeakReference<SwipeViewState>? _openSwipe;
+
+    /// <summary>
+    /// HOST_PARITY: SwipeViewReveal — swipe content left to reveal <c>rightItems:</c>.
+    /// Actions stay hidden until the gesture opens the row (not always-visible Delete).
+    /// Closed rows must not show red action corners through Card cornerRadius.
+    /// </summary>
+    private Control BuildSwipeView(StWidgetNode node)
+    {
+        var actionsNode = GetProp(node, "rightItems") as StWidgetNode;
+        Control actions = actionsNode is not null
+            ? BuildControl(actionsNode)
+            : new Border
+            {
+                Width = 88,
+                Background = new SolidColorBrush(Color.Parse("#BE123C")),
+                Child = new TextBlock
+                {
+                    Text = "Delete",
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+        if (double.IsNaN(actions.Width))
+            actions.Width = 88;
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        actions.VerticalAlignment = VerticalAlignment.Stretch;
+        // Hidden while closed — otherwise DeepRose shows in the Card's rounded corners.
+        actions.IsVisible = false;
+        actions.IsHitTestVisible = false;
+
+        Control content = node.Children.Count > 0
+            ? BuildControl(node.Children[0])
+            : new Panel();
+
+        var state = new SwipeViewState();
+        content.RenderTransform = state.ContentX;
+        content.RenderTransformOrigin = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative);
+
+        var root = new Border
+        {
+            ClipToBounds = true,
+            Background = Brushes.Transparent,
+            Child = new Panel { ClipToBounds = true }
+        };
+        var panel = (Panel)root.Child!;
+        panel.Children.Add(actions);
+        panel.Children.Add(content);
+        root.Tag = state;
+
+        void SyncActionsChrome()
+        {
+            var open = state.ContentX.X < -0.5;
+            actions.IsVisible = open;
+            actions.IsHitTestVisible = open;
+        }
+
+        state.SyncChrome = SyncActionsChrome;
+
+        void Close()
+        {
+            state.ContentX.X = 0;
+            SyncActionsChrome();
+            if (_openSwipe is not null &&
+                _openSwipe.TryGetTarget(out var open) &&
+                ReferenceEquals(open, state))
+                _openSwipe = null;
+        }
+
+        void Open()
+        {
+            if (_openSwipe is not null &&
+                _openSwipe.TryGetTarget(out var prev) &&
+                !ReferenceEquals(prev, state))
+            {
+                prev.ContentX.X = 0;
+                prev.SyncChrome?.Invoke();
+            }
+
+            state.ContentX.X = -state.ActionWidth;
+            SyncActionsChrome();
+            _openSwipe = new WeakReference<SwipeViewState>(state);
+        }
+
+        void MeasureActions()
+        {
+            var w = actions.Bounds.Width;
+            if (w > 1)
+                state.ActionWidth = w;
+            else if (!double.IsNaN(actions.Width) && actions.Width > 1)
+                state.ActionWidth = actions.Width;
+        }
+
+        root.LayoutUpdated += (_, _) => MeasureActions();
+
+        content.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            MeasureActions();
+            state.Dragging = true;
+            state.Origin = e.GetPosition(root);
+            state.StartX = state.ContentX.X;
+            e.Pointer.Capture(content);
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        content.AddHandler(InputElement.PointerMovedEvent, (_, e) =>
+        {
+            if (!state.Dragging || state.Origin is null) return;
+            var dx = e.GetPosition(root).X - state.Origin.Value.X;
+            var next = Math.Clamp(state.StartX + dx, -state.ActionWidth, 0);
+            state.ContentX.X = next;
+            SyncActionsChrome();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        void EndDrag()
+        {
+            if (!state.Dragging) return;
+            state.Dragging = false;
+            state.Origin = null;
+            if (state.ContentX.X <= -state.ActionWidth * 0.45)
+                Open();
+            else
+                Close();
+        }
+
+        content.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
+        {
+            e.Pointer.Capture(null);
+            EndDrag();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        content.AddHandler(InputElement.PointerCaptureLostEvent, (_, _) => EndDrag(),
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        return root;
     }
 
     /// <summary>Tagged on carousel ScrollViewers so scroll retain/restore does not fight Position.</summary>
