@@ -4651,10 +4651,15 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "LooksOne" => "\ue400",
             "LooksTwo" => "\ue401",
             "Looks3" => "\ue3fb",
+            "LooksThree" => "\ue3fb",
             "Looks4" => "\ue3fd",
+            "LooksFour" => "\ue3fd",
             "Menu" => "\ue5d2",
             "Tab" => "\ue8d8",
             "WebAsset" => "\ue069",
+            "Folder" => "\ue2c7",
+            "Layers" => "\ue53b",
+            "Article" => "\uef42",
             "SubdirectoryArrowRight" => "\ue5da",
             _ => "•"
         };
