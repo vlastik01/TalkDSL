@@ -136,6 +136,63 @@ public static class MauiBehaviorRemigrateContracts
             ["ProgressBar new", "progress: (model at: #progress)", "height: 8"],
             []),
         new(
+            "ProgressBarTimerDemo",
+            [
+                "#progress -> 0",
+                "#progressTick -> [",
+                "progress: (model at: #progress)",
+                "asPercent0",
+                "complete",
+                "Sub key: #progressBar every: 100 dispatch: #progressTick"
+            ],
+            ["progressTick"]),
+        new(
+            "CarouselAnimalCards",
+            [
+                "mauiAnimals",
+                "orientation: #horizontal",
+                "animalCards:",
+                "animalCard:",
+                "#selectCarouselItem -> [",
+                "(item at: #name)",
+                "(item at: #image)"
+            ],
+            ["selectCarouselItem"]),
+        new(
+            "CollectionViewGridSpan",
+            [
+                "mauiAnimals",
+                "inGroupsOf: 2",
+                "itemPair:",
+                "columnWidths: '*,*'",
+                "spacing: 12",
+                "(item at: #name)",
+                "(item at: #image)"
+            ],
+            []),
+        new(
+            "IndicatorCarouselDemo",
+            [
+                "#indicatorIndex -> 0",
+                "indicatorDots:",
+                "indicatorCarousel:",
+                "#selectCarouselItem -> [",
+                "#selectIndicator -> [",
+                "#swipeToIndicator -> [",
+                "Cmd swipe: #indicatorCarousel to:",
+                "animationKey: #indicatorCarousel",
+                "indexOf:",
+                "mauiAnimals",
+                "carouselPosition:",
+                "carouselDotCount:",
+                "onCarouselPosition:",
+                "visibleDotCount:",
+                "dotForPage:",
+                "pageForDot:",
+                "pageKey: (#indicatorDots"
+            ],
+            ["selectCarouselItem", "selectIndicator", "swipeToIndicator"]),
+        new(
             "RadioButton",
             ["RadioButton new", "isChecked:", "group:", "text:"],
             []),

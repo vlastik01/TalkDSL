@@ -242,7 +242,10 @@ public static class BuiltInClassCatalog
                     "key"),
                 M("Cmd", "animate:", "chrome", isClassSide: true,
                     "\"Ask the host to play the widget animation registered under animationKey (AnimationBehavior AnimateCommand).\"\n    <primitive: #cmdAnimate>\n    ^ self",
-                    "animationKey")
+                    "animationKey"),
+                M("Cmd", "swipe:to:", "chrome", isClassSide: true,
+                    "\"Ask the host to swipe the ScrollView registered under animationKey to Position (same Offset path as a finger swipe).\"\n    <primitive: #cmdSwipeTo>\n    ^ self",
+                    "animationKey", "position")
             }),
 
         new(
@@ -1047,7 +1050,16 @@ public static class BuiltInClassCatalog
                     "childView"),
                 M("ScrollView", "orientation:", "layout", false,
                     "\"Set scroll direction (#vertical or #horizontal).\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "axisSymbol")
+                    "axisSymbol"),
+                M("ScrollView", "carouselPosition:", "state", false,
+                    "\"0-based IndicatorView position (dot index when carouselDotCount: < page count).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "zeroBasedIndex"),
+                M("ScrollView", "carouselDotCount:", "state", false,
+                    "\"Visible IndicatorView dots (MAUI MaximumVisible). Scroll progress maps proportionally onto 0..dotCount-1.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "dotCount"),
+                M("ScrollView", "onCarouselPosition:", "events", false,
+                    "\"Block [:idx | …] when scroll progress crosses a proportional indicator dot.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "indexBlock")
             }),
 
         new(

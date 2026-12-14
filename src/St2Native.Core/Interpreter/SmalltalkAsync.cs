@@ -524,7 +524,9 @@ public enum StCmdKind
     RunTask,
     RunBlock,
     /// <summary>Host chrome: play a registered widget animation by key (AnimationBehavior AnimateCommand).</summary>
-    Animate
+    Animate,
+    /// <summary>Host chrome: swipe a keyed carousel/ScrollView to a Position (same path as a finger swipe).</summary>
+    Swipe
 }
 
 /// <summary>
@@ -592,6 +594,16 @@ public sealed class StCmd
     public static StCmd Animate(string animationKey)
         => new(StCmdKind.Animate, key: string.IsNullOrWhiteSpace(animationKey) ? null : animationKey);
 
+    /// <summary>
+    /// Ask the host to swipe the ScrollView registered under <paramref name="animationKey"/>
+    /// to <paramref name="position"/> (IndicatorView dot / carousel Position) — same Offset
+    /// scrub path as a finger swipe.
+    /// </summary>
+    public static StCmd Swipe(string animationKey, object? position)
+        => new(StCmdKind.Swipe,
+            key: string.IsNullOrWhiteSpace(animationKey) ? null : animationKey,
+            message: position);
+
     public override string ToString() => Kind switch
     {
         StCmdKind.None => "Cmd none",
@@ -604,6 +616,7 @@ public sealed class StCmd
         StCmdKind.RunTask => Key is null ? "Cmd task" : $"Cmd task(#{Key})",
         StCmdKind.RunBlock => Key is null ? "Cmd run" : $"Cmd run(#{Key})",
         StCmdKind.Animate => $"Cmd animate: #{Key}",
+        StCmdKind.Swipe => $"Cmd swipe: #{Key} to: {SmalltalkInterpreter.FormatValue(Message)}",
         _ => "Cmd"
     };
 }

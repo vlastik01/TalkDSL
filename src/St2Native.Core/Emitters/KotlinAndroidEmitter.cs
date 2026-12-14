@@ -488,7 +488,11 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -972,14 +976,46 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             else 0.dp
             if (horizontal) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(bg)
-                        .padding(pad)
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    node.children.forEach { child -> RenderWidget(child, onChanged) }
+                // HOST_PARITY: CarouselIndicatorPosition — carouselPosition:/onCarouselPosition:
+                val hasPager = node.prop(""carouselPosition"") != null || node.prop(""onCarouselPosition"") != null
+                val pages = flattenCarouselPages(node)
+                if (hasPager && pages.isNotEmpty()) {
+                    val target = node.doubleProp(""carouselPosition"", 0.0).toInt().coerceIn(0, pages.lastIndex)
+                    val pagerState = rememberPagerState(initialPage = target, pageCount = { pages.size })
+                    LaunchedEffect(target) {
+                        if (pagerState.currentPage != target)
+                            pagerState.animateScrollToPage(target)
+                    }
+                    val onPos = node.prop(""onCarouselPosition"")
+                    if (onPos != null) {
+                        LaunchedEffect(pagerState) {
+                            snapshotFlow { pagerState.currentPage }
+                                .distinctUntilChanged()
+                                .collect { page ->
+                                    ssCallBlock(onPos, page)
+                                    onChanged()
+                                }
+                        }
+                    }
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(bg)
+                            .padding(pad)
+                    ) { page ->
+                        RenderWidget(pages[page], onChanged)
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(bg)
+                            .padding(pad)
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        node.children.forEach { child -> RenderWidget(child, onChanged) }
+                    }
                 }
             } else {
                 Column(
@@ -2374,6 +2410,18 @@ private fun TalkDSLDoughnutChart(node: TalkDSLWidget) {
             }
         }
     }
+}
+
+/** Unwrap nested HorizontalStack from animalCards so pager indexes cards. */
+private fun flattenCarouselPages(node: TalkDSLWidget): List<TalkDSLWidget> {
+    var pages = node.children.toList()
+    while (pages.size == 1) {
+        val only = pages[0]
+        if (only.kind == ""HorizontalStack"" || only.kind == ""VerticalStack"" || only.kind == ""Row"")
+            pages = only.children.toList()
+        else break
+    }
+    return pages
 }
 
 private fun doughnutSlices(raw: Any?): List<Triple<String, Float, Color>> {

@@ -330,6 +330,17 @@ public sealed class MauiPageInfo
     /// <c>IsRunning</c> bound to <c>runningSwitch.IsToggled</c>.
     /// </summary>
     public bool HasActivityIndicatorRunningSwitch { get; set; }
+
+    /// <summary>
+    /// ControlGallery ProgressBarDemoPage: timer advances Progress;
+    /// Label binds <c>Path=Progress, StringFormat='{0:P0} complete'</c>.
+    /// </summary>
+    public bool HasProgressBarTimerDemo { get; set; }
+
+    /// <summary>
+    /// ControlGallery IndicatorViewDemoPage: CarouselView + IndicatorView Position dots.
+    /// </summary>
+    public bool HasIndicatorCarouselDemo { get; set; }
 }
 
 /// <summary>One BindableLayout demo row (title, subtitle, destination page type).</summary>

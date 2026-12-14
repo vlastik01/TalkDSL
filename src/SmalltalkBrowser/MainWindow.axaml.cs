@@ -986,6 +986,24 @@ public class LiveDesktopAppWindow : Window
             else
                 Dispatcher.UIThread.Post(Play);
         };
+        // Cmd swipe:to: — same Offset scrub as a finger swipe on the keyed carousel.
+        _effectRunner.SwipeHandler = (key, position) =>
+        {
+            void Swipe()
+            {
+                if (_isClosed) return;
+                if (!_animationTargets.TryGetValue(key, out var entry)) return;
+                if (entry.Control is ScrollViewer sv &&
+                    sv.Tag is CarouselPagerState state &&
+                    state.SnapTo is not null)
+                    state.SnapTo(position, true);
+            }
+
+            if (Dispatcher.UIThread.CheckAccess())
+                Swipe();
+            else
+                Dispatcher.UIThread.Post(Swipe);
+        };
         // CommunityToolkit FolderPicker → Avalonia StorageProvider (UI thread).
         _folderPickHost = PickFolderViaStorageProviderAsync;
         StTask.FolderPickAsyncHost = _folderPickHost;
@@ -1528,6 +1546,19 @@ public class LiveDesktopAppWindow : Window
             LayoutAbsoluteLayoutSurface(absHost, absSurface);
             return true;
         }
+        // Carousel Position ↔ IndicatorView: snap / rebind without rebuilding the ScrollViewer.
+        if (string.Equals(next.Kind, "ScrollView", StringComparison.Ordinal)
+            && control is ScrollViewer carouselSv
+            && carouselSv.Tag is CarouselPagerState
+            && TryPatchCarouselPagerInPlace(carouselSv, prev, next))
+            return true;
+        // Indicator dots: only backgroundColor: flips — patch fill in place (WireMvu chrome
+        // otherwise keeps the first idle brush until a full replace).
+        if ((string.Equals(next.Kind, "Card", StringComparison.Ordinal) ||
+             string.Equals(next.Kind, "Border", StringComparison.Ordinal))
+            && control is Border cardBorder
+            && TryPatchCardBackgroundInPlace(cardBorder, prev, next))
+            return true;
         if (!WidgetPropsEqual(prev, next))
             return false;
         if (prev.Children.Count != next.Children.Count && control is Grid)
@@ -1775,6 +1806,14 @@ public class LiveDesktopAppWindow : Window
     private static readonly TimeSpan HostChromeSlideDuration = TimeSpan.FromMilliseconds(320);
 
     private static readonly Easing HostChromeSlideEasing = new CubicEaseOut();
+
+    /// <summary>
+    /// IndicatorView → carousel page scroll: distance-scaled like a finger swipe
+    /// (~1.2 px/ms, clamped). Same <see cref="HostChromeSlideEasing"/> as Flyout.
+    /// </summary>
+    private const double CarouselSwipePixelsPerMs = 1.2;
+    private const int CarouselSwipeMinMs = 420;
+    private const int CarouselSwipeMaxMs = 900;
 
     /// <summary>
     /// Slide the existing pane when the menu opens or closes. Rebuilding the page in that
@@ -2548,6 +2587,7 @@ public class LiveDesktopAppWindow : Window
             }
             case "ScrollView":
             {
+                // HOST_PARITY: CarouselIndicatorPosition — horizontal carouselPosition:/onCarouselPosition:
                 var orient = GetProp(node, "orientation")?.ToString()?.TrimStart('#') ?? "";
                 var isBoth = string.Equals(orient, "both", StringComparison.OrdinalIgnoreCase);
                 var isHoriz = isBoth ||
@@ -2581,7 +2621,25 @@ public class LiveDesktopAppWindow : Window
                         : Avalonia.Controls.Primitives.ScrollBarVisibility.Visible,
                     Content = sp
                 };
-                ApplyRetainedScrollOffset(scrollView);
+                // Carousel Position owns the offset; retaining the pre-rebuild scroll fights SnapTo
+                // (dot tap briefly restores the old page, then onCarouselPosition can revert the model).
+                var useCarouselPager = isHoriz &&
+                    (TryGetDoubleProp(node, "carouselPosition", out var carouselPos) ||
+                     GetProp(node, "onCarouselPosition") is StBlock);
+                if (!useCarouselPager)
+                    ApplyRetainedScrollOffset(scrollView);
+                if (useCarouselPager)
+                {
+                    var pos = TryGetDoubleProp(node, "carouselPosition", out carouselPos)
+                        ? (int)Math.Round(carouselPos)
+                        : 0;
+                    var dotCount = TryGetDoubleProp(node, "carouselDotCount", out var dotsRaw)
+                        ? Math.Max(0, (int)Math.Round(dotsRaw))
+                        : 0;
+                    WireCarouselPager(
+                        scrollView, sp, pos, dotCount,
+                        GetProp(node, "onCarouselPosition") as StBlock);
+                }
                 control = scrollView;
                 handlesOwnBoxStyles = true;
                 break;
@@ -4420,6 +4478,78 @@ public class LiveDesktopAppWindow : Window
         if (tt.Transitions is not null)
             tt.Transitions = null;
         tt.X = toX;
+    }
+
+    /// <summary>
+    /// IndicatorView dot tap → carousel page: scrub <see cref="ScrollViewer.Offset"/> on
+    /// animation frames like a swipe (Transitions on Offset do not drive the presenter).
+    /// </summary>
+    private async Task AnimateCarouselOffsetAsync(
+        ScrollViewer sv, CarouselPagerState state, CancellationTokenSource cts, Vector target)
+    {
+        var from = sv.Offset;
+        var distance = Math.Abs(target.X - from.X) + Math.Abs(target.Y - from.Y);
+        var durationMs = (int)Math.Clamp(
+            distance / CarouselSwipePixelsPerMs,
+            CarouselSwipeMinMs,
+            CarouselSwipeMaxMs);
+        var top = TopLevel.GetTopLevel(sv);
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        void Frame(TimeSpan _)
+        {
+            if (_isClosed || cts.IsCancellationRequested)
+            {
+                tcs.TrySetResult();
+                return;
+            }
+
+            var t = Math.Clamp(sw.Elapsed.TotalMilliseconds / durationMs, 0, 1);
+            var eased = HostChromeSlideEasing.Ease(t);
+            sv.Offset = new Vector(
+                from.X + (target.X - from.X) * eased,
+                from.Y + (target.Y - from.Y) * eased);
+
+            if (t >= 1)
+            {
+                sv.Offset = target;
+                tcs.TrySetResult();
+                return;
+            }
+
+            if (top is not null)
+                top.RequestAnimationFrame(Frame);
+            else
+                tcs.TrySetResult();
+        }
+
+        try
+        {
+            if (top is null || durationMs <= 0 || distance < 0.5)
+            {
+                sv.Offset = target;
+                return;
+            }
+
+            using (cts.Token.Register(() => tcs.TrySetResult()))
+            {
+                top.RequestAnimationFrame(Frame);
+                await tcs.Task.ConfigureAwait(true);
+            }
+
+            if (!_isClosed && !cts.IsCancellationRequested)
+                sv.Offset = target;
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (ReferenceEquals(state.SnapCts, cts))
+            {
+                state.SnapCts.Dispose();
+                state.SnapCts = null;
+            }
+        }
     }
 
     private static double ResolveSlideWidth(Control control, double toHint)
@@ -7762,9 +7892,13 @@ public class LiveDesktopAppWindow : Window
     {
         var hasWidth = TryGetDoubleProp(only, "width", out _);
         var hasHeight = TryGetDoubleProp(only, "height", out _);
-        var hasAlign = GetProp(only, "alignment") is not null;
+        var hasAlign = GetProp(only, "alignment") is not null ||
+                       GetProp(only, "horizontalAlignment") is not null ||
+                       GetProp(only, "hAlign") is not null;
         var hasVAlign = GetProp(only, "verticalAlignment") is not null || GetProp(only, "vAlign") is not null;
 
+        // MAUI ArtworkBackdrop centers emoji Images; honor alignment:/horizontalAlignment:#center
+        // even when width: is set (otherwise sized children pack left).
         if (hasAlign)
             cardContent.HorizontalAlignment = ResolveHorizontalAlignment(only, HorizontalAlignment.Center);
         else if (hasWidth)
@@ -7774,6 +7908,8 @@ public class LiveDesktopAppWindow : Window
 
         if (hasVAlign)
             cardContent.VerticalAlignment = ResolveVerticalAlignment(only, VerticalAlignment.Center);
+        else if (hasHeight && hasAlign)
+            cardContent.VerticalAlignment = VerticalAlignment.Center;
         else if (!hasHeight)
             cardContent.VerticalAlignment = VerticalAlignment.Stretch;
     }
@@ -7878,44 +8014,28 @@ public class LiveDesktopAppWindow : Window
             if (Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
                 (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
             {
+                // Prefer a bundled Assets leaf (campus.jpg for aka.ms/campus.jpg) so Live
+                // shows immediately without waiting on the network / redirect.
+                var remoteLeaf = Path.GetFileName(uri.LocalPath);
+                if (!string.IsNullOrWhiteSpace(remoteLeaf) &&
+                    TryLoadLocalBitmap(remoteLeaf, out var localBmp))
+                {
+                    ImageCache[source] = localBmp;
+                    return localBmp;
+                }
+
                 _ = PrefetchRemoteImageAsync(source, uri);
                 return null;
             }
 
-            var path = ResolveLocalImagePath(source);
-            if ((path is null || !File.Exists(path)) &&
-                source.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            if (TryLoadLocalBitmap(source, out var bmp))
             {
-                var svgSource = Path.ChangeExtension(source, ".svg");
-                path = ResolveLocalImagePath(svgSource);
+                ImageCache[source] = bmp;
+                return bmp;
             }
 
-            if (path is null || !File.Exists(path))
-            {
-                ImageCache[source] = null;
-                return null;
-            }
-
-            Bitmap bmp;
-            if (path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
-            {
-                var png = St2Native.Core.Migration.Maui.MauiSvgRaster.ToPng(path);
-                if (png is null)
-                {
-                    ImageCache[source] = null;
-                    return null;
-                }
-
-                using var ms = new MemoryStream(png);
-                bmp = new Bitmap(ms);
-            }
-            else
-            {
-                bmp = new Bitmap(path);
-            }
-
-            ImageCache[source] = bmp;
-            return bmp;
+            ImageCache[source] = null;
+            return null;
         }
         catch
         {
@@ -7946,6 +8066,44 @@ public class LiveDesktopAppWindow : Window
         }
         catch
         {
+            return false;
+        }
+    }
+
+    private bool TryLoadLocalBitmap(string source, out Bitmap? bitmap)
+    {
+        bitmap = null;
+        var path = ResolveLocalImagePath(source);
+        if ((path is null || !File.Exists(path)) &&
+            source.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        {
+            var svgSource = Path.ChangeExtension(source, ".svg");
+            path = ResolveLocalImagePath(svgSource);
+        }
+
+        if (path is null || !File.Exists(path))
+            return false;
+
+        try
+        {
+            if (path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+            {
+                var png = St2Native.Core.Migration.Maui.MauiSvgRaster.ToPng(path);
+                if (png is null)
+                    return false;
+                using var ms = new MemoryStream(png);
+                bitmap = new Bitmap(ms);
+            }
+            else
+            {
+                bitmap = new Bitmap(path);
+            }
+
+            return bitmap is not null;
+        }
+        catch
+        {
+            bitmap = null;
             return false;
         }
     }
@@ -8356,7 +8514,11 @@ public class LiveDesktopAppWindow : Window
 
         if (_host.Child is null) return;
         foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+        {
+            // carouselPosition: owns Offset — retaining it undoes WireCarouselPager SnapTo (dot tap).
+            if (sv.Tag is CarouselPagerState) continue;
             _retainScrollOffsets.Add(sv.Offset);
+        }
     }
 
     /// <summary>
@@ -8379,6 +8541,272 @@ public class LiveDesktopAppWindow : Window
         sv.LayoutUpdated += OnLayout;
     }
 
+    /// <summary>Tagged on carousel ScrollViewers so scroll retain/restore does not fight Position.</summary>
+    private sealed class CarouselPagerState
+    {
+        public required Panel Content { get; set; }
+        public int ModelPosition { get; set; }
+        public int DotCount { get; set; }
+        public StBlock? OnPosition { get; set; }
+        public int LastSent { get; set; }
+        public bool Applying { get; set; }
+        public CancellationTokenSource? DebounceCts { get; set; }
+        public CancellationTokenSource? SnapCts { get; set; }
+        /// <summary>Snap or animate to a Position; animate=true for IndicatorView dot taps.</summary>
+        public Action<int, bool>? SnapTo { get; set; }
+    }
+
+    /// <summary>
+    /// MAUI CarouselView ↔ IndicatorView: <c>carouselPosition:</c> is the highlighted dot
+    /// (or page when <c>carouselDotCount:</c> is 0). Scroll progress maps proportionally onto
+    /// the visible dots (MaximumVisible); first dot = start, last dot = end.
+    /// Dot taps swipe-scrub Offset on animation frames (distance-scaled duration).
+    /// </summary>
+    private void WireCarouselPager(
+        ScrollViewer sv,
+        Panel content,
+        int modelPosition,
+        int dotCount,
+        StBlock? onPosition)
+    {
+        var state = new CarouselPagerState
+        {
+            Content = content,
+            ModelPosition = modelPosition,
+            DotCount = dotCount,
+            OnPosition = onPosition,
+            LastSent = modelPosition
+        };
+        sv.Tag = state;
+
+        void SnapTo(int position, bool animate)
+        {
+            var pages = ResolveCarouselPages(state.Content);
+            if (pages.Children.Count == 0) return;
+            var pageIdx = CarouselPageForPosition(position, state.DotCount, pages.Children.Count);
+            var child = pages.Children[pageIdx];
+            if (child.Bounds.Width <= 0 && child.Bounds.Height <= 0) return;
+            var relative = child.TranslatePoint(new Avalonia.Point(0, 0), state.Content);
+            if (relative is null) return;
+            var x = relative.Value.X;
+            if (double.IsNaN(x) || double.IsInfinity(x)) return;
+            var target = new Vector(Math.Max(0, x), sv.Offset.Y);
+            if (sv.Offset == target)
+            {
+                state.LastSent = position;
+                state.ModelPosition = position;
+                return;
+            }
+
+            state.SnapCts?.Cancel();
+            state.SnapCts?.Dispose();
+            state.SnapCts = null;
+
+            if (!animate)
+            {
+                state.LastSent = position;
+                state.ModelPosition = position;
+                state.Applying = true;
+                try { sv.Offset = target; }
+                finally { state.Applying = false; }
+                return;
+            }
+
+            // Cmd swipe:to: / finger-like scrub — do not preset ModelPosition or hold
+            // Applying; ScheduleReport must update #indicatorIndex the same way as a swipe.
+            var cts = new CancellationTokenSource();
+            state.SnapCts = cts;
+            _ = AnimateCarouselOffsetAsync(sv, state, cts, target);
+        }
+
+        state.SnapTo = SnapTo;
+
+        void ScheduleReport()
+        {
+            if (_isClosed || state.Applying || state.OnPosition is null) return;
+            state.DebounceCts?.Cancel();
+            state.DebounceCts?.Dispose();
+            state.DebounceCts = new CancellationTokenSource();
+            var token = state.DebounceCts.Token;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(50, token).ConfigureAwait(false);
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (_isClosed || token.IsCancellationRequested || state.Applying) return;
+                        if (state.OnPosition is null) return;
+                        var pages = ResolveCarouselPages(state.Content);
+                        var dots = state.DotCount > 0
+                            ? state.DotCount
+                            : pages.Children.Count;
+                        var idx = ProportionalCarouselDotIndex(sv, Math.Max(dots, 1));
+                        if (idx == state.LastSent) return;
+                        // Keep ModelPosition in sync so TryPatch does not SnapTo mid-scroll.
+                        state.LastSent = idx;
+                        state.ModelPosition = idx;
+                        var block = state.OnPosition;
+                        EnqueueMvuWork(() =>
+                        {
+                            if (block is not null)
+                                block.Value(idx);
+                            else
+                                DispatchMessage(new Dictionary<object, object?>
+                                {
+                                    [new StSymbol("type")] = new StSymbol("selectIndicator"),
+                                    [new StSymbol("value")] = idx
+                                });
+                        });
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                    // superseded by a newer scroll tick
+                }
+            }, token);
+        }
+
+        void OnLayoutUpdated(object? sender, EventArgs e)
+        {
+            if (_isClosed) return;
+            var pages = ResolveCarouselPages(state.Content);
+            if (pages.Children.Count == 0) return;
+            if (pages.Children[0].Bounds.Width <= 0) return;
+            sv.LayoutUpdated -= OnLayoutUpdated;
+            SnapTo(state.ModelPosition, false);
+        }
+
+        sv.LayoutUpdated += OnLayoutUpdated;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosed) return;
+            SnapTo(state.ModelPosition, false);
+        }, DispatcherPriority.Loaded);
+
+        sv.ScrollChanged += (_, _) => ScheduleReport();
+        sv.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ScrollViewer.OffsetProperty)
+                ScheduleReport();
+        };
+    }
+
+    /// <summary>Map IndicatorView position onto a carousel page (proportional when dots &lt; pages).</summary>
+    private static int CarouselPageForPosition(int position, int dotCount, int pageCount)
+    {
+        if (pageCount <= 0) return 0;
+        if (pageCount == 1) return 0;
+        if (dotCount <= 0 || dotCount >= pageCount)
+            return Math.Clamp(position, 0, pageCount - 1);
+        if (dotCount == 1) return 0;
+        position = Math.Clamp(position, 0, dotCount - 1);
+        return (int)Math.Round(position * (pageCount - 1.0) / (dotCount - 1.0));
+    }
+
+    /// <summary>Scroll progress 0..1 → highlighted dot 0..dotCount-1 (first=start, last=end).</summary>
+    private static int ProportionalCarouselDotIndex(ScrollViewer sv, int dotCount)
+    {
+        if (dotCount <= 1) return 0;
+        var max = sv.Extent.Width - sv.Viewport.Width;
+        if (max <= 1)
+            return 0;
+        var progress = Math.Clamp(sv.Offset.X / max, 0, 1);
+        return (int)Math.Round(progress * (dotCount - 1));
+    }
+
+    /// <summary>
+    /// Update Card/Border fill when only <c>backgroundColor:</c> (and equal onTap) changed.
+    /// </summary>
+    private bool TryPatchCardBackgroundInPlace(Border border, StWidgetNode prev, StWidgetNode next)
+    {
+        if (prev.Children.Count != next.Children.Count)
+            return false;
+        var prevBg = GetProp(prev, "backgroundColor");
+        var nextBg = GetProp(next, "backgroundColor");
+        if (DiffValuesEqual(prevBg, nextBg, ignoreBlockEnv: true))
+            return false;
+        // Other props (size, radius, onTap body) must stay the same.
+        foreach (var kv in prev.Props)
+        {
+            if (string.Equals(kv.Key, "backgroundColor", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!next.Props.TryGetValue(kv.Key, out var other) ||
+                !DiffValuesEqual(kv.Value, other, ignoreBlockEnv: true))
+                return false;
+        }
+        if (prev.Props.Count != next.Props.Count)
+            return false;
+        var brush = ParseBrush(nextBg);
+        if (brush is null)
+            return false;
+        border.Background = brush;
+        if (prev.Children.Count > 0 && border.Child is Panel panel &&
+            panel.Children.Count == prev.Children.Count)
+            ReconcilePanelChildren(panel, prev.Children, next.Children);
+        else if (prev.Children.Count == 1 && border.Child is Control only)
+        {
+            if (!TryApplyWidgetDiff(only, prev.Children[0], next.Children[0]))
+            {
+                var fresh = BuildControl(next.Children[0]);
+                PreserveCellSlot(only, fresh);
+                border.Child = fresh;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// When only <c>carouselPosition:</c> / handler change, snap in place instead of rebuilding
+    /// (rebuild + scroll restore was fighting Position).
+    /// </summary>
+    private bool TryPatchCarouselPagerInPlace(ScrollViewer sv, StWidgetNode prev, StWidgetNode next)
+    {
+        if (sv.Tag is not CarouselPagerState state) return false;
+        if (sv.Content is not Panel content) return false;
+        state.Content = content;
+        if (TryGetDoubleProp(next, "carouselDotCount", out var dotsRaw))
+            state.DotCount = Math.Max(0, (int)Math.Round(dotsRaw));
+
+        var pos = TryGetDoubleProp(next, "carouselPosition", out var carouselPos)
+            ? (int)Math.Round(carouselPos)
+            : state.ModelPosition;
+        state.OnPosition = GetProp(next, "onCarouselPosition") as StBlock;
+        // Animated travel is Cmd swipe:to: (same path as a finger swipe). Prop sync is hard.
+        if (pos != state.ModelPosition && state.SnapCts is null)
+        {
+            if (state.SnapTo is not null)
+                state.SnapTo(pos, false);
+            else
+            {
+                state.ModelPosition = pos;
+                state.LastSent = pos;
+            }
+        }
+
+        if (prev.Children.Count != next.Children.Count ||
+            content.Children.Count != prev.Children.Count)
+            return false;
+        ReconcilePanelChildren(content, prev.Children, next.Children);
+        return true;
+    }
+
+    /// <summary>
+    /// ScrollView hosts often wrap <c>animalCards</c> (a HorizontalStack) as a single child.
+    /// Walk into nested single-child panels so paging indexes the cards.
+    /// </summary>
+    private static Panel ResolveCarouselPages(Panel content)
+    {
+        var panel = content;
+        while (panel.Children.Count == 1 &&
+               panel.Children[0] is Panel nested &&
+               nested.Children.Count > 0)
+        {
+            panel = nested;
+        }
+        return panel;
+    }
+
     private void RestoreScrollOffsets(int generation)
     {
         if (_retainScrollOffsets.Count == 0) return;
@@ -8398,6 +8826,7 @@ public class LiveDesktopAppWindow : Window
         var i = 0;
         foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
         {
+            if (sv.Tag is CarouselPagerState) continue;
             if (i >= offsets.Count) break;
             var offset = offsets[i++];
             if (sv.Offset != offset)

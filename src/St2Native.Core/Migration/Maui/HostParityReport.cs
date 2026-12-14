@@ -108,7 +108,15 @@ public static class HostParityReport
             "Live/desktop rotate a stroked ellipse; Swift uses ProgressView; Kotlin uses CircularProgressIndicator.",
             "HOST_PARITY: ActivityIndicatorIsRunning",
             "HOST_PARITY: ActivityIndicatorIsRunning",
-            "HOST_PARITY: ActivityIndicatorIsRunning")
+            "HOST_PARITY: ActivityIndicatorIsRunning"),
+        new(
+            "CarouselIndicatorPosition",
+            "MAUI CarouselView Position ↔ IndicatorView: Cmd swipe:to: scrubs Offset like a finger swipe; " +
+            "onCarouselPosition: reports progress so dots track. " +
+            "Live/desktop WireCarouselPager; Swift SsCarouselPager TabView; Kotlin HorizontalPager.",
+            "HOST_PARITY: CarouselIndicatorPosition",
+            "HOST_PARITY: CarouselIndicatorPosition",
+            "HOST_PARITY: CarouselIndicatorPosition")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

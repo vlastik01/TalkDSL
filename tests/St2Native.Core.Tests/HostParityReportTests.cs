@@ -74,4 +74,18 @@ public class HostParityReportTests
         Assert.True(row.Kotlin);
         Assert.False(row.IsGap);
     }
+
+    [Fact]
+    public void CarouselIndicatorPosition_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "CarouselIndicatorPosition");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+    }
 }

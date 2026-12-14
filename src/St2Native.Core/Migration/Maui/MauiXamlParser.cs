@@ -484,6 +484,24 @@ public static class MauiXamlParser
                     node.HasItemTemplate = true;
                     node.ItemTemplate = FirstPropertyVisual(child, relativePath, diagnostics);
                 }
+                else if (propName.Equals("ItemsLayout", StringComparison.OrdinalIgnoreCase))
+                {
+                    // MAUI <GridItemsLayout Span="2" VerticalItemSpacing="12" …/>
+                    var gridLayout = child.Elements()
+                        .FirstOrDefault(e => e.Name.LocalName.Equals("GridItemsLayout", StringComparison.OrdinalIgnoreCase));
+                    if (gridLayout is not null)
+                    {
+                        var spanAttr = gridLayout.Attribute("Span")?.Value?.Trim();
+                        if (int.TryParse(spanAttr, out var span) && span > 0)
+                            node.Attributes["ItemsLayoutSpan"] = span.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        var vSpace = gridLayout.Attribute("VerticalItemSpacing")?.Value?.Trim();
+                        if (!string.IsNullOrWhiteSpace(vSpace))
+                            node.Attributes["ItemsLayoutVerticalSpacing"] = vSpace;
+                        var hSpace = gridLayout.Attribute("HorizontalItemSpacing")?.Value?.Trim();
+                        if (!string.IsNullOrWhiteSpace(hSpace))
+                            node.Attributes["ItemsLayoutHorizontalSpacing"] = hSpace;
+                    }
+                }
                 else if (propName.Equals("Header", StringComparison.OrdinalIgnoreCase))
                 {
                     node.Header = FirstPropertyVisual(child, relativePath, diagnostics);

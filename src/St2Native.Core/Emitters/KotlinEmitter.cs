@@ -1181,6 +1181,7 @@ sealed class TalkDSLCmd {
     data class Batch(val cmds: List<TalkDSLCmd>) : TalkDSLCmd()
     data class Cancel(val key: String) : TalkDSLCmd()
     data class Animate(val key: String) : TalkDSLCmd()
+    data class Swipe(val key: String, val position: Int) : TalkDSLCmd()
     data class RunTask(val task: TalkDSLTask, val key: String?, val onSuccess: Any?, val onError: Any?) : TalkDSLCmd()
     data class RunBlock(val work: Any?, val key: String?, val onSuccess: Any?, val onError: Any?) : TalkDSLCmd()
 
@@ -1196,6 +1197,7 @@ sealed class TalkDSLCmd {
         }
         fun cancel(key: Any?): TalkDSLCmd = Cancel(ssKeyString(key))
         fun animate(key: Any?): TalkDSLCmd = Animate(ssKeyString(key))
+        fun swipe(key: Any?, position: Any?): TalkDSLCmd = Swipe(ssKeyString(key), ssInt(position))
     }
 }
 
@@ -1211,6 +1213,17 @@ object TalkDSLAnimateHook {
     fun request(key: String) {
         if (key.isBlank()) return
         handler?.invoke(key)
+    }
+}
+
+/** Host chrome for `Cmd swipe:to:` — scrub keyed carousel like a finger swipe. */
+object TalkDSLSwipeHook {
+    @Volatile
+    var handler: ((String, Int) -> Unit)? = null
+
+    fun request(key: String, position: Int) {
+        if (key.isBlank()) return
+        handler?.invoke(key, position)
     }
 }
 
@@ -1375,6 +1388,7 @@ class TalkDSLMVUStore(private val app: TalkDSLMVUApp) {
             is TalkDSLCmd.Batch -> cmd.cmds.forEach { execute(it) }
             is TalkDSLCmd.Cancel -> activeCmds.remove(cmd.key)?.invoke()
             is TalkDSLCmd.Animate -> TalkDSLAnimateHook.request(cmd.key)
+            is TalkDSLCmd.Swipe -> TalkDSLSwipeHook.request(cmd.key, cmd.position)
             is TalkDSLCmd.Delay -> {
                 val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
                 val cancelled = AtomicBoolean(false)
@@ -1659,6 +1673,32 @@ fun ssTryParseFloat(value: Any?): Double? =
 fun ssAsFixed1(value: Any?): String =
     String.format(java.util.Locale.US, "%.1f", ssDouble(value))
 
+/** MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%"). */
+fun ssAsPercent0(value: Any?): String {
+    val pct = kotlin.math.round(ssDouble(value) * 100.0).toInt()
+    return "$pct%"
+}
+
+/** ControlGallery AnimalData.All — CarouselView / CollectionView seed. */
+fun ssMauiAnimals(): List<Any?> = listOf(
+    ssDict(listOf(TalkDSLSymbol("name") to "Monkey", TalkDSLSymbol("location") to "Africa, Asia & the Americas", TalkDSLSymbol("image") to "monkey.png", TalkDSLSymbol("details") to "There are more than 260 species of monkeys. Old World monkeys live in Africa and Asia, and New World monkeys from southern Mexico to South America.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Gorilla", TalkDSLSymbol("location") to "Central Africa", TalkDSLSymbol("image") to "gorilla.png", TalkDSLSymbol("details") to "Gorillas are the largest living primates. They live in family groups led by a dominant adult male, known as a silverback.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Orangutan", TalkDSLSymbol("location") to "Borneo & Sumatra", TalkDSLSymbol("image") to "orangutan.png", TalkDSLSymbol("details") to "Orangutans spend most of their lives in trees, more than any other great ape. Their name comes from Malay words meaning \"person of the forest\".")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Lion", TalkDSLSymbol("location") to "Africa & India", TalkDSLSymbol("image") to "lion.png", TalkDSLSymbol("details") to "Lions live in social groups called prides. A lion's roar can be heard up to 8 kilometers away.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Tiger", TalkDSLSymbol("location") to "Asia", TalkDSLSymbol("image") to "tiger.png", TalkDSLSymbol("details") to "Tigers are the largest living cat species. Like fingerprints, no two tigers have the same pattern of stripes.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Elephant", TalkDSLSymbol("location") to "Africa & Asia", TalkDSLSymbol("image") to "elephant.png", TalkDSLSymbol("details") to "Elephants are the largest living land animals. They use their trunks to breathe, smell, drink, and pick things up.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Giraffe", TalkDSLSymbol("location") to "Africa", TalkDSLSymbol("image") to "giraffe.png", TalkDSLSymbol("details") to "Giraffes are the tallest living land animals. Despite their long necks, they have seven neck vertebrae, the same number as humans.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Zebra", TalkDSLSymbol("location") to "Africa", TalkDSLSymbol("image") to "zebra.png", TalkDSLSymbol("details") to "Every zebra has its own pattern of black and white stripes. Zebras live in herds and often graze alongside wildebeest.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Giant panda", TalkDSLSymbol("location") to "China", TalkDSLSymbol("image") to "panda.png", TalkDSLSymbol("details") to "Giant pandas eat almost nothing but bamboo, and can spend more than 12 hours a day eating it.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Koala", TalkDSLSymbol("location") to "Australia", TalkDSLSymbol("image") to "koala.png", TalkDSLSymbol("details") to "Koalas feed almost entirely on eucalyptus leaves, and sleep for up to 20 hours a day.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Polar bear", TalkDSLSymbol("location") to "The Arctic", TalkDSLSymbol("image") to "polar_bear.png", TalkDSLSymbol("details") to "Polar bears have black skin under their thick, translucent fur. They mainly hunt seals from the sea ice.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Penguin", TalkDSLSymbol("location") to "Southern Hemisphere", TalkDSLSymbol("image") to "penguin.png", TalkDSLSymbol("details") to "Penguins can't fly, but their flippers make them excellent swimmers. Almost all species live in the Southern Hemisphere.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Kangaroo", TalkDSLSymbol("location") to "Australia", TalkDSLSymbol("image") to "kangaroo.png", TalkDSLSymbol("details") to "Kangaroos are marsupials that carry their young, called joeys, in a pouch. They move by hopping on their powerful hind legs.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Sloth", TalkDSLSymbol("location") to "Central & South America", TalkDSLSymbol("image") to "sloth.png", TalkDSLSymbol("details") to "Sloths spend most of their lives hanging upside down in trees. They move so slowly that algae can grow in their fur.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Flamingo", TalkDSLSymbol("location") to "Africa, Asia, Europe & the Americas", TalkDSLSymbol("image") to "flamingo.png", TalkDSLSymbol("details") to "Flamingos get their pink color from pigments in the algae and shrimp they eat. They often rest standing on one leg.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Red fox", TalkDSLSymbol("location") to "Northern Hemisphere & Australia", TalkDSLSymbol("image") to "fox.png", TalkDSLSymbol("details") to "The red fox has the widest range of any wild carnivore. It lives across Europe, Asia, North America, and North Africa, and was introduced to Australia."))
+)
+
 /** ControlGallery SearchBarDemoPage — curated MAUI property name search (Live parity). */
 fun ssSearchMauiProperties(value: Any?): String {
     val q = ssAsString(value).trim()
@@ -1802,6 +1842,25 @@ fun ssInject(collection: Any?, initial: Any?, fn: Any?): Any? {
     for (item in ssCoerceList(collection))
         acc = ssCallBlock(fn, acc, item)
     return acc
+}
+
+/** MAUI GridItemsLayout Span — chunk a flat list into groups of N. */
+fun ssInGroupsOf(collection: Any?, groupSize: Any?): List<Any?> {
+    val n = maxOf(1, ssInt(groupSize))
+    val list = ssCoerceList(collection)
+    val groups = mutableListOf<Any?>()
+    var i = 0
+    while (i < list.size) {
+        val group = mutableListOf<Any?>()
+        var j = i
+        while (j < list.size && j < i + n) {
+            group.add(list[j])
+            j++
+        }
+        groups.add(group)
+        i += n
+    }
+    return groups
 }
 
 fun ssAdd(lhs: Any?, rhs: Any?): Any {
@@ -2687,6 +2746,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "tryParseFloat") return $"ssTryParseFloat({kotlinReceiver})";
             if (selector == "searchMauiProperties") return $"ssSearchMauiProperties({kotlinReceiver})";
             if (selector == "asFixed1") return $"ssAsFixed1({kotlinReceiver})";
+            if (selector == "asPercent0") return $"ssAsPercent0({kotlinReceiver})";
+            if (selector == "mauiAnimals") return "ssMauiAnimals()";
             if (selector == "asLowercase") return $"ssAsLowercase({kotlinReceiver})";
             if (selector == "not") return $"ssNot({kotlinReceiver})";
             if (selector == "asUppercase") return $"ssAsUppercase({kotlinReceiver})";
@@ -2823,6 +2884,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"TalkDSLCmd.cancel({kotlinArgs[0]})";
             if (recvTrim == "Cmd" && selector == "animate:" && kotlinArgs.Count == 1)
                 return $"TalkDSLCmd.animate({kotlinArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "swipe:to:" && kotlinArgs.Count == 2)
+                return $"TalkDSLCmd.swipe({kotlinArgs[0]}, {kotlinArgs[1]})";
             if (recvTrim == "Sub" && selector == "batch:" && kotlinArgs.Count == 1)
                 return $"TalkDSLSub.batch({kotlinArgs[0]})";
             if (recvTrim == "Sub" && selector == "key:every:dispatch:" && kotlinArgs.Count == 3)
@@ -2861,6 +2924,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssSelect({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "inject:into:" && kotlinArgs.Count == 2)
                 return $"ssInject({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+            if (selector == "inGroupsOf:" && kotlinArgs.Count == 1)
+                return $"ssInGroupsOf({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "doubleToIntRatio:" && kotlinArgs.Count == 1)
                 return $"ssDoubleToIntRatio({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "indexOf:" && kotlinArgs.Count == 1)

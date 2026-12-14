@@ -352,6 +352,63 @@ public static class TalkDSLRuntime
     public static string AsFixed1(object? value)
         => Double(value).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%").</summary>
+    public static string AsPercent0(object? value)
+    {
+        var pct = (int)Math.Round(Double(value) * 100.0, MidpointRounding.AwayFromZero);
+        return pct.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+    }
+
+    /// <summary>MAUI GridItemsLayout Span — chunk a list into groups of N.</summary>
+    public static List<object?> InGroupsOf(object? items, object? groupSize)
+    {
+        var n = Math.Max(1, Int(groupSize));
+        var list = items is IEnumerable<object?> seq && items is not string
+            ? seq.ToList()
+            : new List<object?>();
+        var groups = new List<object?>();
+        for (var i = 0; i < list.Count; i += n)
+        {
+            var group = new List<object?>();
+            for (var j = i; j < list.Count && j < i + n; j++)
+                group.Add(list[j]);
+            groups.Add(group);
+        }
+        return groups;
+    }
+
+    /// <summary>ControlGallery AnimalData.All seed (name/location/image/details dicts).</summary>
+    public static List<object?> MauiAnimals()
+    {
+        static Dictionary<object, object?> A(string name, string location, string image, string details)
+            => new()
+            {
+                [new TalkDSLSymbol("name")] = name,
+                [new TalkDSLSymbol("location")] = location,
+                [new TalkDSLSymbol("image")] = image,
+                [new TalkDSLSymbol("details")] = details,
+            };
+        return new List<object?>
+        {
+            A("Monkey", "Africa, Asia & the Americas", "monkey.png", "There are more than 260 species of monkeys. Old World monkeys live in Africa and Asia, and New World monkeys from southern Mexico to South America."),
+            A("Gorilla", "Central Africa", "gorilla.png", "Gorillas are the largest living primates. They live in family groups led by a dominant adult male, known as a silverback."),
+            A("Orangutan", "Borneo & Sumatra", "orangutan.png", "Orangutans spend most of their lives in trees, more than any other great ape. Their name comes from Malay words meaning \"person of the forest\"."),
+            A("Lion", "Africa & India", "lion.png", "Lions live in social groups called prides. A lion's roar can be heard up to 8 kilometers away."),
+            A("Tiger", "Asia", "tiger.png", "Tigers are the largest living cat species. Like fingerprints, no two tigers have the same pattern of stripes."),
+            A("Elephant", "Africa & Asia", "elephant.png", "Elephants are the largest living land animals. They use their trunks to breathe, smell, drink, and pick things up."),
+            A("Giraffe", "Africa", "giraffe.png", "Giraffes are the tallest living land animals. Despite their long necks, they have seven neck vertebrae, the same number as humans."),
+            A("Zebra", "Africa", "zebra.png", "Every zebra has its own pattern of black and white stripes. Zebras live in herds and often graze alongside wildebeest."),
+            A("Giant panda", "China", "panda.png", "Giant pandas eat almost nothing but bamboo, and can spend more than 12 hours a day eating it."),
+            A("Koala", "Australia", "koala.png", "Koalas feed almost entirely on eucalyptus leaves, and sleep for up to 20 hours a day."),
+            A("Polar bear", "The Arctic", "polar_bear.png", "Polar bears have black skin under their thick, translucent fur. They mainly hunt seals from the sea ice."),
+            A("Penguin", "Southern Hemisphere", "penguin.png", "Penguins can't fly, but their flippers make them excellent swimmers. Almost all species live in the Southern Hemisphere."),
+            A("Kangaroo", "Australia", "kangaroo.png", "Kangaroos are marsupials that carry their young, called joeys, in a pouch. They move by hopping on their powerful hind legs."),
+            A("Sloth", "Central & South America", "sloth.png", "Sloths spend most of their lives hanging upside down in trees. They move so slowly that algae can grow in their fur."),
+            A("Flamingo", "Africa, Asia, Europe & the Americas", "flamingo.png", "Flamingos get their pink color from pigments in the algae and shrimp they eat. They often rest standing on one leg."),
+            A("Red fox", "Northern Hemisphere & Australia", "fox.png", "The red fox has the widest range of any wild carnivore. It lives across Europe, Asia, North America, and North Africa, and was introduced to Australia."),
+        };
+    }
+
     public static string AsCurrency(object? value)
         => Double(value).ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
 
@@ -939,7 +996,7 @@ public static class TalkDSLHttp
     }
 }
 
-public enum TalkDSLCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask, RunBlock, Animate }
+public enum TalkDSLCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask, RunBlock, Animate, Swipe }
 
 public sealed class TalkDSLCmd
 {
@@ -995,6 +1052,10 @@ public sealed class TalkDSLCmd
     public static TalkDSLCmd Animate(object? animationKey)
         => new(TalkDSLCmdKind.Animate, key: TalkDSLRuntime.KeyString(animationKey));
 
+    /// <summary>Host chrome: swipe keyed carousel to Position (same path as a finger swipe).</summary>
+    public static TalkDSLCmd Swipe(object? animationKey, object? position)
+        => new(TalkDSLCmdKind.Swipe, key: TalkDSLRuntime.KeyString(animationKey), message: position);
+
     public static TalkDSLCmd FromTask(TalkDSLTask task, string? key, object? onSuccess, object? onError)
         => new(TalkDSLCmdKind.RunTask, key: key, task: task, onSuccess: onSuccess, onError: onError);
 
@@ -1011,6 +1072,7 @@ public sealed class TalkDSLCmd
         TalkDSLCmdKind.RunTask => Key is null ? "Cmd task" : $"Cmd task(#{Key})",
         TalkDSLCmdKind.RunBlock => Key is null ? "Cmd run" : $"Cmd run(#{Key})",
         TalkDSLCmdKind.Animate => $"Cmd animate: #{Key}",
+        TalkDSLCmdKind.Swipe => $"Cmd swipe: #{Key} to: {TalkDSLRuntime.FormatValue(Message)}",
         _ => "Cmd"
     };
 }
@@ -1107,6 +1169,9 @@ public sealed class TalkDSLCmdRunner : IDisposable
     /// <summary>Optional host hook for <see cref="TalkDSLCmdKind.Animate"/> (Live Avalonia / desktop chrome).</summary>
     public Action<string>? AnimateKeyHandler { get; set; }
 
+    /// <summary>Optional host hook for <see cref="TalkDSLCmdKind.Swipe"/> — (animationKey, position).</summary>
+    public Action<string, int>? SwipeHandler { get; set; }
+
     public int InFlightCount => Volatile.Read(ref _inFlight);
 
     public int ActiveSubscriptionCount
@@ -1139,6 +1204,11 @@ public sealed class TalkDSLCmdRunner : IDisposable
                 // Desktop/native hosts may wire AnimateKeyHandler; default is a safe no-op.
                 if (!string.IsNullOrEmpty(cmd.Key))
                     AnimateKeyHandler?.Invoke(cmd.Key);
+                break;
+
+            case TalkDSLCmdKind.Swipe:
+                if (!string.IsNullOrEmpty(cmd.Key) && SwipeHandler is not null)
+                    SwipeHandler.Invoke(cmd.Key, TalkDSLRuntime.Int(cmd.Message));
                 break;
 
             case TalkDSLCmdKind.Cancel:
@@ -1960,6 +2030,8 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "tryParseFloat") return $"TalkDSLRuntime.TryParseFloat({csReceiver})";
         if (selector == "searchMauiProperties") return $"TalkDSLRuntime.SearchMauiProperties({csReceiver})";
         if (selector == "asFixed1") return $"TalkDSLRuntime.AsFixed1({csReceiver})";
+        if (selector == "asPercent0") return $"TalkDSLRuntime.AsPercent0({csReceiver})";
+        if (selector == "mauiAnimals") return "TalkDSLRuntime.MauiAnimals()";
         if (selector == "asInteger") return $"TalkDSLRuntime.Int({csReceiver})";
         if (selector == "asNumber") return $"TalkDSLRuntime.Double({csReceiver})";
         if (selector == "bugTimerNextSecond") return $"TalkDSLRuntime.BugTimerNextSecond({csReceiver})";
@@ -2029,6 +2101,10 @@ internal sealed class CSharpMethodBodyTranspiler
 
         var csArgs = argRaws.Select(TranspileExpression).ToList();
 
+        // MAUI GridItemsLayout Span — chunk flat items into row groups.
+        if (selector == "inGroupsOf:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.InGroupsOf({recvCs}, {csArgs[0]})";
+
         if (forceWidgetProps
             && csArgs.Count == 1
             && (CSharpCodegenHelpers.WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
@@ -2082,6 +2158,8 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"TalkDSLCmd.Cancel({csArgs[0]})";
         if (recvTrim == "Cmd" && selector == "animate:" && csArgs.Count == 1)
             return $"TalkDSLCmd.Animate({csArgs[0]})";
+        if (recvTrim == "Cmd" && selector == "swipe:to:" && csArgs.Count == 2)
+            return $"TalkDSLCmd.Swipe({csArgs[0]}, {csArgs[1]})";
         if (recvTrim == "Sub" && selector == "batch:" && csArgs.Count == 1)
             return $"TalkDSLSub.Batch({csArgs[0]})";
         if (recvTrim == "Sub" && selector == "key:every:dispatch:" && csArgs.Count == 3)

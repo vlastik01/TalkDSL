@@ -513,6 +513,19 @@ public static class MauiProjectScanner
              text.Contains("Path=IsToggled", StringComparison.Ordinal)))
             page.HasActivityIndicatorRunningSwitch = true;
 
+        // ControlGallery ProgressBarDemoPage: timer Progress += 0.01; Label {0:P0} complete.
+        if (text.Contains("ProgressBar", StringComparison.Ordinal) &&
+            ((text.Contains("Progress +=", StringComparison.Ordinal) ||
+              text.Contains("CreateTimer", StringComparison.Ordinal)) ||
+             (text.Contains("Path=Progress", StringComparison.Ordinal) &&
+              text.Contains("{0:P0}", StringComparison.Ordinal))))
+            page.HasProgressBarTimerDemo = true;
+
+        // ControlGallery IndicatorViewDemoPage: CarouselView IndicatorView= + IndicatorView.
+        if (text.Contains("IndicatorView", StringComparison.Ordinal) &&
+            text.Contains("CarouselView", StringComparison.Ordinal))
+            page.HasIndicatorCarouselDemo = true;
+
         // Animations BotImg demos only — ignore ribbon/celebration RotateToAsync (BugSweeper MainPage).
         var hasBotImgAnim =
             Regex.IsMatch(text, @"BotImg\.(Fade|Rotate|Scale|Translate)ToAsync\s*\(") ||

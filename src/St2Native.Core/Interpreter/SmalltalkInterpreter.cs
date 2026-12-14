@@ -681,6 +681,9 @@ public class SmalltalkInterpreter
             // MAUI ColorsConverter — typeof(Colors) field names (Picker ItemsSource).
             if (selector == "mauiColorNames")
                 return MauiColorConverterSupport.ColorNamesAsList();
+            // ControlGallery AnimalData.All — CarouselView / CollectionView / IndicatorView.
+            if (selector == "mauiAnimals")
+                return MauiAnimalDataSupport.AnimalsAsList();
             // MAUI EnumToBoolConverter sample — MyDevicePlatform names.
             if (selector == "mauiDevicePlatformNames")
                 return new List<object?> { "Android", "iOS", "MacCatalyst", "WinUI" };
@@ -800,6 +803,12 @@ public class SmalltalkInterpreter
             // MAUI StringFormat='{0:F1}' / ControlGallery Slider value label.
             if (selector == "asFixed1")
                 return Convert.ToDouble(receiver).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+            // MAUI StringFormat='{0:P0}' / ControlGallery ProgressBar label ("50%").
+            if (selector == "asPercent0")
+            {
+                var pct = (int)Math.Round(Convert.ToDouble(receiver) * 100.0, MidpointRounding.AwayFromZero);
+                return pct.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+            }
             // MAUI DoubleToIntConverter — (int)Math.Round(value * ratio).
             if (selector == "doubleToIntRatio:" && args.Length == 1)
                 return EvalDoubleToInt(Convert.ToDouble(receiver), args[0]);
@@ -889,6 +898,20 @@ public class SmalltalkInterpreter
                 int idx = Convert.ToInt32(args[0]) - 1;
                 if (idx >= 0 && idx < copy.Count) copy[idx] = args[1];
                 return copy;
+            }
+            // MAUI GridItemsLayout Span — chunk a flat list into row groups (1-based Smalltalk lists).
+            if (selector == "inGroupsOf:" && args.Length == 1)
+            {
+                var n = Math.Max(1, Convert.ToInt32(args[0] ?? 1));
+                var groups = new List<object?>();
+                for (var i = 0; i < list.Count; i += n)
+                {
+                    var group = new List<object?>();
+                    for (var j = i; j < list.Count && j < i + n; j++)
+                        group.Add(list[j]);
+                    groups.Add(group);
+                }
+                return groups;
             }
             if (selector == "inject:into:" && args.Length > 1 && args[1] is StBlock injectBlock)
             {
@@ -1585,6 +1608,9 @@ public class SmalltalkInterpreter
                 "batch:" when args.ElementAtOrDefault(0) is IEnumerable<object?> seq => StCmd.Batch(seq),
                 "cancel:" => StCmd.Cancel(ToKeyString(args.ElementAtOrDefault(0)) ?? string.Empty),
                 "animate:" => StCmd.Animate(ToKeyString(args.ElementAtOrDefault(0)) ?? string.Empty),
+                "swipe:to:" => StCmd.Swipe(
+                    ToKeyString(args.ElementAtOrDefault(0)) ?? string.Empty,
+                    args.ElementAtOrDefault(1)),
                 _ => null
             };
         }

@@ -187,6 +187,10 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("StepperValueLabel", subjects);
         Assert.Contains("SwitchIsToggledLabel", subjects);
         Assert.Contains("ActivityIndicatorRunningSwitch", subjects);
+        Assert.Contains("ProgressBarTimerDemo", subjects);
+        Assert.Contains("CarouselAnimalCards", subjects);
+        Assert.Contains("CollectionViewGridSpan", subjects);
+        Assert.Contains("IndicatorCarouselDemo", subjects);
         Assert.Contains("SizedCardZeroPadding", subjects);
         Assert.Contains("BoxViewFilledRectangle", subjects);
         Assert.Contains("BorderAsymmetricCorner", subjects);
@@ -3689,6 +3693,209 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "ProgressBarTimerDemo" => (
+                "ProgressBarDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.ProgressBarDemoPage"
+                             Title="ProgressBar">
+                    <VerticalStackLayout Spacing="16">
+                        <ProgressBar x:Name="progressBar" />
+                        <Label x:DataType="ProgressBar"
+                               Text="{Binding Source={x:Reference progressBar}, Path=Progress, StringFormat='{0:P0} complete'}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                using Microsoft.Maui.Dispatching;
+                public partial class ProgressBarDemoPage : ContentPage
+                {
+                    IDispatcherTimer timer;
+                    public ProgressBarDemoPage() { InitializeComponent(); }
+                    protected override void OnAppearing()
+                    {
+                        base.OnAppearing();
+                        timer = Dispatcher.CreateTimer();
+                        timer.Interval = TimeSpan.FromSeconds(0.1);
+                        timer.Tick += OnTimerTick;
+                        timer.Start();
+                    }
+                    void OnTimerTick(object sender, EventArgs e)
+                    {
+                        progressBar.Progress += 0.01;
+                        if (progressBar.Progress == 1)
+                            timer.Stop();
+                    }
+                }
+                """),
+
+            "CarouselAnimalCards" => (
+                "CarouselViewDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:models="clr-namespace:Test"
+                             x:Class="Test.CarouselViewDemoPage"
+                             Title="CarouselView"
+                             x:DataType="models:CarouselViewDemoPage">
+                    <CarouselView ItemsSource="{Binding Animals}"
+                                  PeekAreaInsets="28"
+                                  Margin="-20,0">
+                        <CarouselView.ItemTemplate>
+                            <DataTemplate x:DataType="models:Animal">
+                                <Border Padding="0" Margin="6,0">
+                                    <VerticalStackLayout Spacing="6" Padding="20">
+                                        <Image Source="{Binding Image}" HeightRequest="128" WidthRequest="128" />
+                                        <Label Text="{Binding Name}" />
+                                        <Label Text="{Binding Location}" />
+                                        <Label Text="{Binding Details}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </CarouselView.ItemTemplate>
+                    </CarouselView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public class Animal
+                {
+                    public string Name { get; init; } = "";
+                    public string Location { get; init; } = "";
+                    public string Details { get; init; } = "";
+                    public string Image { get; init; } = "";
+                }
+                public static class AnimalData
+                {
+                    public static Animal[] All { get; } =
+                    [
+                        new() { Name = "Monkey", Location = "Africa", Image = "monkey.png",
+                            Details = "There are more than 260 species of monkeys." },
+                    ];
+                }
+                public partial class CarouselViewDemoPage : ContentPage
+                {
+                    public IReadOnlyList<Animal> Animals { get; } = AnimalData.All;
+                    public CarouselViewDemoPage() { InitializeComponent(); BindingContext = this; }
+                }
+                """),
+
+            "CollectionViewGridSpan" => (
+                "CollectionViewDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:models="clr-namespace:Test"
+                             x:Class="Test.CollectionViewDemoPage"
+                             Title="CollectionView"
+                             x:DataType="models:CollectionViewDemoPage">
+                    <CollectionView ItemsSource="{Binding Animals}">
+                        <CollectionView.ItemsLayout>
+                            <GridItemsLayout Orientation="Vertical"
+                                             Span="2"
+                                             VerticalItemSpacing="12"
+                                             HorizontalItemSpacing="12" />
+                        </CollectionView.ItemsLayout>
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate x:DataType="models:Animal">
+                                <Border Padding="0">
+                                    <VerticalStackLayout>
+                                        <Image Source="{Binding Image}" HeightRequest="80" WidthRequest="80" />
+                                        <Label Text="{Binding Name}" />
+                                        <Label Text="{Binding Location}" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public class Animal
+                {
+                    public string Name { get; init; } = "";
+                    public string Location { get; init; } = "";
+                    public string Details { get; init; } = "";
+                    public string Image { get; init; } = "";
+                }
+                public static class AnimalData
+                {
+                    public static Animal[] All { get; } =
+                    [
+                        new() { Name = "Monkey", Location = "Africa", Image = "monkey.png", Details = "Monkeys." },
+                        new() { Name = "Gorilla", Location = "Africa", Image = "gorilla.png", Details = "Gorillas." },
+                    ];
+                }
+                public partial class CollectionViewDemoPage : ContentPage
+                {
+                    public IReadOnlyList<Animal> Animals { get; } = AnimalData.All;
+                    public CollectionViewDemoPage() { InitializeComponent(); BindingContext = this; }
+                }
+                """),
+
+            "IndicatorCarouselDemo" => (
+                "IndicatorViewDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:models="clr-namespace:Test"
+                             x:Class="Test.IndicatorViewDemoPage"
+                             Title="IndicatorView"
+                             x:DataType="models:IndicatorViewDemoPage">
+                    <VerticalStackLayout>
+                        <CarouselView ItemsSource="{Binding Animals}"
+                                      IndicatorView="indicatorView"
+                                      HeightRequest="440">
+                            <CarouselView.ItemTemplate>
+                                <DataTemplate x:DataType="models:Animal">
+                                    <Border>
+                                        <Label Text="{Binding Name}" />
+                                    </Border>
+                                </DataTemplate>
+                            </CarouselView.ItemTemplate>
+                        </CarouselView>
+                        <IndicatorView x:Name="indicatorView"
+                                       IndicatorSize="8"
+                                       MaximumVisible="12"
+                                       HorizontalOptions="Center" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public class Animal
+                {
+                    public string Name { get; init; } = "";
+                    public string Location { get; init; } = "";
+                    public string Details { get; init; } = "";
+                    public string Image { get; init; } = "";
+                }
+                public static class AnimalData
+                {
+                    public static Animal[] All { get; } =
+                    [
+                        new() { Name = "Monkey", Location = "Africa", Image = "monkey.png", Details = "Monkeys." },
+                        new() { Name = "Gorilla", Location = "Africa", Image = "gorilla.png", Details = "Gorillas." },
+                    ];
+                }
+                public partial class IndicatorViewDemoPage : ContentPage
+                {
+                    public IReadOnlyList<Animal> Animals { get; } = AnimalData.All;
+                    public IndicatorViewDemoPage() { InitializeComponent(); BindingContext = this; }
+                }
+                """),
+
             "SizedCardZeroPadding" => (
                 "AvatarPage",
                 """
@@ -3938,6 +4145,10 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("StepperValueLabel", StringComparison.Ordinal) ||
             subject.Equals("SwitchIsToggledLabel", StringComparison.Ordinal) ||
             subject.Equals("ActivityIndicatorRunningSwitch", StringComparison.Ordinal) ||
+            subject.Equals("ProgressBarTimerDemo", StringComparison.Ordinal) ||
+            subject.Equals("CarouselAnimalCards", StringComparison.Ordinal) ||
+            subject.Equals("CollectionViewGridSpan", StringComparison.Ordinal) ||
+            subject.Equals("IndicatorCarouselDemo", StringComparison.Ordinal) ||
             subject.Equals("SizedCardZeroPadding", StringComparison.Ordinal) ||
             subject.Equals("BoxViewFilledRectangle", StringComparison.Ordinal) ||
             subject.Equals("BorderAsymmetricCorner", StringComparison.Ordinal) ||
@@ -3959,6 +4170,10 @@ public class MauiBehaviorRemigrateContractTests
                      subject.Equals("StepperValueLabel", StringComparison.Ordinal) ||
                      subject.Equals("SwitchIsToggledLabel", StringComparison.Ordinal) ||
                      subject.Equals("ActivityIndicatorRunningSwitch", StringComparison.Ordinal) ||
+                     subject.Equals("ProgressBarTimerDemo", StringComparison.Ordinal) ||
+                     subject.Equals("CarouselAnimalCards", StringComparison.Ordinal) ||
+                     subject.Equals("CollectionViewGridSpan", StringComparison.Ordinal) ||
+                     subject.Equals("IndicatorCarouselDemo", StringComparison.Ordinal) ||
                      subject.Equals("BoxViewFilledRectangle", StringComparison.Ordinal))
             {
                 File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);

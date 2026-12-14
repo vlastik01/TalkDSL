@@ -655,6 +655,42 @@ public func ssAsFixed1(_ value: Any?) -> String {
     String(format: "%.1f", ssDouble(value))
 }
 
+/// MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%").
+public func ssAsPercent0(_ value: Any?) -> String {
+    let pct = Int((ssDouble(value) * 100.0).rounded())
+    return "\(pct)%"
+}
+
+/// ControlGallery AnimalData.All — CarouselView / CollectionView seed.
+public func ssMauiAnimals() -> [Any?] {
+    func animal(_ name: String, _ location: String, _ image: String, _ details: String) -> Any? {
+        ssDict([
+            (TalkDSLSymbol("name"), name),
+            (TalkDSLSymbol("location"), location),
+            (TalkDSLSymbol("image"), image),
+            (TalkDSLSymbol("details"), details)
+        ])
+    }
+    return [
+        animal("Monkey", "Africa, Asia & the Americas", "monkey.png", "There are more than 260 species of monkeys. Old World monkeys live in Africa and Asia, and New World monkeys from southern Mexico to South America."),
+        animal("Gorilla", "Central Africa", "gorilla.png", "Gorillas are the largest living primates. They live in family groups led by a dominant adult male, known as a silverback."),
+        animal("Orangutan", "Borneo & Sumatra", "orangutan.png", "Orangutans spend most of their lives in trees, more than any other great ape. Their name comes from Malay words meaning \"person of the forest\"."),
+        animal("Lion", "Africa & India", "lion.png", "Lions live in social groups called prides. A lion's roar can be heard up to 8 kilometers away."),
+        animal("Tiger", "Asia", "tiger.png", "Tigers are the largest living cat species. Like fingerprints, no two tigers have the same pattern of stripes."),
+        animal("Elephant", "Africa & Asia", "elephant.png", "Elephants are the largest living land animals. They use their trunks to breathe, smell, drink, and pick things up."),
+        animal("Giraffe", "Africa", "giraffe.png", "Giraffes are the tallest living land animals. Despite their long necks, they have seven neck vertebrae, the same number as humans."),
+        animal("Zebra", "Africa", "zebra.png", "Every zebra has its own pattern of black and white stripes. Zebras live in herds and often graze alongside wildebeest."),
+        animal("Giant panda", "China", "panda.png", "Giant pandas eat almost nothing but bamboo, and can spend more than 12 hours a day eating it."),
+        animal("Koala", "Australia", "koala.png", "Koalas feed almost entirely on eucalyptus leaves, and sleep for up to 20 hours a day."),
+        animal("Polar bear", "The Arctic", "polar_bear.png", "Polar bears have black skin under their thick, translucent fur. They mainly hunt seals from the sea ice."),
+        animal("Penguin", "Southern Hemisphere", "penguin.png", "Penguins can't fly, but their flippers make them excellent swimmers. Almost all species live in the Southern Hemisphere."),
+        animal("Kangaroo", "Australia", "kangaroo.png", "Kangaroos are marsupials that carry their young, called joeys, in a pouch. They move by hopping on their powerful hind legs."),
+        animal("Sloth", "Central & South America", "sloth.png", "Sloths spend most of their lives hanging upside down in trees. They move so slowly that algae can grow in their fur."),
+        animal("Flamingo", "Africa, Asia, Europe & the Americas", "flamingo.png", "Flamingos get their pink color from pigments in the algae and shrimp they eat. They often rest standing on one leg."),
+        animal("Red fox", "Northern Hemisphere & Australia", "fox.png", "The red fox has the widest range of any wild carnivore. It lives across Europe, Asia, North America, and North Africa, and was introduced to Australia.")
+    ]
+}
+
 /// ControlGallery SearchBarDemoPage — curated MAUI property name search (Live parity).
 public func ssSearchMauiProperties(_ value: Any?) -> String {
     let q = ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -829,6 +865,25 @@ public func ssInject(_ collection: Any?, _ initial: Any?, _ fn: Any?) -> Any? {
         acc = ssCallBlock(fn, acc, item)
     }
     return acc
+}
+
+/// MAUI GridItemsLayout Span — chunk a flat list into groups of N.
+public func ssInGroupsOf(_ collection: Any?, _ groupSize: Any?) -> [Any?] {
+    let n = max(1, ssInt(groupSize))
+    let list = ssCoerceList(collection)
+    var groups: [Any?] = []
+    var i = 0
+    while i < list.count {
+        var group: [Any?] = []
+        var j = i
+        while j < list.count && j < i + n {
+            group.append(list[j])
+            j += 1
+        }
+        groups.append(group)
+        i += n
+    }
+    return groups
 }
 
 public func ssConcat(_ lhs: Any?, _ rhs: Any?) -> String {
@@ -1419,6 +1474,7 @@ public indirect enum TalkDSLCmd: @unchecked Sendable, CustomStringConvertible {
     case batch([TalkDSLCmd])
     case cancel(String)
     case animate(String)
+    case swipe(key: String, position: Int)
     case runTask(task: TalkDSLTask, key: String?, onSuccess: Any?, onError: Any?)
     case runBlock(work: Any?, key: String?, onSuccess: Any?, onError: Any?)
 
@@ -1445,6 +1501,10 @@ public indirect enum TalkDSLCmd: @unchecked Sendable, CustomStringConvertible {
         return .animate(ssKeyString(key))
     }
 
+    public static func fromSwipe(_ key: Any?, _ position: Any?) -> TalkDSLCmd {
+        return .swipe(key: ssKeyString(key), position: ssInt(position))
+    }
+
     public var description: String {
         switch self {
         case .none: return "Cmd none"
@@ -1453,6 +1513,7 @@ public indirect enum TalkDSLCmd: @unchecked Sendable, CustomStringConvertible {
         case .batch(let c): return "Cmd batch: (\(c.count))"
         case .cancel(let k): return "Cmd cancel: #\(k)"
         case .animate(let k): return "Cmd animate: #\(k)"
+        case .swipe(let k, let p): return "Cmd swipe: #\(k) to: \(p)"
         case .runTask(_, let k, _, _): return k == nil ? "Cmd task" : "Cmd task(#\(k!))"
         case .runBlock(_, let k, _, _): return k == nil ? "Cmd run" : "Cmd run(#\(k!))"
         }
@@ -1577,6 +1638,135 @@ enum TalkDSLAnimChrome {
 
     static func unregister(key: String) {
         handlers.removeValue(forKey: key)
+    }
+}
+
+/// Bridges `Cmd swipe:to:` → keyed carousel (same path as a finger page swipe).
+enum TalkDSLSwipeChrome {
+    private static var pending: [String: Int] = [:]
+    private static var handlers: [String: (Int) -> Void] = [:]
+
+    static func play(key: String, position: Int) {
+        if let handler = handlers[key] {
+            handler(position)
+        } else {
+            pending[key] = position
+        }
+    }
+
+    static func register(key: String, handler: @escaping (Int) -> Void) {
+        handlers[key] = handler
+        if let pos = pending.removeValue(forKey: key) {
+            handler(pos)
+        }
+    }
+
+    static func unregister(key: String) {
+        handlers.removeValue(forKey: key)
+        pending.removeValue(forKey: key)
+    }
+}
+
+/// Unwrap nested HorizontalStack from animalCards so pager indexes cards.
+private func ssFlattenCarouselPages(_ node: TalkDSLWidget) -> [TalkDSLWidget] {
+    var pages = node.children
+    while pages.count == 1 {
+        let only = pages[0]
+        if only.kind == "HorizontalStack" || only.kind == "VerticalStack" {
+            pages = only.children
+        } else {
+            break
+        }
+    }
+    return pages
+}
+
+private func ssCarouselPageForPosition(_ position: Int, _ dotCount: Int, _ pageCount: Int) -> Int {
+    guard pageCount > 0 else { return 0 }
+    if dotCount <= 0 || dotCount >= pageCount {
+        return max(0, min(pageCount - 1, position))
+    }
+    if position <= 0 { return 0 }
+    if position >= dotCount - 1 { return pageCount - 1 }
+    return Int((Double(position) * Double(pageCount - 1) / Double(dotCount - 1)).rounded())
+}
+
+/// HOST_PARITY: CarouselIndicatorPosition — carouselPosition:/onCarouselPosition:
+private struct SsCarouselPager: View {
+    let node: TalkDSLWidget
+    let render: (TalkDSLWidget) -> AnyView
+    @State private var page: Int = 0
+    @State private var applying = false
+
+    private var pages: [TalkDSLWidget] { ssFlattenCarouselPages(node) }
+    private var dotCount: Int {
+        max(0, Int(ssDouble(node.props["carouselDotCount"] ?? 0)))
+    }
+    private var swipeKey: String? {
+        guard let raw = node.props["animationKey"] else { return nil }
+        let k = ssKeyString(raw)
+        return k.isEmpty ? nil : k
+    }
+    private var target: Int {
+        let n = pages.count
+        guard n > 0 else { return 0 }
+        let pos = Int(ssDouble(node.props["carouselPosition"] ?? 0))
+        return ssCarouselPageForPosition(pos, dotCount, n)
+    }
+
+    var body: some View {
+        TabView(selection: $page) {
+            ForEach(Array(pages.enumerated()), id: \.offset) { i, child in
+                render(child)
+                    .tag(i)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .onAppear {
+            applying = true
+            page = target
+            applying = false
+            if let key = swipeKey {
+                TalkDSLSwipeChrome.register(key: key) { pos in
+                    let pageIdx = ssCarouselPageForPosition(pos, dotCount, pages.count)
+                    withAnimation(.easeOut(duration: 0.45)) {
+                        applying = true
+                        page = pageIdx
+                        applying = false
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            if let key = swipeKey {
+                TalkDSLSwipeChrome.unregister(key: key)
+            }
+        }
+        .onChange(of: target) { newTarget in
+            guard page != newTarget else { return }
+            applying = true
+            page = newTarget
+            applying = false
+        }
+        .onChange(of: page) { newPage in
+            guard !applying else { return }
+            if let onPos = node.props["onCarouselPosition"] {
+                // Report proportional dot index when dots < pages (MAUI MaximumVisible).
+                let n = pages.count
+                let dots = dotCount > 0 ? dotCount : n
+                let report: Int
+                if dots <= 1 || n <= 1 {
+                    report = 0
+                } else if newPage <= 0 {
+                    report = 0
+                } else if newPage >= n - 1 {
+                    report = dots - 1
+                } else {
+                    report = Int((Double(newPage) * Double(dots - 1) / Double(n - 1)).rounded())
+                }
+                _ = ssCallBlock(onPos, report)
+            }
+        }
     }
 }
 
@@ -2037,13 +2227,19 @@ public struct TalkDSLWidgetView: View {
         case "ScrollView":
             let horizontal = ssAsString(node.props["orientation"] ?? "").lowercased().contains("horizontal")
             if horizontal {
-                base = AnyView(SwiftUI.ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
-                        ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                            renderNode(child)
+                // HOST_PARITY: CarouselIndicatorPosition — carouselPosition:/onCarouselPosition:
+                let hasPager = node.props["carouselPosition"] != nil || node.props["onCarouselPosition"] != nil
+                if hasPager {
+                    base = AnyView(SsCarouselPager(node: node, render: renderNode))
+                } else {
+                    base = AnyView(SwiftUI.ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
+                            ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                                renderNode(child)
+                            }
                         }
-                    }
-                })
+                    })
+                }
             } else {
                 base = AnyView(SwiftUI.ScrollView {
                     VStack(alignment: .leading, spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
@@ -2373,6 +2569,10 @@ public final class TalkDSLMVUStore: ObservableObject {
             // Host chrome for animationKey: / Cmd animate: (scale, fade, slideInFromRight / slideInFromLeft).
             // MAUI NavigationPage PushAsync → slideInFromRight; PopAsync → slideInFromLeft.
             TalkDSLAnimChrome.play(key: key)
+            break
+        case .swipe(let key, let position):
+            // Cmd swipe:to: — same path as a finger swipe on the keyed carousel (TabView page).
+            TalkDSLSwipeChrome.play(key: key, position: position)
             break
         case .delay(let ms, let key, let msg):
             let trackKey = key ?? "__anon_\(UUID().uuidString)"
@@ -2920,6 +3120,8 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "tryParseFloat") return $"ssTryParseFloat({swiftReceiver})";
             if (selector == "searchMauiProperties") return $"ssSearchMauiProperties({swiftReceiver})";
             if (selector == "asFixed1") return $"ssAsFixed1({swiftReceiver})";
+            if (selector == "asPercent0") return $"ssAsPercent0({swiftReceiver})";
+            if (selector == "mauiAnimals") return "ssMauiAnimals()";
             if (selector == "asLowercase") return $"ssAsLowercase({swiftReceiver})";
             if (selector == "not") return $"ssNot({swiftReceiver})";
             if (selector == "notNil") return $"({swiftReceiver} != nil)";
@@ -3049,6 +3251,8 @@ public struct TalkDSLMVUHostView: View {
                 return $"TalkDSLCmd.fromCancel({swiftArgs[0]})";
             if (recvTrim == "Cmd" && selector == "animate:" && swiftArgs.Count == 1)
                 return $"TalkDSLCmd.fromAnimate({swiftArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "swipe:to:" && swiftArgs.Count == 2)
+                return $"TalkDSLCmd.fromSwipe({swiftArgs[0]}, {swiftArgs[1]})";
             if (recvTrim == "Sub" && selector == "batch:" && swiftArgs.Count == 1)
                 return $"TalkDSLSub.fromBatch({swiftArgs[0]})";
             if (recvTrim == "Sub" && selector == "key:every:dispatch:" && swiftArgs.Count == 3)
@@ -3085,6 +3289,8 @@ public struct TalkDSLMVUHostView: View {
                 return $"ssSelect({recvSwift}, {swiftArgs[0]})";
             if (selector == "inject:into:" && swiftArgs.Count == 2)
                 return $"ssInject({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
+            if (selector == "inGroupsOf:" && swiftArgs.Count == 1)
+                return $"ssInGroupsOf({recvSwift}, {swiftArgs[0]})";
             if (selector == "doubleToIntRatio:" && swiftArgs.Count == 1)
                 return $"ssDoubleToIntRatio({recvSwift}, {swiftArgs[0]})";
             if (selector == "includesSubstring:" && swiftArgs.Count == 1)

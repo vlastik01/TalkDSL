@@ -230,6 +230,7 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using System.Threading.Tasks;");
         sb.AppendLine("using Avalonia;");
         sb.AppendLine("using Avalonia.Animation;");
+        sb.AppendLine("using Avalonia.Animation.Easings;");
         sb.AppendLine("using Avalonia.Collections;");
         sb.AppendLine("using Avalonia.Controls;");
         sb.AppendLine("using Avalonia.Controls.ApplicationLifetimes;");
@@ -574,7 +575,10 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
 
         if (_host.Child is null) return;
         foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
+        {
+            if (sv.Tag is CarouselPagerState) continue;
             _retainScrollOffsets.Add(sv.Offset);
+        }
     }
 
     private void ApplyRetainedScrollOffset(ScrollViewer sv)
@@ -590,6 +594,231 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 sv.Offset = offset;
         }
         sv.LayoutUpdated += OnLayout;
+    }
+
+    private sealed class CarouselPagerState
+    {
+        public required Panel Content { get; init; }
+        public int ModelPosition { get; set; }
+        public int DotCount { get; set; }
+        public int LastSent { get; set; }
+        public bool Applying { get; set; }
+        public object? OnPosition { get; set; }
+        public CancellationTokenSource? DebounceCts { get; set; }
+        public CancellationTokenSource? SnapCts { get; set; }
+        public Action<int, bool>? SnapTo { get; set; }
+    }
+
+    // Dot tap → page: scrub Offset like a swipe (Transitions do not drive ScrollViewer.Offset).
+    private const double CarouselSwipePixelsPerMs = 1.2;
+    private const int CarouselSwipeMinMs = 420;
+    private const int CarouselSwipeMaxMs = 900;
+    private static readonly Easing HostChromeSlideEasing = new CubicEaseOut();
+
+    private void WireCarouselPager(
+        ScrollViewer sv, Panel content, int modelPosition, int dotCount, object? onPosition)
+    {
+        var state = new CarouselPagerState
+        {
+            Content = content,
+            ModelPosition = modelPosition,
+            DotCount = dotCount,
+            LastSent = modelPosition,
+            OnPosition = onPosition
+        };
+        sv.Tag = state;
+
+        void SnapTo(int position, bool animate)
+        {
+            var pages = ResolveCarouselPages(state.Content);
+            if (pages.Children.Count == 0) return;
+            var pageIdx = CarouselPageForPosition(position, state.DotCount, pages.Children.Count);
+            var child = pages.Children[pageIdx];
+            if (child.Bounds.Width <= 0 && child.Bounds.Height <= 0) return;
+            var relative = child.TranslatePoint(new Point(0, 0), state.Content);
+            if (relative is null) return;
+            var x = relative.Value.X;
+            if (double.IsNaN(x) || double.IsInfinity(x)) return;
+            var target = new Vector(Math.Max(0, x), sv.Offset.Y);
+            if (sv.Offset == target)
+            {
+                state.LastSent = position;
+                state.ModelPosition = position;
+                return;
+            }
+
+            state.SnapCts?.Cancel();
+            state.SnapCts?.Dispose();
+            state.SnapCts = null;
+
+            if (!animate)
+            {
+                state.LastSent = position;
+                state.ModelPosition = position;
+                state.Applying = true;
+                try { sv.Offset = target; }
+                finally { state.Applying = false; }
+                return;
+            }
+
+            // Cmd swipe:to: — ScheduleReport updates Position like a finger swipe.
+            var cts = new CancellationTokenSource();
+            state.SnapCts = cts;
+            _ = AnimateCarouselOffsetAsync(sv, state, cts, target);
+        }
+
+        state.SnapTo = SnapTo;
+
+        void ScheduleReport()
+        {
+            if (_isClosed || state.Applying || state.OnPosition is null) return;
+            state.DebounceCts?.Cancel();
+            state.DebounceCts?.Dispose();
+            state.DebounceCts = new CancellationTokenSource();
+            var token = state.DebounceCts.Token;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(50, token).ConfigureAwait(false);
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (_isClosed || token.IsCancellationRequested || state.Applying) return;
+                        if (state.OnPosition is null) return;
+                        var pages = ResolveCarouselPages(state.Content);
+                        var dots = state.DotCount > 0 ? state.DotCount : pages.Children.Count;
+                        var idx = ProportionalCarouselDotIndex(sv, Math.Max(dots, 1));
+                        if (idx == state.LastSent) return;
+                        state.LastSent = idx;
+                        state.ModelPosition = idx;
+                        TalkDSLRuntime.CallBlock(state.OnPosition, idx);
+                    });
+                }
+                catch (OperationCanceledException) { }
+            }, token);
+        }
+
+        void OnLayoutUpdated(object? sender, EventArgs e)
+        {
+            if (_isClosed) return;
+            var pages = ResolveCarouselPages(state.Content);
+            if (pages.Children.Count == 0) return;
+            if (pages.Children[0].Bounds.Width <= 0) return;
+            sv.LayoutUpdated -= OnLayoutUpdated;
+            SnapTo(modelPosition, false);
+        }
+
+        sv.LayoutUpdated += OnLayoutUpdated;
+        Dispatcher.UIThread.Post(() => { if (!_isClosed) SnapTo(modelPosition, false); }, DispatcherPriority.Loaded);
+        sv.ScrollChanged += (_, _) => ScheduleReport();
+        sv.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ScrollViewer.OffsetProperty)
+                ScheduleReport();
+        };
+    }
+
+    /// <summary>
+    /// IndicatorView dot tap — scrub Offset on animation frames like a finger swipe.
+    /// </summary>
+    private async Task AnimateCarouselOffsetAsync(
+        ScrollViewer sv, CarouselPagerState state, CancellationTokenSource cts, Vector target)
+    {
+        var from = sv.Offset;
+        var distance = Math.Abs(target.X - from.X) + Math.Abs(target.Y - from.Y);
+        var durationMs = (int)Math.Clamp(
+            distance / CarouselSwipePixelsPerMs,
+            CarouselSwipeMinMs,
+            CarouselSwipeMaxMs);
+        var top = TopLevel.GetTopLevel(sv);
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        void Frame(TimeSpan _)
+        {
+            if (_isClosed || cts.IsCancellationRequested)
+            {
+                tcs.TrySetResult();
+                return;
+            }
+
+            var t = Math.Clamp(sw.Elapsed.TotalMilliseconds / durationMs, 0, 1);
+            var eased = HostChromeSlideEasing.Ease(t);
+            sv.Offset = new Vector(
+                from.X + (target.X - from.X) * eased,
+                from.Y + (target.Y - from.Y) * eased);
+
+            if (t >= 1)
+            {
+                sv.Offset = target;
+                tcs.TrySetResult();
+                return;
+            }
+
+            if (top is not null)
+                top.RequestAnimationFrame(Frame);
+            else
+                tcs.TrySetResult();
+        }
+
+        try
+        {
+            if (top is null || durationMs <= 0 || distance < 0.5)
+            {
+                sv.Offset = target;
+                return;
+            }
+
+            using (cts.Token.Register(() => tcs.TrySetResult()))
+            {
+                top.RequestAnimationFrame(Frame);
+                await tcs.Task.ConfigureAwait(true);
+            }
+
+            if (!_isClosed && !cts.IsCancellationRequested)
+                sv.Offset = target;
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (ReferenceEquals(state.SnapCts, cts))
+            {
+                state.SnapCts.Dispose();
+                state.SnapCts = null;
+            }
+        }
+    }
+
+    private static Panel ResolveCarouselPages(Panel content)
+    {
+        var panel = content;
+        while (panel.Children.Count == 1 &&
+               panel.Children[0] is Panel nested &&
+               nested.Children.Count > 0)
+        {
+            panel = nested;
+        }
+        return panel;
+    }
+
+    private static int CarouselPageForPosition(int position, int dotCount, int pageCount)
+    {
+        if (pageCount <= 0) return 0;
+        if (pageCount == 1) return 0;
+        if (dotCount <= 0 || dotCount >= pageCount)
+            return Math.Clamp(position, 0, pageCount - 1);
+        if (dotCount == 1) return 0;
+        position = Math.Clamp(position, 0, dotCount - 1);
+        return (int)Math.Round(position * (pageCount - 1.0) / (dotCount - 1.0));
+    }
+
+    private static int ProportionalCarouselDotIndex(ScrollViewer sv, int dotCount)
+    {
+        if (dotCount <= 1) return 0;
+        var max = sv.Extent.Width - sv.Viewport.Width;
+        if (max <= 1) return 0;
+        var progress = Math.Clamp(sv.Offset.X / max, 0, 1);
+        return (int)Math.Round(progress * (dotCount - 1));
     }
 
     private void RestoreScrollOffsets(int generation)
@@ -610,6 +839,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         var i = 0;
         foreach (var sv in _host.GetVisualDescendants().OfType<ScrollViewer>())
         {
+            if (sv.Tag is CarouselPagerState) continue;
             if (i >= offsets.Count) break;
             var offset = offsets[i++];
             if (sv.Offset != offset)
@@ -1089,6 +1319,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             }
             case "ScrollView":
             {
+                // HOST_PARITY: CarouselIndicatorPosition — horizontal carouselPosition:/onCarouselPosition:
                 var orient = node.GetProp("orientation")?.ToString()?.TrimStart('#') ?? "";
                 var isBoth = string.Equals(orient, "both", StringComparison.OrdinalIgnoreCase);
                 var isHoriz = isBoth ||
@@ -1111,7 +1342,21 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                         : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
                     Content = sp
                 };
-                ApplyRetainedScrollOffset(pageScroll);
+                var useCarouselPager = isHoriz &&
+                    (node.TryGetDoubleProp("carouselPosition", out var carouselPos) ||
+                     node.GetProp("onCarouselPosition") is not null);
+                if (!useCarouselPager)
+                    ApplyRetainedScrollOffset(pageScroll);
+                if (useCarouselPager)
+                {
+                    var pos = node.TryGetDoubleProp("carouselPosition", out carouselPos)
+                        ? (int)Math.Round(carouselPos)
+                        : 0;
+                    var dotCount = node.TryGetDoubleProp("carouselDotCount", out var dotsRaw)
+                        ? Math.Max(0, (int)Math.Round(dotsRaw))
+                        : 0;
+                    WireCarouselPager(pageScroll, sp, pos, dotCount, node.GetProp("onCarouselPosition"));
+                }
                 control = pageScroll;
                 break;
             }
@@ -2551,12 +2796,29 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
                         !src.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
                     {
-                        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-                        http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-                        http.DefaultRequestHeaders.Accept.ParseAdd("image/jpeg,image/png,image/webp,image/*;q=0.8,*/*;q=0.5");
-                        var bytes = http.GetByteArrayAsync(uri).GetAwaiter().GetResult();
-                        using var ms = new MemoryStream(bytes);
-                        bmp = new Bitmap(ms);
+                        // Prefer bundled Assets leaf (aka.ms/campus.jpg → campus.jpg) before HTTP.
+                        var remoteLeaf = System.IO.Path.GetFileName(uri.LocalPath);
+                        var localHit = string.IsNullOrWhiteSpace(remoteLeaf)
+                            ? null
+                            : new[]
+                            {
+                                System.IO.Path.Combine(AppContext.BaseDirectory, "Resources", remoteLeaf),
+                                System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", remoteLeaf),
+                                System.IO.Path.Combine(Directory.GetCurrentDirectory(), "Assets", remoteLeaf)
+                            }.FirstOrDefault(File.Exists);
+                        if (localHit is not null)
+                        {
+                            bmp = new Bitmap(localHit);
+                        }
+                        else
+                        {
+                            var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+                            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+                            http.DefaultRequestHeaders.Accept.ParseAdd("image/jpeg,image/png,image/webp,image/*;q=0.8,*/*;q=0.5");
+                            var bytes = http.GetByteArrayAsync(uri).GetAwaiter().GetResult();
+                            using var ms = new MemoryStream(bytes);
+                            bmp = new Bitmap(ms);
+                        }
                     }
                     else
                     {
@@ -3634,12 +3896,28 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                      (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
                      !source.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
             {
-                var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-                http.DefaultRequestHeaders.Accept.ParseAdd("image/jpeg,image/png,image/webp,image/*;q=0.8,*/*;q=0.5");
-                var bytes = http.GetByteArrayAsync(uri).GetAwaiter().GetResult();
-                using var ms = new MemoryStream(bytes);
-                bmp = new Bitmap(ms);
+                var remoteLeaf = System.IO.Path.GetFileName(uri.LocalPath);
+                var localHit = string.IsNullOrWhiteSpace(remoteLeaf)
+                    ? null
+                    : new[]
+                    {
+                        System.IO.Path.Combine(AppContext.BaseDirectory, "Resources", remoteLeaf),
+                        System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", remoteLeaf),
+                        System.IO.Path.Combine(Directory.GetCurrentDirectory(), "Assets", remoteLeaf)
+                    }.FirstOrDefault(File.Exists);
+                if (localHit is not null)
+                {
+                    bmp = new Bitmap(localHit);
+                }
+                else
+                {
+                    var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+                    http.DefaultRequestHeaders.Accept.ParseAdd("image/jpeg,image/png,image/webp,image/*;q=0.8,*/*;q=0.5");
+                    var bytes = http.GetByteArrayAsync(uri).GetAwaiter().GetResult();
+                    using var ms = new MemoryStream(bytes);
+                    bmp = new Bitmap(ms);
+                }
             }
             else if (!string.IsNullOrWhiteSpace(source))
             {

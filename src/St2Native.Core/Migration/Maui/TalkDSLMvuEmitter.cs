@@ -199,6 +199,12 @@ public static class TalkDSLMvuEmitter
         /// <summary>MAUI ActivityIndicator IsRunning ← runningSwitch.IsToggled → #isRunning.</summary>
         public bool HasActivityIndicatorRunningSwitch { get; set; }
 
+        /// <summary>MAUI ProgressBarDemo timer advances #progress; label StringFormat P0.</summary>
+        public bool HasProgressBarTimerDemo { get; set; }
+
+        /// <summary>MAUI IndicatorView + CarouselView Position dots (#indicatorIndex).</summary>
+        public bool HasIndicatorCarouselDemo { get; set; }
+
         public string ClassName { get; set; } = "";
 
         /// <summary>Page is hosted by a PushModalAsync shell (<c>#pushModal</c>).</summary>
@@ -261,6 +267,15 @@ public static class TalkDSLMvuEmitter
                 ctx.CommandsByName[cmd.CommandName] = cmd;
             }
         }
+
+        // Detect IndicatorView before CollectXamlBindings so CarouselView skips the hollow
+        // #selectCarouselItem command (Indicator owns Position → #indicatorIndex).
+        ctx.HasIndicatorCarouselDemo = page.HasIndicatorCarouselDemo ||
+                                       TreeHasIndicatorCarouselDemo(page.RootContent) ||
+                                       TreeHasIndicatorCarouselDemo(page.FlyoutContent) ||
+                                       TreeHasIndicatorCarouselDemo(page.DetailContent);
+        if (ctx.HasIndicatorCarouselDemo)
+            EnsureIndicatorCarouselDemoModel(ctx);
 
         // Pre-scan XAML bindings to capture two-way Entry/Editor bindings & any unbound properties.
         if (page.RootContent is not null)
@@ -332,6 +347,10 @@ public static class TalkDSLMvuEmitter
                                                 TreeHasActivityIndicatorRunningSwitch(page.RootContent);
         if (ctx.HasActivityIndicatorRunningSwitch)
             EnsureActivityIndicatorRunningSwitchModel(ctx);
+        ctx.HasProgressBarTimerDemo = page.HasProgressBarTimerDemo ||
+                                      TreeHasProgressBarTimerDemo(page.RootContent);
+        if (ctx.HasProgressBarTimerDemo)
+            EnsureProgressBarTimerDemoModel(ctx);
 
         if (ctx.UsesAppTheme)
         {
@@ -526,12 +545,16 @@ public static class TalkDSLMvuEmitter
                 ctx.EnsureProperty("SelectedItem");
                 if (!ctx.PropsByKey.ContainsKey("status"))
                     ctx.EnsureProperty("Status");
-                EnsureFlyoutCommand(
-                    ctx,
-                    "SelectCarouselItemCommand",
-                    "selectCarouselItem",
-                    new SetPropertyOp("selectedItem", "(msg at: #value) asString"),
-                    new SetPropertyOp("status", "('Selected ' , (msg at: #value) asString)"));
+                // IndicatorView demo owns a richer #selectCarouselItem (updates #indicatorIndex).
+                if (!ctx.HasIndicatorCarouselDemo)
+                {
+                    EnsureFlyoutCommand(
+                        ctx,
+                        "SelectCarouselItemCommand",
+                        "selectCarouselItem",
+                        new SetPropertyOp("selectedItem", "(msg at: #value) asString"),
+                        new SetPropertyOp("status", "('Selected ' , (msg at: #value) asString)"));
+                }
             }
         }
         else if (el is "Image")
@@ -700,9 +723,21 @@ public static class TalkDSLMvuEmitter
         if (ctx.HasActivityIndicatorRunningSwitch)
             EmitActivityIndicatorRunningSwitchUpdateBranches(sb, emittedBranches);
 
+        if (ctx.HasProgressBarTimerDemo)
+            EmitProgressBarTimerDemoUpdateBranches(sb, emittedBranches);
+
+        if (ctx.HasIndicatorCarouselDemo)
+            EmitIndicatorCarouselDemoUpdateBranches(sb, emittedBranches);
+
         sb.AppendLine("        #_ -> [ model ]");
         sb.AppendLine("    }");
         sb.AppendLine("]");
+
+        if (ctx.HasProgressBarTimerDemo)
+            EmitProgressBarTimerDemoSubscriptions(cls, sb);
+
+        if (ctx.HasIndicatorCarouselDemo)
+            EmitIndicatorCarouselDemoExtraMethods(cls, ctx);
     }
 
     private static void EnsureButtonClickCounterModel(PageEmitContext ctx)
@@ -1015,6 +1050,208 @@ public static class TalkDSLMvuEmitter
             if (TreeHasActivityIndicatorRunningSwitch(child))
                 return true;
         }
+        return false;
+    }
+
+    private static void EnsureProgressBarTimerDemoModel(PageEmitContext ctx)
+    {
+        var progress = ctx.EnsureProperty("Progress");
+        progress.TypeName = "double";
+        progress.TalkDSLDefault = "0";
+    }
+
+    private static void EmitProgressBarTimerDemoUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (!emittedBranches.Add("progressTick"))
+            return;
+
+        sb.AppendLine("        #progressTick -> [");
+        sb.AppendLine("            | p next |");
+        sb.AppendLine("            p := (model at: #progress) ifNil: [ 0 ].");
+        sb.AppendLine("            (p >= 1) ifTrue: [ ^ model ].");
+        sb.AppendLine("            next := p + 0.01.");
+        sb.AppendLine("            (next > 1) ifTrue: [ next := 1 ].");
+        sb.AppendLine("            model at: #progress putImmutable: next");
+        sb.AppendLine("        ].");
+    }
+
+    private static void EnsureIndicatorCarouselDemoModel(PageEmitContext ctx)
+    {
+        var animals = ctx.EnsureProperty("Animals", isCollection: true);
+        if (string.IsNullOrWhiteSpace(animals.TalkDSLDefault) ||
+            animals.TalkDSLDefault == "#( )" ||
+            animals.TalkDSLDefault == "''")
+            animals.TalkDSLDefault = "'' mauiAnimals";
+        ctx.EnsureProperty("SelectedItem");
+        var index = ctx.EnsureProperty("IndicatorIndex");
+        index.TypeName = "int";
+        index.TalkDSLDefault = "0";
+        if (!ctx.PropsByKey.ContainsKey("status"))
+            ctx.EnsureProperty("Status");
+    }
+
+    private static void EmitIndicatorCarouselDemoUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (emittedBranches.Add("selectCarouselItem"))
+        {
+            sb.AppendLine("        #selectCarouselItem -> [");
+            sb.AppendLine("            | name animals names page next dot |");
+            sb.AppendLine("            name := (msg at: #value) asString.");
+            sb.AppendLine("            animals := (model at: #animals) ifNil: [ #( ) ].");
+            sb.AppendLine("            names := animals collect: [ :a | (a at: #name) asString ].");
+            sb.AppendLine("            page := names indexOf: name.");
+            sb.AppendLine("            (page < 1) ifTrue: [ page := 1 ].");
+            sb.AppendLine("            page := page - 1.");
+            sb.AppendLine("            dot := self dotForPage: page animals: animals.");
+            sb.AppendLine("            next := model at: #selectedItem putImmutable: name.");
+            sb.AppendLine("            next := next at: #indicatorIndex putImmutable: dot.");
+            sb.AppendLine("            next at: #status putImmutable: ('Selected ' , name)");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("selectIndicator"))
+        {
+            sb.AppendLine("        #selectIndicator -> [");
+            sb.AppendLine("            | idx animals page animal next |");
+            sb.AppendLine("            \"From carousel scroll — highlight tracks Offset like a swipe.\"");
+            sb.AppendLine("            idx := (msg at: #value) asInteger.");
+            sb.AppendLine("            animals := (model at: #animals) ifNil: [ #( ) ].");
+            sb.AppendLine("            (idx < 0) ifTrue: [ idx := 0 ].");
+            sb.AppendLine("            (((model at: #indicatorIndex) ifNil: [ -1 ]) = idx) ifTrue: [ ^ model ].");
+            sb.AppendLine("            page := self pageForDot: idx animals: animals.");
+            sb.AppendLine("            (page < 0) ifTrue: [ ^ model ].");
+            sb.AppendLine("            (page >= (animals size)) ifTrue: [ ^ model ].");
+            sb.AppendLine("            animal := animals at: (page + 1).");
+            sb.AppendLine("            next := model at: #indicatorIndex putImmutable: idx.");
+            sb.AppendLine("            next := next at: #selectedItem putImmutable: ((animal at: #name) asString).");
+            sb.AppendLine("            next at: #status putImmutable: ('Selected ' , ((animal at: #name) asString))");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("swipeToIndicator"))
+        {
+            sb.AppendLine("        #swipeToIndicator -> [");
+            sb.AppendLine("            | idx |");
+            sb.AppendLine("            \"Dot tap → Cmd swipe:to: (host scrubs Offset like a finger swipe).\"");
+            sb.AppendLine("            idx := (msg at: #value) asInteger.");
+            sb.AppendLine("            (idx < 0) ifTrue: [ idx := 0 ].");
+            sb.AppendLine("            (((model at: #indicatorIndex) ifNil: [ -1 ]) = idx) ifTrue: [ ^ model ].");
+            sb.AppendLine("            ^ model withCmd: (Cmd swipe: #indicatorCarousel to: idx)");
+            sb.AppendLine("        ].");
+        }
+    }
+
+    private static void EmitIndicatorCarouselDemoExtraMethods(string cls, PageEmitContext ctx)
+    {
+        ctx.ExtraMethods.Add(
+            $"{cls} >> visibleDotCount: animals [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    | count max |\n" +
+            "    count := animals size.\n" +
+            "    max := 12.\n" +
+            "    (count < 1) ifTrue: [ ^ 0 ].\n" +
+            "    ^ (count > max) ifTrue: [ max ] ifFalse: [ count ]\n" +
+            "]");
+        ctx.ExtraMethods.Add(
+            $"{cls} >> dotForPage: page animals: animals [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    | pages dots |\n" +
+            "    pages := animals size.\n" +
+            "    dots := self visibleDotCount: animals.\n" +
+            "    (pages <= 1) ifTrue: [ ^ 0 ].\n" +
+            "    (dots <= 1) ifTrue: [ ^ 0 ].\n" +
+            "    (page <= 0) ifTrue: [ ^ 0 ].\n" +
+            "    (page >= (pages - 1)) ifTrue: [ ^ dots - 1 ].\n" +
+            "    ^ (((page asNumber) * (dots - 1) / (pages - 1)) + 0.5) asInteger\n" +
+            "]");
+        ctx.ExtraMethods.Add(
+            $"{cls} >> pageForDot: dot animals: animals [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    | pages dots |\n" +
+            "    pages := animals size.\n" +
+            "    dots := self visibleDotCount: animals.\n" +
+            "    (pages <= 1) ifTrue: [ ^ 0 ].\n" +
+            "    (dots <= 1) ifTrue: [ ^ 0 ].\n" +
+            "    (dot <= 0) ifTrue: [ ^ 0 ].\n" +
+            "    (dot >= (dots - 1)) ifTrue: [ ^ pages - 1 ].\n" +
+            "    ^ (((dot asNumber) * (pages - 1) / (dots - 1)) + 0.5) asInteger\n" +
+            "]");
+        ctx.ExtraMethods.Add(
+            $"{cls} >> indicatorDots: model dispatch: dispatch [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    | animals visible highlight |\n" +
+            "    animals := (model at: #animals) ifNil: [ #( ) ].\n" +
+            "    visible := self visibleDotCount: animals.\n" +
+            "    (visible < 1) ifTrue: [ ^ HorizontalStack new yourself ].\n" +
+            "    highlight := (model at: #indicatorIndex) ifNil: [ 0 ].\n" +
+            "    (highlight >= visible) ifTrue: [ highlight := visible - 1 ].\n" +
+            "    (highlight < 0) ifTrue: [ highlight := 0 ].\n" +
+            "    ^ (1 to: visible) inject: (HorizontalStack new\n" +
+            "        spacing: 8;\n" +
+            "        alignment: #center;\n" +
+            "        pageKey: (#indicatorDots , (highlight asString));\n" +
+            "        yourself) into: [ :row :i |\n" +
+            "        | on |\n" +
+            "        on := ((highlight + 1) = i).\n" +
+            "        row add: (Card new\n" +
+            "            width: 12;\n" +
+            "            height: 12;\n" +
+            "            cornerRadius: 6;\n" +
+            "            padding: 0;\n" +
+            "            borderThickness: 0;\n" +
+            "            backgroundColor: (on ifTrue: [ '#512BD4' ] ifFalse: [ '#C4B5FD' ]);\n" +
+            "            onTap: [ dispatch value: #{ #type -> #swipeToIndicator. #value -> (i - 1) } ];\n" +
+            "            yourself)\n" +
+            "    ]\n" +
+            "]");
+    }
+
+    private static bool TreeHasIndicatorCarouselDemo(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals("IndicatorView", StringComparison.OrdinalIgnoreCase))
+            return true;
+        foreach (var child in node.Children)
+        {
+            if (TreeHasIndicatorCarouselDemo(child))
+                return true;
+        }
+        return false;
+    }
+
+    private static void EmitProgressBarTimerDemoSubscriptions(string cls, StringBuilder sb)
+    {
+        sb.AppendLine();
+        sb.AppendLine($"{cls} >> subscriptions: model [");
+        sb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        sb.AppendLine("    ^ Sub key: #progressBar every: 100 dispatch: #progressTick");
+        sb.AppendLine("]");
+    }
+
+    private static bool TreeHasProgressBarTimerDemo(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals("Label", StringComparison.OrdinalIgnoreCase))
+        {
+            if (node.Bindings.TryGetValue("Text", out var textBind) &&
+                textBind.Path.Equals("Progress", StringComparison.OrdinalIgnoreCase) &&
+                (textBind.StringFormat ?? "").Contains("P0", StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (node.Attributes.TryGetValue("Text", out var lit) &&
+                lit.Contains("{0:P0}", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        foreach (var child in node.Children)
+        {
+            if (TreeHasProgressBarTimerDemo(child))
+                return true;
+        }
+
         return false;
     }
 
@@ -2129,7 +2366,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
     }
 
     /// <summary>
-    /// CollectionView item templates are not string rows. Build one card per item with
+    /// CollectionView / CarouselView item templates are not string rows. Build one card per item with
     /// <c>inject:into:</c>, and open a modal from the row when the page uses PushModalAsync.
     /// </summary>
     private static void PrepareTemplatedListSeeds(MauiPageInfo page, PageEmitContext ctx)
@@ -2138,18 +2375,42 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         {
             if (node is null)
                 return;
-            if ((node.ElementName is "CollectionView" or "ListView") && node.ItemTemplate is not null)
+            if ((node.ElementName is "CollectionView" or "ListView" or "CarouselView") &&
+                node.ItemTemplate is not null)
             {
-                var prop = ctx.EnsureProperty("Items", isCollection: true);
-                var seed = TalkDSLModalPageEmitter.SeedExpressionForPage(page.CodeBehindFilePath);
-                if (seed is not null)
-                    prop.TalkDSLDefault = seed;
+                var itemsPath = "Items";
+                if (node.Bindings.TryGetValue("ItemsSource", out var itemsBind) &&
+                    !string.IsNullOrWhiteSpace(itemsBind.Path) &&
+                    itemsBind.Path != ".")
+                    itemsPath = itemsBind.Path;
+                var prop = ctx.EnsureProperty(itemsPath, isCollection: true);
+                if (UsesAnimalDataSeed(page, node))
+                {
+                    prop.TalkDSLDefault = "'' mauiAnimals";
+                }
+                else
+                {
+                    var seed = TalkDSLModalPageEmitter.SeedExpressionForPage(page.CodeBehindFilePath);
+                    if (seed is not null)
+                        prop.TalkDSLDefault = seed;
+                }
             }
             foreach (var child in node.Children)
                 Walk(child);
         }
 
         Walk(page.RootContent);
+    }
+
+    private static bool UsesAnimalDataSeed(MauiPageInfo page, MauiXamlNode node)
+    {
+        if (node.Bindings.TryGetValue("ItemsSource", out var bind) &&
+            bind.Path.Equals("Animals", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (string.IsNullOrWhiteSpace(page.CodeBehindFilePath) || !File.Exists(page.CodeBehindFilePath))
+            return false;
+        var text = File.ReadAllText(page.CodeBehindFilePath);
+        return text.Contains("AnimalData", StringComparison.Ordinal);
     }
 
     private static string EmitTemplatedCollection(
@@ -2159,50 +2420,167 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         int indentLevel)
     {
         ctx.WidgetsMapped++;
-        ctx.EnsureProperty("Items", isCollection: true);
+        var isCarousel = node.ElementName.Equals("CarouselView", StringComparison.OrdinalIgnoreCase);
+        var itemsPath = "Items";
+        if (node.Bindings.TryGetValue("ItemsSource", out var itemsBind) &&
+            !string.IsNullOrWhiteSpace(itemsBind.Path) &&
+            itemsBind.Path != ".")
+            itemsPath = itemsBind.Path;
+        var itemsProp = ctx.EnsureProperty(itemsPath, isCollection: true);
+        if (itemsPath.Equals("Animals", StringComparison.OrdinalIgnoreCase) &&
+            (string.IsNullOrWhiteSpace(itemsProp.TalkDSLDefault) ||
+             itemsProp.TalkDSLDefault == "#( )" ||
+             itemsProp.TalkDSLDefault == "''"))
+        {
+            itemsProp.TalkDSLDefault = "'' mauiAnimals";
+        }
+
         var n = ++ctx.TemplatedListCount;
         var suffix = n == 1 ? "" : n.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var rows = "itemRows" + suffix;
-        var row = "itemRow" + suffix;
+        var rows = (isCarousel ? "animalCards" : "itemRows") + suffix;
+        var row = (isCarousel ? "animalCard" : "itemRow") + suffix;
+        var pair = "itemPair" + suffix;
         var pad = new string(' ', (indentLevel + 1) * 4);
+        var stackClass = isCarousel ? "HorizontalStack" : "VerticalStack";
+        var stackSpacing = isCarousel ? "12" : "0";
+        var gridSpan = 1;
+        if (!isCarousel &&
+            node.Attributes.TryGetValue("ItemsLayoutSpan", out var spanText) &&
+            int.TryParse(spanText, out var parsedSpan) &&
+            parsedSpan > 1)
+            gridSpan = parsedSpan;
+        var vItemSpace = 12;
+        if (node.Attributes.TryGetValue("ItemsLayoutVerticalSpacing", out var vSpaceText) &&
+            double.TryParse(vSpaceText, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var vParsed))
+            vItemSpace = (int)Math.Round(vParsed);
+        var hItemSpace = 12;
+        if (node.Attributes.TryGetValue("ItemsLayoutHorizontalSpacing", out var hSpaceText) &&
+            double.TryParse(hSpaceText, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var hParsed))
+            hItemSpace = (int)Math.Round(hParsed);
+        if (gridSpan > 1)
+            stackSpacing = vItemSpace.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         var expr = EmitWidgetExpression(node.ItemTemplate!, ctx, diagnostics, indentLevel + 1);
         expr = expr.Replace("(model at: #", "(item at: #", StringComparison.Ordinal);
         var tap = ctx.UsesModalNavigation
             ? "pushModal"
-            : node.HoistedEventCommands.TryGetValue("onSelect", out var sel) ? sel : null;
+            : isCarousel
+                ? "selectCarouselItem"
+                : node.HoistedEventCommands.TryGetValue("onSelect", out var sel) ? sel : null;
         if (tap is not null)
         {
-            var tapStmt = $"onTap: [ dispatch value: #{{ #type -> #{tap}. #value -> item }} ]; ";
+            var valueExpr = isCarousel
+                ? "(item at: #name) asString"
+                : "item";
+            var tapStmt = $"onTap: [ dispatch value: #{{ #type -> #{tap}. #value -> {valueExpr} }} ]; ";
             var yourself = expr.LastIndexOf("yourself", StringComparison.Ordinal);
             expr = yourself >= 0
                 ? expr[..yourself] + tapStmt + expr[yourself..]
                 : expr + " " + tapStmt.TrimEnd();
         }
 
-        ctx.ExtraMethods.Add(
-            $"{ctx.ClassName} >> {rows}: items dispatch: dispatch [\n" +
-            "    <protocol: 'ui-views'>\n" +
-            "    ^ items inject: (VerticalStack new spacing: 0; yourself) into: [ :col :item |\n" +
-            $"        col add: (self {row}: item dispatch: dispatch)\n" +
-            "    ]\n" +
-            "]\n" +
-            "\n" +
-            $"{ctx.ClassName} >> {row}: item dispatch: dispatch [\n" +
-            "    <protocol: 'ui-views'>\n" +
-            $"    ^ {expr.Trim()}\n" +
-            "]");
+        var extra = new StringBuilder();
+        if (gridSpan > 1)
+        {
+            var colWidths = string.Join(",", Enumerable.Repeat("*", gridSpan));
+            extra.AppendLine($"{ctx.ClassName} >> {rows}: items dispatch: dispatch [");
+            extra.AppendLine("    <protocol: 'ui-views'>");
+            extra.AppendLine(
+                $"    ^ (items inGroupsOf: {gridSpan}) inject: (VerticalStack new spacing: {stackSpacing}; yourself) into: [ :col :group |");
+            extra.AppendLine($"        col add: (self {pair}: group dispatch: dispatch)");
+            extra.AppendLine("    ]");
+            extra.AppendLine("]");
+            extra.AppendLine();
+            extra.AppendLine($"{ctx.ClassName} >> {pair}: pair dispatch: dispatch [");
+            extra.AppendLine("    <protocol: 'ui-views'>");
+            extra.AppendLine("    | grid |");
+            extra.AppendLine("    grid := Grid new");
+            extra.AppendLine($"        columnWidths: '{colWidths}';");
+            extra.AppendLine($"        spacing: {hItemSpace};");
+            extra.AppendLine("        yourself.");
+            extra.AppendLine("    ^ (1 to: (pair size)) inject: grid into: [ :g :i |");
+            extra.AppendLine(
+                $"        g add: ((self {row}: (pair at: i) dispatch: dispatch) column: (i - 1); yourself)");
+            extra.AppendLine("    ]");
+            extra.AppendLine("]");
+            extra.AppendLine();
+        }
+        else
+        {
+            extra.AppendLine($"{ctx.ClassName} >> {rows}: items dispatch: dispatch [");
+            extra.AppendLine("    <protocol: 'ui-views'>");
+            extra.AppendLine(
+                $"    ^ items inject: ({stackClass} new spacing: {stackSpacing}; yourself) into: [ :col :item |");
+            extra.AppendLine($"        col add: (self {row}: item dispatch: dispatch)");
+            extra.AppendLine("    ]");
+            extra.AppendLine("]");
+            extra.AppendLine();
+        }
+
+        extra.AppendLine($"{ctx.ClassName} >> {row}: item dispatch: dispatch [");
+        extra.AppendLine("    <protocol: 'ui-views'>");
+        extra.AppendLine($"    ^ {expr.Trim()}");
+        extra.Append("]");
+        ctx.ExtraMethods.Add(extra.ToString());
+
+        // IndicatorView Position: pages as direct ScrollView children (no nested HorizontalStack)
+        // so Live WireCarouselPager can index cards and update dots.
+        if (isCarousel && ctx.HasIndicatorCarouselDemo)
+        {
+            var heightLine = "";
+            if (node.Attributes.TryGetValue("HeightRequest", out var heightReqInd) &&
+                double.TryParse(heightReqInd, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var hInd) && hInd > 0)
+                heightLine = $"        height: {hInd.ToString(System.Globalization.CultureInfo.InvariantCulture)};\n";
+            var marginLine = "";
+            if (node.Attributes.TryGetValue("Margin", out var marginInd) && !string.IsNullOrWhiteSpace(marginInd))
+                marginLine = $"        margin: {MauiNaming.EscapeSmalltalkString(marginInd)};\n";
+            ctx.ExtraMethods.Add(
+                $"{ctx.ClassName} >> indicatorCarousel: model dispatch: dispatch [\n" +
+                "    <protocol: 'ui-views'>\n" +
+                "    | scroll animals dots |\n" +
+                $"    animals := (model at: #{itemsProp.Key}) ifNil: [ #( ) ].\n" +
+                "    dots := self visibleDotCount: animals.\n" +
+                "    scroll := ScrollView new\n" +
+                "        orientation: #horizontal;\n" +
+                marginLine +
+                heightLine +
+                $"        spacing: {stackSpacing};\n" +
+                "        padding: '20,0';\n" +
+                "        animationKey: #indicatorCarousel;\n" +
+                "        carouselDotCount: dots;\n" +
+                "        carouselPosition: (model at: #indicatorIndex);\n" +
+                "        onCarouselPosition: [ :idx | dispatch value: #{ #type -> #selectIndicator. #value -> idx } ];\n" +
+                "        yourself.\n" +
+                $"    ^ animals inject: scroll into: [ :sv :item |\n" +
+                $"        sv add: (self {row}: item dispatch: dispatch)\n" +
+                "    ]\n" +
+                "]");
+            return "self indicatorCarousel: model dispatch: dispatch";
+        }
 
         var sb = new StringBuilder();
         sb.AppendLine("ScrollView new");
-        sb.AppendLine($"{pad}add: (VerticalStack new");
-        sb.AppendLine($"{pad}    spacing: 0;");
+        if (isCarousel)
+            sb.AppendLine($"{pad}orientation: #horizontal;");
+        if (node.Attributes.TryGetValue("Margin", out var margin) && !string.IsNullOrWhiteSpace(margin))
+            sb.AppendLine($"{pad}margin: {MauiNaming.EscapeSmalltalkString(margin)};");
+        if (node.Attributes.TryGetValue("HeightRequest", out var heightReq) &&
+            double.TryParse(heightReq, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var h) && h > 0)
+            sb.AppendLine($"{pad}height: {h.ToString(System.Globalization.CultureInfo.InvariantCulture)};");
+        sb.AppendLine($"{pad}add: ({stackClass} new");
+        sb.AppendLine($"{pad}    spacing: {stackSpacing};");
+        if (isCarousel)
+            sb.AppendLine($"{pad}    padding: '20,0';");
         if (node.Header is not null)
         {
             var header = EmitWidgetExpression(node.Header, ctx, diagnostics, indentLevel + 2).Trim();
             sb.AppendLine($"{pad}    add: ({header});");
         }
-        sb.AppendLine($"{pad}    add: (self {rows}: (model at: #items) dispatch: dispatch);");
+        sb.AppendLine($"{pad}    add: (self {rows}: (model at: #{itemsProp.Key}) dispatch: dispatch);");
         if (node.Footer is not null)
         {
             var footer = EmitWidgetExpression(node.Footer, ctx, diagnostics, indentLevel + 2).Trim();
@@ -2222,8 +2600,24 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         var pad = new string(' ', (indentLevel + 1) * 4);
         var el = node.ElementName;
 
-        if ((el is "CollectionView" or "ListView") && node.ItemTemplate is not null)
+        if ((el is "CollectionView" or "ListView" or "CarouselView") && node.ItemTemplate is not null)
             return EmitTemplatedCollection(node, ctx, diagnostics, indentLevel);
+
+        // MAUI IndicatorView → dynamic Position dots (see HasIndicatorCarouselDemo).
+        if (el.Equals("IndicatorView", StringComparison.OrdinalIgnoreCase))
+        {
+            ctx.WidgetsMapped++;
+            ctx.HasIndicatorCarouselDemo = true;
+            EnsureIndicatorCarouselDemoModel(ctx);
+            diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                node.SourceFile,
+                node.Line,
+                "IndicatorView",
+                "MAUI <IndicatorView> → indicatorDots: (#indicatorIndex + MaximumVisible 12).",
+                "Carousel #selectCarouselItem updates Position; tap a dot dispatches #selectIndicator."));
+            return "self indicatorDots: model dispatch: dispatch";
+        }
 
         // Grid: first-class TalkDSL Grid when spans or fixed tracks matter; else flatten to stacks.
         if (el == "Grid")
@@ -2313,6 +2707,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "ProgressBar" => "ProgressBar",
             // MAUI ActivityIndicator → TalkDSL Spinner (ActivityIndicator is a Spinner subclass).
             "ActivityIndicator" => "Spinner",
+            // CarouselView with ItemTemplate is handled above as horizontal ScrollView cards.
             "CollectionView" or "ListView" or "CarouselView" => "ListView",
             "Picker" => "Picker",
             "Image" => "Image",
@@ -2846,6 +3241,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 {
                     var prop = ctx.EnsureProperty(progressBinding.Path);
                     cascades.Insert(0, $"progress: (model at: #{prop.Key})");
+                }
+                else if (ctx.HasProgressBarTimerDemo)
+                {
+                    cascades.Insert(0, "progress: (model at: #progress)");
                 }
                 else if (TryExtractFirstNumber(node, "Progress", out var litProgress))
                 {
@@ -5509,10 +5908,12 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 return $"(((model at: #{prop.Key}) asString) enumToIntIn: (model at: #allStates)) asString";
             }
 
-            // x:Reference Slider Value (+ StringFormat F1) keeps a numeric model key.
+            // x:Reference Slider Value / ProgressBar Progress (+ StringFormat) keep numeric keys.
             var rawBind = binding.RawExpression ?? "";
-            var valExpr = rawBind.Contains("x:Reference", StringComparison.OrdinalIgnoreCase) &&
-                          binding.Path.Equals("Value", StringComparison.OrdinalIgnoreCase)
+            var numericRef = rawBind.Contains("x:Reference", StringComparison.OrdinalIgnoreCase) &&
+                             (binding.Path.Equals("Value", StringComparison.OrdinalIgnoreCase) ||
+                              binding.Path.Equals("Progress", StringComparison.OrdinalIgnoreCase));
+            var valExpr = numericRef
                 ? $"(model at: #{prop.Key})"
                 : $"(model at: #{prop.Key}) asString";
 
@@ -6738,6 +7139,23 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             fParts.Add(fixedExpr);
             if (fSuffix.Length > 0) fParts.Add(MauiNaming.EscapeSmalltalkString(fSuffix));
             return "(" + string.Join(", ", fParts) + ")";
+        }
+
+        // MAUI StringFormat='{0:P0}' → Number>>asPercent0 (ProgressBar "50% complete").
+        if (Regex.IsMatch(placeholder, @":P0\b", RegexOptions.IgnoreCase))
+        {
+            var pctExpr = argExpr.EndsWith(" asString", StringComparison.Ordinal)
+                ? argExpr[..^" asString".Length] + " asPercent0"
+                : "(" + argExpr + ") asPercent0";
+            var pPrefix = format[..idx];
+            var pSuffix = format[(closeIdx + 1)..];
+            if (pPrefix.Length == 0 && pSuffix.Length == 0)
+                return pctExpr;
+            var pParts = new List<string>();
+            if (pPrefix.Length > 0) pParts.Add(MauiNaming.EscapeSmalltalkString(pPrefix));
+            pParts.Add(pctExpr);
+            if (pSuffix.Length > 0) pParts.Add(MauiNaming.EscapeSmalltalkString(pSuffix));
+            return "(" + string.Join(", ", pParts) + ")";
         }
 
         var plainPrefix = format[..idx];
