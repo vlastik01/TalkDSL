@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"name": "TalkDSL-complete",
+			"path": "."
+		},
+		{
+			"name": "maui-samples",
+			"path": "../maui-samples"
+		}
+	],
+	"settings": {}
+}
