@@ -82,9 +82,55 @@ public static class MauiBehaviorRemigrateContracts
             ["Slider new", "min:", "max:", "value:"],
             []),
         new(
+            "SliderValueLabel",
+            [
+                "#value -> 0",
+                "#setValue -> [",
+                "value: (model at: #value)",
+                "sliderKey: #value",
+                "onChange: [ :val | dispatch value: #{ #type -> #setValue. #value -> val } ]",
+                "asFixed1",
+                "Slider value is"
+            ],
+            ["setValue"]),
+        new(
             "Stepper",
             ["Stepper new", "increment:", "value:"],
             []),
+        new(
+            "StepperValueLabel",
+            [
+                "#value -> 0",
+                "#setValue -> [",
+                "value: (model at: #value)",
+                "increment: 0.1",
+                "onChange: [ :val | dispatch value: #{ #type -> #setValue. #value -> val } ]",
+                "asFixed1",
+                "Stepper value is"
+            ],
+            ["setValue"]),
+        new(
+            "SwitchIsToggledLabel",
+            [
+                "#isToggled -> false",
+                "#setIsToggled -> [",
+                "isOn: (model at: #isToggled)",
+                "onChange: [ :val | dispatch value: #{ #type -> #setIsToggled. #value -> val } ]",
+                "Switch is now True",
+                "Switch is now False"
+            ],
+            ["setIsToggled"]),
+        new(
+            "ActivityIndicatorRunningSwitch",
+            [
+                "#isRunning -> true",
+                "#setIsRunning -> [",
+                "Spinner new",
+                "isRunning: (model at: #isRunning)",
+                "isOn: (model at: #isRunning)",
+                "onChange: [ :val | dispatch value: #{ #type -> #setIsRunning. #value -> val } ]"
+            ],
+            ["setIsRunning"]),
         new(
             "ProgressBar",
             ["ProgressBar new", "progress: (model at: #progress)", "height: 8"],
@@ -968,6 +1014,18 @@ public static class MauiBehaviorRemigrateContracts
                 "height: 44",
                 "padding: 0",
                 "JD"
+            ],
+            []),
+        new(
+            "BoxViewFilledRectangle",
+            [
+                "Card new",
+                "backgroundColor: '#0284C7'",
+                "cornerRadius: 24",
+                "width: 150",
+                "height: 150",
+                "padding: 0",
+                "borderThickness: 0"
             ],
             []),
         new(

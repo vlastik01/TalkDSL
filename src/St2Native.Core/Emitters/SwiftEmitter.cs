@@ -650,6 +650,11 @@ public func ssTryParseFloat(_ value: Any?) -> Double? {
     Double(ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines))
 }
 
+/// MAUI StringFormat '{0:F1}'.
+public func ssAsFixed1(_ value: Any?) -> String {
+    String(format: "%.1f", ssDouble(value))
+}
+
 /// ControlGallery SearchBarDemoPage — curated MAUI property name search (Live parity).
 public func ssSearchMauiProperties(_ value: Any?) -> String {
     let q = ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -659,6 +664,7 @@ public func ssSearchMauiProperties(_ value: Any?) -> String {
         ("View", "Margin", "Thickness"),
         ("BoxView", "Color", "Color"),
         ("CheckBox", "Color", "Color"),
+        ("Spinner", "Color", "Color"),
         ("ActivityIndicator", "Color", "Color"),
         ("Label", "TextColor", "Color"),
         ("Button", "TextColor", "Color"),
@@ -2172,6 +2178,20 @@ public struct TalkDSLWidgetView: View {
                 set: { newVal in _ = ssCallBlock(onChange, newVal) }
             )
             base = AnyView(SwiftUI.Toggle(label, isOn: binding))
+        case "Spinner", "ActivityIndicator":
+            // HOST_PARITY: ActivityIndicatorIsRunning — MAUI IsRunning circular spinner (Spinner kind).
+            let running = ssBool(node.props["isRunning"] ?? nil)
+            let tint = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
+                ?? Color(red: 81.0/255.0, green: 43.0/255.0, blue: 212.0/255.0)
+            if running {
+                base = AnyView(
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: tint))
+                        .frame(width: 36, height: 36)
+                )
+            } else {
+                base = AnyView(Color.clear.frame(width: 36, height: 36))
+            }
         case "ListView":
             let items = ((node.props["items"] ?? nil) as? [Any?]) ?? []
             let onSelect = (node.props["onSelect"] ?? nil) ?? (node.props["onTap"] ?? nil)
@@ -2899,6 +2919,7 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "asCurrency") return $"ssAsCurrency({swiftReceiver})";
             if (selector == "tryParseFloat") return $"ssTryParseFloat({swiftReceiver})";
             if (selector == "searchMauiProperties") return $"ssSearchMauiProperties({swiftReceiver})";
+            if (selector == "asFixed1") return $"ssAsFixed1({swiftReceiver})";
             if (selector == "asLowercase") return $"ssAsLowercase({swiftReceiver})";
             if (selector == "not") return $"ssNot({swiftReceiver})";
             if (selector == "notNil") return $"({swiftReceiver} != nil)";

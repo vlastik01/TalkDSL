@@ -101,7 +101,14 @@ public static class HostParityReport
             "Kotlin remember(tfv) keeps the Compose TextField across model text updates.",
             "HOST_PARITY: SearchBarTextFieldInPlacePatch",
             "HOST_PARITY: SearchBarTextFieldInPlacePatch",
-            "HOST_PARITY: SearchBarTextFieldInPlacePatch")
+            "HOST_PARITY: SearchBarTextFieldInPlacePatch"),
+        new(
+            "ActivityIndicatorIsRunning",
+            "MAUI ActivityIndicator IsRunning shows a circular busy spinner. " +
+            "Live/desktop rotate a stroked ellipse; Swift uses ProgressView; Kotlin uses CircularProgressIndicator.",
+            "HOST_PARITY: ActivityIndicatorIsRunning",
+            "HOST_PARITY: ActivityIndicatorIsRunning",
+            "HOST_PARITY: ActivityIndicatorIsRunning")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

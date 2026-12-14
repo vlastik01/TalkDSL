@@ -229,13 +229,14 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using System.Threading;");
         sb.AppendLine("using System.Threading.Tasks;");
         sb.AppendLine("using Avalonia;");
+        sb.AppendLine("using Avalonia.Animation;");
         sb.AppendLine("using Avalonia.Collections;");
         sb.AppendLine("using Avalonia.Controls;");
         sb.AppendLine("using Avalonia.Controls.ApplicationLifetimes;");
         sb.AppendLine("using Avalonia.Controls.Primitives;");
+        sb.AppendLine("using Avalonia.Controls.Shapes;");
         sb.AppendLine("using Avalonia.Input;");
         sb.AppendLine("using Avalonia.Layout;");
-        sb.AppendLine("using Avalonia.Controls.Shapes;");
         sb.AppendLine("using Avalonia.Media;");
         sb.AppendLine("using Avalonia.Media.Imaging;");
         sb.AppendLine("using Avalonia.Styling;");
@@ -633,6 +634,36 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         }
 
         return Lookup(dict, "route") + "|" + Lookup(dict, "sample");
+    }
+
+    private static void StartIndeterminateSpin(Control control)
+    {
+        var rotate = new RotateTransform(0);
+        control.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        control.RenderTransform = rotate;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        void Start()
+        {
+            if (!timer.IsEnabled)
+                timer.Start();
+        }
+        timer.Tick += (_, _) =>
+        {
+            rotate.Angle = (rotate.Angle + 15) % 360;
+            control.InvalidateVisual();
+        };
+        control.AttachedToVisualTree += (_, _) => Start();
+        control.DetachedFromVisualTree += (_, _) =>
+        {
+            timer.Stop();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (control.IsAttachedToVisualTree())
+                    Start();
+            }, DispatcherPriority.Background);
+        };
+        if (control.IsAttachedToVisualTree())
+            Start();
     }
 
     private static void StartDesktopRotateCycle(Control control, TalkDSLWidget node)
@@ -2022,6 +2053,36 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "Spinner":
+            case "ActivityIndicator":
+            {
+                // HOST_PARITY: ActivityIndicatorIsRunning — MAUI IsRunning circular spinner (Spinner kind).
+                // Asymmetric glyph so rotation is obvious (dashed ellipse looks static).
+                var running = node.BoolProp("isRunning");
+                if (Equals(node.GetProp("isRunning"), false))
+                    running = false;
+                var accent = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
+                             ?? new SolidColorBrush(Color.Parse("#512BD4"));
+                var glyph = new TextBlock
+                {
+                    Text = "⟳",
+                    FontSize = 32,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = accent,
+                    Width = 36,
+                    Height = 36,
+                    TextAlignment = TextAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false,
+                    IsVisible = running
+                };
+                if (running)
+                    StartIndeterminateSpin(glyph);
+                control = glyph;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Slider":
             {
                 var min = node.DoubleProp("min", 0);
@@ -2561,7 +2622,22 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             case "Spacer":
             {
                 var minLen = node.DoubleProp("minLength", 12);
-                control = new Border { MinWidth = minLen, MinHeight = minLen };
+                var spacerBg = ParseBrush(node.GetProp("backgroundColor") ?? node.GetProp("color"));
+                var spacer = new Border
+                {
+                    MinWidth = minLen,
+                    MinHeight = minLen,
+                    Background = spacerBg ?? Brushes.Transparent,
+                    CornerRadius = ParseCornerRadiusProp(node.GetProp("cornerRadius"), 0),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch
+                };
+                if (node.TryGetDoubleProp("width", out var spacerW) && spacerW > 0)
+                    spacer.Width = spacerW;
+                if (node.TryGetDoubleProp("height", out var spacerH) && spacerH > 0)
+                    spacer.Height = spacerH;
+                control = spacer;
+                handlesOwnBoxStyles = true;
                 break;
             }
             case "Grid":

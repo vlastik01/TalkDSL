@@ -183,7 +183,12 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("PickerColorItems", subjects);
         Assert.Contains("RadioButtonChoiceLabels", subjects);
         Assert.Contains("SearchBarPropertySearch", subjects);
+        Assert.Contains("SliderValueLabel", subjects);
+        Assert.Contains("StepperValueLabel", subjects);
+        Assert.Contains("SwitchIsToggledLabel", subjects);
+        Assert.Contains("ActivityIndicatorRunningSwitch", subjects);
         Assert.Contains("SizedCardZeroPadding", subjects);
+        Assert.Contains("BoxViewFilledRectangle", subjects);
         Assert.Contains("BorderAsymmetricCorner", subjects);
         Assert.Contains("FlexLayoutColumnCard", subjects);
         Assert.Contains("AbsoluteLayout", subjects);
@@ -3569,6 +3574,121 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "SliderValueLabel" => (
+                "SliderDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.SliderDemoPage"
+                             Title="Slider">
+                    <VerticalStackLayout Spacing="16">
+                        <Slider x:Name="slider" Minimum="0" Maximum="100" />
+                        <Label x:DataType="Slider"
+                               Text="{Binding Source={x:Reference slider}, Path=Value, StringFormat='Slider value is {0:F1}'}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public partial class SliderDemoPage : ContentPage
+                {
+                    public SliderDemoPage() { InitializeComponent(); }
+                }
+                """),
+
+            "StepperValueLabel" => (
+                "StepperDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.StepperDemoPage"
+                             Title="Stepper">
+                    <VerticalStackLayout Spacing="16">
+                        <Stepper x:Name="stepper"
+                                 Minimum="0"
+                                 Maximum="10"
+                                 Increment="0.1" />
+                        <Label x:DataType="Stepper"
+                               Text="{Binding Source={x:Reference stepper}, Path=Value, StringFormat='Stepper value is {0:F1}'}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public partial class StepperDemoPage : ContentPage
+                {
+                    public StepperDemoPage() { InitializeComponent(); }
+                }
+                """),
+
+            "SwitchIsToggledLabel" => (
+                "SwitchDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.SwitchDemoPage"
+                             Title="Switch">
+                    <VerticalStackLayout Spacing="12">
+                        <Switch x:Name="switch" />
+                        <Label Text="Switch is now False">
+                            <Label.Triggers>
+                                <DataTrigger x:DataType="Switch"
+                                             TargetType="Label"
+                                             Binding="{Binding Source={x:Reference switch}, Path=IsToggled}"
+                                             Value="True">
+                                    <Setter Property="Text" Value="Switch is now True" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public partial class SwitchDemoPage : ContentPage
+                {
+                    public SwitchDemoPage() { InitializeComponent(); }
+                }
+                """),
+
+            "ActivityIndicatorRunningSwitch" => (
+                "ActivityIndicatorDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.ActivityIndicatorDemoPage"
+                             Title="ActivityIndicator">
+                    <VerticalStackLayout Spacing="20">
+                        <ActivityIndicator x:DataType="Switch"
+                                           IsRunning="{Binding Source={x:Reference runningSwitch}, Path=IsToggled}"
+                                           HorizontalOptions="Center" />
+                        <HorizontalStackLayout Spacing="12"
+                                               HorizontalOptions="Center">
+                            <Label Text="IsRunning"
+                                   VerticalOptions="Center" />
+                            <Switch x:Name="runningSwitch"
+                                    IsToggled="True"
+                                    SemanticProperties.Description="Run the activity indicator" />
+                        </HorizontalStackLayout>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public partial class ActivityIndicatorDemoPage : ContentPage
+                {
+                    public ActivityIndicatorDemoPage() { InitializeComponent(); }
+                }
+                """),
+
             "SizedCardZeroPadding" => (
                 "AvatarPage",
                 """
@@ -3582,6 +3702,31 @@ public class MauiBehaviorRemigrateContractTests
                 </ContentPage>
                 """,
                 "namespace Test;\npublic partial class AvatarPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "BoxViewFilledRectangle" => (
+                "BoxViewDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.BoxViewDemoPage"
+                             Title="BoxView">
+                    <BoxView Color="{StaticResource Sky}"
+                             CornerRadius="24"
+                             WidthRequest="150"
+                             HeightRequest="150"
+                             HorizontalOptions="Center"
+                             VerticalOptions="Center" />
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public partial class BoxViewDemoPage : ContentPage
+                {
+                    public BoxViewDemoPage() { InitializeComponent(); }
+                }
+                """),
 
             "BorderAsymmetricCorner" => (
                 "BorderPage",
@@ -3789,7 +3934,12 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("PickerColorItems", StringComparison.Ordinal) ||
             subject.Equals("RadioButtonChoiceLabels", StringComparison.Ordinal) ||
             subject.Equals("SearchBarPropertySearch", StringComparison.Ordinal) ||
+            subject.Equals("SliderValueLabel", StringComparison.Ordinal) ||
+            subject.Equals("StepperValueLabel", StringComparison.Ordinal) ||
+            subject.Equals("SwitchIsToggledLabel", StringComparison.Ordinal) ||
+            subject.Equals("ActivityIndicatorRunningSwitch", StringComparison.Ordinal) ||
             subject.Equals("SizedCardZeroPadding", StringComparison.Ordinal) ||
+            subject.Equals("BoxViewFilledRectangle", StringComparison.Ordinal) ||
             subject.Equals("BorderAsymmetricCorner", StringComparison.Ordinal) ||
             subject.Equals("FlexLayoutColumnCard", StringComparison.Ordinal) ||
             subject.Equals("AbsoluteLayout", StringComparison.Ordinal) ||
@@ -3804,7 +3954,12 @@ public class MauiBehaviorRemigrateContractTests
             else if (subject.Equals("ButtonClickCounter", StringComparison.Ordinal) ||
                      subject.Equals("ImageButtonClickCounter", StringComparison.Ordinal) ||
                      subject.Equals("RadioButtonChoiceLabels", StringComparison.Ordinal) ||
-                     subject.Equals("SearchBarPropertySearch", StringComparison.Ordinal))
+                     subject.Equals("SearchBarPropertySearch", StringComparison.Ordinal) ||
+                     subject.Equals("SliderValueLabel", StringComparison.Ordinal) ||
+                     subject.Equals("StepperValueLabel", StringComparison.Ordinal) ||
+                     subject.Equals("SwitchIsToggledLabel", StringComparison.Ordinal) ||
+                     subject.Equals("ActivityIndicatorRunningSwitch", StringComparison.Ordinal) ||
+                     subject.Equals("BoxViewFilledRectangle", StringComparison.Ordinal))
             {
                 File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);
             }
@@ -3822,6 +3977,20 @@ public class MauiBehaviorRemigrateContractTests
                                         xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
                         <Color x:Key="Green">#16A34A</Color>
                         <Color x:Key="Blue">#3B82F6</Color>
+                    </ResourceDictionary>
+                    """);
+            }
+
+            if (subject.Equals("BoxViewFilledRectangle", StringComparison.Ordinal))
+            {
+                var stylesDir = Path.Combine(mauiDir, "Resources", "Styles");
+                Directory.CreateDirectory(stylesDir);
+                File.WriteAllText(Path.Combine(stylesDir, "Colors.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                        <Color x:Key="Sky">#0284C7</Color>
                     </ResourceDictionary>
                     """);
             }

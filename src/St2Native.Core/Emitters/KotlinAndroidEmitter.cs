@@ -499,6 +499,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -508,6 +509,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -1839,6 +1841,21 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     if (onChange != null) ssCallBlock(onChange, it)
                     onChanged()
                 })
+            }
+        }
+        ""Spinner"", ""ActivityIndicator"" -> {
+            // HOST_PARITY: ActivityIndicatorIsRunning — MAUI IsRunning circular spinner (Spinner kind).
+            val running = node.boolProp(""isRunning"")
+            val accent = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+                ?: Color(0xFF512BD4)
+            if (running) {
+                CircularProgressIndicator(
+                    color = accent,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(36.dp)
+                )
+            } else {
+                Spacer(modifier = Modifier.size(36.dp))
             }
         }
         ""Spacer"" -> {

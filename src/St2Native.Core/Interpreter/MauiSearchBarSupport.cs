@@ -134,6 +134,8 @@ internal static class MauiSearchBarSupport
             ("Picker", "SelectedItem", "Object"),
             ("DatePicker", "Date", "DateTime"),
             ("TimePicker", "Time", "TimeSpan"),
+            ("Spinner", "IsRunning", "Boolean"),
+            ("Spinner", "Color", "Color"),
             ("ActivityIndicator", "IsRunning", "Boolean"),
             ("ActivityIndicator", "Color", "Color"),
             ("Frame", "BorderColor", "Color"),

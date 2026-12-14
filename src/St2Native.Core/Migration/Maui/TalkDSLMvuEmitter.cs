@@ -187,6 +187,18 @@ public static class TalkDSLMvuEmitter
         /// <summary>MAUI SearchBar SearchButtonPressed → #searchQuery / #searchResults.</summary>
         public bool HasSearchBarPropertySearch { get; set; }
 
+        /// <summary>MAUI Slider x:Reference Value → #value / label StringFormat.</summary>
+        public bool HasSliderValueLabel { get; set; }
+
+        /// <summary>MAUI Stepper x:Reference Value → #value / label StringFormat.</summary>
+        public bool HasStepperValueLabel { get; set; }
+
+        /// <summary>MAUI Switch DataTrigger IsToggled → #isToggled / True|False label.</summary>
+        public bool HasSwitchIsToggledLabel { get; set; }
+
+        /// <summary>MAUI ActivityIndicator IsRunning ← runningSwitch.IsToggled → #isRunning.</summary>
+        public bool HasActivityIndicatorRunningSwitch { get; set; }
+
         public string ClassName { get; set; } = "";
 
         /// <summary>Page is hosted by a PushModalAsync shell (<c>#pushModal</c>).</summary>
@@ -306,6 +318,20 @@ public static class TalkDSLMvuEmitter
                                          TreeHasSearchBarPropertySearch(page.RootContent);
         if (ctx.HasSearchBarPropertySearch)
             EnsureSearchBarPropertySearchModel(ctx);
+        ctx.HasSliderValueLabel = page.HasSliderValueLabel ||
+                                  TreeHasSliderValueLabel(page.RootContent);
+        ctx.HasStepperValueLabel = page.HasStepperValueLabel ||
+                                   TreeHasStepperValueLabel(page.RootContent);
+        if (ctx.HasSliderValueLabel || ctx.HasStepperValueLabel)
+            EnsureSliderValueLabelModel(ctx);
+        ctx.HasSwitchIsToggledLabel = page.HasSwitchIsToggledLabel ||
+                                      TreeHasSwitchIsToggledLabel(page.RootContent);
+        if (ctx.HasSwitchIsToggledLabel)
+            EnsureSwitchIsToggledLabelModel(ctx);
+        ctx.HasActivityIndicatorRunningSwitch = page.HasActivityIndicatorRunningSwitch ||
+                                                TreeHasActivityIndicatorRunningSwitch(page.RootContent);
+        if (ctx.HasActivityIndicatorRunningSwitch)
+            EnsureActivityIndicatorRunningSwitchModel(ctx);
 
         if (ctx.UsesAppTheme)
         {
@@ -665,6 +691,15 @@ public static class TalkDSLMvuEmitter
         if (ctx.HasSearchBarPropertySearch)
             EmitSearchBarPropertySearchUpdateBranches(sb, emittedBranches);
 
+        if (ctx.HasSliderValueLabel || ctx.HasStepperValueLabel)
+            EmitSliderValueLabelUpdateBranches(sb, emittedBranches);
+
+        if (ctx.HasSwitchIsToggledLabel)
+            EmitSwitchIsToggledLabelUpdateBranches(sb, emittedBranches);
+
+        if (ctx.HasActivityIndicatorRunningSwitch)
+            EmitActivityIndicatorRunningSwitchUpdateBranches(sb, emittedBranches);
+
         sb.AppendLine("        #_ -> [ model ]");
         sb.AppendLine("    }");
         sb.AppendLine("]");
@@ -859,6 +894,125 @@ public static class TalkDSLMvuEmitter
         foreach (var child in node.Children)
         {
             if (TreeHasSearchBarPropertySearch(child))
+                return true;
+        }
+        return false;
+    }
+
+    private static void EnsureSliderValueLabelModel(PageEmitContext ctx)
+    {
+        var value = ctx.EnsureProperty("Value");
+        value.TypeName = "double";
+        value.TalkDSLDefault = "0";
+    }
+
+    private static void EmitSliderValueLabelUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (!emittedBranches.Add("setValue"))
+            return;
+
+        sb.AppendLine("        #setValue -> [");
+        sb.AppendLine("            model at: #value putImmutable: (msg at: #value)");
+        sb.AppendLine("        ].");
+    }
+
+    private static bool TreeHasSliderValueLabel(MauiXamlNode? node)
+        => TreeHasReferencedValueLabel(node, "Slider value is");
+
+    private static bool TreeHasStepperValueLabel(MauiXamlNode? node)
+        => TreeHasReferencedValueLabel(node, "Stepper value is");
+
+    private static bool TreeHasReferencedValueLabel(MauiXamlNode? node, string formatPrefix)
+    {
+        if (node is null) return false;
+        if (node.Bindings.TryGetValue("Text", out var textBind))
+        {
+            var raw = textBind.RawExpression ?? "";
+            if (raw.Contains("x:Reference", StringComparison.OrdinalIgnoreCase) &&
+                textBind.Path.Equals("Value", StringComparison.OrdinalIgnoreCase) &&
+                (raw.Contains(formatPrefix, StringComparison.OrdinalIgnoreCase) ||
+                 (textBind.StringFormat ?? "").Contains(formatPrefix, StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+        foreach (var child in node.Children)
+        {
+            if (TreeHasReferencedValueLabel(child, formatPrefix))
+                return true;
+        }
+        return false;
+    }
+
+    private static void EnsureSwitchIsToggledLabelModel(PageEmitContext ctx)
+    {
+        var toggled = ctx.EnsureProperty("IsToggled", isBoolean: true);
+        toggled.TalkDSLDefault = "false";
+    }
+
+    private static void EmitSwitchIsToggledLabelUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (!emittedBranches.Add("setIsToggled"))
+            return;
+
+        sb.AppendLine("        #setIsToggled -> [");
+        sb.AppendLine("            model at: #isToggled putImmutable: ((msg at: #value) == true)");
+        sb.AppendLine("        ].");
+    }
+
+    private static bool TreeHasSwitchIsToggledLabel(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.Attributes.TryGetValue("Text", out var text) &&
+            text.Contains("Switch is now False", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (node.VisualStateSetters.TryGetValue("Triggered", out var setters) &&
+            setters.TryGetValue("Text", out var triggeredText) &&
+            triggeredText.Contains("Switch is now True", StringComparison.OrdinalIgnoreCase))
+            return true;
+        foreach (var child in node.Children)
+        {
+            if (TreeHasSwitchIsToggledLabel(child))
+                return true;
+        }
+        return false;
+    }
+
+    private static void EnsureActivityIndicatorRunningSwitchModel(PageEmitContext ctx)
+    {
+        // MAUI demo Switch IsToggled="True" — spinner starts running.
+        var running = ctx.EnsureProperty("IsRunning", isBoolean: true);
+        running.TalkDSLDefault = "true";
+    }
+
+    private static void EmitActivityIndicatorRunningSwitchUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (!emittedBranches.Add("setIsRunning"))
+            return;
+
+        sb.AppendLine("        #setIsRunning -> [");
+        sb.AppendLine("            model at: #isRunning putImmutable: ((msg at: #value) == true)");
+        sb.AppendLine("        ].");
+    }
+
+    private static bool TreeHasActivityIndicatorRunningSwitch(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals("Switch", StringComparison.OrdinalIgnoreCase) &&
+            TryXamlNameModelKey(node, out var switchName) &&
+            switchName.Contains("running", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (node.ElementName.Equals("ActivityIndicator", StringComparison.OrdinalIgnoreCase) &&
+            node.Attributes.TryGetValue("IsRunning", out var runBind) &&
+            runBind.Contains("runningSwitch", StringComparison.OrdinalIgnoreCase))
+            return true;
+        foreach (var child in node.Children)
+        {
+            if (TreeHasActivityIndicatorRunningSwitch(child))
                 return true;
         }
         return false;
@@ -2098,11 +2252,6 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             return EmitGridAsStacks(node, ctx, diagnostics, indentLevel);
         }
 
-        // ActivityIndicator → declarative busy Label (opacity from IsRunning / IsVisible).
-        // Prefer composition over a custom host widget until Progress/ActivityIndicator exists.
-        if (el.Equals("ActivityIndicator", StringComparison.OrdinalIgnoreCase))
-            return EmitActivityIndicatorAsBusyLabel(node, ctx, diagnostics);
-
         // CameraView → first-class preview widget (Live Mac host uses FlashCap / AVFoundation).
         if (el.Equals("CameraView", StringComparison.OrdinalIgnoreCase))
             return EmitCameraView(node, ctx, diagnostics);
@@ -2162,6 +2311,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "Slider" => "Slider",
             "Stepper" => "Stepper",
             "ProgressBar" => "ProgressBar",
+            // MAUI ActivityIndicator → TalkDSL Spinner (ActivityIndicator is a Spinner subclass).
+            "ActivityIndicator" => "Spinner",
             "CollectionView" or "ListView" or "CarouselView" => "ListView",
             "Picker" => "Picker",
             "Image" => "Image",
@@ -2253,6 +2404,18 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 {
                     textExpr =
                         "(((model at: #searchResults) == nil) ifTrue: [ 'Results appear here. Try searching for Color or Margin.' ] ifFalse: [ (model at: #searchResults) asString ])";
+                }
+                else if (ctx.HasSwitchIsToggledLabel &&
+                         (textExpr.Contains("Switch is now False", StringComparison.OrdinalIgnoreCase) ||
+                          (node.VisualStateSetters.TryGetValue("Triggered", out var swSetters) &&
+                           swSetters.TryGetValue("Text", out var swTrue) &&
+                           swTrue.Contains("Switch is now True", StringComparison.OrdinalIgnoreCase))))
+                {
+                    textExpr =
+                        "(((model at: #isToggled) == true) ifTrue: [ 'Switch is now True' ] ifFalse: [ 'Switch is now False' ])";
+                    // Prefer live ifTrue:ifFalse: over hollow isToggledTrigger match:.
+                    node.VisualStateModelKey = null;
+                    node.VisualStateSetters.Clear();
                 }
                 if (node.Attributes.TryGetValue("TextTransform", out var transform) &&
                     transform.Equals("Uppercase", StringComparison.OrdinalIgnoreCase) &&
@@ -2537,6 +2700,23 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
                     cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
                 }
+                else if (ctx.HasSwitchIsToggledLabel &&
+                         node.ElementName.Equals("Switch", StringComparison.OrdinalIgnoreCase))
+                {
+                    // ControlGallery: unbound Switch + DataTrigger Label on IsToggled.
+                    cascades.Insert(0, "isOn: (model at: #isToggled)");
+                    cascades.Add(
+                        "onChange: [ :val | dispatch value: #{ #type -> #setIsToggled. #value -> val } ]");
+                }
+                else if (ctx.HasActivityIndicatorRunningSwitch &&
+                         node.ElementName.Equals("Switch", StringComparison.OrdinalIgnoreCase) &&
+                         TryXamlNameModelKey(node, out var runSwitchName) &&
+                         runSwitchName.Contains("running", StringComparison.OrdinalIgnoreCase))
+                {
+                    cascades.Insert(0, "isOn: (model at: #isRunning)");
+                    cascades.Add(
+                        "onChange: [ :val | dispatch value: #{ #type -> #setIsRunning. #value -> val } ]");
+                }
                 else
                 {
                     if (ctx.UsesAppTheme &&
@@ -2679,6 +2859,46 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 if (TryExtractColor(node, "ProgressColor", out var progressColor))
                     cascades.Add($"foregroundColor: {progressColor}");
                 cascades.Add("height: 8");
+                break;
+            }
+
+            case "Spinner":
+            {
+                if (ctx.HasActivityIndicatorRunningSwitch)
+                {
+                    cascades.Insert(0, "isRunning: (model at: #isRunning)");
+                }
+                else if (node.Bindings.TryGetValue("IsRunning", out var runningBind) && runningBind.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(runningBind.Path, isBoolean: true);
+                    cascades.Insert(0, $"isRunning: (model at: #{prop.Key})");
+                }
+                else if (node.Bindings.TryGetValue("IsVisible", out var visBind) && visBind.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(visBind.Path, isBoolean: true);
+                    cascades.Insert(0, $"isRunning: (model at: #{prop.Key})");
+                }
+                else if (node.Attributes.TryGetValue("IsRunning", out var litRun) &&
+                         litRun.Equals("False", StringComparison.OrdinalIgnoreCase))
+                {
+                    cascades.Insert(0, "isRunning: false");
+                }
+                else
+                {
+                    cascades.Insert(0, "isRunning: true");
+                }
+
+                if (TryExtractColor(node, "Color", out var actColor) ||
+                    TryExtractColor(node, "foregroundColor", out actColor))
+                    cascades.Add($"foregroundColor: {actColor}");
+
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    "ActivityIndicator",
+                    "MAUI <ActivityIndicator> → TalkDSL Spinner (ActivityIndicator subclass) isRunning:/foregroundColor:.",
+                    "Keep busy state in update:model:; toggle via Switch #setIsRunning when IsRunning binds to a named Switch."));
                 break;
             }
 
@@ -3049,6 +3269,11 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                             TryExtractFirstNumber(node, "WidthRequest", out _) &&
                             TryExtractFirstNumber(node, "HeightRequest", out _))
                             cascades.Add("padding: 0");
+
+                        // MAUI BoxView is a filled rectangle — no ContentView hairline.
+                        if (node.ElementName.Equals("BoxView", StringComparison.OrdinalIgnoreCase) &&
+                            !cascades.Any(c => c.StartsWith("borderThickness:", StringComparison.Ordinal)))
+                            cascades.Add("borderThickness: 0");
                     }
 
                     // TouchBehavior / ImageTouchBehavior hoist onto layouts and cards.
@@ -3277,9 +3502,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
     private static bool HasSolidBoxFill(MauiXamlNode node)
     {
+        // Any Color / Background paint (hex, named, or {StaticResource …}) is a filled box —
+        // map to Card, not Spacer (ControlGallery BoxViewDemo Sky rectangle).
         if (node.Attributes.TryGetValue("Color", out var color) &&
-            !string.IsNullOrWhiteSpace(color) &&
-            !color.StartsWith("{", StringComparison.Ordinal))
+            !string.IsNullOrWhiteSpace(color))
             return true;
         if (TryExtractColor(node, "Color", out _))
             return true;
@@ -3490,63 +3716,6 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             _ when raw.Contains("Fill", StringComparison.OrdinalIgnoreCase) => "stretch",
             _ => "start"
         };
-
-    /// <summary>
-    /// Compose MAUI <c>ActivityIndicator</c> as a busy <c>Label</c> whose <c>opacity:</c>
-    /// tracks <c>IsRunning</c> / <c>IsVisible</c> (declarative; no Platforms/*.st).
-    /// </summary>
-    private static string EmitActivityIndicatorAsBusyLabel(
-        MauiXamlNode node,
-        PageEmitContext ctx,
-        List<MauiMigrationDiagnostic> diagnostics)
-    {
-        ctx.WidgetsMapped++;
-        var cascades = new List<string>
-        {
-            "text: 'Downloading…'",
-            "alignment: #center",
-            "fontSize: 14"
-        };
-
-        if (TryExtractColor(node, "Color", out var color))
-            cascades.Add($"color: {color}");
-        else
-            cascades.Add("color: '#1976D2'");
-
-        string? busyPropKey = null;
-        if (node.Bindings.TryGetValue("IsRunning", out var running) && running.Path != ".")
-            busyPropKey = ctx.EnsureProperty(running.Path, isBoolean: true).Key;
-        else if (node.Bindings.TryGetValue("IsVisible", out var visible) && visible.Path != ".")
-            busyPropKey = ctx.EnsureProperty(visible.Path, isBoolean: true).Key;
-
-        if (busyPropKey is not null)
-        {
-            cascades.Add(
-                $"opacity: (((model at: #{busyPropKey}) == true) ifTrue: [ 1 ] ifFalse: [ 0 ])");
-        }
-        else if (node.Attributes.TryGetValue("IsRunning", out var litRun) &&
-                 litRun.Equals("False", StringComparison.OrdinalIgnoreCase))
-        {
-            cascades.Add("opacity: 0");
-        }
-        else if (node.Attributes.TryGetValue("IsVisible", out var litVis) &&
-                 litVis.Equals("False", StringComparison.OrdinalIgnoreCase))
-        {
-            cascades.Add("opacity: 0");
-        }
-
-        AppendCommonVisualProps(node, cascades, diagnostics);
-
-        diagnostics.Add(new MauiMigrationDiagnostic(
-            MauiDiagnosticSeverity.Info,
-            node.SourceFile,
-            node.Line,
-            "ActivityIndicator",
-            "MAUI <ActivityIndicator> composed as Label + opacity from IsRunning/IsVisible (no native spinner widget yet).",
-            "Keep busy state in update:model:; optional later: first-class ActivityIndicator/Progress host widget."));
-
-        return "Label new " + string.Join("; ", cascades) + "; yourself";
-    }
 
     /// <summary>
     /// Compose remaining high-frequency MAUI controls that lack a 1:1 TalkDSL widget
@@ -5239,6 +5408,28 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
             cascades.Insert(0, $"value: (model at: #{prop.Key})");
             cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+            if (!includeIncrement &&
+                !cascades.Any(c => c.StartsWith("sliderKey:", StringComparison.Ordinal)))
+                cascades.Add($"sliderKey: #{prop.Key}");
+        }
+        else if (ctx.HasSliderValueLabel &&
+                 !includeIncrement &&
+                 node.ElementName.Equals("Slider", StringComparison.OrdinalIgnoreCase))
+        {
+            // ControlGallery: unbound Slider + Label x:Reference Path=Value.
+            cascades.Insert(0, "value: (model at: #value)");
+            cascades.Add(
+                "onChange: [ :val | dispatch value: #{ #type -> #setValue. #value -> val } ]");
+            cascades.Add("sliderKey: #value");
+        }
+        else if (ctx.HasStepperValueLabel &&
+                 includeIncrement &&
+                 node.ElementName.Equals("Stepper", StringComparison.OrdinalIgnoreCase))
+        {
+            // ControlGallery: unbound Stepper + Label x:Reference Path=Value.
+            cascades.Insert(0, "value: (model at: #value)");
+            cascades.Add(
+                "onChange: [ :val | dispatch value: #{ #type -> #setValue. #value -> val } ]");
         }
         else if (TryExtractFirstNumber(node, "Value", out var litValue))
         {
@@ -5318,14 +5509,21 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 return $"(((model at: #{prop.Key}) asString) enumToIntIn: (model at: #allStates)) asString";
             }
 
-            var valExpr = $"(model at: #{prop.Key}) asString";
+            // x:Reference Slider Value (+ StringFormat F1) keeps a numeric model key.
+            var rawBind = binding.RawExpression ?? "";
+            var valExpr = rawBind.Contains("x:Reference", StringComparison.OrdinalIgnoreCase) &&
+                          binding.Path.Equals("Value", StringComparison.OrdinalIgnoreCase)
+                ? $"(model at: #{prop.Key})"
+                : $"(model at: #{prop.Key}) asString";
 
             if (!string.IsNullOrEmpty(binding.StringFormat))
             {
                 return BuildFormattedStringExpression(binding.StringFormat, valExpr);
             }
 
-            return valExpr;
+            return valExpr.EndsWith(" asString", StringComparison.Ordinal)
+                ? valExpr
+                : $"{valExpr} asString";
         }
 
         if (node.Attributes.TryGetValue("Text", out var lit))
@@ -6525,11 +6723,32 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             return "(" + string.Join(", ", curParts) + ")";
         }
 
+        // MAUI StringFormat='{0:F1}' → Number>>asFixed1 (Slider value labels).
+        if (Regex.IsMatch(placeholder, @":F1\b", RegexOptions.IgnoreCase))
+        {
+            var fixedExpr = argExpr.EndsWith(" asString", StringComparison.Ordinal)
+                ? argExpr[..^" asString".Length] + " asFixed1"
+                : "(" + argExpr + ") asFixed1";
+            var fPrefix = format[..idx];
+            var fSuffix = format[(closeIdx + 1)..];
+            if (fPrefix.Length == 0 && fSuffix.Length == 0)
+                return fixedExpr;
+            var fParts = new List<string>();
+            if (fPrefix.Length > 0) fParts.Add(MauiNaming.EscapeSmalltalkString(fPrefix));
+            fParts.Add(fixedExpr);
+            if (fSuffix.Length > 0) fParts.Add(MauiNaming.EscapeSmalltalkString(fSuffix));
+            return "(" + string.Join(", ", fParts) + ")";
+        }
+
         var plainPrefix = format[..idx];
         var plainSuffix = format[(closeIdx + 1)..];
         var parts = new List<string>();
         if (plainPrefix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(plainPrefix));
-        parts.Add(argExpr);
+        parts.Add(argExpr.EndsWith(" asString", StringComparison.Ordinal) ||
+                  argExpr.Contains(" asFixed", StringComparison.Ordinal) ||
+                  argExpr.Contains(" asCurrency", StringComparison.Ordinal)
+            ? argExpr
+            : argExpr + " asString");
         if (plainSuffix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(plainSuffix));
 
         return "(" + string.Join(", ", parts) + ")";

@@ -25,3 +25,4 @@ Replace trigger `Setter` with model-derived style in `view:dispatch:` (condition
 
 - Prefer MVU fields + widget props over `VisualStateManager` / Platforms/*.st.
 - Hoister maps `BindingPath==value` → model flag; branch in `view:dispatch:` with `ifTrue:ifFalse:`.
+- ControlGallery Switch `IsToggled` DataTrigger → see `SwitchIsToggledLabel.md` (wire Switch + live label text).

@@ -25,4 +25,6 @@
 
 ## Host / emitter notes
 
-- Use decrement/increment messages on #value.
+- Prefer first-class `Stepper` with `value:` / `min:` / `max:` / `increment:` / `onChange:` (see `Slider.md`).
+- ControlGallery `x:Reference` Value label → see `StepperValueLabel.md`.
+- Legacy ± Button stubs (`#incrementStepper` / `#decrementStepper`) only when no Stepper widget.

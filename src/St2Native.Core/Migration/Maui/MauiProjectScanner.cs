@@ -487,6 +487,32 @@ public static class MauiProjectScanner
              text.Contains("No .NET MAUI properties", StringComparison.Ordinal)))
             page.HasSearchBarPropertySearch = true;
 
+        // ControlGallery SliderDemoPage: Label binds Source={x:Reference slider}, Path=Value.
+        if (text.Contains("x:Reference", StringComparison.Ordinal) &&
+            text.Contains("Path=Value", StringComparison.Ordinal) &&
+            text.Contains("Slider value is", StringComparison.OrdinalIgnoreCase))
+            page.HasSliderValueLabel = true;
+
+        // ControlGallery StepperDemoPage: Label binds Source={x:Reference stepper}, Path=Value.
+        if (text.Contains("x:Reference", StringComparison.Ordinal) &&
+            text.Contains("Path=Value", StringComparison.Ordinal) &&
+            text.Contains("Stepper value is", StringComparison.OrdinalIgnoreCase))
+            page.HasStepperValueLabel = true;
+
+        // ControlGallery SwitchDemoPage: DataTrigger on Switch IsToggled → True/False label.
+        if (text.Contains("Switch is now True", StringComparison.Ordinal) &&
+            text.Contains("Switch is now False", StringComparison.Ordinal) &&
+            (text.Contains("Path=IsToggled", StringComparison.Ordinal) ||
+             text.Contains("IsToggled", StringComparison.Ordinal)))
+            page.HasSwitchIsToggledLabel = true;
+
+        // ControlGallery ActivityIndicatorDemoPage: IsRunning ← runningSwitch.IsToggled.
+        if (text.Contains("ActivityIndicator", StringComparison.Ordinal) &&
+            text.Contains("runningSwitch", StringComparison.Ordinal) &&
+            (text.Contains("IsRunning", StringComparison.Ordinal) ||
+             text.Contains("Path=IsToggled", StringComparison.Ordinal)))
+            page.HasActivityIndicatorRunningSwitch = true;
+
         // Animations BotImg demos only — ignore ribbon/celebration RotateToAsync (BugSweeper MainPage).
         var hasBotImgAnim =
             Regex.IsMatch(text, @"BotImg\.(Fade|Rotate|Scale|Translate)ToAsync\s*\(") ||

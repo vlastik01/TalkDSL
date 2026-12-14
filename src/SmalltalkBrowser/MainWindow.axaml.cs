@@ -3276,6 +3276,37 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "Spinner":
+            case "ActivityIndicator":
+            {
+                // HOST_PARITY: ActivityIndicatorIsRunning — MAUI IsRunning circular spinner (Spinner kind).
+                // Use an asymmetric glyph (not a dashed ellipse) so rotation is obvious.
+                var running = GetProp(node, "isRunning") is true || HasFlag(node, "isRunning");
+                if (Equals(GetProp(node, "isRunning"), false))
+                    running = false;
+                var accent = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
+                             ?? new SolidColorBrush(Color.Parse("#512BD4"));
+                var glyph = new TextBlock
+                {
+                    Text = "⟳",
+                    FontSize = 32,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = accent,
+                    Width = 36,
+                    Height = 36,
+                    TextAlignment = TextAlignment.Center,
+                    HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false,
+                    IsVisible = running
+                };
+                if (running)
+                    StartIndeterminateSpin(glyph);
+
+                control = glyph;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Slider":
             {
                 control = BuildOrUpdateSlider(node);
@@ -3522,8 +3553,24 @@ public class LiveDesktopAppWindow : Window
             }
             case "Spacer":
             {
+                // Empty flex spacer, or a painted BoxView stand-in when backgroundColor:/size set.
                 var minLen = GetDoubleProp(node, "minLength", 12);
-                control = new Border { MinWidth = minLen, MinHeight = minLen };
+                var spacerBg = ParseBrush(GetProp(node, "backgroundColor") ?? GetProp(node, "color"));
+                var spacer = new Border
+                {
+                    MinWidth = minLen,
+                    MinHeight = minLen,
+                    Background = spacerBg ?? Brushes.Transparent,
+                    CornerRadius = ParseCornerRadiusProp(GetProp(node, "cornerRadius"), 0),
+                    HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
+                    VerticalAlignment = ResolveVerticalAlignment(node, VerticalAlignment.Stretch)
+                };
+                if (TryGetDoubleProp(node, "width", out var spacerW) && spacerW > 0)
+                    spacer.Width = spacerW;
+                if (TryGetDoubleProp(node, "height", out var spacerH) && spacerH > 0)
+                    spacer.Height = spacerH;
+                control = spacer;
+                handlesOwnBoxStyles = true;
                 break;
             }
             case "Grid":
@@ -4666,6 +4713,42 @@ public class LiveDesktopAppWindow : Window
             return;
         control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
         control.RenderTransform = new RotateTransform(degrees);
+    }
+
+    /// <summary>
+    /// Continuous 360° spin for Spinner / ActivityIndicator. Uses a DispatcherTimer
+    /// (same pattern as rotateCycle:). Prefer an asymmetric glyph/path — a near-full
+    /// ellipse looks static when rotated.
+    /// </summary>
+    private static void StartIndeterminateSpin(Control control)
+    {
+        var rotate = new RotateTransform(0);
+        control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+        control.RenderTransform = rotate;
+        // ~1s per revolution; 15° steps stay readable at 60ms.
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        void Start()
+        {
+            if (!timer.IsEnabled)
+                timer.Start();
+        }
+        timer.Tick += (_, _) =>
+        {
+            rotate.Angle = (rotate.Angle + 15) % 360;
+            control.InvalidateVisual();
+        };
+        control.AttachedToVisualTree += (_, _) => Start();
+        control.DetachedFromVisualTree += (_, _) =>
+        {
+            timer.Stop();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (control.IsAttachedToVisualTree())
+                    Start();
+            }, DispatcherPriority.Background);
+        };
+        if (control.IsAttachedToVisualTree())
+            Start();
     }
 
     /// <summary>

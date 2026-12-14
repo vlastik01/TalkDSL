@@ -308,6 +308,28 @@ public sealed class MauiPageInfo
     /// property names into <c>resultsLabel</c>.
     /// </summary>
     public bool HasSearchBarPropertySearch { get; set; }
+
+    /// <summary>
+    /// ControlGallery SliderDemoPage: Label binds <c>Source={x:Reference slider}, Path=Value</c>.
+    /// </summary>
+    public bool HasSliderValueLabel { get; set; }
+
+    /// <summary>
+    /// ControlGallery StepperDemoPage: Label binds <c>Source={x:Reference stepper}, Path=Value</c>.
+    /// </summary>
+    public bool HasStepperValueLabel { get; set; }
+
+    /// <summary>
+    /// ControlGallery SwitchDemoPage: Label DataTrigger on Switch <c>IsToggled</c>
+    /// ("Switch is now True/False").
+    /// </summary>
+    public bool HasSwitchIsToggledLabel { get; set; }
+
+    /// <summary>
+    /// ControlGallery ActivityIndicatorDemoPage: ActivityIndicator
+    /// <c>IsRunning</c> bound to <c>runningSwitch.IsToggled</c>.
+    /// </summary>
+    public bool HasActivityIndicatorRunningSwitch { get; set; }
 }
 
 /// <summary>One BindableLayout demo row (title, subtitle, destination page type).</summary>

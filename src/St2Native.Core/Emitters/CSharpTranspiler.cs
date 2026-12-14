@@ -348,6 +348,10 @@ public static class TalkDSLRuntime
     public static string SearchMauiProperties(object? value)
         => MauiSearchBarSupport.SearchProperties(AsString(value));
 
+    /// <summary>MAUI StringFormat '{0:F1}'.</summary>
+    public static string AsFixed1(object? value)
+        => Double(value).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+
     public static string AsCurrency(object? value)
         => Double(value).ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
 
@@ -1955,6 +1959,7 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "todayDateString") return $"TalkDSLRuntime.TodayDateString({csReceiver})";
         if (selector == "tryParseFloat") return $"TalkDSLRuntime.TryParseFloat({csReceiver})";
         if (selector == "searchMauiProperties") return $"TalkDSLRuntime.SearchMauiProperties({csReceiver})";
+        if (selector == "asFixed1") return $"TalkDSLRuntime.AsFixed1({csReceiver})";
         if (selector == "asInteger") return $"TalkDSLRuntime.Int({csReceiver})";
         if (selector == "asNumber") return $"TalkDSLRuntime.Double({csReceiver})";
         if (selector == "bugTimerNextSecond") return $"TalkDSLRuntime.BugTimerNextSecond({csReceiver})";

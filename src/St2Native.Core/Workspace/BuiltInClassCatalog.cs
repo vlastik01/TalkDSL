@@ -1681,7 +1681,7 @@ public static class BuiltInClassCatalog
             Name: "Slider",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "value min max onChange foregroundColor",
+            InstanceVariableNames: "value min max onChange foregroundColor sliderKey",
             Comment: "Continuous value picker (MAUI Slider). value:/min:/max: with onChange:.",
             IsWidget: true,
             Methods: new[]
@@ -1695,6 +1695,9 @@ public static class BuiltInClassCatalog
                 M("Slider", "max:", "content", false,
                     "\"Maximum value (MAUI Slider.Maximum).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aNumber"),
+                M("Slider", "sliderKey:", "content", false,
+                    "\"Stable key so Live keeps the same Avalonia Slider across MVU rebuilds while dragging.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aSymbol"),
                 M("Slider", "onChange:", "events", false,
                     "\"One-arg block invoked with the new numeric value while dragging.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "changeBlock"),
@@ -1783,6 +1786,35 @@ public static class BuiltInClassCatalog
                     "\"Fill color (MAUI ProgressColor).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color")
             }),
+
+        new(
+            Name: "Spinner",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isRunning foregroundColor color",
+            Comment: "Indeterminate busy spinner. isRunning: shows/hides the animation.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Spinner", "isRunning:", "content", false,
+                    "\"When true, show the indeterminate busy animation.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Spinner", "foregroundColor:", "styling", false,
+                    "\"Spinner accent color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Spinner", "color:", "styling", false,
+                    "\"Alias for foregroundColor:.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color")
+            }),
+
+        new(
+            Name: "ActivityIndicator",
+            SuperclassName: "Spinner",
+            PackageName: UiPackage,
+            InstanceVariableNames: "",
+            Comment: "MAUI ActivityIndicator — TalkDSL kind of Spinner (same isRunning:/foregroundColor:).",
+            IsWidget: true,
+            Methods: Array.Empty<MethodNode>()),
 
         new(
             Name: "Spacer",

@@ -32,7 +32,7 @@ public class MauiActivityIndicatorMigrationTests
         """;
 
     [Fact]
-    public void ActivityIndicator_composes_busy_Label_with_opacity_from_IsRunning()
+    public void ActivityIndicator_emits_widget_with_isRunning_from_IsRunning()
     {
         var dir = Path.Combine(Path.GetTempPath(), "ss-actind-" + Guid.NewGuid().ToString("N"));
         var outDir = Path.Combine(dir, "out");
@@ -54,10 +54,11 @@ public class MauiActivityIndicatorMigrationTests
             var st = File.ReadAllText(stPath);
 
             Assert.DoesNotContain("[Unsupported MAUI control: ActivityIndicator]", st);
-            Assert.Contains("Downloading…", st);
-            Assert.Contains("isDownloadingImage", st);
-            Assert.Contains("opacity:", st);
+            Assert.Contains("Spinner new", st);
+            Assert.Contains("isRunning: (model at: #isDownloadingImage)", st);
             Assert.Contains("#1976D2", st);
+            Assert.DoesNotContain("Downloading…", st);
+            Assert.DoesNotContain("ActivityIndicator new", st);
             Assert.DoesNotContain(
                 result.Diagnostics,
                 d => d.Severity == MauiDiagnosticSeverity.Gap &&

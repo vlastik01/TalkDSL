@@ -34,5 +34,6 @@ add: (Slider new
 ## Host / emitter notes
 
 - Live + desktop hosts implement `Slider` (Avalonia `Slider`).
-- Multiple bound sliders use distinct keys (`#redSliderValue`, etc.).
+- Multiple bound sliders use distinct keys (`#redSliderValue`, etc.) via `sliderKey:`.
+- ControlGallery `x:Reference` Value label → see `SliderValueLabel.md`.
 - See also `CompareConverter.md` for CompareConverter-driven Label chrome.

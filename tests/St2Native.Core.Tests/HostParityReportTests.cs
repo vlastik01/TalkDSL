@@ -60,4 +60,18 @@ public class HostParityReportTests
         Assert.True(corners.Kotlin);
         Assert.False(corners.IsGap);
     }
+
+    [Fact]
+    public void ActivityIndicator_isRunning_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "ActivityIndicatorIsRunning");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+    }
 }

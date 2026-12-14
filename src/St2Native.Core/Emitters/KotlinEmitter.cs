@@ -1655,6 +1655,10 @@ fun ssAsLowercase(value: Any?): String = ssAsString(value).lowercase()
 fun ssTryParseFloat(value: Any?): Double? =
     ssAsString(value).trim().toDoubleOrNull()
 
+/** MAUI StringFormat '{0:F1}'. */
+fun ssAsFixed1(value: Any?): String =
+    String.format(java.util.Locale.US, "%.1f", ssDouble(value))
+
 /** ControlGallery SearchBarDemoPage — curated MAUI property name search (Live parity). */
 fun ssSearchMauiProperties(value: Any?): String {
     val q = ssAsString(value).trim()
@@ -1664,6 +1668,7 @@ fun ssSearchMauiProperties(value: Any?): String {
         "View" to ("Margin" to "Thickness"),
         "BoxView" to ("Color" to "Color"),
         "CheckBox" to ("Color" to "Color"),
+        "Spinner" to ("Color" to "Color"),
         "ActivityIndicator" to ("Color" to "Color"),
         "Label" to ("TextColor" to "Color"),
         "Button" to ("TextColor" to "Color"),
@@ -2681,6 +2686,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "asCurrency") return $"ssAsCurrency({kotlinReceiver})";
             if (selector == "tryParseFloat") return $"ssTryParseFloat({kotlinReceiver})";
             if (selector == "searchMauiProperties") return $"ssSearchMauiProperties({kotlinReceiver})";
+            if (selector == "asFixed1") return $"ssAsFixed1({kotlinReceiver})";
             if (selector == "asLowercase") return $"ssAsLowercase({kotlinReceiver})";
             if (selector == "not") return $"ssNot({kotlinReceiver})";
             if (selector == "asUppercase") return $"ssAsUppercase({kotlinReceiver})";
