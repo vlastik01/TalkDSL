@@ -414,6 +414,49 @@ public class SmalltalkWorkspace
                     }
                 }
             }
+
+            // MAUI AddFont("MaterialIconsRound-Regular.otf", "MaterialIcons") → res/font/materialicons.otf
+            // so Compose talkdslFontFamily("MaterialIcons") does not fall back to Default (blank PUA glyphs).
+            ApplyAndroidFontAliases(assetsSrcDir, fontDir);
+        }
+    }
+
+    private static void ApplyAndroidFontAliases(string assetsSrcDir, string fontDir)
+    {
+        var aliasPath = Path.Combine(assetsSrcDir, "font-aliases.txt");
+        if (!File.Exists(aliasPath) || !Directory.Exists(fontDir))
+            return;
+        foreach (var raw in File.ReadAllLines(aliasPath))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#') || line.StartsWith("//", StringComparison.Ordinal))
+                continue;
+            var eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+            var alias = line[..eq].Trim();
+            var leaf = Path.GetFileNameWithoutExtension(line[(eq + 1)..].Trim());
+            if (string.IsNullOrWhiteSpace(alias) || string.IsNullOrWhiteSpace(leaf))
+                continue;
+            var destName = new string(alias.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+            if (destName.Length == 0 || !char.IsLetter(destName[0]))
+                continue;
+            string? src = Directory.EnumerateFiles(assetsSrcDir)
+                .FirstOrDefault(f =>
+                    Path.GetFileNameWithoutExtension(f).Equals(leaf, StringComparison.OrdinalIgnoreCase));
+            if (src is null)
+            {
+                src = Directory.EnumerateFiles(fontDir)
+                    .FirstOrDefault(f =>
+                    {
+                        var n = Path.GetFileNameWithoutExtension(f);
+                        var compactLeaf = new string(leaf.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+                        return n.Equals(compactLeaf, StringComparison.OrdinalIgnoreCase);
+                    });
+            }
+            if (src is null) continue;
+            var ext = Path.GetExtension(src);
+            if (string.IsNullOrWhiteSpace(ext)) ext = ".ttf";
+            File.Copy(src, Path.Combine(fontDir, destName + ext.ToLowerInvariant()), overwrite: true);
         }
     }
 

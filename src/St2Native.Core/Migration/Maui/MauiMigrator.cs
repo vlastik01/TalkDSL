@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Parsing;
 using St2Native.Core.Workspace;
@@ -58,6 +59,8 @@ public static class MauiMigrator
             CommandsMigrated = emitted.CommandsEmitted,
             WidgetsMapped = emitted.WidgetsMapped
         };
+        CopyNavigationStackHelpers(project, fullOut, result);
+        CopyModalPageHelpers(project, fullOut, result);
         result.GeneratedFiles.Add(appStPath);
         result.GeneratedFiles.Add(projectsStPath);
         foreach (var assetPath in copiedAssets.Select(a => Path.Combine(fullOut, "Assets", a)))
@@ -122,6 +125,61 @@ public static class MauiMigrator
         return primary.OrderBy(a => a, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    internal static void CopyNavigationStackHelpers(
+        MauiProjectInfo project,
+        string outputDir,
+        MauiMigrationResult? result)
+    {
+        if (!project.UsesInsertPageNavigation)
+            return;
+        CopySharedHelpers(outputDir, result,
+            "NavStackChrome.st",
+            "Anim.st");
+    }
+
+    internal static void CopyModalPageHelpers(
+        MauiProjectInfo project,
+        string outputDir,
+        MauiMigrationResult? result)
+    {
+        if (!project.UsesModalNavigation)
+            return;
+        CopySharedHelpers(outputDir, result,
+            "ModalPageChrome.st",
+            "Anim.st");
+    }
+
+    private static void CopySharedHelpers(
+        string outputDir,
+        MauiMigrationResult? result,
+        params string[] fileNames)
+    {
+        var talkdsl = FindTalkDslRoot();
+        if (talkdsl is null)
+            return;
+        var sharedOut = Path.Combine(outputDir, "Shared");
+        Directory.CreateDirectory(sharedOut);
+        foreach (var name in fileNames)
+        {
+            var src = Path.Combine(talkdsl, "MauiSamples", "SampleMAUI", "SampleMAUI-TalkDSL", "Shared", name);
+            if (!File.Exists(src))
+                continue;
+            var dest = Path.Combine(sharedOut, name);
+            File.Copy(src, dest, overwrite: true);
+            result?.GeneratedFiles.Add(dest);
+        }
+    }
+
+    private static string? FindTalkDslRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "TalkDSL.sln")))
+                return dir.FullName;
+        }
+        return null;
+    }
+
     /// <summary>
     /// Copy MAUI <c>Resources/Fonts/**</c> (.ttf/.otf) into TalkDSL <c>Assets/</c> so Live
     /// <c>fontFamily: 'Lobster'</c> resolves (TipCalc AppTitle).
@@ -176,7 +234,50 @@ public static class MauiMigrator
             }
         }
 
+        WriteMauiFontAliases(mauiRoot, assetsDir);
         return copied;
+    }
+
+    public const string FontAliasesFileName = "font-aliases.txt";
+
+    /// <summary>
+    /// MAUI <c>fonts.AddFont("MaterialIconsRound-Regular.otf", "MaterialIcons")</c> — Live
+    /// <c>fontFamily: 'MaterialIcons'</c> must resolve to that file, not a missing glyph.
+    /// </summary>
+    public static void WriteMauiFontAliases(string mauiRoot, string assetsDir)
+    {
+        var lines = new List<string>();
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(mauiRoot, "*.cs", SearchOption.AllDirectories))
+            {
+                if (file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) ||
+                    file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var text = File.ReadAllText(file);
+                foreach (Match m in Regex.Matches(
+                             text,
+                             @"AddFont\(\s*""(?<file>[^""]+)""\s*,\s*""(?<alias>[^""]+)""\s*\)"))
+                {
+                    var leaf = Path.GetFileNameWithoutExtension(m.Groups["file"].Value);
+                    var alias = m.Groups["alias"].Value.Trim();
+                    if (string.IsNullOrWhiteSpace(leaf) || string.IsNullOrWhiteSpace(alias))
+                        continue;
+                    var line = alias + "=" + leaf;
+                    if (!lines.Contains(line, StringComparer.OrdinalIgnoreCase))
+                        lines.Add(line);
+                }
+            }
+        }
+        catch
+        {
+            // best-effort
+        }
+
+        if (lines.Count == 0)
+            return;
+        Directory.CreateDirectory(assetsDir);
+        File.WriteAllLines(Path.Combine(assetsDir, FontAliasesFileName), lines);
     }
 
     /// <summary>

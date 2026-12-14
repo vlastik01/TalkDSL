@@ -118,3 +118,15 @@ Anim class >> slideInFromLeft [
     "NavigationPage pop — leading-edge enter."
     ^ #{ #kind -> #slideInFromLeft. #ms -> 320. #easing -> #CubicOut }
 ]
+
+Anim class >> modalSlideUp [
+    <protocol: 'animation'>
+    "PushModalAsync — full-height slide up (#to 0 → host uses Bounds.Height)."
+    ^ #{ #kind -> #slideUp. #to -> 0. #ms -> 320. #easing -> #CubicOut }
+]
+
+Anim class >> modalSlideDown [
+    <protocol: 'animation'>
+    "PopModalAsync — full-height slide down before the list returns."
+    ^ #{ #kind -> #slideDown. #to -> 0. #ms -> 320. #easing -> #CubicOut }
+]

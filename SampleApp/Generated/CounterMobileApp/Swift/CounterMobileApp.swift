@@ -178,7 +178,8 @@ public func ssBool(_ value: Any?) -> Bool {
 public func ssAsString(_ value: Any?) -> String {
     guard let v = value else { return "nil" }
     if let s = v as? String { return s }
-    if let sym = v as? TalkDSLSymbol { return sym.description }
+    // Live `StSymbol asString` returns the bare name — not `#name` (description).
+    if let sym = v as? TalkDSLSymbol { return sym.name }
     if let i = v as? Int { return String(i) }
     if let d = v as? Double {
         if d.isFinite, d.rounded() == d { return String(Int(d)) }
@@ -220,6 +221,15 @@ public func ssDoubleToIntRatio(_ value: Any?, _ ratio: Any?) -> Int {
 
 public func ssIncludesSubstring(_ haystack: Any?, _ needle: Any?) -> Bool {
     ssAsString(haystack).contains(ssAsString(needle))
+}
+
+public func ssIndexOf(_ collection: Any?, _ needle: Any?) -> Int {
+    let list = ssCoerceList(collection)
+    let want = ssAsString(needle)
+    for (i, item) in list.enumerated() {
+        if ssEq(item, needle) || ssAsString(item) == want { return i + 1 }
+    }
+    return 0
 }
 
 public func ssIndexOfSubstring(_ haystack: Any?, _ needle: Any?) -> Int {
@@ -1060,6 +1070,32 @@ public func ssTaskToCmd(_ task: Any?, _ key: Any?, _ onSuccess: Any?, _ onError:
 }
 
 #if canImport(SwiftUI)
+/// Bridges `Cmd animate:` → views with matching `animationKey:` (Live / Compose parity).
+/// Kinds include scale/fade and MAUI NavigationPage `slideInFromRight` / `slideInFromLeft`.
+enum TalkDSLAnimChrome {
+    private static var pending: Set<String> = []
+    private static var handlers: [String: (String) -> Void] = [:]
+
+    static func play(key: String) {
+        if let handler = handlers[key] {
+            handler(key)
+        } else {
+            pending.insert(key)
+        }
+    }
+
+    static func register(key: String, handler: @escaping (String) -> Void) {
+        handlers[key] = handler
+        if pending.remove(key) != nil {
+            handler(key)
+        }
+    }
+
+    static func unregister(key: String) {
+        handlers.removeValue(forKey: key)
+    }
+}
+
 /// Two-way Flyout host: keeps NavigationSplitView visibility aligned with MVU isOpen
 /// and only fires onDismiss after the view is armed (avoids same-frame close on open).
 private struct SsFlyoutHost: View {
@@ -1751,8 +1787,10 @@ public final class TalkDSLMVUStore: ObservableObject {
             for c in cmds { execute(c) }
         case .cancel(let key):
             activeCmds.removeValue(forKey: key)?.cancel()
-        case .animate:
-            // Host chrome; no-op unless platform wires animationKey playback.
+        case .animate(let key):
+            // Host chrome for animationKey: / Cmd animate: (scale, fade, slideInFromRight / slideInFromLeft).
+            // MAUI NavigationPage PushAsync → slideInFromRight; PopAsync → slideInFromLeft.
+            TalkDSLAnimChrome.play(key: key)
             break
         case .delay(let ms, let key, let msg):
             let trackKey = key ?? "__anon_\(UUID().uuidString)"

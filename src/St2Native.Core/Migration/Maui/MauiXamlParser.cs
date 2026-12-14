@@ -315,6 +315,31 @@ public static class MauiXamlParser
     private static bool IsXamlDirectiveElement(string localName)
         => localName is "Arguments" or "NameScope" or "Shared" or "Key" or "FactoryMethod";
 
+    /// <summary>
+    /// First visual inside a property element. Unwraps <c>DataTemplate</c>.
+    /// </summary>
+    private static MauiXamlNode? FirstPropertyVisual(
+        System.Xml.Linq.XElement propertyElement,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        foreach (var grand in propertyElement.Elements())
+        {
+            var name = grand.Name.LocalName;
+            if (name.Equals("DataTemplate", StringComparison.OrdinalIgnoreCase))
+            {
+                var inner = grand.Elements().FirstOrDefault(e => !IsXamlDirectiveElement(e.Name.LocalName));
+                if (inner is not null)
+                    return ParseElement(inner, relativePath, diagnostics);
+                continue;
+            }
+            if (IsXamlDirectiveElement(name))
+                continue;
+            return ParseElement(grand, relativePath, diagnostics);
+        }
+        return null;
+    }
+
     private static MauiXamlNode UnwrapShell(MauiXamlNode node)
     {
         // x:Arguments was sometimes parsed as a fake child named Arguments — drop it.
@@ -447,6 +472,15 @@ public static class MauiXamlParser
                 if (propName.Equals("ItemTemplate", StringComparison.OrdinalIgnoreCase))
                 {
                     node.HasItemTemplate = true;
+                    node.ItemTemplate = FirstPropertyVisual(child, relativePath, diagnostics);
+                }
+                else if (propName.Equals("Header", StringComparison.OrdinalIgnoreCase))
+                {
+                    node.Header = FirstPropertyVisual(child, relativePath, diagnostics);
+                }
+                else if (propName.Equals("Footer", StringComparison.OrdinalIgnoreCase))
+                {
+                    node.Footer = FirstPropertyVisual(child, relativePath, diagnostics);
                 }
                 else if (propName.Equals("Content", StringComparison.OrdinalIgnoreCase) ||
                          propName.Equals("Children", StringComparison.OrdinalIgnoreCase))
@@ -855,6 +889,11 @@ public static class MauiXamlParser
                     if (trimmedCheck.Contains("FlaggedTileCount", StringComparison.OrdinalIgnoreCase) ||
                         trimmedCheck.Contains("BugCount", StringComparison.OrdinalIgnoreCase))
                         node.Attributes["ssBugCountLabel"] = "true";
+                }
+                else if (trimmedCheck.Contains("MaterialIcons.", StringComparison.OrdinalIgnoreCase) ||
+                         trimmedCheck.Contains("Constants.", StringComparison.OrdinalIgnoreCase))
+                {
+                    sb.Append(val);
                 }
                 continue;
             }

@@ -40,6 +40,15 @@ public static class HostParityReport
             "easeOut(duration: 0.32)",
             "tween(320)"),
         new(
+            "CardBackgroundBrush",
+            "MAUI LinearGradientBrush on Border/Card (LoginFlow Welcome hero) is backgroundBrushStart/End. " +
+            "Live paints ParseCardBackgroundBrush (diagonal, or radial when fillKind is radial). " +
+            "Swift uses LinearGradient topLeading→bottomTrailing. " +
+            "Kotlin uses Brush.linearGradient Offset.Infinite so the card is not a blank white box.",
+            "ParseCardBackgroundBrush",
+            "LinearGradient(colors:",
+            "backgroundBrushStart"),
+        new(
             "NavigationPageSlide",
             "PushAsync slides the new page in from the right; PopAsync reveals from the left. " +
             "Live plays slideInFromRight / slideInFromLeft via Cmd animate:. " +

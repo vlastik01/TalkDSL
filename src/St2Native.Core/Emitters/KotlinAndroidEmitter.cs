@@ -540,6 +540,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
@@ -994,6 +995,9 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         ""VerticalStack"", ""Card"", ""Border"" -> {
             val spacing = node.doubleProp(""spacing"", 8.0).dp
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
+            val brushStart = parseComposeColor(node.colorProp(""backgroundBrushStart"") ?: node.colorProp(""fillStart""))
+            val brushEnd = parseComposeColor(node.colorProp(""backgroundBrushEnd"") ?: node.colorProp(""fillEnd""))
+            val fillKind = node.stringProp(""fillKind"", node.stringProp(""backgroundBrushKind"", """")).trimStart('#').lowercase()
             val border = parseComposeColor(node.colorProp(""borderColor"") ?: node.colorProp(""stroke""))
             val borderWidth = if (node.prop(""borderThickness"") != null)
                 node.doubleProp(""borderThickness"", 0.0)
@@ -1031,6 +1035,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     .then(if (equal || hasScrollChild) Modifier.fillMaxSize() else widthMod)
                     .then(node.boxSize())
                     .alpha(opacity)
+                    .clip(shape)
                     .then(
                         if (border != null && borderWidth > 0.0 && dashRaw.isNotEmpty()) {
                             val intervals = dashRaw.split(',', ' ')
@@ -1053,7 +1058,19 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                             shape = shape
                         ) else Modifier
                     )
-                    .background(bg, shape)
+                    .then(
+                        if (brushStart != null && brushEnd != null) {
+                            val brush = if (fillKind.contains(""radial""))
+                                Brush.radialGradient(listOf(brushStart, brushEnd))
+                            else
+                                Brush.linearGradient(
+                                    colors = listOf(brushStart, brushEnd),
+                                    start = Offset.Zero,
+                                    end = Offset.Infinite
+                                )
+                            Modifier.background(brush, shape)
+                        } else Modifier.background(bg, shape)
+                    )
                     .padding(top = statusTop)
                     .then(if (onTap != null) Modifier.clickable {
                         ssCallBlock(onTap)
@@ -1105,29 +1122,54 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     val vis = child.prop(""visible"")
                     vis == null || ssBool(vis)
                 }
-                val placeables = visibleChildren.mapIndexedNotNull { index, child ->
-                    val wrapped = subcompose(""wrap-$index"") {
-                        CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
+                val bounded = constraints.hasBoundedWidth && constraints.maxWidth != Constraints.Infinity
+                val rowMax = if (bounded) constraints.maxWidth else Constraints.Infinity
+                fun intrinsicWidth(child: TalkDSLWidget): Boolean {
+                    if (child.prop(""width"") != null) return true
+                    val k = child.kind
+                    return k == ""Image"" || k == ""Button""
+                }
+                val placeables = visibleChildren.mapIndexed { index, child ->
+                    val lockWrap = !bounded || intrinsicWidth(child)
+                    if (!lockWrap) null
+                    else {
+                        val wrapped = subcompose(""wrap-$index"") {
+                            CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
+                                RenderWidget(child, onChanged)
+                            }
+                        }.firstOrNull()?.measure(Constraints(maxWidth = Constraints.Infinity, maxHeight = maxH))
+                        if (wrapped == null) null
+                        else subcompose(""exact-$index"") {
                             RenderWidget(child, onChanged)
-                        }
-                    }.firstOrNull()?.measure(Constraints(maxWidth = Constraints.Infinity, maxHeight = maxH))
-                        ?: return@mapIndexedNotNull null
-                    subcompose(""exact-$index"") {
+                        }.firstOrNull()?.measure(Constraints(
+                            minWidth = wrapped.width,
+                            maxWidth = wrapped.width,
+                            maxHeight = maxH
+                        ))
+                    }
+                }
+                val used = placeables.filterNotNull().sumOf { it.width }
+                val flexCount = placeables.count { it == null }
+                val leftover = if (!bounded || flexCount <= 0) 0
+                    else (rowMax - used - gap * (visibleChildren.size - 1).coerceAtLeast(0)).coerceAtLeast(0)
+                val flexShare = if (flexCount <= 0) 0 else leftover / flexCount
+                val placed = visibleChildren.mapIndexedNotNull { index, child ->
+                    placeables[index] ?: subcompose(""flex-$index"") {
                         RenderWidget(child, onChanged)
                     }.firstOrNull()?.measure(Constraints(
-                        minWidth = wrapped.width,
-                        maxWidth = wrapped.width,
+                        minWidth = 0,
+                        maxWidth = flexShare.coerceAtLeast(0),
                         maxHeight = maxH
                     ))
                 }
-                val contentW = placeables.sumOf { it.width } + gap * (placeables.size - 1).coerceAtLeast(0)
+                val contentW = placed.sumOf { it.width } + gap * (placed.size - 1).coerceAtLeast(0)
                 val width = if (!overlayCentered && constraints.hasBoundedWidth) constraints.maxWidth
                     else contentW
-                val height = placeables.maxOfOrNull { it.height } ?: 0
+                val height = placed.maxOfOrNull { it.height } ?: 0
                 val packCenter = node.stringProp(""alignment"").lowercase().contains(""center"")
                 layout(width, height) {
                     var x = if (packCenter) ((width - contentW) / 2).coerceAtLeast(0) else 0
-                    placeables.forEach { placeable ->
+                    placed.forEach { placeable ->
                         placeable.place(x, ((height - placeable.height) / 2).coerceAtLeast(0))
                         x += placeable.width + gap
                     }
@@ -1417,8 +1459,13 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         }
         ""Image"" -> {
             val source = node.stringProp(""source"", """")
+            val hasW = node.prop(""width"") != null
+            val hasH = node.prop(""height"") != null
             val w = node.doubleProp(""width"", 44.0).dp
             val h = node.doubleProp(""height"", 44.0).dp
+            val imageBox = Modifier
+                .then(if (hasW) Modifier.width(w) else Modifier)
+                .then(if (hasH) Modifier.height(h) else if (!hasW) Modifier.height(h) else Modifier)
             val scale = if (node.stringProp(""aspect"").lowercase().contains(""fill"")) ContentScale.Crop else ContentScale.Fit
             if (source.startsWith(""http://"") || source.startsWith(""https://"")) {
                 var remote by remember(source) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -1438,10 +1485,10 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         bitmap = loaded,
                         contentDescription = null,
                         contentScale = scale,
-                        modifier = Modifier.width(w).height(h).clip(androidx.compose.foundation.shape.CircleShape)
+                        modifier = imageBox
                     )
                 } else {
-                    Box(modifier = Modifier.width(w).height(h))
+                    Box(modifier = imageBox)
                 }
             } else {
             val leaf = source.substringAfterLast('/').substringAfterLast('\\')
@@ -1470,7 +1517,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 }
             }
             val shownRot = if (cycle.isNotEmpty()) cycleAngle else rot
-            val imageMod = Modifier.width(w).height(h).then(if (shownRot != 0f) Modifier.rotate(shownRot) else Modifier)
+            val imageMod = imageBox.then(if (shownRot != 0f) Modifier.rotate(shownRot) else Modifier)
             val tint = parseComposeColor(node.colorProp(""tintColor"") ?: node.colorProp(""color""))
             if (resId != 0) {
                 Image(

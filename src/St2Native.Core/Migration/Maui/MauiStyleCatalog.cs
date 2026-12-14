@@ -168,7 +168,12 @@ public sealed class MauiStyleCatalog
                 node.Attributes[key] = resolved;
         }
 
-        // Explicit Style=...
+        // Explicit Style=...  MAUI still applies the implicit TargetType style first;
+        // keyed styles only override setters they declare (Title1 keeps Label TextColor).
+        // Snapshot inline attrs once so implicit FontFamily does not block Icon/Title1.
+        var inlineKeys = new HashSet<string>(
+            node.Attributes.Keys.Concat(node.Bindings.Keys),
+            StringComparer.OrdinalIgnoreCase);
         if (node.Attributes.TryGetValue("Style", out var styleRef))
         {
             var styleKey = ExtractResourceKey(styleRef) ?? styleRef.Trim();
@@ -176,7 +181,10 @@ public sealed class MauiStyleCatalog
             {
                 if (!ResolvedKeys.Contains(styleKey, StringComparer.OrdinalIgnoreCase))
                     ResolvedKeys.Add(styleKey);
-                ApplyStyleSetters(node, style, diagnostics);
+                var implicitTarget = NormalizeTargetType(node.ElementName);
+                if (_implicitStyles.TryGetValue(implicitTarget, out var implicitBeforeKeyed))
+                    ApplyStyleSetters(node, implicitBeforeKeyed, diagnostics, inlineKeys);
+                ApplyStyleSetters(node, style, diagnostics, inlineKeys);
                 node.Attributes.Remove("Style");
             }
             else

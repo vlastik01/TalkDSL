@@ -79,7 +79,7 @@ public static class TalkDSLMvuEmitter
                           page.PageName.Equals(project.EntryPageName, StringComparison.OrdinalIgnoreCase);
             if (isEntry) entryClassName = page.AppClassName;
 
-            var ctx = EmitPage(page, project.Diagnostics, appSb);
+            var ctx = EmitPage(page, project, project.Diagnostics, appSb);
             totalProps += ctx.PropertiesEmitted;
             totalCmds += ctx.CommandsEmitted;
             totalWidgets += ctx.WidgetsMapped;
@@ -98,6 +98,11 @@ public static class TalkDSLMvuEmitter
             appSb.AppendLine("    ^ 'status:' , route asString");
             appSb.AppendLine("]");
         }
+
+        if (TalkDSLNavStackEmitter.TryAppendShell(project, appSb, out var shellEntry))
+            entryClassName = shellEntry;
+        else if (TalkDSLModalPageEmitter.TryAppendShell(project, appSb, out var modalEntry))
+            entryClassName = modalEntry;
 
         entryClassName ??= project.Pages[0].AppClassName;
         var manifestClassName = project.ProjectName.EndsWith("Project", StringComparison.Ordinal)
@@ -168,6 +173,15 @@ public static class TalkDSLMvuEmitter
         /// <summary>Game of Life AbsoluteLayout culture plate.</summary>
         public bool HasLifeBoard { get; set; }
 
+        public string ClassName { get; set; } = "";
+
+        /// <summary>Page is hosted by a PushModalAsync shell (<c>#pushModal</c>).</summary>
+        public bool UsesModalNavigation { get; set; }
+
+        public List<string> ExtraMethods { get; } = new();
+
+        public int TemplatedListCount { get; set; }
+
         public MauiStateProperty EnsureProperty(string clrName, bool isCollection = false, bool isBoolean = false)
         {
             if (PropsByClr.TryGetValue(clrName, out var existing))
@@ -194,10 +208,15 @@ public static class TalkDSLMvuEmitter
 
     private static PageEmitContext EmitPage(
         MauiPageInfo page,
+        MauiProjectInfo project,
         List<MauiMigrationDiagnostic> diagnostics,
         StringBuilder sb)
     {
-        var ctx = new PageEmitContext();
+        var ctx = new PageEmitContext
+        {
+            ClassName = page.AppClassName,
+            UsesModalNavigation = project.UsesModalNavigation
+        };
 
         if (page.ViewModel is { } vm)
         {
@@ -284,6 +303,8 @@ public static class TalkDSLMvuEmitter
             }
         }
 
+        PrepareTemplatedListSeeds(page, ctx);
+
         var cls = page.AppClassName;
         sb.AppendLine($"\"Migrated from MAUI {Path.GetFileName(page.XamlFilePath)}" +
                       (page.ViewModel is not null ? $" + {page.ViewModel.ClassName}" : "") + "\"");
@@ -302,6 +323,12 @@ public static class TalkDSLMvuEmitter
 
         // 3. view:dispatch:
         EmitView(cls, page, ctx, diagnostics, sb);
+
+        foreach (var method in ctx.ExtraMethods)
+        {
+            sb.AppendLine();
+            sb.AppendLine(method);
+        }
 
         if (ctx.HasDemoGallery)
             EmitDemoGalleryHelpers(cls, ctx, sb);
@@ -890,6 +917,7 @@ public static class TalkDSLMvuEmitter
             expr = WrapDemoGalleryWithDrill(expr);
         if (IsColorToPageAnim(ctx.BotAnimDemo))
             expr = EnsureColorToPageChrome(expr);
+        expr = EnsurePageKeyCascade(expr, page.PageName);
         // Keep #status in the model/footer only — an in-view Status label breaks visual parity with MAUI.
         sb.AppendLine($"    ^ {expr}");
         sb.AppendLine("]");
@@ -934,6 +962,53 @@ public static class TalkDSLMvuEmitter
 
     private static bool IsColorToPageAnim(string? botAnimDemo)
         => string.Equals(botAnimDemo, "colorPage", StringComparison.OrdinalIgnoreCase);
+
+    private static string EnsurePageKeyCascade(string expr, string pageName)
+    {
+        var key = TalkDSLNavStackEmitter.PageKey(pageName);
+        if (string.IsNullOrWhiteSpace(expr) || expr.Contains("pageKey:", StringComparison.Ordinal))
+            return expr;
+        var newIdx = expr.IndexOf(" new", StringComparison.Ordinal);
+        if (newIdx < 0)
+            return expr;
+        var insertAt = newIdx + " new".Length;
+        return expr.Insert(insertAt, $"\n        pageKey: #{key};");
+    }
+
+    private static bool TryXamlNameModelKey(MauiXamlNode node, out string key)
+    {
+        key = "";
+        if (!node.Attributes.TryGetValue("Name", out var raw) &&
+            !node.Attributes.TryGetValue("x:Name", out raw))
+            return false;
+        raw = raw.Trim();
+        foreach (var suffix in new[] { "Entry", "Editor", "Field", "Box", "Label", "Input" })
+        {
+            if (raw.Length > suffix.Length &&
+                raw.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                raw = raw[..^suffix.Length];
+                break;
+            }
+        }
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+        key = MauiNaming.ToCamelCase(raw);
+        return true;
+    }
+
+    private static string MapClickedHandlerSymbol(string handler)
+    {
+        var h = handler.Trim();
+        if (h.Contains("Logout", StringComparison.OrdinalIgnoreCase))
+            return "logout";
+        if (h.Contains("Login", StringComparison.OrdinalIgnoreCase))
+            return "login";
+        if (h.Contains("SignUp", StringComparison.OrdinalIgnoreCase) ||
+            h.Contains("Sign Up", StringComparison.OrdinalIgnoreCase))
+            return "signUp";
+        return MauiNaming.ToCamelCase(h.Replace("On", "", StringComparison.Ordinal));
+    }
 
     private static bool IsBotImageAnimKind(string? botAnimDemo)
         => !string.IsNullOrWhiteSpace(botAnimDemo)
@@ -1662,6 +1737,91 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return widgetExpr;
     }
 
+    /// <summary>
+    /// CollectionView item templates are not string rows. Build one card per item with
+    /// <c>inject:into:</c>, and open a modal from the row when the page uses PushModalAsync.
+    /// </summary>
+    private static void PrepareTemplatedListSeeds(MauiPageInfo page, PageEmitContext ctx)
+    {
+        void Walk(MauiXamlNode? node)
+        {
+            if (node is null)
+                return;
+            if ((node.ElementName is "CollectionView" or "ListView") && node.ItemTemplate is not null)
+            {
+                var prop = ctx.EnsureProperty("Items", isCollection: true);
+                var seed = TalkDSLModalPageEmitter.SeedExpressionForPage(page.CodeBehindFilePath);
+                if (seed is not null)
+                    prop.TalkDSLDefault = seed;
+            }
+            foreach (var child in node.Children)
+                Walk(child);
+        }
+
+        Walk(page.RootContent);
+    }
+
+    private static string EmitTemplatedCollection(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        ctx.WidgetsMapped++;
+        ctx.EnsureProperty("Items", isCollection: true);
+        var n = ++ctx.TemplatedListCount;
+        var suffix = n == 1 ? "" : n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var rows = "itemRows" + suffix;
+        var row = "itemRow" + suffix;
+        var pad = new string(' ', (indentLevel + 1) * 4);
+
+        var expr = EmitWidgetExpression(node.ItemTemplate!, ctx, diagnostics, indentLevel + 1);
+        expr = expr.Replace("(model at: #", "(item at: #", StringComparison.Ordinal);
+        var tap = ctx.UsesModalNavigation
+            ? "pushModal"
+            : node.HoistedEventCommands.TryGetValue("onSelect", out var sel) ? sel : null;
+        if (tap is not null)
+        {
+            var tapStmt = $"onTap: [ dispatch value: #{{ #type -> #{tap}. #value -> item }} ]; ";
+            var yourself = expr.LastIndexOf("yourself", StringComparison.Ordinal);
+            expr = yourself >= 0
+                ? expr[..yourself] + tapStmt + expr[yourself..]
+                : expr + " " + tapStmt.TrimEnd();
+        }
+
+        ctx.ExtraMethods.Add(
+            $"{ctx.ClassName} >> {rows}: items dispatch: dispatch [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    ^ items inject: (VerticalStack new spacing: 0; yourself) into: [ :col :item |\n" +
+            $"        col add: (self {row}: item dispatch: dispatch)\n" +
+            "    ]\n" +
+            "]\n" +
+            "\n" +
+            $"{ctx.ClassName} >> {row}: item dispatch: dispatch [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            $"    ^ {expr.Trim()}\n" +
+            "]");
+
+        var sb = new StringBuilder();
+        sb.AppendLine("ScrollView new");
+        sb.AppendLine($"{pad}add: (VerticalStack new");
+        sb.AppendLine($"{pad}    spacing: 0;");
+        if (node.Header is not null)
+        {
+            var header = EmitWidgetExpression(node.Header, ctx, diagnostics, indentLevel + 2).Trim();
+            sb.AppendLine($"{pad}    add: ({header});");
+        }
+        sb.AppendLine($"{pad}    add: (self {rows}: (model at: #items) dispatch: dispatch);");
+        if (node.Footer is not null)
+        {
+            var footer = EmitWidgetExpression(node.Footer, ctx, diagnostics, indentLevel + 2).Trim();
+            sb.AppendLine($"{pad}    add: ({footer});");
+        }
+        sb.AppendLine($"{pad}    yourself);");
+        sb.Append($"{pad}yourself");
+        return sb.ToString();
+    }
+
     private static string EmitWidgetExpression(
         MauiXamlNode node,
         PageEmitContext ctx,
@@ -1670,6 +1830,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
     {
         var pad = new string(' ', (indentLevel + 1) * 4);
         var el = node.ElementName;
+
+        if ((el is "CollectionView" or "ListView") && node.ItemTemplate is not null)
+            return EmitTemplatedCollection(node, ctx, diagnostics, indentLevel);
 
         // Handle Grid by lowering rows/columns to nested VerticalStack / HorizontalStack.
         if (el == "Grid")
@@ -1780,6 +1943,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             case "Label":
             {
                 var textExpr = ResolveTextExpression(node, ctx, fallback: "");
+                if (TryXamlNameModelKey(node, out var labelKey) &&
+                    labelKey.Equals("message", StringComparison.OrdinalIgnoreCase) &&
+                    (textExpr == "''" || textExpr == MauiNaming.EscapeSmalltalkString("")))
+                    textExpr = "(model at: #message) asString";
                 // BugSweeper FormattedString bound to Board.FlaggedTileCount / BugCount.
                 if (node.Attributes.ContainsKey("ssBugCountLabel"))
                 {
@@ -1791,6 +1958,11 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 {
                     textExpr = "(model at: #timeText) asString";
                 }
+                if (node.Attributes.TryGetValue("TextTransform", out var transform) &&
+                    transform.Equals("Uppercase", StringComparison.OrdinalIgnoreCase) &&
+                    textExpr.Length >= 2 && textExpr[0] == '\'')
+                    textExpr = MauiNaming.EscapeSmalltalkString(
+                        textExpr.Trim('\'').Replace("''", "'").ToUpperInvariant());
                 cascades.Insert(0, $"text: {textExpr}");
                 if (TryExtractFirstNumber(node, "FontSize", out var fs))
                     cascades.Add($"fontSize: {fs}");
@@ -1799,7 +1971,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 if (TryExtractColor(node, "TextColor", out var tc) || TryExtractColor(node, "Color", out tc))
                     cascades.Add($"color: {tc}");
                 else
-                    cascades.Add("color: '#1C1C1E'"); // MAUI / iOS label primary
+                    cascades.Add("color: '#17151F'"); // Colors.xaml TextPrimaryLight
                 if (node.Bindings.TryGetValue("BackgroundColor", out var bgBind) &&
                     TryEmitCompareConverterExpr(bgBind, ctx, out var bgExpr))
                     cascades.Add($"backgroundColor: {bgExpr}");
@@ -1920,7 +2092,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 }
                 else if (node.Attributes.TryGetValue("Clicked", out var clickedHandler))
                 {
-                    var sym = MauiNaming.ToCamelCase(clickedHandler.Replace("On", ""));
+                    var sym = MapClickedHandlerSymbol(clickedHandler);
                     cascades.Add($"onTap: [ dispatch value: #{sym} ]");
                 }
                 else
@@ -1941,6 +2113,16 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
                     cascades.Insert(0, $"text: (model at: #{prop.Key}) asString");
                     cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                    if (!cascades.Any(c => c.StartsWith("focusKey:", StringComparison.Ordinal)))
+                        cascades.Add($"focusKey: #{prop.Key}");
+                }
+                else if (TryXamlNameModelKey(node, out var namedKey))
+                {
+                    var prop = ctx.EnsureProperty(char.ToUpperInvariant(namedKey[0]) + namedKey[1..]);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"text: (model at: #{prop.Key}) asString");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                    cascades.Add($"focusKey: #{prop.Key}");
                 }
                 else if (node.Attributes.TryGetValue("Text", out var litText))
                 {
@@ -1949,6 +2131,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
                 if (node.Attributes.TryGetValue("Placeholder", out var ph))
                     cascades.Add($"placeholder: {MauiNaming.EscapeSmalltalkString(ph)}");
+                if (node.Attributes.TryGetValue("IsPassword", out var isPassword) &&
+                    isPassword.Equals("true", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("isPassword: true");
                 if (TryExtractFirstNumber(node, "FontSize", out var tfs))
                     cascades.Add($"fontSize: {tfs}");
                 AppendTypography(node, cascades);
@@ -2514,6 +2699,14 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                         if (node.Attributes.TryGetValue("StrokeDashArray", out var dash) &&
                             !string.IsNullOrWhiteSpace(dash))
                             cascades.Add($"strokeDashArray: {MauiNaming.EscapeSmalltalkString(dash.Trim())}");
+
+                        // MAUI Avatar 44×44 Border has no Padding — emit padding: 0 so Live
+                        // does not apply the unsized-Card default of 16 and clip initials.
+                        if (!cascades.Any(c => c.StartsWith("padding:", StringComparison.Ordinal)) &&
+                            !node.Attributes.ContainsKey("Padding") &&
+                            TryExtractFirstNumber(node, "WidthRequest", out _) &&
+                            TryExtractFirstNumber(node, "HeightRequest", out _))
+                            cascades.Add("padding: 0");
                     }
 
                     // TouchBehavior / ImageTouchBehavior hoist onto layouts and cards.
@@ -2695,8 +2888,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             cascades.Add($"pressAnimationMs: {pressMs}");
         }
 
-        if (TryMapAlignment(node, out var align))
+        if (TryMapHorizontalAlignment(node, out var align))
             cascades.Add($"alignment: #{align}");
+        if (TryMapVerticalAlignment(node, out var vAlign))
+            cascades.Add($"verticalAlignment: #{vAlign}");
     }
 
     private static void AppendFontAttributes(MauiXamlNode node, List<string> cascades)
@@ -2778,20 +2973,40 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
     }
 
     private static bool TryMapAlignment(MauiXamlNode node, out string align)
+        => TryMapHorizontalAlignment(node, out align);
+
+    /// <summary>
+    /// HorizontalOptions / HorizontalTextAlignment → <c>alignment:</c>.
+    /// VerticalOptions is not a horizontal pack; that became centered Welcome text on Android.
+    /// </summary>
+    private static bool TryMapHorizontalAlignment(MauiXamlNode node, out string align)
     {
         align = "start";
         string? raw = null;
         if (node.Attributes.TryGetValue("HorizontalOptions", out var ho))
             raw = ho;
-        else if (node.Attributes.TryGetValue("VerticalOptions", out var vo))
-            raw = vo;
         else if (node.Attributes.TryGetValue("HorizontalTextAlignment", out var hta))
             raw = hta;
+        if (raw is null) return false;
+        align = NormalizeMauiAlign(raw);
+        return true;
+    }
+
+    private static bool TryMapVerticalAlignment(MauiXamlNode node, out string align)
+    {
+        align = "start";
+        string? raw = null;
+        if (node.Attributes.TryGetValue("VerticalOptions", out var vo))
+            raw = vo;
         else if (node.Attributes.TryGetValue("VerticalTextAlignment", out var vta))
             raw = vta;
         if (raw is null) return false;
+        align = NormalizeMauiAlign(raw);
+        return true;
+    }
 
-        align = raw.Trim().ToLowerInvariant() switch
+    private static string NormalizeMauiAlign(string raw)
+        => raw.Trim().ToLowerInvariant() switch
         {
             "start" or "left" or "top" or "leading" => "start",
             "center" => "center",
@@ -2802,8 +3017,6 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             _ when raw.Contains("Fill", StringComparison.OrdinalIgnoreCase) => "stretch",
             _ => "start"
         };
-        return true;
-    }
 
     /// <summary>
     /// Compose MAUI <c>ActivityIndicator</c> as a busy <c>Label</c> whose <c>opacity:</c>
@@ -3922,8 +4135,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             sb.AppendLine($"{pad}spacing: {rs};");
         else
             sb.AppendLine($"{pad}spacing: 8;");
-        if (TryExtractFirstNumber(grid, "Padding", out var gp))
-            sb.AppendLine($"{pad}padding: {gp};");
+        var padCascades = new List<string>();
+        if (TryEmitThicknessProp(grid, "Padding", "padding", padCascades))
+            sb.AppendLine($"{pad}{padCascades[0]};");
         // SampleKeyboard / other Grid styles — keep the panel fill after flattening.
         if (TryExtractColor(grid, "BackgroundColor", out var gridBg) ||
             TryExtractColor(grid, "Background", out gridBg))
@@ -4008,6 +4222,12 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                             rowSb.AppendLine($"{colPad}add: (Label new text: ''; yourself);");
                         }
                     }
+                }
+                else if (TryEmitAutoStarAutoDockRow(
+                             grid, orderedCols, ctx, diagnostics, indentLevel + 2, out var dockRow))
+                {
+                    // MAUI Auto,*,Auto (avatar | text | chevron) — DockPanel, not a packed stack.
+                    rowSb.Append(dockRow);
                 }
                 else
                 {
@@ -4159,17 +4379,117 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         foreach (var part in defs.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             var p = part.Trim();
+            // Only star tracks participate in equalChildren. Auto,* is icon+text, not 50/50.
             if (p.Contains('*', StringComparison.Ordinal) ||
-                p.Equals("Auto", StringComparison.OrdinalIgnoreCase) ||
                 p.Equals("Star", StringComparison.OrdinalIgnoreCase))
-                count++;
-            else if (double.TryParse(p, System.Globalization.NumberStyles.Float,
-                         System.Globalization.CultureInfo.InvariantCulture, out _))
-                count++; // absolute width still occupies a column slot
-            else
                 count++;
         }
         return count;
+    }
+
+    /// <summary>
+    /// MAUI <c>Auto,*,Auto</c> (or <c>Auto,*</c> / <c>*,Auto</c>) list rows → DockPanel so the
+    /// trailing icon stays at the trailing edge. A HorizontalStack packs the chevron next to text.
+    /// </summary>
+    private static bool TryEmitAutoStarAutoDockRow(
+        MauiXamlNode grid,
+        IReadOnlyList<(MauiXamlNode? Primary, MauiXamlNode? StageGlow)> orderedCols,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel,
+        out string expr)
+    {
+        expr = "";
+        if (!grid.Attributes.TryGetValue("ColumnDefinitions", out var defs) ||
+            string.IsNullOrWhiteSpace(defs))
+            return false;
+
+        var tracks = defs.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Trim())
+            .ToList();
+        if (tracks.Count < 2 || orderedCols.Count < 2)
+            return false;
+
+        static bool IsStar(string t) =>
+            t.Contains('*', StringComparison.Ordinal) ||
+            t.Equals("Star", StringComparison.OrdinalIgnoreCase);
+        static bool IsAuto(string t) =>
+            t.Equals("Auto", StringComparison.OrdinalIgnoreCase) ||
+            (!IsStar(t) && double.TryParse(t, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out _));
+
+        var starIdx = -1;
+        for (var i = 0; i < tracks.Count; i++)
+        {
+            if (!IsStar(tracks[i]))
+                continue;
+            if (starIdx >= 0)
+                return false; // multiple stars → equalChildren path or packed stack
+            starIdx = i;
+        }
+        if (starIdx < 0)
+            return false;
+        for (var i = 0; i < tracks.Count; i++)
+        {
+            if (i == starIdx)
+                continue;
+            if (!IsAuto(tracks[i]))
+                return false;
+        }
+
+        var byCol = new Dictionary<int, (MauiXamlNode? Primary, MauiXamlNode? StageGlow)>();
+        for (var i = 0; i < orderedCols.Count; i++)
+        {
+            var cell = orderedCols[i];
+            var col = cell.Primary?.GridColumn ?? i;
+            byCol[col] = cell;
+        }
+
+        string CellExpr((MauiXamlNode? Primary, MauiXamlNode? StageGlow) cell) =>
+            cell.StageGlow is not null && cell.Primary is not null
+                ? EmitStageOverlay(cell.StageGlow, cell.Primary, ctx, diagnostics, indentLevel)
+                : EmitWidgetExpression(cell.Primary!, ctx, diagnostics, indentLevel);
+
+        string InjectDock(string widgetExpr, string dock)
+        {
+            var dockPad = new string(' ', (indentLevel + 1) * 4);
+            var nl = widgetExpr.IndexOf('\n');
+            if (nl < 0)
+            {
+                var yourself = widgetExpr.LastIndexOf("yourself", StringComparison.Ordinal);
+                return yourself >= 0
+                    ? widgetExpr[..yourself] + $"dock: #{dock}; " + widgetExpr[yourself..]
+                    : widgetExpr + $" dock: #{dock};";
+            }
+            return widgetExpr[..nl] + $"\n{dockPad}dock: #{dock};" + widgetExpr[nl..];
+        }
+
+        var pad = new string(' ', indentLevel * 4);
+        var sb = new StringBuilder();
+        sb.AppendLine("DockPanel new");
+        if (TryExtractFirstNumber(grid, "ColumnSpacing", out var cs))
+            sb.AppendLine($"{pad}spacing: {cs};");
+        else
+            sb.AppendLine($"{pad}spacing: 14;");
+
+        // Avalonia docks first; fill child last. Left Autos, then right Autos, then star fill.
+        // Caller appends the trailing yourself.
+        for (var col = 0; col < starIdx; col++)
+        {
+            if (!byCol.TryGetValue(col, out var cell) || cell.Primary is null)
+                continue;
+            sb.AppendLine($"{pad}add: ({InjectDock(CellExpr(cell), "left")});");
+        }
+        for (var col = tracks.Count - 1; col > starIdx; col--)
+        {
+            if (!byCol.TryGetValue(col, out var cell) || cell.Primary is null)
+                continue;
+            sb.AppendLine($"{pad}add: ({InjectDock(CellExpr(cell), "right")});");
+        }
+        if (byCol.TryGetValue(starIdx, out var fill) && fill.Primary is not null)
+            sb.AppendLine($"{pad}add: ({CellExpr(fill)});");
+        expr = sb.ToString().TrimEnd();
+        return true;
     }
 
     /// <summary>
@@ -4277,7 +4597,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         }
 
         if (node.Attributes.TryGetValue("Text", out var lit))
-            return MauiNaming.EscapeSmalltalkString(ResolveMaterialIconLiteral(lit));
+            return MauiNaming.EscapeSmalltalkString(
+                ResolveConstantsLiteral(ResolveMaterialIconLiteral(lit)));
 
         if (node.Attributes.TryGetValue("Content", out var content))
             return MauiNaming.EscapeSmalltalkString(
@@ -4312,8 +4633,28 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "RotateRight" => "↻",
             "OpenWith" => "⤢",
             "ZoomOutMap" => "⛶",
+            // Material Icons Round codepoints (LoginFlow / gallery Icon style).
+            "Event" => "\ue878",
+            "Info" => "\ue88e",
+            "Key" => "\ue73c",
+            "Mail" => "\ue158",
+            "TaskAlt" => "\ue2e6",
             _ => "•"
         };
+    }
+
+    private static string ResolveConstantsLiteral(string lit)
+    {
+        return Regex.Replace(
+            lit,
+            @"\{x:Static\s+[^}]*Constants\.(?<name>[A-Za-z0-9_]+)\}",
+            m => m.Groups["name"].Value switch
+            {
+                "Username" => "Xamarin",
+                "Password" => "password",
+                _ => m.Value
+            },
+            RegexOptions.IgnoreCase);
     }
 
     /// <summary>

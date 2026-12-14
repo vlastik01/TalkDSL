@@ -924,11 +924,13 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     }
                     cardContent = sp;
                 }
+                var sizedAvatar = node.TryGetDoubleProp("width", out _) &&
+                                  node.TryGetDoubleProp("height", out _);
                 control = new Border
                 {
                     Background = ParseDesktopCardBackgroundBrush(node)
                         ?? new SolidColorBrush(Color.Parse("#FFFFFF")),
-                    Padding = new Thickness(node.DoubleProp("padding", 16)),
+                    Padding = new Thickness(node.DoubleProp("padding", sizedAvatar ? 0 : 16)),
                     CornerRadius = new CornerRadius(node.DoubleProp("cornerRadius", 10)),
                     BorderBrush = node.GetProp("borderColor") is null && node.GetProp("borderThickness") is null
                         ? new SolidColorBrush(Color.Parse("#C6C6C8"))

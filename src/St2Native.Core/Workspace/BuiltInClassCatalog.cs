@@ -307,6 +307,36 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "ModalPageChrome",
+            SuperclassName: "SmalltalkObject",
+            PackageName: "Navigation",
+            InstanceVariableNames: "",
+            Comment:
+                "Reusable MVU helpers for PushModalAsync / PopModalAsync: #modalTransition, Cmd animate: #modalPage, Anim modalSlideUp / modalSlideDown (320ms). Copy Shared/ModalPageChrome.st + Anim.st.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("ModalPageChrome", "modalTransitionKey", "modal-navigation", isClassSide: true,
+                    "\"Model key for #push / #pop / #none before Cmd animate:.\"\n    ^ #modalTransition"),
+                M("ModalPageChrome", "modalAnimationKey", "modal-navigation", isClassSide: true,
+                    "\"animationKey: target for the modal page root.\"\n    ^ #modalPage"),
+                M("ModalPageChrome", "initFields", "modal-navigation", isClassSide: true,
+                    "\"Merge into app init.\"\n    ^ #{ #modalTransition -> #none }"),
+                M("ModalPageChrome", "withModal:model:", "modal-navigation", isClassSide: true,
+                    "\"After #page putImmutable: to the modal, set modalTransition and Cmd animate:.\"\n    ^ self",
+                    "kind", "next"),
+                M("ModalPageChrome", "withModalPop:", "modal-navigation", isClassSide: true,
+                    "\"Slide down then Cmd delay → #modalPopFinished (keep #page on the modal until then).\"\n    ^ self",
+                    "next"),
+                M("ModalPageChrome", "modalAnimFor:", "modal-navigation", isClassSide: true,
+                    "\"Anim modalSlideUp / modalSlideDown for current transition.\"\n    ^ self",
+                    "model"),
+                M("ModalPageChrome", "applyToPage:model:", "modal-navigation", isClassSide: true,
+                    "\"Wrap the modal page root with animationKey: / animate:.\"\n    ^ self",
+                    "page", "model")
+            }),
+
+        new(
             Name: "Http",
             SuperclassName: "SmalltalkObject",
             PackageName: AsyncPackage,
@@ -632,6 +662,9 @@ public static class BuiltInClassCatalog
                     "specDict"),
                 M("View", "animationKey:", "animation", false,
                     "\"Register this widget under a key so Cmd animate: key can trigger its animate: spec.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "keySymbol"),
+                M("View", "pageKey:", "navigation", false,
+                    "\"Identity of a NavigationPage stack screen. Live rebuilds (does not patch) when this changes so login/main handlers are not leftover.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "keySymbol"),
                 M("View", "dock:", "layout", false,
                     "\"When inside a DockPanel, dock to #top, #bottom, #left, or #right. Omit or use #fill/#center for the fill child.\"\n    <primitive: #widgetProp>\n    ^ self",

@@ -728,16 +728,19 @@ public partial class MainWindow : Window
     {
         var projectEntryName = vm.Workspace.LastResolvedSpec?.Definition.EntryClass;
 
-        var appCls = IsMvuAppClass(vm, vm.SelectedClass)
-            ? vm.SelectedClass
-            : (!string.IsNullOrWhiteSpace(projectEntryName)
-                ? vm.Workspace.Classes.FirstOrDefault(c => c.Name == projectEntryName && IsMvuAppClass(vm, c))
+        // Prefer Projects.st #entryClass over the class list selection. Modal / login shells
+        // define DetailPageApp / LoginPageApp first in Shared; selecting those must not Live
+        // an empty page model instead of the shell.
+        var appCls = (!string.IsNullOrWhiteSpace(projectEntryName)
+                ? vm.Workspace.Classes.FirstOrDefault(c =>
+                    c.Name == projectEntryName && IsMvuAppClass(vm, c))
                 : null)
-              ?? vm.Workspace.Classes.FirstOrDefault(c => IsMvuAppClass(vm, c));
+            ?? (IsMvuAppClass(vm, vm.SelectedClass) ? vm.SelectedClass : null)
+            ?? vm.Workspace.Classes.FirstOrDefault(c => IsMvuAppClass(vm, c));
 
         if (appCls is null)
         {
-            var requested = vm.SelectedClass?.Name ?? projectEntryName ?? "CounterApp";
+            var requested = projectEntryName ?? vm.SelectedClass?.Name ?? "CounterApp";
             vm.StatusMessage = $"No SmalltalkMVUApp subclass found for '{requested}'.";
             return;
         }
@@ -869,6 +872,12 @@ public class LiveDesktopAppWindow : Window
     /// <summary>Widgets with animationKey: — Cmd animate: looks them up after each render.</summary>
     private readonly Dictionary<string, (Control Control, object? Spec)> _animationTargets =
         new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True for one MVU cycle when the update returned <c>Cmd animate:</c> (InsertPageBefore /
+    /// PopAsync). In-place widget diff would keep the previous page's buttons.
+    /// </summary>
+    private bool _rebuildTreeThisCycle;
 
     /// <summary>Local + remote bitmaps keyed by source string (asset name or URL).</summary>
     private static readonly ConcurrentDictionary<string, Bitmap?> ImageCache =
@@ -1092,7 +1101,56 @@ public class LiveDesktopAppWindow : Window
             _workspace.Interpreter.Debugger.ResetStepState(force: true);
             RenderCurrentModel();
             _effectRunner.Execute(initialCmd);
+            if (string.Equals(
+                    Environment.GetEnvironmentVariable("TALKDSL_DEMO_MODAL"),
+                    "1",
+                    StringComparison.Ordinal))
+                _ = RunModalSlideDemoAsync();
         });
+    }
+
+    /// <summary>
+    /// Visual smoke for PushModalAsync chrome: open (slide up) then dismiss (slide down).
+    /// Enable with <c>TALKDSL_DEMO_MODAL=1</c>.
+    /// </summary>
+    private async Task RunModalSlideDemoAsync()
+    {
+        try
+        {
+            // Hold on the list long enough for a screencapture burst to arm.
+            await Task.Delay(1500).ConfigureAwait(false);
+            if (_isClosed) return;
+            object? contact = null;
+            if (_model is Dictionary<object, object?> dict)
+            {
+                foreach (var kv in dict)
+                {
+                    var key = kv.Key is StSymbol s ? s.Name : kv.Key?.ToString();
+                    if (!string.Equals(key, "contacts", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(key, "items", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (kv.Value is System.Collections.IList list && list.Count > 0)
+                        contact = list[0];
+                    break;
+                }
+            }
+
+            if (contact is null) return;
+            EnqueueMvuWork(() => DispatchMessage(new Dictionary<object, object?>
+            {
+                [new StSymbol("type")] = new StSymbol("openContact"),
+                [new StSymbol("value")] = contact
+            }));
+
+            // Settled modal for ~2s, then dismiss (320ms slideDown + modalPopFinished).
+            await Task.Delay(2200).ConfigureAwait(false);
+            if (_isClosed) return;
+            EnqueueMvuWork(() => DispatchMessage(new StSymbol("dismissButtonClicked")));
+        }
+        catch
+        {
+            // Demo only — never break Live.
+        }
     }
 
     /// <summary>
@@ -1188,13 +1246,27 @@ public class LiveDesktopAppWindow : Window
     {
         if (_isClosed) return;
         TryLaunchExternalUrl(msg);
+        // MAUI Entry.Text is read at tap time. Live onChange can lag a keystroke
+        // (IME / password / in-place TextField patch), so copy mounted editors
+        // into the model when focusKey: matches a model key.
+        AbsorbTextFieldsIntoModel(msg);
         var (nextModel, nextCmd) = StTransition.Unwrap(
             _workspace.Interpreter.SendMessage(_instance, "update:model:", msg, _model));
         _model = nextModel;
         ReconcileSubscriptions();
         // Do not force-clear here: Step Into/Over must survive update: → view: in the same cycle.
         _workspace.Interpreter.Debugger.ResetStepState();
-        RenderCurrentModel();
+        // NavStackChrome withCmd: (Cmd animate:) must not patch login onto main —
+        // leftover Entry/Login onTap handlers bounce the user back to the login page.
+        _rebuildTreeThisCycle = CommandContainsAnimate(nextCmd);
+        try
+        {
+            RenderCurrentModel();
+        }
+        finally
+        {
+            _rebuildTreeThisCycle = false;
+        }
         _effectRunner.Execute(nextCmd);
     }
 
@@ -1394,6 +1466,7 @@ public class LiveDesktopAppWindow : Window
                 return;
             }
             if (rootWidget is StWidgetNode w
+                && !_rebuildTreeThisCycle
                 && _diffMounted is not null
                 && _diffPrevRoot is not null
                 && ReferenceEquals(_host.Child, _diffMounted)
@@ -1479,6 +1552,10 @@ public class LiveDesktopAppWindow : Window
     private bool TryApplyWidgetDiff(Control control, StWidgetNode prev, StWidgetNode next)
     {
         if (!string.Equals(prev.Kind, next.Kind, StringComparison.Ordinal))
+            return false;
+        // Stack pages (login vs main) must not reconcile in place — leftover
+        // Entry/onTap handlers bounce the user back to the previous screen.
+        if (PageKeysDiffer(prev, next) || AnyDescendantPageKeysDiffer(prev, next))
             return false;
         if (WidgetTreeEquals(prev, next))
             return true;
@@ -1592,6 +1669,51 @@ public class LiveDesktopAppWindow : Window
                 return false;
         }
         return true;
+    }
+
+    private static bool PageKeysDiffer(StWidgetNode a, StWidgetNode b)
+    {
+        var left = PropAsString(GetProp(a, "pageKey"));
+        var right = PropAsString(GetProp(b, "pageKey"));
+        if (string.IsNullOrWhiteSpace(left) && string.IsNullOrWhiteSpace(right))
+            return false;
+        // One side stamped a page and the other did not — treat as a page change.
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+            return true;
+        return !string.Equals(
+            left.TrimStart('#'),
+            right.TrimStart('#'),
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool AnyDescendantPageKeysDiffer(StWidgetNode a, StWidgetNode b)
+    {
+        var n = Math.Min(a.Children.Count, b.Children.Count);
+        for (var i = 0; i < n; i++)
+        {
+            if (PageKeysDiffer(a.Children[i], b.Children[i]))
+                return true;
+            if (AnyDescendantPageKeysDiffer(a.Children[i], b.Children[i]))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool CommandContainsAnimate(StCmd? cmd)
+    {
+        if (cmd is null || cmd.Kind == StCmdKind.None)
+            return false;
+        if (cmd.Kind == StCmdKind.Animate)
+            return true;
+        if (cmd.Kind == StCmdKind.Batch)
+        {
+            foreach (var child in cmd.Commands)
+            {
+                if (CommandContainsAnimate(child))
+                    return true;
+            }
+        }
+        return false;
     }
 
     private static bool WidgetPropsEqual(StWidgetNode a, StWidgetNode b)
@@ -2331,9 +2453,13 @@ public class LiveDesktopAppWindow : Window
                     cardBorderThickness = 0;
                 }
 
+                // Sized avatar circles (MAUI Avatar 44×44) omit Padding — default 16 would
+                // leave only a few pixels and clip "JD" to a single letter.
+                var hasSizedBox = TryGetDoubleProp(node, "width", out _) &&
+                                  TryGetDoubleProp(node, "height", out _);
                 var cardPad = TryParseThickness(GetProp(node, "padding"), out var cardPadTh)
                     ? cardPadTh
-                    : new Avalonia.Thickness(GetDoubleProp(node, "padding", 16));
+                    : new Avalonia.Thickness(GetDoubleProp(node, "padding", hasSizedBox ? 0 : 16));
                 var card = new Border
                 {
                     // MAUI ContentView / frame: white surface, light hairline (unless touch chrome).
@@ -3571,8 +3697,9 @@ public class LiveDesktopAppWindow : Window
             }
             case "slideup":
             {
+                // #to 0 (Anim modalSlideUp) → full page height; small widgets pass an explicit px.
                 TryGetAnimDictString(rawSpec, "easing", out var slideUpEasing);
-                var fromOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
+                var fromOffset = Math.Abs(to) < 1 ? ResolveSlideHeight(control) : Math.Abs(to);
                 await AnimateSlideAsync(
                     control,
                     fromY: fromOffset,
@@ -3586,7 +3713,7 @@ public class LiveDesktopAppWindow : Window
             case "slidedown":
             {
                 TryGetAnimDictString(rawSpec, "easing", out var slideDownEasing);
-                var toOffset = Math.Abs(to) < 1 ? 120 : Math.Abs(to);
+                var toOffset = Math.Abs(to) < 1 ? ResolveSlideHeight(control) : Math.Abs(to);
                 await AnimateSlideAsync(
                     control,
                     fromY: GetCurrentTranslateY(control),
@@ -4208,6 +4335,17 @@ public class LiveDesktopAppWindow : Window
         if (Math.Abs(toHint) > 1)
             return Math.Abs(toHint);
         return 400;
+    }
+
+    /// <summary>PushModalAsync / PopModalAsync full-page Y slide when Anim uses <c>#to -> 0</c>.</summary>
+    private static double ResolveSlideHeight(Control control)
+    {
+        if (control.Bounds.Height > 1)
+            return control.Bounds.Height;
+        var top = TopLevel.GetTopLevel(control);
+        if (top is not null && top.Bounds.Height > 1)
+            return top.Bounds.Height;
+        return 720;
     }
 
     private static Task AnimateDoubleAsync(int ms, Action<double> apply)
@@ -7737,6 +7875,50 @@ public class LiveDesktopAppWindow : Window
         if (!string.Equals(tb.Text ?? "", incoming, StringComparison.Ordinal))
             tb.Text = incoming;
         return true;
+    }
+
+    private void AbsorbTextFieldsIntoModel(object? msg)
+    {
+        var type = MessageTypeName(msg);
+        if (type is not ("login" or "signUp"))
+            return;
+        if (_model is null)
+            return;
+        foreach (var kv in _textFieldsByFocusKey.ToList())
+        {
+            var key = kv.Key;
+            var tb = kv.Value;
+            if (tb.Parent is null || TopLevel.GetTopLevel(tb) is null)
+            {
+                _textFieldsByFocusKey.Remove(key);
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(key)
+                || key.StartsWith("auto:", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var text = tb.Text ?? "";
+            var updated = _workspace.Interpreter.SendMessage(
+                _model, "at:putImmutable:", new StSymbol(key), text);
+            if (updated is not null)
+                _model = updated;
+        }
+    }
+
+    private static string? MessageTypeName(object? msg)
+    {
+        if (msg is StSymbol sym)
+            return sym.Name;
+        if (msg is Dictionary<object, object?> dict)
+        {
+            foreach (var kv in dict)
+            {
+                var k = kv.Key is StSymbol ks ? ks.Name : kv.Key?.ToString();
+                if (!string.Equals(k, "type", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                return kv.Value is StSymbol vs ? vs.Name : kv.Value?.ToString()?.TrimStart('#');
+            }
+        }
+        return msg?.ToString()?.TrimStart('#');
     }
 
     private void RegisterTextFieldFocusKey(TextBox tb, StWidgetNode node)

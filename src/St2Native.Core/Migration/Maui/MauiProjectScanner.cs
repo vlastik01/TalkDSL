@@ -98,6 +98,10 @@ public static class MauiProjectScanner
             }
 
             var csText = File.ReadAllText(csFile);
+            if (Regex.IsMatch(csText, @"\b(InsertPageBefore|PopToRootAsync)\b"))
+                project.UsesInsertPageNavigation = true;
+            if (Regex.IsMatch(csText, @"\bPushModalAsync\b"))
+                project.UsesModalNavigation = true;
             NoteRemovedMauiArtifacts(csText, rel, project);
 
             if (csFile.EndsWith(".xaml.cs", StringComparison.OrdinalIgnoreCase))
@@ -139,7 +143,10 @@ public static class MauiProjectScanner
 
             parsed.AppClassName = parsed.IsFlyoutPage
                 ? "MigratedFlyoutApp"
-                : BuildAppClassName(parsed.PageName, project.ProjectName);
+                : BuildAppClassName(
+                    parsed.PageName,
+                    project.ProjectName,
+                    project.UsesInsertPageNavigation || project.UsesModalNavigation);
             project.Pages.Add(parsed);
         }
 
@@ -496,10 +503,11 @@ public static class MauiProjectScanner
         }
     }
 
-    private static string BuildAppClassName(string pageName, string projectName)
+    private static string BuildAppClassName(string pageName, string projectName, bool insertPageNavigation)
     {
         var pascal = MauiNaming.ToPascalCase(pageName);
-        if (pascal.Equals("MainPage", StringComparison.OrdinalIgnoreCase))
+        // InsertPageBefore stacks keep MainPageApp so the shell can be {Project}App.
+        if (pascal.Equals("MainPage", StringComparison.OrdinalIgnoreCase) && !insertPageNavigation)
         {
             return projectName.EndsWith("App", StringComparison.Ordinal)
                 ? projectName

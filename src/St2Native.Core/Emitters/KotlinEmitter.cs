@@ -2252,8 +2252,12 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             // Conditional statements (`cond ifTrue: [ ... ]`, `ifFalse:`, `ifTrue:ifFalse:`)
             // Emit native Kotlin `if` so non-local `^` returns inside the block work cleanly!
-            if (TryTranspileConditionalStatement(stmt, out var condLines))
+            if (TryTranspileConditionalStatement(stmt, allowNonLocalReturn: !isLast, useReturnKeyword: true, out var condLines, out _))
+            {
+                if (isLast && condLines.Any(l => l.TrimStart().StartsWith("return ", StringComparison.Ordinal)))
+                    guaranteedReturn = true;
                 return condLines;
+            }
 
             // Assignment (`x := expr`)
             var assignIdx = FindTopLevelAssign(stmt);
@@ -2303,9 +2307,15 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
         private bool IsLocallyBound(string name)
             => _locals.Contains(name) || _params.Contains(name) || _ivars.Contains(name) || IsBlockParam(name);
 
-        private bool TryTranspileConditionalStatement(string stmt, out List<string> lines)
+        private bool TryTranspileConditionalStatement(
+            string stmt,
+            bool allowNonLocalReturn,
+            bool useReturnKeyword,
+            out List<string> lines,
+            out bool nestedEarlyReturn)
         {
             lines = new List<string>();
+            nestedEarlyReturn = false;
             if (FindTopLevelAssign(stmt) > 0) return false;
             var kwParts = SplitKeywordMessage(stmt);
             if (kwParts is null) return false;
@@ -2319,8 +2329,11 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "ifTrue:" && IsBracketBlock(argRaws[0]))
             {
                 lines.Add($"if (ssBool({condExpr})) {{");
-                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn, useReturnKeyword, out var early))
+                {
+                    if (early) nestedEarlyReturn = true;
                     lines.Add("    " + inner);
+                }
                 lines.Add("}");
                 return true;
             }
@@ -2328,8 +2341,11 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "ifFalse:" && IsBracketBlock(argRaws[0]))
             {
                 lines.Add($"if (!ssBool({condExpr})) {{");
-                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn, useReturnKeyword, out var early))
+                {
+                    if (early) nestedEarlyReturn = true;
                     lines.Add("    " + inner);
+                }
                 lines.Add("}");
                 return true;
             }
@@ -2337,11 +2353,17 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "ifTrue:ifFalse:" && IsBracketBlock(argRaws[0]) && IsBracketBlock(argRaws[1]))
             {
                 lines.Add($"if (ssBool({condExpr})) {{");
-                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn, useReturnKeyword, out var early))
+                {
+                    if (early) nestedEarlyReturn = true;
                     lines.Add("    " + inner);
+                }
                 lines.Add("} else {");
-                foreach (var inner in TranspileBlockStatements(argRaws[1], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                foreach (var inner in TranspileBlockStatements(argRaws[1], allowNonLocalReturn, useReturnKeyword, out var early))
+                {
+                    if (early) nestedEarlyReturn = true;
                     lines.Add("    " + inner);
+                }
                 lines.Add("}");
                 return true;
             }
@@ -2374,25 +2396,20 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
                 if (s.StartsWith('^'))
                 {
+                    // Even `ifFalse: [ ^ model ]` (caret is last in the inner block) is an early
+                    // return from the enclosing match: arm — lambdas cannot express that.
+                    hasEarlyReturn = true;
                     var expr = TranspileExpression(s[1..].Trim());
                     if (useReturnKeyword)
-                    {
                         result.Add($"return {expr}");
-                        if (!isLast) hasEarlyReturn = true;
-                    }
                     else if (isLast)
-                    {
                         result.Add(expr);
-                    }
                     else
-                    {
-                        hasEarlyReturn = true;
                         result.Add($"return {expr}");
-                    }
                 }
-                else if (TryTranspileConditionalStatement(s, out var nested))
+                else if (TryTranspileConditionalStatement(s, allowNonLocalReturn: !isLast, useReturnKeyword, out var nested, out var nestedEarly))
                 {
-                    if (nested.Any(l => l.TrimStart().StartsWith("return ", StringComparison.Ordinal)))
+                    if (nestedEarly || nested.Any(l => l.TrimStart().StartsWith("return ", StringComparison.Ordinal)))
                         hasEarlyReturn = true;
                     result.AddRange(nested);
                 }

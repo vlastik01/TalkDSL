@@ -293,6 +293,19 @@ public static class TalkDSLRuntime
         return sb.ToString();
     }
 
+    public static int IndexOf(object? collection, object? needle)
+    {
+        var list = CoerceList(collection);
+        var want = AsString(needle);
+        for (var i = 0; i < list.Count; i++)
+        {
+            var item = list[i];
+            if (Equals(item, needle) || string.Equals(AsString(item), want, StringComparison.Ordinal))
+                return i + 1;
+        }
+        return 0;
+    }
+
     public static int IndexOfSubstring(object? haystack, object? needle)
     {
         var at = AsString(haystack).IndexOf(AsString(needle), StringComparison.Ordinal);

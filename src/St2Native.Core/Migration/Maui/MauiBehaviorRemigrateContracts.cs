@@ -777,6 +777,84 @@ public static class MauiBehaviorRemigrateContracts
                 "DoughnutChart new"
             ],
             []),
+        new(
+            "InsertPageBeforeNavStack",
+            [
+                "pageKey:",
+                "NavStackChrome withNav:",
+                "focusKey: #username",
+                "#login ->",
+                "isPassword: true",
+                "match:"
+            ],
+            []),
+        new(
+            "LoginFlowLook",
+            [
+                "isPassword: true",
+                "HorizontalStack new",
+                "USERNAME",
+                "NAVIGATIONPAGE",
+                "Demo account: Xamarin / password",
+                "padding: '20,8,20,24'",
+                "fontFamily: 'MaterialIcons'"
+            ],
+            []),
+        new(
+            "PushModalPage",
+            [
+                "items inject:",
+                "into: [ :col :item |",
+                "#pushModal",
+                "match:",
+                "Jane Doe",
+                "dismissButtonClicked",
+                "item at: #name",
+                "#page ->",
+                "ModalPageChrome withModal:",
+                "withModalPop:",
+                "modalPopFinished",
+                "applyToPage:",
+                "modalSlideUp"
+            ],
+            ["pushModal", "modalPopFinished"]),
+        new(
+            "ModalPageChrome",
+            [
+                "ModalPageChrome class >> withModal:",
+                "withModalPop:",
+                "applyToPage:",
+                "Anim modalSlideUp",
+                "Anim modalSlideDown",
+                "Cmd animate: #modalPage",
+                "Cmd delay: 320"
+            ],
+            []),
+        new(
+            "VerticalOptionsCenter",
+            [
+                "verticalAlignment: #center"
+            ],
+            []),
+        new(
+            "AutoStarAutoGridRow",
+            [
+                "DockPanel new",
+                "dock: #left",
+                "dock: #right",
+                "spacing: 14",
+                "Jane Doe"
+            ],
+            []),
+        new(
+            "SizedCardZeroPadding",
+            [
+                "width: 44",
+                "height: 44",
+                "padding: 0",
+                "JD"
+            ],
+            []),
     ];
 
     /// <summary>

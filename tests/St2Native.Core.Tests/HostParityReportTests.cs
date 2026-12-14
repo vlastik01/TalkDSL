@@ -32,4 +32,18 @@ public class HostParityReportTests
         Assert.True(slide.Kotlin);
         Assert.False(slide.IsGap);
     }
+
+    [Fact]
+    public void Card_background_brush_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var brush = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "CardBackgroundBrush");
+        Assert.True(brush.Live);
+        Assert.True(brush.Swift);
+        Assert.True(brush.Kotlin);
+        Assert.False(brush.IsGap);
+    }
 }

@@ -1865,7 +1865,12 @@ public struct TalkDSLWidgetView: View {
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
             base = AnyView(HStack(alignment: .center, spacing: spacing) {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                    renderNode(child)
+                    let fixedW = child.props["width"] != nil || child.kind == "Image" || child.kind == "Button"
+                    if fixedW {
+                        renderNode(child)
+                    } else {
+                        renderNode(child).frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             })
         case "Overlay":
@@ -2113,7 +2118,19 @@ public struct TalkDSLWidgetView: View {
         if fillWidth {
             styled = AnyView(styled.frame(maxWidth: .infinity, alignment: .leading))
         }
-        if let bg = ssColor(node.props["backgroundColor"] ?? nil) {
+        if let start = ssColor(node.props["backgroundBrushStart"] ?? node.props["fillStart"] ?? nil),
+           let end = ssColor(node.props["backgroundBrushEnd"] ?? node.props["fillEnd"] ?? nil) {
+            let kind = ssAsString(node.props["fillKind"] ?? node.props["backgroundBrushKind"] ?? "").lowercased()
+            if kind.contains("radial") {
+                styled = AnyView(styled.background(
+                    RadialGradient(colors: [start, end], center: .center, startRadius: 0, endRadius: 240)
+                ))
+            } else {
+                styled = AnyView(styled.background(
+                    LinearGradient(colors: [start, end], startPoint: .topLeading, endPoint: .bottomTrailing)
+                ))
+            }
+        } else if let bg = ssColor(node.props["backgroundColor"] ?? nil) {
             styled = AnyView(styled.background(bg))
         } else if isButton {
             styled = AnyView(styled.background(Color.clear))

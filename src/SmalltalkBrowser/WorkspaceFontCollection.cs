@@ -14,6 +14,7 @@ namespace SmalltalkBrowser;
 internal sealed class WorkspaceFontCollection : FontCollectionBase
 {
     public const string SchemeKey = "fonts:TalkDSLWorkspace";
+    public const string AliasesFileName = "font-aliases.txt";
 
     private static readonly object Gate = new();
     private static string? s_registeredRoot;
@@ -24,11 +25,18 @@ internal sealed class WorkspaceFontCollection : FontCollectionBase
     private readonly Dictionary<string, string> _aliasToFamily =
         new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly Dictionary<string, List<string>> _fileAliases =
+        new(StringComparer.OrdinalIgnoreCase);
+
     private WorkspaceFontCollection(IEnumerable<string> directories)
-        => _directories = directories
+    {
+        _directories = directories
             .Where(Directory.Exists)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+        foreach (var directory in _directories)
+            LoadAliasFile(directory);
+    }
 
     public override Uri Key { get; } = new(SchemeKey, UriKind.Absolute);
     public override int Count => _fontFamilies.Count;
@@ -195,6 +203,45 @@ internal sealed class WorkspaceFontCollection : FontCollectionBase
         var under = leafName.IndexOf('_');
         if (under > 0)
             Add(leafName[..under]);
+
+        // MAUI AddFont("MaterialIconsRound-Regular.otf", "MaterialIcons") — PUA glyphs
+        // vanish if Live only knows the file stem.
+        if (leafName.StartsWith("MaterialIcons", StringComparison.OrdinalIgnoreCase) ||
+            familyName.StartsWith("Material Icons", StringComparison.OrdinalIgnoreCase))
+            Add("MaterialIcons");
+
+        if (_fileAliases.TryGetValue(leafName, out var aliases))
+        {
+            foreach (var alias in aliases)
+                Add(alias);
+        }
+    }
+
+    private void LoadAliasFile(string directory)
+    {
+        var path = Path.Combine(directory, AliasesFileName);
+        if (!File.Exists(path))
+            return;
+        foreach (var raw in File.ReadAllLines(path))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#') || line.StartsWith("//"))
+                continue;
+            var eq = line.IndexOf('=');
+            if (eq <= 0)
+                continue;
+            var alias = line[..eq].Trim();
+            var leaf = Path.GetFileNameWithoutExtension(line[(eq + 1)..].Trim());
+            if (string.IsNullOrWhiteSpace(alias) || string.IsNullOrWhiteSpace(leaf))
+                continue;
+            if (!_fileAliases.TryGetValue(leaf, out var list))
+            {
+                list = new List<string>();
+                _fileAliases[leaf] = list;
+            }
+            if (!list.Contains(alias, StringComparer.OrdinalIgnoreCase))
+                list.Add(alias);
+        }
     }
 
     private void AddGlyphTypeface(IGlyphTypeface glyphTypeface)

@@ -35,10 +35,11 @@ public class MauiBehaviorRemigrateContractTests
             WriteMinimalFixture(mauiDir, subject);
 
             var result = MauiMigrator.Migrate(mauiDir, outDir);
-            var sharedPath = Directory.EnumerateFiles(Path.Combine(outDir, "Shared"), "*.st")
-                .FirstOrDefault();
-            Assert.NotNull(sharedPath);
-            var shared = File.ReadAllText(sharedPath!);
+            var sharedDir = Path.Combine(outDir, "Shared");
+            var sharedFiles = Directory.EnumerateFiles(sharedDir, "*.st").OrderBy(f => f).ToList();
+            Assert.NotEmpty(sharedFiles);
+            // Helpers (ModalPageChrome.st / Anim.st / NavStackChrome.st) sit beside the app .st.
+            var shared = string.Join("\n", sharedFiles.Select(File.ReadAllText));
 
             foreach (var needle in contract.RequiredSubstrings)
             {
@@ -162,6 +163,13 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ColorTo", subjects);
         Assert.Contains("BugBoard", subjects);
         Assert.Contains("LifeBoard", subjects);
+        Assert.Contains("InsertPageBeforeNavStack", subjects);
+        Assert.Contains("LoginFlowLook", subjects);
+        Assert.Contains("PushModalPage", subjects);
+        Assert.Contains("VerticalOptionsCenter", subjects);
+        Assert.Contains("AutoStarAutoGridRow", subjects);
+        Assert.Contains("SizedCardZeroPadding", subjects);
+        Assert.Contains("ModalPageChrome", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -3152,6 +3160,197 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic partial class ImageAspectFillPage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
+            "LoginFlowLook" => (
+                "LoginPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.LoginPage"
+                             Title="Login">
+                    <ScrollView>
+                        <Grid Style="{StaticResource DemoLayout}" RowDefinitions="Auto,Auto">
+                            <VerticalStackLayout>
+                                <Label Text="NavigationPage · InsertPageBefore" Style="{StaticResource Eyebrow}" />
+                                <Label Text="Login" Style="{StaticResource Title1}" />
+                            </VerticalStackLayout>
+                            <VerticalStackLayout Grid.Row="1">
+                                <Label Text="Username" Style="{StaticResource SectionHeader}" />
+                                <Entry x:Name="usernameEntry" Placeholder="username" />
+                                <Label Text="Password" Style="{StaticResource SectionHeader}" />
+                                <Entry x:Name="passwordEntry" IsPassword="true" Placeholder="password" />
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                                    <Label Text="{x:Static local:MaterialIcons.Key}"
+                                           Style="{StaticResource Icon}" />
+                                    <Label Grid.Column="1">
+                                        <Label.FormattedText>
+                                            <FormattedString>
+                                                <Span Text="Demo account: " />
+                                                <Span Text="{x:Static local:Constants.Username}" />
+                                                <Span Text=" / " />
+                                                <Span Text="{x:Static local:Constants.Password}" />
+                                            </FormattedString>
+                                        </Label.FormattedText>
+                                    </Label>
+                                </Grid>
+                            </VerticalStackLayout>
+                        </Grid>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class LoginPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "VerticalOptionsCenter" => (
+                "CenterPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.CenterPage">
+                    <Label Text="Hi" VerticalOptions="Center" />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class CenterPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "AutoStarAutoGridRow" => (
+                "RowPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.RowPage"
+                             x:DataType="local:RowPageViewModel">
+                    <Grid ColumnDefinitions="Auto,*,Auto"
+                          ColumnSpacing="14"
+                          Padding="20,5">
+                        <Border WidthRequest="44" HeightRequest="44" />
+                        <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                            <Label Text="{Binding Name}" />
+                            <Label Text="{Binding Occupation}" />
+                        </VerticalStackLayout>
+                        <Label Grid.Column="2" Text=">" VerticalOptions="Center" />
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public class RowPageViewModel
+                {
+                    public string Name { get; set; } = "Jane Doe";
+                    public string Occupation { get; set; } = "Developer";
+                }
+                """),
+
+            "SizedCardZeroPadding" => (
+                "AvatarPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.AvatarPage">
+                    <Border WidthRequest="44" HeightRequest="44" StrokeThickness="0">
+                        <Label Text="JD" HorizontalTextAlignment="Center" VerticalTextAlignment="Center" />
+                    </Border>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class AvatarPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            // Catalog helper files are asserted via Shared after migrate copies them.
+            "ModalPageChrome" => (
+                "MainPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.MainPage">
+                    <CollectionView SelectionChanged="OnSelectionChanged">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <Label Text="{Binding Name}" />
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class MainPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    async void OnSelectionChanged(object? sender, Microsoft.Maui.Controls.SelectionChangedEventArgs e)
+                    {
+                        await Navigation.PushModalAsync(new DetailPage());
+                    }
+                    void Seed()
+                    {
+                        _ = new Contact { Name = "Jane Doe", Age = 30 };
+                    }
+                }
+                """),
+
+            "PushModalPage" => (
+                "MainPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.MainPage">
+                    <CollectionView SelectionChanged="OnSelectionChanged">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <Label Text="{Binding Name}" />
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class MainPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    public MainPage()
+                    {
+                        InitializeComponent();
+                    }
+
+                    async void OnSelectionChanged(object? sender, Microsoft.Maui.Controls.SelectionChangedEventArgs e)
+                    {
+                        await Navigation.PushModalAsync(new DetailPage());
+                    }
+                }
+                """),
+
+            "InsertPageBeforeNavStack" => (
+                "LoginPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.LoginPage"
+                             Title="Login">
+                    <ScrollView>
+                        <VerticalStackLayout>
+                            <Entry x:Name="usernameEntry" Placeholder="username" />
+                            <Entry x:Name="passwordEntry" IsPassword="true" Placeholder="password" />
+                            <Button Text="Login" Clicked="OnLoginButtonClicked" />
+                            <Label x:Name="messageLabel" />
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class LoginPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    async void OnLoginButtonClicked(object? sender, EventArgs e)
+                    {
+                        Navigation.InsertPageBefore(new MainPage(), this);
+                        await Navigation.PopAsync();
+                    }
+                }
+                """),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 
@@ -3162,10 +3361,167 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("RotateToAsync", StringComparison.Ordinal) ||
             subject.Equals("ColorTo", StringComparison.Ordinal) ||
             subject.Equals("BugBoard", StringComparison.Ordinal) ||
-            subject.Equals("LifeBoard", StringComparison.Ordinal))
-            File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);
+            subject.Equals("LifeBoard", StringComparison.Ordinal) ||
+            subject.Equals("InsertPageBeforeNavStack", StringComparison.Ordinal) ||
+            subject.Equals("LoginFlowLook", StringComparison.Ordinal) ||
+            subject.Equals("PushModalPage", StringComparison.Ordinal) ||
+            subject.Equals("VerticalOptionsCenter", StringComparison.Ordinal) ||
+            subject.Equals("AutoStarAutoGridRow", StringComparison.Ordinal) ||
+            subject.Equals("SizedCardZeroPadding", StringComparison.Ordinal) ||
+            subject.Equals("ModalPageChrome", StringComparison.Ordinal))
+        {
+            if (subject.Equals("AutoStarAutoGridRow", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "RowPage.xaml.cs"),
+                    "namespace Test;\npublic partial class RowPage : Microsoft.Maui.Controls.ContentPage { }\n");
+                File.WriteAllText(Path.Combine(mauiDir, "RowPageViewModel.cs"), vm);
+            }
+            else
+                File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);
+        }
         else
             File.WriteAllText(Path.Combine(mauiDir, pageName.Replace("Page", "ViewModel") + ".cs"), vm);
+
+        if (subject.Equals("LoginFlowLook", StringComparison.Ordinal))
+        {
+            var stylesDir = Path.Combine(mauiDir, "Resources", "Styles");
+            Directory.CreateDirectory(stylesDir);
+            File.WriteAllText(Path.Combine(stylesDir, "Styles.xaml"),
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                    <Style TargetType="Label">
+                        <Setter Property="TextColor" Value="#17151F" />
+                        <Setter Property="FontFamily" Value="InterRegular" />
+                        <Setter Property="FontSize" Value="16" />
+                    </Style>
+                    <Style x:Key="Title1" TargetType="Label">
+                        <Setter Property="FontFamily" Value="InterBold" />
+                        <Setter Property="FontSize" Value="28" />
+                    </Style>
+                    <Style x:Key="Eyebrow" TargetType="Label">
+                        <Setter Property="FontFamily" Value="InterSemiBold" />
+                        <Setter Property="FontSize" Value="12" />
+                        <Setter Property="TextTransform" Value="Uppercase" />
+                        <Setter Property="TextColor" Value="#512BD4" />
+                    </Style>
+                    <Style x:Key="SectionHeader" TargetType="Label">
+                        <Setter Property="FontFamily" Value="InterSemiBold" />
+                        <Setter Property="FontSize" Value="13" />
+                        <Setter Property="TextTransform" Value="Uppercase" />
+                    </Style>
+                    <Style x:Key="Icon" TargetType="Label">
+                        <Setter Property="FontFamily" Value="MaterialIcons" />
+                    </Style>
+                    <Style x:Key="DemoLayout" TargetType="Grid">
+                        <Setter Property="Padding" Value="20,8,20,24" />
+                        <Setter Property="RowSpacing" Value="16" />
+                    </Style>
+                </ResourceDictionary>
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "Constants.cs"),
+                """
+                namespace Test;
+                public static class Constants
+                {
+                    public const string Username = "Xamarin";
+                    public const string Password = "password";
+                }
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "MaterialIcons.cs"),
+                """
+                namespace Test;
+                public static class MaterialIcons
+                {
+                    public const string Key = "\ue73c";
+                }
+                """);
+        }
+
+        if (subject.Equals("PushModalPage", StringComparison.Ordinal) ||
+            subject.Equals("ModalPageChrome", StringComparison.Ordinal))
+        {
+            File.WriteAllText(Path.Combine(mauiDir, "DetailPage.xaml"),
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.DetailPage">
+                    <VerticalStackLayout>
+                        <Label Text="{Binding Name}" />
+                        <Button Text="Dismiss" Clicked="OnDismissButtonClicked" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "DetailPage.xaml.cs"),
+                """
+                namespace Test;
+                public partial class DetailPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    async void OnDismissButtonClicked(object? sender, System.EventArgs e)
+                    {
+                        await Navigation.PopModalAsync();
+                    }
+                }
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "Contact.cs"),
+                """
+                namespace Test;
+                public class Contact
+                {
+                    public string Name { get; set; } = "";
+                    public int Age { get; set; }
+                }
+                """);
+            File.AppendAllText(Path.Combine(mauiDir, "MainPage.xaml.cs"),
+                """
+
+                namespace Test
+                {
+                    public partial class MainPage
+                    {
+                        void Seed()
+                        {
+                            var contacts = new System.Collections.Generic.List<Contact>();
+                            contacts.Add(new Contact { Name = "Jane Doe", Age = 30 });
+                        }
+                    }
+                }
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "App.xaml.cs"),
+                """
+                namespace Test;
+                public partial class App : Microsoft.Maui.Controls.Application
+                {
+                    protected override Window CreateWindow(IActivationState? activationState)
+                        => new Window(new MainPage());
+                }
+                """);
+        }
+
+        if (subject.Equals("InsertPageBeforeNavStack", StringComparison.Ordinal))
+        {
+            File.WriteAllText(Path.Combine(mauiDir, "MainPage.xaml"),
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.MainPage"
+                             Title="Main Page">
+                    <Label Text="Welcome" />
+                </ContentPage>
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "App.xaml.cs"),
+                """
+                namespace Test;
+                public partial class App : Microsoft.Maui.Controls.Application
+                {
+                    protected override Window CreateWindow(IActivationState? activationState)
+                        => new Window(new NavigationPage(new LoginPage()));
+                }
+                """);
+        }
 
         if (subject.Equals("FadeToAsync", StringComparison.Ordinal) ||
             subject.Equals("RotateToAsync", StringComparison.Ordinal))

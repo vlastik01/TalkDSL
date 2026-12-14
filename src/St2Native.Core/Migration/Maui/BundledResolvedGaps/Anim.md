@@ -84,6 +84,16 @@ Anim class >> slideInFromLeft [
     "NavigationPage pop — leading-edge enter."
     ^ #{ #kind -> #slideInFromLeft. #ms -> 320. #easing -> #CubicOut }
 ]
+
+Anim class >> modalSlideUp [
+    "PushModalAsync — full-height slide up (#to 0 → host Bounds.Height)."
+    ^ #{ #kind -> #slideUp. #to -> 0. #ms -> 320. #easing -> #CubicOut }
+]
+
+Anim class >> modalSlideDown [
+    "PopModalAsync — full-height slide down before the list returns."
+    ^ #{ #kind -> #slideDown. #to -> 0. #ms -> 320. #easing -> #CubicOut }
+]
 ```
 
 Host kinds also used by BotAnim demos (`RotateToAsync` / `ScaleToAsync` / `TranslateToAsync`): `#rotateTo`, `#translateTo`, `#parallel`, `#sequence` (Live `PlayWidgetAnimationCoreAsync`).

@@ -116,6 +116,12 @@ public class AndroidDeployEmissionTests
         Assert.Contains("starPool", compose, StringComparison.Ordinal);
         Assert.Contains("ssResolveIdiomValue", kotlin, StringComparison.Ordinal);
         Assert.Contains("smallestScreenWidthDp < 600", activity, StringComparison.Ordinal);
+        Assert.Contains("Brush.linearGradient", compose, StringComparison.Ordinal);
+        Assert.Contains("backgroundBrushStart", compose, StringComparison.Ordinal);
+        Assert.Contains("flexShare", compose, StringComparison.Ordinal);
+        // match: arms with `^` become fun(): Any?; last ifTrue:ifFalse: expr must return (LoginNavigation installDebug).
+        Assert.Contains("fun(): Any?", kotlin, StringComparison.Ordinal);
+        Assert.Contains("return ssSend(this, \"withNavModel\"", kotlin, StringComparison.Ordinal);
 
         Assert.Contains("class TalkDSLClassRef", swift, StringComparison.Ordinal);
         Assert.Contains("func ssNew(", swift, StringComparison.Ordinal);
@@ -203,7 +209,19 @@ DeployProbeApp >> remember: loc [
 
 DeployProbeApp >> update: msg model: model [
     <protocol: 'mvu-lifecycle'>
-    ^ model
+    ^ msg match: #{
+        #login -> [
+            | next |
+            ((model at: #ok) = true) ifFalse: [ ^ model ].
+            ((model at: #ok) = true)
+                ifTrue: [
+                    next := model.
+                    self withNav: #pop model: next
+                ]
+                ifFalse: [ model ]
+        ].
+        #_ -> [ model ]
+    }
 ]
 
 DeployProbeApp >> pageClass: name [

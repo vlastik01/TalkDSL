@@ -65,6 +65,15 @@ public sealed class MauiXamlNode
     public int GridColumn { get; set; }
     public bool HasItemTemplate { get; set; }
 
+    /// <summary>CollectionView/ListView item template root (DataTemplate unwrapped).</summary>
+    public MauiXamlNode? ItemTemplate { get; set; }
+
+    /// <summary>CollectionView.Header visual root.</summary>
+    public MauiXamlNode? Header { get; set; }
+
+    /// <summary>CollectionView.Footer visual root.</summary>
+    public MauiXamlNode? Footer { get; set; }
+
     /// <summary>Visual-state key on the MVU model when VSM was hoisted for this control.</summary>
     public string? VisualStateModelKey { get; set; }
 
@@ -291,6 +300,11 @@ public sealed class MauiProjectInfo
     public List<string> PlatformFiles { get; } = new();
     public List<string> RemovedMauiHandlers { get; } = new();
     public bool UsesFlyoutChrome { get; set; }
+    /// <summary>MAUI <c>InsertPageBefore</c> / <c>PopToRootAsync</c> login-style NavigationPage stack.</summary>
+    public bool UsesInsertPageNavigation { get; set; }
+
+    /// <summary>MAUI <c>PushModalAsync</c> full-page modal (not a centered popup).</summary>
+    public bool UsesModalNavigation { get; set; }
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
     public MauiStyleCatalog? StyleCatalog { get; set; }
     public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
