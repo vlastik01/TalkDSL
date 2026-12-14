@@ -121,12 +121,12 @@ Anim class >> slideInFromLeft [
 
 Anim class >> modalSlideUp [
     <protocol: 'animation'>
-    "PushModalAsync — full-height slide up (#to 0 → host uses Bounds.Height)."
+    "PushModalAsync — opaque full-height slide up (#to 0 → host Bounds.Height; no fade)."
     ^ #{ #kind -> #slideUp. #to -> 0. #ms -> 320. #easing -> #CubicOut }
 ]
 
 Anim class >> modalSlideDown [
     <protocol: 'animation'>
-    "PopModalAsync — full-height slide down before the list returns."
+    "PopModalAsync — opaque full-height slide down (list stays under via stackBase:)."
     ^ #{ #kind -> #slideDown. #to -> 0. #ms -> 320. #easing -> #CubicOut }
 ]

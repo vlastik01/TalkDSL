@@ -94,12 +94,15 @@ internal static class TalkDSLModalPageEmitter
         appSb.AppendLine();
         appSb.AppendLine($"{shellName} >> view: model dispatch: dispatch [");
         appSb.AppendLine("    <protocol: 'ui-views'>");
-        appSb.AppendLine("    | page |");
+        appSb.AppendLine("    | page base |");
+        appSb.AppendLine("    \"MAUI PushModalAsync keeps the list under the sliding modal page.\"");
+        appSb.AppendLine($"    base := {entry.AppClassName} new view: model dispatch: dispatch.");
         appSb.AppendLine("    page := model at: #page.");
-        appSb.AppendLine("    ^ (page asString) match: #{");
-        appSb.AppendLine($"        #{detailKey} -> [ ModalPageChrome applyToPage: ({modal.AppClassName} new view: model dispatch: dispatch) model: model ].");
-        appSb.AppendLine($"        #_ -> [ {entry.AppClassName} new view: model dispatch: dispatch ]");
-        appSb.AppendLine("    }");
+        appSb.AppendLine($"    ((page asString) = '{detailKey}') ifFalse: [ ^ base ].");
+        appSb.AppendLine("    ^ ModalPageChrome");
+        appSb.AppendLine("        stackBase: base");
+        appSb.AppendLine($"        modal: ({modal.AppClassName} new view: model dispatch: dispatch)");
+        appSb.AppendLine("        model: model");
         appSb.AppendLine("]");
 
         entryClassName = shellName;

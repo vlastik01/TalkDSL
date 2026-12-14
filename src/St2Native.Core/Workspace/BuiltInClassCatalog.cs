@@ -333,7 +333,10 @@ public static class BuiltInClassCatalog
                     "model"),
                 M("ModalPageChrome", "applyToPage:model:", "modal-navigation", isClassSide: true,
                     "\"Wrap the modal page root with animationKey: / animate:.\"\n    ^ self",
-                    "page", "model")
+                    "page", "model"),
+                M("ModalPageChrome", "stackBase:modal:model:", "modal-navigation", isClassSide: true,
+                    "\"MAUI PushModalAsync: Overlay with base page under the sliding modal (opaque, no scrim).\"\n    ^ self",
+                    "basePage", "modalPage", "model")
             }),
 
         new(

@@ -1,5 +1,7 @@
 # Migration gap — PushModalPage
 
+Shell `view:` keeps the list under the modal with `ModalPageChrome stackBase:modal:model:` (MAUI `PushModalAsync` does not replace the underlying page).
+
 - **Category:** `Navigation`
 - **Source:** `Navigation.PushModalAsync` / `PopModalAsync`
 - **Message:** Modal page was not a declarative page swap.
@@ -33,7 +35,7 @@
 
 ## Host / emitter notes
 
-`TalkDSLModalPageEmitter` writes the shell. `view:dispatch:` is a `match:` on `#page` (`#detail` shows the modal page wrapped with `ModalPageChrome applyToPage:model:`, `#_` the list). Open slides up; dismiss slides down then `#modalPopFinished` returns to the list. See `ModalPageChrome.md`.
+`TalkDSLModalPageEmitter` writes the shell. `view:dispatch:` keeps the list under the modal with `ModalPageChrome stackBase:modal:model:` (Overlay) — same as MAUI `PushModalAsync`. Open slides up; dismiss slides down then `#modalPopFinished` returns to the list. Live full-page `#slideUp` / `#slideDown` stay opaque. See `ModalPageChrome.md`.
 
 `TalkDSLMvuEmitter` turns `CollectionView.ItemTemplate` into `itemRows:` / `itemRow:`. `{Binding Name}` becomes `item at: #name`. Row `onTap:` dispatches `#pushModal` with the item dictionary:
 

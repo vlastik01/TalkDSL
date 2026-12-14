@@ -2,7 +2,8 @@
 
 - **Category:** `Navigation`
 - **Status:** Resolved (bundled catalog). Copy `Shared/ModalPageChrome.st` and `Shared/Anim.st` into any PushModalAsync MVU app.
-- **Host:** Live plays `#slideUp` / `#slideDown` on `animationKey: #modalPage` via `Cmd animate:`. `#to -> 0` uses the page height (full-screen modal). Dismiss keeps the modal page until `#modalPopFinished` after 320 ms.
+- **Host:** Live plays `#slideUp` / `#slideDown` on `animationKey: #modalPage` via `Cmd animate:`. `#to -> 0` uses the page height (full-screen modal) and stays **opaque** (no fade) — same as MAUI `PushModalAsync` / `PopModalAsync`. Dismiss keeps the modal page until `#modalPopFinished` after 320 ms.
+- **Stacking:** Shell `view:` must keep the underlying page via `stackBase:modal:model:` (Overlay). Replacing the tree with only the modal leaves a blank host behind the slide.
 
 ## Implemented Smalltalk
 
@@ -40,6 +41,14 @@ ModalPageChrome class >> applyToPage: page model: model [
         animate: (self modalAnimFor: model);
         yourself
 ].
+
+ModalPageChrome class >> stackBase: basePage modal: modalPage model: model [
+    "MAUI PushModalAsync keeps the underlying page; slide the modal over it (opaque, no scrim)."
+    ^ Overlay new
+        add: basePage;
+        add: (self applyToPage: modalPage model: model);
+        yourself
+].
 ```
 
-App `init` includes `#modalTransition -> #none`. Open handlers call `ModalPageChrome withModal: #push model: …`. Dismiss / pop call `withModalPop:` (do not flip `#page` yet). `#modalPopFinished` sets `#page` back to the list and `#modalTransition -> #none`. Shell `view:` wraps the modal page with `applyToPage:model:`.
+App `init` includes `#modalTransition -> #none`. Open handlers call `ModalPageChrome withModal: #push model: …`. Dismiss / pop call `withModalPop:` (do not flip `#page` yet). `#modalPopFinished` sets `#page` back to the list and `#modalTransition -> #none`. Shell `view:` uses `stackBase:modal:model:` so the list stays under the sliding modal.

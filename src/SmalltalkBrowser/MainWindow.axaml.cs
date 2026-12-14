@@ -1101,56 +1101,7 @@ public class LiveDesktopAppWindow : Window
             _workspace.Interpreter.Debugger.ResetStepState(force: true);
             RenderCurrentModel();
             _effectRunner.Execute(initialCmd);
-            if (string.Equals(
-                    Environment.GetEnvironmentVariable("TALKDSL_DEMO_MODAL"),
-                    "1",
-                    StringComparison.Ordinal))
-                _ = RunModalSlideDemoAsync();
         });
-    }
-
-    /// <summary>
-    /// Visual smoke for PushModalAsync chrome: open (slide up) then dismiss (slide down).
-    /// Enable with <c>TALKDSL_DEMO_MODAL=1</c>.
-    /// </summary>
-    private async Task RunModalSlideDemoAsync()
-    {
-        try
-        {
-            // Hold on the list long enough for a screencapture burst to arm.
-            await Task.Delay(1500).ConfigureAwait(false);
-            if (_isClosed) return;
-            object? contact = null;
-            if (_model is Dictionary<object, object?> dict)
-            {
-                foreach (var kv in dict)
-                {
-                    var key = kv.Key is StSymbol s ? s.Name : kv.Key?.ToString();
-                    if (!string.Equals(key, "contacts", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(key, "items", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    if (kv.Value is System.Collections.IList list && list.Count > 0)
-                        contact = list[0];
-                    break;
-                }
-            }
-
-            if (contact is null) return;
-            EnqueueMvuWork(() => DispatchMessage(new Dictionary<object, object?>
-            {
-                [new StSymbol("type")] = new StSymbol("openContact"),
-                [new StSymbol("value")] = contact
-            }));
-
-            // Settled modal for ~2s, then dismiss (320ms slideDown + modalPopFinished).
-            await Task.Delay(2200).ConfigureAwait(false);
-            if (_isClosed) return;
-            EnqueueMvuWork(() => DispatchMessage(new StSymbol("dismissButtonClicked")));
-        }
-        catch
-        {
-            // Demo only — never break Live.
-        }
     }
 
     /// <summary>
@@ -3698,13 +3649,15 @@ public class LiveDesktopAppWindow : Window
             case "slideup":
             {
                 // #to 0 (Anim modalSlideUp) → full page height; small widgets pass an explicit px.
+                // MAUI PushModalAsync: opaque page slides over the page underneath (no fade).
                 TryGetAnimDictString(rawSpec, "easing", out var slideUpEasing);
-                var fromOffset = Math.Abs(to) < 1 ? ResolveSlideHeight(control) : Math.Abs(to);
+                var fullPage = Math.Abs(to) < 1;
+                var fromOffset = fullPage ? ResolveSlideHeight(control) : Math.Abs(to);
                 await AnimateSlideAsync(
                     control,
                     fromY: fromOffset,
                     toY: 0,
-                    fromOpacity: 0,
+                    fromOpacity: fullPage ? 1 : 0,
                     toOpacity: 1,
                     ms,
                     slideUpEasing).ConfigureAwait(true);
@@ -3712,14 +3665,16 @@ public class LiveDesktopAppWindow : Window
             }
             case "slidedown":
             {
+                // MAUI PopModalAsync: opaque page slides down; list stays visible underneath.
                 TryGetAnimDictString(rawSpec, "easing", out var slideDownEasing);
-                var toOffset = Math.Abs(to) < 1 ? ResolveSlideHeight(control) : Math.Abs(to);
+                var fullPage = Math.Abs(to) < 1;
+                var toOffset = fullPage ? ResolveSlideHeight(control) : Math.Abs(to);
                 await AnimateSlideAsync(
                     control,
                     fromY: GetCurrentTranslateY(control),
                     toY: toOffset,
-                    fromOpacity: control.Opacity,
-                    toOpacity: 0,
+                    fromOpacity: fullPage ? 1 : control.Opacity,
+                    toOpacity: fullPage ? 1 : 0,
                     ms,
                     slideDownEasing).ConfigureAwait(true);
                 break;
@@ -4289,6 +4244,10 @@ public class LiveDesktopAppWindow : Window
         string? easingName = null)
     {
         var tt = EnsureTranslateTransform(control);
+        // Snap to the off-screen / start pose before the first paint of the tween (MAUI modal).
+        tt.Y = fromY;
+        control.Opacity = fromOpacity;
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
         await AnimateDoubleAsync(ms, t =>
         {
             var eased = ApplyEasing(easingName, t);

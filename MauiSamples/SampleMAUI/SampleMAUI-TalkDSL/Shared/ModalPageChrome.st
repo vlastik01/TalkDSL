@@ -60,3 +60,12 @@ ModalPageChrome class >> applyToPage: page model: model [
         animate: (self modalAnimFor: model);
         yourself
 ]
+
+ModalPageChrome class >> stackBase: basePage modal: modalPage model: model [
+    <protocol: 'modal-navigation'>
+    "MAUI PushModalAsync keeps the underlying page; slide the modal over it (opaque, no scrim)."
+    ^ Overlay new
+        add: basePage;
+        add: (self applyToPage: modalPage model: model);
+        yourself
+]

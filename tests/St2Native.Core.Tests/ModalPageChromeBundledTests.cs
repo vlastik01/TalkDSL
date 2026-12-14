@@ -33,8 +33,11 @@ public class ModalPageChromeBundledTests
         Assert.Contains("modalSlideDown", animMd, StringComparison.Ordinal);
         Assert.Contains("#ms -> 320", animMd, StringComparison.Ordinal);
         Assert.Contains("ModalPageChrome class >> applyToPage:", templateSt, StringComparison.Ordinal);
+        Assert.Contains("stackBase: basePage modal: modalPage model: model", templateSt, StringComparison.Ordinal);
+        Assert.Contains("Overlay new", templateSt, StringComparison.Ordinal);
         Assert.Contains("Cmd animate: #modalPage", templateSt, StringComparison.Ordinal);
         Assert.Contains("modalPopFinished", templateSt, StringComparison.Ordinal);
+        Assert.Contains("stackBase:modal:model:", modalMd, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -44,5 +47,6 @@ public class ModalPageChromeBundledTests
         Assert.Contains(def!.Methods, m => m.Selector == "withModal:model:");
         Assert.Contains(def.Methods, m => m.Selector == "withModalPop:");
         Assert.Contains(def.Methods, m => m.Selector == "applyToPage:model:");
+        Assert.Contains(def.Methods, m => m.Selector == "stackBase:modal:model:");
     }
 }
