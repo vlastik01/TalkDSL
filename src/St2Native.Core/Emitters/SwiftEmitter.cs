@@ -1691,6 +1691,54 @@ private func ssCarouselPageForPosition(_ position: Int, _ dotCount: Int, _ pageC
     return Int((Double(position) * Double(pageCount - 1) / Double(dotCount - 1)).rounded())
 }
 
+/// HOST_PARITY: GraphicsViewAnalogClock — ControlGallery GraphicsDrawable (live time).
+private struct SsAnalogClock: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { context in
+            Canvas { ctx, size in
+                let now = context.date
+                let cx = size.width / 2
+                let cy = size.height / 2
+                let scale = min(size.width, size.height) / 200
+                let mark = Color(red: 140/255, green: 135/255, blue: 159/255)
+                let hand = Color(red: 23/255, green: 21/255, blue: 31/255)
+                let second = Color(red: 244/255, green: 63/255, blue: 94/255)
+                for angle in stride(from: 0, to: 360, by: 6) {
+                    let r: CGFloat = angle % 30 == 0 ? 4 : 2
+                    var t = CGAffineTransform.identity
+                        .translatedBy(x: cx, y: cy)
+                        .scaledBy(x: scale, y: scale)
+                        .rotated(by: CGFloat(angle) * .pi / 180)
+                    let pt = CGPoint(x: 0, y: -90).applying(t)
+                    let rect = CGRect(x: pt.x - r * scale, y: pt.y - r * scale, width: r * 2 * scale, height: r * 2 * scale)
+                    ctx.fill(Path(ellipseIn: rect), with: .color(mark))
+                }
+                func handPath(_ degrees: Double, _ y0: CGFloat, _ y1: CGFloat) -> Path {
+                    var p = Path()
+                    var t = CGAffineTransform.identity
+                        .translatedBy(x: cx, y: cy)
+                        .scaledBy(x: scale, y: scale)
+                        .rotated(by: CGFloat(degrees) * .pi / 180)
+                    p.move(to: CGPoint(x: 0, y: y0).applying(t))
+                    p.addLine(to: CGPoint(x: 0, y: y1).applying(t))
+                    return p
+                }
+                let cal = Calendar.current
+                let h = cal.component(.hour, from: now) % 12
+                let m = cal.component(.minute, from: now)
+                let s = cal.component(.second, from: now)
+                let ms = cal.component(.nanosecond, from: now)
+                let hourDeg = 30.0 * Double(h) + Double(m) / 2.0
+                let minuteDeg = 6.0 * Double(m) + Double(s) / 10.0
+                let secondDeg = 6.0 * Double(s) + Double(ms) * 6e-9
+                ctx.stroke(handPath(hourDeg, 0, -50), with: .color(hand), style: StrokeStyle(lineWidth: 20 * scale, lineCap: .round))
+                ctx.stroke(handPath(minuteDeg, 0, -70), with: .color(hand), style: StrokeStyle(lineWidth: 10 * scale, lineCap: .round))
+                ctx.stroke(handPath(secondDeg, 10, -80), with: .color(second), style: StrokeStyle(lineWidth: 2 * scale, lineCap: .round))
+            }
+        }
+    }
+}
+
 /// HOST_PARITY: SwipeViewReveal — swipe left to reveal rightItems:.
 private struct SsSwipeView: View {
     let node: TalkDSLWidget
@@ -2276,6 +2324,99 @@ public struct TalkDSLWidgetView: View {
         case "SwipeView":
             // HOST_PARITY: SwipeViewReveal — swipe left to reveal rightItems: (not always-visible Delete).
             base = AnyView(SsSwipeView(node: node, render: renderNode))
+        case "Ellipse":
+            // HOST_PARITY: EllipseShape — MAUI Ellipse fill:/stroke: (true oval).
+            let ew = CGFloat(ssDouble(node.props["width"] ?? 100))
+            let eh = CGFloat(ssDouble(node.props["height"] ?? 100))
+            let eFill = ssColor(node.props["fill"] ?? node.props["backgroundColor"] ?? nil)
+            let eStroke = ssColor(node.props["stroke"] ?? node.props["borderColor"] ?? nil)
+            let eThick = CGFloat(ssDouble(node.props["strokeThickness"] ?? node.props["borderThickness"] ?? 0))
+            base = AnyView(
+                Ellipse()
+                    .fill(eFill ?? Color.clear)
+                    .overlay(
+                        Ellipse()
+                            .stroke(eStroke ?? Color.clear, lineWidth: (eStroke != nil && eThick <= 0) ? 4 : eThick)
+                    )
+                    .frame(width: ew, height: eh)
+            )
+        case "Line":
+            // HOST_PARITY: LineShape — MAUI Shapes Line (x1/y1/x2/y2 + stroke).
+            let lx1 = CGFloat(ssDouble(node.props["x1"] ?? 0))
+            let ly1 = CGFloat(ssDouble(node.props["y1"] ?? 0))
+            let lx2 = CGFloat(ssDouble(node.props["x2"] ?? 0))
+            let ly2 = CGFloat(ssDouble(node.props["y2"] ?? 0))
+            let lStroke = ssColor(node.props["stroke"] ?? node.props["strokeColor"] ?? "#F43F5E") ?? Color(red: 0.957, green: 0.247, blue: 0.369)
+            var lThick = CGFloat(ssDouble(node.props["strokeThickness"] ?? 4))
+            if lThick <= 0 { lThick = 4 }
+            let minX = min(lx1, lx2)
+            let minY = min(ly1, ly2)
+            let maxX = max(lx1, lx2)
+            let maxY = max(ly1, ly2)
+            let pad = lThick
+            let lw = max(lThick * 2, maxX - minX + pad * 2)
+            let lh = max(lThick * 2, maxY - minY + pad * 2)
+            base = AnyView(
+                Path { path in
+                    path.move(to: CGPoint(x: lx1 - minX + pad, y: ly1 - minY + pad))
+                    path.addLine(to: CGPoint(x: lx2 - minX + pad, y: ly2 - minY + pad))
+                }
+                .stroke(lStroke, style: StrokeStyle(lineWidth: lThick, lineCap: .round))
+                .frame(width: lw, height: lh)
+            )
+        case "Polygon":
+            // HOST_PARITY: PolygonShape — MAUI Shapes Polygon (points + fill/stroke).
+            let ptsRaw = ssAsString(node.props["points"] ?? "")
+            let tokens = ptsRaw.replacingOccurrences(of: ",", with: " ")
+                .split(whereSeparator: { $0.isWhitespace })
+                .compactMap { Double($0) }
+            var coords: [(Double, Double)] = []
+            var ti = 0
+            while ti + 1 < tokens.count {
+                coords.append((tokens[ti], tokens[ti + 1]))
+                ti += 2
+            }
+            let pFill = ssColor(node.props["fill"] ?? node.props["backgroundColor"] ?? "#7C5CFF") ?? Color(red: 0.486, green: 0.361, blue: 1.0)
+            let pStroke = ssColor(node.props["stroke"] ?? node.props["borderColor"] ?? "")
+            var pThick = CGFloat(ssDouble(node.props["strokeThickness"] ?? 0))
+            if pStroke != nil && pThick <= 0 { pThick = 3 }
+            if coords.count < 3 {
+                base = AnyView(Rectangle().fill(pFill).frame(width: 48, height: 48))
+            } else {
+                let minX = coords.map { $0.0 }.min()!
+                let minY = coords.map { $0.1 }.min()!
+                let maxX = coords.map { $0.0 }.max()!
+                let maxY = coords.map { $0.1 }.max()!
+                let pad = max(pThick, 1)
+                let pw = max(pad * 2, maxX - minX + pad * 2)
+                let ph = max(pad * 2, maxY - minY + pad * 2)
+                base = AnyView(
+                    Path { path in
+                        path.move(to: CGPoint(x: coords[0].0 - minX + pad, y: coords[0].1 - minY + pad))
+                        for c in coords.dropFirst() {
+                            path.addLine(to: CGPoint(x: c.0 - minX + pad, y: c.1 - minY + pad))
+                        }
+                        path.closeSubpath()
+                    }
+                    .fill(pFill, style: FillStyle(eoFill: false, antialiased: true))
+                    .overlay(
+                        Path { path in
+                            path.move(to: CGPoint(x: coords[0].0 - minX + pad, y: coords[0].1 - minY + pad))
+                            for c in coords.dropFirst() {
+                                path.addLine(to: CGPoint(x: c.0 - minX + pad, y: c.1 - minY + pad))
+                            }
+                            path.closeSubpath()
+                        }
+                        .stroke(pStroke ?? Color.clear, lineWidth: pThick)
+                    )
+                    .frame(width: pw, height: ph)
+                )
+            }
+        case "GraphicsView":
+            // HOST_PARITY: GraphicsViewAnalogClock — MAUI GraphicsDrawable clock (live DateTime).
+            let gw = CGFloat(ssDouble(node.props["width"] ?? 300))
+            let gh = CGFloat(ssDouble(node.props["height"] ?? 300))
+            base = AnyView(SsAnalogClock().frame(width: gw, height: gh))
         case "ScrollView":
             let horizontal = ssAsString(node.props["orientation"] ?? "").lowercased().contains("horizontal")
             if horizontal {

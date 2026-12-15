@@ -3006,7 +3006,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             // Colored BoxView fills a Grid cell (ControlGallery) → Card, not Spacer.
             // HeightRequest=0 placeholders (Sky strip) stay Spacer so Auto rows stay tight.
             "BoxView" when HasSolidBoxFill(node) && !IsZeroSizeBox(node) => "Card",
-            "BoxView" or "Line" => "Spacer",
+            "BoxView" => "Spacer",
             _ => null
         };
 
@@ -4428,6 +4428,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "Expander" =>
                 "VerticalStack new spacing: 4; add: (Button new text: 'Expand'; yourself); yourself",
             "Ellipse" => EmitEllipseStandIn(node),
+            "Line" => EmitLineStandIn(node),
+            "Polygon" => EmitPolygonStandIn(node),
+            "GraphicsView" => EmitGraphicsViewClock(node),
             "WebView" =>
                 "Card new height: 200; cornerRadius: 8; padding: 12; add: (Label new text: 'WebView'; alignment: #center; yourself); yourself",
             "MyView" or "MyViewLazyView" or "CustomLazyView" =>
@@ -5409,49 +5412,179 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return MauiNaming.EscapeSmalltalkString(t);
     }
 
-    private static string EmitEllipseStandIn(MauiXamlNode node)
+    /// <summary>MAUI GraphicsView + GraphicsDrawable → GraphicsView drawable: #clock (centered in Card).</summary>
+    private static string EmitGraphicsViewClock(MauiXamlNode node)
     {
-        var w = TryExtractFirstNumber(node, "WidthRequest", out var width) ? width : "100";
-        var h = TryExtractFirstNumber(node, "HeightRequest", out var height) ? height : "100";
-        var radius = "50";
-        if (double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out var wd) &&
-            double.TryParse(h, NumberStyles.Float, CultureInfo.InvariantCulture, out var hd))
-        {
-            radius = (Math.Min(wd, hd) / 2.0).ToString(CultureInfo.InvariantCulture);
-        }
-
+        var w = TryExtractFirstNumber(node, "WidthRequest", out var width) ? width : "300";
+        var h = TryExtractFirstNumber(node, "HeightRequest", out var height) ? height : "300";
         var parts = new List<string>
         {
             $"width: {w}",
             $"height: {h}",
-            $"cornerRadius: {radius}",
-            $"borderThickness: 0"
+            "drawable: #clock",
+            "alignment: #center",
+            "verticalAlignment: #center"
         };
+        return "GraphicsView new " + string.Join("; ", parts) + "; yourself";
+    }
 
-        // Catalog encodes RadialGradientBrush StageGlow as radial:#center:#edge.
+    private static string EmitLineStandIn(MauiXamlNode node)
+    {
+        // HOST_PARITY: LineShape — MAUI Shapes Line (not Spacer rule).
+        var parts = new List<string>();
+        if (TryExtractFirstNumber(node, "X1", out var x1)) parts.Add($"x1: {x1}");
+        else parts.Add("x1: 0");
+        if (TryExtractFirstNumber(node, "Y1", out var y1)) parts.Add($"y1: {y1}");
+        else parts.Add("y1: 0");
+        if (TryExtractFirstNumber(node, "X2", out var x2)) parts.Add($"x2: {x2}");
+        else parts.Add("x2: 40");
+        if (TryExtractFirstNumber(node, "Y2", out var y2)) parts.Add($"y2: {y2}");
+        else parts.Add("y2: 120");
+        if (TryExtractColor(node, "Stroke", out var strokeColor))
+            parts.Add($"stroke: {strokeColor}");
+        else
+            parts.Add("stroke: '#F43F5E'");
+        if (TryExtractFirstNumber(node, "StrokeThickness", out var thick))
+            parts.Add($"strokeThickness: {thick}");
+        else
+            parts.Add("strokeThickness: 4");
+        if (node.Attributes.TryGetValue("StrokeLineCap", out var cap) && !string.IsNullOrWhiteSpace(cap))
+        {
+            var capSym = cap.Trim().TrimStart('#').ToLowerInvariant() switch
+            {
+                "flat" or "butt" => "flat",
+                "square" => "square",
+                _ => "round"
+            };
+            parts.Add($"strokeLineCap: #{capSym}");
+        }
+        else
+            parts.Add("strokeLineCap: #round");
+        if (TryMapAlignment(node, out var align))
+            parts.Add($"alignment: #{align}");
+        else
+            parts.Add("alignment: #center");
+        if (TryMapVerticalAlignment(node, out var valign))
+            parts.Add($"verticalAlignment: #{valign}");
+        else
+            parts.Add("verticalAlignment: #center");
+        return "Line new " + string.Join("; ", parts) + "; yourself";
+    }
+
+    private static string EmitPolygonStandIn(MauiXamlNode node)
+    {
+        // HOST_PARITY: PolygonShape — MAUI Shapes Polygon (Points + Fill/Stroke).
+        var parts = new List<string>();
+        var pointsRaw = node.Attributes.TryGetValue("Points", out var pts) && !string.IsNullOrWhiteSpace(pts)
+            ? pts.Trim()
+            : "0 48, 0 144, 96 150, 100 0, 192 0, 192 96, 50 96, 48 192, 150 200, 144 48";
+        parts.Add($"points: {MauiNaming.EscapeSmalltalkString(pointsRaw)}");
+        if (TryExtractMauiBrushColor(node, "Fill", out var fillColor) ||
+            TryExtractMauiBrushColor(node, "BackgroundColor", out fillColor))
+            parts.Add($"fill: {fillColor}");
+        else
+            parts.Add("fill: '#7C5CFF'");
+        if (TryExtractMauiBrushColor(node, "Stroke", out var strokeColor))
+            parts.Add($"stroke: {strokeColor}");
+        else
+            parts.Add("stroke: '#F59E0B'");
+        if (TryExtractFirstNumber(node, "StrokeThickness", out var thick))
+            parts.Add($"strokeThickness: {thick}");
+        else
+            parts.Add("strokeThickness: 3");
+        if (TryMapAlignment(node, out var align))
+            parts.Add($"alignment: #{align}");
+        else
+            parts.Add("alignment: #center");
+        if (TryMapVerticalAlignment(node, out var valign))
+            parts.Add($"verticalAlignment: #{valign}");
+        else
+            parts.Add("verticalAlignment: #center");
+        return "Polygon new " + string.Join("; ", parts) + "; yourself";
+    }
+
+    /// <summary>Hex or known Colors.xaml keys (Violet, Amber, …) → TalkDSL color literal.</summary>
+    private static bool TryExtractMauiBrushColor(MauiXamlNode node, string attrName, out string talkDSLColor)
+    {
+        talkDSLColor = string.Empty;
+        if (!node.Attributes.TryGetValue(attrName, out var raw) || string.IsNullOrWhiteSpace(raw))
+            return false;
+        raw = raw.Trim();
+        var key = raw;
+        var m = System.Text.RegularExpressions.Regex.Match(raw, @"StaticResource\s+(?<k>[A-Za-z0-9_]+)");
+        if (m.Success)
+            key = m.Groups["k"].Value;
+        var hex = key.TrimStart('{', '}').Trim() switch
+        {
+            "Violet" => "#7C5CFF",
+            "Amber" => "#F59E0B",
+            "Rose" => "#F43F5E",
+            "DeepViolet" => "#5B21B6",
+            _ when key.StartsWith('#') => key,
+            _ => null
+        };
+        if (hex is not null)
+        {
+            talkDSLColor = MauiNaming.EscapeSmalltalkString(hex);
+            return true;
+        }
+        return TryExtractColor(node, attrName, out talkDSLColor);
+    }
+
+    private static string EmitEllipseStandIn(MauiXamlNode node)
+    {
+        var w = TryExtractFirstNumber(node, "WidthRequest", out var width) ? width : "100";
+        var h = TryExtractFirstNumber(node, "HeightRequest", out var height) ? height : "100";
+
+        // Catalog encodes RadialGradientBrush StageGlow as radial:#center:#edge — keep Card stand-in.
         var fillRaw = node.Attributes.TryGetValue("Fill", out var fr) ? fr.Trim()
             : node.Attributes.TryGetValue("BackgroundColor", out var bg) ? bg.Trim() : "";
         if (TryParseRadialFill(fillRaw, out var radialCenter, out var radialEdge))
         {
-            parts.Add($"backgroundBrushStart: {MauiNaming.EscapeSmalltalkString(radialCenter)}");
-            parts.Add($"backgroundBrushEnd: {MauiNaming.EscapeSmalltalkString(radialEdge)}");
-            parts.Add("fillKind: #radial");
+            var radius = "50";
+            if (double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out var wd) &&
+                double.TryParse(h, NumberStyles.Float, CultureInfo.InvariantCulture, out var hd))
+                radius = (Math.Min(wd, hd) / 2.0).ToString(CultureInfo.InvariantCulture);
+            var radialParts = new List<string>
+            {
+                $"width: {w}",
+                $"height: {h}",
+                $"cornerRadius: {radius}",
+                "borderThickness: 0",
+                $"backgroundBrushStart: {MauiNaming.EscapeSmalltalkString(radialCenter)}",
+                $"backgroundBrushEnd: {MauiNaming.EscapeSmalltalkString(radialEdge)}",
+                "fillKind: #radial"
+            };
+            if (TryMapAlignment(node, out var radialAlign))
+                radialParts.Add($"alignment: #{radialAlign}");
+            return "Card new " + string.Join("; ", radialParts) + "; yourself";
         }
-        else if (TryExtractColor(node, "Fill", out var fillColor) ||
-                 TryExtractColor(node, "BackgroundColor", out fillColor))
+
+        // HOST_PARITY: EllipseShape — real Ellipse fill:/stroke: (not Card pill).
+        var parts = new List<string>
         {
-            parts.Add($"backgroundColor: {fillColor}");
-        }
-        else
+            $"width: {w}",
+            $"height: {h}"
+        };
+        if (TryExtractColor(node, "Fill", out var fillColor) ||
+            TryExtractColor(node, "BackgroundColor", out fillColor))
+            parts.Add($"fill: {fillColor}");
+        if (TryExtractColor(node, "Stroke", out var strokeColor))
         {
-            parts.Add("backgroundColor: '#90CAF9'");
+            parts.Add($"stroke: {strokeColor}");
+            if (TryExtractFirstNumber(node, "StrokeThickness", out var thick))
+                parts.Add($"strokeThickness: {thick}");
+            else
+                parts.Add("strokeThickness: 4");
         }
+        else if (!parts.Exists(p => p.StartsWith("fill:", StringComparison.Ordinal)))
+            parts.Add("fill: '#7C5CFF'");
 
         if (TryMapAlignment(node, out var align))
             parts.Add($"alignment: #{align}");
         if (node.Attributes.TryGetValue("Margin", out var margin) && !string.IsNullOrWhiteSpace(margin))
             parts.Add($"margin: {MauiNaming.EscapeSmalltalkString(margin.Trim())}");
-        return "Card new " + string.Join("; ", parts) + "; yourself";
+        return "Ellipse new " + string.Join("; ", parts) + "; yourself";
     }
 
     /// <summary>Parse catalog <c>radial:#59EC4899:#00EC4899</c> StageGlow encoding.</summary>

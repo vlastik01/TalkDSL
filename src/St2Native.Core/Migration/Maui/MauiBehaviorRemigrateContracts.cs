@@ -223,6 +223,56 @@ public static class MauiBehaviorRemigrateContracts
             ],
             ["deleteAnimal"]),
         new(
+            "EllipseDemo",
+            [
+                "Ellipse new",
+                "fill:",
+                "stroke:",
+                "strokeThickness:",
+                "width: 150",
+                "height: 50",
+                "height: 150"
+            ],
+            []),
+        new(
+            "GraphicsViewDemo",
+            [
+                "GraphicsView new",
+                "drawable: #clock",
+                "width: 300",
+                "height: 300",
+                "alignment: #center",
+                "verticalAlignment: #center"
+            ],
+            []),
+        new(
+            "LineDemo",
+            [
+                "Line new",
+                "x1:",
+                "y1:",
+                "x2:",
+                "y2:",
+                "stroke:",
+                "strokeThickness:",
+                "strokeLineCap:",
+                "alignment: #center",
+                "verticalAlignment: #center"
+            ],
+            []),
+        new(
+            "PolygonDemo",
+            [
+                "Polygon new",
+                "points:",
+                "fill:",
+                "stroke:",
+                "strokeThickness:",
+                "alignment: #center",
+                "verticalAlignment: #center"
+            ],
+            []),
+        new(
             "RadioButton",
             ["RadioButton new", "isChecked:", "group:", "text:"],
             []),

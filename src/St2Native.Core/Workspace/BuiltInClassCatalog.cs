@@ -1536,6 +1536,117 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "GraphicsView",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "width height drawable",
+            Comment: "MAUI GraphicsView — canvas drawable (HOST_PARITY: GraphicsViewAnalogClock for #clock).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("GraphicsView", "width:", "sizing", false,
+                    "\"Canvas width.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("GraphicsView", "height:", "sizing", false,
+                    "\"Canvas height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("GraphicsView", "drawable:", "content", false,
+                    "\"#clock draws the ControlGallery GraphicsDrawable analog clock (live time).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "drawableKind"),
+                M("GraphicsView", "alignment:", "layout", false,
+                    "\"#center / #leading / #trailing.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
+            }),
+
+        new(
+            Name: "Ellipse",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "width height fill stroke strokeThickness",
+            Comment: "MAUI Ellipse — oval/circle with fill: and/or stroke: (HOST_PARITY: EllipseShape).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Ellipse", "width:", "sizing", false,
+                    "\"Bounds width.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("Ellipse", "height:", "sizing", false,
+                    "\"Bounds height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("Ellipse", "fill:", "styling", false,
+                    "\"Interior brush (MAUI Ellipse.Fill). Omit for stroke-only.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Ellipse", "stroke:", "styling", false,
+                    "\"Outline color (MAUI Ellipse.Stroke).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Ellipse", "strokeThickness:", "styling", false,
+                    "\"Outline width (MAUI StrokeThickness).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("Ellipse", "alignment:", "layout", false,
+                    "\"#center / #leading / #trailing.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
+            }),
+
+        new(
+            Name: "Line",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "x1 y1 x2 y2 stroke strokeThickness strokeLineCap",
+            Comment: "MAUI Shapes Line — segment between (x1,y1) and (x2,y2) (HOST_PARITY: LineShape).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Line", "x1:", "geometry", false,
+                    "\"Start X (MAUI Line.X1).\"\n    <primitive: #widgetProp>\n    ^ self", "points"),
+                M("Line", "y1:", "geometry", false,
+                    "\"Start Y (MAUI Line.Y1).\"\n    <primitive: #widgetProp>\n    ^ self", "points"),
+                M("Line", "x2:", "geometry", false,
+                    "\"End X (MAUI Line.X2).\"\n    <primitive: #widgetProp>\n    ^ self", "points"),
+                M("Line", "y2:", "geometry", false,
+                    "\"End Y (MAUI Line.Y2).\"\n    <primitive: #widgetProp>\n    ^ self", "points"),
+                M("Line", "stroke:", "styling", false,
+                    "\"Stroke color (MAUI Line.Stroke).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Line", "strokeThickness:", "styling", false,
+                    "\"Stroke width (MAUI StrokeThickness).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("Line", "strokeLineCap:", "styling", false,
+                    "\"#round / #flat / #square (MAUI StrokeLineCap).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "capSymbol"),
+                M("Line", "alignment:", "layout", false,
+                    "\"#center / #leading / #trailing.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol"),
+                M("Line", "verticalAlignment:", "layout", false,
+                    "\"#center / #top / #bottom.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
+            }),
+
+        new(
+            Name: "Polygon",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "points fill stroke strokeThickness",
+            Comment: "MAUI Shapes Polygon — closed fill from point list (HOST_PARITY: PolygonShape).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Polygon", "points:", "geometry", false,
+                    "\"MAUI PointCollection string (e.g. '0 48, 0 144, 96 150, …').\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pointList"),
+                M("Polygon", "fill:", "styling", false,
+                    "\"Interior brush (MAUI Polygon.Fill).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Polygon", "stroke:", "styling", false,
+                    "\"Outline color (MAUI Polygon.Stroke).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Polygon", "strokeThickness:", "styling", false,
+                    "\"Outline width (MAUI StrokeThickness).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("Polygon", "alignment:", "layout", false,
+                    "\"#center / #leading / #trailing.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol"),
+                M("Polygon", "verticalAlignment:", "layout", false,
+                    "\"#center / #top / #bottom.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
+            }),
+
+        new(
             Name: "Path",
             SuperclassName: "View",
             PackageName: UiPackage,

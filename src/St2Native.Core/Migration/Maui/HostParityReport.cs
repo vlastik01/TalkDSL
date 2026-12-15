@@ -132,7 +132,35 @@ public static class HostParityReport
             "Swift offset + DragGesture; Kotlin offset + horizontal drag.",
             "HOST_PARITY: SwipeViewReveal",
             "HOST_PARITY: SwipeViewReveal",
-            "HOST_PARITY: SwipeViewReveal")
+            "HOST_PARITY: SwipeViewReveal"),
+        new(
+            "EllipseShape",
+            "MAUI Ellipse is a true oval with Fill and/or Stroke — not a Card with cornerRadius. " +
+            "Live/desktop Avalonia Ellipse; Swift Ellipse; Kotlin Canvas drawOval.",
+            "HOST_PARITY: EllipseShape",
+            "HOST_PARITY: EllipseShape",
+            "HOST_PARITY: EllipseShape"),
+        new(
+            "GraphicsViewAnalogClock",
+            "MAUI GraphicsView + GraphicsDrawable draws an analog clock from DateTime.Now. " +
+            "Live AnalogClockControl + 100ms InvalidateVisual; Swift TimelineView Canvas; Kotlin Canvas + LaunchedEffect.",
+            "HOST_PARITY: GraphicsViewAnalogClock",
+            "HOST_PARITY: GraphicsViewAnalogClock",
+            "HOST_PARITY: GraphicsViewAnalogClock"),
+        new(
+            "LineShape",
+            "MAUI Shapes Line draws a stroke between (X1,Y1) and (X2,Y2) — not a Spacer rule. " +
+            "Live/desktop Avalonia Line; Swift Path stroke; Kotlin Canvas drawLine.",
+            "HOST_PARITY: LineShape",
+            "HOST_PARITY: LineShape",
+            "HOST_PARITY: LineShape"),
+        new(
+            "PolygonShape",
+            "MAUI Shapes Polygon draws a closed fill from a PointCollection — not a Path pentagon. " +
+            "Live/desktop Avalonia Polygon; Swift Path fill+stroke; Kotlin Canvas drawPath.",
+            "HOST_PARITY: PolygonShape",
+            "HOST_PARITY: PolygonShape",
+            "HOST_PARITY: PolygonShape")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

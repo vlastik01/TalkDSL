@@ -3990,6 +3990,108 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "EllipseDemo" => (
+                "EllipseDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.EllipseDemoPage"
+                             Title="Ellipse">
+                    <VerticalStackLayout Spacing="24">
+                        <Ellipse Fill="#7C5CFF"
+                                 WidthRequest="150"
+                                 HeightRequest="50"
+                                 HorizontalOptions="Center" />
+                        <Ellipse Stroke="#F43F5E"
+                                 StrokeThickness="4"
+                                 WidthRequest="150"
+                                 HeightRequest="150"
+                                 HorizontalOptions="Center" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class EllipseDemoPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    public EllipseDemoPage() { InitializeComponent(); }
+                }
+                """),
+
+            "GraphicsViewDemo" => (
+                "GraphicsViewDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.GraphicsViewDemoPage"
+                             Title="GraphicsView">
+                    <GraphicsView WidthRequest="300" HeightRequest="300"
+                                  HorizontalOptions="Center"
+                                  Drawable="{StaticResource drawable}" />
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class GraphicsViewDemoPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    public GraphicsViewDemoPage() { InitializeComponent(); }
+                }
+                """),
+
+            "LineDemo" => (
+                "LineDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.LineDemoPage"
+                             Title="Line">
+                    <Border MinimumHeightRequest="180" Padding="20">
+                        <Line X1="40" Y1="0" X2="0" Y2="120"
+                              Stroke="#F43F5E"
+                              StrokeThickness="4"
+                              StrokeLineCap="Round"
+                              HorizontalOptions="Center"
+                              VerticalOptions="Center" />
+                    </Border>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class LineDemoPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    public LineDemoPage() { InitializeComponent(); }
+                }
+                """),
+
+            "PolygonDemo" => (
+                "PolygonDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.PolygonDemoPage"
+                             Title="Polygon">
+                    <Border MinimumHeightRequest="180" Padding="20">
+                        <Polygon Points="0 48, 0 144, 96 150, 100 0, 192 0, 192 96, 50 96, 48 192, 150 200, 144 48"
+                                 Fill="#7C5CFF"
+                                 Stroke="#F59E0B"
+                                 StrokeThickness="3"
+                                 HorizontalOptions="Center"
+                                 VerticalOptions="Center" />
+                    </Border>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class PolygonDemoPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    public PolygonDemoPage() { InitializeComponent(); }
+                }
+                """),
+
             "SizedCardZeroPadding" => (
                 "AvatarPage",
                 """
@@ -4245,6 +4347,10 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("IndicatorCarouselDemo", StringComparison.Ordinal) ||
             subject.Equals("RefreshViewDemo", StringComparison.Ordinal) ||
             subject.Equals("SwipeViewDemo", StringComparison.Ordinal) ||
+            subject.Equals("EllipseDemo", StringComparison.Ordinal) ||
+            subject.Equals("GraphicsViewDemo", StringComparison.Ordinal) ||
+            subject.Equals("LineDemo", StringComparison.Ordinal) ||
+            subject.Equals("PolygonDemo", StringComparison.Ordinal) ||
             subject.Equals("SizedCardZeroPadding", StringComparison.Ordinal) ||
             subject.Equals("BoxViewFilledRectangle", StringComparison.Ordinal) ||
             subject.Equals("BorderAsymmetricCorner", StringComparison.Ordinal) ||
@@ -4272,6 +4378,10 @@ public class MauiBehaviorRemigrateContractTests
                      subject.Equals("IndicatorCarouselDemo", StringComparison.Ordinal) ||
                      subject.Equals("RefreshViewDemo", StringComparison.Ordinal) ||
                      subject.Equals("SwipeViewDemo", StringComparison.Ordinal) ||
+                     subject.Equals("EllipseDemo", StringComparison.Ordinal) ||
+                     subject.Equals("GraphicsViewDemo", StringComparison.Ordinal) ||
+                     subject.Equals("LineDemo", StringComparison.Ordinal) ||
+                     subject.Equals("PolygonDemo", StringComparison.Ordinal) ||
                      subject.Equals("BoxViewFilledRectangle", StringComparison.Ordinal))
             {
                 File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);

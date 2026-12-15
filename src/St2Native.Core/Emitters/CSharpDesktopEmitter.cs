@@ -938,6 +938,10 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
 
         Control control;
         bool handlesOwnBoxStyles = false;
+        // GraphicsView sets Width/Height on the clock control itself in the case arm.
+        var skipOuterSize =
+            string.Equals(node.Kind, "GraphicsView", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(node.Kind, "Line", StringComparison.OrdinalIgnoreCase);
 
         switch (node.Kind)
         {
@@ -1229,7 +1233,25 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 {
                     var only = node.Children[0];
                     cardContent = BuildControl(only);
-                    ApplyDesktopCardChildAlignment(only, cardContent);
+                    // GraphicsView clock: Stretch Grid fills Card; Center canvas mid-card.
+                    if (string.Equals(only.Kind, "GraphicsView", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var clock = cardContent;
+                        clock.HorizontalAlignment = HorizontalAlignment.Center;
+                        clock.VerticalAlignment = VerticalAlignment.Center;
+                        var host = new Grid
+                        {
+                            HorizontalAlignment = HorizontalAlignment.Stretch,
+                            VerticalAlignment = VerticalAlignment.Stretch,
+                            MinHeight = clock.Height > 0 ? clock.Height : 300
+                        };
+                        host.Children.Add(clock);
+                        cardContent = host;
+                    }
+                    else
+                    {
+                        ApplyDesktopCardChildAlignment(only, cardContent);
+                    }
                 }
                 else
                 {
@@ -1824,6 +1846,62 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             {
                 control = BuildDesktopDrawingPreview(node);
                 handlesOwnBoxStyles = true;
+                break;
+            }
+            case "GraphicsView":
+            {
+                // HOST_PARITY: GraphicsViewAnalogClock — MAUI GraphicsDrawable clock (live DateTime).
+                var gw = node.DoubleProp("width", 300);
+                var gh = node.DoubleProp("height", 300);
+                // Content-sized + Center; Card forces Center (not Stretch) so Border packs mid-card.
+                control = new DesktopAnalogClockControl
+                {
+                    Width = gw,
+                    Height = gh,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Ellipse":
+            {
+                // HOST_PARITY: EllipseShape — MAUI Ellipse fill:/stroke:.
+                var fill = ParseBrush(node.GetProp("fill") ?? node.GetProp("backgroundColor"));
+                var stroke = ParseBrush(node.GetProp("stroke") ?? node.GetProp("borderColor"));
+                var thick = node.DoubleProp("strokeThickness", node.DoubleProp("borderThickness", 0));
+                if (fill is null && stroke is null)
+                    fill = new SolidColorBrush(Color.Parse("#7C5CFF"));
+                if (stroke is not null && thick <= 0)
+                    thick = 4;
+                var shape = new Avalonia.Controls.Shapes.Ellipse
+                {
+                    Fill = fill,
+                    Stroke = stroke,
+                    StrokeThickness = thick,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                if (node.TryGetDoubleProp("width", out var ew)) shape.Width = ew;
+                if (node.TryGetDoubleProp("height", out var eh)) shape.Height = eh;
+                control = shape;
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Line":
+            {
+                // HOST_PARITY: LineShape — MAUI Shapes Line (x1/y1/x2/y2 + stroke).
+                control = BuildDesktopLineControl(node);
+                handlesOwnBoxStyles = true;
+                skipOuterSize = true;
+                break;
+            }
+            case "Polygon":
+            {
+                // HOST_PARITY: PolygonShape — MAUI Shapes Polygon (points + fill/stroke).
+                control = BuildDesktopPolygonControl(node);
+                handlesOwnBoxStyles = true;
+                skipOuterSize = true;
                 break;
             }
             case "Path":
@@ -3043,16 +3121,19 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             }
         }
 
-        if (node.TryGetDoubleProp("width", out var width)) result.Width = width;
-        if (node.TryGetDoubleProp("minHeight", out var minHeight))
-            result.MinHeight = Math.Max(result.MinHeight, minHeight);
-        if (node.TryGetDoubleProp("height", out var height))
+        if (!skipOuterSize)
         {
-            if (string.Equals(node.Kind, "Button", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(node.Kind, "TextField", StringComparison.OrdinalIgnoreCase))
-                result.MinHeight = Math.Max(result.MinHeight, height);
-            else
-                result.Height = height;
+            if (node.TryGetDoubleProp("width", out var width)) result.Width = width;
+            if (node.TryGetDoubleProp("minHeight", out var minHeight))
+                result.MinHeight = Math.Max(result.MinHeight, minHeight);
+            if (node.TryGetDoubleProp("height", out var height))
+            {
+                if (string.Equals(node.Kind, "Button", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(node.Kind, "TextField", StringComparison.OrdinalIgnoreCase))
+                    result.MinHeight = Math.Max(result.MinHeight, height);
+                else
+                    result.Height = height;
+            }
         }
         if (node.TryGetDoubleProp("opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
         if (node.GetProp("visible") is bool vis)
@@ -3582,6 +3663,111 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         return canvas;
     }
 
+    /// <summary>HOST_PARITY: LineShape — MAUI Shapes Line (x1/y1/x2/y2 + stroke).</summary>
+    private static Control BuildDesktopLineControl(TalkDSLWidget node)
+    {
+        var x1 = node.DoubleProp("x1", 0);
+        var y1 = node.DoubleProp("y1", 0);
+        var x2 = node.DoubleProp("x2", 0);
+        var y2 = node.DoubleProp("y2", 0);
+        var stroke = ParseBrush(node.GetProp("stroke") ?? node.GetProp("strokeColor"))
+            ?? new SolidColorBrush(Color.Parse("#F43F5E"));
+        var thick = node.DoubleProp("strokeThickness", 4);
+        if (thick <= 0) thick = 4;
+        var capRaw = (node.StringProp("strokeLineCap", "round") ?? "round").TrimStart('#').ToLowerInvariant();
+        var cap = capRaw switch
+        {
+            "flat" or "butt" => PenLineCap.Flat,
+            "square" => PenLineCap.Square,
+            _ => PenLineCap.Round
+        };
+        var minX = Math.Min(x1, x2);
+        var minY = Math.Min(y1, y2);
+        var maxX = Math.Max(x1, x2);
+        var maxY = Math.Max(y1, y2);
+        var pad = thick;
+        var w = Math.Max(thick * 2, maxX - minX + pad * 2);
+        var h = Math.Max(thick * 2, maxY - minY + pad * 2);
+        return new Avalonia.Controls.Shapes.Line
+        {
+            StartPoint = new Point(x1 - minX + pad, y1 - minY + pad),
+            EndPoint = new Point(x2 - minX + pad, y2 - minY + pad),
+            Stroke = stroke,
+            StrokeThickness = thick,
+            StrokeLineCap = cap,
+            Stretch = Stretch.None,
+            Width = w,
+            Height = h,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+    }
+
+    /// <summary>HOST_PARITY: PolygonShape — MAUI Shapes Polygon from a PointCollection string.</summary>
+    private static Control BuildDesktopPolygonControl(TalkDSLWidget node)
+    {
+        var raw = node.StringProp("points", "") ?? "";
+        var pts = ParseDesktopShapePoints(raw);
+        var fill = ParseBrush(node.GetProp("fill") ?? node.GetProp("backgroundColor"))
+            ?? new SolidColorBrush(Color.Parse("#7C5CFF"));
+        var stroke = ParseBrush(node.GetProp("stroke") ?? node.GetProp("borderColor"));
+        var thick = node.DoubleProp("strokeThickness", 0);
+        if (stroke is not null && thick <= 0)
+            thick = 3;
+        if (pts.Count < 3)
+        {
+            return new Border
+            {
+                Width = 48,
+                Height = 48,
+                Background = fill,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+
+        var minX = pts.Min(p => p.X);
+        var minY = pts.Min(p => p.Y);
+        var maxX = pts.Max(p => p.X);
+        var maxY = pts.Max(p => p.Y);
+        var pad = Math.Max(thick, 1);
+        var w = Math.Max(pad * 2, maxX - minX + pad * 2);
+        var h = Math.Max(pad * 2, maxY - minY + pad * 2);
+        var shifted = new Avalonia.Points();
+        foreach (var p in pts)
+            shifted.Add(new Point(p.X - minX + pad, p.Y - minY + pad));
+
+        return new Avalonia.Controls.Shapes.Polygon
+        {
+            Points = shifted,
+            Fill = fill,
+            Stroke = stroke,
+            StrokeThickness = thick,
+            Stretch = Stretch.None,
+            Width = w,
+            Height = h,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+    }
+
+    private static List<Point> ParseDesktopShapePoints(string raw)
+    {
+        var result = new List<Point>();
+        if (string.IsNullOrWhiteSpace(raw))
+            return result;
+        var nums = new List<double>();
+        foreach (var tok in raw.Replace(',', ' ').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (double.TryParse(tok, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var n))
+                nums.Add(n);
+        }
+        for (var i = 0; i + 1 < nums.Count; i += 2)
+            result.Add(new Point(nums[i], nums[i + 1]));
+        return result;
+    }
+
     private static Control BuildDesktopPathControl(TalkDSLWidget node)
     {
         var data = node.StringProp("data", node.StringProp("pathData", ""));
@@ -4038,9 +4224,13 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
     private static HorizontalAlignment ResolveDesktopHorizontalAlignment(
         TalkDSLWidget node, HorizontalAlignment fallback)
     {
-        var raw = node.GetProp("alignment") is TalkDSLSymbol sym
+        // Prefer alignment:; fall back to horizontalAlignment:/hAlign:.
+        var rawObj = node.GetProp("alignment")
+                     ?? node.GetProp("horizontalAlignment")
+                     ?? node.GetProp("hAlign");
+        var raw = rawObj is TalkDSLSymbol sym
             ? sym.Name
-            : node.GetProp("alignment")?.ToString()?.TrimStart('#');
+            : rawObj?.ToString()?.TrimStart('#');
         if (string.IsNullOrWhiteSpace(raw)) return fallback;
         return raw.ToLowerInvariant() switch
         {
@@ -4118,6 +4308,8 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
 
         if (hasVAlign)
             cardContent.VerticalAlignment = ResolveDesktopVerticalAlignment(only, VerticalAlignment.Center);
+        else if (hasHeight && hasAlign)
+            cardContent.VerticalAlignment = VerticalAlignment.Center;
         else if (!hasHeight)
             cardContent.VerticalAlignment = VerticalAlignment.Stretch;
     }
@@ -4232,6 +4424,60 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 case "bottom":
                     sp.VerticalAlignment = VerticalAlignment.Bottom;
                     break;
+            }
+        }
+    }
+
+    /// <summary>HOST_PARITY: GraphicsViewAnalogClock — ControlGallery GraphicsDrawable (live time).</summary>
+    private sealed class DesktopAnalogClockControl : Control
+    {
+        private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+
+        public DesktopAnalogClockControl()
+        {
+            _timer.Tick += (_, _) => InvalidateVisual();
+            AttachedToVisualTree += (_, _) => { if (!_timer.IsEnabled) _timer.Start(); };
+            DetachedFromVisualTree += (_, _) => _timer.Stop();
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            var bounds = Bounds;
+            if (bounds.Width < 2 || bounds.Height < 2) return;
+
+            var markBrush = new SolidColorBrush(Color.Parse("#8C879F"));
+            var handBrush = new SolidColorBrush(Color.Parse("#17151F"));
+            var secondBrush = new SolidColorBrush(Color.Parse("#F43F5E"));
+            var cx = bounds.Width / 2;
+            var cy = bounds.Height / 2;
+            var scale = Math.Min(bounds.Width / 200.0, bounds.Height / 200.0);
+            // MAUI Translate(center) then Scale. Avalonia (A*B) applies A then B → Scale * Translation.
+            using (context.PushTransform(
+                       Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(cx, cy)))
+            {
+                for (var angle = 0; angle < 360; angle += 6)
+                {
+                    var r = angle % 30 == 0 ? 4.0 : 2.0;
+                    using (context.PushTransform(Matrix.CreateRotation(angle * Math.PI / 180.0)))
+                        context.DrawEllipse(markBrush, null, new Rect(-r, -90 - r, r * 2, r * 2));
+                }
+
+                var now = DateTime.Now;
+                var hourDeg = 30 * (now.Hour % 12) + now.Minute / 2.0;
+                var minuteDeg = 6 * now.Minute + now.Second / 10.0;
+                var secondDeg = 6 * now.Second + now.Millisecond * 0.006;
+
+                void Hand(IBrush brush, double thickness, double degrees, double y0, double y1)
+                {
+                    var pen = new Pen(brush, thickness) { LineCap = PenLineCap.Round };
+                    using (context.PushTransform(Matrix.CreateRotation(degrees * Math.PI / 180.0)))
+                        context.DrawLine(pen, new Avalonia.Point(0, y0), new Avalonia.Point(0, y1));
+                }
+
+                Hand(handBrush, 20, hourDeg, 0, -50);
+                Hand(handBrush, 10, minuteDeg, 0, -70);
+                Hand(secondBrush, 2, secondDeg, 10, -80);
             }
         }
     }

@@ -1716,9 +1716,8 @@ public class LiveDesktopAppWindow : Window
     {
         if (a.Props.Count != b.Props.Count)
             return false;
-        // Ignore block captured env: each MVU paint builds a fresh NativeDispatchBlock, so
-        // ControlGallery #absTick (33ms) would otherwise rebuild the back button every frame
-        // and make #pop untappable.
+        // ignoreBlockEnv: skip fresh dispatch/self each paint (#absTick) but still compare
+        // route/item captures so catalog Cards rebuild when the openControl target changes.
         if (!DiffValuesEqual(a.OnTap, b.OnTap, ignoreBlockEnv: true)
             || !DiffValuesEqual(a.OnDismiss, b.OnDismiss, ignoreBlockEnv: true))
             return false;
@@ -1728,6 +1727,48 @@ public class LiveDesktopAppWindow : Window
                 || !DiffValuesEqual(kv.Value, other, ignoreBlockEnv: true))
                 return false;
         }
+        return true;
+    }
+
+    /// <summary>
+    /// Compare block captures. When <paramref name="ignoreEphemeral"/>, skip dispatch/self/super
+    /// (new each MVU paint) but still require route/item/etc. to match.
+    /// </summary>
+    private static bool BlockCapturedEnvsEqual(StBlock a, StBlock b, int depth, bool ignoreEphemeral)
+    {
+        static bool IsEphemeral(string key) =>
+            key is "dispatch" or "self" or "super";
+
+        if (!ignoreEphemeral)
+        {
+            if (a.CapturedEnv.Count != b.CapturedEnv.Count)
+                return false;
+            foreach (var kv in a.CapturedEnv)
+            {
+                if (!b.CapturedEnv.TryGetValue(kv.Key, out var other) ||
+                    !DiffValuesEqual(kv.Value, other, depth + 1, ignoreBlockEnv: false))
+                    return false;
+            }
+            return true;
+        }
+
+        foreach (var kv in a.CapturedEnv)
+        {
+            if (IsEphemeral(kv.Key))
+                continue;
+            if (!b.CapturedEnv.TryGetValue(kv.Key, out var other) ||
+                !DiffValuesEqual(kv.Value, other, depth + 1, ignoreBlockEnv: true))
+                return false;
+        }
+
+        foreach (var kv in b.CapturedEnv)
+        {
+            if (IsEphemeral(kv.Key))
+                continue;
+            if (!a.CapturedEnv.ContainsKey(kv.Key))
+                return false;
+        }
+
         return true;
     }
 
@@ -1752,15 +1793,12 @@ public class LiveDesktopAppWindow : Window
                 if (!string.Equals(ba.Parameters[i], bb.Parameters[i], StringComparison.Ordinal))
                     return false;
             }
-            if (ignoreBlockEnv)
-                return true;
-            if (ba.CapturedEnv.Count != bb.CapturedEnv.Count)
+            // ignoreBlockEnv skips MVU-ephemeral captures (fresh dispatch each paint) so
+            // #absTick does not rebuild chrome. Still compare route/item/name — ControlGallery
+            // catalog rows share one onTap body; ignoring all env left stale openControl routes
+            // after filter/search reconcile (label said GraphicsView, tap opened ActivityIndicator).
+            if (!BlockCapturedEnvsEqual(ba, bb, depth, ignoreBlockEnv))
                 return false;
-            foreach (var kv in ba.CapturedEnv)
-            {
-                if (!bb.CapturedEnv.TryGetValue(kv.Key, out var other) || !DiffValuesEqual(kv.Value, other, depth + 1, ignoreBlockEnv))
-                    return false;
-            }
             return true;
         }
         if (IsDiffNumber(a) && IsDiffNumber(b))
@@ -2193,6 +2231,9 @@ public class LiveDesktopAppWindow : Window
 
         Control control;
         bool handlesOwnBoxStyles = false;
+        // GraphicsView sizes its inner canvas; pinning Width/Height on the stretch host
+        // left-packs the clock in DemoSurface Cards (Avalonia Border fill + fixed size).
+        bool skipOuterSize = false;
 
         switch (node.Kind)
         {
@@ -2475,7 +2516,26 @@ public class LiveDesktopAppWindow : Window
                     // Honor explicit alignment:/verticalAlignment: (MAUI Border HorizontalOptions /
                     // VerticalOptions). Width-only children pack start (progress fills). Otherwise
                     // stretch so DockPanel LastChildFill still works.
-                    ApplyCardChildAlignment(only, cardContent);
+                    // GraphicsView clock: Stretch Grid fills the DemoSurface Card; Center canvas
+                    // mid-card. Do not put Width/Height + Stretch on the clock itself (packs corner).
+                    if (string.Equals(only.Kind, "GraphicsView", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var clock = cardContent;
+                        clock.HorizontalAlignment = HorizontalAlignment.Center;
+                        clock.VerticalAlignment = VerticalAlignment.Center;
+                        var host = new Grid
+                        {
+                            HorizontalAlignment = HorizontalAlignment.Stretch,
+                            VerticalAlignment = VerticalAlignment.Stretch,
+                            MinHeight = clock.Height > 0 ? clock.Height : 300
+                        };
+                        host.Children.Add(clock);
+                        cardContent = host;
+                    }
+                    else
+                    {
+                        ApplyCardChildAlignment(only, cardContent);
+                    }
                 }
                 else
                 {
@@ -2532,6 +2592,7 @@ public class LiveDesktopAppWindow : Window
                     BorderThickness = new Avalonia.Thickness(cardBorderThickness),
                     HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
                     VerticalAlignment = ResolveVerticalAlignment(node, VerticalAlignment.Stretch),
+                    ClipToBounds = true,
                     Child = cardContent
                 };
                 if (TryBuildAvatarBoxShadow(node, out var cardShadow))
@@ -2950,6 +3011,38 @@ public class LiveDesktopAppWindow : Window
                 // MAUI GestureImage strip under DrawingView (snapshot / random-line render).
                 control = BuildDrawingPreviewControl(node);
                 handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Ellipse":
+            {
+                // HOST_PARITY: EllipseShape — MAUI Ellipse fill:/stroke: (not Card cornerRadius stand-in).
+                control = BuildEllipseControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Line":
+            {
+                // HOST_PARITY: LineShape — MAUI Shapes Line (x1/y1/x2/y2 + stroke).
+                control = BuildLineControl(node);
+                handlesOwnBoxStyles = true;
+                skipOuterSize = true;
+                break;
+            }
+            case "Polygon":
+            {
+                // HOST_PARITY: PolygonShape — MAUI Shapes Polygon (points + fill/stroke).
+                control = BuildPolygonControl(node);
+                handlesOwnBoxStyles = true;
+                skipOuterSize = true;
+                break;
+            }
+            case "GraphicsView":
+            {
+                // HOST_PARITY: GraphicsViewAnalogClock — MAUI GraphicsDrawable clock, live DateTime.
+                control = BuildGraphicsViewControl(node);
+                handlesOwnBoxStyles = true;
+                // Size stays on the canvas; BuildGraphicsViewControl sets Width/Height on the clock.
+                skipOuterSize = true;
                 break;
             }
             case "Path":
@@ -3676,20 +3769,23 @@ public class LiveDesktopAppWindow : Window
             }
         }
 
-        if (TryGetDoubleProp(node, "width", out var width)) result.Width = width;
-        if (TryGetDoubleProp(node, "minHeight", out var minHeight))
-            result.MinHeight = Math.Max(result.MinHeight, minHeight);
-        if (TryGetDoubleProp(node, "height", out var height))
+        if (!skipOuterSize)
         {
-            // MAUI Button HeightRequest is a minimum; fixing Height + large Padding clips text
-            // (BugSweeper Play again: padding 20,0 / height 44).
-            // Button and TextField height: is a minimum. A fixed Height clips the caret
-            // (SearchBar height 36 + padding leaves the editor with no hit target).
-            if (string.Equals(node.Kind, "Button", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(node.Kind, "TextField", StringComparison.OrdinalIgnoreCase))
-                result.MinHeight = Math.Max(result.MinHeight, height);
-            else
-                result.Height = height;
+            if (TryGetDoubleProp(node, "width", out var width)) result.Width = width;
+            if (TryGetDoubleProp(node, "minHeight", out var minHeight))
+                result.MinHeight = Math.Max(result.MinHeight, minHeight);
+            if (TryGetDoubleProp(node, "height", out var height))
+            {
+                // MAUI Button HeightRequest is a minimum; fixing Height + large Padding clips text
+                // (BugSweeper Play again: padding 20,0 / height 44).
+                // Button and TextField height: is a minimum. A fixed Height clips the caret
+                // (SearchBar height 36 + padding leaves the editor with no hit target).
+                if (string.Equals(node.Kind, "Button", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(node.Kind, "TextField", StringComparison.OrdinalIgnoreCase))
+                    result.MinHeight = Math.Max(result.MinHeight, height);
+                else
+                    result.Height = height;
+            }
         }
         if (TryParseThickness(GetProp(node, "margin"), out var widgetMargin))
             result.Margin = widgetMargin;
@@ -6952,6 +7048,253 @@ public class LiveDesktopAppWindow : Window
         return null;
     }
 
+    /// <summary>
+    /// HOST_PARITY: GraphicsViewAnalogClock — MAUI GraphicsView + GraphicsDrawable analog clock.
+    /// Host timer invalidates every 100ms so hands track DateTime.Now without MVU rebuilds.
+    /// </summary>
+    private Control BuildGraphicsViewControl(StWidgetNode node)
+    {
+        var kind = (PropAsString(GetProp(node, "drawable")) ?? "clock").TrimStart('#');
+        var w = TryGetDoubleProp(node, "width", out var width) ? width : 300;
+        var h = TryGetDoubleProp(node, "height", out var height) ? height : 300;
+        if (!string.Equals(kind, "clock", StringComparison.OrdinalIgnoreCase))
+        {
+            return new Border
+            {
+                Width = w,
+                Height = h,
+                Background = Brushes.Transparent,
+                Child = new TextBlock
+                {
+                    Text = $"GraphicsView:{kind}",
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+        }
+
+        // MAUI DemoSurface HorizontalOptions=Center. Return a content-sized clock with Center
+        // alignment; Card ApplyCardChildAlignment + Border ArrangeCore pack it mid-card.
+        // Do not wrap in a Stretch Grid/Panel — that left/bottom-packs a fixed-size canvas.
+        return new AnalogClockControl
+        {
+            Width = w,
+            Height = h,
+            IsDark = _userAppThemeIsDark,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+    }
+
+    /// <summary>MAUI ControlGallery GraphicsDrawable — marks + hour/minute/second hands.</summary>
+    private sealed class AnalogClockControl : Control
+    {
+        private readonly DispatcherTimer _timer =
+            new() { Interval = TimeSpan.FromMilliseconds(100) };
+
+        public bool IsDark { get; set; }
+
+        public AnalogClockControl()
+        {
+            _timer.Tick += (_, _) => InvalidateVisual();
+            AttachedToVisualTree += (_, _) =>
+            {
+                if (!_timer.IsEnabled)
+                    _timer.Start();
+            };
+            DetachedFromVisualTree += (_, _) => _timer.Stop();
+            if (this.IsAttachedToVisualTree())
+                _timer.Start();
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            var bounds = Bounds;
+            if (bounds.Width < 2 || bounds.Height < 2)
+                return;
+
+            var handColor = Color.Parse(IsDark ? "#F4F2FA" : "#17151F");
+            var markBrush = new SolidColorBrush(Color.Parse("#8C879F"));
+            var handBrush = new SolidColorBrush(handColor);
+            var secondBrush = new SolidColorBrush(Color.Parse("#F43F5E"));
+
+            var cx = bounds.Width / 2;
+            var cy = bounds.Height / 2;
+            var scale = Math.Min(bounds.Width / 200.0, bounds.Height / 200.0);
+            // MAUI: Translate(center) then Scale. Avalonia (A*B) applies A then B, so use
+            // Scale * Translation — Translation * Scale scales the offset and packs bottom-right.
+            using (context.PushTransform(
+                       Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(cx, cy)))
+            {
+                for (var angle = 0; angle < 360; angle += 6)
+                {
+                    var r = angle % 30 == 0 ? 4.0 : 2.0;
+                    using (context.PushTransform(Matrix.CreateRotation(angle * Math.PI / 180.0)))
+                        context.DrawEllipse(markBrush, null, new Rect(-r, -90 - r, r * 2, r * 2));
+                }
+
+                var now = DateTime.Now;
+                var hourDeg = 30 * (now.Hour % 12) + now.Minute / 2.0;
+                var minuteDeg = 6 * now.Minute + now.Second / 10.0;
+                var secondDeg = 6 * now.Second + now.Millisecond * 0.006;
+
+                void Hand(IBrush brush, double thickness, double degrees, double y0, double y1)
+                {
+                    var pen = new Pen(brush, thickness) { LineCap = PenLineCap.Round };
+                    using (context.PushTransform(Matrix.CreateRotation(degrees * Math.PI / 180.0)))
+                        context.DrawLine(pen, new Avalonia.Point(0, y0), new Avalonia.Point(0, y1));
+                }
+
+                Hand(handBrush, 20, hourDeg, 0, -50);
+                Hand(handBrush, 10, minuteDeg, 0, -70);
+                Hand(secondBrush, 2, secondDeg, 10, -80);
+            }
+        }
+    }
+
+    /// <summary>
+    /// HOST_PARITY: PolygonShape — MAUI Shapes Polygon from a PointCollection string.
+    /// </summary>
+    private Control BuildPolygonControl(StWidgetNode node)
+    {
+        var raw = PropAsString(GetProp(node, "points")) ?? "";
+        var pts = ParseShapePoints(raw);
+        var fill = ParseBrush(GetProp(node, "fill") ?? GetProp(node, "backgroundColor"))
+            ?? new SolidColorBrush(Color.Parse("#7C5CFF"));
+        var stroke = ParseBrush(GetProp(node, "stroke") ?? GetProp(node, "borderColor"));
+        var thick = TryGetDoubleProp(node, "strokeThickness", out var st) ? st : 0;
+        if (stroke is not null && thick <= 0)
+            thick = 3;
+        if (pts.Count < 3)
+        {
+            return new Border
+            {
+                Width = 48,
+                Height = 48,
+                Background = fill,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+
+        var minX = pts.Min(p => p.X);
+        var minY = pts.Min(p => p.Y);
+        var maxX = pts.Max(p => p.X);
+        var maxY = pts.Max(p => p.Y);
+        var pad = Math.Max(thick, 1);
+        var w = Math.Max(pad * 2, maxX - minX + pad * 2);
+        var h = Math.Max(pad * 2, maxY - minY + pad * 2);
+        var shifted = new Avalonia.Points();
+        foreach (var p in pts)
+            shifted.Add(new Avalonia.Point(p.X - minX + pad, p.Y - minY + pad));
+
+        return new Avalonia.Controls.Shapes.Polygon
+        {
+            Points = shifted,
+            Fill = fill,
+            Stroke = stroke,
+            StrokeThickness = thick,
+            Stretch = Stretch.None,
+            Width = w,
+            Height = h,
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+            VerticalAlignment = ResolveVerticalAlignment(node, VerticalAlignment.Center)
+        };
+    }
+
+    /// <summary>Parse MAUI PointCollection text: "0 48, 0 144, 96 150" or "0,48 0,144".</summary>
+    private static List<Avalonia.Point> ParseShapePoints(string raw)
+    {
+        var result = new List<Avalonia.Point>();
+        if (string.IsNullOrWhiteSpace(raw))
+            return result;
+        var nums = new List<double>();
+        foreach (var tok in raw.Replace(',', ' ').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (double.TryParse(tok, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var n))
+                nums.Add(n);
+        }
+        for (var i = 0; i + 1 < nums.Count; i += 2)
+            result.Add(new Avalonia.Point(nums[i], nums[i + 1]));
+        return result;
+    }
+
+    /// <summary>
+    /// HOST_PARITY: LineShape — MAUI Shapes Line between (x1,y1) and (x2,y2).
+    /// </summary>
+    private Control BuildLineControl(StWidgetNode node)
+    {
+        var x1 = GetDoubleProp(node, "x1", 0);
+        var y1 = GetDoubleProp(node, "y1", 0);
+        var x2 = GetDoubleProp(node, "x2", 0);
+        var y2 = GetDoubleProp(node, "y2", 0);
+        var stroke = ParseBrush(GetProp(node, "stroke") ?? GetProp(node, "strokeColor"))
+            ?? new SolidColorBrush(Color.Parse("#F43F5E"));
+        var thick = TryGetDoubleProp(node, "strokeThickness", out var st) ? st : 4;
+        if (thick <= 0) thick = 4;
+        var capRaw = (PropAsString(GetProp(node, "strokeLineCap")) ?? "round").TrimStart('#').ToLowerInvariant();
+        var cap = capRaw switch
+        {
+            "flat" or "butt" => PenLineCap.Flat,
+            "square" => PenLineCap.Square,
+            _ => PenLineCap.Round
+        };
+
+        var minX = Math.Min(x1, x2);
+        var minY = Math.Min(y1, y2);
+        var maxX = Math.Max(x1, x2);
+        var maxY = Math.Max(y1, y2);
+        var pad = thick;
+        var w = Math.Max(thick * 2, maxX - minX + pad * 2);
+        var h = Math.Max(thick * 2, maxY - minY + pad * 2);
+
+        return new Avalonia.Controls.Shapes.Line
+        {
+            StartPoint = new Avalonia.Point(x1 - minX + pad, y1 - minY + pad),
+            EndPoint = new Avalonia.Point(x2 - minX + pad, y2 - minY + pad),
+            Stroke = stroke,
+            StrokeThickness = thick,
+            StrokeLineCap = cap,
+            Stretch = Stretch.None,
+            Width = w,
+            Height = h,
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+            VerticalAlignment = ResolveVerticalAlignment(node, VerticalAlignment.Center)
+        };
+    }
+
+    /// <summary>
+    /// HOST_PARITY: EllipseShape — MAUI Ellipse with fill: and/or stroke: (true oval, not Card radius).
+    /// </summary>
+    private Control BuildEllipseControl(StWidgetNode node)
+    {
+        var fill = ParseBrush(GetProp(node, "fill") ?? GetProp(node, "backgroundColor"));
+        var stroke = ParseBrush(GetProp(node, "stroke") ?? GetProp(node, "borderColor"));
+        var thickness = TryGetDoubleProp(node, "strokeThickness", out var st)
+            ? st
+            : (TryGetDoubleProp(node, "borderThickness", out var bt) ? bt : 0);
+        if (fill is null && stroke is null)
+            fill = new SolidColorBrush(Color.Parse("#7C5CFF"));
+        if (stroke is not null && thickness <= 0)
+            thickness = 4;
+
+        var hasW = TryGetDoubleProp(node, "width", out var w);
+        var hasH = TryGetDoubleProp(node, "height", out var h);
+        var shape = new Avalonia.Controls.Shapes.Ellipse
+        {
+            Fill = fill,
+            Stroke = stroke,
+            StrokeThickness = thickness,
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+            VerticalAlignment = ResolveVerticalAlignment(node, VerticalAlignment.Center)
+        };
+        if (hasW) shape.Width = w;
+        if (hasH) shape.Height = h;
+        return shape;
+    }
+
     private Control BuildPathControl(StWidgetNode node)
     {
         var data = PropAsString(GetProp(node, "data") ?? GetProp(node, "pathData")) ?? "";
@@ -7864,9 +8207,13 @@ public class LiveDesktopAppWindow : Window
         StWidgetNode node,
         HorizontalAlignment fallback)
     {
-        var raw = GetProp(node, "alignment") is StSymbol sym
+        // Prefer alignment:; fall back to horizontalAlignment:/hAlign: (ModalLayer / DemoSurface).
+        var rawObj = GetProp(node, "alignment")
+                     ?? GetProp(node, "horizontalAlignment")
+                     ?? GetProp(node, "hAlign");
+        var raw = rawObj is StSymbol sym
             ? sym.Name
-            : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
+            : rawObj?.ToString()?.TrimStart('#');
         if (string.IsNullOrWhiteSpace(raw))
             return fallback;
         return raw.ToLowerInvariant() switch

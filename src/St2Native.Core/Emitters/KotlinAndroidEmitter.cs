@@ -556,6 +556,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -1016,6 +1017,151 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 ) {
                     node.children.forEach { child -> RenderWidget(child, onChanged) }
                 }
+            }
+        }
+        ""Ellipse"" -> {
+            // HOST_PARITY: EllipseShape — MAUI Ellipse fill:/stroke: (true oval, not rounded Card).
+            val ew = node.doubleProp(""width"", 100.0).dp
+            val eh = node.doubleProp(""height"", 100.0).dp
+            val fill = parseComposeColor(node.colorProp(""fill"") ?: node.colorProp(""backgroundColor""))
+            val stroke = parseComposeColor(node.colorProp(""stroke"") ?: node.colorProp(""borderColor""))
+            var thick = node.doubleProp(""strokeThickness"", node.doubleProp(""borderThickness"", 0.0))
+            if (stroke != null && thick <= 0.0) thick = 4.0
+            Canvas(modifier = Modifier.width(ew).height(eh)) {
+                val inset = (thick.dp.toPx() / 2f)
+                if (fill != null) {
+                    drawOval(color = fill, topLeft = Offset(inset, inset), size = Size(size.width - inset * 2, size.height - inset * 2))
+                }
+                if (stroke != null && thick > 0.0) {
+                    drawOval(
+                        color = stroke,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2, size.height - inset * 2),
+                        style = Stroke(width = thick.dp.toPx())
+                    )
+                }
+            }
+        }
+        ""Line"" -> {
+            // HOST_PARITY: LineShape — MAUI Shapes Line (x1/y1/x2/y2 + stroke).
+            val x1 = node.doubleProp(""x1"", 0.0)
+            val y1 = node.doubleProp(""y1"", 0.0)
+            val x2 = node.doubleProp(""x2"", 0.0)
+            val y2 = node.doubleProp(""y2"", 0.0)
+            val stroke = parseComposeColor(node.colorProp(""stroke"") ?: node.colorProp(""strokeColor"")) ?: Color(0xFFF43F5E)
+            var thick = node.doubleProp(""strokeThickness"", 4.0)
+            if (thick <= 0.0) thick = 4.0
+            val minX = minOf(x1, x2)
+            val minY = minOf(y1, y2)
+            val maxX = maxOf(x1, x2)
+            val maxY = maxOf(y1, y2)
+            val pad = thick
+            val lw = maxOf(thick * 2, maxX - minX + pad * 2).dp
+            val lh = maxOf(thick * 2, maxY - minY + pad * 2).dp
+            val cap = when (ssKeyString(node.prop(""strokeLineCap"") ?: ""round"").trimStart('#').lowercase()) {
+                ""flat"", ""butt"" -> StrokeCap.Butt
+                ""square"" -> StrokeCap.Square
+                else -> StrokeCap.Round
+            }
+            Canvas(modifier = Modifier.width(lw).height(lh)) {
+                val p = pad.dp.toPx()
+                drawLine(
+                    color = stroke,
+                    start = Offset(((x1 - minX).dp.toPx() + p).toFloat(), ((y1 - minY).dp.toPx() + p).toFloat()),
+                    end = Offset(((x2 - minX).dp.toPx() + p).toFloat(), ((y2 - minY).dp.toPx() + p).toFloat()),
+                    strokeWidth = thick.dp.toPx(),
+                    cap = cap
+                )
+            }
+        }
+        ""Polygon"" -> {
+            // HOST_PARITY: PolygonShape — MAUI Shapes Polygon (points + fill/stroke).
+            val ptsRaw = ssKeyString(node.prop(""points"") ?: """")
+            val nums = ptsRaw.replace(',', ' ').trim().split(Regex(""\\s+"")).mapNotNull { it.toDoubleOrNull() }
+            val coords = mutableListOf<Pair<Double, Double>>()
+            var i = 0
+            while (i + 1 < nums.size) {
+                coords.add(Pair(nums[i], nums[i + 1]))
+                i += 2
+            }
+            val fill = parseComposeColor(node.colorProp(""fill"") ?: node.colorProp(""backgroundColor"")) ?: Color(0xFF7C5CFF)
+            val stroke = parseComposeColor(node.colorProp(""stroke"") ?: node.colorProp(""borderColor""))
+            var thick = node.doubleProp(""strokeThickness"", 0.0)
+            if (stroke != null && thick <= 0.0) thick = 3.0
+            if (coords.size < 3) {
+                Box(modifier = Modifier.size(48.dp).background(fill)) {}
+            } else {
+                val minX = coords.minOf { it.first }
+                val minY = coords.minOf { it.second }
+                val maxX = coords.maxOf { it.first }
+                val maxY = coords.maxOf { it.second }
+                val pad = maxOf(thick, 1.0)
+                val pw = maxOf(pad * 2, maxX - minX + pad * 2).dp
+                val ph = maxOf(pad * 2, maxY - minY + pad * 2).dp
+                Canvas(modifier = Modifier.width(pw).height(ph)) {
+                    val p = pad.dp.toPx()
+                    val path = Path()
+                    val first = coords[0]
+                    path.moveTo(((first.first - minX).dp.toPx() + p).toFloat(), ((first.second - minY).dp.toPx() + p).toFloat())
+                    for (idx in 1 until coords.size) {
+                        val c = coords[idx]
+                        path.lineTo(((c.first - minX).dp.toPx() + p).toFloat(), ((c.second - minY).dp.toPx() + p).toFloat())
+                    }
+                    path.close()
+                    drawPath(path = path, color = fill)
+                    if (stroke != null && thick > 0.0) {
+                        drawPath(path = path, color = stroke, style = Stroke(width = thick.dp.toPx()))
+                    }
+                }
+            }
+        }
+        ""GraphicsView"" -> {
+            // HOST_PARITY: GraphicsViewAnalogClock — MAUI GraphicsDrawable clock (live DateTime).
+            val gw = node.doubleProp(""width"", 300.0).dp
+            val gh = node.doubleProp(""height"", 300.0).dp
+            var tick by remember { mutableStateOf(0L) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    kotlinx.coroutines.delay(100)
+                    tick = System.currentTimeMillis()
+                }
+            }
+            val tickForce = tick
+            Canvas(modifier = Modifier.width(gw).height(gh)) {
+                val _force = tickForce
+                val now = java.util.Calendar.getInstance()
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val scale = minOf(size.width, size.height) / 200f
+                val mark = Color(0xFF8C879F)
+                val hand = Color(0xFF17151F)
+                val second = Color(0xFFF43F5E)
+                for (angle in 0 until 360 step 6) {
+                    val r = if (angle % 30 == 0) 4f else 2f
+                    val rad = Math.toRadians(angle.toDouble()).toFloat()
+                    val dx = kotlin.math.sin(rad) * 90f * scale
+                    val dy = -kotlin.math.cos(rad) * 90f * scale
+                    drawCircle(color = mark, radius = r * scale, center = Offset(cx + dx, cy + dy))
+                }
+                fun handDeg(deg: Double, y0: Float, y1: Float, color: Color, thick: Float) {
+                    val rad = Math.toRadians(deg)
+                    val sx = kotlin.math.sin(rad).toFloat()
+                    val cy2 = -kotlin.math.cos(rad).toFloat()
+                    drawLine(
+                        color = color,
+                        start = Offset(cx + sx * y0 * scale, cy + cy2 * y0 * scale),
+                        end = Offset(cx + sx * y1 * scale, cy + cy2 * y1 * scale),
+                        strokeWidth = thick * scale,
+                        cap = StrokeCap.Round
+                    )
+                }
+                val h = now.get(java.util.Calendar.HOUR) % 12
+                val m = now.get(java.util.Calendar.MINUTE)
+                val s = now.get(java.util.Calendar.SECOND)
+                val ms = now.get(java.util.Calendar.MILLISECOND)
+                handDeg(30.0 * h + m / 2.0, 0f, -50f, hand, 20f)
+                handDeg(6.0 * m + s / 10.0, 0f, -70f, hand, 10f)
+                handDeg(6.0 * s + ms * 0.006, 10f, -80f, second, 2f)
             }
         }
         ""ScrollView"" -> {

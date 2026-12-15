@@ -1,24 +1,30 @@
 # Migration gap — Ellipse
 
-- **Category:** `Other`
-- **Source:** MAUI `Ellipse` shapes
-- **Message:** No first-class `Ellipse` widget in MVP; placeholder Label.
-- **Status:** Resolved (bundled TalkDSL catalog). Sibling `Ellipse_*` share subject.
+- **Category:** `Shapes`
+- **Source:** MAUI `Ellipse` (`Fill`, `Stroke`, `StrokeThickness`, `WidthRequest` / `HeightRequest`)
+- **Message:** Display an ellipse or circle, filled or outlined.
+- **Status:** Resolved (catalog `Ellipse` + Live `BuildEllipseControl`).
 
 ## Implemented Smalltalk
 
 ```smalltalk
-"In view:dispatch: (replaces placeholder Label)"
-add: (Card new
-    width: 48;
-    height: 48;
-    cornerRadius: 24;
-    backgroundColor: '#2196F3';
-    alignment: #center;
-    yourself).
+Ellipse new
+  width: 150;
+  height: 50;
+  fill: '#7C5CFF';
+  alignment: #center;
+  yourself.
+
+Ellipse new
+  width: 150;
+  height: 150;
+  stroke: '#F43F5E';
+  strokeThickness: 4;
+  alignment: #center;
+  yourself.
 ```
 
 ## Host / emitter notes
 
-- Compose with `Card` + equal `width:`/`height:` + `cornerRadius:` ≈ half size.
-- Optional later: `Ellipse` widget or Skia host; no Platforms/*.st for touch samples.
+- **HOST_PARITY: EllipseShape** — do **not** remigrate as `Card` + `cornerRadius:` (pill look). Use `Ellipse` `fill:` / `stroke:`.
+- Radial StageGlow ellipses may still emit Card + `fillKind: #radial`.
