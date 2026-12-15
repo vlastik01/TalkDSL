@@ -866,6 +866,8 @@ public static class MauiXamlParser
                 else
                 {
                     node.Attributes["ssFillStart"] = stops[0];
+                    if (stops.Count >= 3)
+                        node.Attributes["ssFillMid"] = stops[stops.Count / 2];
                     node.Attributes["ssFillEnd"] = stops[^1];
                 }
                 return true;

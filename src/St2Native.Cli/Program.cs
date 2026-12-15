@@ -87,6 +87,30 @@ if (args.Length >= 1 && args[0] == "host-parity")
     return rows.Any(r => r.IsGap) ? 2 : 0;
 }
 
+if (args.Length >= 3 && args[0] == "publish-blazor-wasm")
+{
+    var mauiDir = Path.GetFullPath(args[1]);
+    var outDir = Path.GetFullPath(args[2]);
+    if (!Directory.Exists(mauiDir))
+    {
+        Console.Error.WriteLine($"MAUI project directory not found: {mauiDir}");
+        return 1;
+    }
+
+    var project = MauiProjectScanner.Scan(mauiDir);
+    var diags = new List<MauiMigrationDiagnostic>();
+    var ok = MauiBlazorWasmPublisher.TryPublishToAssets(mauiDir, outDir, project, diags);
+    foreach (var d in diags)
+        Console.Error.WriteLine($"[{d.Severity}] {d.Message}");
+    if (!ok)
+    {
+        Console.Error.WriteLine("[st2native] Blazor WebAssembly publish produced no bundle.");
+        return 2;
+    }
+    Console.WriteLine($"[st2native] Published Blazor WebAssembly bundle -> {Path.Combine(outDir, "Assets", "blazor")}");
+    return 0;
+}
+
 if (args.Length >= 3 && args[0] == "eval")
 {
     bool trace = false;

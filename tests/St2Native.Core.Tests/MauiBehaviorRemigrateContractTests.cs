@@ -186,6 +186,9 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("SliderValueLabel", subjects);
         Assert.Contains("StepperValueLabel", subjects);
         Assert.Contains("SwitchIsToggledLabel", subjects);
+        Assert.Contains("CheckBoxIsCheckedLabel", subjects);
+        Assert.Contains("DatePickerUnboundFormat", subjects);
+        Assert.Contains("TimePickerUnboundFormat", subjects);
         Assert.Contains("ActivityIndicatorRunningSwitch", subjects);
         Assert.Contains("ProgressBarTimerDemo", subjects);
         Assert.Contains("CarouselAnimalCards", subjects);
@@ -3661,6 +3664,84 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "CheckBoxIsCheckedLabel" => (
+                "CheckBoxPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.CheckBoxPage"
+                             Title="CheckBox">
+                    <VerticalStackLayout Spacing="12">
+                        <CheckBox x:Name="checkbox" HorizontalOptions="Center" />
+                        <Label Text="CheckBox is now False" HorizontalOptions="Center">
+                            <Label.Triggers>
+                                <DataTrigger x:DataType="CheckBox"
+                                             TargetType="Label"
+                                             Binding="{Binding Source={x:Reference checkbox}, Path=IsChecked}"
+                                             Value="True">
+                                    <Setter Property="Text" Value="CheckBox is now True" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public partial class CheckBoxPage : ContentPage
+                {
+                    public CheckBoxPage() { InitializeComponent(); }
+                }
+                """),
+
+            "DatePickerUnboundFormat" => (
+                "DatePickerDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.DatePickerDemoPage"
+                             Title="DatePicker">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Date" />
+                        <DatePicker Format="D" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public partial class DatePickerDemoPage : ContentPage
+                {
+                    public DatePickerDemoPage() { InitializeComponent(); }
+                }
+                """),
+
+            "TimePickerUnboundFormat" => (
+                "TimePickerDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.TimePickerDemoPage"
+                             Title="TimePicker">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="Time" />
+                        <TimePicker Format="T" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using Microsoft.Maui.Controls;
+                public partial class TimePickerDemoPage : ContentPage
+                {
+                    public TimePickerDemoPage() { InitializeComponent(); }
+                }
+                """),
+
             "ActivityIndicatorRunningSwitch" => (
                 "ActivityIndicatorDemoPage",
                 """
@@ -4346,6 +4427,26 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic partial class AbsoluteLayoutDemoPage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
+            "BlazorWebView" => (
+                "BlazorWebViewDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.BlazorWebViewDemoPage"
+                             Title="BlazorWebView">
+                    <Border Padding="0">
+                        <BlazorWebView HostPage="wwwroot/index.html">
+                            <BlazorWebView.RootComponents>
+                                <RootComponent Selector="#app" ComponentType="{x:Type local:Main}" />
+                            </BlazorWebView.RootComponents>
+                        </BlazorWebView>
+                    </Border>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class BlazorWebViewDemoPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
             // Catalog helper files are asserted via Shared after migrate copies them.
             "ModalPageChrome" => (
                 "MainPage",
@@ -4510,6 +4611,9 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("SliderValueLabel", StringComparison.Ordinal) ||
             subject.Equals("StepperValueLabel", StringComparison.Ordinal) ||
             subject.Equals("SwitchIsToggledLabel", StringComparison.Ordinal) ||
+            subject.Equals("CheckBoxIsCheckedLabel", StringComparison.Ordinal) ||
+            subject.Equals("DatePickerUnboundFormat", StringComparison.Ordinal) ||
+            subject.Equals("TimePickerUnboundFormat", StringComparison.Ordinal) ||
             subject.Equals("ActivityIndicatorRunningSwitch", StringComparison.Ordinal) ||
             subject.Equals("ProgressBarTimerDemo", StringComparison.Ordinal) ||
             subject.Equals("CarouselAnimalCards", StringComparison.Ordinal) ||
@@ -4531,6 +4635,7 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("BorderAsymmetricCorner", StringComparison.Ordinal) ||
             subject.Equals("FlexLayoutColumnCard", StringComparison.Ordinal) ||
             subject.Equals("AbsoluteLayout", StringComparison.Ordinal) ||
+            subject.Equals("BlazorWebView", StringComparison.Ordinal) ||
             subject.Equals("ModalPageChrome", StringComparison.Ordinal))
         {
             if (subject.Equals("AutoStarAutoGridRow", StringComparison.Ordinal))
@@ -4546,6 +4651,9 @@ public class MauiBehaviorRemigrateContractTests
                      subject.Equals("SliderValueLabel", StringComparison.Ordinal) ||
                      subject.Equals("StepperValueLabel", StringComparison.Ordinal) ||
                      subject.Equals("SwitchIsToggledLabel", StringComparison.Ordinal) ||
+                     subject.Equals("CheckBoxIsCheckedLabel", StringComparison.Ordinal) ||
+                     subject.Equals("DatePickerUnboundFormat", StringComparison.Ordinal) ||
+                     subject.Equals("TimePickerUnboundFormat", StringComparison.Ordinal) ||
                      subject.Equals("ActivityIndicatorRunningSwitch", StringComparison.Ordinal) ||
                      subject.Equals("ProgressBarTimerDemo", StringComparison.Ordinal) ||
                      subject.Equals("CarouselAnimalCards", StringComparison.Ordinal) ||
@@ -4934,5 +5042,122 @@ public class MauiBehaviorRemigrateContractTests
         {
             try { Directory.Delete(root, recursive: true); } catch { /* best-effort */ }
         }
+    }
+
+    [Fact]
+    public void Remigrate_emits_three_stop_card_gradient_and_scroll_bar_visibility_across_hosts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ss-hero-chrome-" + Guid.NewGuid().ToString("N"));
+        var mauiDir = Path.Combine(root, "maui");
+        var outDir = Path.Combine(root, "out");
+        Directory.CreateDirectory(mauiDir);
+        File.WriteAllText(Path.Combine(mauiDir, "HeroApp.csproj"),
+            """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net9.0</TargetFramework><UseMaui>true</UseMaui></PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(mauiDir, "MainPage.xaml"),
+            """
+            <?xml version="1.0" encoding="utf-8" ?>
+            <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                         x:Class="Test.MainPage">
+                <VerticalStackLayout>
+                    <Border StrokeThickness="0" StrokeShape="RoundRectangle 28">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#4521C2" Offset="0" />
+                                <GradientStop Color="#6E3FF3" Offset="0.55" />
+                                <GradientStop Color="#2563EB" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <Label Text="Control Gallery" FontFamily="InterBold" FontSize="28" TextColor="White" />
+                    </Border>
+                    <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                        <HorizontalStackLayout>
+                            <Label Text="All" />
+                        </HorizontalStackLayout>
+                    </ScrollView>
+                </VerticalStackLayout>
+            </ContentPage>
+            """);
+
+        try
+        {
+            var result = MauiMigrator.Migrate(mauiDir, outDir);
+            Assert.True(result.GeneratedFiles.Count > 0);
+
+            var sharedDir = Path.Combine(outDir, "Shared");
+            var stSource = string.Join("\n", Directory.EnumerateFiles(sharedDir, "*.st").Select(File.ReadAllText));
+            Assert.Contains("backgroundBrushStart: '#4521C2'", stSource, StringComparison.Ordinal);
+            Assert.Contains("backgroundBrushMid: '#6E3FF3'", stSource, StringComparison.Ordinal);
+            Assert.Contains("backgroundBrushEnd: '#2563EB'", stSource, StringComparison.Ordinal);
+            Assert.Contains("horizontalScrollBarVisibility: #never", stSource, StringComparison.Ordinal);
+
+            var cardSpec = St2Native.Core.Workspace.BuiltInClassCatalog.All.Single(c => c.Name == "Card");
+            Assert.Contains(cardSpec.Methods, m => m.Selector == "backgroundBrushMid:");
+            var scrollSpec = St2Native.Core.Workspace.BuiltInClassCatalog.All.Single(c => c.Name == "ScrollView");
+            Assert.Contains(scrollSpec.Methods, m => m.Selector == "horizontalScrollBarVisibility:");
+            Assert.Contains(scrollSpec.Methods, m => m.Selector == "verticalScrollBarVisibility:");
+
+            var ws = new St2Native.Core.Workspace.SmalltalkWorkspace(outDir);
+            ws.RebuildAllTargets();
+            var genRoot = Path.Combine(outDir, "Generated");
+            var desktopRt = Directory.EnumerateFiles(genRoot, "TalkDSLDesktopRuntime.cs", SearchOption.AllDirectories)
+                .Select(File.ReadAllText).First();
+            Assert.Contains("backgroundBrushMid", desktopRt, StringComparison.Ordinal);
+            Assert.Contains("ResolveDesktopScrollBarVisibility", desktopRt, StringComparison.Ordinal);
+            Assert.Contains("ResolveDesktopHorizontalAlignment(c, HorizontalAlignment.Stretch)", desktopRt, StringComparison.Ordinal);
+
+            var kotlinRt = Directory.EnumerateFiles(genRoot, "ComposeWidgets.kt", SearchOption.AllDirectories)
+                .Select(File.ReadAllText).First();
+            Assert.Contains("backgroundBrushMid", kotlinRt, StringComparison.Ordinal);
+            Assert.Contains("m = m.offset(x = ox.dp, y = oy.dp)", kotlinRt, StringComparison.Ordinal);
+            Assert.Contains("l.coerceAtLeast(0f)", kotlinRt, StringComparison.Ordinal);
+
+            var swiftRt = string.Join("\n",
+                Directory.EnumerateFiles(Path.Combine(genRoot), "*.swift", SearchOption.AllDirectories)
+                    .Where(p => p.Contains("SwiftIOS", StringComparison.Ordinal))
+                    .Select(File.ReadAllText));
+            Assert.Contains("backgroundBrushMid", swiftRt, StringComparison.Ordinal);
+            Assert.Contains("horizontalScrollBarVisibility", swiftRt, StringComparison.Ordinal);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* best-effort */ }
+        }
+    }
+
+    [Fact]
+    public void BlazorWasmPublisher_rewrites_index_and_extracts_portable_services()
+    {
+        Assert.Equal("asset://blazor/index.html", MauiBlazorWasmPublisher.ResolveHostPageSource("wwwroot/index.html"));
+        Assert.Equal("asset://blazor/app.html", MauiBlazorWasmPublisher.ResolveHostPageSource("/wwwroot/app.html"));
+
+        var hybridHtml = """
+            <!DOCTYPE html>
+            <html><body><div id="app">Loading...</div>
+            <script src="_framework/blazor.webview.js" autostart="false"></script>
+            </body></html>
+            """;
+        var wasmHtml = MauiBlazorWasmPublisher.RewriteIndexHtmlForWasm(hybridHtml);
+        Assert.Contains("_framework/blazor.webassembly.js", wasmHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("blazor.webview.js", wasmHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("autostart=\"false\"", wasmHtml, StringComparison.Ordinal);
+
+        Assert.True(MauiBlazorWasmPublisher.IsPureDotNetSource("namespace Demo.Data; public class WeatherForecastService {}"));
+        Assert.False(MauiBlazorWasmPublisher.IsPureDotNetSource("using Microsoft.Maui.Controls; public class Foo {}"));
+
+        var mauiProgram = """
+            builder.Services.AddMauiBlazorWebView();
+            builder.Services.AddSingleton<WeatherForecastService>();
+            builder.Services.AddScoped<UnknownMauiOnlyService>();
+            """;
+        var services = MauiBlazorWasmPublisher.ExtractPortableServiceRegistrations(
+            mauiProgram,
+            new HashSet<string>(StringComparer.Ordinal) { "WeatherForecastService" });
+        Assert.Single(services);
+        Assert.Equal("builder.Services.AddSingleton<WeatherForecastService>();", services[0]);
     }
 }

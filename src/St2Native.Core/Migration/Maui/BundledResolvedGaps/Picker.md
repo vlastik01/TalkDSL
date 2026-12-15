@@ -47,5 +47,7 @@ MAUI `Picker` → field opens a **real modal** over the live page:
 
 ## Host / emitter notes
 
-- Live + desktop hosts implement `Overlay` (z-stack) and `ModalLayer` (scrim + centered child).
+- First-class `Picker` (`items:`, `selectedItem:`, `title:`, `onSelect:`): Live + desktop render Avalonia `ComboBox`; Android (`KotlinAndroidEmitter.cs`) renders `TalkDSLPicker` backed by native single-choice `AlertDialog`; iOS (`SwiftEmitter.cs`) renders `SsPickerView` backed by `SwiftUI.Menu`.
+- Host parity check: `PickerControl` in `HostParityReport.Checks` (`HostParityReportTests`).
+- Live + desktop hosts also implement `Overlay` (z-stack) and `ModalLayer` (scrim + centered child) when a modal sheet pattern is used.
 - Outside click: blocked by scrim, no dismiss handler.

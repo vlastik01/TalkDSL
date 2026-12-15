@@ -41,6 +41,9 @@ public static class MauiMigrator
 
         var copiedAssets = CopyMauiImageAssets(project.RootDirectory, fullOut);
         copiedAssets = MergeAssetLists(copiedAssets, CopyMauiFontAssets(project.RootDirectory, fullOut));
+        var blazorDiagnostics = new List<MauiMigrationDiagnostic>();
+        var publishedBlazorWasm = MauiBlazorWasmPublisher.HasBlazorWebView(project)
+            && MauiBlazorWasmPublisher.TryPublishToAssets(project.RootDirectory, fullOut, project, blazorDiagnostics);
         var projectsSource = emitted.ProjectsStSource;
         if (copiedAssets.Count > 0)
             projectsSource = PatchProjectAssetsList(projectsSource, copiedAssets);
@@ -65,7 +68,17 @@ public static class MauiMigrator
         result.GeneratedFiles.Add(projectsStPath);
         foreach (var assetPath in copiedAssets.Select(a => Path.Combine(fullOut, "Assets", a)))
             result.GeneratedFiles.Add(assetPath);
+        if (publishedBlazorWasm)
+        {
+            var blazorDir = Path.Combine(fullOut, "Assets", "blazor");
+            if (Directory.Exists(blazorDir))
+            {
+                foreach (var file in Directory.EnumerateFiles(blazorDir, "*", SearchOption.AllDirectories))
+                    result.GeneratedFiles.Add(file);
+            }
+        }
         result.Diagnostics.AddRange(project.Diagnostics);
+        result.Diagnostics.AddRange(blazorDiagnostics);
         result.RouteApplies = route.AppliesToFlyout;
         result.ClassifiedMode = route.Mode;
         result.RouteMode = route.Mode;

@@ -526,6 +526,27 @@ public static class TalkDSLMvuEmitter
                 if ((dateBind.RawExpression ?? "").Contains("DateTimeOffsetConverter", StringComparison.OrdinalIgnoreCase))
                     ctx.DateTimeOffsetKeys.Add(prop.Key);
             }
+            else
+            {
+                var prop = ctx.EnsureProperty("SelectedDate");
+                prop.TalkDSLDefault = "'' todayDateString";
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
+        else if (el is "TimePicker")
+        {
+            if (node.Bindings.TryGetValue("Time", out var timeBind) && timeBind.Path != ".")
+            {
+                var prop = ctx.EnsureProperty(timeBind.Path);
+                prop.TalkDSLDefault = "'12:00:00 AM'";
+                ctx.EditableKeys.Add(prop.Key);
+            }
+            else
+            {
+                var prop = ctx.EnsureProperty("SelectedTime");
+                prop.TalkDSLDefault = "'12:00:00 AM'";
+                ctx.EditableKeys.Add(prop.Key);
+            }
         }
         else if (el is "CollectionView" or "ListView" or "CarouselView" or "Picker")
         {
@@ -3415,7 +3436,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "AvatarView" => "AvatarView",
             "Entry" or "Editor" or "SearchBar" => "TextField",
             "DatePicker" => "DatePicker",
-            "Switch" or "CheckBox" => "Switch",
+            "TimePicker" => "TimePicker",
+            "Switch" => "Switch",
+            "CheckBox" => "CheckBox",
             "RadioButton" => "RadioButton",
             "Slider" => "Slider",
             "Stepper" => "Stepper",
@@ -3426,7 +3449,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "CollectionView" or "ListView" or "CarouselView" => "ListView",
             "Picker" => "Picker",
             "Image" => "Image",
-            "WebView" => "WebView",
+            "WebView" or "BlazorWebView" => "WebView",
             "SfCircularChart" => "DoughnutChart",
             // Colored BoxView fills a Grid cell (ControlGallery) → Card, not Spacer.
             // HeightRequest=0 placeholders (Sky strip) stay Spacer so Auto rows stay tight.
@@ -3777,16 +3800,78 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 }
                 else
                 {
-                    cascades.Insert(0, "value: ('' todayDateString)");
+                    var prop = ctx.EnsureProperty("SelectedDate");
+                    prop.TalkDSLDefault = "'' todayDateString";
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"value: (model at: #{prop.Key}) asString");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
                 }
 
+                if (node.Attributes.TryGetValue("Format", out var dpFormat) &&
+                    !string.IsNullOrWhiteSpace(dpFormat) &&
+                    !dpFormat.TrimStart().StartsWith('{'))
+                    cascades.Add($"format: {MauiNaming.EscapeSmalltalkString(dpFormat.Trim())}");
+
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
+                break;
+            }
+
+            case "TimePicker":
+            {
+                if (node.Bindings.TryGetValue("Time", out var timeBinding) && timeBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(timeBinding.Path);
+                    prop.TalkDSLDefault = "'12:00:00 AM'";
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"value: (model at: #{prop.Key}) asString");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+                else
+                {
+                    var prop = ctx.EnsureProperty("SelectedTime");
+                    prop.TalkDSLDefault = "'12:00:00 AM'";
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"value: (model at: #{prop.Key}) asString");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+
+                if (node.Attributes.TryGetValue("Format", out var tpFormat) &&
+                    !string.IsNullOrWhiteSpace(tpFormat) &&
+                    !tpFormat.TrimStart().StartsWith('{'))
+                    cascades.Add($"format: {MauiNaming.EscapeSmalltalkString(tpFormat.Trim())}");
+
+                AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
+                break;
+            }
+
+            case "CheckBox":
+            {
+                if (node.Bindings.TryGetValue("IsChecked", out var checkedBinding) && checkedBinding.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(checkedBinding.Path, isBoolean: true);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"isChecked: (model at: #{prop.Key})");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+                else
+                {
+                    var prop = ctx.EnsureProperty("IsChecked", isBoolean: true);
+                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
+                    cascades.Insert(0, $"isChecked: (model at: #{prop.Key})");
+                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
+                }
+
+                if (TryExtractColor(node, "Color", out var cbColor))
+                    cascades.Add($"foregroundColor: {cbColor}");
+                if (node.Attributes.TryGetValue("IsEnabled", out var cbEnabledAttr) &&
+                    cbEnabledAttr.Equals("False", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("enabled: false");
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
                 break;
             }
 
             case "Switch":
             {
-                var isCheckBox = el.Equals("CheckBox", StringComparison.OrdinalIgnoreCase);
                 if (node.Bindings.TryGetValue("IsToggled", out var toggleBinding) && toggleBinding.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(toggleBinding.Path, isBoolean: true);
@@ -3803,20 +3888,6 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                         // OneWayToSource / TwoWay / default — user toggles write the model.
                         cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
                     }
-                }
-                else if (node.Bindings.TryGetValue("IsChecked", out var checkedBinding) && checkedBinding.Path != ".")
-                {
-                    var prop = ctx.EnsureProperty(checkedBinding.Path, isBoolean: true);
-                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
-                    cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
-                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
-                }
-                else if (isCheckBox)
-                {
-                    var prop = ctx.EnsureProperty("IsChecked", isBoolean: true);
-                    var setterSym = "set" + char.ToUpperInvariant(prop.Key[0]) + (prop.Key.Length > 1 ? prop.Key[1..] : "");
-                    cascades.Insert(0, $"isOn: (model at: #{prop.Key})");
-                    cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
                 }
                 else if (ctx.HasSwitchIsToggledLabel &&
                          node.ElementName.Equals("Switch", StringComparison.OrdinalIgnoreCase))
@@ -3866,17 +3937,6 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     isEnabledAttr.Equals("False", StringComparison.OrdinalIgnoreCase))
                     cascades.Add("enabled: false");
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onChange");
-
-                if (isCheckBox)
-                {
-                    diagnostics.Add(new MauiMigrationDiagnostic(
-                        MauiDiagnosticSeverity.Info,
-                        node.SourceFile,
-                        node.Line,
-                        "CheckBox",
-                        "MAUI <CheckBox> composed as Switch (IsChecked → isOn:).",
-                        "Prefer Switch isOn:/onChange:; optional later: first-class CheckBox widget."));
-                }
                 break;
             }
 
@@ -4173,8 +4233,14 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
             case "WebView":
             {
-                // HOST_PARITY: WebViewSource — MAUI WebView Source URL / HTML → source:.
-                if (node.Bindings.TryGetValue("Source", out var webBind) && webBind.Path != ".")
+                // HOST_PARITY: WebViewSource & WebViewLocalAssetWasm — MAUI WebView / BlazorWebView → source:.
+                if (el.Equals("BlazorWebView", StringComparison.Ordinal))
+                {
+                    var hostPage = node.Attributes.TryGetValue("HostPage", out var hp) ? hp : "wwwroot/index.html";
+                    var assetUrl = MauiBlazorWasmPublisher.ResolveHostPageSource(hostPage);
+                    cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(assetUrl)}");
+                }
+                else if (node.Bindings.TryGetValue("Source", out var webBind) && webBind.Path != ".")
                 {
                     var prop = ctx.EnsureProperty(webBind.Path);
                     cascades.Insert(0, $"source: (model at: #{prop.Key}) asString");
@@ -4359,6 +4425,16 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     else if (so.Equals("Horizontal", StringComparison.OrdinalIgnoreCase))
                         cascades.Add("orientation: #horizontal");
                 }
+                if (node.Attributes.TryGetValue("HorizontalScrollBarVisibility", out var hVis) &&
+                    !string.IsNullOrWhiteSpace(hVis))
+                {
+                    cascades.Add($"horizontalScrollBarVisibility: #{hVis.Trim().ToLowerInvariant()}");
+                }
+                if (node.Attributes.TryGetValue("VerticalScrollBarVisibility", out var vVis) &&
+                    !string.IsNullOrWhiteSpace(vVis))
+                {
+                    cascades.Add($"verticalScrollBarVisibility: #{vVis.Trim().ToLowerInvariant()}");
+                }
                 goto case "__layoutChildren";
             }
 
@@ -4388,6 +4464,12 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                         {
                             cascades.Add(
                                 $"backgroundBrushStart: {MauiNaming.EscapeSmalltalkString(cardFillStart.Trim())}");
+                            if (node.Attributes.TryGetValue("ssFillMid", out var cardFillMid) &&
+                                !string.IsNullOrWhiteSpace(cardFillMid))
+                            {
+                                cascades.Add(
+                                    $"backgroundBrushMid: {MauiNaming.EscapeSmalltalkString(cardFillMid.Trim())}");
+                            }
                             cascades.Add(
                                 $"backgroundBrushEnd: {MauiNaming.EscapeSmalltalkString(cardFillEnd.Trim())}");
                         }
@@ -4493,6 +4575,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         // VariableMultiValueConverter Label (All / Any / GreaterThan bool MultiBinding).
         if (TryEmitVariableMultiLabel(node, cascades, ctx, out var variableMultiExpr))
             return variableMultiExpr;
+
+        // Boolean DataTrigger (Value="True"/"False", no converter) → live ifTrue:ifFalse: on #srcKey.
+        if (TryApplyOrEmitBoolDataTriggerWidget(widgetClass, node, cascades, pad, indentLevel, out var boolTriggerExpr))
+            return boolTriggerExpr;
 
         // VSM / DataTrigger: wrap widget in a match: on the hoisted model key.
         if (!string.IsNullOrWhiteSpace(node.VisualStateModelKey) && node.VisualStateSetters.Count > 0)
@@ -5737,6 +5823,84 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
            || name.Equals("GestureRecognizers", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// Live boolean DataTrigger (Value="True"/"False", no converter):
+    /// for a Label whose only triggered setter is Text, rewrites the text: cascade inline
+    /// (and returns false so normal Label emission completes); otherwise wraps the widget in
+    /// <c>((model at: #key) == true) ifTrue: [...] ifFalse: [...]</c>.
+    /// </summary>
+    private static bool TryApplyOrEmitBoolDataTriggerWidget(
+        string widgetClass,
+        MauiXamlNode node,
+        List<string> cascades,
+        string pad,
+        int indentLevel,
+        out string expr)
+    {
+        expr = "";
+        if (string.IsNullOrWhiteSpace(node.DataTriggerBoolModelKey))
+            return false;
+        if (!node.VisualStateSetters.TryGetValue("Triggered", out var trigSetters) || trigSetters.Count == 0)
+            return false;
+
+        var key = node.DataTriggerBoolModelKey!;
+        var expectTrue = node.DataTriggerBoolExpected;
+
+        // Clean inline text: for single-Text Label triggers (e.g. CheckBox / Switch status labels).
+        if (widgetClass == "Label" &&
+            trigSetters.Count == 1 &&
+            trigSetters.TryGetValue("Text", out var triggeredText))
+        {
+            var textIdx = cascades.FindIndex(c => c.StartsWith("text: ", StringComparison.Ordinal));
+            var baseTextExpr = textIdx >= 0 ? cascades[textIdx]["text: ".Length..] : "''";
+            var trigTextExpr = MauiNaming.EscapeSmalltalkString(triggeredText);
+            var trueBranch = expectTrue ? trigTextExpr : baseTextExpr;
+            var falseBranch = expectTrue ? baseTextExpr : trigTextExpr;
+            var liveText = $"text: (((model at: #{key}) == true) ifTrue: [ {trueBranch} ] ifFalse: [ {falseBranch} ])";
+            if (textIdx >= 0) cascades[textIdx] = liveText;
+            else cascades.Insert(0, liveText);
+            node.VisualStateModelKey = null;
+            return false;
+        }
+
+        // General multi-setter boolean DataTrigger → ifTrue:ifFalse: widget pair.
+        var merged = new List<string>(cascades);
+        foreach (var setter in trigSetters)
+        {
+            var cascade = MapVisualSetterToCascade(setter.Key, setter.Value);
+            if (cascade is null) continue;
+            var prefix = cascade.Split(':')[0] + ":";
+            merged.RemoveAll(c => c.StartsWith(prefix, StringComparison.Ordinal));
+            if (setter.Key.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
+                merged.RemoveAll(c => c.StartsWith("color:", StringComparison.Ordinal));
+            merged.Add(cascade);
+            if (setter.Key.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
+                merged.Add($"color: {FormatColorLiteral(setter.Value.Trim())}");
+        }
+
+        var trueCascades = expectTrue ? merged : cascades;
+        var falseCascades = expectTrue ? cascades : merged;
+        var branchPad = new string(' ', (indentLevel + 2) * 4);
+        string FormatWidget(List<string> list)
+        {
+            if (list.Count == 0) return $"{widgetClass} new yourself";
+            if (list.Count <= 4 && list.All(c => !c.Contains('\n')))
+                return $"{widgetClass} new {string.Join("; ", list)}; yourself";
+            var w = new StringBuilder();
+            w.AppendLine($"{widgetClass} new");
+            foreach (var c in list) w.AppendLine($"{branchPad}    {c};");
+            w.Append($"{branchPad}    yourself");
+            return w.ToString();
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"(((model at: #{key}) == true)");
+        sb.AppendLine($"{pad}    ifTrue: [ {FormatWidget(trueCascades)} ]");
+        sb.Append($"{pad}    ifFalse: [ {FormatWidget(falseCascades)} ])");
+        expr = sb.ToString();
+        return true;
+    }
+
+    /// <summary>
     /// Emit a match: on the hoisted visual-state model key, with per-state cascade overrides.
     /// </summary>
     private static string EmitVisualStateWrappedWidget(
@@ -5817,6 +5981,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
         return mauiProp switch
         {
+            _ when mauiProp.Equals("Text", StringComparison.OrdinalIgnoreCase)
+                => $"text: {MauiNaming.EscapeSmalltalkString(v)}",
             _ when mauiProp.Equals("BackgroundColor", StringComparison.OrdinalIgnoreCase) ||
                    mauiProp.Equals("Background", StringComparison.OrdinalIgnoreCase)
                 => $"backgroundColor: {FormatColorLiteral(v)}",

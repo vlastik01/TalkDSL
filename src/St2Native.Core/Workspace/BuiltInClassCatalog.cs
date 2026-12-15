@@ -929,7 +929,7 @@ public static class BuiltInClassCatalog
             Name: "Card",
             SuperclassName: "Layout",
             PackageName: UiPackage,
-            InstanceVariableNames: "elevation backgroundBrushStart backgroundBrushEnd fillKind borderThickness",
+            InstanceVariableNames: "elevation backgroundBrushStart backgroundBrushMid backgroundBrushEnd fillKind borderThickness",
             Comment: "Framed container surface with padding, rounded corners, optional elevation, and gradient fills.",
             IsWidget: true,
             Methods: new[]
@@ -942,6 +942,9 @@ public static class BuiltInClassCatalog
                     "depth"),
                 M("Card", "backgroundBrushStart:", "styling", false,
                     "\"MAUI LinearGradientBrush / RadialGradientBrush start (center) color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Card", "backgroundBrushMid:", "styling", false,
+                    "\"Optional middle GradientStop color for 3-stop MAUI LinearGradientBrush fills.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color"),
                 M("Card", "backgroundBrushEnd:", "styling", false,
                     "\"MAUI LinearGradientBrush / RadialGradientBrush end (edge) color.\"\n    <primitive: #widgetProp>\n    ^ self",
@@ -1077,7 +1080,7 @@ public static class BuiltInClassCatalog
             Name: "ScrollView",
             SuperclassName: "Layout",
             PackageName: UiPackage,
-            InstanceVariableNames: "orientation",
+            InstanceVariableNames: "orientation horizontalScrollBarVisibility verticalScrollBarVisibility",
             Comment: "Scrollable viewport container for content larger than its bounds.",
             IsWidget: true,
             Methods: new[]
@@ -1088,6 +1091,12 @@ public static class BuiltInClassCatalog
                 M("ScrollView", "orientation:", "layout", false,
                     "\"Set scroll direction (#vertical or #horizontal).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "axisSymbol"),
+                M("ScrollView", "horizontalScrollBarVisibility:", "styling", false,
+                    "\"MAUI HorizontalScrollBarVisibility (#default, #always, #never).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "visibilitySymbol"),
+                M("ScrollView", "verticalScrollBarVisibility:", "styling", false,
+                    "\"MAUI VerticalScrollBarVisibility (#default, #always, #never).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "visibilitySymbol"),
                 M("ScrollView", "carouselPosition:", "state", false,
                     "\"0-based IndicatorView position (dot index when carouselDotCount: < page count).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "zeroBasedIndex"),
@@ -1882,16 +1891,39 @@ public static class BuiltInClassCatalog
             Name: "DatePicker",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "value onChange",
-            Comment: "Calendar date picker (MAUI DatePicker). value: is yyyy-MM-dd; onChange: receives the same string.",
+            InstanceVariableNames: "value format onChange",
+            Comment: "Calendar date picker (MAUI DatePicker). value: is yyyy-MM-dd; format: is e.g. 'D' or 'd'; onChange: receives yyyy-MM-dd.",
             IsWidget: true,
             Methods: new[]
             {
                 M("DatePicker", "value:", "content", false,
                     "\"Selected date as yyyy-MM-dd (or empty).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "dateString"),
+                M("DatePicker", "format:", "style", false,
+                    "\"Display date format (e.g. 'D' for long date, 'd' for short date).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "formatString"),
                 M("DatePicker", "onChange:", "events", false,
                     "\"One-arg block invoked with the selected yyyy-MM-dd string.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock")
+            }),
+
+        new(
+            Name: "TimePicker",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "value format onChange",
+            Comment: "Native time picker (MAUI TimePicker). value: is a time string (e.g. '9:00:00 AM' or '09:00'); format: is e.g. 'T' or 't'; onChange: receives the updated time string.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("TimePicker", "value:", "content", false,
+                    "\"Selected time string (e.g. '9:00:00 AM' or '09:00').\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "timeString"),
+                M("TimePicker", "format:", "style", false,
+                    "\"Display time format (e.g. 'T' for long time, 't' for short time).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "formatString"),
+                M("TimePicker", "onChange:", "events", false,
+                    "\"One-arg block invoked with the selected time string.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "changeBlock")
             }),
 

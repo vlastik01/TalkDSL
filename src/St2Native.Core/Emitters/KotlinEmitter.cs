@@ -1556,6 +1556,17 @@ fun ssNot(value: Any?): Boolean = !ssBool(value)
 
 fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
     if (name == "not" && args.isEmpty()) return ssNot(target)
+    if (name == "to" && args.size == 1 && target is Number) {
+        val lo = ssInt(target)
+        val hi = ssInt(args[0])
+        return if (lo <= hi) (lo..hi).toList() else emptyList<Any?>()
+    }
+    if (name == "atRandom" && args.isEmpty() && target is List<*>) {
+        return if (target.isEmpty()) null else target[kotlin.random.Random.nextInt(target.size)]
+    }
+    if (name == "inGroupsOf" && args.size == 1 && target is List<*>) {
+        return ssInGroupsOf(target, args[0])
+    }
     if (name == "new" && args.isEmpty() && target is TalkDSLClassRef) return target.create()
     // Class-side messages: `Anim slideInFromRight` → Companion.slideInFromRight()
     // (instance ssSend on TalkDSLClassRef has no such method and used to return null,
@@ -1955,6 +1966,29 @@ fun ssDiv(lhs: Any?, rhs: Any?): Any {
     if (r == 0.0) return 0.0
     return ssDouble(lhs) / r
 }
+
+fun ssIntDiv(lhs: Any?, rhs: Any?): Any {
+    val r = ssDouble(rhs)
+    if (r == 0.0) return 0
+    if (lhs is Int && rhs is Int) return lhs / rhs
+    return kotlin.math.floor(ssDouble(lhs) / r).toInt()
+}
+
+fun ssMod(lhs: Any?, rhs: Any?): Any {
+    val r = ssDouble(rhs)
+    if (r == 0.0) return 0
+    if (lhs is Int && rhs is Int) return lhs % rhs
+    return ssDouble(lhs) % r
+}
+
+fun ssIfNil(value: Any?, nilBlock: Any?): Any? =
+    if (value == null) ssCallBlock(nilBlock) else value
+
+fun ssIfNotNil(value: Any?, notNilBlock: Any?): Any? =
+    if (value == null) null else ssCallBlock(notNilBlock, value)
+
+fun ssIfNilIfNotNil(value: Any?, nilBlock: Any?, notNilBlock: Any?): Any? =
+    if (value == null) ssCallBlock(nilBlock) else ssCallBlock(notNilBlock, value)
 
 fun ssEq(lhs: Any?, rhs: Any?): Boolean {
     if (lhs == null && rhs == null) return true
@@ -2656,7 +2690,12 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))
                 return intVal.ToString(CultureInfo.InvariantCulture);
             if (double.TryParse(expr, NumberStyles.Float, CultureInfo.InvariantCulture, out var dblVal))
-                return dblVal.ToString(CultureInfo.InvariantCulture);
+            {
+                var dblText = dblVal.ToString(CultureInfo.InvariantCulture);
+                if (expr.Contains('.') && !dblText.Contains('.') && !dblText.Contains('E') && !dblText.Contains('e'))
+                    dblText += ".0";
+                return dblText;
+            }
 
             // Primitive literals & identifiers
             if (expr == "nil") return "null";
@@ -2697,6 +2736,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                     "+" => $"ssAdd({left}, {right})",
                     "-" => $"ssSub({left}, {right})",
                     "*" => $"ssMul({left}, {right})",
+                    "//" => $"ssIntDiv({left}, {right})",
+                    "\\\\" or "%" => $"ssMod({left}, {right})",
                     "/" => $"ssDiv({left}, {right})",
                     "==" or "=" => $"ssEq({left}, {right})",
                     "~=" or "!=" => $"!ssEq({left}, {right})",
@@ -3086,6 +3127,14 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"(if (!ssBool({recvKotlin})) ssCallBlock({kotlinArgs[0]}) else null)";
             if (selector == "ifTrue:ifFalse:" && kotlinArgs.Count == 2)
                 return $"(if (ssBool({recvKotlin})) ssCallBlock({kotlinArgs[0]}) else ssCallBlock({kotlinArgs[1]}))";
+            if (selector == "ifFalse:ifTrue:" && kotlinArgs.Count == 2)
+                return $"(if (ssBool({recvKotlin})) ssCallBlock({kotlinArgs[1]}) else ssCallBlock({kotlinArgs[0]}))";
+            if (selector == "ifNil:" && kotlinArgs.Count == 1)
+                return $"ssIfNil({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "ifNotNil:" && kotlinArgs.Count == 1)
+                return $"ssIfNotNil({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "ifNil:ifNotNil:" && kotlinArgs.Count == 2)
+                return $"ssIfNilIfNotNil({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
 
             // SelectorMapper interop rules (PricingEngine, BiometricVault, OfflineSyncEngine, etc.)
             var receiverTypeHint = _varTypes.TryGetValue(recvTrim, out var inferred) ? inferred : recvTrim;
@@ -3444,7 +3493,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
         private static (string Left, string Op, string Right)? SplitTopLevelBinaryOp(string expr)
         {
-            var ops = new[] { "==", "~=", "!=", "<=", ">=", "+", "-", "*", "/", ",", "<", ">", "=" };
+            var ops = new[] { "==", "~=", "!=", "<=", ">=", "//", "\\\\", "+", "-", "*", "/", "%", ",", "<", ">", "=" };
             int paren = 0, bracket = 0, brace = 0;
             bool inStr = false;
 

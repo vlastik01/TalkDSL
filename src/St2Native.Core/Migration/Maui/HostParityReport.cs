@@ -176,12 +176,82 @@ public static class HostParityReport
             "HOST_PARITY: WebViewSource",
             "HOST_PARITY: WebViewSource"),
         new(
+            "WebViewLocalAssetWasm",
+            "MAUI BlazorWebView compiles Razor + wwwroot into Assets/blazor/ (Blazor WebAssembly) and loads via asset://blazor/index.html. " +
+            "Live serves via loopback HTTP (application/wasm + SPA fallback); Swift uses WKURLSchemeHandler; Kotlin intercepts https://<bucket>.appassets.talkdsl.local/.",
+            "WebViewLocalAssetWasm",
+            "WebViewLocalAssetWasm",
+            "WebViewLocalAssetWasm"),
+        new(
             "TabBarSelectionSlide",
             "MAUI TabbedPage selection pill slides between tabs; bar docks to the bottom under fillHeight. " +
             "Live LiveTabBarControl; Swift/Kotlin TabBar hosts animate selection.",
             "HOST_PARITY: TabBarSelectionSlide",
             "HOST_PARITY: TabBarSelectionSlide",
-            "HOST_PARITY: TabBarSelectionSlide")
+            "HOST_PARITY: TabBarSelectionSlide"),
+        new(
+            "AbsoluteLayoutPositionProportional",
+            "MAUI AbsoluteLayout positions children via layoutBounds (x,y / x,y,w,h / AutoSize) and layoutFlags (PositionProportional). " +
+            "Live Canvas SetLeft/SetTop; Swift GeometryReader; Kotlin TalkDSLAbsoluteLayout.",
+            "HOST_PARITY: AbsoluteLayout Canvas PositionProportional",
+            "HOST_PARITY: AbsoluteLayout Canvas PositionProportional",
+            "HOST_PARITY: AbsoluteLayout Canvas PositionProportional"),
+        new(
+            "DatePickerNativeDialog",
+            "MAUI DatePicker displays formatted date (value:/format:) and opens a native date picker invoking onChange: with yyyy-MM-dd. " +
+            "Live BuildDatePickerControl; Swift SsDatePickerView; Kotlin TalkDSLDatePicker.",
+            "HOST_PARITY: DatePickerNativeDialog",
+            "HOST_PARITY: DatePickerNativeDialog",
+            "HOST_PARITY: DatePickerNativeDialog"),
+        new(
+            "RadioButtonControl",
+            "MAUI RadioButton renders a circular radio indicator + caption and invokes onChange: true when selected in its group. " +
+            "Live Avalonia RadioButton; Swift RadioButton row; Kotlin Material3 RadioButton.",
+            "HOST_PARITY: RadioButtonControl",
+            "HOST_PARITY: RadioButtonControl",
+            "HOST_PARITY: RadioButtonControl"),
+        new(
+            "StepperControl",
+            "MAUI Stepper increments/decrements numeric value within min/max by increment and invokes onChange:. " +
+            "Live Avalonia Stepper; Swift SsStepperView; Kotlin TalkDSLStepper.",
+            "HOST_PARITY: StepperControl",
+            "HOST_PARITY: StepperControl",
+            "HOST_PARITY: StepperControl"),
+        new(
+            "TimePickerNativeDialog",
+            "MAUI TimePicker displays formatted time (value:/format:) and opens a native time picker invoking onChange:. " +
+            "Live BuildTimePickerControl; Swift SsTimePickerView; Kotlin TalkDSLTimePicker.",
+            "HOST_PARITY: TimePickerNativeDialog",
+            "HOST_PARITY: TimePickerNativeDialog",
+            "HOST_PARITY: TimePickerNativeDialog"),
+        new(
+            "PickerControl",
+            "MAUI Picker displays selected item/title and opens a selection menu/dialog invoking onSelect:. " +
+            "Live BuildPickerControl; Swift SsPickerView; Kotlin TalkDSLPicker.",
+            "HOST_PARITY: PickerControl",
+            "HOST_PARITY: PickerControl",
+            "HOST_PARITY: PickerControl"),
+        new(
+            "Grid2DTracksAndSpans",
+            "MAUI 2D Grid honors rows:/rowHeights: and columns:/columnWidths: (auto, *, fixed) plus child row:/column:/rowSpan:/columnSpan:. " +
+            "Live BuildStarGrid; Swift SsGridView; Kotlin TalkDSLGrid.",
+            "HOST_PARITY: Grid2DTracksAndSpans",
+            "HOST_PARITY: Grid2DTracksAndSpans",
+            "HOST_PARITY: Grid2DTracksAndSpans"),
+        new(
+            "ProgressBarControl",
+            "MAUI ProgressBar renders a determinate horizontal progress bar honoring progress:/foregroundColor:/height:. " +
+            "Live Avalonia ProgressBar; Swift ProgressView; Kotlin LinearProgressIndicator.",
+            "HOST_PARITY: ProgressBarControl",
+            "HOST_PARITY: ProgressBarControl",
+            "HOST_PARITY: ProgressBarControl"),
+        new(
+            "WrapStackLayout",
+            "MAUI FlexLayout Wrap / WrapStack arranges children left-to-right wrapping onto new rows. " +
+            "Live Avalonia WrapPanel; Swift LazyVGrid adaptive; Kotlin TalkDSLWrapStack.",
+            "HOST_PARITY: WrapStackLayout",
+            "HOST_PARITY: WrapStackLayout",
+            "HOST_PARITY: WrapStackLayout")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

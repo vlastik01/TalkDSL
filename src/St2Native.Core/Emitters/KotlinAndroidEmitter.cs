@@ -264,6 +264,10 @@ android {{
     buildFeatures {{
         compose = true
     }}
+    androidResources {{
+        // Keep underscore-prefixed web asset directories (e.g. Blazor WASM _framework/) in APK assets.
+        ignoreAssetsPattern = ""!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~""
+    }}
     packaging {{
         resources {{
             excludes += ""/META-INF/{{AL2.0,LGPL2.1}}""
@@ -352,7 +356,10 @@ class MainActivity : ComponentActivity() {{
     override fun onCreate(savedInstanceState: Bundle?) {{
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
             navigationBarStyle = SystemBarStyle.light(
                 android.graphics.Color.TRANSPARENT,
                 android.graphics.Color.TRANSPARENT
@@ -388,6 +395,7 @@ fun TalkDSLRoot(entryApp: String) {{
     fun refresh() {{
         model = store.model
         tree = store.render()
+        TalkDSLAnimationBus.flush()
     }}
 
     // Cmd delay: / OfMsg / Task complete on worker threads — subscribe so Compose refreshes.
@@ -421,7 +429,7 @@ fun TalkDSLRoot(entryApp: String) {{
             val root = tree
             if (root != null) {{
                 CompositionLocalProvider(LocalTalkDSLStatusInset provides true) {{
-                    RenderWidget(root) {{ refresh() }}
+                    TalkDSLNavPageHost(root) {{ refresh() }}
                 }}
             }}
         }}
@@ -504,12 +512,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -519,12 +533,16 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -532,8 +550,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -569,7 +589,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -585,11 +607,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.asImageBitmap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
@@ -600,7 +625,20 @@ import kotlin.random.Random
  */
 private val LocalTalkDSLOverlayCentered = compositionLocalOf { false }
 private val LocalTalkDSLMeasureWrap = compositionLocalOf { false }
+private val LocalTalkDSLGridCell = compositionLocalOf { false }
 internal val LocalTalkDSLStatusInset = compositionLocalOf { false }
+private val LocalTalkDSLRootNavHandled = compositionLocalOf { false }
+private val LocalTalkDSLPageKey = compositionLocalOf { """" }
+private val LocalTalkDSLOutgoingPage = compositionLocalOf { false }
+
+/** Preserves vertical ScrollView position per pageKey across MAUI NavigationPage push/pop transitions. */
+private object TalkDSLScrollPositions {
+    private val offsets = ConcurrentHashMap<String, Int>()
+    fun get(key: String): Int = offsets[key] ?: 0
+    fun put(key: String, value: Int) {
+        if (key.isNotEmpty()) offsets[key] = value.coerceAtLeast(0)
+    }
+}
 
 /**
  * Bridges `Cmd animate:` → Compose widgets with matching `animationKey:`.
@@ -608,6 +646,7 @@ internal val LocalTalkDSLStatusInset = compositionLocalOf { false }
  */
 object TalkDSLAnimationBus {
     private val pending = ConcurrentHashMap.newKeySet<String>()
+    private val versions = mutableStateMapOf<String, Int>()
     var tick by mutableIntStateOf(0)
         private set
 
@@ -618,7 +657,13 @@ object TalkDSLAnimationBus {
 
     fun consume(key: String): Boolean = pending.remove(key)
 
+    fun version(key: String): Int = versions[key] ?: 0
+
     fun flush() {
+        if (pending.isEmpty()) return
+        for (k in pending.toList()) {
+            versions[k] = (versions[k] ?: 0) + 1
+        }
         tick++
     }
 }
@@ -868,7 +913,8 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
     val rotation = remember(animKey) { Animatable(if (alreadyDone) 0f else talkdslAnimInitialRotation(animSpec)) }
     val alpha = remember(animKey) { Animatable(1f) }
     val offsetX = remember(animKey) { Animatable(0f) }
-    val tick = TalkDSLAnimationBus.tick
+    val keyVersion = TalkDSLAnimationBus.version(animKey)
+    val fallbackScreenW = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
     var started by remember(animKey) { mutableStateOf(alreadyDone) }
     var finished by remember(animKey) { mutableStateOf(alreadyDone) }
     val measured = !overlayCentered || (parentW > 0 && contentW > 0)
@@ -883,7 +929,7 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
             rotation.snapTo(talkdslAnimInitialRotation(animSpec))
             talkdslPlayAnim(
                 animSpec, scale, rotation, alpha, offsetX,
-                pageWidthPx = parentW.toFloat().coerceAtLeast(contentW.toFloat()),
+                pageWidthPx = maxOf(parentW.toFloat(), contentW.toFloat(), fallbackScreenW),
                 scaleToOverride = to)
             val end = maxOf(scale.value, to, 1f)
             scale.snapTo(end)
@@ -891,22 +937,25 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
             TalkDSLAnimRetention.putScale(animKey, end)
             finished = true
         } catch (ex: kotlinx.coroutines.CancellationException) {
-            // Fit-measure / tick restarted this effect after snapTo(0) — do not leave chrome invisible.
-            val end = maxOf(to, 1f)
-            scale.snapTo(end)
-            rotation.snapTo(0f)
-            offsetX.snapTo(0f)
-            alpha.snapTo(1f)
-            TalkDSLAnimRetention.putScale(animKey, end)
-            finished = true
+            // Fit-measure / tick restarted this effect after snapTo(width/0) — must use NonCancellable
+            // because suspend snapTo() on an already-cancelled coroutine throws before offsetX resets to 0.
+            withContext(NonCancellable) {
+                val end = maxOf(to, 1f)
+                scale.snapTo(end)
+                rotation.snapTo(0f)
+                offsetX.snapTo(0f)
+                alpha.snapTo(1f)
+                TalkDSLAnimRetention.putScale(animKey, end)
+                finished = true
+            }
             throw ex
         }
     }
 
     // Do NOT key on targetScale — that cancelled enter anims mid-flight (Play again stuck at 0).
     // Do NOT key on animSpec — navAnimFor builds a fresh dict each view; that cancelled slides.
-    // Cmd animate: must replay every time (NavigationPage push/pop reuses #navPage).
-    LaunchedEffect(animKey, tick, measured) {
+    // Key on per-key version so unrelated Cmd animate: flushes never cancel this chrome.
+    LaunchedEffect(animKey, keyVersion, measured) {
         if (!measured) return@LaunchedEffect
         val busHit = TalkDSLAnimationBus.consume(animKey)
         if (busHit) {
@@ -951,14 +1000,194 @@ fun TalkDSLAnimChrome(animKey: String, animSpec: Any?, content: @Composable () -
     }
 }
 
+private fun findNavPageSlideSpec(node: TalkDSLWidget, depth: Int = 0): Pair<String, Any?>? {
+    if (depth > 4) return null
+    val animKey = node.prop(""animationKey"")?.let { ssKeyString(it) }
+    if (animKey == ""navPage"") {
+        val spec = node.prop(""animate"")
+        if (spec != null) {
+            val kind = talkdslAnimKind(spec)
+            if (kind == ""slideinfromright"" || kind == ""slideinfromleft"") {
+                return kind to spec
+            }
+        }
+        return """" to null
+    }
+    for (child in node.children) {
+        val found = findNavPageSlideSpec(child, depth + 1)
+        if (found != null) return found
+    }
+    return null
+}
+
+/**
+ * MAUI NavigationPage two-page slide transition host (PushAsync / PopAsync).
+ * Keeps the previous page rendered underneath with -30% parallax + dimming scrim
+ * while the pushed page (navBar + body) slides in from +100% → 0% (or departing page
+ * slides out 0% → +100% on pop), using GPU graphicsLayer without remounting the active page.
+ */
+@Composable
+fun TalkDSLNavPageHost(root: TalkDSLWidget, onChanged: () -> Unit) {
+    val pageKey = root.prop(""pageKey"")?.let { ssKeyString(it) } ?: """"
+    val navSlide = findNavPageSlideSpec(root)
+    val rootHandlesNav = pageKey.isNotEmpty() && navSlide != null
+
+    var activeKey by remember { mutableStateOf(pageKey) }
+    var activeTree by remember { mutableStateOf(root) }
+    var outgoingKey by remember { mutableStateOf("""") }
+    var outgoingTree by remember { mutableStateOf<TalkDSLWidget?>(null) }
+    var transitionDir by remember { mutableIntStateOf(0) } // +1 push, -1 pop, 0 idle
+    var transitionId by remember { mutableIntStateOf(0) }
+    var animatedId by remember { mutableIntStateOf(0) }
+    var transitionMs by remember { mutableIntStateOf(320) }
+    var transitionEasing by remember { mutableStateOf<Easing>(CubicBezierEasing(0.33f, 1f, 0.68f, 1f)) }
+    val progress = remember { Animatable(1f) }
+    var hostWidthPx by remember { mutableFloatStateOf(0f) }
+
+    if (pageKey != activeKey) {
+        val prevKey = activeKey
+        val prevTree = activeTree
+        activeKey = pageKey
+        activeTree = root
+        val kind = navSlide?.first ?: """"
+        if (pageKey.isNotEmpty() && prevKey.isNotEmpty() && (kind == ""slideinfromright"" || kind == ""slideinfromleft"")) {
+            outgoingKey = prevKey
+            outgoingTree = prevTree
+            transitionDir = if (kind == ""slideinfromright"") 1 else -1
+            transitionMs = talkdslAnimMs(navSlide?.second)
+            transitionEasing = talkdslAnimEasing(navSlide?.second)
+            transitionId++
+            TalkDSLAnimationBus.consume(""navPage"")
+        } else {
+            outgoingKey = """"
+            outgoingTree = null
+            transitionDir = 0
+        }
+    } else {
+        activeTree = root
+        if (rootHandlesNav) TalkDSLAnimationBus.consume(""navPage"")
+    }
+
+    LaunchedEffect(transitionId) {
+        if (transitionId == 0 || transitionDir == 0) return@LaunchedEffect
+        progress.snapTo(0f)
+        animatedId = transitionId
+        try {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = transitionMs, easing = transitionEasing)
+            )
+        } finally {
+            withContext(NonCancellable) {
+                progress.snapTo(1f)
+                outgoingKey = """"
+                outgoingTree = null
+                transitionDir = 0
+            }
+        }
+    }
+
+    val fallbackW = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    val widthPx = if (hostWidthPx > 1f) hostWidthPx else fallbackW
+    val p = if (transitionDir != 0) {
+        if (animatedId == transitionId) progress.value else 0f
+    } else 1f
+    val out = outgoingTree
+    val isPushing = out != null && transitionDir == 1
+    val isPopping = out != null && transitionDir == -1
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .onSizeChanged { if (it.width > 0) hostWidthPx = it.width.toFloat() }
+    ) {
+        CompositionLocalProvider(LocalTalkDSLRootNavHandled provides rootHandlesNav) {
+            // Slot A: active page — always in the same slot so finishing push/pop never remounts it.
+            val activeBg = if (isPushing) (parseComposeColor(activeTree.colorProp(""backgroundColor"")) ?: Color.White) else Color.Transparent
+            val activeTx = when {
+                isPushing -> widthPx * (1f - p)
+                isPopping -> -0.30f * widthPx * (1f - p)
+                else -> 0f
+            }
+            val activeZ = if (isPopping) 0f else 1f
+            val activeShadow = if (isPushing && p < 0.99f) 24f else 0f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(activeZ)
+                    .graphicsLayer {
+                        translationX = activeTx
+                        shadowElevation = activeShadow
+                    }
+                    .then(if (activeBg != Color.Transparent) Modifier.background(activeBg) else Modifier)
+            ) {
+                key(activeKey) {
+                    CompositionLocalProvider(
+                        LocalTalkDSLPageKey provides activeKey,
+                        LocalTalkDSLOutgoingPage provides false
+                    ) {
+                        RenderWidget(activeTree, onChanged)
+                    }
+                }
+                if (isPopping) {
+                    val scrimAlpha = (0.14f * (1f - p)).coerceIn(0f, 0.14f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = scrimAlpha))
+                    )
+                }
+            }
+
+            // Slot B: outgoing page — stays visible underneath on push or slides off to the right on pop.
+            if (out != null && (isPushing || isPopping)) {
+                val outBg = if (isPopping) (parseComposeColor(out.colorProp(""backgroundColor"")) ?: Color.White) else Color.Transparent
+                val outTx = if (isPushing) -0.30f * widthPx * p else widthPx * p
+                val outZ = if (isPopping) 1f else 0f
+                val outShadow = if (isPopping && p < 0.99f) 24f else 0f
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(outZ)
+                        .graphicsLayer {
+                            translationX = outTx
+                            shadowElevation = outShadow
+                        }
+                        .then(if (outBg != Color.Transparent) Modifier.background(outBg) else Modifier)
+                ) {
+                    key(outgoingKey) {
+                        CompositionLocalProvider(
+                            LocalTalkDSLPageKey provides outgoingKey,
+                            LocalTalkDSLOutgoingPage provides true
+                        ) {
+                            RenderWidget(out) {}
+                        }
+                    }
+                    if (isPushing) {
+                        val scrimAlpha = (0.14f * p).coerceIn(0f, 0.14f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = scrimAlpha))
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
     val vis = node.prop(""visible"")
     if (vis != null && !ssBool(vis)) return
     val animKeyRaw = node.prop(""animationKey"")
     val animSpec = node.prop(""animate"")
-    if (animKeyRaw != null && animSpec != null) {
-        TalkDSLAnimChrome(ssKeyString(animKeyRaw), animSpec) {
+    val animKey = animKeyRaw?.let { ssKeyString(it) }
+    val handledByRootNav = LocalTalkDSLRootNavHandled.current && animKey == ""navPage""
+    if (animKey != null && animSpec != null && !handledByRootNav) {
+        TalkDSLAnimChrome(animKey, animSpec) {
             RenderWidgetBody(node, onChanged)
         }
     } else {
@@ -1102,7 +1331,10 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 val ph = maxOf(pad * 2, maxY - minY + pad * 2).dp
                 Canvas(modifier = Modifier.width(pw).height(ph)) {
                     val p = pad.dp.toPx()
-                    val path = Path()
+                    val path = Path().apply {
+                        val rule = ssKeyString(node.prop(""fillRule"") ?: ""evenodd"").trimStart('#').lowercase()
+                        fillType = if (rule == ""nonzero"") PathFillType.NonZero else PathFillType.EvenOdd
+                    }
                     val first = coords[0]
                     path.moveTo(((first.first - minX).dp.toPx() + p).toFloat(), ((first.second - minY).dp.toPx() + p).toFloat())
                     for (idx in 1 until coords.size) {
@@ -1281,6 +1513,17 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     }
                 }
             } else {
+                val pageScrollKey = LocalTalkDSLPageKey.current
+                val scrollState = remember(pageScrollKey) {
+                    ScrollState(if (pageScrollKey.isNotEmpty()) TalkDSLScrollPositions.get(pageScrollKey) else 0)
+                }
+                if (pageScrollKey.isNotEmpty() && !LocalTalkDSLOutgoingPage.current) {
+                    LaunchedEffect(pageScrollKey, scrollState) {
+                        snapshotFlow { scrollState.value }
+                            .distinctUntilChanged()
+                            .collect { pos -> TalkDSLScrollPositions.put(pageScrollKey, pos) }
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1288,7 +1531,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         .background(bg)
                         .padding(pad)
                         .padding(top = statusTop)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scrollState)
                 ) {
                     node.children.forEach { child -> RenderWidget(child, onChanged) }
                 }
@@ -1298,6 +1541,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val spacing = node.doubleProp(""spacing"", 8.0).dp
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
             val brushStart = parseComposeColor(node.colorProp(""backgroundBrushStart"") ?: node.colorProp(""fillStart""))
+            val brushMid = parseComposeColor(node.colorProp(""backgroundBrushMid"") ?: node.colorProp(""fillMid""))
             val brushEnd = parseComposeColor(node.colorProp(""backgroundBrushEnd"") ?: node.colorProp(""fillEnd""))
             val fillKind = node.stringProp(""fillKind"", node.stringProp(""backgroundBrushKind"", """")).trimStart('#').lowercase()
             val border = parseComposeColor(node.colorProp(""borderColor"") ?: node.colorProp(""stroke""))
@@ -1313,6 +1557,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val dashRaw = node.stringProp(""strokeDashArray"", """")
             val opacity = node.doubleProp(""opacity"", 1.0).toFloat().coerceIn(0f, 1f)
             val fixedTile = node.prop(""width"") != null && node.prop(""height"") != null
+            val singleImageTile = node.prop(""height"") != null && node.children.size == 1 && node.children[0].kind == ""Image""
             val equal = node.boolProp(""equalChildren"")
             val onTap = node.prop(""onTap"")
             val wrapPass = LocalTalkDSLMeasureWrap.current
@@ -1324,7 +1569,15 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             else 0.dp
             // navBar + ScrollView pages need a bounded column + weight on the scroll,
             // or fillMaxHeight() on ScrollView collapses to 0 under unbounded Column max.
-            val hasScrollChild = node.children.any { it.kind == ""ScrollView"" }
+            // Only vertical ScrollViews expand vertically; horizontal chip/carousel strips wrap height.
+            val hasScrollChild = node.children.any {
+                it.kind == ""ScrollView"" && !it.stringProp(""orientation"").lowercase().contains(""horizontal"")
+            }
+            val hasFillGridChild = node.children.any {
+                it.kind == ""Grid"" && it.hasStarRow()
+            }
+            val inGridCellFill = LocalTalkDSLGridCell.current && !wrapPass &&
+                node.prop(""width"") == null && node.prop(""height"") == null
             // A width-less card inside a row sizes to its text. The wrap pass
             // measures that text; the second pass locks the width so a 3px
             // underline fills the word and not the screen.
@@ -1341,7 +1594,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             Column(
                 modifier = Modifier
                     .then(node.marginMod())
-                    .then(if (equal || hasScrollChild) Modifier.fillMaxSize() else widthMod)
+                    .then(if (equal || hasScrollChild || hasFillGridChild || inGridCellFill) Modifier.fillMaxSize() else widthMod)
                     .then(node.boxSize())
                     .alpha(opacity)
                     .clip(shape)
@@ -1370,7 +1623,13 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     .then(
                         if (brushStart != null && brushEnd != null) {
                             val brush = if (fillKind.contains(""radial""))
-                                Brush.radialGradient(listOf(brushStart, brushEnd))
+                                Brush.radialGradient(if (brushMid != null) listOf(brushStart, brushMid, brushEnd) else listOf(brushStart, brushEnd))
+                            else if (brushMid != null)
+                                Brush.linearGradient(
+                                    colorStops = arrayOf(0f to brushStart, 0.55f to brushMid, 1f to brushEnd),
+                                    start = Offset.Zero,
+                                    end = Offset.Infinite
+                                )
                             else
                                 Brush.linearGradient(
                                     colors = listOf(brushStart, brushEnd),
@@ -1386,13 +1645,15 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         onChanged()
                     } else Modifier)
                     .padding(node.paddingValues()),
-                verticalArrangement = if (fixedTile) Arrangement.Center else Arrangement.spacedBy(spacing),
-                horizontalAlignment = if (fixedTile || node.stringProp(""alignment"").lowercase().contains(""center""))
+                verticalArrangement = if (fixedTile || singleImageTile || ((node.prop(""height"") != null || node.prop(""minHeight"") != null) && node.children.any { it.stringProp(""verticalAlignment"").lowercase().contains(""center"") }))
+                    Arrangement.Center else Arrangement.spacedBy(spacing),
+                horizontalAlignment = if (fixedTile || singleImageTile || node.stringProp(""alignment"").lowercase().contains(""center"") || (node.children.size == 1 && node.children[0].stringProp(""alignment"").lowercase().contains(""center"")))
                     Alignment.CenterHorizontally else Alignment.Start
             ) {
                 node.children.forEachIndexed { index, child ->
                     val weight = when {
-                        child.kind == ""ScrollView"" && hasScrollChild -> 1f
+                        child.kind == ""ScrollView"" && !child.stringProp(""orientation"").lowercase().contains(""horizontal"") && hasScrollChild -> 1f
+                        child.kind == ""Grid"" && child.hasStarRow() && hasFillGridChild -> 1f
                         !equal -> 0f
                         child.prop(""rowWeight"") != null && child.doubleProp(""rowWeight"", 0.0) <= 0.0 -> 0f
                         child.prop(""rowWeight"") != null -> child.doubleProp(""rowWeight"", 1.0).toFloat()
@@ -1401,8 +1662,18 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     CompositionLocalProvider(
                         LocalTalkDSLStatusInset provides (passStatusInset && index == 0)
                     ) {
+                        val childAlignRaw = child.stringProp(""alignment"").trimStart('#').lowercase()
+                        val childAlign = when {
+                            childAlignRaw.contains(""center"") -> Alignment.CenterHorizontally
+                            childAlignRaw == ""right"" || childAlignRaw == ""end"" || childAlignRaw == ""trailing"" -> Alignment.End
+                            else -> null
+                        }
                         if (weight > 0f) {
                             Box(Modifier.weight(weight).fillMaxSize()) {
+                                RenderWidget(child, onChanged)
+                            }
+                        } else if (childAlign != null) {
+                            Box(Modifier.align(childAlign)) {
                                 RenderWidget(child, onChanged)
                             }
                         } else {
@@ -1436,7 +1707,17 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 fun intrinsicWidth(child: TalkDSLWidget): Boolean {
                     if (child.prop(""width"") != null) return true
                     val k = child.kind
-                    return k == ""Image"" || k == ""Button""
+                    return k == ""Image"" || k == ""Button"" || k == ""Switch"" || k == ""CheckBox""
+                }
+                // Measure natural width of Labels too so short tokens (Red/Green/Blue,
+                // 'Stacking can also be horizontal.') never wrap mid-word when they fit.
+                val labelNatural = visibleChildren.mapIndexed { index, child ->
+                    if (!bounded || intrinsicWidth(child) || child.kind != ""Label"") null
+                    else subcompose(""nat-$index"") {
+                        CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
+                            RenderWidget(child, onChanged)
+                        }
+                    }.firstOrNull()?.measure(Constraints(maxWidth = Constraints.Infinity, maxHeight = maxH))
                 }
                 val placeables = visibleChildren.mapIndexed { index, child ->
                     val lockWrap = !bounded || intrinsicWidth(child)
@@ -1448,6 +1729,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                             }
                         }.firstOrNull()?.measure(Constraints(maxWidth = Constraints.Infinity, maxHeight = maxH))
                         if (wrapped == null) null
+                        else if (!bounded && child.kind == ""HorizontalStack"") wrapped
                         else subcompose(""exact-$index"") {
                             RenderWidget(child, onChanged)
                         }.firstOrNull()?.measure(Constraints(
@@ -1457,13 +1739,24 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         ))
                     }
                 }
-                val used = placeables.filterNotNull().sumOf { it.width }
-                val flexCount = placeables.count { it == null }
+                val usedFixed = placeables.filterNotNull().sumOf { it.width }
+                val totalGaps = gap * (visibleChildren.size - 1).coerceAtLeast(0)
+                val labelsNaturalSum = labelNatural.filterNotNull().sumOf { it.width }
+                val nonLabelFlex = visibleChildren.indices.count { placeables[it] == null && labelNatural[it] == null }
+                val allLabelsFit = bounded && nonLabelFlex == 0 && (usedFixed + labelsNaturalSum + totalGaps <= rowMax)
+                val flexCount = if (allLabelsFit) 0 else placeables.count { it == null }
                 val leftover = if (!bounded || flexCount <= 0) 0
-                    else (rowMax - used - gap * (visibleChildren.size - 1).coerceAtLeast(0)).coerceAtLeast(0)
+                    else (rowMax - usedFixed - totalGaps).coerceAtLeast(0)
                 val flexShare = if (flexCount <= 0) 0 else leftover / flexCount
                 val placed = visibleChildren.mapIndexedNotNull { index, child ->
-                    placeables[index] ?: subcompose(""flex-$index"") {
+                    placeables[index] ?: if (allLabelsFit && labelNatural[index] != null) {
+                        val nw = labelNatural[index]!!.width
+                        subcompose(""fit-$index"") {
+                            CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
+                                RenderWidget(child, onChanged)
+                            }
+                        }.firstOrNull()?.measure(Constraints(minWidth = nw, maxWidth = nw, maxHeight = maxH))
+                    } else subcompose(""flex-$index"") {
                         RenderWidget(child, onChanged)
                     }.firstOrNull()?.measure(Constraints(
                         minWidth = 0,
@@ -1486,8 +1779,23 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             }
         }
         ""Grid"" -> {
+            // HOST_PARITY: Grid2DTracksAndSpans
+            val rowSpecRaw = node.stringProp(""rowHeights"", """")
+            val colSpecRaw = node.stringProp(""columnWidths"", """")
+            val declaredRows = node.doubleProp(""rows"", 1.0).toInt().coerceAtLeast(1)
+            val has2DTracks = declaredRows > 1 ||
+                rowSpecRaw.isNotBlank() ||
+                colSpecRaw.split(',').any { it.trim().equals(""auto"", ignoreCase = true) } ||
+                node.children.any {
+                    it.doubleProp(""row"", 0.0).toInt() > 0 ||
+                        it.doubleProp(""rowSpan"", 1.0).toInt() > 1 ||
+                        it.doubleProp(""columnSpan"", 1.0).toInt() > 1
+                }
+            if (has2DTracks) {
+                TalkDSLGrid(node, onChanged)
+            } else {
             val spacing = node.doubleProp(""spacing"", 0.0).dp
-            val tracks = node.stringProp(""columnWidths"", """")
+            val tracks = colSpecRaw
                 .split(',')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
@@ -1562,6 +1870,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         }
                     }
                 }
+            }
             }
         }
         ""Overlay"" -> {
@@ -1694,22 +2003,85 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         ""CheckBox"" -> {
             val checked = node.boolProp(""isChecked"") || node.boolProp(""isOn"")
             val onChange = node.prop(""onChange"")
-            val accent = parseComposeColor(node.colorProp(""foregroundColor"")) ?: Color(0xFF512BD4)
-            Checkbox(
-                checked = checked,
-                onCheckedChange = { next ->
-                    if (onChange != null) {
-                        ssCallBlock(onChange, next)
-                        onChanged()
-                    }
-                },
-                colors = CheckboxDefaults.colors(
-                    checkedColor = accent,
-                    uncheckedColor = accent,
-                    checkmarkColor = Color.White
-                ),
-                modifier = Modifier.then(node.marginMod()).then(node.boxSize())
+            val label = node.stringProp(""text"", """")
+            val accent = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+                ?: Color(0xFF512BD4)
+            val cbColors = CheckboxDefaults.colors(
+                checkedColor = accent,
+                uncheckedColor = accent,
+                checkmarkColor = Color.White
             )
+            if (label.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.then(node.marginMod()).then(node.boxSize())
+                ) {
+                    Checkbox(
+                        checked = checked,
+                        onCheckedChange = { next ->
+                            if (onChange != null) {
+                                ssCallBlock(onChange, next)
+                                onChanged()
+                            }
+                        },
+                        colors = cbColors
+                    )
+                    Text(label, modifier = Modifier.padding(start = 4.dp))
+                }
+            } else {
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = { next ->
+                        if (onChange != null) {
+                            ssCallBlock(onChange, next)
+                            onChanged()
+                        }
+                    },
+                    colors = cbColors,
+                    modifier = Modifier.then(node.marginMod()).then(node.boxSize())
+                )
+            }
+        }
+        ""RadioButton"" -> {
+            // HOST_PARITY: RadioButtonControl — MAUI RadioButton with circle indicator + caption + MVU exclusive group onChange:.
+            val checked = node.boolProp(""isChecked"") || node.boolProp(""isOn"")
+            val label = node.stringProp(""text"", """")
+            val onChange = node.prop(""onChange"")
+            val fgProp = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+            val accent = fgProp ?: Color(0xFF512BD4)
+            val textColor = fgProp ?: Color(0xFF17151F)
+            val selectRadio: () -> Unit = {
+                if (!checked && onChange != null) {
+                    ssCallBlock(onChange, true)
+                    onChanged()
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(node.marginMod())
+                    .then(node.boxSize())
+                    .clickable(onClick = selectRadio)
+                    .padding(vertical = 2.dp)
+            ) {
+                RadioButton(
+                    selected = checked,
+                    onClick = selectRadio,
+                    colors = RadioButtonDefaults.colors(
+                        selectedColor = accent,
+                        unselectedColor = Color(0xFF7B7490)
+                    )
+                )
+                if (label.isNotEmpty()) {
+                    Text(
+                        text = label,
+                        color = textColor,
+                        fontSize = 16.sp,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                }
+            }
         }
         ""DoughnutChart"" -> TalkDSLDoughnutChart(node)
         ""BugBoard"" -> TalkDSLBugBoard(node, onChanged)
@@ -1733,10 +2105,60 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             // turns TOO BAD into a full-bleed strip. Side-docked chips also wrap (count /
             // role labels) so DockPanel center titles keep their width.
             val overlayCentered = LocalTalkDSLOverlayCentered.current
+            val wrapPass = LocalTalkDSLMeasureWrap.current
+            val inGridCell = LocalTalkDSLGridCell.current && !wrapPass
             val dockEdge = node.stringProp(""dock"").lowercase()
             val sideDocked = dockEdge.contains(""left"") || dockEdge.contains(""right"")
-            val stretchLabel = !overlayCentered && !sideDocked && textAlign != TextAlign.Start
+            val stretchLabel = !wrapPass && !overlayCentered && !sideDocked && textAlign != TextAlign.Start
             val onTap = node.prop(""onTap"")
+            val vAlignRaw = node.stringProp(""verticalAlignment"").lowercase()
+            if (inGridCell) {
+                val cellAlign = when {
+                    vAlignRaw.contains(""center"") || vAlignRaw.contains(""middle"") -> when (textAlign) {
+                        TextAlign.Center -> Alignment.Center
+                        TextAlign.End -> Alignment.CenterEnd
+                        else -> Alignment.CenterStart
+                    }
+                    vAlignRaw.contains(""bottom"") || vAlignRaw.contains(""end"") -> when (textAlign) {
+                        TextAlign.Center -> Alignment.BottomCenter
+                        TextAlign.End -> Alignment.BottomEnd
+                        else -> Alignment.BottomStart
+                    }
+                    else -> when (textAlign) {
+                        TextAlign.Center -> Alignment.TopCenter
+                        TextAlign.End -> Alignment.TopEnd
+                        else -> Alignment.TopStart
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(node.marginMod())
+                        .then(if (labelBg != null) Modifier.background(labelBg, RoundedCornerShape(labelRadius)) else Modifier)
+                        .then(if (node.prop(""padding"") != null) node.paddingMod() else Modifier)
+                        .then(
+                            if (onTap != null) Modifier.clickable {
+                                ssCallBlock(onTap)
+                                onChanged()
+                            } else Modifier
+                        ),
+                    contentAlignment = cellAlign
+                ) {
+                    Text(
+                        text = text,
+                        fontSize = size,
+                        color = color,
+                        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                        fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
+                        fontFamily = talkdslFontFamily(node.stringProp(""fontFamily"", """")),
+                        letterSpacing = (node.doubleProp(""characterSpacing"", 0.0) / 100.0 * node.doubleProp(""fontSize"", 16.0)).sp,
+                        textAlign = textAlign,
+                        maxLines = if (node.prop(""maxLines"") != null) node.doubleProp(""maxLines"", 1.0).toInt().coerceAtLeast(1) else Int.MAX_VALUE,
+                        softWrap = node.prop(""maxLines"") == null,
+                        overflow = TextOverflow.Clip
+                    )
+                }
+            } else {
             val labelMod = Modifier
                 .then(node.marginMod())
                 .then(if (stretchLabel) Modifier.fillMaxWidth() else Modifier)
@@ -1765,6 +2187,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 overflow = TextOverflow.Clip,
                 modifier = labelMod
             )
+            }
         }
         ""Image"", ""ImageButton"" -> {
             // HOST_PARITY: ImageHeightOnlyAspect — height-only keeps width free (Uniform / Fit).
@@ -1883,7 +2306,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     node.marginMod().then(Modifier.fillMaxWidth()).then(node.boxSize())
                 else ->
                     node.marginMod()
-                        .then(if (stretch && minW <= 0.0) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
+                        .then(if (stretch) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
                         .then(if (minW > 0.0) Modifier.widthIn(min = minW.dp) else Modifier)
                         .then(node.boxSize())
             }
@@ -2058,7 +2481,28 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 // borderColor: idle; focusBorderColor: focused. Hide Material indicator under custom stroke.
                 shape = RoundedCornerShape(node.doubleProp(""cornerRadius"", if (node.boolProp(""searchBar"")) 20.0 else 0.0).dp),
                 leadingIcon = if (node.boolProp(""searchBar"")) {
-                    { Text(""⌕"", color = Color(0xFF8E8E93)) }
+                    {
+                        Canvas(modifier = Modifier.size(18.dp)) {
+                            val strokeW = 1.8.dp.toPx()
+                            val r = size.minDimension * 0.34f
+                            val cx = size.width * 0.42f
+                            val cy = size.height * 0.42f
+                            drawCircle(
+                                color = Color(0xFF5B5670),
+                                radius = r,
+                                center = Offset(cx, cy),
+                                style = Stroke(width = strokeW)
+                            )
+                            val d = r * 0.72f
+                            drawLine(
+                                color = Color(0xFF5B5670),
+                                start = Offset(cx + d, cy + d),
+                                end = Offset(size.width * 0.90f, size.height * 0.90f),
+                                strokeWidth = strokeW,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
                 } else null,
                 // HOST_PARITY: SearchBarClearButton — trailing Clear (×) when text is present.
                 trailingIcon = if (node.boolProp(""searchBar"") && tfv.text.isNotEmpty()) {
@@ -2123,23 +2567,45 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                                 activeBorder,
                                 RoundedCornerShape(8.dp)
                             )
+                        else if (!isMultiline)
+                            Modifier.drawBehind {
+                                val y = size.height - 1.dp.toPx()
+                                drawLine(
+                                    color = Color(0xFFD5D1E0),
+                                    start = Offset(0f, y),
+                                    end = Offset(size.width, y),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+                            }
                         else Modifier
                     )
             )
         }
+        ""DatePicker"" -> TalkDSLDatePicker(node, onChanged)
+        ""TimePicker"" -> TalkDSLTimePicker(node, onChanged)
+        ""Picker"" -> TalkDSLPicker(node, onChanged)
+        ""Stepper"" -> TalkDSLStepper(node, onChanged)
         ""Switch"" -> {
-            var on by remember(node) { mutableStateOf(node.boolProp(""isOn"")) }
+            val on = node.boolProp(""isOn"") || node.boolProp(""isChecked"")
             val label = node.stringProp(""text"", """")
             val onChange = node.prop(""onChange"")
+            val accent = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+            val swColors = if (accent != null) SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = accent
+            ) else SwitchDefaults.colors()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (label.isNotEmpty()) {
                     Text(label, modifier = Modifier.padding(end = 8.dp))
                 }
-                Switch(checked = on, onCheckedChange = {
-                    on = it
-                    if (onChange != null) ssCallBlock(onChange, it)
-                    onChanged()
-                })
+                Switch(
+                    checked = on,
+                    onCheckedChange = { next ->
+                        if (onChange != null) ssCallBlock(onChange, next)
+                        onChanged()
+                    },
+                    colors = swColors
+                )
             }
         }
         ""Spinner"", ""ActivityIndicator"" -> {
@@ -2159,7 +2625,23 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         }
         ""Spacer"" -> {
             val min = node.doubleProp(""minLength"", 12.0).dp
-            Spacer(modifier = Modifier.width(min).height(min))
+            val bg = parseComposeColor(node.colorProp(""backgroundColor""))
+            val hasW = node.prop(""width"") != null
+            val hasH = node.prop(""height"") != null
+            val w = if (hasW) node.doubleProp(""width"", 12.0).dp else min
+            val h = if (hasH) node.doubleProp(""height"", 12.0).dp else min
+            if (bg != null) {
+                Box(
+                    modifier = Modifier
+                        .then(node.marginMod())
+                        .width(w)
+                        .height(h)
+                        .clip(node.cornerShape(0.0))
+                        .background(bg)
+                )
+            } else {
+                Spacer(modifier = Modifier.width(w).height(h))
+            }
         }
         ""ListView"" -> {
             val items = (node.prop(""items"") as? List<*>) ?: emptyList<Any?>()
@@ -2209,6 +2691,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             }
         }
         ""DockPanel"" -> TalkDSLDock(node, onChanged)
+        ""AbsoluteLayout"" -> TalkDSLAbsoluteLayout(node, onChanged)
         ""Flyout"" -> TalkDSLFlyout(node, onChanged)
         ""TabBar"" -> {
             // HOST_PARITY: TabBarSelectionSlide — MAUI Mac floating capsule; selection thumb slides.
@@ -2278,8 +2761,18 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                                     .padding(vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(""\uEF4A"", color = iconTint, fontSize = 22.sp)
-                                Text(name, color = labelColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                val dotColor = when (item) {
+                                    is Map<*, *> -> parseComposeColor(ssColor(item[TalkDSLSymbol(""color"")] ?: item[""color""] ?: item[TalkDSLSymbol(""hex"")] ?: item[""hex""]))
+                                    else -> null
+                                } ?: iconTint
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 4.dp, bottom = 4.dp)
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) selectedColor else dotColor.copy(alpha = 0.7f))
+                                )
+                                Text(name, color = if (selected) selectedColor else labelColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -2287,21 +2780,72 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             }
         }
         ""WebView"" -> {
-            // HOST_PARITY: WebViewSource — MAUI WebView source: as URL (android.webkit.WebView).
-            val url = node.stringProp(""source"", ""about:blank"")
+            // HOST_PARITY: WebViewSource & WebViewLocalAssetWasm — MAUI WebView / BlazorWebView (android.webkit.WebView).
+            val rawSource = node.stringProp(""source"", ""about:blank"").trim()
+            val isInlineHtml = rawSource.startsWith(""<"")
+            val targetUrl = when {
+                isInlineHtml -> ""inline:$rawSource""
+                rawSource.startsWith(""asset://"", ignoreCase = true) -> {
+                    val rest = rawSource.substring(8).trimStart('/')
+                    val slash = rest.indexOf('/')
+                    val bucket = if (slash >= 0) rest.substring(0, slash) else rest
+                    val rawPath = if (slash >= 0) rest.substring(slash + 1) else """"
+                    val routePath = if (rawPath.equals(""index.html"", ignoreCase = true)) """" else rawPath
+                    ""https://${bucket}.appassets.talkdsl.local/$routePath""
+                }
+                rawSource.isEmpty() -> ""about:blank""
+                else -> rawSource
+            }
             AndroidView(
                 modifier = Modifier.fillMaxSize().then(node.boxSize()),
                 factory = { context ->
                     android.webkit.WebView(context).apply {
+                        layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                        )
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.setGeolocationEnabled(false)
-                        webViewClient = android.webkit.WebViewClient()
-                        loadUrl(url)
+                        webChromeClient = object : android.webkit.WebChromeClient() {
+                            override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
+                                if (msg.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                                    android.util.Log.e(""TalkDSLWebView"", ""${msg.sourceId()}:${msg.lineNumber()} ${msg.message()}"")
+                                }
+                                return super.onConsoleMessage(msg)
+                            }
+                        }
+                        webViewClient = object : android.webkit.WebViewClient() {
+                            override fun shouldInterceptRequest(
+                                view: android.webkit.WebView,
+                                request: android.webkit.WebResourceRequest
+                            ): android.webkit.WebResourceResponse? {
+                                val reqHost = request.url.host ?: return super.shouldInterceptRequest(view, request)
+                                if (!reqHost.endsWith("".appassets.talkdsl.local"", ignoreCase = true)) {
+                                    return super.shouldInterceptRequest(view, request)
+                                }
+                                val bucket = reqHost.removeSuffix("".appassets.talkdsl.local"")
+                                val cleanPath = (request.url.path ?: ""/"").trimStart('/').ifEmpty { ""index.html"" }
+                                return talkdslOpenLocalWebAsset(context, bucket, cleanPath)
+                            }
+                        }
+                        tag = targetUrl
+                        if (isInlineHtml) {
+                            loadDataWithBaseURL(""https://talkdsl.local/"", rawSource, ""text/html"", ""UTF-8"", null)
+                        } else {
+                            loadUrl(targetUrl)
+                        }
                     }
                 },
                 update = { view ->
-                    if (url.isNotEmpty() && view.url != url) view.loadUrl(url)
+                    if (view.tag != targetUrl) {
+                        view.tag = targetUrl
+                        if (isInlineHtml) {
+                            view.loadDataWithBaseURL(""https://talkdsl.local/"", rawSource, ""text/html"", ""UTF-8"", null)
+                        } else if (targetUrl.isNotEmpty()) {
+                            view.loadUrl(targetUrl)
+                        }
+                    }
                 }
             )
         }
@@ -2319,20 +2863,131 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 },
                 valueRange = min..max,
                 modifier = Modifier.fillMaxWidth().then(node.marginMod()),
+                thumb = {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                },
+                track = { sliderState ->
+                    val frac = if (max > min) ((sliderState.value - min) / (max - min)).coerceIn(0f, 1f) else 0f
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(1.5.dp))
+                            .background(Color(0xFFD5D1E0))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(frac)
+                                .height(3.dp)
+                                .background(accent)
+                        )
+                    }
+                },
                 colors = SliderDefaults.colors(
                     thumbColor = accent,
                     activeTrackColor = accent,
-                    inactiveTrackColor = Color(0xFFD0D0D0)
+                    inactiveTrackColor = Color(0xFFD5D1E0)
                 )
             )
         }
+        ""ProgressBar"" -> {
+            // HOST_PARITY: ProgressBarControl
+            val min = if (node.prop(""min"") != null) node.doubleProp(""min"", 0.0) else node.doubleProp(""minimum"", 0.0)
+            val maxRaw = if (node.prop(""max"") != null) node.doubleProp(""max"", 1.0) else node.doubleProp(""maximum"", 1.0)
+            val max = if (maxRaw > min) maxRaw else min + 1.0
+            val rawVal = if (node.prop(""progress"") != null) node.doubleProp(""progress"", min) else node.doubleProp(""value"", min)
+            val frac = ((rawVal - min) / (max - min)).toFloat().coerceIn(0f, 1f)
+            val accent = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+                ?: Color(0xFF512BD4)
+            val h = node.doubleProp(""height"", 8.0).coerceAtLeast(2.0).dp
+            LinearProgressIndicator(
+                progress = { frac },
+                color = accent,
+                trackColor = Color(0xFFE3E0EC),
+                modifier = Modifier
+                    .then(node.marginMod())
+                    .fillMaxWidth()
+                    .height(h)
+                    .clip(RoundedCornerShape(h / 2))
+            )
+        }
+        ""WrapStack"" -> {
+            // HOST_PARITY: WrapStackLayout
+            val gap = node.doubleProp(""spacing"", 8.0).dp
+            val visibleChildren = node.children.filter { child ->
+                val vis = child.prop(""visible"")
+                vis == null || ssBool(vis)
+            }
+            Layout(
+                content = {
+                    visibleChildren.forEach { child -> RenderWidget(child, onChanged) }
+                },
+                modifier = Modifier
+                    .then(node.marginMod())
+                    .fillMaxWidth()
+                    .then(node.paddingMod())
+            ) { measurables, constraints ->
+                val gapPx = gap.roundToPx().coerceAtLeast(0)
+                val maxW = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+                val childConstraints = Constraints(0, maxW, 0, if (constraints.hasBoundedHeight) constraints.maxHeight else Int.MAX_VALUE)
+                val placeables = measurables.map { it.measure(childConstraints) }
+                val rows = mutableListOf<MutableList<androidx.compose.ui.layout.Placeable>>()
+                val rowHeights = mutableListOf<Int>()
+                var curRow = mutableListOf<androidx.compose.ui.layout.Placeable>()
+                var curW = 0
+                var curH = 0
+                placeables.forEach { p ->
+                    val needed = if (curRow.isEmpty()) p.width else curW + gapPx + p.width
+                    if (curRow.isNotEmpty() && needed > maxW) {
+                        rows.add(curRow)
+                        rowHeights.add(curH)
+                        curRow = mutableListOf(p)
+                        curW = p.width
+                        curH = p.height
+                    } else {
+                        curRow.add(p)
+                        curW = needed
+                        if (p.height > curH) curH = p.height
+                    }
+                }
+                if (curRow.isNotEmpty()) {
+                    rows.add(curRow)
+                    rowHeights.add(curH)
+                }
+                val totalH = rowHeights.sum() + gapPx * (rows.size - 1).coerceAtLeast(0)
+                val layoutW = if (constraints.hasBoundedWidth) constraints.maxWidth else (rows.maxOfOrNull { r -> r.sumOf { it.width } + gapPx * (r.size - 1).coerceAtLeast(0) } ?: 0)
+                layout(layoutW, totalH.coerceAtLeast(constraints.minHeight)) {
+                    var y = 0
+                    rows.forEachIndexed { idx, row ->
+                        val rh = rowHeights[idx]
+                        val rowW = row.sumOf { it.width } + gapPx * (row.size - 1).coerceAtLeast(0)
+                        var x = ((layoutW - rowW) / 2).coerceAtLeast(0)
+                        row.forEach { p ->
+                            p.placeRelative(x, y)
+                            x += p.width + gapPx
+                        }
+                        y += rh + gapPx
+                    }
+                }
+            }
+        }
         ""Path"" -> {
             val data = node.stringProp(""data"", """")
-            val fill = parseComposeColor(node.colorProp(""fill"") ?: node.colorProp(""backgroundColor""))
-                ?: Color(0xFFFFFDF6)
+            val explicitFill = parseComposeColor(node.colorProp(""fill"") ?: node.colorProp(""backgroundColor""))
+            val strokeColor = parseComposeColor(node.colorProp(""stroke"") ?: node.colorProp(""borderColor""))
+            val strokeThick = node.doubleProp(""strokeThickness"", if (strokeColor != null) 2.0 else 0.0)
+            val fill = explicitFill ?: if (strokeColor == null) Color(0xFFFFFDF6) else null
+            val hasW = node.prop(""width"") != null
+            val w = node.doubleProp(""width"", 140.0)
             val h = node.doubleProp(""height"", 10.0)
+            val pathMod = if (hasW) Modifier.width(w.dp).height(h.dp) else Modifier.fillMaxWidth().height(h.dp)
             androidx.compose.foundation.Canvas(
-                modifier = Modifier.fillMaxWidth().height(h.dp)
+                modifier = pathMod.then(node.marginMod())
             ) {
                 if (data.isNotEmpty()) {
                     val parsed = androidx.compose.ui.graphics.vector.PathParser()
@@ -2340,13 +2995,36 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         .toPath()
                     val b = parsed.getBounds()
                     if (b.width > 0f && b.height > 0f) {
-                        scale(
-                            size.width / b.width,
-                            size.height / b.height,
-                            pivot = androidx.compose.ui.geometry.Offset.Zero
-                        ) {
-                            translate(left = -b.left, top = -b.top) {
-                                drawPath(parsed, fill)
+                        val strokePad = if (strokeColor != null) strokeThick.dp.toPx() else 0f
+                        val availW = (size.width - strokePad * 2f).coerceAtLeast(1f)
+                        val availH = (size.height - strokePad * 2f).coerceAtLeast(1f)
+                        val sx = availW / b.width
+                        val sy = availH / b.height
+                        val uniform = hasW
+                        val scaleX = if (uniform) minOf(sx, sy) else sx
+                        val scaleY = if (uniform) minOf(sx, sy) else sy
+                        val drawW = b.width * scaleX
+                        val drawH = b.height * scaleY
+                        val offX = (size.width - drawW) / 2f
+                        val offY = (size.height - drawH) / 2f
+                        translate(left = offX, top = offY) {
+                            scale(scaleX, scaleY, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+                                translate(left = -b.left, top = -b.top) {
+                                    if (fill != null) {
+                                        drawPath(parsed, fill)
+                                    }
+                                    if (strokeColor != null && strokeThick > 0.0) {
+                                        val avgScale = ((scaleX + scaleY) / 2f).coerceAtLeast(0.01f)
+                                        drawPath(
+                                            parsed,
+                                            strokeColor,
+                                            style = Stroke(
+                                                width = strokeThick.dp.toPx() / avgScale,
+                                                join = StrokeJoin.Miter
+                                            )
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -2782,6 +3460,11 @@ private fun TalkDSLWidget.boxSize(): Modifier {
     var m: Modifier = Modifier
     if (prop(""width"") != null) m = m.width(doubleProp(""width"").dp)
     if (prop(""height"") != null) m = m.height(doubleProp(""height"").dp)
+    val minW = if (prop(""minWidth"") != null) doubleProp(""minWidth"").dp else Dp.Unspecified
+    val minH = if (prop(""minHeight"") != null) doubleProp(""minHeight"").dp else Dp.Unspecified
+    if (minW != Dp.Unspecified || minH != Dp.Unspecified) {
+        m = m.defaultMinSize(minWidth = minW, minHeight = minH)
+    }
     return m
 }
 
@@ -2805,21 +3488,30 @@ private fun TalkDSLWidget.cornerShape(defaultRadius: Double = 0.0): RoundedCorne
     }
 }
 
-/** MAUI / Avalonia margin: number or 'left,top,right,bottom' / 'h,v'. */
+/** MAUI / Avalonia margin: number or 'left,top,right,bottom' / 'h,v'. Negative edges use offset() because Compose padding throws on < 0. */
 private fun TalkDSLWidget.marginMod(): Modifier {
     val raw = prop(""margin"") ?: return Modifier
     val parts = ssAsString(raw).split(',').mapNotNull { it.trim().toFloatOrNull() }
-    return when (parts.size) {
-        1 -> Modifier.padding(parts[0].dp)
-        2 -> Modifier.padding(horizontal = parts[0].dp, vertical = parts[1].dp)
-        4 -> Modifier.padding(
-            start = parts[0].dp,
-            top = parts[1].dp,
-            end = parts[2].dp,
-            bottom = parts[3].dp
-        )
-        else -> Modifier
+    val (l, t, r, b) = when (parts.size) {
+        1 -> listOf(parts[0], parts[0], parts[0], parts[0])
+        2 -> listOf(parts[0], parts[1], parts[0], parts[1])
+        4 -> listOf(parts[0], parts[1], parts[2], parts[3])
+        else -> return Modifier
     }
+    var m: Modifier = Modifier
+    val pl = l.coerceAtLeast(0f)
+    val pt = t.coerceAtLeast(0f)
+    val pr = r.coerceAtLeast(0f)
+    val pb = b.coerceAtLeast(0f)
+    if (pl > 0f || pt > 0f || pr > 0f || pb > 0f) {
+        m = m.padding(start = pl.dp, top = pt.dp, end = pr.dp, bottom = pb.dp)
+    }
+    val ox = (if (l < 0f) l else 0f) - (if (r < 0f) r else 0f)
+    val oy = (if (t < 0f) t else 0f) - (if (b < 0f) b else 0f)
+    if (ox != 0f || oy != 0f) {
+        m = m.offset(x = ox.dp, y = oy.dp)
+    }
+    return m
 }
 
 /** Same shape as marginMod — HorizontalStack / ribbon padding often uses 'h,v'. */
@@ -2827,13 +3519,13 @@ private fun TalkDSLWidget.paddingMod(): Modifier {
     val raw = prop(""padding"") ?: return Modifier
     val parts = ssAsString(raw).split(',').mapNotNull { it.trim().toFloatOrNull() }
     return when (parts.size) {
-        1 -> Modifier.padding(parts[0].dp)
-        2 -> Modifier.padding(horizontal = parts[0].dp, vertical = parts[1].dp)
+        1 -> Modifier.padding(parts[0].coerceAtLeast(0f).dp)
+        2 -> Modifier.padding(horizontal = parts[0].coerceAtLeast(0f).dp, vertical = parts[1].coerceAtLeast(0f).dp)
         4 -> Modifier.padding(
-            start = parts[0].dp,
-            top = parts[1].dp,
-            end = parts[2].dp,
-            bottom = parts[3].dp
+            start = parts[0].coerceAtLeast(0f).dp,
+            top = parts[1].coerceAtLeast(0f).dp,
+            end = parts[2].coerceAtLeast(0f).dp,
+            bottom = parts[3].coerceAtLeast(0f).dp
         )
         else -> Modifier
     }
@@ -2841,18 +3533,18 @@ private fun TalkDSLWidget.paddingMod(): Modifier {
 
 private fun TalkDSLWidget.paddingValues(default: Float = 0f): PaddingValues {
     val raw = prop(""padding"")
-    if (raw == null) return PaddingValues(default.dp)
+    if (raw == null) return PaddingValues(default.coerceAtLeast(0f).dp)
     val parts = ssAsString(raw).split(',').mapNotNull { it.trim().toFloatOrNull() }
     return when (parts.size) {
-        1 -> PaddingValues(parts[0].dp)
-        2 -> PaddingValues(horizontal = parts[0].dp, vertical = parts[1].dp)
+        1 -> PaddingValues(parts[0].coerceAtLeast(0f).dp)
+        2 -> PaddingValues(horizontal = parts[0].coerceAtLeast(0f).dp, vertical = parts[1].coerceAtLeast(0f).dp)
         4 -> PaddingValues(
-            start = parts[0].dp,
-            top = parts[1].dp,
-            end = parts[2].dp,
-            bottom = parts[3].dp
+            start = parts[0].coerceAtLeast(0f).dp,
+            top = parts[1].coerceAtLeast(0f).dp,
+            end = parts[2].coerceAtLeast(0f).dp,
+            bottom = parts[3].coerceAtLeast(0f).dp
         )
-        else -> PaddingValues(default.dp)
+        else -> PaddingValues(default.coerceAtLeast(0f).dp)
     }
 }
 
@@ -2901,14 +3593,24 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
     // Nav-bar docks must WRAP height. lastChildFill + parent fillMaxSize used to
     // force the title to Constraints.fixed(fullW, fullH) and eat the ScrollView.
     val fillHeight = node.prop(""height"") != null || node.boolProp(""fillHeight"")
+    val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
+    val insetHere = fillHeight && LocalTalkDSLStatusInset.current
+    val statusTop = if (insetHere)
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    else 0.dp
     Layout(
         // fillHeight docks must take the parent's bounded height (nav + TabBar + ScrollView pages).
         modifier = Modifier
             .fillMaxWidth()
             .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
-            .then(node.boxSize()),
+            .then(node.boxSize())
+            .background(bg)
+            .then(if (insetHere) Modifier.padding(top = statusTop) else Modifier)
+            .then(node.paddingMod()),
         content = {
-            node.children.forEach { child -> RenderWidget(child, onChanged) }
+            CompositionLocalProvider(LocalTalkDSLStatusInset provides false) {
+                node.children.forEach { child -> RenderWidget(child, onChanged) }
+            }
         }
     ) { measurables, constraints ->
         val hGapPx = hGap.roundToPx()
@@ -2953,11 +3655,13 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
                 }
                 ""left"", ""right"" -> {
                     val fixedW = child?.prop(""width"")?.let { it.dpSizePx(this) }
+                    val fixedH = child?.prop(""height"")?.let { it.dpSizePx(this) }
+                    val intrinsicH = fixedH ?: if (remainH == Constraints.Infinity) Constraints.Infinity else remainH
                     // Use intrinsic width when unset. Center-aligned Labels use
                     // fillMaxWidth, which would otherwise expand to remainW and
                     // leave zero width for the center NAVIGATION STACK title.
                     val w = fixedW
-                        ?: measurable.maxIntrinsicWidth(if (remainH == Constraints.Infinity) Constraints.Infinity else remainH)
+                        ?: measurable.maxIntrinsicWidth(intrinsicH)
                             .coerceIn(0, remainW)
                     Constraints(
                         minWidth = w,
@@ -2969,8 +3673,17 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
                 else -> if (isLast && lastFill && useFillH) {
                     Constraints.fixed(remainW, remainH)
                 } else if (isLast && lastFill) {
-                    // Fill remaining WIDTH only; height wraps to the title/label.
-                    Constraints(minWidth = remainW, maxWidth = remainW, minHeight = 0, maxHeight = remainH)
+                    val childAlign = child?.stringProp(""alignment"")?.trimStart('#')?.lowercase() ?: """"
+                    val packChild = childAlign == ""start"" || childAlign == ""leading"" || childAlign == ""left"" ||
+                        childAlign == ""center"" || childAlign == ""middle"" ||
+                        childAlign == ""end"" || childAlign == ""trailing"" || childAlign == ""right""
+                    // Fill remaining WIDTH unless the child opts into start/center/end packing (e.g. hero badge pill).
+                    Constraints(
+                        minWidth = if (packChild) 0 else remainW,
+                        maxWidth = remainW,
+                        minHeight = 0,
+                        maxHeight = remainH
+                    )
                 } else {
                     Constraints(maxWidth = remainW, maxHeight = remainH)
                 }
@@ -3022,9 +3735,467 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
     }
 }
 
+private data class TalkDSLAbsoluteBounds(
+    val x: Double,
+    val y: Double,
+    val w: Double,
+    val h: Double,
+    val xProp: Boolean,
+    val yProp: Boolean,
+    val wProp: Boolean,
+    val hProp: Boolean
+)
+
+private fun parseAbsoluteLayoutBounds(node: TalkDSLWidget?): TalkDSLAbsoluteBounds {
+    if (node == null) return TalkDSLAbsoluteBounds(0.0, 0.0, -1.0, -1.0, false, false, false, false)
+    val flagsRaw = ssAsString(node.prop(""layoutFlags"") ?: node.prop(""LayoutFlags"") ?: """")
+        .trim().trimStart('#').lowercase()
+    var xProp = flagsRaw.contains(""all"") || flagsRaw.contains(""positionproportional"") || flagsRaw.contains(""xproportional"")
+    var yProp = flagsRaw.contains(""all"") || flagsRaw.contains(""positionproportional"") || flagsRaw.contains(""yproportional"")
+    val wProp = flagsRaw.contains(""all"") || flagsRaw.contains(""sizeproportional"") || flagsRaw.contains(""widthproportional"")
+    val hProp = flagsRaw.contains(""all"") || flagsRaw.contains(""sizeproportional"") || flagsRaw.contains(""heightproportional"")
+
+    val boundsRaw = ssAsString(node.prop(""layoutBounds"") ?: node.prop(""LayoutBounds"") ?: """")
+    val parts = boundsRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    fun coord(raw: String): Double? {
+        if (raw.isEmpty() || raw.equals(""AutoSize"", ignoreCase = true) || raw == ""-1"") return null
+        return raw.toDoubleOrNull()
+    }
+    var x = 0.0
+    var y = 0.0
+    var w = -1.0
+    var h = -1.0
+    if (parts.size >= 2) {
+        val px = coord(parts[0])
+        val py = coord(parts[1])
+        if (px != null && py != null) {
+            x = px
+            y = py
+            if (parts.size >= 4) {
+                coord(parts[2])?.let { w = it }
+                coord(parts[3])?.let { h = it }
+            }
+            if (flagsRaw.isEmpty() && x in 0.0..1.0 && y in 0.0..1.0) {
+                xProp = true
+                yProp = true
+            }
+        }
+    }
+    return TalkDSLAbsoluteBounds(x, y, w, h, xProp, yProp, wProp, hProp)
+}
+
+@Composable
+fun TalkDSLAbsoluteLayout(node: TalkDSLWidget, onChanged: () -> Unit) {
+    // HOST_PARITY: AbsoluteLayout Canvas PositionProportional
+    // MAUI AbsoluteLayout → fill host + Canvas/Layout left/top with PositionProportional (host - child).
+    val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
+    val minH = node.doubleProp(""minHeight"", 220.0).dp
+    val hasExplicitH = node.prop(""height"") != null
+    val hasExplicitW = node.prop(""width"") != null
+    Layout(
+        modifier = Modifier
+            .then(node.marginMod())
+            .then(if (hasExplicitW) Modifier else Modifier.fillMaxWidth())
+            .then(if (hasExplicitH) Modifier else Modifier.fillMaxHeight())
+            .defaultMinSize(minHeight = minH)
+            .then(node.boxSize())
+            .clip(RoundedCornerShape(node.doubleProp(""cornerRadius"", 0.0).dp))
+            .background(bg)
+            .then(node.paddingMod()),
+        content = {
+            CompositionLocalProvider(
+                LocalTalkDSLMeasureWrap provides true,
+                LocalTalkDSLOverlayCentered provides true
+            ) {
+                node.children.forEach { child -> RenderWidget(child, onChanged) }
+            }
+        }
+    ) { measurables, constraints ->
+        val hostW = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
+        val minHPx = minH.roundToPx()
+        val hostH = if (constraints.hasBoundedHeight) constraints.maxHeight else minHPx
+        val placed = ArrayList<Triple<androidx.compose.ui.layout.Placeable, Int, Int>>(measurables.size)
+        measurables.forEachIndexed { index, measurable ->
+            val child = node.children.getOrNull(index)
+            val b = parseAbsoluteLayoutBounds(child)
+            val wPx = if (b.w >= 0.0) {
+                if (b.wProp) (b.w * hostW).roundToInt().coerceIn(0, hostW.coerceAtLeast(0))
+                else b.w.dp.roundToPx().coerceIn(0, hostW.coerceAtLeast(0))
+            } else -1
+            val hPx = if (b.h >= 0.0) {
+                if (b.hProp) (b.h * hostH).roundToInt().coerceIn(0, hostH.coerceAtLeast(0))
+                else b.h.dp.roundToPx().coerceIn(0, hostH.coerceAtLeast(0))
+            } else -1
+            val childConstraints = Constraints(
+                minWidth = if (wPx >= 0) wPx else 0,
+                maxWidth = if (wPx >= 0) wPx else hostW.coerceAtLeast(0),
+                minHeight = if (hPx >= 0) hPx else 0,
+                maxHeight = if (hPx >= 0) hPx else hostH.coerceAtLeast(0)
+            )
+            val p = measurable.measure(childConstraints)
+            val xPx = if (b.xProp) {
+                (b.x * (hostW - p.width).coerceAtLeast(0)).roundToInt()
+            } else {
+                b.x.dp.roundToPx()
+            }
+            val yPx = if (b.yProp) {
+                (b.y * (hostH - p.height).coerceAtLeast(0)).roundToInt()
+            } else {
+                b.y.dp.roundToPx()
+            }
+            placed.add(Triple(p, xPx, yPx))
+        }
+        layout(hostW.coerceAtLeast(0), hostH.coerceAtLeast(0)) {
+            placed.forEach { (p, x, y) -> p.placeRelative(x, y) }
+        }
+    }
+}
+
 private fun Any?.dpSizePx(scope: androidx.compose.ui.layout.MeasureScope): Int {
     val dp = ssDouble(this).dp
     return with(scope) { dp.roundToPx() }
+}
+
+@Composable
+private fun TalkDSLDatePicker(node: TalkDSLWidget, onChanged: () -> Unit) {
+    // HOST_PARITY: DatePickerNativeDialog — MAUI DatePicker backed by native android.app.DatePickerDialog.
+    val ctx = LocalContext.current
+    val rawProp = node.stringProp(""value"", """").ifBlank { node.stringProp(""date"", """") }.trim()
+    val fmtProp = node.stringProp(""format"", """").trim()
+    val onChange = node.prop(""onChange"")
+    val fg = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+        ?: Color(0xFF17151F)
+    val bgProp = parseComposeColor(node.colorProp(""backgroundColor""))
+    val surfaceBg = if (bgProp != null && bgProp != Color.Transparent) bgProp else Color(0xFFF6F5FA)
+
+    fun parseToIso(raw: String): Triple<Int, Int, Int> {
+        val cal = java.util.Calendar.getInstance()
+        val isoRegex = Regex(""^(\\d{4})-(\\d{1,2})-(\\d{1,2})$"")
+        val usRegex = Regex(""^(\\d{1,2})/(\\d{1,2})/(\\d{4})$"")
+        isoRegex.matchEntire(raw)?.let { m ->
+            val y = m.groupValues[1].toIntOrNull()
+            val mo = m.groupValues[2].toIntOrNull()
+            val d = m.groupValues[3].toIntOrNull()
+            if (y != null && mo != null && d != null && mo in 1..12 && d in 1..31) {
+                return Triple(y, mo - 1, d)
+            }
+        }
+        usRegex.matchEntire(raw)?.let { m ->
+            val mo = m.groupValues[1].toIntOrNull()
+            val d = m.groupValues[2].toIntOrNull()
+            val y = m.groupValues[3].toIntOrNull()
+            if (y != null && mo != null && d != null && mo in 1..12 && d in 1..31) {
+                return Triple(y, mo - 1, d)
+            }
+        }
+        return Triple(
+            cal.get(java.util.Calendar.YEAR),
+            cal.get(java.util.Calendar.MONTH),
+            cal.get(java.util.Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    fun formatIso(y: Int, monthZeroBased: Int, day: Int): String =
+        ""%04d-%02d-%02d"".format(java.util.Locale.US, y, monthZeroBased + 1, day)
+
+    fun formatDisplay(y: Int, monthZeroBased: Int, day: Int, fmt: String): String {
+        val cal = java.util.Calendar.getInstance().apply { set(y, monthZeroBased, day, 0, 0, 0) }
+        val pattern = when (fmt) {
+            ""D"" -> ""EEEE, MMMM d, yyyy""
+            ""d"", """" -> ""M/d/yyyy""
+            else -> fmt
+        }
+        return try {
+            java.text.SimpleDateFormat(pattern, java.util.Locale.US).format(cal.time)
+        } catch (_: Throwable) {
+            java.text.SimpleDateFormat(""M/d/yyyy"", java.util.Locale.US).format(cal.time)
+        }
+    }
+
+    val initialTriple = parseToIso(rawProp)
+    val initialIso = formatIso(initialTriple.first, initialTriple.second, initialTriple.third)
+    var localIso by remember(rawProp) { mutableStateOf(initialIso) }
+    val activeIso = if (onChange != null && rawProp.isNotBlank()) initialIso else localIso
+    val (year, month, day) = parseToIso(activeIso)
+    val displayText = formatDisplay(year, month, day, fmtProp)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(node.marginMod())
+            .then(node.boxSize())
+            .defaultMinSize(minHeight = 46.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(surfaceBg, RoundedCornerShape(12.dp))
+            .border(1.dp, Color(0xFFD9D5E6), RoundedCornerShape(12.dp))
+            .clickable {
+                android.app.DatePickerDialog(
+                    ctx,
+                    { _, pickedY, pickedM, pickedD ->
+                        val nextIso = formatIso(pickedY, pickedM, pickedD)
+                        localIso = nextIso
+                        if (onChange != null) {
+                            ssCallBlock(onChange, nextIso)
+                            onChanged()
+                        }
+                    },
+                    year,
+                    month,
+                    day
+                ).show()
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = displayText,
+            color = fg,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Text(
+            text = ""▾"",
+            color = Color(0xFF5B5670),
+            fontSize = 14.sp
+        )
+    }
+}
+
+@Composable
+private fun TalkDSLTimePicker(node: TalkDSLWidget, onChanged: () -> Unit) {
+    // HOST_PARITY: TimePickerNativeDialog — MAUI TimePicker backed by native android.app.TimePickerDialog.
+    val ctx = LocalContext.current
+    val rawProp = node.stringProp(""value"", """").ifBlank { node.stringProp(""time"", """") }.trim()
+    val fmtProp = node.stringProp(""format"", """").trim()
+    val onChange = node.prop(""onChange"")
+    val fg = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+        ?: Color(0xFF17151F)
+    val bgProp = parseComposeColor(node.colorProp(""backgroundColor""))
+    val surfaceBg = if (bgProp != null && bgProp != Color.Transparent) bgProp else Color(0xFFF6F5FA)
+
+    fun parseTime(raw: String): Pair<Int, Int> {
+        val m12 = Regex(""^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*([AaPp][Mm])$"").matchEntire(raw)
+        if (m12 != null) {
+            var h = m12.groupValues[1].toIntOrNull() ?: 9
+            val min = (m12.groupValues[2].toIntOrNull() ?: 0).coerceIn(0, 59)
+            val ampm = m12.groupValues[4].uppercase(java.util.Locale.US)
+            if (ampm == ""PM"" && h < 12) h += 12
+            if (ampm == ""AM"" && h == 12) h = 0
+            return Pair(h.coerceIn(0, 23), min)
+        }
+        val m24 = Regex(""^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?$"").matchEntire(raw)
+        if (m24 != null) {
+            val h = (m24.groupValues[1].toIntOrNull() ?: 9).coerceIn(0, 23)
+            val min = (m24.groupValues[2].toIntOrNull() ?: 0).coerceIn(0, 59)
+            return Pair(h, min)
+        }
+        return Pair(9, 0)
+    }
+
+    fun formatTime(hour24: Int, minute: Int, fmt: String): String {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, hour24)
+            set(java.util.Calendar.MINUTE, minute)
+            set(java.util.Calendar.SECOND, 0)
+        }
+        val pattern = when (fmt) {
+            ""T"" -> ""h:mm:ss a""
+            ""t"", """" -> ""h:mm a""
+            else -> fmt
+        }
+        return try {
+            java.text.SimpleDateFormat(pattern, java.util.Locale.US).format(cal.time)
+        } catch (_: Throwable) {
+            java.text.SimpleDateFormat(""h:mm a"", java.util.Locale.US).format(cal.time)
+        }
+    }
+
+    val initialPair = parseTime(rawProp)
+    val initialStr = formatTime(initialPair.first, initialPair.second, fmtProp)
+    var localTime by remember(rawProp) { mutableStateOf(initialStr) }
+    val activeStr = if (onChange != null && rawProp.isNotBlank()) initialStr else localTime
+    val (hour, minute) = parseTime(activeStr)
+    val displayText = formatTime(hour, minute, fmtProp)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(node.marginMod())
+            .then(node.boxSize())
+            .defaultMinSize(minHeight = 46.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(surfaceBg, RoundedCornerShape(12.dp))
+            .border(1.dp, Color(0xFFD9D5E6), RoundedCornerShape(12.dp))
+            .clickable {
+                android.app.TimePickerDialog(
+                    ctx,
+                    { _, pickedH, pickedM ->
+                        val nextStr = formatTime(pickedH, pickedM, fmtProp)
+                        localTime = nextStr
+                        if (onChange != null) {
+                            ssCallBlock(onChange, nextStr)
+                            onChanged()
+                        }
+                    },
+                    hour,
+                    minute,
+                    false
+                ).show()
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = displayText,
+            color = fg,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Text(
+            text = ""▾"",
+            color = Color(0xFF5B5670),
+            fontSize = 14.sp
+        )
+    }
+}
+
+@Composable
+private fun TalkDSLPicker(node: TalkDSLWidget, onChanged: () -> Unit) {
+    // HOST_PARITY: PickerControl — MAUI Picker backed by native Android single-choice AlertDialog.
+    val ctx = LocalContext.current
+    val items = ((node.prop(""items"") as? List<*>) ?: emptyList<Any?>())
+        .map { ssAsString(it) }
+        .filter { it.isNotEmpty() }
+    val selectedProp = node.stringProp(""selectedItem"", """")
+    val title = node.stringProp(""title"", """").ifBlank { node.stringProp(""placeholder"", """") }
+    val onSelect = node.prop(""onSelect"") ?: node.prop(""onChange"")
+    var localSelected by remember(selectedProp) { mutableStateOf(selectedProp) }
+    val current = if (onSelect != null && selectedProp.isNotEmpty()) selectedProp else localSelected
+    val fg = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+        ?: Color(0xFF17151F)
+    val displayText = if (current.isNotEmpty()) current else if (title.isNotEmpty()) title else ""Select…""
+    val isPlaceholder = current.isEmpty()
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(node.marginMod())
+            .then(node.boxSize())
+            .defaultMinSize(minHeight = 46.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFF6F5FA), RoundedCornerShape(12.dp))
+            .border(1.dp, Color(0xFFD9D5E6), RoundedCornerShape(12.dp))
+            .clickable(enabled = items.isNotEmpty()) {
+                val arr = items.toTypedArray()
+                val checkedIdx = items.indexOf(current)
+                val builder = android.app.AlertDialog.Builder(ctx)
+                if (title.isNotEmpty()) builder.setTitle(title)
+                builder.setSingleChoiceItems(arr, checkedIdx) { dialog, which ->
+                    val picked = items[which]
+                    localSelected = picked
+                    dialog.dismiss()
+                    if (onSelect != null) {
+                        ssCallBlock(onSelect, picked)
+                        onChanged()
+                    }
+                }
+                builder.setNegativeButton(""Cancel"", null)
+                builder.show()
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = displayText,
+            color = if (isPlaceholder) Color(0xFF7B7490) else fg,
+            fontSize = 16.sp,
+            fontWeight = if (isPlaceholder) FontWeight.Normal else FontWeight.Medium
+        )
+        Text(
+            text = ""▾"",
+            color = Color(0xFF5B5670),
+            fontSize = 14.sp
+        )
+    }
+}
+
+@Composable
+private fun TalkDSLStepper(node: TalkDSLWidget, onChanged: () -> Unit) {
+    // HOST_PARITY: StepperControl — MAUI Stepper (− / + segmented control with min/max/increment/onChange).
+    val rawMin = node.doubleProp(""min"", 0.0)
+    val rawMax = node.doubleProp(""max"", 100.0)
+    val min = minOf(rawMin, rawMax)
+    val max = maxOf(rawMin, rawMax)
+    val rawStep = node.doubleProp(""increment"", 1.0)
+    val step = if (rawStep > 0.0) rawStep else 1.0
+    val propVal = node.doubleProp(""value"", min).coerceIn(min, max)
+    val onChange = node.prop(""onChange"")
+    var localVal by remember(propVal) { mutableStateOf(propVal) }
+    val current = if (onChange != null) propVal else localVal
+    val canDec = current > min + step * 0.001
+    val canInc = current < max - step * 0.001
+    val accent = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+        ?: Color(0xFF512BD4)
+
+    fun applyStep(delta: Double) {
+        var next = (current + delta).coerceIn(min, max)
+        next = kotlin.math.round(next * 10000.0) / 10000.0
+        if (kotlin.math.abs(next - max) < step * 0.01) next = max
+        if (kotlin.math.abs(next - min) < step * 0.01) next = min
+        localVal = next
+        if (onChange != null) {
+            ssCallBlock(onChange, next)
+            onChanged()
+        }
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .then(node.marginMod())
+            .then(node.boxSize())
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFF3F1FA), RoundedCornerShape(12.dp))
+            .border(1.dp, Color(0xFFD9D5E6), RoundedCornerShape(12.dp))
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .width(56.dp)
+                .height(42.dp)
+                .clickable(enabled = canDec) { applyStep(-step) }
+        ) {
+            Text(
+                text = ""−"",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (canDec) accent else Color(0xFFB5B0C4)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(24.dp)
+                .background(Color(0xFFD9D5E6))
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .width(56.dp)
+                .height(42.dp)
+                .clickable(enabled = canInc) { applyStep(step) }
+        ) {
+            Text(
+                text = ""+"",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (canInc) accent else Color(0xFFB5B0C4)
+            )
+        }
+    }
 }
 
 @Composable
@@ -3044,6 +4215,342 @@ private fun parseComposeColor(color: TalkDSLColor?): Color? {
     val g = ((color.argb ushr 8) and 0xFF).toInt()
     val b = (color.argb and 0xFF).toInt()
     return Color(red = r / 255f, green = g / 255f, blue = b / 255f, alpha = a / 255f)
+}
+
+private enum class TalkDSLGridTrackKind { AUTO, FIXED, STAR }
+private data class TalkDSLGridTrack(val kind: TalkDSLGridTrackKind, val value: Float)
+
+private fun TalkDSLWidget.hasStarRow(): Boolean {
+    val rowSpec = stringProp(""rowHeights"", """")
+    if (rowSpec.contains(""*"")) return true
+    return rowSpec.isBlank() && doubleProp(""rows"", 1.0) > 1.0
+}
+
+private fun parseTalkDSLGridTracks(spec: String, count: Int): List<TalkDSLGridTrack> {
+    val parts = spec.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    return List(count.coerceAtLeast(1)) { i ->
+        val token = parts.getOrElse(i) { ""*"" }
+        when {
+            token.equals(""auto"", ignoreCase = true) -> TalkDSLGridTrack(TalkDSLGridTrackKind.AUTO, 0f)
+            token == ""*"" -> TalkDSLGridTrack(TalkDSLGridTrackKind.STAR, 1f)
+            token.endsWith(""*"") -> {
+                val w = token.dropLast(1).toFloatOrNull()?.takeIf { it > 0f } ?: 1f
+                TalkDSLGridTrack(TalkDSLGridTrackKind.STAR, w)
+            }
+            token.toFloatOrNull() != null -> TalkDSLGridTrack(TalkDSLGridTrackKind.FIXED, token.toFloat().coerceAtLeast(0f))
+            else -> TalkDSLGridTrack(TalkDSLGridTrackKind.STAR, 1f)
+        }
+    }
+}
+
+@Composable
+private fun TalkDSLGrid(node: TalkDSLWidget, onChanged: () -> Unit) {
+    val spacing = node.doubleProp(""spacing"", 0.0).dp
+    val colSpec = node.stringProp(""columnWidths"", """")
+    val rowSpec = node.stringProp(""rowHeights"", """")
+    val visible = node.children.filter { child ->
+        val vis = child.prop(""visible"")
+        vis == null || ssBool(vis)
+    }
+    val declaredCols = colSpec.split(',').map { it.trim() }.count { it.isNotEmpty() }
+    val declaredRows = rowSpec.split(',').map { it.trim() }.count { it.isNotEmpty() }
+    var colCount = maxOf(1, node.doubleProp(""columns"", 1.0).toInt(), declaredCols)
+    var rowCount = maxOf(1, node.doubleProp(""rows"", 1.0).toInt(), declaredRows)
+    visible.forEach { child ->
+        val r = child.doubleProp(""row"", 0.0).toInt().coerceAtLeast(0)
+        val c = child.doubleProp(""column"", 0.0).toInt().coerceAtLeast(0)
+        val rs = child.doubleProp(""rowSpan"", 1.0).toInt().coerceAtLeast(1)
+        val cs = child.doubleProp(""columnSpan"", 1.0).toInt().coerceAtLeast(1)
+        if (r + rs > rowCount) rowCount = r + rs
+        if (c + cs > colCount) colCount = c + cs
+    }
+    val colTracks = parseTalkDSLGridTracks(colSpec, colCount)
+    val rowTracks = parseTalkDSLGridTracks(rowSpec, rowCount)
+    val gridBg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
+    val brushStart = parseComposeColor(node.colorProp(""backgroundBrushStart"") ?: node.colorProp(""fillStart""))
+    val brushEnd = parseComposeColor(node.colorProp(""backgroundBrushEnd"") ?: node.colorProp(""fillEnd""))
+    val fillHeight = node.hasStarRow() && node.prop(""height"") == null
+    val bgMod = if (brushStart != null && brushEnd != null) {
+        Modifier.background(Brush.linearGradient(listOf(brushStart, brushEnd), start = Offset.Zero, end = Offset.Infinite))
+    } else {
+        Modifier.background(gridBg)
+    }
+    SubcomposeLayout(
+        modifier = Modifier
+            .then(node.marginMod())
+            .fillMaxWidth()
+            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
+            .then(node.boxSize())
+            .then(bgMod)
+            .then(node.paddingMod())
+    ) { constraints ->
+        val spacingPx = spacing.roundToPx().coerceAtLeast(0)
+        val colGaps = spacingPx * (colCount - 1).coerceAtLeast(0)
+        val rowGaps = spacingPx * (rowCount - 1).coerceAtLeast(0)
+        val maxW = if (constraints.hasBoundedWidth) constraints.maxWidth else 100000
+        val maxH = if (constraints.hasBoundedHeight) constraints.maxHeight else 100000
+
+        data class CellSpec(
+            val idx: Int,
+            val child: TalkDSLWidget,
+            val row: Int,
+            val col: Int,
+            val rowSpan: Int,
+            val colSpan: Int
+        )
+        val cells = visible.mapIndexed { idx, child ->
+            val r = child.doubleProp(""row"", 0.0).toInt().coerceIn(0, rowCount - 1)
+            val c = (if (child.prop(""column"") != null) child.doubleProp(""column"", 0.0).toInt() else if (rowCount == 1) idx else 0).coerceIn(0, colCount - 1)
+            val rs = child.doubleProp(""rowSpan"", 1.0).toInt().coerceAtLeast(1).coerceAtMost(rowCount - r)
+            val cs = child.doubleProp(""columnSpan"", 1.0).toInt().coerceAtLeast(1).coerceAtMost(colCount - c)
+            CellSpec(idx, child, r, c, rs, cs)
+        }
+
+        // Pass 1: Column widths (FIXED, AUTO from colSpan==1 children, STAR from remaining width).
+        val colWidths = IntArray(colCount)
+        var fixedAutoW = 0
+        var starSumW = 0f
+        var lastStarCol = -1
+        for (c in 0 until colCount) {
+            val t = colTracks[c]
+            when (t.kind) {
+                TalkDSLGridTrackKind.FIXED -> {
+                    colWidths[c] = t.value.dp.roundToPx().coerceAtLeast(0)
+                    fixedAutoW += colWidths[c]
+                }
+                TalkDSLGridTrackKind.AUTO -> {
+                    var best = 0
+                    cells.filter { it.col == c && it.colSpan == 1 }.forEach { cell ->
+                        val measurables = subcompose(""col_auto_${c}_${cell.idx}"") {
+                            CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
+                                RenderWidget(cell.child, onChanged)
+                            }
+                        }
+                        val loose = Constraints(0, maxW.coerceAtLeast(0), 0, maxH.coerceAtLeast(0))
+                        measurables.forEach { m ->
+                            val w = m.measure(loose).width
+                            if (w > best) best = w
+                        }
+                    }
+                    colWidths[c] = best
+                    fixedAutoW += best
+                }
+                TalkDSLGridTrackKind.STAR -> {
+                    starSumW += t.value
+                    lastStarCol = c
+                }
+            }
+        }
+        if (starSumW > 0f) {
+            val availStarW = (maxW - colGaps - fixedAutoW).coerceAtLeast(0)
+            var allocated = 0
+            for (c in 0 until colCount) {
+                if (colTracks[c].kind == TalkDSLGridTrackKind.STAR) {
+                    val w = if (c == lastStarCol) (availStarW - allocated).coerceAtLeast(0)
+                        else (availStarW * (colTracks[c].value / starSumW)).roundToInt().coerceAtLeast(0)
+                    colWidths[c] = w
+                    allocated += w
+                }
+            }
+        }
+
+        fun spanWidth(col: Int, colSpan: Int): Int {
+            var sum = spacingPx * (colSpan - 1).coerceAtLeast(0)
+            for (c in col until (col + colSpan).coerceAtMost(colCount)) sum += colWidths[c]
+            return sum.coerceAtLeast(0)
+        }
+
+        // Pass 2: Row heights (FIXED, AUTO from rowSpan==1 children at resolved cellW, STAR from remaining height).
+        val rowHeights = IntArray(rowCount)
+        var fixedAutoH = 0
+        var starSumH = 0f
+        var lastStarRow = -1
+        for (r in 0 until rowCount) {
+            val t = rowTracks[r]
+            when (t.kind) {
+                TalkDSLGridTrackKind.FIXED -> {
+                    rowHeights[r] = t.value.dp.roundToPx().coerceAtLeast(0)
+                    fixedAutoH += rowHeights[r]
+                }
+                TalkDSLGridTrackKind.AUTO -> {
+                    var best = 0
+                    cells.filter { it.row == r && it.rowSpan == 1 }.forEach { cell ->
+                        val cw = spanWidth(cell.col, cell.colSpan)
+                        val measurables = subcompose(""row_auto_${r}_${cell.idx}"") {
+                            CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
+                                RenderWidget(cell.child, onChanged)
+                            }
+                        }
+                        val loose = Constraints(0, cw.coerceAtLeast(0), 0, maxH.coerceAtLeast(0))
+                        measurables.forEach { m ->
+                            val h = m.measure(loose).height
+                            if (h > best) best = h
+                        }
+                    }
+                    rowHeights[r] = best
+                    fixedAutoH += best
+                }
+                TalkDSLGridTrackKind.STAR -> {
+                    starSumH += t.value
+                    lastStarRow = r
+                }
+            }
+        }
+        if (starSumH > 0f) {
+            if (constraints.hasBoundedHeight) {
+                val availStarH = (maxH - rowGaps - fixedAutoH).coerceAtLeast(0)
+                var allocated = 0
+                for (r in 0 until rowCount) {
+                    if (rowTracks[r].kind == TalkDSLGridTrackKind.STAR) {
+                        val h = if (r == lastStarRow) (availStarH - allocated).coerceAtLeast(0)
+                            else (availStarH * (rowTracks[r].value / starSumH)).roundToInt().coerceAtLeast(0)
+                        rowHeights[r] = h
+                        allocated += h
+                    }
+                }
+            } else {
+                for (r in 0 until rowCount) {
+                    if (rowTracks[r].kind == TalkDSLGridTrackKind.STAR) {
+                        var best = 0
+                        cells.filter { it.row == r && it.rowSpan == 1 }.forEach { cell ->
+                            val cw = spanWidth(cell.col, cell.colSpan)
+                            val measurables = subcompose(""row_star_${r}_${cell.idx}"") {
+                                CompositionLocalProvider(LocalTalkDSLMeasureWrap provides true) {
+                                    RenderWidget(cell.child, onChanged)
+                                }
+                            }
+                            val loose = Constraints(0, cw.coerceAtLeast(0), 0, maxH.coerceAtLeast(0))
+                            measurables.forEach { m ->
+                                val h = m.measure(loose).height
+                                if (h > best) best = h
+                            }
+                        }
+                        rowHeights[r] = best.coerceAtLeast(44.dp.roundToPx())
+                    }
+                }
+            }
+        }
+
+        val colOffsets = IntArray(colCount)
+        for (c in 1 until colCount) colOffsets[c] = colOffsets[c - 1] + colWidths[c - 1] + spacingPx
+        val rowOffsets = IntArray(rowCount)
+        for (r in 1 until rowCount) rowOffsets[r] = rowOffsets[r - 1] + rowHeights[r - 1] + spacingPx
+
+        fun spanHeight(row: Int, rowSpan: Int): Int {
+            var sum = spacingPx * (rowSpan - 1).coerceAtLeast(0)
+            for (r in row until (row + rowSpan).coerceAtMost(rowCount)) sum += rowHeights[r]
+            return sum.coerceAtLeast(0)
+        }
+
+        // Pass 3: Measure & place every child in its spanned rectangle.
+        val placed = cells.map { cell ->
+            val cw = spanWidth(cell.col, cell.colSpan)
+            val ch = spanHeight(cell.row, cell.rowSpan)
+            val hasExplicitW = cell.child.prop(""width"") != null
+            val hasExplicitH = cell.child.prop(""height"") != null
+            val childConstraints = Constraints(
+                minWidth = if (hasExplicitW) 0 else cw,
+                maxWidth = cw,
+                minHeight = if (hasExplicitH) 0 else ch,
+                maxHeight = ch
+            )
+            val placeables = subcompose(""cell_${cell.idx}"") {
+                CompositionLocalProvider(
+                    LocalTalkDSLGridCell provides true,
+                    LocalTalkDSLMeasureWrap provides false
+                ) {
+                    RenderWidget(cell.child, onChanged)
+                }
+            }.map { it.measure(childConstraints) }
+            Triple(cell, Pair(cw, ch), placeables)
+        }
+
+        val totalW = (colWidths.sum() + colGaps).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val totalH = (rowHeights.sum() + rowGaps).coerceIn(
+            constraints.minHeight,
+            if (constraints.hasBoundedHeight) constraints.maxHeight else Int.MAX_VALUE
+        )
+        layout(totalW, totalH) {
+            placed.forEach { (cell, dims, placeables) ->
+                val (cw, ch) = dims
+                val x0 = colOffsets[cell.col]
+                val y0 = rowOffsets[cell.row]
+                val hasExplicitW = cell.child.prop(""width"") != null
+                val hasExplicitH = cell.child.prop(""height"") != null
+                placeables.forEach { p ->
+                    val dx = if (hasExplicitW) ((cw - p.width) / 2).coerceAtLeast(0) else 0
+                    val dy = if (hasExplicitH) ((ch - p.height) / 2).coerceAtLeast(0) else 0
+                    p.placeRelative(x0 + dx, y0 + dy)
+                }
+            }
+        }
+    }
+}
+
+private fun talkdslWebMimeType(path: String): Pair<String, String?> {
+    val clean = path.substringBefore('?').substringBefore('#').lowercase()
+    return when {
+        clean.endsWith("".wasm"") -> ""application/wasm"" to null
+        clean.endsWith("".js"") || clean.endsWith("".mjs"") -> ""application/javascript"" to ""UTF-8""
+        clean.endsWith("".css"") -> ""text/css"" to ""UTF-8""
+        clean.endsWith("".html"") || clean.endsWith("".htm"") -> ""text/html"" to ""UTF-8""
+        clean.endsWith("".json"") -> ""application/json"" to ""UTF-8""
+        clean.endsWith("".svg"") -> ""image/svg+xml"" to ""UTF-8""
+        clean.endsWith("".png"") -> ""image/png"" to null
+        clean.endsWith("".jpg"") || clean.endsWith("".jpeg"") -> ""image/jpeg"" to null
+        clean.endsWith("".gif"") -> ""image/gif"" to null
+        clean.endsWith("".webp"") -> ""image/webp"" to null
+        clean.endsWith("".ico"") -> ""image/x-icon"" to null
+        clean.endsWith("".woff"") -> ""font/woff"" to null
+        clean.endsWith("".woff2"") -> ""font/woff2"" to null
+        clean.endsWith("".ttf"") -> ""font/ttf"" to null
+        clean.endsWith("".otf"") -> ""font/otf"" to null
+        clean.endsWith("".eot"") -> ""application/vnd.ms-fontobject"" to null
+        else -> ""application/octet-stream"" to null
+    }
+}
+
+private fun talkdslOpenLocalWebAsset(
+    context: android.content.Context,
+    bucket: String,
+    relPath: String
+): android.webkit.WebResourceResponse {
+    val safeBucket = bucket.trim().trim('/')
+    val safePath = relPath.trimStart('/').substringBefore('?').substringBefore('#')
+    val headers = mapOf(
+        ""Access-Control-Allow-Origin"" to ""*"",
+        ""Cache-Control"" to ""no-cache""
+    )
+    if (safeBucket.isEmpty() || safeBucket.contains("".."") || safePath.contains("".."")) {
+        return android.webkit.WebResourceResponse(
+            ""text/plain"", ""UTF-8"", 400, ""Bad Request"", headers,
+            java.io.ByteArrayInputStream(""Invalid asset path"".toByteArray())
+        )
+    }
+    val assetPath = ""$safeBucket/$safePath""
+    val stream = try {
+        context.assets.open(assetPath)
+    } catch (_: Throwable) {
+        val leaf = safePath.substringAfterLast('/')
+        if (!leaf.contains('.')) {
+            try {
+                val fallback = context.assets.open(""$safeBucket/index.html"")
+                return android.webkit.WebResourceResponse(""text/html"", ""UTF-8"", 200, ""OK"", headers, fallback)
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+    }
+    if (stream == null) {
+        return android.webkit.WebResourceResponse(
+            ""text/plain"", ""UTF-8"", 404, ""Not Found"", headers,
+            java.io.ByteArrayInputStream(""Not Found: $assetPath"".toByteArray())
+        )
+    }
+    val (mime, encoding) = talkdslWebMimeType(safePath)
+    return android.webkit.WebResourceResponse(mime, encoding, 200, ""OK"", headers, stream)
 }
 ";
 

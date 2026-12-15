@@ -88,6 +88,27 @@ public class AndroidDeployEmissionTests
         // TabBar selection thumb — wrong package (androidx.compose.animation.*) fails installDebug.
         Assert.Contains("import androidx.compose.animation.core.animateDpAsState", compose, StringComparison.Ordinal);
         Assert.DoesNotContain("import androidx.compose.animation.animateDpAsState", compose, StringComparison.Ordinal);
+
+        // Local asset:// WebView + Blazor WASM asset serving across Android and iOS.
+        Assert.Contains("HOST_PARITY: WebViewSource & WebViewLocalAssetWasm", compose, StringComparison.Ordinal);
+        Assert.Contains("shouldInterceptRequest", compose, StringComparison.Ordinal);
+        Assert.Contains("application/wasm", compose, StringComparison.Ordinal);
+        Assert.Contains(".appassets.talkdsl.local", compose, StringComparison.Ordinal);
+        Assert.Contains("WebViewLocalAssetWasm", swift, StringComparison.Ordinal);
+        Assert.Contains("SsAssetSchemeHandler", swift, StringComparison.Ordinal);
+        Assert.Contains("application/wasm", swift, StringComparison.Ordinal);
+        var androidBlazorIndex = Path.Combine(
+            dir.Path, "Generated", "DeployProbe", "KotlinAndroid",
+            "app", "src", "main", "assets", "blazor", "index.html");
+        Assert.True(File.Exists(androidBlazorIndex), "Assets/blazor/** must be copied into Android assets/blazor/**.");
+        var appBuildGradle = File.ReadAllText(Path.Combine(
+            dir.Path, "Generated", "DeployProbe", "KotlinAndroid", "app", "build.gradle.kts"));
+        Assert.Contains("ignoreAssetsPattern", appBuildGradle, StringComparison.Ordinal);
+        Assert.DoesNotContain("!_*", appBuildGradle, StringComparison.Ordinal);
+        var iosBlazorIndex = Path.Combine(
+            dir.Path, "Generated", "DeployProbe", "SwiftIOS",
+            "WebAssets", "blazor", "index.html");
+        Assert.True(File.Exists(iosBlazorIndex), "Assets/blazor/** must be copied into SwiftIOS/WebAssets/blazor/**.");
         // fillHeight: true emits ssSend — must set TalkDSLWidget.props or ScrollView gets Infinity height.
         Assert.Contains("if (target is TalkDSLWidget)", kotlin, StringComparison.Ordinal);
         Assert.Contains("target.props[name] = true", kotlin, StringComparison.Ordinal);
@@ -111,6 +132,27 @@ public class AndroidDeployEmissionTests
         Assert.Contains("firstOrNull()", compose, StringComparison.Ordinal);
         Assert.DoesNotContain(".first()", compose, StringComparison.Ordinal);
         Assert.Contains("\"CheckBox\" ->", compose, StringComparison.Ordinal);
+        Assert.Contains("\"RadioButton\" ->", compose, StringComparison.Ordinal);
+        Assert.Contains("RadioButtonDefaults.colors", compose, StringComparison.Ordinal);
+        Assert.Contains("Box(Modifier.align(childAlign))", compose, StringComparison.Ordinal);
+        Assert.Contains("\"DatePicker\" -> TalkDSLDatePicker", compose, StringComparison.Ordinal);
+        Assert.Contains("\"TimePicker\" -> TalkDSLTimePicker", compose, StringComparison.Ordinal);
+        Assert.Contains("android.app.TimePickerDialog", compose, StringComparison.Ordinal);
+        Assert.Contains("\"Picker\" -> TalkDSLPicker", compose, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLGrid(node, onChanged)", compose, StringComparison.Ordinal);
+        Assert.Contains("LocalTalkDSLGridCell", compose, StringComparison.Ordinal);
+        Assert.Contains("SsGridView", swift, StringComparison.Ordinal);
+        Assert.Contains("\"ProgressBar\" ->", compose, StringComparison.Ordinal);
+        Assert.Contains("LinearProgressIndicator(", compose, StringComparison.Ordinal);
+        Assert.Contains("\"WrapStack\" ->", compose, StringComparison.Ordinal);
+        Assert.Contains("PathFillType.EvenOdd", compose, StringComparison.Ordinal);
+        Assert.Contains("if (name == \"to\" && args.size == 1 && target is Number)", kotlin, StringComparison.Ordinal);
+        Assert.Contains("if (name == \"atRandom\" && args.isEmpty() && target is List<*>)", kotlin, StringComparison.Ordinal);
+        Assert.Contains("statusBarStyle = SystemBarStyle.light(", activity, StringComparison.Ordinal);
+        Assert.Contains("setSingleChoiceItems", compose, StringComparison.Ordinal);
+        Assert.Contains("\"Stepper\" -> TalkDSLStepper", compose, StringComparison.Ordinal);
+        Assert.Contains("android.app.DatePickerDialog", compose, StringComparison.Ordinal);
+        Assert.Contains("EEEE, MMMM d, yyyy", compose, StringComparison.Ordinal);
         Assert.Contains("\"Hamburger\" ->", compose, StringComparison.Ordinal);
         // NavigationPage back chevron is a Label onTap: — must dispatch #pop on Android.
         Assert.Contains("val onTap = node.prop(\"onTap\")", compose, StringComparison.Ordinal);
@@ -130,14 +172,38 @@ public class AndroidDeployEmissionTests
         Assert.Contains("fun(): Any?", kotlin, StringComparison.Ordinal);
         Assert.Contains("return ssSend(this, \"withNavModel\"", kotlin, StringComparison.Ordinal);
 
+        // Smalltalk nil guards + integer division/modulo must lower to runtime helpers across hosts,
+        // not unresolved ssSend(..., "ifNil") / ssSend(..., "\\").
+        Assert.Contains("ssIfNil(", kotlin, StringComparison.Ordinal);
+        Assert.Contains("ssMod(", kotlin, StringComparison.Ordinal);
+        Assert.Contains("ssIntDiv(", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"ifNil\"", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"\\\\\"", kotlin, StringComparison.Ordinal);
+        // AbsoluteLayout + non-cancellable AnimChrome slide recovery on Android.
+        Assert.Contains("\"AbsoluteLayout\" -> TalkDSLAbsoluteLayout", compose, StringComparison.Ordinal);
+        Assert.Contains("HOST_PARITY: AbsoluteLayout Canvas PositionProportional", compose, StringComparison.Ordinal);
+        Assert.Contains("withContext(NonCancellable)", compose, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLAnimationBus.version(animKey)", compose, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLNavPageHost(", compose, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLScrollPositions", compose, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLNavPageHost(root)", activity, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLAnimationBus.flush()", activity, StringComparison.Ordinal);
+
         Assert.Contains("class TalkDSLClassRef", swift, StringComparison.Ordinal);
         Assert.Contains("func ssNew(", swift, StringComparison.Ordinal);
         Assert.Contains("func ssSend(", swift, StringComparison.Ordinal);
         Assert.Contains("TalkDSLClassRef(\"HomeProbe\") { HomeProbe() }", swift, StringComparison.Ordinal);
         Assert.Contains("ssWidgetProp(", swift, StringComparison.Ordinal);
         Assert.Contains("\"group\"", swift, StringComparison.Ordinal);
+        Assert.Contains("ssIfNil(", swift, StringComparison.Ordinal);
+        Assert.Contains("ssMod(", swift, StringComparison.Ordinal);
+        Assert.Contains("ssIntDiv(", swift, StringComparison.Ordinal);
+        Assert.Contains("HOST_PARITY: AbsoluteLayout Canvas PositionProportional", swift, StringComparison.Ordinal);
         Assert.Contains("WidgetProp(", csharp, StringComparison.Ordinal);
         Assert.Contains("\"group\"", csharp, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLRuntime.IfNil(", csharp, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLRuntime.Mod(", csharp, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLRuntime.IntDiv(", csharp, StringComparison.Ordinal);
     }
 
     private sealed class TempProject : IDisposable
@@ -170,6 +236,9 @@ DeployProbeProject class >> spec [
     }
 ]
 """);
+            Directory.CreateDirectory(System.IO.Path.Combine(path, "Assets", "blazor"));
+            File.WriteAllText(System.IO.Path.Combine(path, "Assets", "blazor", "index.html"),
+                "<!DOCTYPE html><html><body><div id=\"app\">OK</div></body></html>");
             File.WriteAllText(System.IO.Path.Combine(path, "Shared", "App.st"), """
 SmalltalkMVUApp subclass: #HomeProbe
     instanceVariableNames: ''
@@ -239,6 +308,15 @@ DeployProbeApp >> pageClass: name [
     }
 ]
 
+DeployProbeApp >> bounceOffset: model [
+    <protocol: 'mvu-lifecycle'>
+    | t o half |
+    t := ((model at: #absTicks) ifNil: [ 0 ]) + 1.
+    o := t \\ 60.
+    half := 60 // 2.
+    ^ (0.0 + o) / half
+]
+
 DeployProbeApp >> view: model dispatch: dispatch [
     <protocol: 'ui-views'>
     ^ VerticalStack new
@@ -246,7 +324,9 @@ DeployProbeApp >> view: model dispatch: dispatch [
         add: (Image new source: 'needle.png'; rotateCycle: #(98 84); rotateEvery: 300; yourself);
         add: (ScrollView new orientation: #horizontal; add: (Label new text: (self visible: model) asString; visible: true; yourself); yourself);
         add: (Grid new columns: 2; columnWidths: '*,500'; add: (Label new text: 'main'; yourself); yourself);
+        add: (AbsoluteLayout new minHeight: 280; add: (Label new text: 'Pin'; layoutBounds: '0.5,0.5,AutoSize,AutoSize'; layoutFlags: #positionProportional; yourself); yourself);
         add: (Slider new value: 15; min: 0; max: 100; yourself);
+        add: (WebView new source: 'asset://blazor/index.html'; yourself);
         add: (Label new text: (0 asCurrency); yourself);
         add: (Label new text: ('15' tryParseFloat) asString; yourself);
         add: (Label new text: (1.25 doubleToIntRatio: 2) asString; yourself);

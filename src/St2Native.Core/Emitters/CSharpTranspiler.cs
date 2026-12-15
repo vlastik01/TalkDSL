@@ -599,6 +599,31 @@ public static class TalkDSLRuntime
         return Double(lhs) / r;
     }
 
+    public static object IntDiv(object? lhs, object? rhs)
+    {
+        var r = Double(rhs);
+        if (r == 0.0) return 0;
+        if (lhs is int a && rhs is int b) return a / b;
+        return (int)Math.Floor(Double(lhs) / r);
+    }
+
+    public static object Mod(object? lhs, object? rhs)
+    {
+        var r = Double(rhs);
+        if (r == 0.0) return 0;
+        if (lhs is int a && rhs is int b) return a % b;
+        return Double(lhs) % r;
+    }
+
+    public static object? IfNil(object? value, object? nilBlock)
+        => value is null ? CallBlock(nilBlock) : value;
+
+    public static object? IfNotNil(object? value, object? notNilBlock)
+        => value is null ? null : CallBlock(notNilBlock, value);
+
+    public static object? IfNilIfNotNil(object? value, object? nilBlock, object? notNilBlock)
+        => value is null ? CallBlock(nilBlock) : CallBlock(notNilBlock, value);
+
     public static bool Eq(object? lhs, object? rhs)
     {
         if (lhs is null && rhs is null) return true;
@@ -1975,6 +2000,8 @@ internal sealed class CSharpMethodBodyTranspiler
                 "+" => $"TalkDSLRuntime.Add({left}, {right})",
                 "-" => $"TalkDSLRuntime.Sub({left}, {right})",
                 "*" => $"TalkDSLRuntime.Mul({left}, {right})",
+                "//" => $"TalkDSLRuntime.IntDiv({left}, {right})",
+                "\\\\" or "%" => $"TalkDSLRuntime.Mod({left}, {right})",
                 "/" => $"TalkDSLRuntime.Div({left}, {right})",
                 "==" or "=" => $"TalkDSLRuntime.Eq({left}, {right})",
                 "~=" or "!=" => $"!TalkDSLRuntime.Eq({left}, {right})",
@@ -2345,6 +2372,14 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"(!TalkDSLRuntime.Bool({recvCs}) ? TalkDSLRuntime.CallBlock({csArgs[0]}) : null)";
         if (selector == "ifTrue:ifFalse:" && csArgs.Count == 2)
             return $"(TalkDSLRuntime.Bool({recvCs}) ? TalkDSLRuntime.CallBlock({csArgs[0]}) : TalkDSLRuntime.CallBlock({csArgs[1]}))";
+        if (selector == "ifFalse:ifTrue:" && csArgs.Count == 2)
+            return $"(TalkDSLRuntime.Bool({recvCs}) ? TalkDSLRuntime.CallBlock({csArgs[1]}) : TalkDSLRuntime.CallBlock({csArgs[0]}))";
+        if (selector == "ifNil:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.IfNil({recvCs}, {csArgs[0]})";
+        if (selector == "ifNotNil:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.IfNotNil({recvCs}, {csArgs[0]})";
+        if (selector == "ifNil:ifNotNil:" && csArgs.Count == 2)
+            return $"TalkDSLRuntime.IfNilIfNotNil({recvCs}, {csArgs[0]}, {csArgs[1]})";
 
         // SelectorMapper interop rules
         var receiverTypeHint = _varTypes.TryGetValue(recvTrim, out var inferred) ? inferred : recvTrim;
@@ -2699,7 +2734,7 @@ internal sealed class CSharpMethodBodyTranspiler
 
     private static (string Left, string Op, string Right)? SplitTopLevelBinaryOp(string expr)
     {
-        var ops = new[] { "==", "~=", "!=", "<=", ">=", "+", "-", "*", "/", ",", "<", ">", "=" };
+        var ops = new[] { "==", "~=", "!=", "<=", ">=", "//", "\\\\", "+", "-", "*", "/", "%", ",", "<", ">", "=" };
         int paren = 0, bracket = 0, brace = 0;
         bool inStr = false;
 

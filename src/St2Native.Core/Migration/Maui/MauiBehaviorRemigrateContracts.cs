@@ -121,6 +121,40 @@ public static class MauiBehaviorRemigrateContracts
             ],
             ["setIsToggled"]),
         new(
+            "CheckBoxIsCheckedLabel",
+            [
+                "#isChecked -> false",
+                "#setIsChecked -> [",
+                "CheckBox new",
+                "isChecked: (model at: #isChecked)",
+                "onChange: [ :val | dispatch value: #{ #type -> #setIsChecked. #value -> val } ]",
+                "CheckBox is now True",
+                "CheckBox is now False"
+            ],
+            ["setIsChecked"]),
+        new(
+            "DatePickerUnboundFormat",
+            [
+                "#selectedDate -> '' todayDateString",
+                "#setSelectedDate -> [",
+                "DatePicker new",
+                "value: (model at: #selectedDate) asString",
+                "format: 'D'",
+                "onChange: [ :val | dispatch value: #{ #type -> #setSelectedDate. #value -> val } ]"
+            ],
+            ["setSelectedDate"]),
+        new(
+            "TimePickerUnboundFormat",
+            [
+                "#selectedTime -> '12:00:00 AM'",
+                "#setSelectedTime -> [",
+                "TimePicker new",
+                "value: (model at: #selectedTime) asString",
+                "format: 'T'",
+                "onChange: [ :val | dispatch value: #{ #type -> #setSelectedTime. #value -> val } ]"
+            ],
+            ["setSelectedTime"]),
+        new(
             "ActivityIndicatorRunningSwitch",
             [
                 "#isRunning -> true",
@@ -1241,6 +1275,13 @@ public static class MauiBehaviorRemigrateContracts
                 "layoutBounds:",
                 "layoutFlags: #positionProportional",
                 "AbsoluteLayout"
+            ],
+            []),
+        new(
+            "BlazorWebView",
+            [
+                "WebView new",
+                "source: 'asset://blazor/index.html'"
             ],
             []),
         // ShellFlyoutSample look (Flyout + Hamburger + hierarchy cards) is locked by

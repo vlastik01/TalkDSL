@@ -2126,6 +2126,7 @@ public class LiveDesktopAppWindow : Window
     /// </summary>
     private Control BuildStarGrid(StWidgetNode node)
     {
+        // HOST_PARITY: Grid2DTracksAndSpans
         var columnSpec = PropAsString(GetProp(node, "columnWidths"));
         var cols = Math.Max(1, (int)GetDoubleProp(node, "columns", 1));
         if (!string.IsNullOrWhiteSpace(columnSpec))
@@ -2339,6 +2340,7 @@ public class LiveDesktopAppWindow : Window
             }
             case "WrapStack":
             {
+                // HOST_PARITY: WrapStackLayout
                 // MAUI FlexLayout Wrap → Avalonia WrapPanel (Easing gallery cards, etc.).
                 var gap = GetDoubleProp(node, "spacing", 8);
                 var wrap = new WrapPanel
@@ -2693,15 +2695,19 @@ public class LiveDesktopAppWindow : Window
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     VerticalAlignment = VerticalAlignment.Stretch,
                     Background = scrollBg ?? Brushes.Transparent,
-                    HorizontalScrollBarVisibility = isHoriz
-                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
-                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    HorizontalScrollBarVisibility = ResolveScrollBarVisibility(
+                        GetProp(node, "horizontalScrollBarVisibility"),
+                        isHoriz
+                            ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+                            : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled),
                     // Always show a vertical bar when content can overflow (SampleMAUI Gravatar
                     // Enable cache / Slider sit below the fold in the Live window).
                     // Both keeps vertical Auto so 530px FlexLayout cards remain reachable.
-                    VerticalScrollBarVisibility = isHoriz && !isBoth
-                        ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
-                        : Avalonia.Controls.Primitives.ScrollBarVisibility.Visible,
+                    VerticalScrollBarVisibility = ResolveScrollBarVisibility(
+                        GetProp(node, "verticalScrollBarVisibility"),
+                        isHoriz && !isBoth
+                            ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+                            : Avalonia.Controls.Primitives.ScrollBarVisibility.Visible),
                     Content = sp
                 };
                 // Carousel Position owns the offset; retaining the pre-rebuild scroll fights SnapTo
@@ -2749,8 +2755,14 @@ public class LiveDesktopAppWindow : Window
                     Foreground = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
                         ?? new SolidColorBrush(Color.Parse("#1C1C1E"))
                 };
-                if (ResolveWorkspaceFontFamily(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } labelFont)
-                    tb.FontFamily = labelFont;
+                if (ResolveWorkspaceFontWithTraits(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } labelFont)
+                {
+                    tb.FontFamily = labelFont.Family;
+                    if (!HasFlag(node, "bold") && labelFont.Weight != FontWeight.Normal)
+                        tb.FontWeight = labelFont.Weight;
+                    if (!HasFlag(node, "italic") && labelFont.Style != FontStyle.Normal)
+                        tb.FontStyle = labelFont.Style;
+                }
                 // MAUI CharacterSpacing is in 1/100 em.
                 if (TryGetDoubleProp(node, "characterSpacing", out var labelTracking))
                     tb.LetterSpacing = tb.FontSize * labelTracking / 100.0;
@@ -2902,8 +2914,14 @@ public class LiveDesktopAppWindow : Window
                             ? fontSize * tracking / 100.0
                             : 0
                     };
-                    if (ResolveWorkspaceFontFamily(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } btnFont)
-                        label.FontFamily = btnFont;
+                    if (ResolveWorkspaceFontWithTraits(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } btnFont)
+                    {
+                        label.FontFamily = btnFont.Family;
+                        if (!HasFlag(node, "bold") && btnFont.Weight != FontWeight.Normal)
+                            label.FontWeight = btnFont.Weight;
+                        if (!HasFlag(node, "italic") && btnFont.Style != FontStyle.Normal)
+                            label.FontStyle = btnFont.Style;
+                    }
                     return label;
                 }
                 Control btnContent;
@@ -3105,6 +3123,12 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "TimePicker":
+            {
+                control = BuildTimePickerControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Picker":
             {
                 control = BuildPickerControl(node);
@@ -3150,8 +3174,14 @@ public class LiveDesktopAppWindow : Window
                     tb.Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"));
                 if (TryGetDoubleProp(node, "fontSize", out var fieldFs))
                     tb.FontSize = fieldFs;
-                if (ResolveWorkspaceFontFamily(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } fieldFont)
-                    tb.FontFamily = fieldFont;
+                if (ResolveWorkspaceFontWithTraits(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } fieldFont)
+                {
+                    tb.FontFamily = fieldFont.Family;
+                    if (!HasFlag(node, "bold") && fieldFont.Weight != FontWeight.Normal)
+                        tb.FontWeight = fieldFont.Weight;
+                    if (!HasFlag(node, "italic") && fieldFont.Style != FontStyle.Normal)
+                        tb.FontStyle = fieldFont.Style;
+                }
                 if (TryGetDoubleProp(node, "characterSpacing", out var fieldTracking))
                     tb.LetterSpacing = tb.FontSize * fieldTracking / 100.0;
                 if (ParseBrush(GetProp(node, "placeholderColor")) is { } placeholderBrush)
@@ -3169,12 +3199,22 @@ public class LiveDesktopAppWindow : Window
                     ? fieldBt
                     : (idleBorderless ? 0 : 1);
                 var focusThickness = idleBorderless ? Math.Max(1, idleThickness) : Math.Max(2, idleThickness);
+                var isSearchBar = HasFlag(node, "searchBar");
                 void ApplyTextFieldBorder(bool focused)
                 {
+                    if (isSearchBar) return;
                     tb.BorderBrush = focused ? focusBorder : idleBorder;
                     tb.BorderThickness = new Avalonia.Thickness(focused ? focusThickness : idleThickness);
                 }
-                ApplyTextFieldBorder(false);
+                if (isSearchBar)
+                {
+                    tb.BorderBrush = idleBorder;
+                    tb.BorderThickness = new Avalonia.Thickness(idleThickness);
+                }
+                else
+                {
+                    ApplyTextFieldBorder(false);
+                }
                 tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
                 tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
                 RegisterTextFieldFocusKey(tb, node);
@@ -3388,7 +3428,7 @@ public class LiveDesktopAppWindow : Window
             }
             case "RadioButton":
             {
-                // MAUI RadioButton — Avalonia RadioButton with optional GroupName + Content caption.
+                // HOST_PARITY: RadioButtonControl — MAUI RadioButton with optional GroupName + Content caption.
                 var checkedProp = GetProp(node, "isChecked") ?? GetProp(node, "isOn");
                 var isChecked = checkedProp is true ||
                                 (checkedProp is not null && !Equals(checkedProp, false) &&
@@ -3439,6 +3479,7 @@ public class LiveDesktopAppWindow : Window
             }
             case "ProgressBar":
             {
+                // HOST_PARITY: ProgressBarControl
                 // MAUI ProgressBar.Progress — determinate fill in [min, max] (default 0..1).
                 var min = TryGetDoubleProp(node, "min", out var minV) ? minV
                     : GetDoubleProp(node, "minimum", 0);
@@ -3510,6 +3551,7 @@ public class LiveDesktopAppWindow : Window
             }
             case "Stepper":
             {
+                // HOST_PARITY: StepperControl
                 var min = GetDoubleProp(node, "min", 0);
                 var max = GetDoubleProp(node, "max", 1);
                 if (max < min) (min, max) = (max, min);
@@ -3528,7 +3570,8 @@ public class LiveDesktopAppWindow : Window
                 {
                     Orientation = Orientation.Horizontal,
                     Spacing = 8,
-                    VerticalAlignment = VerticalAlignment.Center
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Left)
                 };
                 Button MakeStepButton(string caption) => new()
                 {
@@ -3722,8 +3765,8 @@ public class LiveDesktopAppWindow : Window
                     }
                     else
                     {
-                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
-                        child.VerticalAlignment = VerticalAlignment.Stretch;
+                        child.HorizontalAlignment = ResolveHorizontalAlignment(c, HorizontalAlignment.Stretch);
+                        child.VerticalAlignment = ResolveVerticalAlignment(c, VerticalAlignment.Stretch);
                     }
 
                     // Leave visible canvas between chips (otherwise purple regions fuse).
@@ -5096,9 +5139,12 @@ public class LiveDesktopAppWindow : Window
             tb.CornerRadius = new Avalonia.CornerRadius(10);
         var fill = tb.Background ?? Brushes.Transparent;
         var radius = tb.CornerRadius;
-        // The rounded shell owns the fill. A transparent editor still hit-tests across its column.
+        var shellBorderBrush = tb.BorderBrush ?? Brushes.Transparent;
+        var shellBorderThickness = tb.BorderThickness;
+        // The rounded shell owns the fill and border. A transparent editor still hit-tests across its column.
         PinTextFieldSurface(tb, Brushes.Transparent);
         tb.CornerRadius = new Avalonia.CornerRadius(0);
+        tb.BorderBrush = Brushes.Transparent;
         tb.BorderThickness = new Avalonia.Thickness(0);
         tb.MinHeight = Math.Max(36, tb.MinHeight);
         tb.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -5174,6 +5220,8 @@ public class LiveDesktopAppWindow : Window
         var shell = new Border
         {
             Background = fill,
+            BorderBrush = shellBorderBrush,
+            BorderThickness = shellBorderThickness,
             CornerRadius = radius,
             Child = grid,
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -5322,6 +5370,7 @@ public class LiveDesktopAppWindow : Window
     /// </summary>
     private Control BuildPickerControl(StWidgetNode node)
     {
+        // HOST_PARITY: PickerControl
         var items = new List<string>();
         // Accept List<object?>, ArrayList, and other IEnumerable (literal #('Aqua' …) arrays).
         var itemsRaw = GetProp(node, "items");
@@ -5376,15 +5425,58 @@ public class LiveDesktopAppWindow : Window
     /// this chrome matches the toolkit sample (readable date + dropdown calendar).
     /// <c>value:</c> / onChange: use <c>yyyy-MM-dd</c> strings.
     /// </summary>
+    private Control BuildTimePickerControl(StWidgetNode node)
+    {
+        // HOST_PARITY: TimePickerNativeDialog
+        var raw = PropAsString(GetProp(node, "value")) ?? PropAsString(GetProp(node, "time")) ?? "9:00:00 AM";
+        var fmt = PropAsString(GetProp(node, "format"))?.Trim() ?? "";
+        var enUs = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        var initialSpan = TryParseTimeSpan(raw, out var ts) ? ts : new TimeSpan(9, 0, 0);
+        var tp = new Avalonia.Controls.TimePicker
+        {
+            SelectedTime = initialSpan,
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
+            MinHeight = 40,
+            Margin = new Avalonia.Thickness(0, 4)
+        };
+        if (GetProp(node, "onChange") is StBlock changeBlock)
+        {
+            tp.SelectedTimeChanged += (_, e) =>
+            {
+                if (e.NewTime is not { } next) return;
+                var dt = DateTime.Today.Add(next);
+                var formatted = dt.ToString(string.IsNullOrEmpty(fmt) ? "t" : fmt, enUs);
+                EnqueueMvuWork(() => changeBlock.Value(formatted));
+            };
+        }
+        return tp;
+    }
+
+    private static bool TryParseTimeSpan(string raw, out TimeSpan result)
+    {
+        result = new TimeSpan(9, 0, 0);
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var enUs = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        if (DateTime.TryParse(raw.Trim(), enUs, System.Globalization.DateTimeStyles.None, out var dt))
+        {
+            result = dt.TimeOfDay;
+            return true;
+        }
+        return TimeSpan.TryParse(raw.Trim(), System.Globalization.CultureInfo.InvariantCulture, out result);
+    }
+
     private Control BuildDatePickerControl(StWidgetNode node)
     {
+        // HOST_PARITY: DatePickerNativeDialog
         var raw = PropAsString(GetProp(node, "value")) ?? PropAsString(GetProp(node, "date")) ?? "";
+        var fmt = PropAsString(GetProp(node, "format"))?.Trim() ?? "";
+        var displayFmt = string.IsNullOrEmpty(fmt) ? "M/d/yyyy" : fmt;
         DateTime? selected = TryParseDateOnly(raw, out var parsed) ? parsed.Date : null;
         var enUs = System.Globalization.CultureInfo.GetCultureInfo("en-US");
 
         var display = new TextBlock
         {
-            Text = selected is { } d ? d.ToString("M/d/yyyy", enUs) : "",
+            Text = selected is { } d ? d.ToString(displayFmt, enUs) : "",
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 14,
             Foreground = new SolidColorBrush(Color.Parse("#1C1C1E")),
@@ -5464,7 +5556,7 @@ public class LiveDesktopAppWindow : Window
 
         void ApplySelected(DateTime? nowDate, bool dispatch)
         {
-            display.Text = nowDate is { } nd ? nd.ToString("M/d/yyyy", enUs) : "";
+            display.Text = nowDate is { } nd ? nd.ToString(displayFmt, enUs) : "";
             popup.IsOpen = false;
             if (!dispatch) return;
             if (GetProp(node, "onChange") is not StBlock changeBlock) return;
@@ -6906,7 +6998,27 @@ public class LiveDesktopAppWindow : Window
         return surface.Slider;
     }
 
+    private static Avalonia.Controls.Primitives.ScrollBarVisibility ResolveScrollBarVisibility(
+        object? raw,
+        Avalonia.Controls.Primitives.ScrollBarVisibility fallback)
+    {
+        var text = raw is StSymbol sym ? sym.Name : raw?.ToString()?.TrimStart('#');
+        if (string.IsNullOrWhiteSpace(text))
+            return fallback;
+        return text.Trim().ToLowerInvariant() switch
+        {
+            "never" or "hidden" => Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden,
+            "disabled" => Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            "always" or "visible" => Avalonia.Controls.Primitives.ScrollBarVisibility.Visible,
+            "auto" or "default" => Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            _ => fallback
+        };
+    }
+
     private FontFamily? ResolveWorkspaceFontFamily(object? raw)
+        => ResolveWorkspaceFontWithTraits(raw)?.Family;
+
+    private (FontFamily Family, FontWeight Weight, FontStyle Style)? ResolveWorkspaceFontWithTraits(object? raw)
     {
         var name = PropAsString(raw)?.Trim().TrimStart('#');
         if (string.IsNullOrWhiteSpace(name)) return null;
@@ -6915,11 +7027,11 @@ public class LiveDesktopAppWindow : Window
             name.Contains("sans", StringComparison.OrdinalIgnoreCase) ||
             name.Contains("serif", StringComparison.OrdinalIgnoreCase) ||
             name.Contains("mono", StringComparison.OrdinalIgnoreCase))
-            return new FontFamily(name);
+            return (new FontFamily(name), FontWeight.Normal, FontStyle.Normal);
 
         // file://…ttf silently becomes Helvetica; file://…#Family fails. Register Assets
         // via WorkspaceFontCollection and resolve as fonts:TalkDSLWorkspace#Family.
-        return WorkspaceFontCollection.Resolve(_workspace.ProjectRoot, name);
+        return WorkspaceFontCollection.ResolveWithTraits(_workspace.ProjectRoot, name);
     }
 
     /// <summary>
@@ -7375,13 +7487,20 @@ public class LiveDesktopAppWindow : Window
     }
 
     /// <summary>
-    /// HOST_PARITY: WebViewSource — MAUI WebView loads source: in a native web engine (WKWebView on macOS).
+    /// HOST_PARITY: WebViewSource &amp; WebViewLocalAssetWasm — MAUI WebView / BlazorWebView loads source:
+    /// (URL, inline HTML, or asset:// local WASM bundle) in a native web engine (WKWebView on macOS).
     /// </summary>
     private Control BuildWebViewControl(StWidgetNode node)
     {
         var source = PropAsString(GetProp(node, "source"))?.Trim() ?? "";
         if (source.Length == 0)
             source = "about:blank";
+        if (source.StartsWith("asset://", StringComparison.OrdinalIgnoreCase))
+        {
+            var resolved = LocalWebAssetServer.TryResolveAssetUrl(_workspace?.ProjectRoot, source);
+            if (!string.IsNullOrWhiteSpace(resolved))
+                source = resolved;
+        }
 
         if (OperatingSystem.IsMacOS() && MacOsWkWebView.IsAvailable)
         {
@@ -8208,16 +8327,17 @@ public class LiveDesktopAppWindow : Window
                 };
             }
 
-            // MAUI Animations hero: diagonal purple→blue (StartPoint 0,0 → EndPoint 1,1).
+            // MAUI Animations / ControlGallery hero: diagonal purple→blue (StartPoint 0,0 → EndPoint 1,1).
+            var stops = new GradientStops { new GradientStop(startBrush.Color, 0) };
+            var mid = PropAsString(GetProp(node, "backgroundBrushMid") ?? GetProp(node, "fillMid"));
+            if (!string.IsNullOrWhiteSpace(mid) && ParseBrush(mid) is SolidColorBrush midBrush)
+                stops.Add(new GradientStop(midBrush.Color, 0.55));
+            stops.Add(new GradientStop(endBrush.Color, 1.0));
             return new LinearGradientBrush
             {
                 StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
                 EndPoint = new Avalonia.RelativePoint(1, 1, Avalonia.RelativeUnit.Relative),
-                GradientStops =
-                {
-                    new GradientStop(startBrush.Color, 0),
-                    new GradientStop(endBrush.Color, 1.0)
-                }
+                GradientStops = stops
             };
         }
 

@@ -668,7 +668,12 @@ dotnet run --project src/SmalltalkBrowser -- MauiSamples/SimpleFlyoutMaui/Simple
             <td>Emits a <code>Warning</code> (Grid) or escalates Flyout routing when rich <code>ItemTemplate</code>s are present.</td>
           </tr>
           <tr>
-            <td>Unsupported controls (e.g. <code>Picker</code>), handlers, <code>DependencyService</code>, OS APIs</td>
+            <td><code>BlazorWebView</code> + <code>*.razor</code> + <code>wwwroot/</code></td>
+            <td><code>WebView new source: 'asset://blazor/index.html'</code> + offline Blazor WebAssembly bundle in <code>Assets/blazor/</code></td>
+            <td><code>MauiBlazorWasmPublisher</code> compiles Razor components, CSS isolation, <code>wwwroot/</code>, and portable .NET services into standalone WASM so native Android, iOS, and Live hosts run unmodified Razor apps offline without a native .NET runtime in the host process.</td>
+          </tr>
+          <tr>
+            <td>Unsupported controls, handlers, <code>DependencyService</code>, OS APIs</td>
             <td>Placeholder <code>Label</code> / safe comment; Flyout pages may escalate to <code>FlyoutAgent</code></td>
             <td>Logged in <code>MIGRATION_REPORT.md</code> / <code>FLYOUT_ROUTE.md</code>; port native services via <code>Platforms/*</code> and static <code>talkdsl.interop.json</code> templates.</td>
           </tr>
@@ -681,8 +686,26 @@ dotnet run --project src/SmalltalkBrowser -- MauiSamples/SimpleFlyoutMaui/Simple
         <li><code>MIGRATION_REPORT.md</code> &mdash; full summary of migrated pages/properties/commands/widgets plus categorized diagnostics.</li>
         <li><code>MigrationGaps/*.md</code> &mdash; per-gap notes; set <code>- **Status:** Resolved …</code> when you implement Suggested Smalltalk.</li>
         <li><code>FLYOUT_ROUTE.md</code> (Flyout pages) &mdash; classified vs final mode, promotion status, verification gate results, and human-readable reasons.</li>
+        <li><code>Assets/blazor/</code> (when <code>&lt;BlazorWebView&gt;</code> is present) &mdash; standalone Blazor WebAssembly bundle (<code>index.html</code>, CSS, and <code>_framework/*.wasm</code>) packaged into Android <code>app/src/main/assets/blazor/</code>, iOS <code>WebAssets/blazor/</code>, and Desktop <code>Assets/blazor/</code>.</li>
         <li>Every migration runs <code>SmalltalkParser</code> and smoke-evaluates <code>init</code> / <code>view:dispatch:</code>. Flyout pages also require emission markers and <code>dotnet build</code> of generated C# / C# Desktop before promotion.</li>
       </ul>
+      <h3>Migrating Blazor (<code>BlazorWebView</code>) to Native Apps via WebAssembly</h3>
+      <p>
+        Generated TalkDSL iOS and Android apps are pure native Swift/SwiftUI and Kotlin/Compose with no native .NET
+        runtime in the host process. When a MAUI project embeds <code>&lt;BlazorWebView HostPage="wwwroot/index.html"&gt;</code>,
+        <code>migrate-maui</code> automatically compiles its Razor components (<code>*.razor</code>, <code>*.razor.css</code>),
+        <code>wwwroot/</code> assets, and Razor-referenced portable C# services into a standalone
+        <strong>Blazor WebAssembly</strong> bundle under <code>Assets/blazor/</code> and emits
+        <code>WebView new source: 'asset://blazor/index.html'; yourself</code>.
+      </p>
+      <ul>
+        <li><strong>Android:</strong> <code>KotlinAndroidEmitter</code> preserves <code>_framework/</code> in APK assets (<code>androidResources.ignoreAssetsPattern</code>) and intercepts <code>https://&lt;bucket&gt;.appassets.talkdsl.local/</code> in <code>WebViewClient.shouldInterceptRequest</code> with <code>application/wasm</code> MIME types and SPA fallback to <code>index.html</code>.</li>
+        <li><strong>iOS:</strong> <code>SwiftIosEmitter</code> bundles <code>WebAssets/</code> as a folder resource and <code>SsAssetSchemeHandler</code> (<code>WKURLSchemeHandler</code>) serves <code>talkdsl-asset://&lt;bucket&gt;/</code> with <code>application/wasm</code> and SPA fallback.</li>
+        <li><strong>Live (macOS / Desktop):</strong> <code>LocalWebAssetServer</code> serves <code>Assets/&lt;bucket&gt;/</code> over loopback HTTP (<code>http://127.0.0.1:&lt;port&gt;/</code>) so <code>WKWebView</code> boots WASM offline.</li>
+        <li><strong>Opt-in cost:</strong> Apps without <code>&lt;BlazorWebView&gt;</code> ship zero WASM or .NET runtime overhead. Apps with <code>&lt;BlazorWebView&gt;</code> load the trimmed WASM runtime lazily inside the WebView sandbox (~3 MB compressed).</li>
+      </ul>
+      <pre># Refresh Assets/blazor/ without overwriting hand-tuned Shared/*.st
+dotnet run --project src/St2Native.Cli -- publish-blazor-wasm /path/to/MauiApp ./Out-TalkDSL</pre>
       <div class="tip">
         <strong>Try the samples:</strong> <code>MauiSamples/TaskCounterMaui/</code> (ContentPage MVVM),
         <code>MauiSamples/SimpleFlyoutMaui/</code> (deterministic Flyout),
@@ -845,7 +868,11 @@ AcmeApp/AcmeApp-TalkDSL/
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- migrate-maui &lt;mauiDir&gt; [outDir] [--build]</code></td>
-            <td>Migrates a .NET MAUI (XAML + MVVM / <code>FlyoutPage</code>) project into TalkDSL MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
+            <td>Migrates a .NET MAUI (XAML + MVVM / <code>FlyoutPage</code> / <code>BlazorWebView</code>) project into TalkDSL MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>Assets/blazor/</code> (when Razor/<code>BlazorWebView</code> is present), <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- publish-blazor-wasm &lt;mauiDir&gt; &lt;talkdslDir&gt;</code></td>
+            <td>Publishes a MAUI app's <code>BlazorWebView</code> Razor components, <code>wwwroot/</code>, and portable C# services as a standalone Blazor WebAssembly bundle into <code>&lt;talkdslDir&gt;/Assets/blazor/</code>.</td>
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- --debug &lt;projectDir&gt; [Project]</code></td>

@@ -342,6 +342,12 @@ public class SmalltalkWorkspace
         // iOS device host scaffold (Xcode project generated next to shared Swift sources).
         var swiftIosDir = Path.Combine(baseOut, "SwiftIOS");
         Directory.CreateDirectory(swiftIosDir);
+        var assetsRootDir = Path.Combine(ProjectRoot, "Assets");
+        var webAssetSubdirs = Directory.Exists(assetsRootDir)
+            ? Directory.GetDirectories(assetsRootDir)
+                .Where(d => !Path.GetFileName(d).StartsWith(".", StringComparison.Ordinal))
+                .ToList()
+            : new List<string>();
         var iosFonts = resolved?.ResolvedAssets
             .Where(asset => asset.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase)
                             || asset.EndsWith(".otf", StringComparison.OrdinalIgnoreCase))
@@ -355,7 +361,8 @@ public class SmalltalkWorkspace
             outFolderName,
             resolved,
             iosSwiftBridges.Select(name => Path.Combine(swiftDir, name)).ToList(),
-            iosFonts);
+            iosFonts,
+            webAssetSubdirs);
 
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.g.cs"), csharpEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.csproj"), csharpEmitter.EmitCsproj(resolved));
@@ -419,6 +426,38 @@ public class SmalltalkWorkspace
             // so Compose talkdslFontFamily("MaterialIcons") does not fall back to Default (blank PUA glyphs).
             ApplyAndroidFontAliases(assetsSrcDir, fontDir);
         }
+
+        // Copy subdirectory web/WASM asset bundles (e.g. Assets/blazor/**) to Android assets/,
+        // Desktop Assets/, and Resources/ so `WebView source: 'asset://blazor/index.html'` runs offline.
+        if (webAssetSubdirs.Count > 0)
+        {
+            var androidAssetsRoot = Path.Combine(kotlinAndroidDir, "app", "src", "main", "assets");
+            var desktopAssetsRoot = Path.Combine(desktopDir, "Assets");
+            var resourcesRoot = Path.Combine(baseOut, "Resources");
+            foreach (var subDir in webAssetSubdirs)
+            {
+                var bucket = Path.GetFileName(subDir);
+                CopyAssetDirectoryClean(subDir, Path.Combine(androidAssetsRoot, bucket));
+                CopyAssetDirectoryClean(subDir, Path.Combine(desktopAssetsRoot, bucket));
+                CopyAssetDirectoryClean(subDir, Path.Combine(resourcesRoot, bucket));
+            }
+        }
+    }
+
+    private static void CopyAssetDirectoryClean(string sourceDir, string destDir)
+    {
+        if (Directory.Exists(destDir))
+            Directory.Delete(destDir, recursive: true);
+        CopyAssetDirectoryRecursive(sourceDir, destDir);
+    }
+
+    private static void CopyAssetDirectoryRecursive(string sourceDir, string destDir)
+    {
+        Directory.CreateDirectory(destDir);
+        foreach (var file in Directory.GetFiles(sourceDir))
+            File.Copy(file, Path.Combine(destDir, Path.GetFileName(file)), overwrite: true);
+        foreach (var sub in Directory.GetDirectories(sourceDir))
+            CopyAssetDirectoryRecursive(sub, Path.Combine(destDir, Path.GetFileName(sub)));
     }
 
     private static void ApplyAndroidFontAliases(string assetsSrcDir, string fontDir)

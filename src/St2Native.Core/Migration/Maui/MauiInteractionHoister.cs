@@ -1323,6 +1323,31 @@ public static class MauiInteractionHoister
                                     $"{kindName} DataTrigger on {bindingPath} vs '{compareTo}' → isEqualTo:."
                             });
                         }
+                        else if ((expected.Equals("True", StringComparison.OrdinalIgnoreCase) ||
+                                  expected.Equals("False", StringComparison.OrdinalIgnoreCase)) &&
+                                 setters.Count > 0 &&
+                                 !raw.Contains("Converter=", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // Live boolean DataTrigger on #srcKey (e.g. CheckBox IsChecked / Switch IsToggled):
+                            // skip hollow *Trigger flag; emitter emits live ifTrue:ifFalse: against #srcKey.
+                            node.DataTriggerBoolModelKey = srcKey;
+                            node.DataTriggerBoolExpected = expected.Equals("True", StringComparison.OrdinalIgnoreCase);
+                            node.VisualStateSetters["Triggered"] = setters;
+                            node.VisualStateSetters.TryAdd(
+                                "Normal",
+                                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+                            Record(project, vm, new MauiHoistedInteraction
+                            {
+                                Kind = "Trigger",
+                                SourceType = kind,
+                                SourceFile = page.XamlFilePath,
+                                Line = trigger.Line,
+                                ControlElement = node.ElementName,
+                                ModelKey = srcKey,
+                                Summary = $"DataTrigger on {bindingPath}=={expected} → live #{srcKey} boolean branch."
+                            });
+                        }
                         else
                         {
                             var flagKey = srcKey + "Trigger";

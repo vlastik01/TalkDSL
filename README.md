@@ -11,7 +11,7 @@ Write declarative UI and deterministic `update:model:` logic in `.st` sources. T
 - **MVU core** — `init`, `update:model:`, `view:dispatch:`, plus `Cmd` / `Sub` for effects
 - **Live host** — Avalonia desktop preview with instant feedback
 - **Native emitters** — Swift (iOS), Kotlin (Android), C# desktop
-- **MAUI migration** — import CommunityToolkit / MAUI samples into TalkDSL MVU apps
+- **MAUI migration** — import CommunityToolkit / MAUI samples into TalkDSL MVU apps, including **Blazor / `BlazorWebView`** Razor components compiled to offline WebAssembly (`Assets/blazor/`) and hosted natively inside `WebView` on Android, iOS, and Live desktop
 
 ```smalltalk
 CounterApp >> update: msg model: model [
@@ -71,8 +71,11 @@ dotnet build TalkDSL.sln
 # Live preview (Smalltalk Browser)
 dotnet run --project src/SmalltalkBrowser
 
-# Migrate a MAUI sample into TalkDSL
+# Migrate a MAUI sample into TalkDSL (publishes BlazorWebView Razor apps as offline WASM when present)
 dotnet run --project src/St2Native.Cli -- migrate-maui /path/to/MauiApp ./Out-TalkDSL
+
+# Refresh only the Blazor WebAssembly bundle (Assets/blazor/) for an existing TalkDSL workspace
+dotnet run --project src/St2Native.Cli -- publish-blazor-wasm /path/to/MauiApp ./Out-TalkDSL
 
 # Debug emit (source maps, message symbols). --existing is the same, and is the default.
 dotnet run --project src/St2Native.Cli -- --debug SampleApp

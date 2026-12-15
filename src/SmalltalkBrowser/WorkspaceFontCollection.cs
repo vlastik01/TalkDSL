@@ -22,7 +22,7 @@ internal sealed class WorkspaceFontCollection : FontCollectionBase
 
     private readonly string[] _directories;
     private readonly List<FontFamily> _fontFamilies = new();
-    private readonly Dictionary<string, string> _aliasToFamily =
+    private readonly Dictionary<string, (string FamilyName, FontWeight Weight, FontStyle Style)> _aliasToEntry =
         new(StringComparer.OrdinalIgnoreCase);
 
     private readonly Dictionary<string, List<string>> _fileAliases =
@@ -85,6 +85,16 @@ internal sealed class WorkspaceFontCollection : FontCollectionBase
     /// Map a TalkDSL / MAUI font alias (e.g. Lobster, CourierPrimeBold) to an Avalonia FontFamily.
     /// </summary>
     public static FontFamily? Resolve(string projectRoot, string alias)
+        => ResolveWithTraits(projectRoot, alias)?.Family;
+
+    /// <summary>
+    /// Map a TalkDSL / MAUI font alias to its Avalonia FontFamily plus the face's intrinsic
+    /// weight/style (e.g. InterBold → family "Inter" + FontWeight.Bold so multi-weight families
+    /// do not fall back to Regular when the Label omits bold).
+    /// </summary>
+    public static (FontFamily Family, FontWeight Weight, FontStyle Style)? ResolveWithTraits(
+        string projectRoot,
+        string alias)
     {
         EnsureRegistered(projectRoot);
         var name = alias.Trim().TrimStart('#');
@@ -95,8 +105,8 @@ internal sealed class WorkspaceFontCollection : FontCollectionBase
             var col = s_current;
             if (col is null) return null;
 
-            if (col.TryResolveFamilyName(name, out var familyName))
-                return new FontFamily($"{SchemeKey}#{familyName}");
+            if (col.TryResolveEntry(name, out var entry))
+                return (new FontFamily($"{SchemeKey}#{entry.FamilyName}"), entry.Weight, entry.Style);
         }
 
         return null;
@@ -120,7 +130,11 @@ internal sealed class WorkspaceFontCollection : FontCollectionBase
 
                 var familyName = glyphTypeface.FamilyName;
                 AddGlyphTypeface(glyphTypeface);
-                RegisterAliases(Path.GetFileNameWithoutExtension(file), familyName);
+                RegisterAliases(
+                    Path.GetFileNameWithoutExtension(file),
+                    familyName,
+                    glyphTypeface.Weight,
+                    glyphTypeface.Style);
             }
         }
     }
@@ -150,17 +164,19 @@ internal sealed class WorkspaceFontCollection : FontCollectionBase
         return false;
     }
 
-    private bool TryResolveFamilyName(string alias, out string familyName)
+    private bool TryResolveEntry(
+        string alias,
+        out (string FamilyName, FontWeight Weight, FontStyle Style) entry)
     {
-        if (_aliasToFamily.TryGetValue(alias, out familyName!))
+        if (_aliasToEntry.TryGetValue(alias, out entry))
             return true;
 
         var compact = Compact(alias);
-        foreach (var pair in _aliasToFamily)
+        foreach (var pair in _aliasToEntry)
         {
             if (Compact(pair.Key) == compact)
             {
-                familyName = pair.Value;
+                entry = pair.Value;
                 return true;
             }
         }
@@ -170,24 +186,31 @@ internal sealed class WorkspaceFontCollection : FontCollectionBase
             if (family.Name.Equals(alias, StringComparison.OrdinalIgnoreCase) ||
                 Compact(family.Name) == compact)
             {
-                familyName = family.Name;
+                entry = (family.Name, FontWeight.Normal, FontStyle.Normal);
                 return true;
             }
         }
 
-        familyName = "";
+        entry = default;
         return false;
     }
 
-    private void RegisterAliases(string leafName, string familyName)
+    private void RegisterAliases(string leafName, string familyName, FontWeight weight, FontStyle style)
     {
-        void Add(string key)
+        var entry = (familyName, weight, style);
+        void Add(string key, bool preferNormal = false)
         {
-            if (!string.IsNullOrWhiteSpace(key))
-                _aliasToFamily[key] = familyName;
+            if (string.IsNullOrWhiteSpace(key))
+                return;
+            if (preferNormal && _aliasToEntry.TryGetValue(key, out var existing) &&
+                existing.Weight == FontWeight.Normal && existing.Style == FontStyle.Normal &&
+                (weight != FontWeight.Normal || style != FontStyle.Normal))
+                return;
+            _aliasToEntry[key] = entry;
         }
 
-        Add(familyName);
+        // Base family alias (e.g. "Inter") should stay Regular when both Inter-Regular and Inter-Bold exist.
+        Add(familyName, preferNormal: true);
         Add(leafName);
 
         // Lobster-Regular → Lobster; CourierPrime-Bold → CourierPrimeBold / CourierPrime
@@ -196,13 +219,13 @@ internal sealed class WorkspaceFontCollection : FontCollectionBase
         {
             var head = leafName[..dash];
             var tail = leafName[(dash + 1)..];
-            Add(head);
+            Add(head, preferNormal: true);
             Add(head + tail); // CourierPrime + Bold → CourierPrimeBold
         }
 
         var under = leafName.IndexOf('_');
         if (under > 0)
-            Add(leafName[..under]);
+            Add(leafName[..under], preferNormal: true);
 
         // MAUI AddFont("MaterialIconsRound-Regular.otf", "MaterialIcons") — PUA glyphs
         // vanish if Live only knows the file stem.

@@ -85,3 +85,111 @@ Gaps: 0
 - **Swift:** present
 - **Kotlin:** present
 
+## SwipeViewReveal
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## EllipseShape
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## GraphicsViewAnalogClock
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## LineShape
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## PolygonShape
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## PolylineShape
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## WebViewSource
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## WebViewLocalAssetWasm
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## TabBarSelectionSlide
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## AbsoluteLayoutPositionProportional
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## DatePickerNativeDialog
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## RadioButtonControl
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## StepperControl
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## TimePickerNativeDialog
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## PickerControl
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## Grid2DTracksAndSpans
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## ProgressBarControl
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## WrapStackLayout
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+

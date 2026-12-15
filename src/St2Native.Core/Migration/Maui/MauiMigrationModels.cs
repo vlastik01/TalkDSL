@@ -111,6 +111,12 @@ public sealed class MauiXamlNode
     /// <summary>True when the DataTrigger used <c>IsNotEqualConverter</c> (invert equality).</summary>
     public bool IsEqualNegated { get; set; }
 
+    /// <summary>Model key for a boolean DataTrigger (Value="True" / "False") without a converter.</summary>
+    public string? DataTriggerBoolModelKey { get; set; }
+
+    /// <summary>Expected boolean value for <see cref="DataTriggerBoolModelKey"/>.</summary>
+    public bool DataTriggerBoolExpected { get; set; } = true;
+
     /// <summary>
     /// <c>MultiMathExpressionConverter</c> formula (e.g. <c>x0 + x1 + x2</c>) from MultiBinding.
     /// </summary>

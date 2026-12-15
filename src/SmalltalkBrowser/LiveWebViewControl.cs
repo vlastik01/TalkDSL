@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -6,6 +9,151 @@ using Avalonia.Media;
 using Avalonia.Platform;
 
 namespace SmalltalkBrowser;
+
+/// <summary>
+/// HOST_PARITY: WebViewLocalAssetWasm — serves <c>Assets/&lt;bucket&gt;/</c> over loopback HTTP
+/// (<c>http://127.0.0.1:&lt;port&gt;/</c>) with <c>application/wasm</c> MIME and SPA fallback so WKWebView
+/// can boot Blazor WebAssembly bundles offline with <c>fetch()</c> and <c>WebAssembly.instantiateStreaming</c>.
+/// </summary>
+internal static class LocalWebAssetServer
+{
+    private sealed class BucketServer
+    {
+        public required string RootDir { get; init; }
+        public required int Port { get; init; }
+        public required HttpListener Listener { get; init; }
+    }
+
+    private static readonly ConcurrentDictionary<string, BucketServer> Servers = new(StringComparer.Ordinal);
+
+    public static string? TryResolveAssetUrl(string? projectRoot, string source)
+    {
+        if (string.IsNullOrWhiteSpace(projectRoot)
+            || !source.StartsWith("asset://", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var rest = source["asset://".Length..].TrimStart('/');
+        var slash = rest.IndexOf('/');
+        var bucket = slash >= 0 ? rest[..slash] : rest;
+        var relPath = slash >= 0 ? rest[(slash + 1)..] : "";
+        if (string.IsNullOrWhiteSpace(bucket) || bucket.Contains("..", StringComparison.Ordinal))
+            return null;
+        if (relPath.Equals("index.html", StringComparison.OrdinalIgnoreCase))
+            relPath = "";
+
+        var rootDir = Path.GetFullPath(Path.Combine(projectRoot, "Assets", bucket));
+        if (!Directory.Exists(rootDir))
+            return null;
+
+        var server = Servers.GetOrAdd(rootDir, StartServer);
+        return $"http://127.0.0.1:{server.Port}/{relPath.TrimStart('/')}";
+    }
+
+    private static BucketServer StartServer(string rootDir)
+    {
+        var port = FindFreePort();
+        var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+
+        var server = new BucketServer { RootDir = rootDir, Port = port, Listener = listener };
+        _ = Task.Run(() => ServeLoop(server));
+        return server;
+    }
+
+    private static int FindFreePort()
+    {
+        using var tcp = new TcpListener(IPAddress.Loopback, 0);
+        tcp.Start();
+        return ((IPEndPoint)tcp.LocalEndpoint).Port;
+    }
+
+    private static async Task ServeLoop(BucketServer server)
+    {
+        while (server.Listener.IsListening)
+        {
+            HttpListenerContext ctx;
+            try
+            {
+                ctx = await server.Listener.GetContextAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+                break;
+            }
+
+            _ = Task.Run(() => HandleRequest(server.RootDir, ctx));
+        }
+    }
+
+    private static void HandleRequest(string rootDir, HttpListenerContext ctx)
+    {
+        try
+        {
+            var rawPath = Uri.UnescapeDataString(ctx.Request.Url?.AbsolutePath ?? "/").TrimStart('/');
+            if (rawPath.Length == 0)
+                rawPath = "index.html";
+
+            var full = Path.GetFullPath(Path.Combine(rootDir, rawPath.Replace('/', Path.DirectorySeparatorChar)));
+            if (!full.StartsWith(rootDir, StringComparison.Ordinal))
+            {
+                ctx.Response.StatusCode = 403;
+                ctx.Response.Close();
+                return;
+            }
+
+            if (!File.Exists(full))
+            {
+                var leaf = Path.GetFileName(rawPath);
+                var fallback = Path.Combine(rootDir, "index.html");
+                if (!leaf.Contains('.') && File.Exists(fallback))
+                {
+                    full = fallback;
+                }
+                else
+                {
+                    ctx.Response.StatusCode = 404;
+                    ctx.Response.Close();
+                    return;
+                }
+            }
+
+            var bytes = File.ReadAllBytes(full);
+            ctx.Response.StatusCode = 200;
+            ctx.Response.ContentType = GetMimeType(full);
+            ctx.Response.AddHeader("Access-Control-Allow-Origin", "*");
+            ctx.Response.AddHeader("Cache-Control", "no-cache");
+            ctx.Response.ContentLength64 = bytes.Length;
+            ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
+            ctx.Response.Close();
+        }
+        catch
+        {
+            try { ctx.Response.Close(); } catch { /* ignore */ }
+        }
+    }
+
+    private static string GetMimeType(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".wasm" => "application/wasm",
+        ".js" or ".mjs" => "application/javascript; charset=utf-8",
+        ".css" => "text/css; charset=utf-8",
+        ".html" or ".htm" => "text/html; charset=utf-8",
+        ".json" => "application/json; charset=utf-8",
+        ".svg" => "image/svg+xml",
+        ".png" => "image/png",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".gif" => "image/gif",
+        ".webp" => "image/webp",
+        ".ico" => "image/x-icon",
+        ".woff" => "font/woff",
+        ".woff2" => "font/woff2",
+        ".ttf" => "font/ttf",
+        ".otf" => "font/otf",
+        ".eot" => "application/vnd.ms-fontobject",
+        _ => "application/octet-stream"
+    };
+}
 
 /// <summary>
 /// HOST_PARITY: WebViewSource — MAUI WebView loads <c>source:</c> (URL or HTML) in a native web engine.

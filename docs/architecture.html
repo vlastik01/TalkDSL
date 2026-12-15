@@ -554,7 +554,8 @@ AsyncTimerProject class &gt;&gt; spec [
   --&gt; MauiXamlParser (ContentPage + FlyoutPage.Flyout / FlyoutPage.Detail)
   --&gt; MauiViewModelAnalyzer (Roslyn AST: [ObservableProperty], [RelayCommand], NativeChromeOp, ...)
   --&gt; FlyoutMigrationRouter.Classify (Deterministic vs FlyoutAgent + human-readable reasons)
-  --&gt; TalkDSLMvuEmitter (Shared/&lt;Name&gt;.st + Projects/Projects.st; MigratedFlyoutApp when applicable)
+  --&gt; TalkDSLMvuEmitter (Shared/&lt;Name&gt;.st + Projects/Projects.st; MigratedFlyoutApp when applicable; BlazorWebView -&gt; WebView asset://blazor/index.html)
+  --&gt; MauiBlazorWasmPublisher (when &lt;BlazorWebView&gt; + *.razor exist: compiles standalone Blazor WASM bundle into Assets/blazor/)
   --&gt; MauiResolvedGapStore (MergePreservedUpdateBranches + ApplyCatalogImplementations from BundledResolvedGaps ∪ ~/.talkdsl)
   --&gt; Verification gate (SmalltalkParser + init/view, St2Native.Cli emission markers, dotnet build)
   --&gt; MIGRATION_REPORT.md + MigrationGaps/*.md + FLYOUT_ROUTE.md (when a FlyoutPage is present)</pre>
@@ -610,6 +611,11 @@ AsyncTimerProject class &gt;&gt; spec [
             <td><code>MauiMigrator.cs</code></td>
             <td>Orchestrator, Gate &amp; Reports</td>
             <td>Writes generated <code>.st</code> files (and Flyout platform extensions / <code>talkdsl.interop.json</code> when chrome is present), applies resolved-gap catalog fills, validates with <code>SmalltalkParser</code> + live <code>init</code>/<code>view:dispatch:</code>, runs emission + <code>dotnet build</code> gates for Flyout pages, and writes <code>MIGRATION_REPORT.md</code> / <code>MigrationGaps/*.md</code> / <code>FLYOUT_ROUTE.md</code>.</td>
+          </tr>
+          <tr>
+            <td><code>MauiBlazorWasmPublisher.cs</code></td>
+            <td>Blazor Hybrid &rarr; Offline WebAssembly</td>
+            <td>When a MAUI project contains <code>&lt;BlazorWebView&gt;</code>, copies <code>wwwroot/</code>, <code>*.razor*</code>, and Razor-referenced portable <code>.cs</code> services, rewrites <code>blazor.webview.js</code> &rarr; <code>blazor.webassembly.js</code>, publishes via <code>Microsoft.NET.Sdk.BlazorWebAssembly</code> into <code>Assets/blazor/</code>, and wires Android (<code>shouldInterceptRequest</code> + <code>application/wasm</code>), iOS (<code>WKURLSchemeHandler</code>), and Live (loopback HTTP) to serve <code>asset://blazor/index.html</code> offline with SPA routing.</td>
           </tr>
           <tr>
             <td><code>MauiResolvedGapStore.cs</code></td>
@@ -735,7 +741,7 @@ AsyncTimerProject class &gt;&gt; spec [
       <h2>11. SmalltalkBrowser &amp; CLI (<code>st2native</code>)</h2>
       <ul>
         <li><strong><code>SmalltalkBrowser</code> (Avalonia UI):</strong> Dark workbench theme (<code>#121215</code> canvas, <code>#1B1B20</code> panels, <code>#0A0A0D</code> chrome). Four-pane browser (<strong>Packages</strong>, <strong>Classes (Inheritance)</strong> with <strong>Built-ins</strong> / <strong>Class Side</strong> / <strong>Class Def</strong> controls and <strong>+ Class</strong>, <strong>Protocols</strong> with <strong>+ Protocol</strong>, and <strong>Methods</strong> with <strong>+ Method</strong>), surgical <code>Ctrl+S</code> / <code>Cmd+S</code> saving, Visual Designer + lower workspace tabs (<strong>Smalltalk Source (.st)</strong>, extraction manifest, four extracted target previews, <strong>Workspace (Print It: Ctrl+P)</strong>, <strong>Debugger</strong>, and <strong>Transcript &amp; Trace</strong>), <strong>&#9654; Run Desktop App</strong> launching the live SplitView-capable host, <strong>Import MAUI...</strong> for folder migration, and <strong>&#9654; Resume Device</strong> plus inspector status for Android WebSocket halts on <code>:5199/inspector</code>.</li>
-        <li><strong><code>St2Native.Cli</code> (<code>st2native</code>):</strong> Supports one-shot expression evaluation with optional execution tracing (<code>st2native eval [--trace] &lt;projectDir&gt; "&lt;expr&gt;"</code>), automated MAUI migration with Flyout routing (<code>st2native migrate-maui &lt;mauiProjectDir&gt; [outputDir] [--build]</code>; exit <code>0</code> promoted, <code>3</code> escalated to Flyout agent, <code>2</code> validation failure), and declarative project extraction + multi-target code generation into <code>Generated/&lt;ProjectName&gt;/</code>. Emission flags are <code>--debug</code> / <code>--existing</code> (source maps, symbols), <code>--pure-native</code> (no maps, symbols), and <code>--release</code> (no maps, <code>Msg</code> objects). The browser emission dropdown matches those three modes.</li>
+        <li><strong><code>St2Native.Cli</code> (<code>st2native</code>):</strong> Supports one-shot expression evaluation with optional execution tracing (<code>st2native eval [--trace] &lt;projectDir&gt; "&lt;expr&gt;"</code>), automated MAUI migration with Flyout routing and Blazor WASM bundling (<code>st2native migrate-maui &lt;mauiProjectDir&gt; [outputDir] [--build]</code>; exit <code>0</code> promoted, <code>3</code> escalated to Flyout agent, <code>2</code> validation failure), standalone Blazor WASM bundle refresh (<code>st2native publish-blazor-wasm &lt;mauiProjectDir&gt; &lt;talkdslDir&gt;</code>), and declarative project extraction + multi-target code generation into <code>Generated/&lt;ProjectName&gt;/</code>. Emission flags are <code>--debug</code> / <code>--existing</code> (source maps, symbols), <code>--pure-native</code> (no maps, symbols), and <code>--release</code> (no maps, <code>Msg</code> objects). The browser emission dropdown matches those three modes.</li>
       </ul>
       <div class="callout">
         <strong>Parity Guarantee:</strong> All computation expression desugaring, selector normalization, widget

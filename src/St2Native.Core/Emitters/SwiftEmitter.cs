@@ -977,6 +977,32 @@ public func ssDiv(_ lhs: Any?, _ rhs: Any?) -> Any {
     return ssDouble(lhs) / r
 }
 
+public func ssIntDiv(_ lhs: Any?, _ rhs: Any?) -> Any {
+    let r = ssDouble(rhs)
+    if r == 0.0 { return 0 }
+    if let a = lhs as? Int, let b = rhs as? Int { return a / b }
+    return Int(floor(ssDouble(lhs) / r))
+}
+
+public func ssMod(_ lhs: Any?, _ rhs: Any?) -> Any {
+    let r = ssDouble(rhs)
+    if r == 0.0 { return 0 }
+    if let a = lhs as? Int, let b = rhs as? Int { return a % b }
+    return ssDouble(lhs).truncatingRemainder(dividingBy: r)
+}
+
+public func ssIfNil(_ value: Any?, _ nilBlock: Any?) -> Any? {
+    return value == nil ? ssCallBlock(nilBlock) : value
+}
+
+public func ssIfNotNil(_ value: Any?, _ notNilBlock: Any?) -> Any? {
+    return value == nil ? nil : ssCallBlock(notNilBlock, value)
+}
+
+public func ssIfNilIfNotNil(_ value: Any?, _ nilBlock: Any?, _ notNilBlock: Any?) -> Any? {
+    return value == nil ? ssCallBlock(nilBlock) : ssCallBlock(notNilBlock, value)
+}
+
 public func ssEq(_ lhs: Any?, _ rhs: Any?) -> Bool {
     if lhs == nil && rhs == nil { return true }
     if let a = lhs as? TalkDSLOption, let b = rhs as? TalkDSLOption {
@@ -1817,30 +1843,123 @@ private struct SsTabBar: View {
     }
 }
 
-/// HOST_PARITY: WebViewSource — MAUI WebView source: (URL or HTML) via WKWebView.
+/// HOST_PARITY: WebViewSource & WebViewLocalAssetWasm — MAUI WebView / BlazorWebView (WKWebView + asset:// WASM scheme).
 #if canImport(WebKit) && canImport(UIKit)
+private final class SsAssetSchemeHandler: NSObject, WKURLSchemeHandler {
+    private static func mimeType(for path: String) -> String {
+        let lower = path.lowercased()
+        if lower.hasSuffix(".wasm") { return "application/wasm" }
+        if lower.hasSuffix(".js") || lower.hasSuffix(".mjs") { return "application/javascript; charset=utf-8" }
+        if lower.hasSuffix(".css") { return "text/css; charset=utf-8" }
+        if lower.hasSuffix(".html") || lower.hasSuffix(".htm") { return "text/html; charset=utf-8" }
+        if lower.hasSuffix(".json") { return "application/json; charset=utf-8" }
+        if lower.hasSuffix(".svg") { return "image/svg+xml" }
+        if lower.hasSuffix(".png") { return "image/png" }
+        if lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg") { return "image/jpeg" }
+        if lower.hasSuffix(".ico") { return "image/x-icon" }
+        if lower.hasSuffix(".woff") { return "font/woff" }
+        if lower.hasSuffix(".woff2") { return "font/woff2" }
+        if lower.hasSuffix(".ttf") { return "font/ttf" }
+        if lower.hasSuffix(".otf") { return "font/otf" }
+        if lower.hasSuffix(".eot") { return "application/vnd.ms-fontobject" }
+        return "application/octet-stream"
+    }
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url,
+              let bucket = url.host,
+              !bucket.isEmpty,
+              let resRoot = Bundle.main.resourceURL else {
+            urlSchemeTask.didFailWithError(NSError(domain: "TalkDSLAsset", code: 404))
+            return
+        }
+        let rawPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let relPath = rawPath.isEmpty ? "index.html" : rawPath
+        let candidates = [
+            resRoot.appendingPathComponent("WebAssets").appendingPathComponent(bucket).appendingPathComponent(relPath),
+            resRoot.appendingPathComponent("Assets").appendingPathComponent(bucket).appendingPathComponent(relPath),
+            resRoot.appendingPathComponent(bucket).appendingPathComponent(relPath)
+        ]
+        var fileUrl = candidates.first { FileManager.default.fileExists(atPath: $0.path) }
+        if fileUrl == nil && !URL(fileURLWithPath: relPath).lastPathComponent.contains(".") {
+            let fallbacks = [
+                resRoot.appendingPathComponent("WebAssets").appendingPathComponent(bucket).appendingPathComponent("index.html"),
+                resRoot.appendingPathComponent("Assets").appendingPathComponent(bucket).appendingPathComponent("index.html"),
+                resRoot.appendingPathComponent(bucket).appendingPathComponent("index.html")
+            ]
+            fileUrl = fallbacks.first { FileManager.default.fileExists(atPath: $0.path) }
+        }
+        guard let resolved = fileUrl, let data = try? Data(contentsOf: resolved) else {
+            let resp = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/plain"])!
+            urlSchemeTask.didReceive(resp)
+            urlSchemeTask.didReceive(Data("Not Found".utf8))
+            urlSchemeTask.didFinish()
+            return
+        }
+        let mime = Self.mimeType(for: resolved.path)
+        let resp = HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: "HTTP/1.1",
+            headerFields: [
+                "Content-Type": mime,
+                "Content-Length": "\(data.count)",
+                "Access-Control-Allow-Origin": "*",
+                "Cache-Control": "no-cache"
+            ]
+        )!
+        urlSchemeTask.didReceive(resp)
+        urlSchemeTask.didReceive(data)
+        urlSchemeTask.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
 private struct SsWebView: UIViewRepresentable {
     let source: String
 
+    final class Coordinator {
+        var lastSource: String?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIView(context: Context) -> WKWebView {
-        let view = WKWebView(frame: .zero)
-        load(source, into: view)
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(SsAssetSchemeHandler(), forURLScheme: "talkdsl-asset")
+        let view = WKWebView(frame: .zero, configuration: config)
+        load(source, into: view, coordinator: context.coordinator)
         return view
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
-        load(source, into: uiView)
+        load(source, into: uiView, coordinator: context.coordinator)
     }
 
-    private func load(_ source: String, into view: WKWebView) {
+    private func load(_ source: String, into view: WKWebView, coordinator: Coordinator) {
         let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, coordinator.lastSource != trimmed else { return }
+        coordinator.lastSource = trimmed
         if trimmed.lowercased().hasPrefix("<") {
             view.loadHTMLString(source, baseURL: nil)
             return
         }
-        guard let url = URL(string: trimmed) else { return }
-        if view.url?.absoluteString == url.absoluteString { return }
+        let resolvedStr: String
+        if trimmed.lowercased().hasPrefix("asset://") {
+            let rest = String(trimmed.dropFirst("asset://".count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if let slash = rest.firstIndex(of: "/") {
+                let bucket = String(rest[..<slash])
+                let rawPath = String(rest[rest.index(after: slash)...])
+                let routePath = rawPath.lowercased() == "index.html" ? "" : rawPath
+                resolvedStr = "talkdsl-asset://\(bucket)/\(routePath)"
+            } else {
+                resolvedStr = "talkdsl-asset://\(rest)/"
+            }
+        } else {
+            resolvedStr = trimmed
+        }
+        guard let url = URL(string: resolvedStr) else { return }
         view.load(URLRequest(url: url))
     }
 }
@@ -2101,6 +2220,43 @@ private func ssOverlayPositioned(_ child: TalkDSLWidget) -> Bool {
     return horizontal || vertical
 }
 
+private struct SsAbsoluteBounds {
+    let x: Double
+    let y: Double
+    let w: Double
+    let h: Double
+    let xProp: Bool
+    let yProp: Bool
+    let wProp: Bool
+    let hProp: Bool
+}
+
+private func ssParseAbsoluteBounds(_ node: TalkDSLWidget) -> SsAbsoluteBounds {
+    let flagsRaw = ssAsString((node.props["layoutFlags"] ?? nil) ?? (node.props["LayoutFlags"] ?? "")).trimmingCharacters(in: CharacterSet(charactersIn: "# ")).lowercased()
+    var xProp = flagsRaw.contains("all") || flagsRaw.contains("positionproportional") || flagsRaw.contains("xproportional")
+    var yProp = flagsRaw.contains("all") || flagsRaw.contains("positionproportional") || flagsRaw.contains("yproportional")
+    let wProp = flagsRaw.contains("all") || flagsRaw.contains("sizeproportional") || flagsRaw.contains("widthproportional")
+    let hProp = flagsRaw.contains("all") || flagsRaw.contains("sizeproportional") || flagsRaw.contains("heightproportional")
+    let boundsRaw = ssAsString((node.props["layoutBounds"] ?? nil) ?? (node.props["LayoutBounds"] ?? ""))
+    let parts = boundsRaw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+    func coord(_ s: String) -> Double? {
+        if s.isEmpty || s.caseInsensitiveCompare("AutoSize") == .orderedSame || s == "-1" { return nil }
+        return Double(s)
+    }
+    var x = 0.0, y = 0.0, w = -1.0, h = -1.0
+    if parts.count >= 2, let px = coord(parts[0]), let py = coord(parts[1]) {
+        x = px; y = py
+        if parts.count >= 4 {
+            if let pw = coord(parts[2]) { w = pw }
+            if let ph = coord(parts[3]) { h = ph }
+        }
+        if flagsRaw.isEmpty && x >= 0 && x <= 1 && y >= 0 && y <= 1 {
+            xProp = true; yProp = true
+        }
+    }
+    return SsAbsoluteBounds(x: x, y: y, w: w, h: h, xProp: xProp, yProp: yProp, wProp: wProp, hProp: hProp)
+}
+
 private func ssOverlayAlignment(_ node: TalkDSLWidget) -> Alignment {
     let h = ssAsString(node.props["alignment"] ?? "").lowercased()
     let v = ssAsString((node.props["verticalAlignment"] ?? nil) ?? (node.props["vAlign"] ?? "")).lowercased()
@@ -2188,6 +2344,244 @@ private func ssDictGet(_ item: Any?, _ key: String) -> Any? {
         return map[key]
     }
     return nil
+}
+
+private struct SsDatePickerView: View {
+    // HOST_PARITY: DatePickerNativeDialog
+    let node: TalkDSLWidget
+    @State private var fallbackDate: Date = Date()
+
+    private static func parseDate(_ raw: String) -> Date? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        for pattern in ["yyyy-MM-dd", "M/d/yyyy", "MM/dd/yyyy"] {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = pattern
+            if let d = f.date(from: trimmed) { return d }
+        }
+        return nil
+    }
+
+    private static func toIso(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
+    }
+
+    var body: some View {
+        let raw = ssAsString((node.props["value"] ?? nil) ?? (node.props["date"] ?? ""))
+        let onChange = node.props["onChange"] ?? nil
+        let binding = Binding<Date>(
+            get: { Self.parseDate(raw) ?? fallbackDate },
+            set: { next in
+                fallbackDate = next
+                if onChange != nil {
+                    _ = ssCallBlock(onChange, Self.toIso(next))
+                }
+            }
+        )
+        return SwiftUI.DatePicker("", selection: binding, displayedComponents: [.date])
+            .labelsHidden()
+    }
+}
+
+private struct SsTimePickerView: View {
+    // HOST_PARITY: TimePickerNativeDialog
+    let node: TalkDSLWidget
+    @State private var fallbackTime: Date = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
+
+    private static func parseTime(_ raw: String) -> Date? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        for pattern in ["h:mm:ss a", "h:mm a", "HH:mm:ss", "HH:mm"] {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = pattern
+            if let d = f.date(from: trimmed) { return d }
+        }
+        return nil
+    }
+
+    private static func formatTime(_ date: Date, format: String) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = format == "T" ? "h:mm:ss a" : "h:mm a"
+        return f.string(from: date)
+    }
+
+    var body: some View {
+        let raw = ssAsString((node.props["value"] ?? nil) ?? (node.props["time"] ?? ""))
+        let fmt = ssAsString(node.props["format"] ?? "")
+        let onChange = node.props["onChange"] ?? nil
+        let binding = Binding<Date>(
+            get: { Self.parseTime(raw) ?? fallbackTime },
+            set: { next in
+                fallbackTime = next
+                if onChange != nil {
+                    _ = ssCallBlock(onChange, Self.formatTime(next, format: fmt))
+                }
+            }
+        )
+        return SwiftUI.DatePicker("", selection: binding, displayedComponents: [.hourAndMinute])
+            .labelsHidden()
+    }
+}
+
+private struct SsPickerView: View {
+    // HOST_PARITY: PickerControl
+    let node: TalkDSLWidget
+    @State private var fallbackSelected: String = ""
+
+    var body: some View {
+        let items = (((node.props["items"] ?? nil) as? [Any?]) ?? []).map { ssAsString($0) }.filter { !$0.isEmpty }
+        let selected = ssAsString(node.props["selectedItem"] ?? "")
+        let title = ssAsString((node.props["title"] ?? nil) ?? (node.props["placeholder"] ?? ""))
+        let onSelect = (node.props["onSelect"] ?? nil) ?? (node.props["onChange"] ?? nil)
+        let current = (!selected.isEmpty && onSelect != nil) ? selected : fallbackSelected
+        let labelText = !current.isEmpty ? current : (!title.isEmpty ? title : "Select…")
+        return SwiftUI.Menu {
+            ForEach(items, id: \.self) { item in
+                SwiftUI.Button(item) {
+                    fallbackSelected = item
+                    if onSelect != nil { _ = ssCallBlock(onSelect, item) }
+                }
+            }
+        } label: {
+            HStack {
+                Text(labelText)
+                    .foregroundColor(current.isEmpty ? Color.gray : Color.primary)
+                Spacer()
+                Text("▾").foregroundColor(Color.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 10).stroke(Color.gray.opacity(0.4), lineWidth: 1))
+        }
+    }
+}
+
+private struct SsGridView: View {
+    // HOST_PARITY: Grid2DTracksAndSpans
+    let node: TalkDSLWidget
+    let render: (TalkDSLWidget) -> AnyView
+
+    private enum Track { case auto, fixed(CGFloat), star(CGFloat) }
+
+    private static func parseTracks(_ spec: String, count: Int) -> [Track] {
+        let parts = spec.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return (0..<max(1, count)).map { i in
+            let token = i < parts.count ? parts[i] : "*"
+            if token.lowercased() == "auto" { return .auto }
+            if token == "*" { return .star(1) }
+            if token.hasSuffix("*"), let w = Double(token.dropLast()), w > 0 { return .star(CGFloat(w)) }
+            if let f = Double(token) { return .fixed(CGFloat(max(0, f))) }
+            return .star(1)
+        }
+    }
+
+    var body: some View {
+        let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 0))
+        let colSpec = ssAsString(node.props["columnWidths"] ?? "")
+        let rowSpec = ssAsString(node.props["rowHeights"] ?? "")
+        let visible = node.children.filter { child in
+            guard let v = child.props["visible"] ?? nil else { return true }
+            return ssBool(v)
+        }
+        let declCols = colSpec.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.count
+        let declRows = rowSpec.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.count
+        var colCount = max(1, Int(ssDouble(node.props["columns"] ?? 1)), declCols)
+        var rowCount = max(1, Int(ssDouble(node.props["rows"] ?? 1)), declRows)
+        for child in visible {
+            let r = max(0, Int(ssDouble(child.props["row"] ?? 0)))
+            let c = max(0, Int(ssDouble(child.props["column"] ?? 0)))
+            let rs = max(1, Int(ssDouble(child.props["rowSpan"] ?? 1)))
+            let cs = max(1, Int(ssDouble(child.props["columnSpan"] ?? 1)))
+            if r + rs > rowCount { rowCount = r + rs }
+            if c + cs > colCount { colCount = c + cs }
+        }
+        let colTracks = Self.parseTracks(colSpec, count: colCount)
+        let rowTracks = Self.parseTracks(rowSpec, count: rowCount)
+        return GeometryReader { geo in
+            let colGaps = spacing * CGFloat(max(0, colCount - 1))
+            let rowGaps = spacing * CGFloat(max(0, rowCount - 1))
+            let colWidths = Self.resolve(tracks: colTracks, total: max(0, geo.size.width - colGaps), autoFallback: 110)
+            let rowHeights = Self.resolve(tracks: rowTracks, total: max(0, geo.size.height - rowGaps), autoFallback: 40)
+            let colOffsets = Self.offsets(sizes: colWidths, gap: spacing)
+            let rowOffsets = Self.offsets(sizes: rowHeights, gap: spacing)
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(visible.enumerated()), id: \.offset) { idx, child in
+                    let r = min(max(0, Int(ssDouble(child.props["row"] ?? 0))), rowCount - 1)
+                    let cRaw = child.props["column"] != nil ? Int(ssDouble(child.props["column"] ?? 0)) : (rowCount == 1 ? idx : 0)
+                    let c = min(max(0, cRaw), colCount - 1)
+                    let rs = min(max(1, Int(ssDouble(child.props["rowSpan"] ?? 1))), rowCount - r)
+                    let cs = min(max(1, Int(ssDouble(child.props["columnSpan"] ?? 1))), colCount - c)
+                    let cw = colWidths[c..<(c + cs)].reduce(0, +) + spacing * CGFloat(max(0, cs - 1))
+                    let ch = rowHeights[r..<(r + rs)].reduce(0, +) + spacing * CGFloat(max(0, rs - 1))
+                    render(child)
+                        .frame(width: max(0, cw), height: max(0, ch))
+                        .offset(x: colOffsets[c], y: rowOffsets[r])
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private static func resolve(tracks: [Track], total: CGFloat, autoFallback: CGFloat) -> [CGFloat] {
+        var out = Array(repeating: CGFloat(0), count: tracks.count)
+        var used: CGFloat = 0
+        var starSum: CGFloat = 0
+        for (i, t) in tracks.enumerated() {
+            switch t {
+            case .fixed(let f): out[i] = f; used += f
+            case .auto: out[i] = autoFallback; used += autoFallback
+            case .star(let w): starSum += w
+            }
+        }
+        let avail = max(0, total - used)
+        if starSum > 0 {
+            for (i, t) in tracks.enumerated() {
+                if case .star(let w) = t { out[i] = avail * (w / starSum) }
+            }
+        }
+        return out
+    }
+
+    private static func offsets(sizes: [CGFloat], gap: CGFloat) -> [CGFloat] {
+        var res = Array(repeating: CGFloat(0), count: sizes.count)
+        for i in 1..<sizes.count { res[i] = res[i - 1] + sizes[i - 1] + gap }
+        return res
+    }
+}
+
+private struct SsStepperView: View {
+    // HOST_PARITY: StepperControl
+    let node: TalkDSLWidget
+    @State private var fallbackVal: Double = 0
+
+    var body: some View {
+        let rawMin = ssDouble(node.props["min"] ?? 0)
+        let rawMax = ssDouble(node.props["max"] ?? 100)
+        let lo = min(rawMin, rawMax)
+        let hi = max(rawMin, rawMax)
+        let rawStep = ssDouble(node.props["increment"] ?? 1)
+        let step = rawStep > 0 ? rawStep : 1
+        let hasPropVal = node.props["value"] != nil
+        let propVal = min(max(ssDouble(node.props["value"] ?? lo), lo), hi)
+        let onChange = node.props["onChange"] ?? nil
+        let binding = Binding<Double>(
+            get: { (onChange != nil && hasPropVal) ? propVal : min(max(fallbackVal, lo), hi) },
+            set: { next in
+                let clamped = (min(max(next, lo), hi) * 10000.0).rounded() / 10000.0
+                fallbackVal = clamped
+                if onChange != nil { _ = ssCallBlock(onChange, clamped) }
+            }
+        )
+        return SwiftUI.Stepper("", value: binding, in: lo...hi, step: step)
+            .labelsHidden()
+    }
 }
 
 private struct SsDoughnutChart: View {
@@ -2381,9 +2775,16 @@ public struct TalkDSLWidgetView: View {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
                     let specified = child.props["rowWeight"] ?? nil
                     let weight = equal ? (specified == nil ? 1.0 : ssDouble(specified)) : 0.0
+                    let childAlignRaw = ssAsString(child.props["alignment"] ?? "").lowercased()
                     if weight > 0 {
                         renderNode(child)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    } else if childAlignRaw.contains("center") {
+                        renderNode(child)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    } else if childAlignRaw.contains("right") || childAlignRaw.contains("end") || childAlignRaw.contains("trailing") {
+                        renderNode(child)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     } else {
                         renderNode(child)
                     }
@@ -2402,6 +2803,66 @@ public struct TalkDSLWidgetView: View {
                     }
                 }
             })
+        case "AbsoluteLayout":
+            // HOST_PARITY: AbsoluteLayout Canvas PositionProportional
+            let minH = CGFloat(ssDouble(node.props["minHeight"] ?? 220))
+            base = AnyView(
+                GeometryReader { geo in
+                    let hostW = geo.size.width
+                    let hostH = max(geo.size.height, minH)
+                    ZStack(alignment: .topLeading) {
+                        ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                            let b = ssParseAbsoluteBounds(child)
+                            let childW: CGFloat? = b.w >= 0 ? CGFloat(b.wProp ? b.w * Double(hostW) : b.w) : nil
+                            let childH: CGFloat? = b.h >= 0 ? CGFloat(b.hProp ? b.h * Double(hostH) : b.h) : nil
+                            let fx = b.xProp ? CGFloat(b.x) : 0
+                            let fy = b.yProp ? CGFloat(b.y) : 0
+                            renderNode(child)
+                                .frame(width: childW, height: childH, alignment: .topLeading)
+                                .frame(
+                                    maxWidth: .infinity,
+                                    maxHeight: .infinity,
+                                    alignment: Alignment(
+                                        horizontal: fx <= 0.01 ? .leading : (fx >= 0.99 ? .trailing : .center),
+                                        vertical: fy <= 0.01 ? .top : (fy >= 0.99 ? .bottom : .center)
+                                    )
+                                )
+                                .offset(
+                                    x: b.xProp ? (fx > 0.01 && fx < 0.99 ? (fx - 0.5) * hostW : 0) : CGFloat(b.x),
+                                    y: b.yProp ? (fy > 0.01 && fy < 0.99 ? (fy - 0.5) * hostH : 0) : CGFloat(b.y)
+                                )
+                        }
+                    }
+                    .frame(width: hostW, height: hostH, alignment: .topLeading)
+                    .clipped()
+                }
+                .frame(maxWidth: .infinity, minHeight: minH, maxHeight: .infinity)
+            )
+        case "ProgressBar":
+            // HOST_PARITY: ProgressBarControl
+            let pbMin = ssDouble(node.props["min"] ?? node.props["minimum"] ?? 0)
+            let pbMaxRaw = ssDouble(node.props["max"] ?? node.props["maximum"] ?? 1)
+            let pbMax = pbMaxRaw > pbMin ? pbMaxRaw : pbMin + 1
+            let pbVal = min(max(ssDouble(node.props["progress"] ?? node.props["value"] ?? pbMin), pbMin), pbMax)
+            let pbAccent = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
+                ?? Color(red: 81.0/255.0, green: 43.0/255.0, blue: 212.0/255.0)
+            base = AnyView(
+                SwiftUI.ProgressView(value: pbVal - pbMin, total: pbMax - pbMin)
+                    .tint(pbAccent)
+            )
+        case "WrapStack":
+            // HOST_PARITY: WrapStackLayout
+            let wrapGap = CGFloat(ssDouble(node.props["spacing"] ?? 8))
+            base = AnyView(
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: wrapGap)], spacing: wrapGap) {
+                    ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                        renderNode(child)
+                    }
+                }
+            )
+        case "Grid":
+            // HOST_PARITY: Grid2DTracksAndSpans
+            base = AnyView(SsGridView(node: node, render: renderNode))
         case "Overlay":
             // A child with alignment is a layer (hamburger, title, + button).
             // The unaligned child is the page and sizes the stack. Giving every
@@ -2651,13 +3112,16 @@ public struct TalkDSLWidgetView: View {
             base = AnyView(SsAnalogClock().frame(width: gw, height: gh))
         case "ScrollView":
             let horizontal = ssAsString(node.props["orientation"] ?? "").lowercased().contains("horizontal")
+            let hVis = ssAsString(node.props["horizontalScrollBarVisibility"] ?? "").lowercased()
+            let vVis = ssAsString(node.props["verticalScrollBarVisibility"] ?? "").lowercased()
             if horizontal {
                 // HOST_PARITY: CarouselIndicatorPosition — carouselPosition:/onCarouselPosition:
                 let hasPager = node.props["carouselPosition"] != nil || node.props["onCarouselPosition"] != nil
                 if hasPager {
                     base = AnyView(SsCarouselPager(node: node, render: renderNode))
                 } else {
-                    base = AnyView(SwiftUI.ScrollView(.horizontal, showsIndicators: false) {
+                    let showH = hVis == "always" || hVis == "visible"
+                    base = AnyView(SwiftUI.ScrollView(.horizontal, showsIndicators: showH) {
                         HStack(alignment: .top, spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
                             ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
                                 renderNode(child)
@@ -2666,7 +3130,8 @@ public struct TalkDSLWidgetView: View {
                     })
                 }
             } else {
-                base = AnyView(SwiftUI.ScrollView {
+                let showV = vVis != "never" && vVis != "hidden"
+                base = AnyView(SwiftUI.ScrollView(.vertical, showsIndicators: showV) {
                     VStack(alignment: .leading, spacing: CGFloat(ssDouble(node.props["spacing"] ?? 8))) {
                         ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
                             renderNode(child)
@@ -2726,6 +3191,49 @@ public struct TalkDSLWidgetView: View {
                 }
                 .buttonStyle(.plain)
             )
+        case "RadioButton":
+            // HOST_PARITY: RadioButtonControl
+            let rbChecked = ssBool(node.props["isChecked"] ?? nil) || ssBool(node.props["isOn"] ?? nil)
+            let rbLabel = ssAsString(node.props["text"] ?? "")
+            let rbOnChange = node.props["onChange"] ?? nil
+            let rbAccent = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
+                ?? Color(red: 81.0/255.0, green: 43.0/255.0, blue: 212.0/255.0)
+            let rbFg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
+                ?? Color(red: 23.0/255.0, green: 21.0/255.0, blue: 31.0/255.0)
+            base = AnyView(
+                SwiftUI.Button(action: {
+                    if !rbChecked && rbOnChange != nil { _ = ssCallBlock(rbOnChange, true) }
+                }) {
+                    HStack(spacing: 10) {
+                        ZStack {
+                            Circle()
+                                .stroke(rbChecked ? rbAccent : Color.gray, lineWidth: 2)
+                                .frame(width: 20, height: 20)
+                            if rbChecked {
+                                Circle()
+                                    .fill(rbAccent)
+                                    .frame(width: 10, height: 10)
+                            }
+                        }
+                        if !rbLabel.isEmpty {
+                            Text(rbLabel)
+                                .font(.system(size: 16))
+                                .foregroundColor(rbFg)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            )
+        case "DatePicker":
+            base = AnyView(SsDatePickerView(node: node))
+        case "TimePicker":
+            base = AnyView(SsTimePickerView(node: node))
+        case "Picker":
+            base = AnyView(SsPickerView(node: node))
+        case "Stepper":
+            base = AnyView(SsStepperView(node: node))
         case "DoughnutChart":
             base = AnyView(SsDoughnutChart(node: node))
         case "Button":
@@ -2880,14 +3388,16 @@ public struct TalkDSLWidgetView: View {
         }
         if let start = ssColor(node.props["backgroundBrushStart"] ?? node.props["fillStart"] ?? nil),
            let end = ssColor(node.props["backgroundBrushEnd"] ?? node.props["fillEnd"] ?? nil) {
+            let mid = ssColor(node.props["backgroundBrushMid"] ?? node.props["fillMid"] ?? nil)
+            let stops: [Color] = mid != nil ? [start, mid!, end] : [start, end]
             let kind = ssAsString(node.props["fillKind"] ?? node.props["backgroundBrushKind"] ?? "").lowercased()
             if kind.contains("radial") {
                 styled = AnyView(styled.background(
-                    RadialGradient(colors: [start, end], center: .center, startRadius: 0, endRadius: 240)
+                    RadialGradient(colors: stops, center: .center, startRadius: 0, endRadius: 240)
                 ))
             } else {
                 styled = AnyView(styled.background(
-                    LinearGradient(colors: [start, end], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    LinearGradient(colors: stops, startPoint: .topLeading, endPoint: .bottomTrailing)
                 ))
             }
         } else if let bg = ssColor(node.props["backgroundColor"] ?? nil) {
@@ -2908,7 +3418,7 @@ public struct TalkDSLWidgetView: View {
             styled = AnyView(styled.opacity(ssDouble(opacity)))
         }
         if let tap = node.props["onTap"] ?? nil,
-           node.kind != "Button", node.kind != "Hamburger", node.kind != "CheckBox" {
+           node.kind != "Button", node.kind != "Hamburger", node.kind != "CheckBox", node.kind != "RadioButton" {
             styled = AnyView(styled.contentShape(Rectangle()).onTapGesture { _ = ssCallBlock(tap) })
         }
         return styled
@@ -3426,6 +3936,8 @@ public struct TalkDSLMVUHostView: View {
                     "+" => $"ssAdd({left}, {right})",
                     "-" => $"ssSub({left}, {right})",
                     "*" => $"ssMul({left}, {right})",
+                    "//" => $"ssIntDiv({left}, {right})",
+                    "\\\\" or "%" => $"ssMod({left}, {right})",
                     "/" => $"ssDiv({left}, {right})",
                     "==" or "=" => $"ssEq({left}, {right})",
                     "~=" or "!=" => $"!ssEq({left}, {right})",
@@ -3804,6 +4316,12 @@ public struct TalkDSLMVUHostView: View {
                 return $"(ssBool({recvSwift}) ? ssCallBlock({swiftArgs[0]}) : ssCallBlock({swiftArgs[1]}))";
             if (selector == "ifFalse:ifTrue:" && swiftArgs.Count == 2)
                 return $"(ssBool({recvSwift}) ? ssCallBlock({swiftArgs[1]}) : ssCallBlock({swiftArgs[0]}))";
+            if (selector == "ifNil:" && swiftArgs.Count == 1)
+                return $"ssIfNil({recvSwift}, {swiftArgs[0]})";
+            if (selector == "ifNotNil:" && swiftArgs.Count == 1)
+                return $"ssIfNotNil({recvSwift}, {swiftArgs[0]})";
+            if (selector == "ifNil:ifNotNil:" && swiftArgs.Count == 2)
+                return $"ssIfNilIfNotNil({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
 
             // SelectorMapper interop rules (PricingEngine, BiometricVault, OfflineSyncEngine, etc.)
             var receiverTypeHint = _varTypes.TryGetValue(recvTrim, out var inferred) ? inferred : recvTrim;
@@ -4166,7 +4684,7 @@ public struct TalkDSLMVUHostView: View {
 
         private static (string Left, string Op, string Right)? SplitTopLevelBinaryOp(string expr)
         {
-            var ops = new[] { "==", "~=", "!=", "<=", ">=", "+", "-", "*", "/", ",", "<", ">", "=" };
+            var ops = new[] { "==", "~=", "!=", "<=", ">=", "//", "\\\\", "+", "-", "*", "/", "%", ",", "<", ">", "=" };
             int paren = 0, bracket = 0, brace = 0;
             bool inStr = false;
 

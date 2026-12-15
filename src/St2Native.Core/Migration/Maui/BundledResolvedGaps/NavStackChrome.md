@@ -36,3 +36,10 @@ NavStackChrome class >> applyToScroll: scroll model: model [
 App `init` includes `#navTransition -> #none`. Push/pop handlers call `NavStackChrome withNav: #push model: …` (or `#pop`). `view:` puts the nav bar outside; `NavStackChrome applyToScroll:` wraps the page `ScrollView` only.
 
 Stack insert/remove without push/pop omit `withNav:`.
+
+## Android two-page transition & scroll preservation
+
+- `KotlinAndroidEmitter.cs` wraps root views in `TalkDSLNavPageHost(root, onChanged)`:
+  - Push (`slideInFromRight`): previous page stays underneath (`zIndex = 0`) with `-30%` parallax and `0.14` dimming scrim while incoming page slides `+100% → 0%` in `320ms` (`CubicOut`).
+  - Pop (`slideInFromLeft`): departing page stays on top (`zIndex = 1`) sliding `0% → +100%` while previous page slides back `-30% → 0%`.
+  - `TalkDSLScrollPositions` preserves vertical `ScrollView` scroll offset per `pageKey` across push/pop.

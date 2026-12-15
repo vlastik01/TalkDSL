@@ -34,6 +34,65 @@ public class HostParityReportTests
     }
 
     [Fact]
+    public void DatePicker_native_dialog_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var dp = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "DatePickerNativeDialog");
+        Assert.True(dp.Live);
+        Assert.True(dp.Swift);
+        Assert.True(dp.Kotlin);
+        Assert.False(dp.IsGap);
+    }
+
+    [Fact]
+    public void RadioButton_control_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var rb = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "RadioButtonControl");
+        Assert.True(rb.Live);
+        Assert.True(rb.Swift);
+        Assert.True(rb.Kotlin);
+        Assert.False(rb.IsGap);
+    }
+
+    [Fact]
+    public void Stepper_control_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var st = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "StepperControl");
+        Assert.True(st.Live);
+        Assert.True(st.Swift);
+        Assert.True(st.Kotlin);
+        Assert.False(st.IsGap);
+    }
+
+    [Fact]
+    public void TimePicker_and_Picker_are_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        foreach (var subject in new[] { "TimePickerNativeDialog", "PickerControl", "Grid2DTracksAndSpans", "ProgressBarControl", "WrapStackLayout" })
+        {
+            var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == subject);
+            Assert.True(row.Live);
+            Assert.True(row.Swift);
+            Assert.True(row.Kotlin);
+            Assert.False(row.IsGap);
+        }
+    }
+
+    [Fact]
     public void Card_background_brush_is_present_on_live_swift_and_kotlin()
     {
         var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
@@ -212,5 +271,19 @@ public class HostParityReportTests
         var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
         Assert.Contains("HOST_PARITY: TabBarSelectionSlide", live, StringComparison.Ordinal);
         Assert.Contains("LiveTabBarControl", live, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AbsoluteLayout_position_proportional_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "AbsoluteLayoutPositionProportional");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
     }
 }
