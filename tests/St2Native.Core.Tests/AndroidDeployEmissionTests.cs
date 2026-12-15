@@ -85,6 +85,13 @@ public class AndroidDeployEmissionTests
         Assert.DoesNotContain(".atPut(", kotlin, StringComparison.Ordinal);
         Assert.DoesNotContain("page.init()", kotlin, StringComparison.Ordinal);
 
+        // TabBar selection thumb — wrong package (androidx.compose.animation.*) fails installDebug.
+        Assert.Contains("import androidx.compose.animation.core.animateDpAsState", compose, StringComparison.Ordinal);
+        Assert.DoesNotContain("import androidx.compose.animation.animateDpAsState", compose, StringComparison.Ordinal);
+        // fillHeight: true emits ssSend — must set TalkDSLWidget.props or ScrollView gets Infinity height.
+        Assert.Contains("if (target is TalkDSLWidget)", kotlin, StringComparison.Ordinal);
+        Assert.Contains("target.props[name] = true", kotlin, StringComparison.Ordinal);
+        Assert.Contains("fillMaxHeight()", compose, StringComparison.Ordinal);
         Assert.Contains("horizontalScroll", compose, StringComparison.Ordinal);
         // NavigationPage-style VerticalStack + ScrollView must weight the scroll or the body is blank.
         Assert.Contains("hasScrollChild", compose, StringComparison.Ordinal);

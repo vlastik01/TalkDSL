@@ -273,6 +273,65 @@ public static class MauiBehaviorRemigrateContracts
             ],
             []),
         new(
+            "PolylineDemo",
+            [
+                "Polyline new",
+                "points:",
+                "stroke:",
+                "strokeThickness:",
+                "strokeLineJoin:",
+                "aspect:",
+                "alignment: #center",
+                "verticalAlignment: #center"
+            ],
+            []),
+        new(
+            "FlyoutPageNamedColor",
+            [
+                "mauiNamedColors",
+                "#namedColors",
+                "#selectColor -> [",
+                "#showFlyoutClicked -> [",
+                "flyoutColor",
+                "asFixed2",
+                "Choose a color",
+                "backgroundColor: (model at: #flyoutColor)"
+            ],
+            ["selectColor", "showFlyoutClicked"]),
+        new(
+            "NavigationPageDemoPush",
+            [
+                "#openControl",
+                "#route -> #labelDemo",
+                "#route -> #imageDemo",
+                "#route -> #boxViewDemo",
+                "#route -> #webViewDemo",
+                "Go to Label demo page"
+            ],
+            []),
+        new(
+            "WebViewDemo",
+            [
+                "WebView new",
+                "source:",
+                "https://www.microsoft.com"
+            ],
+            []),
+        new(
+            "TabbedPageNamedColor",
+            [
+                "mauiTabbedNamedColors",
+                "#tabbedTabs",
+                "#selectTab -> [",
+                "TabBar new",
+                "fillHeight: true",
+                "dock: #bottom",
+                "selectedColor: '#512BD4'",
+                "Cmd animate: #tabbedBody",
+                "backgroundColor: (model at: #tabbedColor)"
+            ],
+            ["selectTab"]),
+        new(
             "RadioButton",
             ["RadioButton new", "isChecked:", "group:", "text:"],
             []),

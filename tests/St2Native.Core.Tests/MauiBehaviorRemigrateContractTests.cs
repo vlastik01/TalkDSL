@@ -4092,6 +4092,176 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "PolylineDemo" => (
+                "PolylineDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.PolylineDemoPage"
+                             Title="Polyline">
+                    <Border MinimumHeightRequest="180" Padding="20">
+                        <Polyline Points="0,0 10,30 15,0 18,60 23,30 35,30 40,0 43,60 48,30 100,30"
+                                  Stroke="#F43F5E"
+                                  StrokeThickness="3"
+                                  StrokeLineJoin="Round"
+                                  Aspect="Uniform"
+                                  WidthRequest="260"
+                                  HeightRequest="160"
+                                  HorizontalOptions="Center"
+                                  VerticalOptions="Center" />
+                    </Border>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class PolylineDemoPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    public PolylineDemoPage() { InitializeComponent(); }
+                }
+                """),
+
+            "NavigationPageDemoPush" => (
+                "NavigationPageDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.NavigationPageDemoPage"
+                             Title="NavigationPage">
+                    <VerticalStackLayout Spacing="12">
+                        <Button Text="Go to Label demo page"
+                                StyleId="LabelDemoPage"
+                                Clicked="OnButtonClicked" />
+                        <Button Text="Go to Image demo page"
+                                StyleId="ImageDemoPage"
+                                Clicked="OnButtonClicked" />
+                        <Button Text="Go to BoxView demo page"
+                                StyleId="BoxViewDemoPage"
+                                Clicked="OnButtonClicked" />
+                        <Button Text="Go to WebView demo page"
+                                StyleId="WebViewDemoPage"
+                                Clicked="OnButtonClicked" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class NavigationPageDemoPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    public NavigationPageDemoPage() { InitializeComponent(); }
+                    void OnButtonClicked(object sender, System.EventArgs e) { }
+                }
+                """),
+
+            "WebViewDemo" => (
+                "WebViewDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.WebViewDemoPage"
+                             Title="WebView">
+                    <WebView Source="https://www.microsoft.com" />
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class WebViewDemoPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    public WebViewDemoPage() { InitializeComponent(); }
+                }
+                """),
+
+            "TabbedPageNamedColor" => (
+                "TabbedPageDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <TabbedPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                            xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                            xmlns:models="clr-namespace:Test"
+                            x:Class="Test.TabbedPageDemoPage"
+                            Title="TabbedPage">
+                    <TabbedPage.ItemsSource>
+                        <x:Array Type="{x:Type models:NamedColor}">
+                            <models:NamedColor Name="Red" Color="Red" />
+                            <models:NamedColor Name="Green" Color="Green" />
+                            <models:NamedColor Name="Blue" Color="Blue" />
+                            <models:NamedColor Name="Yellow" Color="Yellow" />
+                        </x:Array>
+                    </TabbedPage.ItemsSource>
+                    <TabbedPage.ItemTemplate>
+                        <DataTemplate>
+                            <ContentPage Title="{Binding Name}">
+                                <Border Background="{Binding Color}"
+                                        HeightRequest="160"
+                                        WidthRequest="160" />
+                            </ContentPage>
+                        </DataTemplate>
+                    </TabbedPage.ItemTemplate>
+                </TabbedPage>
+                """,
+                """
+                namespace Test;
+                public partial class TabbedPageDemoPage : Microsoft.Maui.Controls.TabbedPage
+                {
+                    public TabbedPageDemoPage() { InitializeComponent(); }
+                }
+                public class NamedColor
+                {
+                    public string Name { get; set; } = "";
+                    public Microsoft.Maui.Graphics.Color Color { get; set; } = Microsoft.Maui.Graphics.Colors.Red;
+                }
+                """),
+
+            "FlyoutPageNamedColor" => (
+                "FlyoutPageDemoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <FlyoutPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                            xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                            xmlns:models="clr-namespace:Test"
+                            x:Class="Test.FlyoutPageDemoPage"
+                            Title="FlyoutPage">
+                    <FlyoutPage.Flyout>
+                        <ContentPage Title="Color List">
+                            <CollectionView SelectionMode="Single">
+                                <CollectionView.ItemsSource>
+                                    <x:Array Type="{x:Type models:NamedColor}">
+                                        <models:NamedColor Name="Aqua" Color="Aqua" />
+                                        <models:NamedColor Name="Lime" Color="Lime" />
+                                    </x:Array>
+                                </CollectionView.ItemsSource>
+                            </CollectionView>
+                        </ContentPage>
+                    </FlyoutPage.Flyout>
+                    <FlyoutPage.Detail>
+                        <ContentPage Title="{Binding Name}">
+                            <VerticalStackLayout>
+                                <Border Background="{Binding Color}" HeightRequest="160" WidthRequest="160" />
+                                <Label Text="{Binding Red, StringFormat='R = {0:F2}'}" />
+                                <Label Text="{Binding Hue, StringFormat='Hue = {0:F2}'}" />
+                                <Button Text="Choose a color" />
+                            </VerticalStackLayout>
+                        </ContentPage>
+                    </FlyoutPage.Detail>
+                </FlyoutPage>
+                """,
+                """
+                namespace Test;
+                public class NamedColor
+                {
+                    public string Name { get; set; } = "";
+                    public string Color { get; set; } = "";
+                    public float Red { get; set; }
+                    public float Hue { get; set; }
+                }
+                public partial class FlyoutPageDemoPage : Microsoft.Maui.Controls.FlyoutPage
+                {
+                    public FlyoutPageDemoPage() { InitializeComponent(); }
+                }
+                """),
+
             "SizedCardZeroPadding" => (
                 "AvatarPage",
                 """
@@ -4351,6 +4521,11 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("GraphicsViewDemo", StringComparison.Ordinal) ||
             subject.Equals("LineDemo", StringComparison.Ordinal) ||
             subject.Equals("PolygonDemo", StringComparison.Ordinal) ||
+            subject.Equals("PolylineDemo", StringComparison.Ordinal) ||
+            subject.Equals("FlyoutPageNamedColor", StringComparison.Ordinal) ||
+            subject.Equals("NavigationPageDemoPush", StringComparison.Ordinal) ||
+            subject.Equals("WebViewDemo", StringComparison.Ordinal) ||
+            subject.Equals("TabbedPageNamedColor", StringComparison.Ordinal) ||
             subject.Equals("SizedCardZeroPadding", StringComparison.Ordinal) ||
             subject.Equals("BoxViewFilledRectangle", StringComparison.Ordinal) ||
             subject.Equals("BorderAsymmetricCorner", StringComparison.Ordinal) ||
@@ -4382,6 +4557,11 @@ public class MauiBehaviorRemigrateContractTests
                      subject.Equals("GraphicsViewDemo", StringComparison.Ordinal) ||
                      subject.Equals("LineDemo", StringComparison.Ordinal) ||
                      subject.Equals("PolygonDemo", StringComparison.Ordinal) ||
+                     subject.Equals("PolylineDemo", StringComparison.Ordinal) ||
+                     subject.Equals("FlyoutPageNamedColor", StringComparison.Ordinal) ||
+                     subject.Equals("NavigationPageDemoPush", StringComparison.Ordinal) ||
+                     subject.Equals("WebViewDemo", StringComparison.Ordinal) ||
+                     subject.Equals("TabbedPageNamedColor", StringComparison.Ordinal) ||
                      subject.Equals("BoxViewFilledRectangle", StringComparison.Ordinal))
             {
                 File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"), vm);

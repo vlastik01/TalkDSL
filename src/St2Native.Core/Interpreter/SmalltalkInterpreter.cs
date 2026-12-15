@@ -684,6 +684,12 @@ public class SmalltalkInterpreter
             // ControlGallery AnimalData.All — CarouselView / CollectionView / IndicatorView.
             if (selector == "mauiAnimals")
                 return MauiAnimalDataSupport.AnimalsAsList();
+            // ControlGallery NamedColor list — FlyoutPageDemo color picker.
+            if (selector == "mauiNamedColors")
+                return MauiNamedColorSupport.ColorsAsList();
+            // ControlGallery TabbedPageDemo ItemsSource (Red/Green/Blue/Yellow).
+            if (selector == "mauiTabbedNamedColors")
+                return MauiNamedColorSupport.TabbedColorsAsList();
             // MAUI EnumToBoolConverter sample — MyDevicePlatform names.
             if (selector == "mauiDevicePlatformNames")
                 return new List<object?> { "Android", "iOS", "MacCatalyst", "WinUI" };
@@ -803,6 +809,9 @@ public class SmalltalkInterpreter
             // MAUI StringFormat='{0:F1}' / ControlGallery Slider value label.
             if (selector == "asFixed1")
                 return Convert.ToDouble(receiver).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+            // MAUI StringFormat='{0:F2}' / ControlGallery FlyoutPage RGB/HSL labels.
+            if (selector == "asFixed2")
+                return Convert.ToDouble(receiver).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
             // MAUI StringFormat='{0:P0}' / ControlGallery ProgressBar label ("50%").
             if (selector == "asPercent0")
             {

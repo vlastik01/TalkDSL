@@ -178,4 +178,39 @@ public class HostParityReportTests
         Assert.True(row.Kotlin);
         Assert.False(row.IsGap);
     }
+
+    [Fact]
+    public void WebViewSource_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "WebViewSource");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        Assert.Contains("HOST_PARITY: WebViewSource", live, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TabBarSelectionSlide_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "TabBarSelectionSlide");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        Assert.Contains("HOST_PARITY: TabBarSelectionSlide", live, StringComparison.Ordinal);
+        Assert.Contains("LiveTabBarControl", live, StringComparison.Ordinal);
+    }
 }

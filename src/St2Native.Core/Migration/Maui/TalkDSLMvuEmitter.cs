@@ -211,6 +211,12 @@ public static class TalkDSLMvuEmitter
         /// <summary>MAUI SwipeView RightItems Delete + animal/list rows.</summary>
         public bool HasSwipeViewDemo { get; set; }
 
+        /// <summary>MAUI FlyoutPage + NamedColor list → detail swatch / RGB / HSL.</summary>
+        public bool HasNamedColorFlyoutDemo { get; set; }
+
+        /// <summary>MAUI TabbedPage + NamedColor ItemsSource → bottom tabs + swatch / RGB / HSL.</summary>
+        public bool HasNamedColorTabbedDemo { get; set; }
+
         public string ClassName { get; set; } = "";
 
         /// <summary>Page is hosted by a PushModalAsync shell (<c>#pushModal</c>).</summary>
@@ -389,6 +395,18 @@ public static class TalkDSLMvuEmitter
                 selectOps.Add(new SetPropertyOp("isFlyoutOpen", "false"));
                 EnsureFlyoutCommand(ctx, "SelectMenuItemCommand", "selectMenuItem", selectOps.ToArray());
             }
+
+            if (IsNamedColorFlyoutDemo(page))
+            {
+                ctx.HasNamedColorFlyoutDemo = true;
+                EnsureNamedColorFlyoutDemo(ctx);
+            }
+        }
+
+        if (IsNamedColorTabbedDemo(page))
+        {
+            ctx.HasNamedColorTabbedDemo = true;
+            EnsureNamedColorTabbedDemo(ctx);
         }
 
         PrepareTemplatedListSeeds(page, ctx);
@@ -402,7 +420,12 @@ public static class TalkDSLMvuEmitter
         sb.AppendLine();
 
         // 1. init
-        EmitInit(cls, ctx, sb);
+        if (ctx.HasNamedColorFlyoutDemo)
+            EmitNamedColorFlyoutInit(cls, sb);
+        else if (ctx.HasNamedColorTabbedDemo)
+            EmitNamedColorTabbedInit(cls, sb);
+        else
+            EmitInit(cls, ctx, sb);
         sb.AppendLine();
 
         // 2. update:model:
@@ -746,6 +769,11 @@ public static class TalkDSLMvuEmitter
         if (ctx.HasSwipeViewDemo)
             EmitSwipeViewDemoUpdateBranches(sb, emittedBranches);
 
+        if (ctx.HasNamedColorFlyoutDemo)
+            EmitNamedColorFlyoutUpdateBranches(sb, emittedBranches);
+        if (ctx.HasNamedColorTabbedDemo)
+            EmitNamedColorTabbedUpdateBranches(sb, emittedBranches);
+
         sb.AppendLine("        #_ -> [ model ]");
         sb.AppendLine("    }");
         sb.AppendLine("]");
@@ -917,6 +945,362 @@ public static class TalkDSLMvuEmitter
         var results = ctx.EnsureProperty("SearchResults");
         results.TalkDSLDefault =
             "'Results appear here. Try searching for Color or Margin.'";
+    }
+
+    private static bool IsNamedColorTabbedDemo(MauiPageInfo page)
+    {
+        // TabbedPage roots often unwrap to an empty stack (ItemsSource/ItemTemplate are props).
+        var name = page.PageName ?? "";
+        if (!name.Contains("TabbedPage", StringComparison.OrdinalIgnoreCase))
+            return false;
+        try
+        {
+            var text = File.ReadAllText(page.XamlFilePath);
+            return text.Contains("NamedColor", StringComparison.OrdinalIgnoreCase) &&
+                   text.Contains("ItemsSource", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void EnsureNamedColorTabbedDemo(PageEmitContext ctx)
+    {
+        ctx.EnsureProperty("TabbedTabs").TalkDSLDefault = "'' mauiTabbedNamedColors";
+        ctx.EnsureProperty("TabbedColorName").TalkDSLDefault = "'Red'";
+        ctx.EnsureProperty("TabbedColor").TalkDSLDefault = "'#FF0000'";
+        ctx.EnsureProperty("TabbedRed").TalkDSLDefault = "1";
+        ctx.EnsureProperty("TabbedGreen").TalkDSLDefault = "0";
+        ctx.EnsureProperty("TabbedBlue").TalkDSLDefault = "0";
+        ctx.EnsureProperty("TabbedHue").TalkDSLDefault = "0";
+        ctx.EnsureProperty("TabbedSaturation").TalkDSLDefault = "1";
+        ctx.EnsureProperty("TabbedLuminosity").TalkDSLDefault = "0.5";
+    }
+
+    private static void EmitNamedColorTabbedInit(string cls, StringBuilder sb)
+    {
+        sb.AppendLine($"{cls} >> init [");
+        sb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        sb.AppendLine("    | tabs first |");
+        sb.AppendLine("    \"MAUI TabbedPageDemo ItemsSource: Red, Green, Blue, Yellow — first tab selected.\"");
+        sb.AppendLine("    tabs := '' mauiTabbedNamedColors.");
+        sb.AppendLine("    first := tabs at: 1.");
+        sb.AppendLine("    ^ #{");
+        sb.AppendLine("        #tabbedTabs -> tabs.");
+        sb.AppendLine("        #tabbedColorName -> (first at: #name).");
+        sb.AppendLine("        #tabbedColor -> (first at: #hex).");
+        sb.AppendLine("        #tabbedRed -> (first at: #red).");
+        sb.AppendLine("        #tabbedGreen -> (first at: #green).");
+        sb.AppendLine("        #tabbedBlue -> (first at: #blue).");
+        sb.AppendLine("        #tabbedHue -> (first at: #hue).");
+        sb.AppendLine("        #tabbedSaturation -> (first at: #saturation).");
+        sb.AppendLine("        #tabbedLuminosity -> (first at: #luminosity).");
+        sb.AppendLine("        #tabbedIndex -> 1.");
+        sb.AppendLine("        #tabbedNav -> #none");
+        sb.AppendLine("    }");
+        sb.AppendLine("]");
+    }
+
+    private static void EmitNamedColorTabbedUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (!emittedBranches.Add("selectTab"))
+            return;
+        sb.AppendLine("        #selectTab -> [");
+        sb.AppendLine("            | item next name tabs idx oldIdx nav |");
+        sb.AppendLine("            item := msg at: #value.");
+        sb.AppendLine("            (item == nil) ifTrue: [ ^ model ].");
+        sb.AppendLine("            name := (item at: #name) asString.");
+        sb.AppendLine("            tabs := model at: #tabbedTabs.");
+        sb.AppendLine("            idx := (1 to: (tabs size)) inject: 1 into: [ :found :i |");
+        sb.AppendLine("                ((((tabs at: i) at: #name) asString) = name) ifTrue: [ i ] ifFalse: [ found ]");
+        sb.AppendLine("            ].");
+        sb.AppendLine("            oldIdx := ((model at: #tabbedIndex) ifNil: [ 1 ]).");
+        sb.AppendLine("            nav := (idx > oldIdx) ifTrue: [ #push ] ifFalse: [ #pop ].");
+        sb.AppendLine("            next := model at: #tabbedColorName putImmutable: name.");
+        sb.AppendLine("            next := next at: #tabbedColor putImmutable: (item at: #hex).");
+        sb.AppendLine("            next := next at: #tabbedRed putImmutable: (item at: #red).");
+        sb.AppendLine("            next := next at: #tabbedGreen putImmutable: (item at: #green).");
+        sb.AppendLine("            next := next at: #tabbedBlue putImmutable: (item at: #blue).");
+        sb.AppendLine("            next := next at: #tabbedHue putImmutable: (item at: #hue).");
+        sb.AppendLine("            next := next at: #tabbedSaturation putImmutable: (item at: #saturation).");
+        sb.AppendLine("            next := next at: #tabbedLuminosity putImmutable: (item at: #luminosity).");
+        sb.AppendLine("            next := next at: #tabbedIndex putImmutable: idx.");
+        sb.AppendLine("            next := next at: #tabbedNav putImmutable: nav.");
+        sb.AppendLine("            next withCmd: (Cmd animate: #tabbedBody)");
+        sb.AppendLine("        ].");
+    }
+
+    private static void EmitNamedColorTabbedView(StringBuilder sb)
+    {
+        sb.AppendLine("    \"MAUI TabbedPage NamedColor demo: fillHeight + TabBar dock bottom (HOST_PARITY: TabBarSelectionSlide).\"");
+        sb.AppendLine("    ^ DockPanel new");
+        sb.AppendLine("        fillHeight: true;");
+        sb.AppendLine("        horizontalSpacing: 0;");
+        sb.AppendLine("        verticalSpacing: 0;");
+        sb.AppendLine("        backgroundColor: '#F6F5FA';");
+        sb.AppendLine("        userAppTheme: #light;");
+        sb.AppendLine("        add: (TabBar new");
+        sb.AppendLine("            items: (model at: #tabbedTabs);");
+        sb.AppendLine("            selectedItem: (model at: #tabbedColorName) asString;");
+        sb.AppendLine("            selectedColor: '#512BD4';");
+        sb.AppendLine("            unselectedColor: '#6B6682';");
+        sb.AppendLine("            onSelect: [ :item | dispatch value: #{ #type -> #selectTab. #value -> item } ];");
+        sb.AppendLine("            dock: #bottom;");
+        sb.AppendLine("            yourself);");
+        sb.AppendLine("        add: (self pageBody: model);");
+        sb.AppendLine("        yourself");
+    }
+
+    private static void AppendNamedColorTabbedHelpers(string cls, PageEmitContext ctx)
+    {
+        ctx.ExtraMethods.Add(
+            $"{cls} >> pageBody: model [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    | nav anim |\n" +
+            "    nav := ((model at: #tabbedNav) ifNil: [ #none ]) asString.\n" +
+            "    anim := (nav = 'push')\n" +
+            "        ifTrue: [ Anim slideInFromRight ]\n" +
+            "        ifFalse: [ (nav = 'pop') ifTrue: [ Anim slideInFromLeft ] ifFalse: [ nil ] ].\n" +
+            "    ^ ScrollView new\n" +
+            "        backgroundColor: '#F6F5FA';\n" +
+            "        animationKey: #tabbedBody;\n" +
+            "        animate: anim;\n" +
+            "        add: (VerticalStack new\n" +
+            "            spacing: 24;\n" +
+            "            padding: '20,24';\n" +
+            "            add: (Card new cornerRadius: 32; width: 160; height: 160; alignment: #center; borderThickness: 0; backgroundColor: (model at: #tabbedColor); yourself);\n" +
+            "            add: (Card new\n" +
+            "                padding: 20;\n" +
+            "                cornerRadius: 24;\n" +
+            "                backgroundColor: '#FFFFFF';\n" +
+            "                borderColor: '#E3E0EC';\n" +
+            "                borderThickness: 1;\n" +
+            "                add: (DockPanel new\n" +
+            "                    equalChildren: true;\n" +
+            "                    spacing: 16;\n" +
+            "                    add: (VerticalStack new\n" +
+            "                        spacing: 6;\n" +
+            "                        add: (Label new text: 'RGB'; fontSize: 12; fontFamily: 'InterSemiBold'; characterSpacing: 1.2; color: '#512BD4'; yourself);\n" +
+            "                        add: (Label new text: ('R = ', ((model at: #tabbedRed) asFixed2)); fontSize: 16; color: '#17151F'; yourself);\n" +
+            "                        add: (Label new text: ('G = ', ((model at: #tabbedGreen) asFixed2)); fontSize: 16; color: '#17151F'; yourself);\n" +
+            "                        add: (Label new text: ('B = ', ((model at: #tabbedBlue) asFixed2)); fontSize: 16; color: '#17151F'; yourself);\n" +
+            "                        yourself);\n" +
+            "                    add: (VerticalStack new\n" +
+            "                        spacing: 6;\n" +
+            "                        add: (Label new text: 'HSL'; fontSize: 12; fontFamily: 'InterSemiBold'; characterSpacing: 1.2; color: '#512BD4'; yourself);\n" +
+            "                        add: (Label new text: ('Hue = ', ((model at: #tabbedHue) asFixed2)); fontSize: 16; color: '#17151F'; yourself);\n" +
+            "                        add: (Label new text: ('Saturation = ', ((model at: #tabbedSaturation) asFixed2)); fontSize: 16; color: '#17151F'; yourself);\n" +
+            "                        add: (Label new text: ('Luminosity = ', ((model at: #tabbedLuminosity) asFixed2)); fontSize: 16; color: '#17151F'; yourself);\n" +
+            "                        yourself);\n" +
+            "                    yourself);\n" +
+            "                yourself);\n" +
+            "            yourself);\n" +
+            "        yourself\n" +
+            "]");
+    }
+
+    private static bool IsNamedColorFlyoutDemo(MauiPageInfo page)
+    {
+        if (!page.IsFlyoutPage) return false;
+        if (!string.IsNullOrWhiteSpace(page.XamlFilePath) &&
+            File.Exists(page.XamlFilePath))
+        {
+            try
+            {
+                var text = File.ReadAllText(page.XamlFilePath);
+                if (text.Contains("NamedColor", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            catch
+            {
+                /* best-effort */
+            }
+        }
+        return TreeContainsNamedColor(page.FlyoutContent) ||
+               TreeContainsNamedColor(page.DetailContent);
+    }
+
+    private static bool TreeContainsNamedColor(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        foreach (var kv in node.Attributes)
+        {
+            if (kv.Value.Contains("NamedColor", StringComparison.OrdinalIgnoreCase) ||
+                (kv.Key.Equals("Color", StringComparison.OrdinalIgnoreCase) &&
+                 kv.Value.Equals("Aqua", StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+        foreach (var child in node.Children)
+        {
+            if (TreeContainsNamedColor(child))
+                return true;
+        }
+        return false;
+    }
+
+    private static void EnsureNamedColorFlyoutDemo(PageEmitContext ctx)
+    {
+        // Dedicated keys — never reuse shared gallery #items / ColorsConverter #selectedColor.
+        ctx.EnsureProperty("NamedColors").TalkDSLDefault = "'' mauiNamedColors";
+        ctx.EnsureProperty("FlyoutColorName").TalkDSLDefault = "'Aqua'";
+        ctx.EnsureProperty("FlyoutColor").TalkDSLDefault = "'#00FFFF'";
+        ctx.EnsureProperty("FlyoutRed").TalkDSLDefault = "0";
+        ctx.EnsureProperty("FlyoutGreen").TalkDSLDefault = "1";
+        ctx.EnsureProperty("FlyoutBlue").TalkDSLDefault = "1";
+        ctx.EnsureProperty("FlyoutHue").TalkDSLDefault = "0.5";
+        ctx.EnsureProperty("FlyoutSaturation").TalkDSLDefault = "1";
+        ctx.EnsureProperty("FlyoutLuminosity").TalkDSLDefault = "0.5";
+        EnsureFlyoutCommand(ctx, "ShowFlyoutClicked", "showFlyoutClicked",
+            new SetPropertyOp("isFlyoutOpen", "true"));
+    }
+
+    private static void EmitNamedColorFlyoutInit(string cls, StringBuilder sb)
+    {
+        sb.AppendLine($"{cls} >> init [");
+        sb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        sb.AppendLine("    | items first |");
+        sb.AppendLine("    \"MAUI FlyoutPageDemoPage: collectionView.SelectedItem = ItemsSource[0] (Aqua).\"");
+        sb.AppendLine("    \"Use #namedColors — not shared #items (mauiAnimals / RefreshView).\"");
+        sb.AppendLine("    items := '' mauiNamedColors.");
+        sb.AppendLine("    first := items at: 1.");
+        sb.AppendLine("    ^ #{");
+        sb.AppendLine("        #namedColors -> items.");
+        sb.AppendLine("        #flyoutColorName -> (first at: #name).");
+        sb.AppendLine("        #flyoutColor -> (first at: #hex).");
+        sb.AppendLine("        #flyoutRed -> (first at: #red).");
+        sb.AppendLine("        #flyoutGreen -> (first at: #green).");
+        sb.AppendLine("        #flyoutBlue -> (first at: #blue).");
+        sb.AppendLine("        #flyoutHue -> (first at: #hue).");
+        sb.AppendLine("        #flyoutSaturation -> (first at: #saturation).");
+        sb.AppendLine("        #flyoutLuminosity -> (first at: #luminosity).");
+        sb.AppendLine("        #isFlyoutOpen -> false");
+        sb.AppendLine("    }");
+        sb.AppendLine("]");
+    }
+
+    private static void EmitNamedColorFlyoutUpdateBranches(
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        if (emittedBranches.Add("showFlyoutClicked"))
+        {
+            sb.AppendLine("        #showFlyoutClicked -> [");
+            sb.AppendLine("            model at: #isFlyoutOpen putImmutable: true");
+            sb.AppendLine("        ].");
+        }
+
+        if (emittedBranches.Add("selectColor"))
+        {
+            sb.AppendLine("        #selectColor -> [");
+            sb.AppendLine("            | item next |");
+            sb.AppendLine("            item := msg at: #value.");
+            sb.AppendLine("            (item == nil) ifTrue: [ ^ model ].");
+            sb.AppendLine("            next := model at: #flyoutColorName putImmutable: (item at: #name).");
+            sb.AppendLine("            next := next at: #flyoutColor putImmutable: (item at: #hex).");
+            sb.AppendLine("            next := next at: #flyoutRed putImmutable: (item at: #red).");
+            sb.AppendLine("            next := next at: #flyoutGreen putImmutable: (item at: #green).");
+            sb.AppendLine("            next := next at: #flyoutBlue putImmutable: (item at: #blue).");
+            sb.AppendLine("            next := next at: #flyoutHue putImmutable: (item at: #hue).");
+            sb.AppendLine("            next := next at: #flyoutSaturation putImmutable: (item at: #saturation).");
+            sb.AppendLine("            next := next at: #flyoutLuminosity putImmutable: (item at: #luminosity).");
+            sb.AppendLine("            next at: #isFlyoutOpen putImmutable: false");
+            sb.AppendLine("        ].");
+        }
+    }
+
+    private static void EmitNamedColorFlyoutView(StringBuilder sb)
+    {
+        sb.AppendLine("    \"MAUI FlyoutPage NamedColor demo: list + swatch / RGB / HSL / Choose a color.\"");
+        sb.AppendLine("    ^ Flyout new");
+        sb.AppendLine("        isOpen: (model at: #isFlyoutOpen);");
+        sb.AppendLine("        paneWidth: 280;");
+        sb.AppendLine("        onDismiss: [ dispatch value: #closeFlyout ];");
+        sb.AppendLine("        flyout: (VerticalStack new");
+        sb.AppendLine("            equalChildren: true;");
+        sb.AppendLine("            spacing: 12;");
+        sb.AppendLine("            padding: '12,16,12,0';");
+        sb.AppendLine("            backgroundColor: '#FFFFFF';");
+        sb.AppendLine("            add: (VerticalStack new");
+        sb.AppendLine("                padding: '8,0';");
+        sb.AppendLine("                spacing: 6;");
+        sb.AppendLine("                rowWeight: 0;");
+        sb.AppendLine("                add: (Label new text: 'PAGES'; fontSize: 12; fontFamily: 'InterSemiBold'; characterSpacing: 1.2; color: '#512BD4'; yourself);");
+        sb.AppendLine("                add: (Label new text: 'FlyoutPage'; fontSize: 28; fontFamily: 'InterBold'; color: '#17151F'; yourself);");
+        sb.AppendLine("                add: (Label new text: 'Pick a color to show it in the detail page.'; fontSize: 13; fontFamily: 'InterRegular'; color: '#5B5670'; yourself);");
+        sb.AppendLine("                yourself);");
+        sb.AppendLine("            add: (ScrollView new");
+        sb.AppendLine("                rowWeight: 1;");
+        sb.AppendLine("                add: (self itemRows: (model at: #namedColors) model: model dispatch: dispatch);");
+        sb.AppendLine("                yourself);");
+        sb.AppendLine("            yourself);");
+        sb.AppendLine("        detail: (ScrollView new");
+        sb.AppendLine("            backgroundColor: '#F6F5FA';");
+        sb.AppendLine("            add: (VerticalStack new");
+        sb.AppendLine("                spacing: 24;");
+        sb.AppendLine("                padding: '20,24';");
+        sb.AppendLine("                add: (Card new cornerRadius: 32; width: 160; height: 160; alignment: #center; borderThickness: 0; backgroundColor: (model at: #flyoutColor); yourself);");
+        sb.AppendLine("                add: (Card new");
+        sb.AppendLine("                    padding: 20;");
+        sb.AppendLine("                    cornerRadius: 24;");
+        sb.AppendLine("                    backgroundColor: '#FFFFFF';");
+        sb.AppendLine("                    borderColor: '#E3E0EC';");
+        sb.AppendLine("                    borderThickness: 1;");
+        sb.AppendLine("                    add: (DockPanel new");
+        sb.AppendLine("                        equalChildren: true;");
+        sb.AppendLine("                        spacing: 16;");
+        sb.AppendLine("                        add: (VerticalStack new");
+        sb.AppendLine("                            spacing: 6;");
+        sb.AppendLine("                            add: (Label new text: 'RGB'; fontSize: 12; fontFamily: 'InterSemiBold'; characterSpacing: 1.2; color: '#512BD4'; yourself);");
+        sb.AppendLine("                            add: (Label new text: ('R = ', ((model at: #flyoutRed) asFixed2)); fontSize: 16; color: '#17151F'; yourself);");
+        sb.AppendLine("                            add: (Label new text: ('G = ', ((model at: #flyoutGreen) asFixed2)); fontSize: 16; color: '#17151F'; yourself);");
+        sb.AppendLine("                            add: (Label new text: ('B = ', ((model at: #flyoutBlue) asFixed2)); fontSize: 16; color: '#17151F'; yourself);");
+        sb.AppendLine("                            yourself);");
+        sb.AppendLine("                        add: (VerticalStack new");
+        sb.AppendLine("                            spacing: 6;");
+        sb.AppendLine("                            add: (Label new text: 'HSL'; fontSize: 12; fontFamily: 'InterSemiBold'; characterSpacing: 1.2; color: '#512BD4'; yourself);");
+        sb.AppendLine("                            add: (Label new text: ('Hue = ', ((model at: #flyoutHue) asFixed2)); fontSize: 16; color: '#17151F'; yourself);");
+        sb.AppendLine("                            add: (Label new text: ('Saturation = ', ((model at: #flyoutSaturation) asFixed2)); fontSize: 16; color: '#17151F'; yourself);");
+        sb.AppendLine("                            add: (Label new text: ('Luminosity = ', ((model at: #flyoutLuminosity) asFixed2)); fontSize: 16; color: '#17151F'; yourself);");
+        sb.AppendLine("                            yourself);");
+        sb.AppendLine("                        yourself);");
+        sb.AppendLine("                    yourself);");
+        sb.AppendLine("                add: (Button new text: 'Choose a color'; padding: '20,12'; cornerRadius: 14; backgroundColor: '#ECE7FF'; fontSize: 16; fontFamily: 'InterSemiBold'; foregroundColor: '#2A1077'; alignment: #stretch; onTap: [ dispatch value: #showFlyoutClicked ]; yourself);");
+        sb.AppendLine("                yourself);");
+        sb.AppendLine("            yourself);");
+        sb.AppendLine("        yourself");
+    }
+
+    private static void AppendNamedColorFlyoutHelpers(string cls, PageEmitContext ctx)
+    {
+        ctx.ExtraMethods.Add(
+            $"{cls} >> itemRows: items model: model dispatch: dispatch [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    ^ items inject: (VerticalStack new spacing: 0; yourself) into: [ :col :item |\n" +
+            "        col add: (self itemRow: item model: model dispatch: dispatch)\n" +
+            "    ]\n" +
+            "]");
+        ctx.ExtraMethods.Add(
+            $"{cls} >> itemRow: item model: model dispatch: dispatch [\n" +
+            "    <protocol: 'ui-views'>\n" +
+            "    | selected bg |\n" +
+            "    selected := ((item at: #name) asString) = ((model at: #flyoutColorName) asString).\n" +
+            "    bg := selected ifTrue: [ '#EDE9FE' ] ifFalse: [ '#00000000' ].\n" +
+            "    ^ Card new\n" +
+            "        padding: '8,10';\n" +
+            "        cornerRadius: 0;\n" +
+            "        borderThickness: 0;\n" +
+            "        backgroundColor: bg;\n" +
+            "        onTap: [ dispatch value: #{ #type -> #selectColor. #value -> item } ];\n" +
+            "        add: (DockPanel new\n" +
+            "            spacing: 12;\n" +
+            "            add: (Card new dock: #left; cornerRadius: 8; width: 24; height: 24; borderThickness: 1; borderColor: '#C9C4D6'; backgroundColor: (item at: #hex); padding: 0; yourself);\n" +
+            "            add: (Label new text: (item at: #name) asString; verticalAlignment: #center; color: '#17151F'; yourself);\n" +
+            "            yourself);\n" +
+            "        yourself\n" +
+            "]");
     }
 
     private static void EmitSearchBarPropertySearchUpdateBranches(
@@ -1707,9 +2091,27 @@ public static class TalkDSLMvuEmitter
         sb.AppendLine($"{cls} >> view: model dispatch: dispatch [");
         sb.AppendLine("    <protocol: 'ui-views'>");
 
+        if (ctx.HasNamedColorTabbedDemo)
+        {
+            ctx.WidgetsMapped++;
+            // HOST_PARITY: TabbedPageNamedColor — bottom tabs + swatch / RGB / HSL.
+            EmitNamedColorTabbedView(sb);
+            sb.AppendLine("]");
+            AppendNamedColorTabbedHelpers(cls, ctx);
+            return;
+        }
+
         if (page.IsFlyoutPage)
         {
             ctx.WidgetsMapped++;
+            if (ctx.HasNamedColorFlyoutDemo)
+            {
+                // HOST_PARITY: FlyoutPageNamedColor — NamedColor list + detail swatch / RGB / HSL.
+                EmitNamedColorFlyoutView(sb);
+                sb.AppendLine("]");
+                AppendNamedColorFlyoutHelpers(cls, ctx);
+                return;
+            }
             // MAUI ContentPage defaults: light surfaces. Detail gets NavigationPage chrome (Menu + title).
             var flyoutExpr = page.FlyoutContent is null
                 ? "VerticalStack new spacing: 12; padding: 16; backgroundColor: '#FFFFFF'; yourself"
@@ -1718,7 +2120,10 @@ public static class TalkDSLMvuEmitter
                 ? "VerticalStack new spacing: 12; padding: 20; backgroundColor: '#FFFFFF'; yourself"
                 : EnsureMauiSurface(EmitWidgetExpression(page.DetailContent, ctx, diagnostics, indentLevel: 3), "#FFFFFF");
             var detailTitle = string.IsNullOrWhiteSpace(page.DetailTitle) ? "Detail" : page.DetailTitle!;
-            var detailExpr = WrapDetailWithNavigationChrome(detailBody, detailTitle);
+            // Title="{Binding Name}" is not a literal chrome title — skip Binding-shaped titles.
+            var detailExpr = detailTitle.Contains("Binding", StringComparison.OrdinalIgnoreCase)
+                ? detailBody
+                : WrapDetailWithNavigationChrome(detailBody, detailTitle);
             sb.AppendLine("    ^ Flyout new");
             sb.AppendLine("        isOpen: (model at: #isFlyoutOpen);");
             sb.AppendLine("        paneWidth: 280;");
@@ -1851,6 +2256,25 @@ public static class TalkDSLMvuEmitter
             h.Contains("Sign Up", StringComparison.OrdinalIgnoreCase))
             return "signUp";
         return MauiNaming.ToCamelCase(h.Replace("On", "", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// MAUI NavigationPageDemo StyleId="LabelDemoPage" + PushAsync → TalkDSL route #labelDemo.
+    /// </summary>
+    private static bool TryMapStyleIdDemoPushRoute(MauiXamlNode node, out string routeKey)
+    {
+        routeKey = "";
+        if (!node.Attributes.TryGetValue("StyleId", out var styleId) ||
+            string.IsNullOrWhiteSpace(styleId))
+            return false;
+        styleId = styleId.Trim();
+        // Prefer *DemoPage (ControlGallery); also accept *Demo.
+        if (styleId.EndsWith("DemoPage", StringComparison.OrdinalIgnoreCase))
+            styleId = styleId[..^"Page".Length];
+        else if (!styleId.EndsWith("Demo", StringComparison.OrdinalIgnoreCase))
+            return false;
+        routeKey = MauiNaming.ToCamelCase(styleId);
+        return routeKey.Length > 0;
     }
 
     private static bool IsBotImageAnimKind(string? botAnimDemo)
@@ -3002,6 +3426,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "CollectionView" or "ListView" or "CarouselView" => "ListView",
             "Picker" => "Picker",
             "Image" => "Image",
+            "WebView" => "WebView",
             "SfCircularChart" => "DoughnutChart",
             // Colored BoxView fills a Grid cell (ControlGallery) → Card, not Spacer.
             // HeightRequest=0 placeholders (Sky strip) stay Spacer so Auto rows stay tight.
@@ -3237,8 +3662,15 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 }
                 else if (node.Attributes.TryGetValue("Clicked", out var clickedHandler))
                 {
-                    var sym = MapClickedHandlerSymbol(clickedHandler);
-                    cascades.Add($"onTap: [ dispatch value: #{sym} ]");
+                    // MAUI NavigationPageDemoPage: StyleId + PushAsync → gallery #openControl route.
+                    if (TryMapStyleIdDemoPushRoute(node, out var demoRoute))
+                        cascades.Add(
+                            $"onTap: [ dispatch value: #{{ #type -> #openControl. #route -> #{demoRoute} }} ]");
+                    else
+                    {
+                        var sym = MapClickedHandlerSymbol(clickedHandler);
+                        cascades.Add($"onTap: [ dispatch value: #{sym} ]");
+                    }
                 }
                 else
                 {
@@ -3736,6 +4168,27 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 }
                 AppendHoistedEvents(node, cascades, ctx, prefer: "onTap");
                 AppendHoistedAnimations(node, cascades);
+                break;
+            }
+
+            case "WebView":
+            {
+                // HOST_PARITY: WebViewSource — MAUI WebView Source URL / HTML → source:.
+                if (node.Bindings.TryGetValue("Source", out var webBind) && webBind.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(webBind.Path);
+                    cascades.Insert(0, $"source: (model at: #{prop.Key}) asString");
+                }
+                else if (node.Attributes.TryGetValue("Source", out var webSrc) &&
+                         !string.IsNullOrWhiteSpace(webSrc))
+                {
+                    cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(webSrc.Trim())}");
+                }
+                else
+                {
+                    cascades.Insert(0, "source: 'about:blank'");
+                }
+
                 break;
             }
 
@@ -4409,7 +4862,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
     /// <summary>
     /// Compose remaining high-frequency MAUI controls that lack a 1:1 TalkDSL widget
-    /// (RatingView, MediaElement, Expander, Ellipse, WebView, lazy views).
+    /// (RatingView, MediaElement, Expander, Ellipse, lazy views).
     /// </summary>
     private static bool TryEmitDeclarativeStandIn(
         string el,
@@ -4430,9 +4883,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "Ellipse" => EmitEllipseStandIn(node),
             "Line" => EmitLineStandIn(node),
             "Polygon" => EmitPolygonStandIn(node),
+            "Polyline" => EmitPolylineStandIn(node),
             "GraphicsView" => EmitGraphicsViewClock(node),
-            "WebView" =>
-                "Card new height: 200; cornerRadius: 8; padding: 12; add: (Label new text: 'WebView'; alignment: #center; yourself); yourself",
             "MyView" or "MyViewLazyView" or "CustomLazyView" =>
                 "Card new padding: 8; add: (Label new text: 'View'; yourself); yourself",
             _ => null
@@ -5503,6 +5955,66 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return "Polygon new " + string.Join("; ", parts) + "; yourself";
     }
 
+    private static string EmitPolylineStandIn(MauiXamlNode node)
+    {
+        // HOST_PARITY: PolylineShape — MAUI Shapes Polyline (Points + Stroke, Aspect).
+        var parts = new List<string>();
+        var pointsRaw = node.Attributes.TryGetValue("Points", out var pts) && !string.IsNullOrWhiteSpace(pts)
+            ? pts.Trim()
+            : "0,0 10,30 15,0 18,60 23,30 35,30 40,0 43,60 48,30 100,30";
+        parts.Add($"points: {MauiNaming.EscapeSmalltalkString(pointsRaw)}");
+        if (TryExtractMauiBrushColor(node, "Stroke", out var strokeColor))
+            parts.Add($"stroke: {strokeColor}");
+        else
+            parts.Add("stroke: '#F43F5E'");
+        if (TryExtractFirstNumber(node, "StrokeThickness", out var thick))
+            parts.Add($"strokeThickness: {thick}");
+        else
+            parts.Add("strokeThickness: 3");
+        if (node.Attributes.TryGetValue("StrokeLineJoin", out var join) && !string.IsNullOrWhiteSpace(join))
+        {
+            var joinSym = join.Trim().TrimStart('#').ToLowerInvariant() switch
+            {
+                "bevel" => "bevel",
+                "miter" => "miter",
+                _ => "round"
+            };
+            parts.Add($"strokeLineJoin: #{joinSym}");
+        }
+        else
+            parts.Add("strokeLineJoin: #round");
+        if (node.Attributes.TryGetValue("Aspect", out var aspect) && !string.IsNullOrWhiteSpace(aspect))
+        {
+            var aspectSym = aspect.Trim().TrimStart('#').ToLowerInvariant() switch
+            {
+                "none" => "none",
+                "fill" => "fill",
+                "uniformtofill" => "uniformToFill",
+                _ => "uniform"
+            };
+            parts.Add($"aspect: #{aspectSym}");
+        }
+        else
+            parts.Add("aspect: #uniform");
+        if (TryExtractFirstNumber(node, "WidthRequest", out var w))
+            parts.Add($"width: {w}");
+        else
+            parts.Add("width: 260");
+        if (TryExtractFirstNumber(node, "HeightRequest", out var h))
+            parts.Add($"height: {h}");
+        else
+            parts.Add("height: 160");
+        if (TryMapAlignment(node, out var align))
+            parts.Add($"alignment: #{align}");
+        else
+            parts.Add("alignment: #center");
+        if (TryMapVerticalAlignment(node, out var valign))
+            parts.Add($"verticalAlignment: #{valign}");
+        else
+            parts.Add("verticalAlignment: #center");
+        return "Polyline new " + string.Join("; ", parts) + "; yourself";
+    }
+
     /// <summary>Hex or known Colors.xaml keys (Violet, Amber, …) → TalkDSL color literal.</summary>
     private static bool TryExtractMauiBrushColor(MauiXamlNode node, string attrName, out string talkDSLColor)
     {
@@ -6419,6 +6931,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "Layers" => "\ue53b",
             "Article" => "\uef42",
             "SubdirectoryArrowRight" => "\ue5da",
+            "Circle" => "\uef4a",
             _ => "•"
         };
     }
@@ -7568,6 +8081,23 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             fParts.Add(fixedExpr);
             if (fSuffix.Length > 0) fParts.Add(MauiNaming.EscapeSmalltalkString(fSuffix));
             return "(" + string.Join(", ", fParts) + ")";
+        }
+
+        // MAUI StringFormat='{0:F2}' → Number>>asFixed2 (FlyoutPage RGB/HSL labels).
+        if (Regex.IsMatch(placeholder, @":F2\b", RegexOptions.IgnoreCase))
+        {
+            var fixed2Expr = argExpr.EndsWith(" asString", StringComparison.Ordinal)
+                ? argExpr[..^" asString".Length] + " asFixed2"
+                : "(" + argExpr + ") asFixed2";
+            var f2Prefix = format[..idx];
+            var f2Suffix = format[(closeIdx + 1)..];
+            if (f2Prefix.Length == 0 && f2Suffix.Length == 0)
+                return fixed2Expr;
+            var f2Parts = new List<string>();
+            if (f2Prefix.Length > 0) f2Parts.Add(MauiNaming.EscapeSmalltalkString(f2Prefix));
+            f2Parts.Add(fixed2Expr);
+            if (f2Suffix.Length > 0) f2Parts.Add(MauiNaming.EscapeSmalltalkString(f2Suffix));
+            return "(" + string.Join(", ", f2Parts) + ")";
         }
 
         // MAUI StringFormat='{0:P0}' → Number>>asPercent0 (ProgressBar "50% complete").

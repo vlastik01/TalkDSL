@@ -1441,13 +1441,39 @@ public static class BuiltInClassCatalog
             SuperclassName: "View",
             PackageName: UiPackage,
             InstanceVariableNames: "source",
-            Comment: "MAUI WebView. Android hosts load source: as a URL.",
+            Comment: "MAUI WebView. Live (macOS WKWebView), Swift, and Android load source: as URL or HTML.",
             IsWidget: true,
             Methods: new[]
             {
                 M("WebView", "source:", "content", false,
                     "\"URL or HTML source loaded by the host web view.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "urlOrHtml")
+            }),
+
+        new(
+            Name: "TabBar",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "items selectedItem onSelect selectedColor unselectedColor",
+            Comment: "MAUI TabbedPage tab bar — bottom dock; host slides the selection pill (HOST_PARITY: TabBarSelectionSlide).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("TabBar", "items:", "content", false,
+                    "\"List of tab dicts (#name) or strings.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "tabItems"),
+                M("TabBar", "selectedItem:", "content", false,
+                    "\"Selected tab name (string) or index.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "nameOrIndex"),
+                M("TabBar", "onSelect:", "events", false,
+                    "\"Block [ :item | … ] when a tab is tapped.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
+                M("TabBar", "selectedColor:", "appearance", false,
+                    "\"Selected icon/label color (MAUI SelectedTabColor).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("TabBar", "unselectedColor:", "appearance", false,
+                    "\"Unselected icon/label color (MAUI UnselectedTabColor).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color")
             }),
 
         new(
@@ -1642,6 +1668,38 @@ public static class BuiltInClassCatalog
                     "\"#center / #leading / #trailing.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "alignSymbol"),
                 M("Polygon", "verticalAlignment:", "layout", false,
+                    "\"#center / #top / #bottom.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
+            }),
+
+        new(
+            Name: "Polyline",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "points stroke strokeThickness strokeLineJoin aspect",
+            Comment: "MAUI Shapes Polyline — open stroke from point list (HOST_PARITY: PolylineShape).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Polyline", "points:", "geometry", false,
+                    "\"MAUI PointCollection string (e.g. '0,0 10,30 15,0 …').\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pointList"),
+                M("Polyline", "stroke:", "styling", false,
+                    "\"Stroke color (MAUI Polyline.Stroke).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Polyline", "strokeThickness:", "styling", false,
+                    "\"Stroke width (MAUI StrokeThickness).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("Polyline", "strokeLineJoin:", "styling", false,
+                    "\"#round / #bevel / #miter (MAUI StrokeLineJoin).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "joinSymbol"),
+                M("Polyline", "aspect:", "geometry", false,
+                    "\"#uniform / #fill / #none (MAUI Aspect).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aspectSymbol"),
+                M("Polyline", "alignment:", "layout", false,
+                    "\"#center / #leading / #trailing.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol"),
+                M("Polyline", "verticalAlignment:", "layout", false,
                     "\"#center / #top / #bottom.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "alignSymbol")
             }),

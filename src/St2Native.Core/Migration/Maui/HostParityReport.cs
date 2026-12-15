@@ -160,7 +160,28 @@ public static class HostParityReport
             "Live/desktop Avalonia Polygon; Swift Path fill+stroke; Kotlin Canvas drawPath.",
             "HOST_PARITY: PolygonShape",
             "HOST_PARITY: PolygonShape",
-            "HOST_PARITY: PolygonShape")
+            "HOST_PARITY: PolygonShape"),
+        new(
+            "PolylineShape",
+            "MAUI Shapes Polyline draws an open stroke from a PointCollection with Aspect scaling — not a Path M-shape. " +
+            "Live/desktop Avalonia Polyline; Swift Path stroke; Kotlin Canvas drawPath.",
+            "HOST_PARITY: PolylineShape",
+            "HOST_PARITY: PolylineShape",
+            "HOST_PARITY: PolylineShape"),
+        new(
+            "WebViewSource",
+            "MAUI WebView loads Source (URL or HTML). " +
+            "Live WKWebView via libTalkDSLWebView; Swift SsWebView; Kotlin android.webkit.WebView.",
+            "HOST_PARITY: WebViewSource",
+            "HOST_PARITY: WebViewSource",
+            "HOST_PARITY: WebViewSource"),
+        new(
+            "TabBarSelectionSlide",
+            "MAUI TabbedPage selection pill slides between tabs; bar docks to the bottom under fillHeight. " +
+            "Live LiveTabBarControl; Swift/Kotlin TabBar hosts animate selection.",
+            "HOST_PARITY: TabBarSelectionSlide",
+            "HOST_PARITY: TabBarSelectionSlide",
+            "HOST_PARITY: TabBarSelectionSlide")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

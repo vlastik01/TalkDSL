@@ -459,6 +459,7 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -555,6 +556,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -1112,6 +1114,69 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     if (stroke != null && thick > 0.0) {
                         drawPath(path = path, color = stroke, style = Stroke(width = thick.dp.toPx()))
                     }
+                }
+            }
+        }
+        ""Polyline"" -> {
+            // HOST_PARITY: PolylineShape — MAUI Shapes Polyline (points + stroke, Aspect).
+            val ptsRaw = ssKeyString(node.prop(""points"") ?: """")
+            val nums = ptsRaw.replace(',', ' ').trim().split(Regex(""\\s+"")).mapNotNull { it.toDoubleOrNull() }
+            val coords = mutableListOf<Pair<Double, Double>>()
+            var i = 0
+            while (i + 1 < nums.size) {
+                coords.add(Pair(nums[i], nums[i + 1]))
+                i += 2
+            }
+            val stroke = parseComposeColor(node.colorProp(""stroke"") ?: node.colorProp(""borderColor"")) ?: Color(0xFFF43F5E)
+            var thick = node.doubleProp(""strokeThickness"", 3.0)
+            if (thick <= 0.0) thick = 3.0
+            val join = when (ssKeyString(node.prop(""strokeLineJoin"") ?: ""round"").trimStart('#').lowercase()) {
+                ""bevel"" -> StrokeJoin.Bevel
+                ""miter"" -> StrokeJoin.Miter
+                else -> StrokeJoin.Round
+            }
+            val aspect = ssKeyString(node.prop(""aspect"") ?: ""uniform"").trimStart('#').lowercase()
+            val boxW = node.doubleProp(""width"", 260.0).dp
+            val boxH = node.doubleProp(""height"", 160.0).dp
+            if (coords.size < 2) {
+                Box(modifier = Modifier.width(boxW).height(boxH)) {}
+            } else {
+                val minX = coords.minOf { it.first }
+                val minY = coords.minOf { it.second }
+                val maxX = coords.maxOf { it.first }
+                val maxY = coords.maxOf { it.second }
+                val spanX = maxOf(maxX - minX, 0.001)
+                val spanY = maxOf(maxY - minY, 0.001)
+                Canvas(modifier = Modifier.width(boxW).height(boxH)) {
+                    val pad = thick.dp.toPx()
+                    val availW = (size.width - pad * 2).coerceAtLeast(1f)
+                    val availH = (size.height - pad * 2).coerceAtLeast(1f)
+                    val sx = availW / spanX.toFloat()
+                    val sy = availH / spanY.toFloat()
+                    val scale = when (aspect) {
+                        ""fill"" -> 1f // use sx/sy independently below
+                        ""none"" -> 1f
+                        else -> minOf(sx, sy)
+                    }
+                    val useUniform = aspect != ""fill"" && aspect != ""none""
+                    val path = Path()
+                    fun mapX(x: Double): Float =
+                        if (aspect == ""none"") ((x - minX).dp.toPx() + pad).toFloat()
+                        else if (useUniform) (pad + ((x - minX) * scale).toFloat())
+                        else (pad + ((x - minX) * sx).toFloat())
+                    fun mapY(y: Double): Float =
+                        if (aspect == ""none"") ((y - minY).dp.toPx() + pad).toFloat()
+                        else if (useUniform) (pad + ((y - minY) * scale).toFloat())
+                        else (pad + ((y - minY) * sy).toFloat())
+                    path.moveTo(mapX(coords[0].first), mapY(coords[0].second))
+                    for (idx in 1 until coords.size) {
+                        path.lineTo(mapX(coords[idx].first), mapY(coords[idx].second))
+                    }
+                    drawPath(
+                        path = path,
+                        color = stroke,
+                        style = Stroke(width = thick.dp.toPx(), join = join)
+                    )
                 }
             }
         }
@@ -2145,7 +2210,84 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         }
         ""DockPanel"" -> TalkDSLDock(node, onChanged)
         ""Flyout"" -> TalkDSLFlyout(node, onChanged)
+        ""TabBar"" -> {
+            // HOST_PARITY: TabBarSelectionSlide — MAUI Mac floating capsule; selection thumb slides.
+            val items = (node.prop(""items"") as? List<*>) ?: emptyList<Any?>()
+            val selectedName = node.stringProp(""selectedItem"", """")
+            val selectedColor = parseComposeColor(node.colorProp(""selectedColor"")) ?: Color(0xFF512BD4)
+            val labelColor = Color(0xFF17151F)
+            val onSelect = node.prop(""onSelect"")
+            val thumb = Color(0xFFE4E1EB)
+            val chrome = Color(0xFFF5F3F9)
+            val selectedIdx = items.indexOfFirst { item ->
+                val name = when (item) {
+                    is Map<*, *> -> ssAsString(item[TalkDSLSymbol(""name"")] ?: item[""name""] ?: """")
+                    else -> ssAsString(item)
+                }
+                name == selectedName
+            }.let { if (it < 0) 0 else it }
+            val count = items.size.coerceAtLeast(1)
+            val slotW = 76.dp
+            val clusterW = slotW * count
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .width(clusterW + 16.dp)
+                        .clip(RoundedCornerShape(32.dp))
+                        .background(chrome)
+                        .border(1.dp, Color(0xFFE3E0EC), RoundedCornerShape(32.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    // HOST_PARITY: TabBarSelectionSlide — soft slide (Live does full liquid morph).
+                    val thumbW = (slotW - 6.dp).coerceAtLeast(56.dp)
+                    val targetX = slotW * selectedIdx + (slotW - thumbW) / 2
+                    val animX = animateDpAsState(
+                        targetValue = targetX,
+                        animationSpec = tween(durationMillis = 460, easing = FastOutSlowInEasing),
+                        label = ""tabThumb""
+                    )
+                    Box(
+                        modifier = Modifier
+                            .offset(x = animX.value)
+                            .width(thumbW)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(thumb)
+                            .align(Alignment.CenterStart)
+                    )
+                    Row(
+                        modifier = Modifier.width(clusterW),
+                        horizontalArrangement = Arrangement.Start
+                    ) {
+                        items.forEach { item ->
+                            val name = when (item) {
+                                is Map<*, *> -> ssAsString(item[TalkDSLSymbol(""name"")] ?: item[""name""] ?: """")
+                                else -> ssAsString(item)
+                            }
+                            val selected = name == selectedName
+                            val iconTint = if (selected) selectedColor else labelColor
+                            Column(
+                                modifier = Modifier
+                                    .width(slotW)
+                                    .clickable { if (onSelect != null) ssCallBlock(onSelect, item) }
+                                    .padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(""\uEF4A"", color = iconTint, fontSize = 22.sp)
+                                Text(name, color = labelColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         ""WebView"" -> {
+            // HOST_PARITY: WebViewSource — MAUI WebView source: as URL (android.webkit.WebView).
             val url = node.stringProp(""source"", ""about:blank"")
             AndroidView(
                 modifier = Modifier.fillMaxSize().then(node.boxSize()),
@@ -2760,7 +2902,11 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
     // force the title to Constraints.fixed(fullW, fullH) and eat the ScrollView.
     val fillHeight = node.prop(""height"") != null || node.boolProp(""fillHeight"")
     Layout(
-        modifier = Modifier.fillMaxWidth().then(node.boxSize()),
+        // fillHeight docks must take the parent's bounded height (nav + TabBar + ScrollView pages).
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
+            .then(node.boxSize()),
         content = {
             node.children.forEach { child -> RenderWidget(child, onChanged) }
         }

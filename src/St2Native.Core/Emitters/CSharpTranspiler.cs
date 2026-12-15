@@ -352,6 +352,10 @@ public static class TalkDSLRuntime
     public static string AsFixed1(object? value)
         => Double(value).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>MAUI StringFormat '{0:F2}'.</summary>
+    public static string AsFixed2(object? value)
+        => Double(value).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%").</summary>
     public static string AsPercent0(object? value)
     {
@@ -375,6 +379,74 @@ public static class TalkDSLRuntime
             groups.Add(group);
         }
         return groups;
+    }
+
+    /// <summary>ControlGallery NamedColor seed (name/hex/rgb/hsl dicts).</summary>
+    public static List<object?> MauiNamedColors()
+    {
+        static Dictionary<object, object?> C(
+            string name, string hex,
+            double red, double green, double blue,
+            double hue, double saturation, double luminosity)
+            => new()
+            {
+                [new TalkDSLSymbol("name")] = name,
+                [new TalkDSLSymbol("hex")] = hex,
+                [new TalkDSLSymbol("color")] = hex,
+                [new TalkDSLSymbol("red")] = red,
+                [new TalkDSLSymbol("green")] = green,
+                [new TalkDSLSymbol("blue")] = blue,
+                [new TalkDSLSymbol("hue")] = hue,
+                [new TalkDSLSymbol("saturation")] = saturation,
+                [new TalkDSLSymbol("luminosity")] = luminosity,
+            };
+        return new List<object?>
+        {
+            C("Aqua", "#00FFFF", 0, 1, 1, 0.5, 1, 0.5),
+            C("Black", "#000000", 0, 0, 0, 0, 0, 0),
+            C("Blue", "#0000FF", 0, 0, 1, 2.0 / 3.0, 1, 0.5),
+            C("Fuchsia", "#FF00FF", 1, 0, 1, 5.0 / 6.0, 1, 0.5),
+            C("Gray", "#808080", 0.5, 0.5, 0.5, 0, 0, 0.5),
+            C("Green", "#008000", 0, 0.5, 0, 1.0 / 3.0, 1, 0.25),
+            C("Lime", "#00FF00", 0, 1, 0, 1.0 / 3.0, 1, 0.5),
+            C("Maroon", "#800000", 0.5, 0, 0, 0, 1, 0.25),
+            C("Navy", "#000080", 0, 0, 0.5, 2.0 / 3.0, 1, 0.25),
+            C("Olive", "#808000", 0.5, 0.5, 0, 1.0 / 6.0, 1, 0.25),
+            C("Purple", "#800080", 0.5, 0, 0.5, 5.0 / 6.0, 1, 0.25),
+            C("Red", "#FF0000", 1, 0, 0, 0, 1, 0.5),
+            C("Silver", "#C0C0C0", 0.75, 0.75, 0.75, 0, 0, 0.75),
+            C("Teal", "#008080", 0, 0.5, 0.5, 0.5, 1, 0.25),
+            C("White", "#FFFFFF", 1, 1, 1, 0, 0, 1),
+            C("Yellow", "#FFFF00", 1, 1, 0, 1.0 / 6.0, 1, 0.5),
+        };
+    }
+
+    /// <summary>ControlGallery TabbedPageDemo ItemsSource (Red/Green/Blue/Yellow).</summary>
+    public static List<object?> MauiTabbedNamedColors()
+    {
+        static Dictionary<object, object?> C(
+            string name, string hex,
+            double red, double green, double blue,
+            double hue, double saturation, double luminosity)
+            => new()
+            {
+                [new TalkDSLSymbol("name")] = name,
+                [new TalkDSLSymbol("hex")] = hex,
+                [new TalkDSLSymbol("color")] = hex,
+                [new TalkDSLSymbol("red")] = red,
+                [new TalkDSLSymbol("green")] = green,
+                [new TalkDSLSymbol("blue")] = blue,
+                [new TalkDSLSymbol("hue")] = hue,
+                [new TalkDSLSymbol("saturation")] = saturation,
+                [new TalkDSLSymbol("luminosity")] = luminosity,
+            };
+        return new List<object?>
+        {
+            C("Red", "#FF0000", 1, 0, 0, 0, 1, 0.5),
+            C("Green", "#008000", 0, 0.5, 0, 1.0 / 3.0, 1, 0.25),
+            C("Blue", "#0000FF", 0, 0, 1, 2.0 / 3.0, 1, 0.5),
+            C("Yellow", "#FFFF00", 1, 1, 0, 1.0 / 6.0, 1, 0.5),
+        };
     }
 
     /// <summary>ControlGallery AnimalData.All seed (name/location/image/details dicts).</summary>
@@ -2030,8 +2102,11 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "tryParseFloat") return $"TalkDSLRuntime.TryParseFloat({csReceiver})";
         if (selector == "searchMauiProperties") return $"TalkDSLRuntime.SearchMauiProperties({csReceiver})";
         if (selector == "asFixed1") return $"TalkDSLRuntime.AsFixed1({csReceiver})";
+        if (selector == "asFixed2") return $"TalkDSLRuntime.AsFixed2({csReceiver})";
         if (selector == "asPercent0") return $"TalkDSLRuntime.AsPercent0({csReceiver})";
         if (selector == "mauiAnimals") return "TalkDSLRuntime.MauiAnimals()";
+        if (selector == "mauiNamedColors") return "TalkDSLRuntime.MauiNamedColors()";
+        if (selector == "mauiTabbedNamedColors") return "TalkDSLRuntime.MauiTabbedNamedColors()";
         if (selector == "asInteger") return $"TalkDSLRuntime.Int({csReceiver})";
         if (selector == "asNumber") return $"TalkDSLRuntime.Double({csReceiver})";
         if (selector == "bugTimerNextSecond") return $"TalkDSLRuntime.BugTimerNextSecond({csReceiver})";

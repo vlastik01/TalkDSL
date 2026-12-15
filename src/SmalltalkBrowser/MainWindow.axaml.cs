@@ -869,6 +869,9 @@ public class LiveDesktopAppWindow : Window
     /// <summary>True while applying model isOpen to IsPaneOpen so PaneClosing must not cancel or re-dispatch.</summary>
     private bool _flyoutApplyingModel;
 
+    /// <summary>Prior TabBar selected index so HOST_PARITY TabBarSelectionSlide can animate across MVU rebuilds.</summary>
+    private int _tabBarPrevSelectedIndex = -1;
+
     /// <summary>Widgets with animationKey: — Cmd animate: looks them up after each render.</summary>
     private readonly Dictionary<string, (Control Control, object? Spec)> _animationTargets =
         new(StringComparer.OrdinalIgnoreCase);
@@ -1558,6 +1561,11 @@ public class LiveDesktopAppWindow : Window
              string.Equals(next.Kind, "Border", StringComparison.Ordinal))
             && control is Border cardBorder
             && TryPatchCardBackgroundInPlace(cardBorder, prev, next))
+            return true;
+        // TabBar selectedItem: — rebind in place so the selection pill can slide (HOST_PARITY).
+        if (string.Equals(next.Kind, "TabBar", StringComparison.Ordinal)
+            && control is LiveTabBarControl liveTabBar
+            && TryPatchTabBarInPlace(liveTabBar, next))
             return true;
         if (!WidgetPropsEqual(prev, next))
             return false;
@@ -3013,6 +3021,20 @@ public class LiveDesktopAppWindow : Window
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "WebView":
+            {
+                // HOST_PARITY: WebViewSource — MAUI WebView source: (URL or HTML) via WKWebView.
+                control = BuildWebViewControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "TabBar":
+            {
+                // HOST_PARITY: TabBarSelectionSlide — MAUI TabbedPage bar; pill slides between tabs.
+                control = BuildTabBarControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "Ellipse":
             {
                 // HOST_PARITY: EllipseShape — MAUI Ellipse fill:/stroke: (not Card cornerRadius stand-in).
@@ -3032,6 +3054,14 @@ public class LiveDesktopAppWindow : Window
             {
                 // HOST_PARITY: PolygonShape — MAUI Shapes Polygon (points + fill/stroke).
                 control = BuildPolygonControl(node);
+                handlesOwnBoxStyles = true;
+                skipOuterSize = true;
+                break;
+            }
+            case "Polyline":
+            {
+                // HOST_PARITY: PolylineShape — MAUI Shapes Polyline (points + stroke, Aspect).
+                control = BuildPolylineControl(node);
                 handlesOwnBoxStyles = true;
                 skipOuterSize = true;
                 break;
@@ -7154,6 +7184,85 @@ public class LiveDesktopAppWindow : Window
     }
 
     /// <summary>
+    /// HOST_PARITY: PolylineShape — MAUI Shapes Polyline from a PointCollection string.
+    /// Aspect Uniform + width/height scales points to fit (ControlGallery PolylineDemo).
+    /// </summary>
+    private Control BuildPolylineControl(StWidgetNode node)
+    {
+        var raw = PropAsString(GetProp(node, "points")) ?? "";
+        var pts = ParseShapePoints(raw);
+        var stroke = ParseBrush(GetProp(node, "stroke") ?? GetProp(node, "borderColor"))
+            ?? new SolidColorBrush(Color.Parse("#F43F5E"));
+        var thick = TryGetDoubleProp(node, "strokeThickness", out var st) ? st : 3;
+        if (thick <= 0) thick = 3;
+        var joinRaw = (PropAsString(GetProp(node, "strokeLineJoin")) ?? "round").TrimStart('#').ToLowerInvariant();
+        var join = joinRaw switch
+        {
+            "bevel" => PenLineJoin.Bevel,
+            "miter" => PenLineJoin.Miter,
+            _ => PenLineJoin.Round
+        };
+        var aspectRaw = (PropAsString(GetProp(node, "aspect")) ?? "uniform").TrimStart('#').ToLowerInvariant();
+        var stretch = aspectRaw switch
+        {
+            "none" => Stretch.None,
+            "fill" => Stretch.Fill,
+            "uniformtofill" => Stretch.UniformToFill,
+            _ => Stretch.Uniform
+        };
+        var hasW = TryGetDoubleProp(node, "width", out var wReq);
+        var hasH = TryGetDoubleProp(node, "height", out var hReq);
+        if (pts.Count < 2)
+        {
+            return new Border
+            {
+                Width = hasW ? wReq : 48,
+                Height = hasH ? hReq : 48,
+                Background = Brushes.Transparent,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+
+        var points = new Avalonia.Points();
+        double boxW;
+        double boxH;
+        if (stretch != Stretch.None && (hasW || hasH))
+        {
+            foreach (var p in pts)
+                points.Add(p);
+            boxW = hasW ? wReq : 260;
+            boxH = hasH ? hReq : 160;
+        }
+        else
+        {
+            var minX = pts.Min(p => p.X);
+            var minY = pts.Min(p => p.Y);
+            var maxX = pts.Max(p => p.X);
+            var maxY = pts.Max(p => p.Y);
+            var pad = Math.Max(thick, 1);
+            boxW = hasW ? wReq : Math.Max(pad * 2, maxX - minX + pad * 2);
+            boxH = hasH ? hReq : Math.Max(pad * 2, maxY - minY + pad * 2);
+            foreach (var p in pts)
+                points.Add(new Avalonia.Point(p.X - minX + pad, p.Y - minY + pad));
+            stretch = Stretch.None;
+        }
+
+        return new Avalonia.Controls.Shapes.Polyline
+        {
+            Points = points,
+            Stroke = stroke,
+            StrokeThickness = thick,
+            StrokeJoin = join,
+            Stretch = stretch,
+            Width = boxW,
+            Height = boxH,
+            HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
+            VerticalAlignment = ResolveVerticalAlignment(node, VerticalAlignment.Center)
+        };
+    }
+
+    /// <summary>
     /// HOST_PARITY: PolygonShape — MAUI Shapes Polygon from a PointCollection string.
     /// </summary>
     private Control BuildPolygonControl(StWidgetNode node)
@@ -7263,6 +7372,169 @@ public class LiveDesktopAppWindow : Window
             HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Center),
             VerticalAlignment = ResolveVerticalAlignment(node, VerticalAlignment.Center)
         };
+    }
+
+    /// <summary>
+    /// HOST_PARITY: WebViewSource — MAUI WebView loads source: in a native web engine (WKWebView on macOS).
+    /// </summary>
+    private Control BuildWebViewControl(StWidgetNode node)
+    {
+        var source = PropAsString(GetProp(node, "source"))?.Trim() ?? "";
+        if (source.Length == 0)
+            source = "about:blank";
+
+        if (OperatingSystem.IsMacOS() && MacOsWkWebView.IsAvailable)
+        {
+            var web = new LiveWebViewControl
+            {
+                Source = source,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                MinHeight = 200
+            };
+            if (TryGetDoubleProp(node, "height", out var h) && h > 0)
+                web.Height = h;
+            if (TryGetDoubleProp(node, "width", out var w) && w > 0)
+                web.Width = w;
+            return web;
+        }
+
+        return LiveWebViewControl.BuildFallback(source);
+    }
+
+    /// <summary>
+    /// HOST_PARITY: TabBarSelectionSlide — MAUI TabbedPage bottom bar; selection pill slides between tabs.
+    /// </summary>
+    private Control BuildTabBarControl(StWidgetNode node)
+    {
+        var items = CollectTabBarItems(node);
+
+        var selectedName = PropAsString(GetProp(node, "selectedItem"))?.Trim() ?? "";
+        if (selectedName.Length == 0 && items.Count > 0)
+            selectedName = TabBarItemName(items[0]);
+
+        var selectedIdx = 0;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (string.Equals(TabBarItemName(items[i]), selectedName, StringComparison.Ordinal))
+            {
+                selectedIdx = i;
+                break;
+            }
+        }
+
+        var selectedColor = ParseColor(GetProp(node, "selectedColor")) ?? Color.Parse("#512BD4");
+        var unselectedColor = ParseColor(GetProp(node, "unselectedColor")) ?? Color.Parse("#6B6682");
+        var onSelect = GetProp(node, "onSelect") as StBlock;
+        // MAUI TabbedPageDemo IconImageSource: MaterialIcons Circle.
+        const string circleGlyph = "\uef4a";
+        var iconFont = ResolveWorkspaceFontFamily("MaterialIcons");
+        var labelFont = ResolveWorkspaceFontFamily("InterSemiBold")
+                        ?? ResolveWorkspaceFontFamily("Inter");
+
+        var bar = new LiveTabBarControl
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        bar.Bind(
+            items,
+            selectedName,
+            selectedColor,
+            unselectedColor,
+            onSelect,
+            circleGlyph,
+            _tabBarPrevSelectedIndex,
+            iconFont,
+            labelFont);
+        _tabBarPrevSelectedIndex = selectedIdx;
+        return bar;
+    }
+
+    private bool TryPatchTabBarInPlace(LiveTabBarControl bar, StWidgetNode next)
+    {
+        var items = CollectTabBarItems(next);
+        var selectedName = PropAsString(GetProp(next, "selectedItem"))?.Trim() ?? "";
+        if (selectedName.Length == 0 && items.Count > 0)
+            selectedName = TabBarItemName(items[0]);
+
+        var selectedIdx = 0;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (string.Equals(TabBarItemName(items[i]), selectedName, StringComparison.Ordinal))
+            {
+                selectedIdx = i;
+                break;
+            }
+        }
+
+        var selectedColor = ParseColor(GetProp(next, "selectedColor")) ?? Color.Parse("#512BD4");
+        var unselectedColor = ParseColor(GetProp(next, "unselectedColor")) ?? Color.Parse("#6B6682");
+        var onSelect = GetProp(next, "onSelect") as StBlock;
+        const string circleGlyph = "\uef4a";
+        var iconFont = ResolveWorkspaceFontFamily("MaterialIcons");
+        var labelFont = ResolveWorkspaceFontFamily("InterSemiBold")
+                        ?? ResolveWorkspaceFontFamily("Inter");
+
+        bar.Bind(
+            items,
+            selectedName,
+            selectedColor,
+            unselectedColor,
+            onSelect,
+            circleGlyph,
+            _tabBarPrevSelectedIndex,
+            iconFont,
+            labelFont);
+        _tabBarPrevSelectedIndex = selectedIdx;
+        return true;
+    }
+
+    private static List<object?> CollectTabBarItems(StWidgetNode node)
+    {
+        var items = new List<object?>();
+        var raw = GetProp(node, "items");
+        if (raw is IEnumerable<object?> typed)
+        {
+            items.AddRange(typed);
+            return items;
+        }
+
+        if (raw is System.Collections.IEnumerable seq && raw is not string)
+        {
+            foreach (var x in seq)
+                items.Add(x);
+        }
+
+        return items;
+    }
+
+    private static string TabBarItemName(object? item)
+    {
+        if (item is Dictionary<object, object?> dict)
+        {
+            foreach (var key in new object[] { new StSymbol("name"), "name", "Name" })
+            {
+                if (dict.TryGetValue(key, out var v) && v is not null)
+                    return v.ToString() ?? "";
+            }
+        }
+
+        return item?.ToString() ?? "";
+    }
+
+    private static Color? ParseColor(object? raw)
+    {
+        var s = PropAsString(raw)?.Trim();
+        if (string.IsNullOrWhiteSpace(s))
+            return null;
+        try
+        {
+            return Color.Parse(s.StartsWith('#') ? s : "#" + s);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>

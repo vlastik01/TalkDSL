@@ -71,6 +71,9 @@ public class SwiftEmitter
         sb.AppendLine("#if canImport(UIKit)");
         sb.AppendLine("import UIKit");
         sb.AppendLine("#endif");
+        sb.AppendLine("#if canImport(WebKit)");
+        sb.AppendLine("import WebKit");
+        sb.AppendLine("#endif");
 
         var libs = spec?.RequiredLibraries ?? _mapper.Config.Libraries;
         foreach (var lib in libs.Where(l => l.Kind == "swift-spm"))
@@ -655,10 +658,73 @@ public func ssAsFixed1(_ value: Any?) -> String {
     String(format: "%.1f", ssDouble(value))
 }
 
+/// MAUI StringFormat '{0:F2}'.
+public func ssAsFixed2(_ value: Any?) -> String {
+    String(format: "%.2f", ssDouble(value))
+}
+
 /// MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%").
 public func ssAsPercent0(_ value: Any?) -> String {
     let pct = Int((ssDouble(value) * 100.0).rounded())
     return "\(pct)%"
+}
+
+/// ControlGallery NamedColor — FlyoutPageDemo seed.
+public func ssMauiNamedColors() -> [Any?] {
+    func color(_ name: String, _ hex: String, _ r: Double, _ g: Double, _ b: Double, _ h: Double, _ s: Double, _ l: Double) -> Any? {
+        ssDict([
+            (TalkDSLSymbol("name"), name),
+            (TalkDSLSymbol("hex"), hex),
+            (TalkDSLSymbol("color"), hex),
+            (TalkDSLSymbol("red"), r),
+            (TalkDSLSymbol("green"), g),
+            (TalkDSLSymbol("blue"), b),
+            (TalkDSLSymbol("hue"), h),
+            (TalkDSLSymbol("saturation"), s),
+            (TalkDSLSymbol("luminosity"), l),
+        ])
+    }
+    return [
+        color("Aqua", "#00FFFF", 0, 1, 1, 0.5, 1, 0.5),
+        color("Black", "#000000", 0, 0, 0, 0, 0, 0),
+        color("Blue", "#0000FF", 0, 0, 1, 2.0 / 3.0, 1, 0.5),
+        color("Fuchsia", "#FF00FF", 1, 0, 1, 5.0 / 6.0, 1, 0.5),
+        color("Gray", "#808080", 0.5, 0.5, 0.5, 0, 0, 0.5),
+        color("Green", "#008000", 0, 0.5, 0, 1.0 / 3.0, 1, 0.25),
+        color("Lime", "#00FF00", 0, 1, 0, 1.0 / 3.0, 1, 0.5),
+        color("Maroon", "#800000", 0.5, 0, 0, 0, 1, 0.25),
+        color("Navy", "#000080", 0, 0, 0.5, 2.0 / 3.0, 1, 0.25),
+        color("Olive", "#808000", 0.5, 0.5, 0, 1.0 / 6.0, 1, 0.25),
+        color("Purple", "#800080", 0.5, 0, 0.5, 5.0 / 6.0, 1, 0.25),
+        color("Red", "#FF0000", 1, 0, 0, 0, 1, 0.5),
+        color("Silver", "#C0C0C0", 0.75, 0.75, 0.75, 0, 0, 0.75),
+        color("Teal", "#008080", 0, 0.5, 0.5, 0.5, 1, 0.25),
+        color("White", "#FFFFFF", 1, 1, 1, 0, 0, 1),
+        color("Yellow", "#FFFF00", 1, 1, 0, 1.0 / 6.0, 1, 0.5),
+    ]
+}
+
+/// ControlGallery TabbedPageDemo ItemsSource (Red/Green/Blue/Yellow).
+public func ssMauiTabbedNamedColors() -> [Any?] {
+    func color(_ name: String, _ hex: String, _ r: Double, _ g: Double, _ b: Double, _ h: Double, _ s: Double, _ l: Double) -> Any? {
+        ssDict([
+            (TalkDSLSymbol("name"), name),
+            (TalkDSLSymbol("hex"), hex),
+            (TalkDSLSymbol("color"), hex),
+            (TalkDSLSymbol("red"), r),
+            (TalkDSLSymbol("green"), g),
+            (TalkDSLSymbol("blue"), b),
+            (TalkDSLSymbol("hue"), h),
+            (TalkDSLSymbol("saturation"), s),
+            (TalkDSLSymbol("luminosity"), l),
+        ])
+    }
+    return [
+        color("Red", "#FF0000", 1, 0, 0, 0, 1, 0.5),
+        color("Green", "#008000", 0, 0.5, 0, 1.0 / 3.0, 1, 0.25),
+        color("Blue", "#0000FF", 0, 0, 1, 2.0 / 3.0, 1, 0.5),
+        color("Yellow", "#FFFF00", 1, 1, 0, 1.0 / 6.0, 1, 0.5),
+    ]
 }
 
 /// ControlGallery AnimalData.All — CarouselView / CollectionView seed.
@@ -1691,6 +1757,95 @@ private func ssCarouselPageForPosition(_ position: Int, _ dotCount: Int, _ pageC
     return Int((Double(position) * Double(pageCount - 1) / Double(dotCount - 1)).rounded())
 }
 
+/// HOST_PARITY: TabBarSelectionSlide — MAUI Mac Catalyst floating capsule; selection thumb slides.
+private struct SsTabBar: View {
+    let node: TalkDSLWidget
+    private var items: [Any?] {
+        if let list = node.props["items"] as? [Any?] { return list }
+        return []
+    }
+    private var selectedName: String { ssAsString(node.props["selectedItem"] ?? "") }
+    private var selectedColor: Color { ssColor(node.props["selectedColor"] ?? "#512BD4") ?? Color.purple }
+    private var labelColor: Color { Color(red: 23/255, green: 21/255, blue: 31/255) }
+    private var onSelect: Any? { node.props["onSelect"] }
+
+    private func tabName(_ item: Any?) -> String {
+        if let dict = item as? [AnyHashable: Any], let n = dict[TalkDSLSymbol("name")] ?? dict["name"] {
+            return ssAsString(n)
+        }
+        return ssAsString(item)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                let name = tabName(item)
+                let selected = name == selectedName
+                Button {
+                    _ = ssCallBlock(onSelect, item)
+                } label: {
+                    VStack(spacing: 2) {
+                        Text("\u{ef4a}")
+                            .font(.custom("MaterialIcons", size: 22))
+                            .foregroundStyle(selected ? selectedColor : labelColor)
+                        Text(name)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(labelColor)
+                    }
+                    .frame(width: 76)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule()
+                            .fill(selected ? Color(red: 228/255, green: 225/255, blue: 235/255) : Color.clear)
+                            .animation(.easeInOut(duration: 0.32), value: selectedName)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            Capsule()
+                .fill(Color(red: 245/255, green: 243/255, blue: 249/255))
+                .overlay(Capsule().stroke(Color(red: 227/255, green: 224/255, blue: 236/255), lineWidth: 1))
+        )
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+        .padding(.bottom, 14)
+    }
+}
+
+/// HOST_PARITY: WebViewSource — MAUI WebView source: (URL or HTML) via WKWebView.
+#if canImport(WebKit) && canImport(UIKit)
+private struct SsWebView: UIViewRepresentable {
+    let source: String
+
+    func makeUIView(context: Context) -> WKWebView {
+        let view = WKWebView(frame: .zero)
+        load(source, into: view)
+        return view
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        load(source, into: uiView)
+    }
+
+    private func load(_ source: String, into view: WKWebView) {
+        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if trimmed.lowercased().hasPrefix("<") {
+            view.loadHTMLString(source, baseURL: nil)
+            return
+        }
+        guard let url = URL(string: trimmed) else { return }
+        if view.url?.absoluteString == url.absoluteString { return }
+        view.load(URLRequest(url: url))
+    }
+}
+#endif
+
 /// HOST_PARITY: GraphicsViewAnalogClock — ControlGallery GraphicsDrawable (live time).
 private struct SsAnalogClock: View {
     var body: some View {
@@ -2412,6 +2567,83 @@ public struct TalkDSLWidgetView: View {
                     .frame(width: pw, height: ph)
                 )
             }
+        case "Polyline":
+            // HOST_PARITY: PolylineShape — MAUI Shapes Polyline (points + stroke, Aspect).
+            let plRaw = ssAsString(node.props["points"] ?? "")
+            let plTokens = plRaw.replacingOccurrences(of: ",", with: " ")
+                .split(whereSeparator: { $0.isWhitespace })
+                .compactMap { Double($0) }
+            var plCoords: [(Double, Double)] = []
+            var pli = 0
+            while pli + 1 < plTokens.count {
+                plCoords.append((plTokens[pli], plTokens[pli + 1]))
+                pli += 2
+            }
+            let plStroke = ssColor(node.props["stroke"] ?? node.props["borderColor"] ?? "#F43F5E") ?? Color(red: 0.957, green: 0.247, blue: 0.369)
+            var plThick = CGFloat(ssDouble(node.props["strokeThickness"] ?? 3))
+            if plThick <= 0 { plThick = 3 }
+            let plJoin: CGLineJoin = {
+                switch ssAsString(node.props["strokeLineJoin"] ?? "round").trimmingCharacters(in: CharacterSet(charactersIn: "#")).lowercased() {
+                case "bevel": return .bevel
+                case "miter": return .miter
+                default: return .round
+                }
+            }()
+            let plW = CGFloat(ssDouble(node.props["width"] ?? 260))
+            let plH = CGFloat(ssDouble(node.props["height"] ?? 160))
+            let plAspect = ssAsString(node.props["aspect"] ?? "uniform").trimmingCharacters(in: CharacterSet(charactersIn: "#")).lowercased()
+            if plCoords.count < 2 {
+                base = AnyView(Color.clear.frame(width: plW, height: plH))
+            } else {
+                let minX = plCoords.map { $0.0 }.min()!
+                let minY = plCoords.map { $0.1 }.min()!
+                let maxX = plCoords.map { $0.0 }.max()!
+                let maxY = plCoords.map { $0.1 }.max()!
+                let spanX = max(maxX - minX, 0.001)
+                let spanY = max(maxY - minY, 0.001)
+                base = AnyView(
+                    Path { path in
+                        let pad = plThick
+                        let availW = max(plW - pad * 2, 1)
+                        let availH = max(plH - pad * 2, 1)
+                        let sx = availW / spanX
+                        let sy = availH / spanY
+                        let scale: CGFloat = {
+                            switch plAspect {
+                            case "fill", "none": return 1
+                            default: return min(sx, sy)
+                            }
+                        }()
+                        func mapX(_ x: Double) -> CGFloat {
+                            if plAspect == "none" { return CGFloat(x - minX) + pad }
+                            if plAspect == "fill" { return pad + CGFloat(x - minX) * sx }
+                            return pad + CGFloat(x - minX) * scale
+                        }
+                        func mapY(_ y: Double) -> CGFloat {
+                            if plAspect == "none" { return CGFloat(y - minY) + pad }
+                            if plAspect == "fill" { return pad + CGFloat(y - minY) * sy }
+                            return pad + CGFloat(y - minY) * scale
+                        }
+                        path.move(to: CGPoint(x: mapX(plCoords[0].0), y: mapY(plCoords[0].1)))
+                        for c in plCoords.dropFirst() {
+                            path.addLine(to: CGPoint(x: mapX(c.0), y: mapY(c.1)))
+                        }
+                    }
+                    .stroke(plStroke, style: StrokeStyle(lineWidth: plThick, lineJoin: plJoin))
+                    .frame(width: plW, height: plH)
+                )
+            }
+        case "WebView":
+            // HOST_PARITY: WebViewSource — MAUI WebView source: via WKWebView.
+            let webSrc = ssAsString(node.props["source"] ?? "about:blank")
+            #if canImport(WebKit) && canImport(UIKit)
+            base = AnyView(SsWebView(source: webSrc).frame(minHeight: 200))
+            #else
+            base = AnyView(Text(webSrc).frame(minHeight: 200))
+            #endif
+        case "TabBar":
+            // HOST_PARITY: TabBarSelectionSlide — MAUI TabbedPage bar; selection animates.
+            base = AnyView(SsTabBar(node: node))
         case "GraphicsView":
             // HOST_PARITY: GraphicsViewAnalogClock — MAUI GraphicsDrawable clock (live DateTime).
             let gw = CGFloat(ssDouble(node.props["width"] ?? 300))
@@ -3313,8 +3545,11 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "tryParseFloat") return $"ssTryParseFloat({swiftReceiver})";
             if (selector == "searchMauiProperties") return $"ssSearchMauiProperties({swiftReceiver})";
             if (selector == "asFixed1") return $"ssAsFixed1({swiftReceiver})";
+            if (selector == "asFixed2") return $"ssAsFixed2({swiftReceiver})";
             if (selector == "asPercent0") return $"ssAsPercent0({swiftReceiver})";
             if (selector == "mauiAnimals") return "ssMauiAnimals()";
+            if (selector == "mauiNamedColors") return "ssMauiNamedColors()";
+            if (selector == "mauiTabbedNamedColors") return "ssMauiTabbedNamedColors()";
             if (selector == "asLowercase") return $"ssAsLowercase({swiftReceiver})";
             if (selector == "not") return $"ssNot({swiftReceiver})";
             if (selector == "notNil") return $"({swiftReceiver} != nil)";

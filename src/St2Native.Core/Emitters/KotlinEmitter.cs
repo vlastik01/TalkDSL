@@ -1575,6 +1575,18 @@ fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
         return null
     }
     if (target == null) return null
+    // Widget cascades: `fillHeight: true` / bare `fillHeight` emit as ssSend, not ssWidgetProp.
+    // Without this, DockPanel never gets fillHeight and ScrollView measures with Infinity → crash.
+    if (target is TalkDSLWidget) {
+        val method = target.javaClass.methods.firstOrNull { it.name == name && it.parameterCount == args.size }
+        if (method != null) return method.invoke(target, *args)
+        when (args.size) {
+            0 -> target.props[name] = true
+            1 -> target.props[name] = args[0]
+            else -> return target
+        }
+        return target
+    }
     val method = target.javaClass.methods.firstOrNull { it.name == name && it.parameterCount == args.size }
         ?: return null
     return method.invoke(target, *args)
@@ -1673,10 +1685,70 @@ fun ssTryParseFloat(value: Any?): Double? =
 fun ssAsFixed1(value: Any?): String =
     String.format(java.util.Locale.US, "%.1f", ssDouble(value))
 
+/** MAUI StringFormat '{0:F2}'. */
+fun ssAsFixed2(value: Any?): String =
+    String.format(java.util.Locale.US, "%.2f", ssDouble(value))
+
 /** MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%"). */
 fun ssAsPercent0(value: Any?): String {
     val pct = kotlin.math.round(ssDouble(value) * 100.0).toInt()
     return "$pct%"
+}
+
+/** ControlGallery NamedColor — FlyoutPageDemo seed. */
+fun ssMauiNamedColors(): List<Any?> {
+    fun color(name: String, hex: String, r: Double, g: Double, b: Double, h: Double, s: Double, l: Double): Any? =
+        ssDict(listOf(
+            TalkDSLSymbol("name") to name,
+            TalkDSLSymbol("hex") to hex,
+            TalkDSLSymbol("color") to hex,
+            TalkDSLSymbol("red") to r,
+            TalkDSLSymbol("green") to g,
+            TalkDSLSymbol("blue") to b,
+            TalkDSLSymbol("hue") to h,
+            TalkDSLSymbol("saturation") to s,
+            TalkDSLSymbol("luminosity") to l,
+        ))
+    return listOf(
+        color("Aqua", "#00FFFF", 0.0, 1.0, 1.0, 0.5, 1.0, 0.5),
+        color("Black", "#000000", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        color("Blue", "#0000FF", 0.0, 0.0, 1.0, 2.0 / 3.0, 1.0, 0.5),
+        color("Fuchsia", "#FF00FF", 1.0, 0.0, 1.0, 5.0 / 6.0, 1.0, 0.5),
+        color("Gray", "#808080", 0.5, 0.5, 0.5, 0.0, 0.0, 0.5),
+        color("Green", "#008000", 0.0, 0.5, 0.0, 1.0 / 3.0, 1.0, 0.25),
+        color("Lime", "#00FF00", 0.0, 1.0, 0.0, 1.0 / 3.0, 1.0, 0.5),
+        color("Maroon", "#800000", 0.5, 0.0, 0.0, 0.0, 1.0, 0.25),
+        color("Navy", "#000080", 0.0, 0.0, 0.5, 2.0 / 3.0, 1.0, 0.25),
+        color("Olive", "#808000", 0.5, 0.5, 0.0, 1.0 / 6.0, 1.0, 0.25),
+        color("Purple", "#800080", 0.5, 0.0, 0.5, 5.0 / 6.0, 1.0, 0.25),
+        color("Red", "#FF0000", 1.0, 0.0, 0.0, 0.0, 1.0, 0.5),
+        color("Silver", "#C0C0C0", 0.75, 0.75, 0.75, 0.0, 0.0, 0.75),
+        color("Teal", "#008080", 0.0, 0.5, 0.5, 0.5, 1.0, 0.25),
+        color("White", "#FFFFFF", 1.0, 1.0, 1.0, 0.0, 0.0, 1.0),
+        color("Yellow", "#FFFF00", 1.0, 1.0, 0.0, 1.0 / 6.0, 1.0, 0.5),
+    )
+}
+
+/** ControlGallery TabbedPageDemo ItemsSource (Red/Green/Blue/Yellow). */
+fun ssMauiTabbedNamedColors(): List<Any?> {
+    fun color(name: String, hex: String, r: Double, g: Double, b: Double, h: Double, s: Double, l: Double): Any? =
+        ssDict(listOf(
+            TalkDSLSymbol("name") to name,
+            TalkDSLSymbol("hex") to hex,
+            TalkDSLSymbol("color") to hex,
+            TalkDSLSymbol("red") to r,
+            TalkDSLSymbol("green") to g,
+            TalkDSLSymbol("blue") to b,
+            TalkDSLSymbol("hue") to h,
+            TalkDSLSymbol("saturation") to s,
+            TalkDSLSymbol("luminosity") to l,
+        ))
+    return listOf(
+        color("Red", "#FF0000", 1.0, 0.0, 0.0, 0.0, 1.0, 0.5),
+        color("Green", "#008000", 0.0, 0.5, 0.0, 1.0 / 3.0, 1.0, 0.25),
+        color("Blue", "#0000FF", 0.0, 0.0, 1.0, 2.0 / 3.0, 1.0, 0.5),
+        color("Yellow", "#FFFF00", 1.0, 1.0, 0.0, 1.0 / 6.0, 1.0, 0.5),
+    )
 }
 
 /** ControlGallery AnimalData.All — CarouselView / CollectionView seed. */
@@ -2746,8 +2818,11 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "tryParseFloat") return $"ssTryParseFloat({kotlinReceiver})";
             if (selector == "searchMauiProperties") return $"ssSearchMauiProperties({kotlinReceiver})";
             if (selector == "asFixed1") return $"ssAsFixed1({kotlinReceiver})";
+            if (selector == "asFixed2") return $"ssAsFixed2({kotlinReceiver})";
             if (selector == "asPercent0") return $"ssAsPercent0({kotlinReceiver})";
             if (selector == "mauiAnimals") return "ssMauiAnimals()";
+            if (selector == "mauiNamedColors") return "ssMauiNamedColors()";
+            if (selector == "mauiTabbedNamedColors") return "ssMauiTabbedNamedColors()";
             if (selector == "asLowercase") return $"ssAsLowercase({kotlinReceiver})";
             if (selector == "not") return $"ssNot({kotlinReceiver})";
             if (selector == "asUppercase") return $"ssAsUppercase({kotlinReceiver})";

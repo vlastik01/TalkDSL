@@ -30,4 +30,13 @@
     <!-- -suppress-warnings: installTap is deprecated on macOS 27 but still the supported STT path. -->
     <Exec Command="swiftc -O -suppress-warnings -o &quot;$(_SpeechHelperOut)&quot; &quot;$(_SpeechHelperSrc)&quot;" IgnoreExitCode="false" ConsoleToMSBuild="false" StandardOutputImportance="Low" StandardErrorImportance="Low" />
   </Target>
+
+  <!-- macOS Live WebView helper (WKWebView for NativeControlHost). Incremental — skip when up to date. -->
+  <Target Name="BuildLiveWebView" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('OSX'))" Inputs="$(MSBuildProjectDirectory)/Native/LiveWebView/LiveWebView.swift" Outputs="$(OutputPath)libTalkDSLWebView.dylib">
+    <PropertyGroup>
+      <_WebViewSrc>$(MSBuildProjectDirectory)/Native/LiveWebView/LiveWebView.swift</_WebViewSrc>
+      <_WebViewOut>$(OutputPath)libTalkDSLWebView.dylib</_WebViewOut>
+    </PropertyGroup>
+    <Exec Command="swiftc -emit-library -O -o &quot;$(_WebViewOut)&quot; &quot;$(_WebViewSrc)&quot; -framework WebKit -framework AppKit" IgnoreExitCode="false" ConsoleToMSBuild="false" StandardOutputImportance="Low" StandardErrorImportance="Low" />
+  </Target>
 </Project>

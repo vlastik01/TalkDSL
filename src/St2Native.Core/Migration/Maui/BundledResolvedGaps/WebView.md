@@ -1,35 +1,24 @@
 # Migration gap — WebView
 
-- **Category:** `Other`
+- **Category:** `Web`
 - **Source:** MAUI `WebView` (`Source` URI / HTML)
-- **Message:** No first-class WebView widget in MVP; was a placeholder Label.
-- **Status:** Resolved (bundled TalkDSL catalog). Sibling `WebView_*` share subject.
+- **Message:** Display a web page or HTML string in a native web engine.
+- **Status:** Resolved (catalog `WebView` + Live WKWebView + Swift/Kotlin hosts).
 
 ## Implemented Smalltalk
 
-Show bound URL or HTML source as scrollable text until a native web host ships.
-
 ```smalltalk
-"In init — CreditsPageApp"
-^ #{
-    #webSource -> 'https://learn.microsoft.com/dotnet/maui'.
-    #status -> ''
-}.
-
-"In update:model:"
-#todoGap -> [ model ].
-
-"In view:dispatch:"
-^ ScrollView new
-    add: (VerticalStack new
-        spacing: 8;
-        padding: 12;
-        add: (Label new text: 'Web content (MVP text stand-in)'; fontSize: 12; color: '#888888'; yourself);
-        add: (Label new text: (model at: #webSource) asString; fontSize: 11; color: '#1C1C1E'; yourself);
-        yourself).
+WebView new
+  source: 'https://www.microsoft.com';
+  yourself.
 ```
+
+HTML content is also valid as `source:` when the string starts with `<`.
 
 ## Host / emitter notes
 
-- Real browsing via Platforms/*.st / interop later; samples use `#webSource` string.
-- Optional emitter: WebView → ScrollView + source Label.
+- **HOST_PARITY: WebViewSource** — do **not** remigrate as Card + Label stand-in.
+- Live (macOS): `LiveWebViewControl` + `libTalkDSLWebView.dylib` (WKWebView).
+- Swift: `SsWebView` (`WKWebView`).
+- Kotlin: `android.webkit.WebView` + `loadUrl`.
+- Desktop emitter: URL panel stand-in (same marker); Live is the full macOS host.

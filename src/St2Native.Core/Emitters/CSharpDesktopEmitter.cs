@@ -1848,6 +1848,41 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 handlesOwnBoxStyles = true;
                 break;
             }
+            case "TabBar":
+            {
+                // HOST_PARITY: TabBarSelectionSlide — MAUI TabbedPage bar (desktop: static pill; Live slides).
+                control = BuildDesktopTabBar(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "WebView":
+            {
+                // HOST_PARITY: WebViewSource — MAUI WebView source: (URL/HTML). Desktop uses fallback panel;
+                // Live macOS hosts WKWebView (see SmalltalkBrowser LiveWebViewControl).
+                var src = node.StringProp("source", "about:blank");
+                control = new Border
+                {
+                    Background = Brushes.White,
+                    MinHeight = 200,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    Child = new TextBlock
+                    {
+                        Text = src,
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(12),
+                        Foreground = new SolidColorBrush(Color.Parse("#5B5670")),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        HorizontalAlignment = HorizontalAlignment.Center
+                    }
+                };
+                if (node.TryGetDoubleProp("height", out var wh) && wh > 0)
+                    control.Height = wh;
+                if (node.TryGetDoubleProp("width", out var ww) && ww > 0)
+                    control.Width = ww;
+                handlesOwnBoxStyles = true;
+                break;
+            }
             case "GraphicsView":
             {
                 // HOST_PARITY: GraphicsViewAnalogClock — MAUI GraphicsDrawable clock (live DateTime).
@@ -1900,6 +1935,14 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             {
                 // HOST_PARITY: PolygonShape — MAUI Shapes Polygon (points + fill/stroke).
                 control = BuildDesktopPolygonControl(node);
+                handlesOwnBoxStyles = true;
+                skipOuterSize = true;
+                break;
+            }
+            case "Polyline":
+            {
+                // HOST_PARITY: PolylineShape — MAUI Shapes Polyline (points + stroke, Aspect).
+                control = BuildDesktopPolylineControl(node);
                 handlesOwnBoxStyles = true;
                 skipOuterSize = true;
                 break;
@@ -3746,6 +3789,200 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             Stretch = Stretch.None,
             Width = w,
             Height = h,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+    }
+
+    /// <summary>HOST_PARITY: TabBarSelectionSlide — MAUI Mac floating capsule (desktop static thumb; Live slides).</summary>
+    private static Control BuildDesktopTabBar(TalkDSLWidget node)
+    {
+        var items = new List<object?>();
+        if (node.GetProp("items") is System.Collections.IEnumerable raw && node.GetProp("items") is not string)
+        {
+            foreach (var x in raw)
+                items.Add(x);
+        }
+
+        static string TabName(object? item)
+        {
+            if (item is Dictionary<object, object?> dict)
+            {
+                foreach (var key in new object[] { new TalkDSLSymbol("name"), "name", "Name" })
+                {
+                    if (dict.TryGetValue(key, out var v) && v is not null)
+                        return v.ToString() ?? "";
+                }
+            }
+            return item?.ToString() ?? "";
+        }
+
+        var selectedName = (node.StringProp("selectedItem", "") ?? "").Trim();
+        if (selectedName.Length == 0 && items.Count > 0)
+            selectedName = TabName(items[0]);
+        var selectedBrush = ParseBrush(node.GetProp("selectedColor"))
+            ?? new SolidColorBrush(Color.Parse("#512BD4"));
+        var labelBrush = new SolidColorBrush(Color.Parse("#17151F"));
+        var onSelect = node.GetProp("onSelect");
+        var thumbBrush = new SolidColorBrush(Color.Parse("#E4E1EB"));
+        const string circleGlyph = "\uef4a";
+
+        // Fixed-width slots centered in a floating capsule (MAUI Mac TabbedPage).
+        const double tabSlotWidth = 76;
+        var row = new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            ColumnDefinitions = new ColumnDefinitions()
+        };
+        for (var i = 0; i < items.Count; i++)
+            row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(tabSlotWidth)));
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            var name = TabName(item);
+            var selected = string.Equals(name, selectedName, StringComparison.Ordinal);
+            var iconBrush = selected ? selectedBrush : labelBrush;
+            var cell = new Border
+            {
+                Background = selected ? thumbBrush : Brushes.Transparent,
+                CornerRadius = new CornerRadius(26),
+                Width = tabSlotWidth,
+                Padding = new Thickness(4, 4),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+                Child = new StackPanel
+                {
+                    Orientation = Orientation.Vertical,
+                    Spacing = 2,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = circleGlyph,
+                            FontSize = 22,
+                            FontFamily = new FontFamily("MaterialIcons"),
+                            Foreground = iconBrush,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            TextAlignment = TextAlignment.Center
+                        },
+                        new TextBlock
+                        {
+                            Text = name,
+                            FontSize = 11,
+                            FontFamily = new FontFamily("InterSemiBold, Inter, sans-serif"),
+                            Foreground = labelBrush,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            TextAlignment = TextAlignment.Center
+                        }
+                    }
+                }
+            };
+            var captured = item;
+            cell.PointerPressed += (_, e) =>
+            {
+                if (e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed)
+                    TalkDSLRuntime.CallBlock(onSelect, captured);
+            };
+            Grid.SetColumn(cell, i);
+            row.Children.Add(cell);
+        }
+
+        var chrome = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#F5F3F9")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#E3E0EC")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(32),
+            Padding = new Thickness(8, 6, 8, 6),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Child = row
+        };
+        return new Border
+        {
+            Background = Brushes.Transparent,
+            Padding = new Thickness(14, 8, 14, 14),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Child = chrome
+        };
+    }
+
+    /// <summary>HOST_PARITY: PolylineShape — MAUI Shapes Polyline (points + stroke, Aspect).</summary>
+    private static Control BuildDesktopPolylineControl(TalkDSLWidget node)
+    {
+        var raw = node.StringProp("points", "") ?? "";
+        var pts = ParseDesktopShapePoints(raw);
+        var stroke = ParseBrush(node.GetProp("stroke") ?? node.GetProp("borderColor"))
+            ?? new SolidColorBrush(Color.Parse("#F43F5E"));
+        var thick = node.DoubleProp("strokeThickness", 3);
+        if (thick <= 0) thick = 3;
+        var joinRaw = (node.StringProp("strokeLineJoin", "round") ?? "round").TrimStart('#').ToLowerInvariant();
+        var join = joinRaw switch
+        {
+            "bevel" => PenLineJoin.Bevel,
+            "miter" => PenLineJoin.Miter,
+            _ => PenLineJoin.Round
+        };
+        var aspectRaw = (node.StringProp("aspect", "uniform") ?? "uniform").TrimStart('#').ToLowerInvariant();
+        var stretch = aspectRaw switch
+        {
+            "none" => Stretch.None,
+            "fill" => Stretch.Fill,
+            "uniformtofill" => Stretch.UniformToFill,
+            _ => Stretch.Uniform
+        };
+        var hasW = node.Props.ContainsKey("width");
+        var hasH = node.Props.ContainsKey("height");
+        var wReq = node.DoubleProp("width", 260);
+        var hReq = node.DoubleProp("height", 160);
+        if (pts.Count < 2)
+        {
+            return new Border
+            {
+                Width = hasW ? wReq : 48,
+                Height = hasH ? hReq : 48,
+                Background = Brushes.Transparent,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+
+        var points = new Avalonia.Points();
+        double boxW;
+        double boxH;
+        if (stretch != Stretch.None && (hasW || hasH))
+        {
+            foreach (var p in pts)
+                points.Add(p);
+            boxW = hasW ? wReq : 260;
+            boxH = hasH ? hReq : 160;
+        }
+        else
+        {
+            var minX = pts.Min(p => p.X);
+            var minY = pts.Min(p => p.Y);
+            var maxX = pts.Max(p => p.X);
+            var maxY = pts.Max(p => p.Y);
+            var pad = Math.Max(thick, 1);
+            boxW = hasW ? wReq : Math.Max(pad * 2, maxX - minX + pad * 2);
+            boxH = hasH ? hReq : Math.Max(pad * 2, maxY - minY + pad * 2);
+            foreach (var p in pts)
+                points.Add(new Point(p.X - minX + pad, p.Y - minY + pad));
+            stretch = Stretch.None;
+        }
+
+        return new Avalonia.Controls.Shapes.Polyline
+        {
+            Points = points,
+            Stroke = stroke,
+            StrokeThickness = thick,
+            StrokeJoin = join,
+            Stretch = stretch,
+            Width = boxW,
+            Height = boxH,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
