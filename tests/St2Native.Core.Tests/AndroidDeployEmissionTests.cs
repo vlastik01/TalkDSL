@@ -197,6 +197,10 @@ public class AndroidDeployEmissionTests
         Assert.Contains("node.doubleProp(\"carouselDotCount\"", compose, StringComparison.Ordinal);
         Assert.Contains("TalkDSLSwipeBus.latest(animKey)", compose, StringComparison.Ordinal);
         Assert.Contains("node.horizontalBleedMod()", compose, StringComparison.Ordinal);
+        // SwipeView reveal distance is the action width in pixels, not a raw 88f.
+        Assert.Contains("declaredW.dp.toPx()", compose, StringComparison.Ordinal);
+        Assert.Contains("orientation = Orientation.Horizontal", compose, StringComparison.Ordinal);
+        Assert.DoesNotContain("coerceIn(-actionW, 0f)", compose, StringComparison.Ordinal);
 
         Assert.Contains("class TalkDSLClassRef", swift, StringComparison.Ordinal);
         Assert.Contains("func ssNew(", swift, StringComparison.Ordinal);

@@ -480,8 +480,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -632,6 +634,8 @@ import kotlin.random.Random
  */
 private val LocalTalkDSLOverlayCentered = compositionLocalOf { false }
 private val LocalTalkDSLMeasureWrap = compositionLocalOf { false }
+/** SwipeView rightItems: stretch to the row so the revealed Delete fills the card height. */
+private val LocalTalkDSLSwipeAction = compositionLocalOf { false }
 private val LocalTalkDSLGridCell = compositionLocalOf { false }
 internal val LocalTalkDSLStatusInset = compositionLocalOf { false }
 private val LocalTalkDSLRootNavHandled = compositionLocalOf { false }
@@ -1257,29 +1261,48 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
         }
         ""SwipeView"" -> {
             // HOST_PARITY: SwipeViewReveal — swipe left to reveal rightItems: (not always-visible Delete).
+            // Offset is pixels. The action width is dp (Button width: 88). Clamping to a raw 88f
+            // stops the row after ~23dp on a phone, so Delete stays covered.
+            // draggable(Horizontal) keeps a vertical ScrollView from taking the rest of the gesture.
             val actions = node.prop(""rightItems"") as? TalkDSLWidget
-            var offsetX by remember { mutableStateOf(0f) }
-            val actionW = 88f
+            val declaredW = (actions?.doubleProp(""width"", 88.0) ?: 88.0).toFloat().coerceAtLeast(1f)
+            val actionPx = with(LocalDensity.current) { declaredW.dp.toPx() }
+            var offsetX by remember { mutableFloatStateOf(0f) }
+            val dragState = rememberDraggableState { delta ->
+                offsetX = (offsetX + delta).coerceIn(-actionPx, 0f)
+            }
             Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
-                if (actions != null) {
-                    Box(modifier = Modifier.align(Alignment.CenterEnd).width(actionW.dp).fillMaxHeight()) {
-                        RenderWidget(actions, onChanged)
+                if (actions != null && offsetX < -0.5f) {
+                    Box(Modifier.matchParentSize()) {
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(declaredW.dp)
+                                .fillMaxHeight()
+                        ) {
+                            CompositionLocalProvider(LocalTalkDSLSwipeAction provides true) {
+                                RenderWidget(actions, onChanged)
+                            }
+                        }
                     }
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset { IntOffset(offsetX.roundToInt(), 0) }
-                        .pointerInput(Unit) {
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    offsetX = if (offsetX < -actionW * 0.45f) -actionW else 0f
-                                },
-                                onHorizontalDrag = { _, dragAmount ->
-                                    offsetX = (offsetX + dragAmount).coerceIn(-actionW, 0f)
+                        .draggable(
+                            state = dragState,
+                            orientation = Orientation.Horizontal,
+                            onDragStopped = { velocity ->
+                                val flungOpen = velocity < -800f
+                                val flungShut = velocity > 800f
+                                offsetX = when {
+                                    flungShut -> 0f
+                                    flungOpen || offsetX <= -actionPx * 0.45f -> -actionPx
+                                    else -> 0f
                                 }
-                            )
-                        }
+                            }
+                        )
                 ) {
                     node.children.forEach { child -> RenderWidget(child, onChanged) }
                 }
@@ -2413,6 +2436,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             // padding may be '20,0' (Play again) — use PaddingValues from the same parser as marginMod.
             val padValues = node.paddingValues(default = 8f)
             val stretch = node.stringProp(""alignment"").contains(""stretch"")
+            val swipeAction = LocalTalkDSLSwipeAction.current
             val edge = node.dockEdge()
             val fontSize = node.doubleProp(""fontSize"", 0.0)
             val bold = node.boolProp(""bold"")
@@ -2429,7 +2453,11 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     node.marginMod().then(Modifier.fillMaxWidth()).then(node.boxSize())
                 else ->
                     node.marginMod()
-                        .then(if (stretch) Modifier.fillMaxWidth() else Modifier.wrapContentWidth())
+                        .then(when {
+                            swipeAction -> Modifier.fillMaxHeight()
+                            stretch -> Modifier.fillMaxWidth()
+                            else -> Modifier.wrapContentWidth()
+                        })
                         .then(if (minW > 0.0) Modifier.widthIn(min = minW.dp) else Modifier)
                         .then(node.boxSize())
             }
