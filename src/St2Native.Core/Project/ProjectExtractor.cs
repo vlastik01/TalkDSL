@@ -174,6 +174,12 @@ public class ProjectExtractor
                 {
                     referencedAssets.Add(assetMatch.Groups[1].Value);
                 }
+
+                // Remote image URLs whose leaf matches a bundled file under Assets/ (e.g. aka.ms/campus.jpg -> campus.jpg).
+                foreach (Match urlImgMatch in Regex.Matches(method.BodySource, @"https?://[^\s'""]+/([^/'""?]+\.(?:png|jpe?g|webp|gif))", RegexOptions.IgnoreCase))
+                {
+                    referencedAssets.Add(urlImgMatch.Groups[1].Value);
+                }
             }
         }
 

@@ -90,6 +90,7 @@ public class AndroidDeployEmissionTests
         Assert.DoesNotContain("import androidx.compose.animation.animateDpAsState", compose, StringComparison.Ordinal);
 
         // Local asset:// WebView + Blazor WASM asset serving across Android and iOS.
+        Assert.Contains("talkdslFetchImageBitmap", compose, StringComparison.Ordinal);
         Assert.Contains("HOST_PARITY: WebViewSource & WebViewLocalAssetWasm", compose, StringComparison.Ordinal);
         Assert.Contains("shouldInterceptRequest", compose, StringComparison.Ordinal);
         Assert.Contains("application/wasm", compose, StringComparison.Ordinal);
@@ -188,6 +189,14 @@ public class AndroidDeployEmissionTests
         Assert.Contains("TalkDSLScrollPositions", compose, StringComparison.Ordinal);
         Assert.Contains("TalkDSLNavPageHost(root)", activity, StringComparison.Ordinal);
         Assert.Contains("TalkDSLAnimationBus.flush()", activity, StringComparison.Ordinal);
+        // IndicatorView / CarouselView parity with Live TalkDSL:
+        // Cmd swipe:to: hooks TalkDSLSwipeBus; proportional carouselDotCount scroll + horizontal bleed.
+        Assert.Contains("TalkDSLSwipeHook.handler =", activity, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLSwipeBus.flush()", activity, StringComparison.Ordinal);
+        Assert.Contains("object TalkDSLSwipeBus", compose, StringComparison.Ordinal);
+        Assert.Contains("node.doubleProp(\"carouselDotCount\"", compose, StringComparison.Ordinal);
+        Assert.Contains("TalkDSLSwipeBus.latest(animKey)", compose, StringComparison.Ordinal);
+        Assert.Contains("node.horizontalBleedMod()", compose, StringComparison.Ordinal);
 
         Assert.Contains("class TalkDSLClassRef", swift, StringComparison.Ordinal);
         Assert.Contains("func ssNew(", swift, StringComparison.Ordinal);

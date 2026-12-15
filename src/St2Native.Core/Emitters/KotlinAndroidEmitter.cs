@@ -396,21 +396,28 @@ fun TalkDSLRoot(entryApp: String) {{
         model = store.model
         tree = store.render()
         TalkDSLAnimationBus.flush()
+        TalkDSLSwipeBus.flush()
     }}
 
     // Cmd delay: / OfMsg / Task complete on worker threads — subscribe so Compose refreshes.
-    // Cmd animate: queues animationKey targets; flush after the tree posts so chrome can play.
+    // Cmd animate: queues animationKey targets; Cmd swipe:to: scrubs keyed horizontal carousels.
     DisposableEffect(store) {{
         TalkDSLAnimateHook.handler = {{ key -> TalkDSLAnimationBus.request(key) }}
+        TalkDSLSwipeHook.handler = {{ key, pos ->
+            TalkDSLSwipeBus.request(key, pos)
+            mainHandler.post {{ TalkDSLSwipeBus.flush() }}
+        }}
         val unsubscribe = store.subscribe {{ nextModel, nextTree ->
             mainHandler.post {{
                 model = nextModel
                 tree = nextTree ?: store.render()
                 TalkDSLAnimationBus.flush()
+                TalkDSLSwipeBus.flush()
             }}
         }}
         onDispose {{
             TalkDSLAnimateHook.handler = null
+            TalkDSLSwipeHook.handler = null
             unsubscribe()
             store.dispose()
         }}
@@ -499,8 +506,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -545,6 +550,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -563,6 +569,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
@@ -665,6 +672,34 @@ object TalkDSLAnimationBus {
             versions[k] = (versions[k] ?: 0) + 1
         }
         tick++
+    }
+}
+
+/**
+ * Bridges `Cmd swipe:to:` → horizontal carousel ScrollViews with matching `animationKey:`.
+ * Mirrors Live TalkDSL's `WireCarouselPager` + `AnimateCarouselOffsetAsync`.
+ */
+object TalkDSLSwipeBus {
+    data class SwipeRequest(val version: Int, val position: Int)
+
+    private val pending = ConcurrentHashMap<String, Int>()
+    private val requests = mutableStateMapOf<String, SwipeRequest>()
+    private var seq = 0
+
+    fun request(key: String, position: Int) {
+        if (key.isBlank()) return
+        pending[key] = position
+    }
+
+    fun latest(key: String): SwipeRequest? = requests[key]
+
+    fun flush() {
+        if (pending.isEmpty()) return
+        for (k in pending.keys.toList()) {
+            val pos = pending.remove(k) ?: continue
+            seq++
+            requests[k] = SwipeRequest(seq, pos)
+        }
     }
 }
 
@@ -1471,43 +1506,135 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             else 0.dp
             if (horizontal) {
-                // HOST_PARITY: CarouselIndicatorPosition — carouselPosition:/onCarouselPosition:
+                // HOST_PARITY: CarouselIndicatorPosition — carouselPosition:/onCarouselPosition:/carouselDotCount: + Cmd swipe:to:
                 val hasPager = node.prop(""carouselPosition"") != null || node.prop(""onCarouselPosition"") != null
                 val pages = flattenCarouselPages(node)
+                val spacing = node.doubleProp(""spacing"", 0.0).dp
+                val contentPad = node.paddingValues()
                 if (hasPager && pages.isNotEmpty()) {
-                    val target = node.doubleProp(""carouselPosition"", 0.0).toInt().coerceIn(0, pages.lastIndex)
-                    val pagerState = rememberPagerState(initialPage = target, pageCount = { pages.size })
-                    LaunchedEffect(target) {
-                        if (pagerState.currentPage != target)
-                            pagerState.animateScrollToPage(target)
+                    val animKey = node.prop(""animationKey"")?.let { ssKeyString(it) } ?: """"
+                    val dotCountRaw = node.doubleProp(""carouselDotCount"", 0.0).toInt().coerceAtLeast(0)
+                    val dots = if (dotCountRaw > 0) dotCountRaw else pages.size
+                    val maxDot = (dots - 1).coerceAtLeast(0)
+                    val modelPos = node.doubleProp(""carouselPosition"", 0.0).toInt().coerceIn(0, maxDot)
+                    val scrollState = rememberScrollState()
+                    val density = LocalDensity.current
+                    val onPosState = rememberUpdatedState(node.prop(""onCarouselPosition""))
+                    val onChangedState = rememberUpdatedState(onChanged)
+                    var lastReported by remember(animKey) { mutableIntStateOf(modelPos) }
+                    var initialized by remember(animKey) { mutableStateOf(false) }
+
+                    fun targetOffsetForDot(dot: Int, maxPx: Int): Int {
+                        if (maxPx <= 0 || dots <= 1) return 0
+                        val clamped = dot.coerceIn(0, maxDot)
+                        return ((clamped.toDouble() / maxDot.toDouble()) * maxPx.toDouble())
+                            .roundToInt()
+                            .coerceIn(0, maxPx)
                     }
-                    val onPos = node.prop(""onCarouselPosition"")
-                    if (onPos != null) {
-                        LaunchedEffect(pagerState) {
-                            snapshotFlow { pagerState.currentPage }
-                                .distinctUntilChanged()
-                                .collect { page ->
-                                    ssCallBlock(onPos, page)
-                                    onChanged()
-                                }
+
+                    fun dotForOffset(px: Int, maxPx: Int): Int {
+                        if (dots <= 1 || maxPx <= 1) return 0
+                        val progress = (px.toDouble() / maxPx.toDouble()).coerceIn(0.0, 1.0)
+                        return (progress * maxDot.toDouble()).roundToInt().coerceIn(0, maxDot)
+                    }
+
+                    fun swipeDurationMs(distancePx: Int): Int {
+                        val distanceDp = with(density) { distancePx.toDp().value }
+                        return (distanceDp / 1.6f).roundToInt().coerceIn(220, 680)
+                    }
+
+                    LaunchedEffect(scrollState.maxValue) {
+                        val maxPx = scrollState.maxValue
+                        if (!initialized && maxPx in 1 until Int.MAX_VALUE) {
+                            initialized = true
+                            if (modelPos > 0) {
+                                lastReported = modelPos
+                                scrollState.scrollTo(targetOffsetForDot(modelPos, maxPx))
+                            }
                         }
                     }
-                    HorizontalPager(
-                        state = pagerState,
+
+                    LaunchedEffect(scrollState, dots) {
+                        snapshotFlow { Pair(scrollState.value, scrollState.maxValue) }
+                            .distinctUntilChanged()
+                            .collect { (px, maxPx) ->
+                                if (maxPx !in 1 until Int.MAX_VALUE) return@collect
+                                val dot = dotForOffset(px, maxPx)
+                                if (dot != lastReported) {
+                                    lastReported = dot
+                                    val cb = onPosState.value
+                                    if (cb != null) {
+                                        ssCallBlock(cb, dot)
+                                        onChangedState.value()
+                                    }
+                                }
+                            }
+                    }
+
+                    val swipeReq = if (animKey.isNotEmpty()) TalkDSLSwipeBus.latest(animKey) else null
+                    var handledSwipeVersion by remember(animKey) { mutableIntStateOf(swipeReq?.version ?: 0) }
+                    LaunchedEffect(swipeReq?.version) {
+                        val req = swipeReq ?: return@LaunchedEffect
+                        if (req.version <= handledSwipeVersion) return@LaunchedEffect
+                        handledSwipeVersion = req.version
+                        val maxPx = scrollState.maxValue
+                        if (maxPx !in 1 until Int.MAX_VALUE) return@LaunchedEffect
+                        val clampedDot = req.position.coerceIn(0, maxDot)
+                        val targetPx = targetOffsetForDot(clampedDot, maxPx)
+                        val dist = kotlin.math.abs(targetPx - scrollState.value)
+                        if (dist > 1) {
+                            scrollState.animateScrollTo(
+                                targetPx,
+                                tween(durationMillis = swipeDurationMs(dist), easing = FastOutSlowInEasing)
+                            )
+                        }
+                        if (clampedDot != lastReported) {
+                            lastReported = clampedDot
+                            val cb = onPosState.value
+                            if (cb != null) {
+                                ssCallBlock(cb, clampedDot)
+                                onChangedState.value()
+                            }
+                        }
+                    }
+
+                    LaunchedEffect(modelPos) {
+                        val maxPx = scrollState.maxValue
+                        if (!initialized || maxPx !in 1 until Int.MAX_VALUE) return@LaunchedEffect
+                        if (modelPos == lastReported) return@LaunchedEffect
+                        val targetPx = targetOffsetForDot(modelPos, maxPx)
+                        lastReported = modelPos
+                        val dist = kotlin.math.abs(targetPx - scrollState.value)
+                        if (dist > 1) {
+                            scrollState.animateScrollTo(
+                                targetPx,
+                                tween(durationMillis = swipeDurationMs(dist), easing = FastOutSlowInEasing)
+                            )
+                        }
+                    }
+
+                    Row(
                         modifier = Modifier
+                            .then(node.horizontalBleedMod())
                             .fillMaxWidth()
+                            .then(node.boxSize())
                             .background(bg)
-                            .padding(pad)
-                    ) { page ->
-                        RenderWidget(pages[page], onChanged)
+                            .horizontalScroll(scrollState)
+                            .padding(contentPad),
+                        horizontalArrangement = Arrangement.spacedBy(spacing)
+                    ) {
+                        pages.forEach { page -> RenderWidget(page, onChanged) }
                     }
                 } else {
                     Row(
                         modifier = Modifier
+                            .then(node.horizontalBleedMod())
                             .fillMaxWidth()
+                            .then(node.boxSize())
                             .background(bg)
-                            .padding(pad)
                             .horizontalScroll(rememberScrollState())
+                            .padding(contentPad),
+                        horizontalArrangement = Arrangement.spacedBy(spacing)
                     ) {
                         node.children.forEach { child -> RenderWidget(child, onChanged) }
                     }
@@ -2197,40 +2324,18 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val w = node.doubleProp(""width"", 44.0).dp
             val h = node.doubleProp(""height"", 44.0).dp
             val onTap = node.prop(""onTap"")
+            val isFill = node.stringProp(""aspect"").lowercase().contains(""fill"")
             val imageBox = Modifier
-                .then(if (hasW) Modifier.width(w) else Modifier)
+                .then(if (hasW) Modifier.width(w) else if (isFill) Modifier.fillMaxWidth() else Modifier)
                 .then(if (hasH) Modifier.height(h) else if (!hasW) Modifier.height(h) else Modifier)
                 .then(
                     if (onTap != null)
                         Modifier.clickable { ssCallBlock(onTap); onChanged() }
                     else Modifier
                 )
-            val scale = if (node.stringProp(""aspect"").lowercase().contains(""fill"")) ContentScale.Crop else ContentScale.Fit
-            if (source.startsWith(""http://"") || source.startsWith(""https://"")) {
-                var remote by remember(source) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-                LaunchedEffect(source) {
-                    remote = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching {
-                            java.net.URL(source).openStream().use { stream ->
-                                android.graphics.BitmapFactory.decodeStream(stream)
-                                    ?.asImageBitmap()
-                            }
-                        }.getOrNull()
-                    }
-                }
-                val loaded = remote
-                if (loaded != null) {
-                    Image(
-                        bitmap = loaded,
-                        contentDescription = null,
-                        contentScale = scale,
-                        modifier = imageBox
-                    )
-                } else {
-                    Box(modifier = imageBox)
-                }
-            } else {
-            val leaf = source.substringAfterLast('/').substringAfterLast('\\')
+            val scale = if (isFill) ContentScale.Crop else ContentScale.Fit
+            val cleanSrc = source.substringBefore('?').substringBefore('#')
+            val leaf = cleanSrc.substringAfterLast('/').substringAfterLast('\\')
             val drawableName = leaf
                 .substringBeforeLast('.')
                 .lowercase()
@@ -2266,6 +2371,25 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     colorFilter = tint?.let { ColorFilter.tint(it) },
                     modifier = imageMod
                 )
+            } else if (source.startsWith(""http://"") || source.startsWith(""https://"")) {
+                var remote by remember(source) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+                LaunchedEffect(source) {
+                    remote = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        talkdslFetchImageBitmap(source)
+                    }
+                }
+                val loaded = remote
+                if (loaded != null) {
+                    Image(
+                        bitmap = loaded,
+                        contentDescription = leaf.ifEmpty { null },
+                        contentScale = scale,
+                        colorFilter = tint?.let { ColorFilter.tint(it) },
+                        modifier = imageMod
+                    )
+                } else {
+                    Box(modifier = imageMod)
+                }
             } else {
                 Box(
                     modifier = Modifier
@@ -2276,7 +2400,6 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 ) {
                     Text(""IMG"", color = Color(0xFF5B5670), fontSize = 10.sp)
                 }
-            }
             }
         }
         ""Button"" -> {
@@ -3514,6 +3637,36 @@ private fun TalkDSLWidget.marginMod(): Modifier {
     return m
 }
 
+/** Negative horizontal margin (e.g. '-20,0' on carousels) bleeds full-width past parent page padding. */
+private fun TalkDSLWidget.horizontalBleedMod(): Modifier {
+    val raw = prop(""margin"") ?: return Modifier
+    val parts = ssAsString(raw).split(',').mapNotNull { it.trim().toFloatOrNull() }
+    val (l, r) = when (parts.size) {
+        1 -> Pair(parts[0], parts[0])
+        2 -> Pair(parts[0], parts[0])
+        4 -> Pair(parts[0], parts[2])
+        else -> return Modifier
+    }
+    val bleedL = if (l < 0f) -l else 0f
+    val bleedR = if (r < 0f) -r else 0f
+    if (bleedL <= 0f && bleedR <= 0f) return Modifier
+    return Modifier.layout { measurable, constraints ->
+        val lPx = bleedL.dp.roundToPx()
+        val rPx = bleedR.dp.roundToPx()
+        val extra = lPx + rPx
+        val expanded = if (constraints.hasBoundedWidth) {
+            constraints.copy(
+                minWidth = (constraints.minWidth + extra).coerceAtLeast(0),
+                maxWidth = (constraints.maxWidth + extra).coerceAtLeast(0)
+            )
+        } else constraints
+        val placeable = measurable.measure(expanded)
+        layout((placeable.width - extra).coerceAtLeast(0), placeable.height) {
+            placeable.place(-lPx, 0)
+        }
+    }
+}
+
 /** Same shape as marginMod — HorizontalStack / ribbon padding often uses 'h,v'. */
 private fun TalkDSLWidget.paddingMod(): Modifier {
     val raw = prop(""padding"") ?: return Modifier
@@ -4485,6 +4638,37 @@ private fun TalkDSLGrid(node: TalkDSLWidget, onChanged: () -> Unit) {
             }
         }
     }
+}
+
+private fun talkdslFetchImageBitmap(startUrl: String): androidx.compose.ui.graphics.ImageBitmap? {
+    return runCatching {
+        var current = startUrl
+        var redirects = 0
+        while (redirects < 6) {
+            val conn = (java.net.URL(current).openConnection() as java.net.HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 10_000
+                readTimeout = 15_000
+                setRequestProperty(""User-Agent"", ""TalkDSL/1.0 (Android)"")
+            }
+            val code = conn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val loc = conn.getHeaderField(""Location"") ?: return null
+                conn.disconnect()
+                current = java.net.URL(java.net.URL(current), loc).toString()
+                redirects++
+                continue
+            }
+            if (code !in 200..299) {
+                conn.disconnect()
+                return null
+            }
+            return conn.inputStream.use { stream ->
+                android.graphics.BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }.also { conn.disconnect() }
+        }
+        null
+    }.getOrNull()
 }
 
 private fun talkdslWebMimeType(path: String): Pair<String, String?> {
