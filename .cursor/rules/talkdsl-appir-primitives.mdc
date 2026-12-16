@@ -1,0 +1,12 @@
+---
+description: Canonical AppIr primitive contract schema and multi-target lowering rules.
+globs: ["**/AppIr/**", "**/Primitives/**", "**/Emitters/**"]
+alwaysApply: false
+---
+
+# Canonical `AppIr` Primitive Contracts
+
+- Define every primitive contract in `AppIr` using closed, language-neutral schema types only: `Bool`, `Int64`, `Float64`, `String`, `Bytes`, `Optional<T>`, `List<T>`, `Map<String, T>`, and declared closed records/unions.
+- Never leak platform-specific types (`Task<T>`, `HttpResponseMessage`, `ReadOnlySpan<char>`, `URLSession`, `OkHttpClient`, raw `Exception`/`Throwable`) into `AppIr` contracts.
+- Every primitive contract must specify `IsPure` (`true` | `false`), `ExecutionMode` (`Sync` | `Async` | `EventStream`), and an explicit `Result<T, ErrorKind>` union with a closed `ErrorKind` enum.
+- When adding or changing a primitive contract, update all three target emitters (Native AOT C#, Swift, Kotlin) and corresponding analyzer metadata in the same change.

@@ -1,0 +1,19 @@
+---
+description: Core TalkDSL syntax, MVU architecture, closed-world constraints, and verification workflow.
+alwaysApply: true
+---
+
+# TalkDSL Core Guardrails
+
+## Language & Architecture Boundaries
+- TalkDSL uses a bounded Smalltalk-like syntax (keyword messages and `;` cascades). Never introduce Objective-C bracket syntax, C headers, or standard Smalltalk dynamic reflection (`perform:`, `doesNotUnderstand:`, `become:`).
+- Keep TalkDSL code thin: use it only for declarative UI trees (`render:`), MVU `Model` records, `Action` dispatch, and pure state logic.
+- Isolate all I/O, HTTP, database/file access, OS APIs, and heavy compute behind typed **Primitives**.
+
+## Purity & Native AOT Rules
+- `render:` methods and any helper reachable from `render:` must be 100% pure and deterministic (no impure primitives, no field/global mutation, no `DateTime.Now` / `Guid.NewGuid()` / `Random`).
+- Side-effecting primitives may only be invoked from `update:` action handlers and must return results back into MVU via typed completion actions.
+- Target C# output must be 100% Native AOT compatible: zero `System.Reflection`, zero `dynamic`, zero `Activator.CreateInstance`, and zero reflection-based JSON serialization.
+
+## Mandatory Verification Loop
+- After modifying any `.talk` file, compiler pass, emitter, or Roslyn analyzer, run `dotnet test` in the terminal and fix any `TDSL001`–`TDSL004` diagnostics before completing the task.
