@@ -1,4 +1,3 @@
-// Auto-generated TalkDSL Swift Executable Entry Point
 import Foundation
 #if canImport(SwiftUI)
 import SwiftUI

@@ -21,4 +21,7 @@
     <!-- Avalonia 11.2.3 pulls Tmds.DBus.Protocol 0.20.0 (GHSA-xrw6-gwf8-vvr9). -->
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
   </ItemGroup>
+  <ItemGroup Condition="Exists('Assets')">
+    <Content Include="Assets\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

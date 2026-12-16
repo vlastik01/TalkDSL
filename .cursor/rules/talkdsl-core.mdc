@@ -14,6 +14,7 @@ alwaysApply: true
 - `render:` methods and any helper reachable from `render:` must be 100% pure and deterministic (no impure primitives, no field/global mutation, no `DateTime.Now` / `Guid.NewGuid()` / `Random`).
 - Side-effecting primitives may only be invoked from `update:` action handlers and must return results back into MVU via typed completion actions.
 - Target C# output must be 100% Native AOT compatible: zero `System.Reflection`, zero `dynamic`, zero `Activator.CreateInstance`, and zero reflection-based JSON serialization.
+- Emitted Kotlin/Swift (Standalone MVU / UDF / ViewModel and shared Runtime) must not use platform reflection. See `talkdsl-no-reflection-emit.mdc` and `talkdsl-standalone-swift.mdc`.
 
 ## Mandatory Verification Loop
 - After modifying any `.talk` file, compiler pass, emitter, or Roslyn analyzer, run `dotnet test` in the terminal and fix any `TDSL001`–`TDSL004` diagnostics before completing the task.

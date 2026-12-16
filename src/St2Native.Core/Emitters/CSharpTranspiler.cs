@@ -346,7 +346,34 @@ public static class TalkDSLRuntime
 
     /// <summary>ControlGallery SearchBarDemoPage — curated MAUI property name lookup.</summary>
     public static string SearchMauiProperties(object? value)
-        => MauiSearchBarSupport.SearchProperties(AsString(value));
+    {
+        var q = AsString(value).Trim();
+        if (q.Length == 0) return "No .NET MAUI properties with the name of  were found";
+        var catalog = new (string Type, string Prop, string PropType)[]
+        {
+            ("VisualElement", "Margin", "Thickness"),
+            ("View", "Margin", "Thickness"),
+            ("BoxView", "Color", "Color"),
+            ("CheckBox", "Color", "Color"),
+            ("Spinner", "Color", "Color"),
+            ("ActivityIndicator", "Color", "Color"),
+            ("Label", "TextColor", "Color"),
+            ("Button", "TextColor", "Color"),
+            ("Entry", "TextColor", "Color"),
+            ("Frame", "BorderColor", "Color"),
+            ("ProgressBar", "ProgressColor", "Color")
+        };
+        var hits = catalog.Where(c => c.Prop == q).ToArray();
+        if (hits.Length == 0) return $"No .NET MAUI properties with the name of {q} were found";
+        var sb = new StringBuilder("The ");
+        for (int i = 0; i < hits.Length; i++)
+        {
+            sb.Append($"{hits[i].Type} type defines a property named {q} of type {hits[i].PropType}");
+            if (i + 1 < hits.Length) sb.Append("; and the ");
+        }
+        sb.Append('.');
+        return sb.ToString();
+    }
 
     /// <summary>MAUI StringFormat '{0:F1}'.</summary>
     public static string AsFixed1(object? value)
@@ -1740,12 +1767,12 @@ internal sealed class CSharpMethodBodyTranspiler
             if (isLast) endsWithReturn = returned;
         }
 
+        // Keep fallthrough / `^ nil` returns. PureNative must not strip a trailing `return null;`
+        // that came from an explicit caret or from a needed synthetic fallthrough after early returns.
         if (!endsWithReturn)
             lines.Add("return null;");
 
-        return EmissionModeHelpers.IsPureNative(_mode)
-            ? EmissionModeHelpers.StripTrailingPlaceholderReturn(lines, "return null;")
-            : lines;
+        return lines;
     }
 
     private List<string> TranspileStatement(string stmt, bool isLast, out bool guaranteedReturn)
@@ -2404,6 +2431,14 @@ internal sealed class CSharpMethodBodyTranspiler
             }
             return rendered;
         }
+
+        // Direct reflection-free canonical primitive fallbacks when no custom interop template overrides them.
+        if (receiverTypeHint == "PricingEngine" && selector == "calculateTotalFor:taxRate:" && csArgs.Count == 2)
+            return $"TalkDSLPrimitives.PricingCalculateTax(TalkDSLRuntime.Double({csArgs[0]}), TalkDSLRuntime.Double({csArgs[1]})).Value";
+        if (receiverTypeHint == "BiometricVault" && selector == "sealSecret:withSeed:" && csArgs.Count == 2)
+            return $"TalkDSLPrimitives.CryptoSealSecret(TalkDSLRuntime.AsString({csArgs[0]}), TalkDSLRuntime.AsString({csArgs[1]})).Value";
+        if (receiverTypeHint == "OfflineSyncEngine" && selector == "enqueueId:payload:" && csArgs.Count == 2)
+            return $"TalkDSLPrimitives.SyncEnqueueRecord(TalkDSLRuntime.AsString({csArgs[0]}), TalkDSLRuntime.AsString({csArgs[1]})).Value";
 
         // General C# method call (this, base, workspace class instances)
         var methodName = CSharpCodegenHelpers.EscapeIdent(CSharpCodegenHelpers.ToPascalCase(selector));

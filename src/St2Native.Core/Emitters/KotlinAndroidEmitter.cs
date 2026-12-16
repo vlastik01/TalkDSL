@@ -14,48 +14,96 @@ public static class KotlinAndroidEmitter
         string androidDir,
         string projectKtSource,
         IReadOnlyList<ClassNode> classes,
-        ResolvedProjectSpec? spec)
+        ResolvedProjectSpec? spec,
+        NativeEmissionMode mode = NativeEmissionMode.Existing,
+        StandaloneArchitecture standaloneArch = StandaloneArchitecture.Mvu,
+        IReadOnlyList<KotlinEmitFile>? kotlinFiles = null)
     {
         var projectName = spec?.Definition.Name ?? "TalkDSLApp";
         var entryClass = spec?.Definition.EntryClass
             ?? classes.FirstOrDefault(c => IsMvu(classes, c))?.Name
             ?? "CounterApp";
-        var appId = "com.talkdsl." + Sanitize(projectName);
+        var standalone = EmissionModeHelpers.IsStandalone(mode);
+        var viewModelHost = standalone && StandaloneArchitectureHelpers.UsesViewModelHost(standaloneArch);
+        var appId = standalone
+            ? StandaloneKotlinBrand.AppIdFor(projectName)
+            : "com.talkdsl." + Sanitize(projectName);
+        var pkgRel = standalone
+            ? StandaloneKotlinBrand.JavaSourceRelativePath(projectName)
+            : Path.Combine("com", "talkdsl", "generated");
 
-        var srcDir = Path.Combine(androidDir, "app", "src", "main", "java", "com", "talkdsl", "generated");
+        // Drop stale package trees when switching Existing ↔ Standalone (or renaming the app).
+        // Otherwise Gradle can pick up an old com.talkdsl.generated MainActivity beside the new one.
+        var javaRoot = Path.Combine(androidDir, "app", "src", "main", "java");
+        if (Directory.Exists(javaRoot))
+        {
+            foreach (var stale in Directory.GetDirectories(javaRoot))
+            {
+                try { Directory.Delete(stale, recursive: true); }
+                catch { /* best-effort; next write still targets pkgRel */ }
+            }
+        }
+
+        var srcDir = Path.Combine(javaRoot, pkgRel);
         Directory.CreateDirectory(srcDir);
         Directory.CreateDirectory(Path.Combine(androidDir, "app", "src", "main", "res", "values"));
         Directory.CreateDirectory(Path.Combine(androidDir, "gradle", "wrapper"));
 
-        File.WriteAllText(Path.Combine(srcDir, $"{projectName}.kt"), AdaptKotlinSourceForAndroid(projectKtSource));
-        File.WriteAllText(Path.Combine(srcDir, "AppFactory.kt"), EmitAppFactory(classes));
-        File.WriteAllText(Path.Combine(srcDir, "MainActivity.kt"), EmitMainActivity(entryClass, projectName));
-        File.WriteAllText(Path.Combine(srcDir, "ComposeWidgets.kt"), EmitComposeWidgets());
+        string MaybeScrub(string text) =>
+            standalone ? StandaloneKotlinBrand.Scrub(text, projectName) : text;
+
+        if (kotlinFiles is { Count: > 0 })
+        {
+            foreach (var file in kotlinFiles)
+            {
+                var path = Path.Combine(srcDir, file.RelativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                var body = file.RelativePath.Equals("Runtime.kt", StringComparison.Ordinal)
+                    ? AdaptKotlinSourceForAndroid(file.Contents, projectName)
+                    : file.Contents;
+                File.WriteAllText(path, MaybeScrub(body));
+            }
+        }
+        else
+        {
+            File.WriteAllText(
+                Path.Combine(srcDir, $"{projectName}.kt"),
+                MaybeScrub(AdaptKotlinSourceForAndroid(projectKtSource, projectName)));
+        }
+
+        File.WriteAllText(Path.Combine(srcDir, "AppFactory.kt"), MaybeScrub(EmitAppFactory(classes)));
+        File.WriteAllText(
+            Path.Combine(srcDir, "MainActivity.kt"),
+            MaybeScrub(EmitMainActivity(entryClass, projectName, viewModelHost)));
+        File.WriteAllText(Path.Combine(srcDir, "ComposeWidgets.kt"), MaybeScrub(EmitComposeWidgets()));
         File.WriteAllText(Path.Combine(androidDir, "app", "src", "main", "AndroidManifest.xml"), EmitManifest(appId));
         File.WriteAllText(Path.Combine(androidDir, "app", "src", "main", "res", "values", "strings.xml"),
             $"<resources><string name=\"app_name\">{EscapeXml(projectName)}</string></resources>\n");
         File.WriteAllText(Path.Combine(androidDir, "settings.gradle.kts"), EmitSettings(projectName));
         File.WriteAllText(Path.Combine(androidDir, "build.gradle.kts"), EmitRootBuild());
-        File.WriteAllText(Path.Combine(androidDir, "app", "build.gradle.kts"), EmitAppBuild(appId));
+        File.WriteAllText(Path.Combine(androidDir, "app", "build.gradle.kts"), EmitAppBuild(appId, viewModelHost));
         File.WriteAllText(Path.Combine(androidDir, "gradle.properties"),
             "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nkotlin.code.style=official\n");
-        WriteLocalProperties(androidDir);
+        WriteLocalProperties(androidDir, scrubBanner: standalone);
         WriteGradleWrapper(androidDir);
     }
 
     /// <summary>
     /// Writes sdk.dir so Gradle works when ANDROID_HOME is unset (common for GUI-launched Deploy).
     /// </summary>
-    private static void WriteLocalProperties(string androidDir)
+    private static void WriteLocalProperties(string androidDir, bool scrubBanner = false)
     {
         var sdk = ResolveAndroidSdkPath();
         if (sdk is null)
             return;
         // Gradle local.properties uses forward slashes / escaped Windows paths.
         var sdkDir = sdk.Replace("\\", "/", StringComparison.Ordinal).Replace(":", "\\:", StringComparison.Ordinal);
+        var banner = scrubBanner
+            ? "## Local SDK path — do not commit.\n"
+            : "## Generated by TalkDSL — do not commit machine-specific paths.\n";
         File.WriteAllText(
             Path.Combine(androidDir, "local.properties"),
-            $"## Generated by TalkDSL — do not commit machine-specific paths.\nsdk.dir={sdkDir}\n");
+            $"{banner}sdk.dir={sdkDir}\n");
     }
 
     private static string? ResolveAndroidSdkPath()
@@ -88,7 +136,7 @@ public static class KotlinAndroidEmitter
     /// <summary>
     /// Android lacks java.net.http; rewrite JVM HTTP + DevInspector to HttpURLConnection / no-op stubs.
     /// </summary>
-    private static string AdaptKotlinSourceForAndroid(string source)
+    private static string AdaptKotlinSourceForAndroid(string source, string? projectName = null)
     {
         var s = source;
         s = s.Replace("import java.net.http.HttpClient\n", "", StringComparison.Ordinal);
@@ -101,17 +149,78 @@ public static class KotlinAndroidEmitter
             @"val httpClient: HttpClient = HttpClient\.newBuilder\(\)[\s\S]*?\.build\(\)\n",
             "");
 
-        // Replace TalkDSLHttp.get body.
-        s = RegexReplace(s,
-            @"object TalkDSLHttp \{[\s\S]*?\n\}\n\nsealed class TalkDSLCmd",
-            AndroidHttpObject + "\n\nsealed class TalkDSLCmd");
+        // Replace HTTP object (TalkDSL or Standalone-scrubbed names).
+        if (System.Text.RegularExpressions.Regex.IsMatch(
+                s, @"object TalkDSLHttp \{[\s\S]*?\n\}\n\nsealed class TalkDSLCmd"))
+        {
+            s = RegexReplace(s,
+                @"object TalkDSLHttp \{[\s\S]*?\n\}\n\nsealed class TalkDSLCmd",
+                AndroidHttpObject + "\n\nsealed class TalkDSLCmd");
+        }
+        else if (System.Text.RegularExpressions.Regex.IsMatch(
+                     s, @"object HttpBridge \{[\s\S]*?\n\}\n\nsealed class AppCmd"))
+        {
+            s = RegexReplace(s,
+                @"object HttpBridge \{[\s\S]*?\n\}\n\nsealed class AppCmd",
+                StandaloneKotlinBrand.Scrub(AndroidHttpObject, projectName) + "\n\nsealed class AppCmd");
+        }
 
         // Replace DevInspector with Android-safe stub (OkHttp-free; browser resume via LAN can come later).
-        s = RegexReplace(s,
-            @"object TalkDSLDevInspector \{[\s\S]*\}\s*\z",
-            AndroidDevInspectorStub);
+        // PureNative/Release omit the JVM inspector object — still emit the Android stub so
+        // MainActivity's connect() call compiles.
+        if (System.Text.RegularExpressions.Regex.IsMatch(
+                s,
+                @"object (TalkDSLDevInspector|DevInspector) \{[\s\S]*\}\s*\z",
+                System.Text.RegularExpressions.RegexOptions.Multiline))
+        {
+            s = RegexReplace(s,
+                @"object (TalkDSLDevInspector|DevInspector) \{[\s\S]*\}\s*\z",
+                AndroidDevInspectorStub);
+        }
+        else if (!s.Contains("object TalkDSLDevInspector", StringComparison.Ordinal)
+                 && !s.Contains("object DevInspector", StringComparison.Ordinal))
+        {
+            s = s.TrimEnd() + "\n\n" + AndroidDevInspectorStub;
+        }
+
+        // MainActivity may call ComposeView (Standalone). Ensure the MVU base declares it.
+        if (!RegexContainsComposeViewOnBase(s))
+            s = InjectAndroidComposeViewBase(s);
+
+        if (s.Contains("fun ComposeView(model:", StringComparison.Ordinal)
+            && !s.Contains("import androidx.compose.runtime.Composable", StringComparison.Ordinal))
+        {
+            s = System.Text.RegularExpressions.Regex.Replace(
+                s,
+                @"^(package\s+\S+)\n",
+                "$1\n\nimport androidx.compose.runtime.Composable\n",
+                System.Text.RegularExpressions.RegexOptions.Multiline);
+        }
 
         return s;
+    }
+
+    private static bool RegexContainsComposeViewOnBase(string s)
+        => System.Text.RegularExpressions.Regex.IsMatch(
+            s,
+            @"open class (TalkDSLMVUApp|MvuApp)[\s\S]*?fun ComposeView\(model:",
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+
+    private static string InjectAndroidComposeViewBase(string source)
+    {
+        const string needle = "open fun usesComposeView(): Boolean = false";
+        const string insert = """
+    open fun usesComposeView(): Boolean = false
+    @Composable
+    open fun ComposeView(model: Any?, dispatch: Any?) {
+    }
+""";
+        if (!source.Contains(needle, StringComparison.Ordinal))
+            return source;
+        // Avoid double-inject when Standalone already expanded the base.
+        if (RegexContainsComposeViewOnBase(source))
+            return source;
+        return source.Replace(needle, insert.TrimEnd() + "\n", StringComparison.Ordinal);
     }
 
     private static string RegexReplace(string input, string pattern, string replacement)
@@ -229,7 +338,16 @@ include("":app"")
 }
 ";
 
-    private static string EmitAppBuild(string appId) => $@"plugins {{
+    private static string EmitAppBuild(string appId, bool viewModelHost = false)
+    {
+        var vmDeps = viewModelHost
+            ? """
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+"""
+            : "";
+        return $@"plugins {{
     id(""com.android.application"")
     id(""org.jetbrains.kotlin.android"")
     id(""org.jetbrains.kotlin.plugin.compose"")
@@ -284,12 +402,13 @@ dependencies {{
     implementation(""androidx.compose.material3:material3"")
     implementation(""androidx.activity:activity-compose:1.9.3"")
     implementation(""androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"")
-    implementation(""com.google.android.gms:play-services-tasks:18.2.0"")
+{vmDeps}    implementation(""com.google.android.gms:play-services-tasks:18.2.0"")
     implementation(""com.google.android.gms:play-services-basement:18.5.0"")
     implementation(fileTree(mapOf(""dir"" to ""libs"", ""include"" to listOf(""*.aar"", ""*.jar""))))
     debugImplementation(""androidx.compose.ui:ui-tooling"")
 }}
 ";
+    }
 
     private static string EmitManifest(string appId) => $@"<?xml version=""1.0"" encoding=""utf-8""?>
 <manifest xmlns:android=""http://schemas.android.com/apk/res/android"">
@@ -313,7 +432,12 @@ dependencies {{
 </manifest>
 ";
 
-    private static string EmitMainActivity(string entryClass, string projectName) => $@"package com.talkdsl.generated
+    private static string EmitMainActivity(string entryClass, string projectName, bool viewModelHost = false)
+    {
+        var rootCall = viewModelHost
+            ? $"{entryClass}Screen()"
+            : $"TalkDSLRoot(entryApp = \"{entryClass}\")";
+        var mainOnly = $@"package com.talkdsl.generated
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -372,11 +496,17 @@ class MainActivity : ComponentActivity() {{
         }}
         setContent {{
             MaterialTheme {{
-                TalkDSLRoot(entryApp = ""{entryClass}"")
+                {rootCall}
             }}
         }}
     }}
 }}
+";
+        if (viewModelHost)
+            return mainOnly;
+
+        // MVU / widget host — append TalkDSLRoot (scrubbed to AppRoot in Standalone).
+        return mainOnly + $@"
 
 @Composable
 fun TalkDSLRoot(entryApp: String) {{
@@ -433,10 +563,16 @@ fun TalkDSLRoot(entryApp: String) {{
                 .weight(1f)
                 .fillMaxWidth()
         ) {{
-            val root = tree
-            if (root != null) {{
+            if (app.usesComposeView()) {{
                 CompositionLocalProvider(LocalTalkDSLStatusInset provides true) {{
-                    TalkDSLNavPageHost(root) {{ refresh() }}
+                    app.ComposeView(model) {{ msg -> store.dispatch(msg) }}
+                }}
+            }} else {{
+                val root = tree
+                if (root != null) {{
+                    CompositionLocalProvider(LocalTalkDSLStatusInset provides true) {{
+                        TalkDSLNavPageHost(root) {{ refresh() }}
+                    }}
                 }}
             }}
         }}
@@ -445,6 +581,7 @@ fun TalkDSLRoot(entryApp: String) {{
 }}
 
 ";
+    }
 
     private static string EmitAppFactory(IReadOnlyList<ClassNode> classes)
     {

@@ -4,6 +4,7 @@ using St2Native.Core.Ast;
 using St2Native.Core.Emitters;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Parsing;
+using St2Native.Core.Primitives;
 using St2Native.Core.Project;
 // NativeEmissionMode lives in Emitters.
 
@@ -19,7 +20,17 @@ public class SmalltalkWorkspace
     public ResolvedProjectSpec? LastResolvedSpec { get; private set; }
     public SelectorMapper Mapper { get; }
     public SmalltalkInterpreter Interpreter { get; }
+    public CanonicalPrimitiveCatalog PrimitiveCatalog => CanonicalPrimitiveCatalog.FromInteropConfig(Mapper.Config);
     public NativeEmissionMode EmissionMode { get; set; } = NativeEmissionMode.Existing;
+
+    /// <summary>
+    /// When <see cref="EmissionMode"/> is <see cref="NativeEmissionMode.Standalone"/>,
+    /// which Kotlin handoff shape to emit (MVU, ViewModel, or UDF reducer).
+    /// </summary>
+    public StandaloneArchitecture StandaloneArchitecture { get; set; } = StandaloneArchitecture.Mvu;
+
+    public IReadOnlyList<PrimitiveValidationDiagnostic> ValidatePrimitives()
+        => PrimitiveContractValidator.ValidateMethods(AllMethods, PrimitiveCatalog);
     private string _loadedSourceStamp = "";
 
     public SmalltalkWorkspace(string projectRoot)
@@ -312,22 +323,79 @@ public class SmalltalkWorkspace
         Directory.CreateDirectory(csharpDir);
         Directory.CreateDirectory(desktopDir);
 
-        var swiftEmitter = new SwiftEmitter(Mapper, EmissionMode);
-        var kotlinEmitter = new KotlinEmitter(Mapper, EmissionMode);
+        var swiftEmitter = new SwiftEmitter(Mapper, EmissionMode, StandaloneArchitecture);
+        var kotlinEmitter = new KotlinEmitter(Mapper, EmissionMode, StandaloneArchitecture);
         var csharpEmitter = new CSharpEmitter(Mapper, EmissionMode);
         var desktopEmitter = new CSharpDesktopEmitter(Mapper, EmissionMode);
         var iosSwiftBridges = CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "iOS"), "*.swift", swiftDir);
         CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "Windows"), "*.cs", csharpDir);
         CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "Windows"), "*.cs", desktopDir);
 
-        File.WriteAllText(Path.Combine(swiftDir, $"{outFolderName}.swift"), swiftEmitter.Emit(targetClasses, targetMethods, resolved));
-        File.WriteAllText(Path.Combine(swiftDir, "main.swift"), swiftEmitter.EmitMainSwift(targetClasses, resolved));
-        if (resolved is not null)
-            File.WriteAllText(Path.Combine(swiftDir, "Package.swift"), swiftEmitter.EmitPackageSwift(resolved, ProjectRoot, swiftDir, iosSwiftBridges));
+        var swiftFiles = EmissionModeHelpers.IsStandalone(EmissionMode)
+            ? swiftEmitter.EmitFiles(targetClasses, targetMethods, resolved)
+            : Array.Empty<SwiftEmitFile>();
+        if (swiftFiles.Count > 0)
+        {
+            foreach (var stale in Directory.EnumerateFiles(swiftDir, "*.swift", SearchOption.AllDirectories))
+            {
+                try { File.Delete(stale); } catch { /* best-effort */ }
+            }
+            foreach (var file in swiftFiles)
+            {
+                var path = Path.Combine(swiftDir, file.RelativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, file.Contents);
+            }
+        }
+        else
+        {
+            File.WriteAllText(Path.Combine(swiftDir, $"{outFolderName}.swift"),
+                swiftEmitter.Emit(targetClasses, targetMethods, resolved));
+        }
 
-        var kotlinAppSource = kotlinEmitter.Emit(targetClasses, targetMethods, resolved);
-        File.WriteAllText(Path.Combine(kotlinDir, $"{outFolderName}.kt"), kotlinAppSource);
-        File.WriteAllText(Path.Combine(kotlinDir, "Main.kt"), kotlinEmitter.EmitMainKt(targetClasses, resolved));
+        var mainSwift = swiftEmitter.EmitMainSwift(targetClasses, resolved);
+        if (EmissionModeHelpers.IsStandalone(EmissionMode))
+            mainSwift = StandaloneSwiftBrand.Scrub(mainSwift, resolved?.Definition.Name);
+        File.WriteAllText(Path.Combine(swiftDir, "main.swift"), mainSwift);
+        if (resolved is not null)
+        {
+            File.WriteAllText(
+                Path.Combine(swiftDir, "Package.swift"),
+                swiftEmitter.EmitPackageSwift(
+                    resolved, ProjectRoot, swiftDir, iosSwiftBridges,
+                    standaloneMultiFile: swiftFiles.Count > 0));
+        }
+
+        var kotlinFiles = EmissionModeHelpers.IsStandalone(EmissionMode)
+            ? kotlinEmitter.EmitFiles(targetClasses, targetMethods, resolved)
+            : Array.Empty<KotlinEmitFile>();
+        var kotlinAppSource = kotlinFiles.Count > 0
+            ? StandaloneKotlinFileBundle.JoinForPreview(kotlinFiles)
+            : kotlinEmitter.Emit(targetClasses, targetMethods, resolved);
+
+        if (kotlinFiles.Count > 0)
+        {
+            // Clear prior monolith / stale splits so the package matches this emit.
+            foreach (var stale in Directory.EnumerateFiles(kotlinDir, "*.kt", SearchOption.AllDirectories))
+            {
+                try { File.Delete(stale); } catch { /* best-effort */ }
+            }
+            foreach (var file in kotlinFiles)
+            {
+                var path = Path.Combine(kotlinDir, file.RelativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, file.Contents);
+            }
+        }
+        else
+        {
+            File.WriteAllText(Path.Combine(kotlinDir, $"{outFolderName}.kt"), kotlinAppSource);
+        }
+
+        var mainKt = kotlinEmitter.EmitMainKt(targetClasses, resolved);
+        if (EmissionModeHelpers.IsStandalone(EmissionMode))
+            mainKt = StandaloneKotlinBrand.Scrub(mainKt, resolved?.Definition.Name);
+        File.WriteAllText(Path.Combine(kotlinDir, "Main.kt"), mainKt);
         if (resolved is not null)
         {
             File.WriteAllText(Path.Combine(kotlinDir, "build.gradle.kts"), kotlinEmitter.EmitBuildGradleKts(resolved, ProjectRoot, kotlinDir));
@@ -336,7 +404,14 @@ public class SmalltalkWorkspace
 
         var kotlinAndroidDir = Path.Combine(baseOut, "KotlinAndroid");
         Directory.CreateDirectory(kotlinAndroidDir);
-        KotlinAndroidEmitter.WriteProject(kotlinAndroidDir, kotlinAppSource, targetClasses, resolved);
+        KotlinAndroidEmitter.WriteProject(
+            kotlinAndroidDir,
+            kotlinAppSource,
+            targetClasses,
+            resolved,
+            EmissionMode,
+            StandaloneArchitecture,
+            kotlinFiles);
         CopyAndroidPlatformArtifacts(kotlinAndroidDir);
 
         // iOS device host scaffold (Xcode project generated next to shared Swift sources).
@@ -557,7 +632,7 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
-        return new SwiftEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
+        return new SwiftEmitter(Mapper, EmissionMode, StandaloneArchitecture).Emit(cls, mth, resolved);
     }
 
     public string EmitKotlin()
@@ -565,7 +640,7 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
-        return new KotlinEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
+        return new KotlinEmitter(Mapper, EmissionMode, StandaloneArchitecture).Emit(cls, mth, resolved);
     }
 
     public string EmitCSharp()

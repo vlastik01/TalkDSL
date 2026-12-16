@@ -141,15 +141,35 @@ if (args.Length >= 3 && args[0] == "eval")
 }
 
 var emissionMode = NativeEmissionMode.Existing;
+var standaloneArch = StandaloneArchitecture.Mvu;
 var positionalArgs = new List<string>();
-foreach (var arg in args)
+for (var i = 0; i < args.Length; i++)
 {
+    var arg = args[i];
     if (arg is "--pure-native")
         emissionMode = NativeEmissionMode.PureNative;
     else if (arg is "--release")
         emissionMode = NativeEmissionMode.Release;
+    else if (arg is "--standalone")
+        emissionMode = NativeEmissionMode.Standalone;
     else if (arg is "--existing" or "--debug")
         emissionMode = NativeEmissionMode.Existing;
+    else if (arg is "--arch" or "--architecture")
+    {
+        if (i + 1 >= args.Length)
+        {
+            Console.Error.WriteLine("Usage: --arch mvu|viewmodel|udf");
+            return 1;
+        }
+        i++;
+        if (!StandaloneArchitectureHelpers.TryParse(args[i], out standaloneArch))
+        {
+            Console.Error.WriteLine($"Unknown architecture '{args[i]}'. Use mvu, viewmodel, or udf.");
+            return 1;
+        }
+        // Choosing an arch implies Standalone handoff.
+        emissionMode = NativeEmissionMode.Standalone;
+    }
     else
         positionalArgs.Add(arg);
 }
@@ -163,9 +183,15 @@ if (!Directory.Exists(samplePath))
 
 var workspace = new SmalltalkWorkspace(samplePath)
 {
-    EmissionMode = emissionMode
+    EmissionMode = emissionMode,
+    StandaloneArchitecture = standaloneArch
 };
 Console.WriteLine($"[st2native] EmissionMode = {workspace.EmissionMode}");
+if (emissionMode == NativeEmissionMode.Standalone)
+{
+    Console.WriteLine("[st2native] Standalone applies to this whole workspace (any entry project).");
+    Console.WriteLine($"[st2native] StandaloneArchitecture = {workspace.StandaloneArchitecture}");
+}
 
 if (positionalArgs.Count >= 2)
 {

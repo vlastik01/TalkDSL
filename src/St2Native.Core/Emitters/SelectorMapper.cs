@@ -17,6 +17,12 @@ public class SelectorMappingRule
 {
     [JsonPropertyName("receiverType")] public string ReceiverType { get; set; } = string.Empty;
     [JsonPropertyName("selector")] public string Selector { get; set; } = string.Empty;
+    [JsonPropertyName("qualifiedName")] public string? QualifiedName { get; set; }
+    [JsonPropertyName("isPure")] public bool? IsPure { get; set; }
+    [JsonPropertyName("executionMode")] public string? ExecutionMode { get; set; }
+    [JsonPropertyName("inputTypes")] public List<string>? InputTypes { get; set; }
+    [JsonPropertyName("outputType")] public string? OutputType { get; set; }
+    [JsonPropertyName("errorKinds")] public List<string>? ErrorKinds { get; set; }
     [JsonPropertyName("swiftTemplate")] public string? SwiftTemplate { get; set; }
     [JsonPropertyName("kotlinTemplate")] public string? KotlinTemplate { get; set; }
     [JsonPropertyName("csharpTemplate")] public string? CSharpTemplate { get; set; }

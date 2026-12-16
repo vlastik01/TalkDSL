@@ -1,5 +1,6 @@
 using System.Text;
 using St2Native.Core.Ast;
+using St2Native.Core.Primitives;
 using St2Native.Core.Project;
 
 namespace St2Native.Core.Emitters;
@@ -18,6 +19,9 @@ public class CSharpEmitter
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
     {
+        var primitiveCatalog = CanonicalPrimitiveCatalog.FromInteropConfig(_mapper.Config);
+        PrimitiveContractValidator.ValidateOrThrow(methods, primitiveCatalog);
+
         var sb = new StringBuilder();
         if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
         {
@@ -31,6 +35,7 @@ public class CSharpEmitter
         sb.AppendLine("using System.Collections.Generic;");
         sb.AppendLine("using System.Linq;");
         sb.AppendLine("using System.Net.Http;");
+        sb.AppendLine("using System.Text;");
         sb.AppendLine("using System.Threading;");
         sb.AppendLine("using System.Threading.Tasks;");
         sb.AppendLine();
@@ -40,7 +45,7 @@ public class CSharpEmitter
         _releaseMessages = EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
             ? ReleaseMessageCatalog.Collect(methods)
             : null;
-        EmitRuntime(sb);
+        EmitRuntime(sb, primitiveCatalog);
         if (_releaseMessages is not null)
             ReleaseMessageCatalog.EmitCSharp(sb, _releaseMessages);
 
@@ -165,6 +170,7 @@ public class CSharpEmitter
         sb.AppendLine("using System.Collections.Generic;");
         sb.AppendLine("using System.Linq;");
         sb.AppendLine("using System.Net.Http;");
+        sb.AppendLine("using System.Text;");
         sb.AppendLine("using System.Threading;");
         sb.AppendLine("using System.Threading.Tasks;");
         sb.AppendLine();
@@ -308,7 +314,7 @@ public class CSharpEmitter
         return sb.ToString();
     }
 
-    private static void EmitRuntime(StringBuilder sb)
+    private static void EmitRuntime(StringBuilder sb, CanonicalPrimitiveCatalog primitiveCatalog)
     {
         sb.AppendLine("// =========================================================================");
         sb.AppendLine("// TalkDSL C# NativeAOT Runtime");
@@ -329,6 +335,7 @@ public class CSharpEmitter
         sb.AppendLine();
 
         CSharpCodegenHelpers.EmitSharedRuntimeClasses(sb);
+        AppIrPrimitiveLoweringEmitter.EmitCSharp(sb, primitiveCatalog);
 
         sb.AppendLine("""
 

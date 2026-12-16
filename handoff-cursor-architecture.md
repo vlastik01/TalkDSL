@@ -11,16 +11,16 @@
 ## Check-Off Implementation Task List
 
 ### Phase 1: Cursor Guardrails, Rules & Skills Setup
-- [ ] Create `.cursor/rules/talkdsl-core.mdc` with `alwaysApply: true` defining TalkDSL syntax boundaries, closed-world constraints, and build verification commands.
-- [ ] Create `.cursor/rules/talkdsl-appir-primitives.mdc` scoped to `**/AppIr/**` and `**/Primitives/**` enforcing canonical primitive schemas and Native AOT safety.
-- [ ] Create `.cursor/skills/talkdsl-new-primitive/SKILL.md` to standardize adding new primitives end-to-end across `AppIr`, Roslyn analyzers, and C#/Swift/Kotlin emitters.
+- [x] Create `.cursor/rules/talkdsl-core.mdc` with `alwaysApply: true` defining TalkDSL syntax boundaries, closed-world constraints, and build verification commands.
+- [x] Create `.cursor/rules/talkdsl-appir-primitives.mdc` scoped to `**/AppIr/**` and `**/Primitives/**` enforcing canonical primitive schemas and Native AOT safety.
+- [x] Create `.cursor/skills/talkdsl-new-primitive/SKILL.md` to standardize adding new primitives end-to-end across `AppIr`, Roslyn analyzers, and C#/Swift/Kotlin emitters.
 
 ### Phase 2: Canonical `AppIr` Primitive Contract & Type Normalization
-- [ ] Audit existing `AppIr` primitive definitions and replace any C#-specific types (`Task<T>`, `HttpResponseMessage`, `ReadOnlySpan<char>`, raw `Exception`) with canonical IR schema types (`Int64`, `Float64`, `String`, `Bytes`, `Optional<T>`, `Result<T, E>`).
-- [ ] Ensure every primitive contract explicitly declares `QualifiedName`, `IsPure` (`bool`), `ExecutionMode` (`Sync` | `Async` | `EventStream`), `InputSchema`, `OutputSchema`, and a closed `ErrorKind` enum.
-- [ ] Add compile-time validation in the TalkDSL compiler verifying primitive arity, parameter types, and `IsPure` compatibility before target emission.
-- [ ] Verify Native AOT C# emitter outputs zero `System.Reflection`, `dynamic`, or `Activator.CreateInstance` calls for primitive bindings.
-- [ ] Verify Swift and Kotlin emitters generate idiomatic value types (`Optional`, `Result` / sealed classes) matching the canonical `AppIr` contract.
+- [x] Audit existing `AppIr` primitive definitions and replace any C#-specific types (`Task<T>`, `HttpResponseMessage`, `ReadOnlySpan<char>`, raw `Exception`) with canonical IR schema types (`Int64`, `Float64`, `String`, `Bytes`, `Optional<T>`, `Result<T, E>`).
+- [x] Ensure every primitive contract explicitly declares `QualifiedName`, `IsPure` (`bool`), `ExecutionMode` (`Sync` | `Async` | `EventStream`), `InputSchema`, `OutputSchema`, and a closed `ErrorKind` enum.
+- [x] Add compile-time validation in the TalkDSL compiler verifying primitive arity, parameter types, and `IsPure` compatibility before target emission.
+- [x] Verify Native AOT C# emitter outputs zero `System.Reflection`, `dynamic`, or `Activator.CreateInstance` calls for primitive bindings.
+- [x] Verify Swift and Kotlin emitters generate idiomatic value types (`Optional`, `Result` / sealed classes) matching the canonical `AppIr` contract.
 
 ### Phase 3: Roslyn Analyzers (`TDSL001`–`TDSL004`) & Source Mapping
 - [ ] Emit internal compiler marker attributes (`[TalkDslRender]`, `[TalkDslUpdate]`, `[TalkDslPure]`, `[TalkDslPrimitive(IsPure = ...)]`) on lowered C# methods.

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
 using St2Native.Core.Parsing;
+using St2Native.Core.Primitives;
 using St2Native.Core.Project;
 using St2Native.Core.Workspace;
 
@@ -12,7 +13,9 @@ public class KotlinEmitter
 {
     private readonly SelectorMapper _mapper;
     private readonly NativeEmissionMode _mode;
+    private readonly StandaloneArchitecture _standaloneArch;
     private IReadOnlyList<string>? _releaseMessages;
+    private Dictionary<string, StandaloneMvuAnalyzer.AppShape>? _standaloneShapes;
 
     private static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
     {
@@ -28,6 +31,8 @@ public class KotlinEmitter
         "column:", "columns:", "columnWidths:", "aspect:", "characterSpacing:", "progress:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
         "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
+        // DockPanel stretch — was falling through to reflective ssSend.
+        "fillHeight:", "fillWidth:",
         // BugBoard (BugSweeper) — remigrate: BuiltInClassCatalog + BundledResolvedGaps/BugBoard.md
         "rows:", "cols:", "bugs:", "boardKey:", "boardGeneration:",
         "onFlagged:", "onStarted:", "onEnded:"
@@ -35,7 +40,7 @@ public class KotlinEmitter
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
     {
-        "bold", "italic", "aspectFit", "searchBar"
+        "bold", "italic", "aspectFit", "searchBar", "fillHeight", "fillWidth"
     };
 
     private static readonly HashSet<string> KotlinKeywords = new(StringComparer.Ordinal)
@@ -46,14 +51,172 @@ public class KotlinEmitter
         "var", "when", "while"
     };
 
-    public KotlinEmitter(SelectorMapper mapper, NativeEmissionMode mode = NativeEmissionMode.Existing)
+    public KotlinEmitter(
+        SelectorMapper mapper,
+        NativeEmissionMode mode = NativeEmissionMode.Existing,
+        StandaloneArchitecture standaloneArch = StandaloneArchitecture.Mvu)
     {
         _mapper = mapper;
         _mode = mode;
+        _standaloneArch = standaloneArch;
     }
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
     {
+        if (EmissionModeHelpers.IsStandalone(_mode))
+            return StandaloneKotlinFileBundle.JoinForPreview(EmitFiles(classes, methods, spec));
+        return EmitMonolith(classes, methods, spec);
+    }
+
+    /// <summary>
+    /// Standalone multi-file package. Empty when not in <see cref="NativeEmissionMode.Standalone"/>.
+    /// </summary>
+    public IReadOnlyList<KotlinEmitFile> EmitFiles(
+        IReadOnlyList<ClassNode> classes,
+        IReadOnlyList<MethodNode> methods,
+        ResolvedProjectSpec? spec = null)
+    {
+        if (!EmissionModeHelpers.IsStandalone(_mode))
+            return Array.Empty<KotlinEmitFile>();
+
+        var primitiveCatalog = CanonicalPrimitiveCatalog.FromInteropConfig(_mapper.Config);
+        PrimitiveContractValidator.ValidateOrThrow(methods, primitiveCatalog);
+        _standaloneShapes = StandaloneMvuAnalyzer.AnalyzeAll(classes, methods);
+        _releaseMessages = ReleaseMessageCatalog.Collect(methods);
+
+        var libs = spec?.RequiredLibraries ?? _mapper.Config.Libraries;
+        var libImports = libs.Where(l => l.Kind == "kmp-gradle").SelectMany(l => l.Imports)
+            .Distinct(StringComparer.Ordinal).ToList();
+        var hasOfflineSyncImport = libImports.Any(i =>
+            i.Equals("com.talkdsl.sync.OfflineSyncEngine", StringComparison.Ordinal) ||
+            i.EndsWith(".OfflineSyncEngine", StringComparison.Ordinal));
+        var projectName = spec?.Definition.Name;
+        var files = new List<KotlinEmitFile>();
+
+        // Runtime.kt
+        {
+            var sb = new StringBuilder();
+            AppendPackageAndImports(sb, compose: true, viewModel: false, libImports, hasOfflineSyncImport);
+            EmitKotlinRuntime(sb, includeFallbackOfflineSyncEngine: !hasOfflineSyncImport, standaloneCompose: true);
+            AppIrPrimitiveLoweringEmitter.EmitKotlin(sb, primitiveCatalog);
+            files.Add(ScrubFile("Runtime.kt", sb, projectName));
+        }
+
+        // Msg — public for MVU/UDF; internal-only bridge for ViewModel (not a handoff type).
+        if (_standaloneShapes.Count > 0)
+        {
+            var merged = StandaloneKotlinEmit.MergedMessages(_standaloneShapes.Values);
+            if (merged.Count > 0)
+            {
+                var viewModelHidesMsg = _standaloneArch == StandaloneArchitecture.ViewModel;
+                var sb = new StringBuilder();
+                AppendPackageAndImports(sb, compose: false, viewModel: false, libImports: null, hasOfflineSyncImport: false);
+                StandaloneKotlinEmit.EmitMsg(sb, merged, internalApi: viewModelHidesMsg);
+                var msgPath = viewModelHidesMsg ? "internal/Msg.kt" : "Msg.kt";
+                files.Add(ScrubFile(msgPath, sb, projectName));
+            }
+        }
+
+        // model/<App>Model.kt
+        foreach (var shape in _standaloneShapes.Values.OrderBy(s => s.ClassName, StringComparer.Ordinal))
+        {
+            var sb = new StringBuilder();
+            AppendPackageAndImports(sb, compose: false, viewModel: false, libImports: null, hasOfflineSyncImport: false);
+            StandaloneKotlinEmit.EmitModel(sb, shape);
+            files.Add(ScrubFile(
+                $"model/{StandaloneMvuAnalyzer.ModelTypeName(shape.ClassName)}.kt", sb, projectName));
+        }
+
+        var workspaceClassNames = classes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var filteredClasses = classes
+            .Where(c => c.Platform is not (TargetPlatform.iOS or TargetPlatform.macOS or TargetPlatform.Windows))
+            .ToList();
+
+        foreach (var cls in filteredClasses)
+        {
+            var needsCompose = cls.SuperclassName == "SmalltalkMVUApp";
+            var sb = new StringBuilder();
+            AppendPackageAndImports(sb, compose: needsCompose, viewModel: false, libImports, hasOfflineSyncImport);
+            EmitOneClass(sb, classes, methods, cls, workspaceClassNames);
+            files.Add(ScrubFile($"{cls.Name}.kt", sb, projectName));
+        }
+
+        if (StandaloneArchitectureHelpers.UsesViewModelHost(_standaloneArch))
+        {
+            foreach (var shape in _standaloneShapes.Values.OrderBy(s => s.ClassName, StringComparer.Ordinal))
+            {
+                var sb = new StringBuilder();
+                AppendPackageAndImports(sb, compose: true, viewModel: true, libImports: null, hasOfflineSyncImport: false);
+                sb.AppendLine(_standaloneArch == StandaloneArchitecture.ViewModel
+                    ? "// Architecture: ViewModel + StateFlow (team choice)"
+                    : "// Architecture: UDF reducer + ViewModel.dispatch (team choice)");
+                sb.AppendLine();
+                StandaloneKotlinArchEmit.EmitOneApp(sb, shape, methods, _standaloneArch);
+                files.Add(ScrubFile($"{shape.ClassName}ViewModel.kt", sb, projectName));
+            }
+        }
+
+        return files;
+    }
+
+    private static KotlinEmitFile ScrubFile(string relativePath, StringBuilder sb, string? projectName)
+        => new(relativePath.Replace('\\', '/'), StandaloneKotlinBrand.Scrub(sb.ToString(), projectName));
+
+    private void AppendPackageAndImports(
+        StringBuilder sb,
+        bool compose,
+        bool viewModel,
+        IReadOnlyList<string>? libImports,
+        bool hasOfflineSyncImport)
+    {
+        sb.AppendLine("package com.talkdsl.generated");
+        sb.AppendLine();
+        sb.AppendLine("import java.net.URI");
+        sb.AppendLine("import java.net.http.HttpClient");
+        sb.AppendLine("import java.net.http.HttpRequest");
+        sb.AppendLine("import java.net.http.HttpResponse");
+        sb.AppendLine("import java.time.Duration");
+        sb.AppendLine("import java.util.UUID");
+        sb.AppendLine("import java.util.concurrent.CancellationException");
+        sb.AppendLine("import java.util.concurrent.CompletableFuture");
+        sb.AppendLine("import java.util.concurrent.CompletionException");
+        sb.AppendLine("import java.util.concurrent.ConcurrentHashMap");
+        sb.AppendLine("import java.util.concurrent.Executors");
+        sb.AppendLine("import java.util.concurrent.ScheduledExecutorService");
+        sb.AppendLine("import java.util.concurrent.TimeUnit");
+        sb.AppendLine("import java.util.concurrent.atomic.AtomicBoolean");
+        if (compose)
+        {
+            sb.AppendLine("import androidx.compose.foundation.clickable");
+            sb.AppendLine("import androidx.compose.foundation.layout.Arrangement");
+            sb.AppendLine("import androidx.compose.foundation.layout.Column");
+            sb.AppendLine("import androidx.compose.foundation.layout.Row");
+            sb.AppendLine("import androidx.compose.foundation.layout.padding");
+            sb.AppendLine("import androidx.compose.material3.Button");
+            sb.AppendLine("import androidx.compose.material3.Text");
+            sb.AppendLine("import androidx.compose.runtime.Composable");
+            sb.AppendLine("import androidx.compose.ui.Modifier");
+            sb.AppendLine("import androidx.compose.ui.text.font.FontWeight");
+            sb.AppendLine("import androidx.compose.ui.unit.dp");
+            sb.AppendLine("import androidx.compose.ui.unit.sp");
+        }
+        if (viewModel)
+            StandaloneKotlinArchEmit.EmitImports(sb, _standaloneArch);
+        if (libImports is not null)
+        {
+            foreach (var imp in libImports)
+                sb.AppendLine($"import {imp}");
+        }
+        else if (hasOfflineSyncImport)
+            sb.AppendLine("import com.talkdsl.sync.OfflineSyncEngine");
+        sb.AppendLine();
+    }
+
+    private string EmitMonolith(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec)
+    {
+        var primitiveCatalog = CanonicalPrimitiveCatalog.FromInteropConfig(_mapper.Config);
+        PrimitiveContractValidator.ValidateOrThrow(methods, primitiveCatalog);
+
         var sb = new StringBuilder();
         if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
         {
@@ -77,6 +240,21 @@ public class KotlinEmitter
         sb.AppendLine("import java.util.concurrent.ScheduledExecutorService");
         sb.AppendLine("import java.util.concurrent.TimeUnit");
         sb.AppendLine("import java.util.concurrent.atomic.AtomicBoolean");
+        if (EmissionModeHelpers.ShouldEmitComposeViews(_mode))
+        {
+            sb.AppendLine("import androidx.compose.foundation.clickable");
+            sb.AppendLine("import androidx.compose.foundation.layout.Arrangement");
+            sb.AppendLine("import androidx.compose.foundation.layout.Column");
+            sb.AppendLine("import androidx.compose.foundation.layout.Row");
+            sb.AppendLine("import androidx.compose.foundation.layout.padding");
+            sb.AppendLine("import androidx.compose.material3.Button");
+            sb.AppendLine("import androidx.compose.material3.Text");
+            sb.AppendLine("import androidx.compose.runtime.Composable");
+            sb.AppendLine("import androidx.compose.ui.Modifier");
+            sb.AppendLine("import androidx.compose.ui.text.font.FontWeight");
+            sb.AppendLine("import androidx.compose.ui.unit.dp");
+            sb.AppendLine("import androidx.compose.ui.unit.sp");
+        }
         sb.AppendLine();
 
         var libs = spec?.RequiredLibraries ?? _mapper.Config.Libraries;
@@ -95,11 +273,20 @@ public class KotlinEmitter
             i.Equals("com.talkdsl.sync.OfflineSyncEngine", StringComparison.Ordinal) ||
             i.EndsWith(".OfflineSyncEngine", StringComparison.Ordinal));
 
-        EmitKotlinRuntime(sb, includeFallbackOfflineSyncEngine: !hasOfflineSyncImport);
+        EmitKotlinRuntime(
+            sb,
+            includeFallbackOfflineSyncEngine: !hasOfflineSyncImport,
+            standaloneCompose: EmissionModeHelpers.ShouldEmitComposeViews(_mode));
+        AppIrPrimitiveLoweringEmitter.EmitKotlin(sb, primitiveCatalog);
+        _standaloneShapes = EmissionModeHelpers.ShouldEmitTypedMvu(_mode)
+            ? StandaloneMvuAnalyzer.AnalyzeAll(classes, methods)
+            : null;
         _releaseMessages = EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
             ? ReleaseMessageCatalog.Collect(methods)
             : null;
-        if (_releaseMessages is not null)
+        if (_standaloneShapes is not null && _standaloneShapes.Count > 0)
+            StandaloneKotlinEmit.EmitModelsAndMessages(sb, _standaloneShapes);
+        else if (_releaseMessages is not null)
             ReleaseMessageCatalog.EmitKotlin(sb, _releaseMessages);
 
         var workspaceClassNames = classes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
@@ -108,52 +295,7 @@ public class KotlinEmitter
             .ToList();
 
         foreach (var cls in filteredClasses)
-        {
-            var baseType = cls.SuperclassName switch
-            {
-                "SmalltalkMVUApp" => "TalkDSLMVUApp",
-                "SmalltalkObject" or "" => "TalkDSLObject",
-                _ => cls.SuperclassName
-            };
-
-            if (EmissionModeHelpers.ShouldEmitSourceMaps(_mode))
-                sb.AppendLine($"// Source: {Path.GetFileName(cls.FilePath)}:{Math.Max(1, cls.StartLine)}");
-            sb.AppendLine($"open class {cls.Name} : {baseType}() {{");
-
-            var ivars = CollectAllInstanceVariables(classes, cls);
-            foreach (var ivar in cls.InstanceVariables)
-                sb.AppendLine($"    var {EscapeKotlinIdent(ivar)}: Any? = null");
-
-            var clsMethods = methods
-                .Where(m => m.ClassName == cls.Name &&
-                            m.Platform is TargetPlatform.Shared or TargetPlatform.Android)
-                .GroupBy(m => (m.Selector, m.IsClassSide))
-                .Select(g => g.FirstOrDefault(m => m.Platform == TargetPlatform.Android)
-                          ?? g.First())
-                .ToList();
-
-            var instanceMethods = clsMethods.Where(m => !m.IsClassSide).ToList();
-            var classSideMethods = clsMethods.Where(m => m.IsClassSide).ToList();
-
-            foreach (var m in instanceMethods)
-            {
-                EmitMethod(sb, classes, methods, cls, m, workspaceClassNames, ivars, indent: "    ", isCompanion: false);
-            }
-
-            if (classSideMethods.Count > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine("    companion object {");
-                foreach (var m in classSideMethods)
-                {
-                    EmitMethod(sb, classes, methods, cls, m, workspaceClassNames, ivars, indent: "        ", isCompanion: true);
-                }
-                sb.AppendLine("    }");
-            }
-
-            sb.AppendLine("}");
-            sb.AppendLine();
-        }
+            EmitOneClass(sb, classes, methods, cls, workspaceClassNames);
 
         if (EmissionModeHelpers.ShouldEmitInspectorHooks(_mode))
         {
@@ -202,6 +344,55 @@ object TalkDSLDevInspector {
         return sb.ToString();
     }
 
+    private void EmitOneClass(
+        StringBuilder sb,
+        IReadOnlyList<ClassNode> classes,
+        IReadOnlyList<MethodNode> methods,
+        ClassNode cls,
+        HashSet<string> workspaceClassNames)
+    {
+        var baseType = cls.SuperclassName switch
+        {
+            "SmalltalkMVUApp" => "TalkDSLMVUApp",
+            "SmalltalkObject" or "" => "TalkDSLObject",
+            _ => cls.SuperclassName
+        };
+
+        if (EmissionModeHelpers.ShouldEmitSourceMaps(_mode))
+            sb.AppendLine($"// Source: {Path.GetFileName(cls.FilePath)}:{Math.Max(1, cls.StartLine)}");
+        sb.AppendLine($"open class {cls.Name} : {baseType}() {{");
+
+        var ivars = CollectAllInstanceVariables(classes, cls);
+        foreach (var ivar in cls.InstanceVariables)
+            sb.AppendLine($"    var {EscapeKotlinIdent(ivar)}: Any? = null");
+
+        var clsMethods = methods
+            .Where(m => m.ClassName == cls.Name &&
+                        m.Platform is TargetPlatform.Shared or TargetPlatform.Android)
+            .GroupBy(m => (m.Selector, m.IsClassSide))
+            .Select(g => g.FirstOrDefault(m => m.Platform == TargetPlatform.Android)
+                      ?? g.First())
+            .ToList();
+
+        var instanceMethods = clsMethods.Where(m => !m.IsClassSide).ToList();
+        var classSideMethods = clsMethods.Where(m => m.IsClassSide).ToList();
+
+        foreach (var m in instanceMethods)
+            EmitMethod(sb, classes, methods, cls, m, workspaceClassNames, ivars, indent: "    ", isCompanion: false);
+
+        if (classSideMethods.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("    companion object {");
+            foreach (var m in classSideMethods)
+                EmitMethod(sb, classes, methods, cls, m, workspaceClassNames, ivars, indent: "        ", isCompanion: true);
+            sb.AppendLine("    }");
+        }
+
+        sb.AppendLine("}");
+        sb.AppendLine();
+    }
+
     private void EmitMethod(
         StringBuilder sb,
         IReadOnlyList<ClassNode> classes,
@@ -232,6 +423,42 @@ object TalkDSLDevInspector {
             return;
         }
 
+        StandaloneMvuAnalyzer.AppShape? shape = null;
+        _standaloneShapes?.TryGetValue(cls.Name, out shape);
+
+        // Standalone init → typed Model constructor (no map literal).
+        if (EmissionModeHelpers.ShouldEmitTypedMvu(_mode)
+            && !isCompanion
+            && m.Selector == "init"
+            && shape is not null)
+        {
+            sb.AppendLine($"{indent}{funMod} {methodName}(): Any? = {StandaloneKotlinEmit.EmitModelConstructor(shape)}");
+            return;
+        }
+
+        // Standalone view → @Composable when the cascade is supported.
+        if (EmissionModeHelpers.ShouldEmitComposeViews(_mode)
+            && !isCompanion
+            && m.Selector == "view:dispatch:"
+            && shape is not null)
+        {
+            var composeBody = StandaloneKotlinEmit.TryEmitComposeViewBody(m, shape);
+            if (composeBody is not null)
+            {
+                sb.AppendLine($"{indent}override fun usesComposeView(): Boolean = true");
+                sb.AppendLine();
+                sb.AppendLine($"{indent}@Composable");
+                sb.AppendLine($"{indent}override fun ComposeView(model: Any?, dispatch: Any?) {{");
+                foreach (var line in composeBody)
+                    sb.AppendLine($"{indent}    {line}");
+                sb.AppendLine($"{indent}}}");
+                sb.AppendLine();
+                // Keep a stub viewDispatch for the MVU store / non-Compose hosts.
+                sb.AppendLine($"{indent}{funMod} {methodName}({paramList}): Any? = TalkDSLWidget(\"VerticalStack\")");
+                return;
+            }
+        }
+
         sb.AppendLine($"{indent}{funMod} {methodName}({paramList}): Any? {{");
 
         var sourceName = string.IsNullOrEmpty(m.FilePath) ? "unknown.st" : Path.GetFileName(m.FilePath);
@@ -260,7 +487,8 @@ object TalkDSLDevInspector {
             m.StartLine,
             m.BodySource,
             _mode,
-            _releaseMessages);
+            _releaseMessages,
+            shape);
 
         var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
         if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
@@ -824,7 +1052,10 @@ object TalkDSLDevInspector {
     private static string EscapeKotlinIdent(string name)
         => KotlinKeywords.Contains(name) ? $"`{name}`" : name;
 
-    private static void EmitKotlinRuntime(StringBuilder sb, bool includeFallbackOfflineSyncEngine)
+    private static void EmitKotlinRuntime(
+        StringBuilder sb,
+        bool includeFallbackOfflineSyncEngine,
+        bool standaloneCompose = false)
     {
         sb.AppendLine("""
 // =========================================================================
@@ -841,14 +1072,38 @@ class TalkDSLClassRef(val name: String, val create: () -> Any?)
 open class TalkDSLObject {
     open fun yourself(): Any? = this
 }
-
+""");
+        if (standaloneCompose)
+        {
+            sb.AppendLine("""
 open class TalkDSLMVUApp : TalkDSLObject() {
     open fun init(): Any? = ssDict(emptyList())
     open fun updateModel(msg: Any?, model: Any?): Any? = model
     open fun viewDispatch(model: Any?, dispatch: Any?): Any? = TalkDSLWidget("VerticalStack")
     open fun subscriptions(model: Any?): Any? = TalkDSLSub.None
+    open fun usesComposeView(): Boolean = false
+    @Composable
+    open fun ComposeView(model: Any?, dispatch: Any?) {
+    }
 }
+""");
+        }
+        else
+        {
+            sb.AppendLine("""
+open class TalkDSLMVUApp : TalkDSLObject() {
+    open fun init(): Any? = ssDict(emptyList())
+    open fun updateModel(msg: Any?, model: Any?): Any? = model
+    open fun viewDispatch(model: Any?, dispatch: Any?): Any? = TalkDSLWidget("VerticalStack")
+    open fun subscriptions(model: Any?): Any? = TalkDSLSub.None
+    open fun usesComposeView(): Boolean = false
+    open fun ComposeView(model: Any?, dispatch: Any?) {
+    }
+}
+""");
+        }
 
+        sb.AppendLine("""
 class TalkDSLWidget(val kind: String) {
     val props: MutableMap<String, Any?> = linkedMapOf()
     val children: MutableList<TalkDSLWidget> = mutableListOf()
@@ -1554,8 +1809,19 @@ fun ssAtPut(target: Any?, key: Any?, value: Any?): Any? {
 
 fun ssNot(value: Any?): Boolean = !ssBool(value)
 
+fun ssIsEmpty(value: Any?): Boolean = when (value) {
+    null -> true
+    is String -> value.isEmpty()
+    is List<*> -> value.isEmpty()
+    is Map<*, *> -> value.isEmpty()
+    else -> false
+}
+
 fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
+    // No reflection. Emitters must lower app/class sends to direct Kotlin calls.
+    // ssSend remains only for builtins and TalkDSLWidget prop bags.
     if (name == "not" && args.isEmpty()) return ssNot(target)
+    if (name == "isEmpty" && args.isEmpty()) return ssIsEmpty(target)
     if (name == "to" && args.size == 1 && target is Number) {
         val lo = ssInt(target)
         val hi = ssInt(args[0])
@@ -1568,29 +1834,14 @@ fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
         return ssInGroupsOf(target, args[0])
     }
     if (name == "new" && args.isEmpty() && target is TalkDSLClassRef) return target.create()
-    // Class-side messages: `Anim slideInFromRight` → Companion.slideInFromRight()
-    // (instance ssSend on TalkDSLClassRef has no such method and used to return null,
-    // leaving NavigationPage animate: nil and skipping the slide entirely).
     if (target is TalkDSLClassRef) {
-        val probe = target.create() ?: return null
-        try {
-            val companionField = probe.javaClass.getDeclaredField("Companion")
-            companionField.isAccessible = true
-            val companion = companionField.get(null)
-            val classMethod = companion?.javaClass?.methods?.firstOrNull {
-                it.name == name && it.parameterCount == args.size
-            }
-            if (classMethod != null) return classMethod.invoke(companion, *args)
-        } catch (_: Throwable) {
-        }
+        // Class-side messages must emit as `Foo.bar()` — never reflect Companion.
         return null
     }
     if (target == null) return null
-    // Widget cascades: `fillHeight: true` / bare `fillHeight` emit as ssSend, not ssWidgetProp.
-    // Without this, DockPanel never gets fillHeight and ScrollView measures with Infinity → crash.
+    // Widget cascades: `fillHeight: true` / bare `fillHeight` may still land here when not
+    // catalogued as widgetProp. Write the props map directly (no reflective dispatch).
     if (target is TalkDSLWidget) {
-        val method = target.javaClass.methods.firstOrNull { it.name == name && it.parameterCount == args.size }
-        if (method != null) return method.invoke(target, *args)
         when (args.size) {
             0 -> target.props[name] = true
             1 -> target.props[name] = args[0]
@@ -1598,9 +1849,7 @@ fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
         }
         return target
     }
-    val method = target.javaClass.methods.firstOrNull { it.name == name && it.parameterCount == args.size }
-        ?: return null
-    return method.invoke(target, *args)
+    error("ssSend(\"$name\") requires a direct call — reflection is not allowed")
 }
 
 fun ssAtPutImmutable(collection: Any?, key: Any?, value: Any?): Map<String, Any?> {
@@ -2008,6 +2257,8 @@ fun ssEq(lhs: Any?, rhs: Any?): Boolean {
     if (lhs is Double && rhs is Double) return lhs == rhs
     if (lhs is Number && rhs is Number) return lhs.toDouble() == rhs.toDouble()
     if (lhs is Boolean && rhs is Boolean) return lhs == rhs
+    // Msg data objects / data classes (Standalone / Release)
+    if (lhs == rhs) return true
     return ssAsString(lhs) == ssAsString(rhs)
 }
 
@@ -2358,6 +2609,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
         private readonly string _body;
         private readonly NativeEmissionMode _mode;
         private readonly IReadOnlyList<string>? _releaseMessages;
+        private readonly StandaloneMvuAnalyzer.AppShape? _standaloneShape;
+        private readonly HashSet<string> _modelTypedLocals = new(StringComparer.Ordinal);
         private int _tempCounter;
 
         public MethodBodyTranspiler(
@@ -2372,7 +2625,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             int startLine,
             string body,
             NativeEmissionMode mode = NativeEmissionMode.Existing,
-            IReadOnlyList<string>? releaseMessages = null)
+            IReadOnlyList<string>? releaseMessages = null,
+            StandaloneMvuAnalyzer.AppShape? standaloneShape = null)
         {
             _mapper = mapper;
             _workspaceClasses = workspaceClasses;
@@ -2386,6 +2640,9 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             _body = body;
             _mode = mode;
             _releaseMessages = releaseMessages;
+            _standaloneShape = standaloneShape;
+            if (standaloneShape is not null && paramsSet.Contains("model"))
+                _modelTypedLocals.Add("model");
         }
 
         private int HaltSourceLine()
@@ -2433,12 +2690,12 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 if (isLast) endsWithReturn = returned;
             }
 
+            // Always keep an explicit fallthrough / `^ nil` return. PureNative used to strip a
+            // trailing `return null`, which deleted real `^ nil` and broke Kotlin ("Missing return").
             if (!endsWithReturn)
                 lines.Add("return null");
 
-            return EmissionModeHelpers.IsPureNative(_mode)
-                ? EmissionModeHelpers.StripTrailingPlaceholderReturn(lines, "return null")
-                : lines;
+            return lines;
         }
 
         private List<string> TranspileStatement(string stmt, bool isLast, out bool guaranteedReturn)
@@ -2470,6 +2727,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 var rhsExpr = TranspileExpression(rhsRaw);
 
                 TrackInferredType(varName, rhsRaw);
+                TrackStandaloneModelLocal(varName, rhsExpr);
 
                 var target = IsInstanceVar(varName)
                     ? $"this.{EscapeKotlinIdent(varName)}"
@@ -2500,6 +2758,36 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 _varTypes[varName] = m.Groups[1].Value;
         }
 
+        private void TrackStandaloneModelLocal(string varName, string rhsKotlin)
+        {
+            if (_standaloneShape is null || string.IsNullOrWhiteSpace(varName))
+                return;
+            var modelType = StandaloneMvuAnalyzer.ModelTypeName(_className);
+            if (rhsKotlin.Contains(modelType, StringComparison.Ordinal)
+                || rhsKotlin.Contains(".copy(", StringComparison.Ordinal)
+                    && (_modelTypedLocals.Contains(ExtractCopyRoot(rhsKotlin))
+                        || rhsKotlin.Contains("model", StringComparison.Ordinal)))
+            {
+                _modelTypedLocals.Add(varName);
+            }
+        }
+
+        private static string ExtractCopyRoot(string kotlin)
+        {
+            var idx = kotlin.IndexOf(".copy(", StringComparison.Ordinal);
+            if (idx <= 0) return "";
+            var root = kotlin[..idx].Trim();
+            if (root.StartsWith('(') && root.EndsWith(')'))
+                root = root[1..^1].Trim();
+            // "(model as Foo)" → skip; bare "m" kept
+            if (root.StartsWith("model ", StringComparison.Ordinal) || root == "model")
+                return "model";
+            var asIdx = root.LastIndexOf(" as ", StringComparison.Ordinal);
+            if (asIdx > 0)
+                root = root[..asIdx].Trim().TrimStart('(');
+            return root;
+        }
+
         private bool IsBlockParam(string name)
             => _blockParamDepth.TryGetValue(name, out var d) && d > 0;
 
@@ -2508,6 +2796,59 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
         private bool IsLocallyBound(string name)
             => _locals.Contains(name) || _params.Contains(name) || _ivars.Contains(name) || IsBlockParam(name);
+
+        private string StandaloneBoolCond(string condExpr)
+        {
+            if (!EmissionModeHelpers.IsStandalone(_mode))
+                return $"ssBool({condExpr})";
+            // msg == Msg.Foo is already Boolean — skip ssBool wrap.
+            if (condExpr.Contains(" == ", StringComparison.Ordinal)
+                || condExpr.Contains(" != ", StringComparison.Ordinal)
+                || condExpr is "true" or "false")
+                return condExpr;
+            return $"ssBool({condExpr})";
+        }
+
+        private static string? TryStandaloneFieldName(string kotlinArg)
+        {
+            var m = Regex.Match(kotlinArg, @"^TalkDSLSymbol\(""([A-Za-z_][A-Za-z0-9_]*)""\)$");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        private static string? TryStandaloneFieldNameFromRaw(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            var t = raw.Trim();
+            if (t.StartsWith('#') && Regex.IsMatch(t, @"^#[A-Za-z_][A-Za-z0-9_]*$"))
+                return t[1..];
+            return null;
+        }
+
+        private bool IsStandaloneModelReceiver(string recvTrim, string recvKotlin)
+        {
+            if (_standaloneShape is null) return false;
+            if (recvTrim == "model" || recvKotlin == "model") return true;
+            if (_modelTypedLocals.Contains(recvTrim) || _modelTypedLocals.Contains(recvKotlin))
+                return true;
+            var modelType = StandaloneMvuAnalyzer.ModelTypeName(_className);
+            if (recvKotlin.Contains(modelType, StringComparison.Ordinal)) return true;
+            if (recvKotlin.Contains(".copy(", StringComparison.Ordinal)
+                && (recvKotlin.Contains("model", StringComparison.Ordinal)
+                    || _modelTypedLocals.Any(l => recvKotlin.Contains(l, StringComparison.Ordinal))))
+                return true;
+            return false;
+        }
+
+        private string CastModel(string recvKotlin)
+        {
+            if (_standaloneShape is null) return recvKotlin;
+            var modelType = StandaloneMvuAnalyzer.ModelTypeName(_className);
+            if (recvKotlin == "model")
+                return $"(model as {modelType})";
+            if (_modelTypedLocals.Contains(recvKotlin))
+                return $"({recvKotlin} as {modelType})";
+            return recvKotlin;
+        }
 
         private bool TryTranspileConditionalStatement(
             string stmt,
@@ -2530,7 +2871,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             if (selector == "ifTrue:" && IsBracketBlock(argRaws[0]))
             {
-                lines.Add($"if (ssBool({condExpr})) {{");
+                lines.Add($"if ({StandaloneBoolCond(condExpr)}) {{");
                 foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn, useReturnKeyword, out var early))
                 {
                     if (early) nestedEarlyReturn = true;
@@ -2542,7 +2883,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             if (selector == "ifFalse:" && IsBracketBlock(argRaws[0]))
             {
-                lines.Add($"if (!ssBool({condExpr})) {{");
+                lines.Add($"if (!({StandaloneBoolCond(condExpr)})) {{");
                 foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn, useReturnKeyword, out var early))
                 {
                     if (early) nestedEarlyReturn = true;
@@ -2554,7 +2895,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             if (selector == "ifTrue:ifFalse:" && IsBracketBlock(argRaws[0]) && IsBracketBlock(argRaws[1]))
             {
-                lines.Add($"if (ssBool({condExpr})) {{");
+                lines.Add($"if ({StandaloneBoolCond(condExpr)}) {{");
                 foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn, useReturnKeyword, out var early))
                 {
                     if (early) nestedEarlyReturn = true;
@@ -2624,6 +2965,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                         var rhsRaw = s[(assignIdx + 2)..].Trim();
                         var r = TranspileExpression(rhsRaw);
                         TrackInferredType(v, rhsRaw);
+                        TrackStandaloneModelLocal(v, r);
                         var target = IsInstanceVar(v) ? $"this.{EscapeKotlinIdent(v)}" : EscapeKotlinIdent(v);
                         result.Add($"{target} = {r}");
                         if (!allowNonLocalReturn && isLast)
@@ -2662,7 +3004,16 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             // Dictionary literal `#{ ... }`
             if (expr.StartsWith("#{") && expr.EndsWith('}') && IsSingleBalancedGroup(expr[1..], '{', '}'))
-                return $"ssDict({TranspileAssociationList(expr[2..^1])})";
+            {
+                var inner = expr[2..^1];
+                if (EmissionModeHelpers.ShouldEmitTypedMvu(_mode))
+                {
+                    var payloadMsg = StandaloneKotlinEmit.TryEmitPayloadMsg(inner, TranspileExpression);
+                    if (payloadMsg is not null)
+                        return payloadMsg;
+                }
+                return $"ssDict({TranspileAssociationList(inner)})";
+            }
 
             // Array literal `#( ... )`
             if (expr.StartsWith("#(") && expr.EndsWith(')') && IsSingleBalancedGroup(expr[1..], '(', ')'))
@@ -2730,6 +3081,17 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 var (leftRaw, op, rightRaw) = bin.Value;
                 var left = TranspileExpression(leftRaw);
                 var right = TranspileExpression(rightRaw);
+                if (EmissionModeHelpers.IsStandalone(_mode)
+                    && (left.StartsWith("Msg.", StringComparison.Ordinal)
+                        || right.StartsWith("Msg.", StringComparison.Ordinal)))
+                {
+                    return op switch
+                    {
+                        "==" or "=" => $"{left} == {right}",
+                        "~=" or "!=" => $"{left} != {right}",
+                        _ => $"ssEq({left}, {right})"
+                    };
+                }
                 return op switch
                 {
                     "," => $"ssConcat({left}, {right})",
@@ -2854,6 +3216,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return "TalkDSLSub.None";
 
             if (selector == "size") return $"ssSize({kotlinReceiver})";
+            if (selector == "isEmpty") return $"ssIsEmpty({kotlinReceiver})";
             if (selector == "asString") return $"ssAsString({kotlinReceiver})";
             if (selector == "asCurrency") return $"ssAsCurrency({kotlinReceiver})";
             if (selector == "tryParseFloat") return $"ssTryParseFloat({kotlinReceiver})";
@@ -2915,11 +3278,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             }
 
             var mappedName = EscapeKotlinIdent(ToCamelCase(selector));
-            if (kotlinReceiver is "this" or "super")
-                return $"{kotlinReceiver}.{mappedName}()";
-            if (_varTypes.TryGetValue(rawReceiver, out var knownType))
-                return $"({kotlinReceiver} as {knownType}).{mappedName}()";
-            return $"ssSend({kotlinReceiver}, \"{mappedName}\")";
+            return EmitDirectOrLegacySend(rawReceiver, kotlinReceiver, mappedName, Array.Empty<string>());
         }
 
         private static bool IsWidgetNewReceiver(string recvRaw)
@@ -3018,6 +3377,35 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssTaskToCmd({recvKotlin}, null, {kotlinArgs[0]}, {kotlinArgs[1]})";
             if (selector == "toCmdKey:onSuccess:onError:" && kotlinArgs.Count == 3)
                 return $"ssTaskToCmd({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
+
+            // Standalone typed Model / Msg access
+            if (EmissionModeHelpers.ShouldEmitTypedMvu(_mode))
+            {
+                // Prefer raw Smalltalk symbol so payload keys (#value/#payload) are not
+                // rewritten to Msg.Value when that name is also a message.
+                if (selector == "at:" && argRaws.Count == 1
+                    && (recvTrim == "msg" || recvKotlin == "msg"))
+                {
+                    var rawKey = argRaws[0].Trim();
+                    if (rawKey.StartsWith('#') && Regex.IsMatch(rawKey, @"^#[A-Za-z_][A-Za-z0-9_]*$"))
+                        return $"ssMsgAt({recvKotlin}, TalkDSLSymbol({EscapeKotlinString(rawKey[1..])}))";
+                }
+
+                if (kotlinArgs.Count >= 1)
+                {
+                    var fieldSym = TryStandaloneFieldName(kotlinArgs[0])
+                        ?? TryStandaloneFieldNameFromRaw(argRaws.Count > 0 ? argRaws[0] : null);
+                    if (fieldSym is not null)
+                    {
+                        if (selector == "at:" && kotlinArgs.Count == 1
+                            && IsStandaloneModelReceiver(recvTrim, recvKotlin))
+                            return $"{CastModel(recvKotlin)}.{fieldSym}";
+                        if (selector == "at:putImmutable:" && kotlinArgs.Count == 2
+                            && IsStandaloneModelReceiver(recvTrim, recvKotlin))
+                            return $"{CastModel(recvKotlin)}.copy({fieldSym} = {kotlinArgs[1]})";
+                    }
+                }
+            }
 
             // Built-in collection & block messages
             if (selector == "at:" && kotlinArgs.Count == 1)
@@ -3156,14 +3544,84 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return rendered;
             }
 
-            // Typed receivers (this, a known class) keep a direct call.
-            // Untyped temps are Any?; a direct call does not compile (page.init()).
+            // Typed / self / class-side → direct call. No reflective ssSend.
             var methodName = EscapeKotlinIdent(ToCamelCase(selector));
-            if (_varTypes.TryGetValue(recvTrim, out var knownType))
-                return $"({recvKotlin} as {knownType}).{methodName}({string.Join(", ", kotlinArgs)})";
+            return EmitDirectOrLegacySend(recvTrim, recvKotlin, methodName, kotlinArgs);
+        }
 
+        /// <summary>
+        /// Prefer a compile-time Kotlin call. <c>ssSend</c> is only for widget prop bags /
+        /// builtins (no reflection). Class-side uses <c>Foo.bar()</c>, never Companion reflect.
+        /// </summary>
+        private string EmitDirectOrLegacySend(
+            string rawReceiver,
+            string kotlinReceiver,
+            string methodName,
+            IReadOnlyList<string> kotlinArgs)
+        {
+            var args = string.Join(", ", kotlinArgs);
+            var callArgs = kotlinArgs.Count == 0 ? "()" : $"({args})";
+
+            if (kotlinReceiver is "this" or "super"
+                || rawReceiver is "self" or "super" or "this")
+            {
+                var recv = rawReceiver is "self" or "this" || kotlinReceiver == "this" ? "this" : "super";
+                return $"{recv}.{methodName}{callArgs}";
+            }
+
+            if (TryResolveClassSideReceiver(rawReceiver, kotlinReceiver, out var className))
+                return $"{EscapeKotlinIdent(className)}.{methodName}{callArgs}";
+
+            if (!string.IsNullOrEmpty(rawReceiver) && _varTypes.TryGetValue(rawReceiver, out var knownType))
+                return $"({kotlinReceiver} as {knownType}).{methodName}{callArgs}";
+
+            // Untyped MVU page temps (`page := self pageFor: …`) — call through the app base
+            // type instead of reflecting the concrete subclass.
+            if (IsMvuAppLifecycleMethod(methodName, kotlinArgs.Count))
+                return $"({kotlinReceiver} as TalkDSLMVUApp).{methodName}{callArgs}";
+
+            // Remaining: widget prop bags / builtins only (ssSend has no Method.invoke).
             var sendArgs = kotlinArgs.Count == 0 ? "" : ", " + string.Join(", ", kotlinArgs);
-            return $"ssSend({recvKotlin}, \"{methodName}\"{sendArgs})";
+            return $"ssSend({kotlinReceiver}, \"{methodName}\"{sendArgs})";
+        }
+
+        private static bool IsMvuAppLifecycleMethod(string methodName, int argCount)
+            => (methodName, argCount) switch
+            {
+                ("init", 0) => true,
+                ("updateModel", 2) => true,
+                ("viewDispatch", 2) => true,
+                ("subscriptions", 1) => true,
+                ("usesComposeView", 0) => true,
+                ("ComposeView", 2) => true,
+                _ => false
+            };
+
+        private bool TryResolveClassSideReceiver(
+            string rawReceiver, string kotlinReceiver, out string className)
+        {
+            className = "";
+            // Bare class name as receiver (`Anim slideInFromRight`, `TeaserMockData demoAuthCode`).
+            if (!string.IsNullOrEmpty(rawReceiver)
+                && Regex.IsMatch(rawReceiver, @"^[A-Z][A-Za-z0-9_]*$")
+                && (_workspaceClasses.Contains(rawReceiver)
+                    || BuiltInClassCatalog.GetSuperclassName(rawReceiver) is not null))
+            {
+                className = rawReceiver;
+                return true;
+            }
+
+            // Already lowered to ClassRef("Foo") { Foo() } — still a class-side send.
+            var m = Regex.Match(
+                kotlinReceiver,
+                @"^(?:TalkDSL)?ClassRef\(\s*""([A-Za-z_][A-Za-z0-9_]*)""");
+            if (m.Success)
+            {
+                className = m.Groups[1].Value;
+                return true;
+            }
+
+            return false;
         }
 
         private string TranspileAssociationList(string inner)

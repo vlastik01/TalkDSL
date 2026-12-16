@@ -17,10 +17,10 @@
                 Background="#89B4FA" Foreground="#11111B" FontWeight="Bold"/>
         <TextBlock Text="Emit:" VerticalAlignment="Center" Foreground="#A6ADC8" FontSize="12"/>
         <ComboBox x:Name="EmissionModeSelector"
-                  Width="190"
+                  Width="250"
                   ItemsSource="{Binding EmissionModeOptions}"
                   SelectedItem="{Binding SelectedEmissionModeOption}"
-                  ToolTip.Tip="Existing keeps source maps back to .st. Pure Native strips them. Release also turns literal message symbols into Msg objects."/>
+                  ToolTip.Tip="Existing / Pure Native / Release for debug &amp; shipping. Standalone is disconnectable Kotlin — pick MVU, ViewModel/StateFlow, or UDF reducer."/>
         <Button Content="Save (Ctrl+S)"
                 Command="{Binding SaveMethodCommand}"/>
         <Button Name="RunDesktopAppButton"

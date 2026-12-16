@@ -163,7 +163,10 @@ public partial class SystemBrowserViewModel : ObservableObject
     {
         "Existing (source maps)",
         "Pure Native (Clean)",
-        "Release (Msg objects)"
+        "Release (Msg objects)",
+        "Standalone — MVU",
+        "Standalone — ViewModel / StateFlow",
+        "Standalone — UDF reducer"
     };
     public ObservableCollection<DeployDevice> DeployDevices { get; } = new();
     private readonly Dictionary<DeployTargetOs, string> _lastDeviceByOs = new();
@@ -408,10 +411,19 @@ public partial class SystemBrowserViewModel : ObservableObject
         {
             not null when value.StartsWith("Pure Native", StringComparison.Ordinal) => NativeEmissionMode.PureNative,
             not null when value.StartsWith("Release", StringComparison.Ordinal) => NativeEmissionMode.Release,
+            not null when value.StartsWith("Standalone", StringComparison.Ordinal) => NativeEmissionMode.Standalone,
             _ => NativeEmissionMode.Existing
         };
+        Workspace.StandaloneArchitecture = value switch
+        {
+            not null when value.Contains("ViewModel", StringComparison.Ordinal) => StandaloneArchitecture.ViewModel,
+            not null when value.Contains("UDF", StringComparison.Ordinal) => StandaloneArchitecture.UdfReducer,
+            _ => StandaloneArchitecture.Mvu
+        };
         RefreshPreviews();
-        StatusMessage = $"Emission mode: {Workspace.EmissionMode}";
+        StatusMessage = Workspace.EmissionMode == NativeEmissionMode.Standalone
+            ? $"Emission mode: Standalone / {Workspace.StandaloneArchitecture}"
+            : $"Emission mode: {Workspace.EmissionMode}";
     }
 
     [RelayCommand]

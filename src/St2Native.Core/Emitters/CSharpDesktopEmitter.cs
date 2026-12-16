@@ -229,6 +229,7 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using System.Linq;");
         sb.AppendLine("using System.Net.Http;");
         sb.AppendLine("using System.Reflection;");
+        sb.AppendLine("using System.Text;");
         sb.AppendLine("using System.Threading;");
         sb.AppendLine("using System.Threading.Tasks;");
         sb.AppendLine("using Avalonia;");

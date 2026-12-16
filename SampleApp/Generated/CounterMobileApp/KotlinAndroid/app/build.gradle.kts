@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.talkdsl.countermobileapp"
+        applicationId = "com.countermobileapp"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -32,6 +32,10 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    androidResources {
+        // Keep underscore-prefixed web asset directories (e.g. Blazor WASM _framework/) in APK assets.
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
     }
     packaging {
         resources {

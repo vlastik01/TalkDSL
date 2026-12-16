@@ -70,12 +70,14 @@ public class AndroidDeployEmissionTests
         Assert.Contains("\"rotateCycle\"", kotlin, StringComparison.Ordinal);
         Assert.Contains("\"rotateEvery\"", kotlin, StringComparison.Ordinal);
         Assert.Contains("ssAtPut(", kotlin, StringComparison.Ordinal);
-        Assert.Contains("ssSend(page, \"init\")", kotlin, StringComparison.Ordinal);
+        Assert.Contains("(page as TalkDSLMVUApp).init()", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("ssSend(page, \"init\")", kotlin, StringComparison.Ordinal);
         Assert.Contains("class TalkDSLClassRef(", kotlin, StringComparison.Ordinal);
         Assert.Contains("target is TalkDSLClassRef", kotlin, StringComparison.Ordinal);
         Assert.Contains("TalkDSLClassRef(\"HomeProbe\") { HomeProbe() }", kotlin, StringComparison.Ordinal);
         Assert.DoesNotContain("{ HomeProbe }", kotlin, StringComparison.Ordinal);
-        Assert.Contains("ssSend(this, \"visible\"", kotlin, StringComparison.Ordinal);
+        Assert.Contains("this.visible(", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("ssSend(this, \"visible\"", kotlin, StringComparison.Ordinal);
         Assert.DoesNotContain("ssWidgetProp(this, \"visible\"", kotlin, StringComparison.Ordinal);
 
         Assert.DoesNotContain(".group(", kotlin, StringComparison.Ordinal);
@@ -110,9 +112,13 @@ public class AndroidDeployEmissionTests
             dir.Path, "Generated", "DeployProbe", "SwiftIOS",
             "WebAssets", "blazor", "index.html");
         Assert.True(File.Exists(iosBlazorIndex), "Assets/blazor/** must be copied into SwiftIOS/WebAssets/blazor/**.");
-        // fillHeight: true emits ssSend — must set TalkDSLWidget.props or ScrollView gets Infinity height.
+        // fillHeight: / widget props — no Method.invoke; props bag or ssWidgetProp.
         Assert.Contains("if (target is TalkDSLWidget)", kotlin, StringComparison.Ordinal);
         Assert.Contains("target.props[name] = true", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("javaClass", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("getDeclaredField", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("isAccessible", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("java.lang.reflect", kotlin, StringComparison.Ordinal);
         Assert.Contains("fillMaxHeight()", compose, StringComparison.Ordinal);
         Assert.Contains("horizontalScroll", compose, StringComparison.Ordinal);
         // NavigationPage-style VerticalStack + ScrollView must weight the scroll or the body is blank.
@@ -123,8 +129,8 @@ public class AndroidDeployEmissionTests
         Assert.Contains("useFillH", compose, StringComparison.Ordinal);
         // Symbol asString must match Live (bare name) so #page1 compares to 'page1'.
         Assert.Contains("is TalkDSLSymbol -> value.name", kotlin, StringComparison.Ordinal);
-        // Class-side Anim slideInFromRight must resolve via Companion (not null).
-        Assert.Contains("getDeclaredField(\"Companion\")", kotlin, StringComparison.Ordinal);
+        // Class-side sends are direct Companion calls — reflection banned.
+        Assert.Contains("No reflection", kotlin, StringComparison.Ordinal);
         Assert.Contains("force = true", compose, StringComparison.Ordinal);
         Assert.Contains("PathParser", compose, StringComparison.Ordinal);
         Assert.Contains("\"Slider\" ->", compose, StringComparison.Ordinal);
@@ -171,7 +177,8 @@ public class AndroidDeployEmissionTests
         Assert.Contains("flexShare", compose, StringComparison.Ordinal);
         // match: arms with `^` become fun(): Any?; last ifTrue:ifFalse: expr must return (LoginNavigation installDebug).
         Assert.Contains("fun(): Any?", kotlin, StringComparison.Ordinal);
-        Assert.Contains("return ssSend(this, \"withNavModel\"", kotlin, StringComparison.Ordinal);
+        Assert.Contains("return this.withNavModel(", kotlin, StringComparison.Ordinal);
+        Assert.DoesNotContain("ssSend(this, \"withNavModel\"", kotlin, StringComparison.Ordinal);
 
         // Smalltalk nil guards + integer division/modulo must lower to runtime helpers across hosts,
         // not unresolved ssSend(..., "ifNil") / ssSend(..., "\\").
