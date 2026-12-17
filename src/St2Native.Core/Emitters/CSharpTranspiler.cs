@@ -845,6 +845,14 @@ public static class TalkDSLRuntime
     public static List<object?> Select(object? x, object? fn)
         => CoerceList(x).Where(item => Bool(CallBlock(fn, item))).ToList();
 
+    public static object? InjectInto(object? x, object? initial, object? fn)
+    {
+        var acc = initial;
+        foreach (var item in CoerceList(x))
+            acc = CallBlock(fn, acc, item);
+        return acc;
+    }
+
     public static List<object?> FlatMap(object? x, object? fn)
     {
         var acc = new List<object?>();
@@ -2325,6 +2333,8 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"TalkDSLRuntime.Collect({recvCs}, {csArgs[0]})";
         if (selector == "select:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.Select({recvCs}, {csArgs[0]})";
+        if (selector == "inject:into:" && csArgs.Count == 2)
+            return $"TalkDSLRuntime.InjectInto({recvCs}, {csArgs[0]}, {csArgs[1]})";
         if (selector == "flatMap:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.FlatMap({recvCs}, {csArgs[0]})";
         if (selector == "concat:" && csArgs.Count == 1)

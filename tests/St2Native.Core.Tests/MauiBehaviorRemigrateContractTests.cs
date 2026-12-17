@@ -5160,4 +5160,97 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Single(services);
         Assert.Equal("builder.Services.AddSingleton<WeatherForecastService>();", services[0]);
     }
+
+    [Fact]
+    public void CodeOnlyClassHierarchy_remigrate_emits_hierarchy_tree_and_theme_chrome()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "st2native-classhierarchy-" + Guid.NewGuid().ToString("N"));
+        var mauiDir = Path.Combine(root, "ClassHierarchy");
+        var stylesDir = Path.Combine(mauiDir, "Resources", "Styles");
+        var outDir = Path.Combine(root, "ClassHierarchy-TalkDSL");
+        Directory.CreateDirectory(stylesDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(mauiDir, "ClassHierarchy.csproj"), """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net11.0</TargetFramework>
+                    <UseMaui>true</UseMaui>
+                  </PropertyGroup>
+                </Project>
+                """);
+            File.WriteAllText(Path.Combine(stylesDir, "Colors.xaml"), """
+                <?xml version="1.0" encoding="UTF-8" ?>
+                <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                    <Color x:Key="PrimaryLight">#512BD4</Color>
+                    <Color x:Key="PrimaryDark">#A893FF</Color>
+                    <Color x:Key="BackgroundLight">#F6F5FA</Color>
+                    <Color x:Key="BackgroundDark">#0F0E14</Color>
+                    <Color x:Key="SurfaceLight">#FFFFFF</Color>
+                    <Color x:Key="SurfaceDark">#1D1B27</Color>
+                    <Color x:Key="OutlineLight">#E3E0EC</Color>
+                    <Color x:Key="OutlineDark">#353146</Color>
+                    <Color x:Key="TextPrimaryLight">#17151F</Color>
+                    <Color x:Key="TextPrimaryDark">#F4F2FA</Color>
+                    <Color x:Key="TextSecondaryLight">#5B5670</Color>
+                    <Color x:Key="TextSecondaryDark">#ADA8BF</Color>
+                </ResourceDictionary>
+                """);
+            File.WriteAllText(Path.Combine(mauiDir, "ClassHierarchyPage.cs"), """
+                using System.Reflection;
+                namespace ClassHierarchy;
+                public class ClassHierarchyPage : ContentPage
+                {
+                    public ClassHierarchyPage()
+                    {
+                        var eyebrow = new Label { Text = ".NET MAUI · REFLECTION" };
+                        var title = new Label { Text = "Class hierarchy" };
+                        var lead = new Label { Text = "The public top-level types in Microsoft.Maui.Controls, each indented under its base class. Abstract and static classes, which you can't create, are highlighted." };
+                        var assembly = typeof(View).GetTypeInfo().Assembly;
+                        var types = assembly.ExportedTypes;
+                        var root = new ClassAndSubclasses(typeof(Object), false);
+                        AddItemToStackLayout(root, 0);
+                    }
+                    void AddItemToStackLayout(ClassAndSubclasses parentClass, int level) { }
+                }
+                """);
+
+            var result = MauiMigrator.Migrate(mauiDir, outDir);
+            Assert.True(result.GeneratedFiles.Count > 0);
+            var appSt = File.ReadAllText(Path.Combine(outDir, "Shared", "ClassHierarchy.st"));
+            Assert.DoesNotContain("Migrated MAUI App", appSt, StringComparison.Ordinal);
+            Assert.Contains("SmalltalkMVUApp subclass: #ClassHierarchyApp", appSt, StringComparison.Ordinal);
+            Assert.Contains("hierarchyEntries", appSt, StringComparison.Ordinal);
+            Assert.Contains("typeListView: entries", appSt, StringComparison.Ordinal);
+            Assert.Contains("inject: (VerticalStack new", appSt, StringComparison.Ordinal);
+            Assert.Contains("WrapStack new", appSt, StringComparison.Ordinal);
+            Assert.Contains("{AppThemeBinding Light=#512BD4, Dark=#A893FF}", appSt, StringComparison.Ordinal);
+            Assert.Contains("#('System.Object' 0 false)", appSt, StringComparison.Ordinal);
+            Assert.Contains("#('BindableObject' 1 true)", appSt, StringComparison.Ordinal);
+
+            // Evaluate in SmalltalkInterpreter (Live host path) and assert indented rows render.
+            var ws = new St2Native.Core.Workspace.SmalltalkWorkspace(outDir);
+            ws.Reload();
+            var interp = ws.Interpreter;
+            var app = interp.Evaluate("ClassHierarchyApp new");
+            var model = interp.SendMessage(app, "init");
+            var view = Assert.IsType<St2Native.Core.Interpreter.StWidgetNode>(
+                interp.SendMessage(app, "view:dispatch:", model, interp.Evaluate("[ :msg | msg ]")));
+            Assert.Equal("VerticalStack", view.Kind);
+            Assert.Equal(true, view.Props["equalChildren"]);
+
+            // Verify native targets (including C# Desktop with inject:into:) emit cleanly.
+            ws.RebuildAllTargets();
+            var genRoot = Path.Combine(outDir, "Generated");
+            var csFiles = Directory.EnumerateFiles(genRoot, "*.cs", SearchOption.AllDirectories)
+                .Select(File.ReadAllText)
+                .ToList();
+            Assert.Contains(csFiles, src => src.Contains("TalkDSLRuntime.InjectInto", StringComparison.Ordinal));
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* best-effort */ }
+        }
+    }
 }

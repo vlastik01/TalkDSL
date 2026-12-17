@@ -30,6 +30,10 @@ data class TalkDSLSymbol(val name: String) {
 /** A Smalltalk class used as a value, so `page new` can construct it. */
 class TalkDSLClassRef(val name: String, val create: () -> Any?)
 
+interface TalkDSLMvuMsg {
+    val msgTag: String
+}
+
 open class TalkDSLObject {
     open fun yourself(): Any? = this
 }
@@ -1196,6 +1200,8 @@ fun ssEq(lhs: Any?, rhs: Any?): Boolean {
     if (lhs is Number && rhs is Number) return lhs.toDouble() == rhs.toDouble()
     if (lhs is Boolean && rhs is Boolean) return lhs == rhs
     // Msg data objects / data classes (Standalone / Release)
+    if (lhs is TalkDSLMvuMsg && rhs is TalkDSLSymbol) return lhs.msgTag == rhs.name
+    if (lhs is TalkDSLSymbol && rhs is TalkDSLMvuMsg) return lhs.name == rhs.msgTag
     if (lhs == rhs) return true
     return ssAsString(lhs) == ssAsString(rhs)
 }

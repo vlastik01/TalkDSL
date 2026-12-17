@@ -1288,6 +1288,9 @@ public static class MauiBehaviorRemigrateContracts
         // sibling ShellFlyoutSampleLogicTests + BundledResolvedGaps/AppShell.md catalog fill.
         // DisplayAlert / ActionSheet / Prompt: catalog fill locked by
         // DisplayAlertActionSheetPromptBundledTests (migrate emits no hollow stubs yet).
+        // Code-only C# reflection page (ClassHierarchy): MauiClassHierarchyExtractor +
+        // TalkDSLMvuEmitter.EmitCodeOnlyClassHierarchy locked by
+        // CodeOnlyClassHierarchy_remigrate_emits_hierarchy_tree_and_theme_chrome.
     ];
 
     /// <summary>

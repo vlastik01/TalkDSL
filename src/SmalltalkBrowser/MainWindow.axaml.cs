@@ -1127,7 +1127,8 @@ public class LiveDesktopAppWindow : Window
 
     /// <summary>
     /// Re-run <c>view:dispatch:</c> and subscriptions against the current model after
-    /// <c>.st</c> files were reloaded from disk. <c>init</c> is not called again.
+    /// <c>.st</c> files were reloaded from disk. Preserves existing state keys while
+    /// backfilling any new keys introduced by <c>init</c> (e.g. after remigration).
     /// </summary>
     public void RefreshAfterSourceReload()
     {
@@ -1135,9 +1136,41 @@ public class LiveDesktopAppWindow : Window
             return;
         EnqueueMvuWork(() =>
         {
+            BackfillMissingModelKeysFromInit();
             ReconcileSubscriptions();
             RenderCurrentModel();
         });
+    }
+
+    private void BackfillMissingModelKeysFromInit()
+    {
+        try
+        {
+            var (freshModel, _) = StTransition.Unwrap(_workspace.Interpreter.SendMessage(_instance, "init"));
+            if (freshModel is not Dictionary<object, object?> freshDict || freshDict.Count == 0)
+                return;
+            if (_model is not Dictionary<object, object?> currentDict)
+            {
+                _model = freshModel;
+                return;
+            }
+            var existingKeys = new HashSet<string>(
+                currentDict.Keys.Select(k => k is StSymbol sym ? sym.Name : k?.ToString() ?? string.Empty),
+                StringComparer.Ordinal);
+            var missing = freshDict
+                .Where(kv => !existingKeys.Contains(kv.Key is StSymbol s ? s.Name : kv.Key?.ToString() ?? string.Empty))
+                .ToList();
+            if (missing.Count == 0)
+                return;
+            var merged = new Dictionary<object, object?>(currentDict);
+            foreach (var kv in missing)
+                merged[kv.Key] = kv.Value;
+            _model = merged;
+        }
+        catch
+        {
+            // Keep existing model if init throws mid-edit.
+        }
     }
 
     private void EnqueueMvuWork(Action work)

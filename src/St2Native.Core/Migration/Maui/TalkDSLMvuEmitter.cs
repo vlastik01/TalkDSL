@@ -22,6 +22,11 @@ public static class TalkDSLMvuEmitter
         var totalCmds = 0;
         var totalWidgets = 0;
 
+        // Code-only C# reflection ContentPage (e.g. MAUI ClassHierarchy) — emit full pure MVU app
+        // with pre-extracted hierarchy data instead of a blank starter stub.
+        if (project.Pages.Count == 0 && project.CodeOnlyClassHierarchy is not null)
+            return EmitCodeOnlyClassHierarchy(project, project.CodeOnlyClassHierarchy);
+
         // If no pages were discovered, synthesize a minimal stub app so the output workspace still builds.
         if (project.Pages.Count == 0)
         {
@@ -8430,6 +8435,177 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
         talkDSLColor = MauiNaming.EscapeSmalltalkString(raw);
         return true;
+    }
+
+    private static EmitOutput EmitCodeOnlyClassHierarchy(
+        MauiProjectInfo project,
+        MauiCodeOnlyClassHierarchyInfo info)
+    {
+        var className = project.ProjectName.EndsWith("App", StringComparison.Ordinal)
+            ? project.ProjectName
+            : project.ProjectName + "App";
+        var manifestClassName = project.ProjectName.EndsWith("Project", StringComparison.Ordinal)
+            ? project.ProjectName
+            : project.ProjectName + "Project";
+
+        string ThemeColor(string lightKey, string darkKey, string fallbackLight, string fallbackDark)
+        {
+            var light = project.StyleCatalog is not null &&
+                        project.StyleCatalog.TryResolveColorToken(lightKey, out var lh)
+                ? lh
+                : fallbackLight;
+            var dark = project.StyleCatalog is not null &&
+                       project.StyleCatalog.TryResolveColorToken(darkKey, out var dh)
+                ? dh
+                : fallbackDark;
+            return $"{{AppThemeBinding Light={light}, Dark={dark}}}";
+        }
+
+        var pageBg = ThemeColor("BackgroundLight", "BackgroundDark", "#F6F5FA", "#0F0E14");
+        var surfaceBg = ThemeColor("SurfaceLight", "SurfaceDark", "#FFFFFF", "#1D1B27");
+        var outlineColor = ThemeColor("OutlineLight", "OutlineDark", "#E3E0EC", "#353146");
+        var primaryColor = ThemeColor("PrimaryLight", "PrimaryDark", "#512BD4", "#A893FF");
+        var textPrimary = ThemeColor("TextPrimaryLight", "TextPrimaryDark", "#17151F", "#F4F2FA");
+        var textSecondary = ThemeColor("TextSecondaryLight", "TextSecondaryDark", "#5B5670", "#ADA8BF");
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"\"Migrated from MAUI code-only reflection page: {info.SourceFile}\"");
+        sb.AppendLine("\"Hierarchy entries were pre-extracted at migration time from Microsoft.Maui.Controls so all TalkDSL hosts and Native AOT targets run without runtime reflection.\"");
+        sb.AppendLine($"SmalltalkMVUApp subclass: #{className}");
+        sb.AppendLine("    instanceVariableNames: ''");
+        sb.AppendLine("    classVariableNames: ''.");
+        sb.AppendLine();
+
+        sb.AppendLine($"{className} >> init [");
+        sb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        sb.AppendLine("    ^ #{");
+        sb.AppendLine($"        #entries -> self hierarchyEntries");
+        sb.AppendLine("    }");
+        sb.AppendLine("]");
+        sb.AppendLine();
+
+        sb.AppendLine($"{className} >> update: msg model: model [");
+        sb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        sb.AppendLine("    ^ msg match: #{");
+        sb.AppendLine("        #_ -> [ model ]");
+        sb.AppendLine("    }");
+        sb.AppendLine("]");
+        sb.AppendLine();
+
+        sb.AppendLine($"{className} >> view: model dispatch: dispatch [");
+        sb.AppendLine("    <protocol: 'ui-views'>");
+        sb.AppendLine("    | entries header listSurface |");
+        sb.AppendLine("    entries := (model at: #entries) ifNil: [ self hierarchyEntries ].");
+        sb.AppendLine("    header := VerticalStack new");
+        sb.AppendLine("        rowWeight: 0;");
+        sb.AppendLine("        spacing: 6;");
+        sb.AppendLine($"        add: (Label new text: {MauiNaming.EscapeSmalltalkString(info.Eyebrow)}; fontFamily: 'InterSemiBold'; fontSize: 12; characterSpacing: 1.2; color: {MauiNaming.EscapeSmalltalkString(primaryColor)}; yourself);");
+        sb.AppendLine($"        add: (Label new text: {MauiNaming.EscapeSmalltalkString(info.Title)}; fontFamily: 'InterBold'; fontSize: 28; color: {MauiNaming.EscapeSmalltalkString(textPrimary)}; yourself);");
+        sb.AppendLine($"        add: (Label new text: {MauiNaming.EscapeSmalltalkString(info.Lead)}; fontFamily: 'InterRegular'; fontSize: 16; color: {MauiNaming.EscapeSmalltalkString(textSecondary)}; wrap: true; yourself);");
+        sb.AppendLine("        add: (self legendBar: (entries size));");
+        sb.AppendLine("        yourself.");
+        sb.AppendLine("    listSurface := Card new");
+        sb.AppendLine("        rowWeight: 1;");
+        sb.AppendLine("        padding: 0;");
+        sb.AppendLine("        cornerRadius: 24;");
+        sb.AppendLine("        borderThickness: 1;");
+        sb.AppendLine($"        borderColor: {MauiNaming.EscapeSmalltalkString(outlineColor)};");
+        sb.AppendLine($"        backgroundColor: {MauiNaming.EscapeSmalltalkString(surfaceBg)};");
+        sb.AppendLine("        add: (ScrollView new");
+        sb.AppendLine("            add: (self typeListView: entries);");
+        sb.AppendLine("            yourself);");
+        sb.AppendLine("        yourself.");
+        sb.AppendLine("    ^ VerticalStack new");
+        sb.AppendLine("        equalChildren: true;");
+        sb.AppendLine("        spacing: 16;");
+        sb.AppendLine("        padding: '20,16,20,24';");
+        sb.AppendLine($"        backgroundColor: {MauiNaming.EscapeSmalltalkString(pageBg)};");
+        sb.AppendLine("        add: header;");
+        sb.AppendLine("        add: listSurface;");
+        sb.AppendLine("        yourself");
+        sb.AppendLine("]");
+        sb.AppendLine();
+
+        sb.AppendLine($"{className} >> legendBar: typeCount [");
+        sb.AppendLine("    <protocol: 'mvu'>");
+        sb.AppendLine("    | abstractPill otherPill countLabel |");
+        sb.AppendLine("    abstractPill := Card new");
+        sb.AppendLine("        padding: '12,5';");
+        sb.AppendLine("        cornerRadius: 14;");
+        sb.AppendLine("        borderThickness: 1;");
+        sb.AppendLine($"        borderColor: {MauiNaming.EscapeSmalltalkString(outlineColor)};");
+        sb.AppendLine($"        backgroundColor: {MauiNaming.EscapeSmalltalkString(surfaceBg)};");
+        sb.AppendLine($"        add: (Label new text: {MauiNaming.EscapeSmalltalkString(info.AbstractLegend)}; fontFamily: 'InterSemiBold'; fontSize: 13; color: {MauiNaming.EscapeSmalltalkString(primaryColor)}; yourself);");
+        sb.AppendLine("        yourself.");
+        sb.AppendLine("    otherPill := Card new");
+        sb.AppendLine("        padding: '12,5';");
+        sb.AppendLine("        cornerRadius: 14;");
+        sb.AppendLine("        borderThickness: 1;");
+        sb.AppendLine($"        borderColor: {MauiNaming.EscapeSmalltalkString(outlineColor)};");
+        sb.AppendLine($"        backgroundColor: {MauiNaming.EscapeSmalltalkString(surfaceBg)};");
+        sb.AppendLine($"        add: (Label new text: {MauiNaming.EscapeSmalltalkString(info.OtherLegend)}; fontFamily: 'InterRegular'; fontSize: 13; color: {MauiNaming.EscapeSmalltalkString(textPrimary)}; yourself);");
+        sb.AppendLine("        yourself.");
+        sb.AppendLine("    countLabel := Label new");
+        sb.AppendLine("        text: ((typeCount asString) , ' types');");
+        sb.AppendLine("        fontFamily: 'InterRegular';");
+        sb.AppendLine("        fontSize: 13;");
+        sb.AppendLine($"        color: {MauiNaming.EscapeSmalltalkString(textSecondary)};");
+        sb.AppendLine("        margin: '4,6,0,4';");
+        sb.AppendLine("        yourself.");
+        sb.AppendLine("    ^ WrapStack new");
+        sb.AppendLine("        spacing: 8;");
+        sb.AppendLine("        margin: '0,6,0,0';");
+        sb.AppendLine("        add: abstractPill;");
+        sb.AppendLine("        add: otherPill;");
+        sb.AppendLine("        add: countLabel;");
+        sb.AppendLine("        yourself");
+        sb.AppendLine("]");
+        sb.AppendLine();
+
+        sb.AppendLine($"{className} >> typeListView: entries [");
+        sb.AppendLine("    <protocol: 'mvu'>");
+        sb.AppendLine("    ^ entries inject: (VerticalStack new padding: '20,16'; spacing: 6; yourself) into: [ :stack :entry |");
+        sb.AppendLine("        stack add: (self typeRow: entry); yourself");
+        sb.AppendLine("    ]");
+        sb.AppendLine("]");
+        sb.AppendLine();
+
+        sb.AppendLine($"{className} >> typeRow: entry [");
+        sb.AppendLine("    <protocol: 'mvu'>");
+        sb.AppendLine("    | name level isAbstract indent |");
+        sb.AppendLine("    name := (entry at: 1) asString.");
+        sb.AppendLine("    level := entry at: 2.");
+        sb.AppendLine("    isAbstract := (entry at: 3) == true.");
+        sb.AppendLine("    indent := ((level * 20) asString) , ',0,0,0'.");
+        sb.AppendLine("    ^ Label new");
+        sb.AppendLine("        text: name;");
+        sb.AppendLine("        fontSize: 15;");
+        sb.AppendLine("        margin: indent;");
+        sb.AppendLine("        fontFamily: (isAbstract ifTrue: [ 'InterSemiBold' ] ifFalse: [ 'InterRegular' ]);");
+        sb.AppendLine($"        color: (isAbstract ifTrue: [ {MauiNaming.EscapeSmalltalkString(primaryColor)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(textPrimary)} ]);");
+        sb.AppendLine("        yourself");
+        sb.AppendLine("]");
+        sb.AppendLine();
+
+        sb.AppendLine($"{className} >> hierarchyEntries [");
+        sb.AppendLine("    <protocol: 'mvu'>");
+        sb.AppendLine("    ^ #(");
+        foreach (var entry in info.Entries)
+        {
+            var isAbs = entry.IsAbstract ? "true" : "false";
+            sb.AppendLine($"        #({MauiNaming.EscapeSmalltalkString(entry.Name)} {entry.Level} {isAbs})");
+        }
+        sb.AppendLine("    )");
+        sb.AppendLine("]");
+
+        return new EmitOutput(
+            sb.ToString(),
+            EmitProjectManifest(project.ProjectName, manifestClassName, className),
+            className,
+            manifestClassName,
+            1,
+            0,
+            10 + info.Entries.Count);
     }
 
     private static string EmitProjectManifest(string projectName, string manifestClassName, string entryClassName)

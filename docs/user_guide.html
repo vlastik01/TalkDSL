@@ -972,6 +972,14 @@ WeatherApi &gt;&gt; fetchByCity: city onSuccess: okBlock onError: errBlock [
             <td>Strips source maps and the inspector, and still emits message symbols. The browser calls this <strong>Pure Native (Clean)</strong>.</td>
           </tr>
           <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- --standalone &lt;projectDir&gt; [Project]</code></td>
+            <td>Disconnectable, brand-free multi-file handoff package under <code>com.&lt;project&gt;.app</code> with typed <code>&lt;App&gt;Model</code> data classes and payload <code>Msg</code> types. Defaults to MVU architecture (<strong>Standalone &mdash; MVU</strong>).</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- --arch viewmodel|udf|mvu &lt;projectDir&gt; [Project]</code></td>
+            <td>Implies <code>--standalone</code> and selects the handoff architecture: <strong>Standalone &mdash; ViewModel / StateFlow</strong> (<code>viewmodel</code>, hides <code>Msg</code> in <code>internal/Msg.kt</code> and exposes <code>on&lt;Event&gt;()</code> methods), <strong>Standalone &mdash; UDF</strong> (<code>udf</code>, emits pure <code>&lt;app&gt;Reduce</code> + <code>ViewModel.dispatch</code>), or <strong>Standalone &mdash; MVU</strong> (<code>mvu</code>).</td>
+          </tr>
+          <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- eval &lt;projectDir&gt; "&lt;expr&gt;"</code></td>
             <td>Evaluates a Smalltalk expression using the tree-walking interpreter and prints the result (along with any <code>Transcript</code> output).</td>
           </tr>
@@ -1000,6 +1008,24 @@ dotnet run --project SampleApp/Generated/CounterMobileApp/CSharp -- --smoke-test
 
 # Native AOT release publish (verify zero AOT warnings and zero TDSL001–TDSL004 diagnostics)
 dotnet publish interop/CSharpNativeAotLib/TalkDSL.NativeAotLib.csproj -c Release -r osx-arm64</pre>
+      <h3>Deploying Android as Standalone <code>ViewModel</code> / <code>StateFlow</code> (or UDF)</h3>
+      <p>
+        Android teams often prefer standard Jetpack <code>ViewModel</code> + <code>StateFlow</code> (or a UDF reducer)
+        over an explicit MVU store API. Selecting <strong>Standalone &mdash; ViewModel / StateFlow</strong> in
+        <code>SmalltalkBrowser</code> or passing <code>--arch viewmodel</code> (or <code>--arch udf</code>) generates
+        a brand-free, multi-file Gradle Jetpack Compose app under <code>Generated/&lt;Project&gt;/KotlinAndroid/</code>:
+      </p>
+      <pre># Emit Standalone ViewModel / StateFlow Android project
+dotnet run --project src/St2Native.Cli -- --arch viewmodel &lt;AppDir&gt;
+
+# Compile &amp; install on a connected Android device or emulator
+cd &lt;AppDir&gt;/Generated/&lt;Project&gt;/KotlinAndroid
+gradle :app:installDebug --rerun-tasks</pre>
+      <ul>
+        <li><strong>Full async <code>Cmd</code> &amp; <code>Sub</code> runtime inside <code>ViewModel</code>:</strong> <code>&lt;App&gt;ViewModel</code> delegates to an internal <code>MvuStore</code> and pushes every state change into <code>val uiState: StateFlow&lt;&lt;App&gt;Model&gt;</code>. Background <code>Cmd delay:</code>, <code>Http get:</code> / <code>post:</code>, <code>Cmd animate:</code>, <code>Cmd swipe:to:</code>, <code>init</code> <code>withCmd:</code> transitions, and recurring <code>Sub every:</code> timers all run automatically and cancel cleanly in <code>onCleared()</code> via <code>store.dispose()</code>. <em>Why:</em> earlier ViewModel emission called <code>updateModel</code> synchronously and dropped <code>ModelTransition</code> commands, blocking real async apps from deploying in ViewModel mode.</li>
+        <li><strong>Full widget rendering parity via <code>ViewModelWidgetHost</code>:</strong> Simple stacks emit direct idiomatic Compose (<code>Column</code> / <code>Row</code> / <code>Text</code> / <code>Button</code>) inside <code>&lt;App&gt;Screen()</code>. Screens using rich widgets (<code>Card</code>, <code>Grid</code>, <code>ScrollView</code>, <code>Flyout</code>, <code>TextField</code>, <code>Image</code>, <code>NavigationPage</code>, <code>TabBar</code>, <code>WebView</code>, etc.) automatically render through <code>ViewModelWidgetHost</code> in <code>MainActivity.kt</code> (wiring <code>Idiom.isPhone</code>, navigation/status insets, <code>AnimateHook</code>, <code>SwipeHook</code>, and <code>NavPageHost</code>) instead of a placeholder fallback. <em>Why:</em> any migrated MAUI app can deploy immediately as a ViewModel app without waiting for every widget to gain direct Compose-code lowering.</li>
+        <li><strong>Reflection-free payload <code>Msg</code> matching &amp; clean Android Gradle builds:</strong> Payload <code>data class</code> messages implement <code>MvuMsg</code> (<code>msgTag</code>) so <code>ssMatch</code> matches them without reflection or invalid Kotlin classifier references; <code>init</code> preserves non-empty nested initial lists/maps without polluting <code>&lt;App&gt;Model</code> fields; JVM-only <code>java.net.http.*</code> imports stay isolated to <code>Runtime.kt</code>; and <code>app/build.gradle.kts</code> emits properly separated <code>androidx.lifecycle:lifecycle-viewmodel-*</code> dependencies.</li>
+      </ul>
       <h3>Guardrails &amp; Roslyn Analyzers (<code>TDSL001</code>–<code>TDSL004</code>)</h3>
       <p>
         Before emitting Swift, Kotlin, or C#, <code>PrimitiveContractValidator</code> checks canonical

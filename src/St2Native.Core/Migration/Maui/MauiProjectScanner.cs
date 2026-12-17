@@ -239,6 +239,21 @@ public static class MauiProjectScanner
 
         MauiInteractionHoister.Hoist(project);
 
+        if (project.Pages.Count == 0)
+        {
+            var codeOnlyHierarchy = MauiClassHierarchyExtractor.TryDetect(fullRoot);
+            if (codeOnlyHierarchy is not null)
+            {
+                project.CodeOnlyClassHierarchy = codeOnlyHierarchy;
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    codeOnlyHierarchy.SourceFile,
+                    null,
+                    "ClassHierarchy",
+                    $"Detected code-only C# reflection page '{codeOnlyHierarchy.PageClassName}'; pre-extracted {codeOnlyHierarchy.Entries.Count} indented Microsoft.Maui.Controls types into pure TalkDSL data."));
+            }
+        }
+
         return project;
     }
 

@@ -613,7 +613,7 @@ fun TalkDSLRoot(entryApp: String) {{
         ) {{
             if (app.usesComposeView()) {{
                 CompositionLocalProvider(LocalTalkDSLStatusInset provides true) {{
-                    app.ComposeView(model) {{ msg -> store.dispatch(msg) }}
+                    app.ComposeView(model) {{ msg: Any? -> store.dispatch(msg) }}
                 }}
             }} else {{
                 val root = tree

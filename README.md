@@ -86,6 +86,9 @@ dotnet run --project src/St2Native.Cli -- --debug SampleApp
 # Release emit (no source maps; literal MVU messages become Msg objects)
 dotnet run --project src/St2Native.Cli -- --release SampleApp
 
+# Standalone Android / Swift handoff as ViewModel + StateFlow (or --arch udf | mvu)
+dotnet run --project src/St2Native.Cli -- --arch viewmodel SampleApp
+
 # Live vs Swift/Kotlin host gaps (writes HostParityGaps.md, exit 2 while any gap is open)
 dotnet run --project src/St2Native.Cli -- host-parity
 ```

@@ -376,6 +376,8 @@ public sealed class MauiProjectInfo
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
     public MauiStyleCatalog? StyleCatalog { get; set; }
     public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
+    /// <summary>Code-only C# reflection ContentPage (e.g. MAUI ClassHierarchy) when no XAML page exists.</summary>
+    public MauiCodeOnlyClassHierarchyInfo? CodeOnlyClassHierarchy { get; set; }
 }
 
 public sealed class MauiMigrationResult
