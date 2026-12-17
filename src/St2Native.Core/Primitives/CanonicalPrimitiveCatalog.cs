@@ -367,6 +367,15 @@ public sealed class CanonicalPrimitiveCatalog
             inputSchema: AppIrSchema.Empty,
             okType: AppIrTypes.String,
             AppIrErrorKind.None),
+        AppIrPrimitiveContract.Create(
+            qualifiedName: "io.talkdsl.screen.ScreenPlatform",
+            receiverType: "Screen",
+            selector: "platform",
+            isPure: true,
+            executionMode: AppIrExecutionMode.Sync,
+            inputSchema: AppIrSchema.Empty,
+            okType: AppIrTypes.String,
+            AppIrErrorKind.None),
 
         // --- Canonical sample / domain primitives (Pricing, Crypto, Offline Sync) ---
         AppIrPrimitiveContract.Create(

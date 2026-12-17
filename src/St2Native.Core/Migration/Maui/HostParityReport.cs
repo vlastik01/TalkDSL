@@ -317,7 +317,25 @@ public static class HostParityReport
             "Live, desktop, Swift, and Kotlin treat a present 0 as 0, not as the 10px fallback.",
             "HOST_PARITY: DockPanelSpacingZero",
             "HOST_PARITY: DockPanelSpacingZero",
-            "HOST_PARITY: DockPanelSpacingZero")
+            "HOST_PARITY: DockPanelSpacingZero"),
+        new(
+            "ScreenMetrics",
+            "Screen width/height/orientation follow the host window. Live writes ScreenMetrics before view.",
+            "HOST_PARITY: ScreenMetrics",
+            "HOST_PARITY: ScreenMetrics",
+            "HOST_PARITY: ScreenMetrics"),
+        new(
+            "LabelMaxWidth",
+            "MAUI MaximumWidthRequest caps Label width so captions wrap.",
+            "HOST_PARITY: LabelMaxWidth",
+            "HOST_PARITY: LabelMaxWidth",
+            "HOST_PARITY: LabelMaxWidth"),
+        new(
+            "ResponsiveStackOrientation",
+            "ResponsiveStack is horizontal when Screen width is at least breakpoint (default 800).",
+            "HOST_PARITY: ResponsiveStackOrientation",
+            "HOST_PARITY: ResponsiveStackOrientation",
+            "HOST_PARITY: ResponsiveStackOrientation")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

@@ -248,6 +248,7 @@ public class CSharpDesktopEmitter
         sb.AppendLine("using Avalonia.Themes.Fluent;");
         sb.AppendLine("using Avalonia.Threading;");
         sb.AppendLine("using Avalonia.VisualTree;");
+        sb.AppendLine("using Avalonia.Platform;");
         sb.AppendLine("using System.IO;");
         sb.AppendLine();
         sb.AppendLine("namespace TalkDSL.Desktop;");
@@ -416,6 +417,20 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         Width = 860;
         Height = 620;
         Background = new SolidColorBrush(Color.Parse("#FFFFFF"));
+        Opened += (_, _) =>
+        {
+            SyncScreenMetrics();
+            RenderCurrentModel();
+        };
+        SizeChanged += (_, _) =>
+        {
+            var prevW = TalkDSLRuntime.ScreenMetricWidth;
+            var prevO = TalkDSLRuntime.ScreenMetricOrientation;
+            SyncScreenMetrics();
+            var crossed = (prevW >= 800) != (TalkDSLRuntime.ScreenMetricWidth >= 800)
+                          || !string.Equals(prevO, TalkDSLRuntime.ScreenMetricOrientation, StringComparison.OrdinalIgnoreCase);
+            if (crossed) RenderCurrentModel();
+        };
 
         Closed += (_, _) => Dispose();
 
@@ -548,9 +563,30 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         });
     }
 
+    private void SyncScreenMetrics()
+    {
+        // HOST_PARITY: ScreenMetrics
+        var w = (int)Math.Max(1, Bounds.Width > 1 ? Bounds.Width : Width);
+        var h = (int)Math.Max(1, Bounds.Height > 1 ? Bounds.Height : Height);
+        var orient = w >= h ? "landscape" : "portrait";
+        try
+        {
+            var screen = Screens.ScreenFromVisual(this) ?? Screens.Primary;
+            if (screen is not null)
+            {
+                var o = screen.CurrentOrientation;
+                orient = o is ScreenOrientation.Landscape or ScreenOrientation.LandscapeFlipped
+                    ? "landscape" : "portrait";
+            }
+        }
+        catch { }
+        TalkDSLRuntime.SetScreenMetrics(w, h, orient, TalkDSLRuntime.MauiDefaultDevicePlatform());
+    }
+
     private void RenderCurrentModel()
     {
         if (_isClosed || _app is null) return;
+        SyncScreenMetrics();
         Func<object?, object?> dispatch = msg =>
         {
             DispatchMessage(msg);
@@ -1038,9 +1074,12 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             case "HorizontalStack":
             case "ResponsiveStack":
             {
+                // HOST_PARITY: ResponsiveStackOrientation
+                var bp = node.Kind == "ResponsiveStack" ? node.DoubleProp("breakpoint", 800) : 0;
+                var wide = node.Kind != "ResponsiveStack" || TalkDSLRuntime.ScreenMetricWidth >= bp;
                 var sp = new StackPanel
                 {
-                    Orientation = Orientation.Horizontal,
+                    Orientation = wide ? Orientation.Horizontal : Orientation.Vertical,
                     Spacing = node.DoubleProp("spacing", 8)
                 };
                 ApplyStackAlignment(sp, node, isVertical: false);
@@ -1482,6 +1521,9 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     tb.LetterSpacing = tb.FontSize * labelTracking / 100.0;
                 if (node.BoolProp("underline"))
                     tb.TextDecorations = TextDecorations.Underline;
+                // HOST_PARITY: LabelMaxWidth
+                if (node.TryGetDoubleProp("maxWidth", out var labelMaxW) && labelMaxW > 0)
+                    tb.MaxWidth = labelMaxW;
                 var deskLabelFont = node.StringProp("fontFamily", "");
                 if (string.IsNullOrWhiteSpace(deskLabelFont))
                     deskLabelFont = node.StringProp("font", "");
@@ -2348,8 +2390,18 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     tb.BorderThickness = new Avalonia.Thickness(focused ? focusThickness : idleThickness);
                 }
                 ApplyTextFieldBorder(false);
-                tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
-                tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
+                tb.GotFocus += (_, _) =>
+                {
+                    ApplyTextFieldBorder(true);
+                    if (node.GetProp("onFocus") is not null)
+                        TalkDSLRuntime.CallBlock(node.GetProp("onFocus"));
+                };
+                tb.LostFocus += (_, _) =>
+                {
+                    ApplyTextFieldBorder(false);
+                    if (node.GetProp("onBlur") is not null)
+                        TalkDSLRuntime.CallBlock(node.GetProp("onBlur"));
+                };
                 var onChange = node.GetProp("onChange");
                 if (onChange is not null)
                 {

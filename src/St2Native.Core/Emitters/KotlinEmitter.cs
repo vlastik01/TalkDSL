@@ -31,7 +31,7 @@ public class KotlinEmitter
         "fontFamily:", "verticalAlignment:", "placeholderColor:", "rowWeight:", "tintColor:",
         "column:", "columns:", "columnWidths:", "aspect:", "characterSpacing:", "progress:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
-        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
+        "wrap:", "maxWidth:", "onFocus:", "onBlur:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
         // DockPanel stretch — was falling through to reflective ssSend.
         "fillHeight:", "fillWidth:",
         // BugBoard (BugSweeper) — remigrate: BuiltInClassCatalog + BundledResolvedGaps/BugBoard.md
@@ -1156,6 +1156,15 @@ object TalkDSLTheme {
 object TalkDSLIdiom {
     @Volatile
     var isPhone: Boolean = false
+}
+
+/** HOST_PARITY: ScreenMetrics — Android TalkDSLRoot writes configuration size before view. */
+object TalkDSLScreen {
+    @Volatile var width: Int = 1024
+    @Volatile var height: Int = 768
+    @Volatile var orientation: String = "landscape"
+    @Volatile var sizeClass: String = "expanded"
+    @Volatile var platform: String = "Android"
 }
 
 fun ssResolveIdiomValue(value: Any?): Any? {
@@ -3641,10 +3650,11 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             {
                 return selector switch
                 {
-                    "width" => "1024",
-                    "height" => "768",
-                    "orientation" => "TalkDSLSymbol(\"landscape\")",
-                    "sizeClass" => "TalkDSLSymbol(\"expanded\")",
+                    "width" => "TalkDSLScreen.width",
+                    "height" => "TalkDSLScreen.height",
+                    "orientation" => "TalkDSLSymbol(TalkDSLScreen.orientation)",
+                    "sizeClass" => "TalkDSLSymbol(TalkDSLScreen.sizeClass)",
+                    "platform" => "TalkDSLScreen.platform",
                     _ => "null"
                 };
             }

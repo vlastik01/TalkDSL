@@ -30,7 +30,7 @@ public class SwiftEmitter
         "fontFamily:", "verticalAlignment:", "placeholderColor:", "rowWeight:", "tintColor:",
         "column:", "columns:", "columnWidths:", "aspect:", "characterSpacing:", "progress:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
-        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
+        "wrap:", "maxWidth:", "onFocus:", "onBlur:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
         "fillHeight:", "fillWidth:",
         // BugBoard (BugSweeper) — remigrate: BuiltInClassCatalog + BundledResolvedGaps/BugBoard.md
         "rows:", "cols:", "bugs:", "boardKey:", "boardGeneration:",
@@ -803,6 +803,30 @@ public func ssCornerShape(_ value: Any?) -> AnyShape {
 public func ssBool(_ value: Any?) -> Bool {
     if let b = value as? Bool { return b }
     return false
+}
+
+/// HOST_PARITY: ScreenMetrics — host writes window / device size before view.
+enum TalkDSLScreen {
+    static var width: Int = 1024
+    static var height: Int = 768
+    static var orientation: String = "landscape"
+    static var sizeClass: String = "expanded"
+    static var platform: String = "iOS"
+}
+
+private struct FocusEventBridge: View {
+    let field: AnyView
+    let onFocus: Any?
+    let onBlur: Any?
+    @FocusState private var focused: Bool
+    var body: some View {
+        field
+            .focused($focused)
+            .onChange(of: focused) { now in
+                if now { _ = ssCallBlock(onFocus) }
+                else { _ = ssCallBlock(onBlur) }
+            }
+    }
 }
 
 public func ssAsString(_ value: Any?) -> String {
@@ -3358,7 +3382,29 @@ public struct TalkDSLWidgetView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: equal ? .infinity : nil, alignment: .topLeading))
-        case "HorizontalStack", "ResponsiveStack":
+        case "ResponsiveStack":
+            // HOST_PARITY: ResponsiveStackOrientation
+            let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
+            let bp = ssDouble(node.props["breakpoint"] ?? 800)
+            if TalkDSLScreen.width >= Int(bp) {
+                base = AnyView(HStack(alignment: .center, spacing: spacing) {
+                    ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                        let fixedW = child.props["width"] != nil || child.kind == "Image" || child.kind == "ImageButton" || child.kind == "Button"
+                        if fixedW {
+                            renderNode(child)
+                        } else {
+                            renderNode(child).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                })
+            } else {
+                base = AnyView(VStack(alignment: .leading, spacing: spacing) {
+                    ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                        renderNode(child)
+                    }
+                })
+            }
+        case "HorizontalStack":
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
             base = AnyView(HStack(alignment: .center, spacing: spacing) {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
@@ -3781,7 +3827,12 @@ public struct TalkDSLWidgetView: View {
             if ssBool(node.props["italic"] ?? nil) { txt = txt.italic() }
             // HOST_PARITY: LabelUnderline
             if ssBool(node.props["underline"] ?? nil) { txt = txt.underline() }
-            base = AnyView(txt)
+            // HOST_PARITY: LabelMaxWidth
+            if let mw = node.props["maxWidth"], mw != nil {
+                base = AnyView(txt.frame(maxWidth: CGFloat(ssDouble(mw!)), alignment: .leading))
+            } else {
+                base = AnyView(txt)
+            }
         case "CheckBox":
             let checked = ssBool(node.props["isChecked"] ?? nil) || ssBool(node.props["isOn"] ?? nil)
             let onChange = node.props["onChange"] ?? nil
@@ -3939,7 +3990,9 @@ public struct TalkDSLWidgetView: View {
                 get: { currentText },
                 set: { newVal in _ = ssCallBlock(onChange, newVal) }
             )
-            base = AnyView(FocusBorderTextField(
+            let onFocus = node.props["onFocus"] ?? nil
+            let onBlur = node.props["onBlur"] ?? nil
+            let field = AnyView(FocusBorderTextField(
                 placeholder: placeholder,
                 text: binding,
                 idleBorder: idleBorder,
@@ -3948,6 +4001,11 @@ public struct TalkDSLWidgetView: View {
                 multiline: isMultiline,
                 searchBar: isSearchBar
             ))
+            if onFocus != nil || onBlur != nil {
+                base = AnyView(FocusEventBridge(field: field, onFocus: onFocus, onBlur: onBlur))
+            } else {
+                base = field
+            }
         case "Image", "ImageButton":
             // HOST_PARITY: ImageHeightOnlyAspect — height-only keeps aspect (no forced 56pt width).
             let src = ssAsString(node.props["source"] ?? "")
@@ -4278,19 +4336,27 @@ public struct TalkDSLMVUHostView: View {
     }
 
     public var body: some View {
-        let dispatch: (Any?) -> Any? = { msg in
-            store.dispatch(msg)
-            return nil
-        }
-        Group {
-            if let widget = store.app.view(store.model, dispatch: dispatch) as? TalkDSLWidget {
-                TalkDSLWidgetView(widget)
-            } else {
-                Text("TalkDSL App")
+        GeometryReader { geo in
+            let _ = {
+                TalkDSLScreen.width = Int(max(1, geo.size.width))
+                TalkDSLScreen.height = Int(max(1, geo.size.height))
+                TalkDSLScreen.orientation = geo.size.width >= geo.size.height ? "landscape" : "portrait"
+                TalkDSLScreen.sizeClass = geo.size.width < 600 ? "compact" : (geo.size.width < 840 ? "medium" : "expanded")
+            }()
+            let dispatch: (Any?) -> Any? = { msg in
+                store.dispatch(msg)
+                return nil
             }
-        }
-        .onDisappear {
-            store.cancelAll()
+            Group {
+                if let widget = store.app.view(store.model, dispatch: dispatch) as? TalkDSLWidget {
+                    TalkDSLWidgetView(widget)
+                } else {
+                    Text("TalkDSL App")
+                }
+            }
+            .onDisappear {
+                store.cancelAll()
+            }
         }
     }
 }
@@ -4801,10 +4867,11 @@ public struct TalkDSLMVUHostView: View {
             {
                 return selector switch
                 {
-                    "width" => "1024",
-                    "height" => "768",
-                    "orientation" => "TalkDSLSymbol(\"landscape\")",
-                    "sizeClass" => "TalkDSLSymbol(\"expanded\")",
+                    "width" => "TalkDSLScreen.width",
+                    "height" => "TalkDSLScreen.height",
+                    "orientation" => "TalkDSLSymbol(TalkDSLScreen.orientation)",
+                    "sizeClass" => "TalkDSLSymbol(TalkDSLScreen.sizeClass)",
+                    "platform" => "TalkDSLScreen.platform",
                     _ => "nil"
                 };
             }

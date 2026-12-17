@@ -22,7 +22,8 @@ internal static class CSharpCodegenHelpers
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
         "equalChildren:", "userAppTheme:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
-        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
+        "wrap:", "maxWidth:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
+        "onFocus:", "onBlur:",
         // BugBoard (BugSweeper) — remigrate: BuiltInClassCatalog + BundledResolvedGaps/BugBoard.md
         "rows:", "cols:", "bugs:", "boardKey:", "boardGeneration:",
         "onFlagged:", "onStarted:", "onEnded:"
@@ -669,6 +670,30 @@ public static class TalkDSLRuntime
             : OperatingSystem.IsMacOS() ? "MacCatalyst"
             : OperatingSystem.IsIOS() ? "iOS"
             : "Android";
+
+    public static int ScreenMetricWidth = 1024;
+    public static int ScreenMetricHeight = 768;
+    public static string ScreenMetricOrientation = "landscape";
+    public static string ScreenMetricSizeClass = "expanded";
+    public static string ScreenMetricPlatform = MauiDefaultDevicePlatform();
+
+    public static void SetScreenMetrics(int width, int height, string? orientation, string? platform)
+    {
+        ScreenMetricWidth = Math.Max(1, width);
+        ScreenMetricHeight = Math.Max(1, height);
+        var raw = (orientation ?? "").Trim();
+        ScreenMetricOrientation = raw.Contains("portrait", StringComparison.OrdinalIgnoreCase)
+            ? "portrait"
+            : (raw.Length == 0 ? (ScreenMetricWidth >= ScreenMetricHeight ? "landscape" : "portrait") : "landscape");
+        ScreenMetricPlatform = string.IsNullOrWhiteSpace(platform) ? MauiDefaultDevicePlatform() : platform.Trim();
+        ScreenMetricSizeClass = ScreenMetricWidth < 600 ? "compact" : ScreenMetricWidth < 840 ? "medium" : "expanded";
+    }
+
+    public static long ScreenWidth() => ScreenMetricWidth;
+    public static long ScreenHeight() => ScreenMetricHeight;
+    public static TalkDSLSymbol ScreenOrientation() => new(ScreenMetricOrientation);
+    public static TalkDSLSymbol ScreenSizeClass() => new(ScreenMetricSizeClass);
+    public static string ScreenPlatform() => ScreenMetricPlatform;
 
     public static int DoubleToIntRatio(object? value, object? ratio)
         => (int)Math.Round(Double(value) * Double(ratio));
@@ -2558,10 +2583,11 @@ internal sealed class CSharpMethodBodyTranspiler
         {
             return selector switch
             {
-                "width" => "1024",
-                "height" => "768",
-                "orientation" => "new TalkDSLSymbol(\"landscape\")",
-                "sizeClass" => "new TalkDSLSymbol(\"expanded\")",
+                "width" => "TalkDSLRuntime.ScreenWidth()",
+                "height" => "TalkDSLRuntime.ScreenHeight()",
+                "orientation" => "TalkDSLRuntime.ScreenOrientation()",
+                "sizeClass" => "TalkDSLRuntime.ScreenSizeClass()",
+                "platform" => "TalkDSLRuntime.ScreenPlatform()",
                 _ => "null"
             };
         }

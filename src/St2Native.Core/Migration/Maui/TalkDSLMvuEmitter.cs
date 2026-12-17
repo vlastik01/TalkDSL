@@ -2363,6 +2363,39 @@ public static partial class TalkDSLMvuEmitter
             expr = WrapHeaderFooterChrome(expr, cls, ctx);
         if (IsColorToPageAnim(ctx.BotAnimDemo))
             expr = EnsureColorToPageChrome(expr);
+        if (page.RootContent is not null &&
+            page.RootContent.Attributes.TryGetValue("ssPageBackground", out var pageBgExpr) &&
+            !string.IsNullOrWhiteSpace(pageBgExpr) &&
+            !expr.Contains("backgroundColor:", StringComparison.Ordinal))
+        {
+            var newIdx = expr.IndexOf(" new", StringComparison.Ordinal);
+            if (newIdx >= 0)
+                expr = expr.Insert(newIdx + " new".Length, $"\n        backgroundColor: {pageBgExpr};");
+        }
+        if (ctx.CodeBehindText.Contains("DisplayAlertAsync", StringComparison.Ordinal) ||
+            ctx.CodeBehindText.Contains("DisplayAlert(", StringComparison.Ordinal))
+        {
+            expr =
+                "Overlay new\n" +
+                "        fillHeight: true;\n" +
+                $"        add: ({expr});\n" +
+                "        add: ((((model at: #popupKind) asString) = 'none' or: [ ((model at: #popupKind) asString) = '' ]) ifTrue: [ Overlay new yourself ] ifFalse: [\n" +
+                "            ModalLayer new\n" +
+                "                onDismiss: [ dispatch value: #popupCancel ];\n" +
+                "                add: (Card new\n" +
+                "                    padding: 20;\n" +
+                "                    cornerRadius: 28;\n" +
+                "                    backgroundColor: '#F2F2F7';\n" +
+                "                    add: (VerticalStack new\n" +
+                "                        spacing: 12;\n" +
+                "                        add: (Label new text: (model at: #popupTitle) asString; fontSize: 17; fontFamily: 'InterBold'; alignment: #center; yourself);\n" +
+                "                        add: (Label new text: (model at: #popupMessage) asString; fontSize: 13; fontFamily: 'InterRegular'; alignment: #center; yourself);\n" +
+                "                        add: (Button new text: 'Cool'; padding: '14,12'; cornerRadius: 14; backgroundColor: '#E5E5EA'; foregroundColor: '#007AFF'; alignment: #stretch; onTap: [ dispatch value: #popupCancel ]; yourself);\n" +
+                "                        yourself);\n" +
+                "                    yourself);\n" +
+                "                yourself ]);\n" +
+                "        yourself";
+        }
         expr = EnsurePageKeyCascade(expr, page.PageName);
         // Keep #status in the model/footer only — an in-view Status label breaks visual parity with MAUI.
         sb.AppendLine($"    ^ {expr}");
@@ -3151,6 +3184,12 @@ public static partial class TalkDSLMvuEmitter
             "Bolt" => "\uea0b",
             "ListAlt" => "\ue0ee",
             "CompareArrows" => "\ue915",
+            "FormatColorFill" => "\ue23a",
+            "Checklist" => "\ue6b1",
+            "Animation" => "\ue71c",
+            "AspectRatio" => "\ue85b",
+            "Devices" => "\ue1b1",
+            "ScreenRotation" => "\ue1c1",
             "Notes" => "\ue26c",
             "ViewList" => "\ue8ef",
             "Widgets" => "\ue75e",
@@ -4200,10 +4239,12 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         {
             "VerticalStackLayout" => "VerticalStack",
             "HorizontalStackLayout" => "HorizontalStack",
-            "StackLayout" => node.Attributes.TryGetValue("Orientation", out var orient) &&
+            "StackLayout" => node.Attributes.TryGetValue("ssAdaptiveBreakpoint", out _)
+                ? "ResponsiveStack"
+                : (node.Attributes.TryGetValue("Orientation", out var orient) &&
                              orient.Equals("Horizontal", StringComparison.OrdinalIgnoreCase)
                 ? "HorizontalStack"
-                : "VerticalStack",
+                : "VerticalStack"),
             "ScrollView" => "ScrollView",
             "Frame" or "Border" => "Card",
             // DockLayout → DockPanel (MAUI edges + last-child fill). Other layout shells stay stacks.
@@ -4487,7 +4528,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 if (TryExtractColor(node, "ssDisabledForeground", out var disabledFg))
                     cascades.Add($"disabledForegroundColor: {disabledFg}");
 
-                if (node.Attributes.TryGetValue("IsEnabled", out var btnEnabled) &&
+                if (node.Attributes.TryGetValue("ssEnabledWhen", out var ssEnabled) &&
+                    !string.IsNullOrWhiteSpace(ssEnabled))
+                    cascades.Add($"enabled: {ssEnabled}");
+                else if (node.Attributes.TryGetValue("IsEnabled", out var btnEnabled) &&
                     btnEnabled.Equals("False", StringComparison.OrdinalIgnoreCase))
                     cascades.Add("enabled: false");
                 else if (node.Bindings.TryGetValue("Command", out var canCmd) &&
@@ -5537,6 +5581,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             }
         }
 
+        ApplyTriggerParityCascades(node, cascades);
+
         // IsEqualConverter DataTrigger → live ifTrue:ifFalse: (avoid hollow *Trigger flags).
         if (TryEmitIsEqualTriggerLabel(node, cascades, out var isEqualExpr))
             return isEqualExpr;
@@ -5575,6 +5621,70 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return sb.ToString();
     }
 
+    private static void ApplyTriggerParityCascades(MauiXamlNode node, List<string> cascades)
+    {
+        if (TryExtractFirstNumber(node, "MaximumWidthRequest", out var maxWidth) &&
+            !cascades.Any(c => c.StartsWith("maxWidth:", StringComparison.Ordinal)))
+            cascades.Add($"maxWidth: {maxWidth}");
+        if (node.Attributes.TryGetValue("ssTextExpr", out var textExpr) &&
+            !string.IsNullOrWhiteSpace(textExpr))
+        {
+            cascades.RemoveAll(c => c.StartsWith("text:", StringComparison.Ordinal));
+            cascades.Add($"text: {textExpr}");
+        }
+        if (node.Attributes.TryGetValue("ssEnabledWhen", out var enabledWhen) &&
+            !string.IsNullOrWhiteSpace(enabledWhen))
+        {
+            cascades.RemoveAll(c => c.StartsWith("enabled:", StringComparison.Ordinal));
+            cascades.Add($"enabled: {enabledWhen}");
+        }
+        if (node.Attributes.TryGetValue("ssFocusKey", out var ssFocusKey) &&
+            !cascades.Any(c => c.StartsWith("focusKey:", StringComparison.Ordinal)))
+            cascades.Add($"focusKey: #{ssFocusKey}");
+        if (node.Attributes.TryGetValue("ssNumericValidate", out var numKey))
+        {
+            cascades.RemoveAll(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal));
+            cascades.Add(
+                $"foregroundColor: ((((((model at: #{numKey}) asString) size) = 0) ifTrue: [ '{{AppThemeBinding Light=#17151F, Dark=#F4F2FA}}' ] ifFalse: [ ((((model at: #{numKey}) asString) tryParseFloat) isNil ifTrue: [ '#FF0000' ] ifFalse: [ '{{AppThemeBinding Light=#17151F, Dark=#F4F2FA}}' ]) ]))");
+        }
+        if (node.Attributes.TryGetValue("ssFocusBg", out var focusBg))
+        {
+            var idle = cascades.FirstOrDefault(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal));
+            var idleHex = idle is null ? "'#EAE7F3'" : idle["backgroundColor: ".Length..];
+            var fk = node.Attributes.TryGetValue("ssFocusKey", out var fkk) ? fkk : "focusedKey";
+            var fid = node.Attributes.TryGetValue("ssFocusId", out var focusId) ? focusId : ssFocusKey;
+            cascades.RemoveAll(c =>
+                c.StartsWith("backgroundColor:", StringComparison.Ordinal) ||
+                c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
+                c.StartsWith("placeholderColor:", StringComparison.Ordinal));
+            cascades.Add(
+                $"backgroundColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ {focusBg} ] ifFalse: [ {idleHex} ])");
+            cascades.Add($"foregroundColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ '#17151F' ] ifFalse: [ '{{AppThemeBinding Light=#17151F, Dark=#F4F2FA}}' ])");
+            cascades.Add($"placeholderColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ '#3F3B4D' ] ifFalse: [ '{{AppThemeBinding Light=#6B6682, Dark=#8C879F}}' ])");
+        }
+        if (node.Attributes.TryGetValue("ssFadeEnter", out _))
+        {
+            if (!cascades.Any(c => c.StartsWith("animateOnFocus:", StringComparison.Ordinal)))
+                cascades.Add("animateOnFocus: (Anim backgroundColorTo: '#FF00FF' textColor: '#17151F' ms: 1000 easing: #Linear rate: 16)");
+            if (!cascades.Any(c => c.StartsWith("animateOnBlur:", StringComparison.Ordinal)))
+                cascades.Add("animateOnBlur: (Anim backgroundColorTo: '#FFFFFF' textColor: '#17151F' ms: 1000 easing: #Linear rate: 16)");
+        }
+        if (node.Attributes.TryGetValue("ssPopOnTap", out _) &&
+            !cascades.Any(c => c.StartsWith("animateOnTap:", StringComparison.Ordinal)))
+        {
+            cascades.Add("animateOnTap: (Anim sequence: ((#( ) addImmutable: (Anim scaleTo: 2 from: 1 ms: 250)) addImmutable: (Anim scaleTo: 1 from: 2 ms: 250)))");
+        }
+        if (node.Attributes.TryGetValue("ssAdaptiveBreakpoint", out var abp) &&
+            !cascades.Any(c => c.StartsWith("breakpoint:", StringComparison.Ordinal)))
+            cascades.Add($"breakpoint: {abp}");
+        if (node.Attributes.TryGetValue("ssBackgroundExpr", out var bgExpr) &&
+            !string.IsNullOrWhiteSpace(bgExpr))
+        {
+            cascades.RemoveAll(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal));
+            cascades.Add($"backgroundColor: {bgExpr}");
+        }
+    }
+
     private static void AppendCommonVisualProps(
         MauiXamlNode node,
         List<string> cascades,
@@ -5605,6 +5715,65 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             cascades.Add($"cornerRadius: {radiusOnly}");
         if (TryExtractFirstNumber(node, "WidthRequest", out var width))
             cascades.Add($"width: {width}");
+        if (TryExtractFirstNumber(node, "MaximumWidthRequest", out var maxWidth))
+            cascades.Add($"maxWidth: {maxWidth}");
+        if (node.Attributes.TryGetValue("ssTextExpr", out var textExpr) &&
+            !string.IsNullOrWhiteSpace(textExpr))
+        {
+            cascades.RemoveAll(c => c.StartsWith("text:", StringComparison.Ordinal));
+            cascades.Add($"text: {textExpr}");
+        }
+        if (node.Attributes.TryGetValue("ssEnabledWhen", out var enabledWhen) &&
+            !string.IsNullOrWhiteSpace(enabledWhen))
+        {
+            cascades.RemoveAll(c => c.StartsWith("enabled:", StringComparison.Ordinal));
+            cascades.Add($"enabled: {enabledWhen}");
+        }
+        if (node.Attributes.TryGetValue("ssFocusKey", out var ssFocusKey) &&
+            !cascades.Any(c => c.StartsWith("focusKey:", StringComparison.Ordinal)))
+            cascades.Add($"focusKey: #{ssFocusKey}");
+        if (node.Attributes.TryGetValue("ssNumericValidate", out var numKey))
+        {
+            cascades.RemoveAll(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal));
+            cascades.Add(
+                $"foregroundColor: ((((((model at: #{numKey}) asString) size) = 0) ifTrue: [ '{{AppThemeBinding Light=#17151F, Dark=#F4F2FA}}' ] ifFalse: [ ((((model at: #{numKey}) asString) tryParseFloat) isNil ifTrue: [ '#FF0000' ] ifFalse: [ '{{AppThemeBinding Light=#17151F, Dark=#F4F2FA}}' ]) ]))");
+        }
+        if (node.Attributes.TryGetValue("ssFocusBg", out var focusBg))
+        {
+            var idle = cascades.FirstOrDefault(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal));
+            if (idle is not null)
+                cascades.Remove(idle);
+            var idleHex = idle is null ? "'#EAE7F3'" : idle["backgroundColor: ".Length..];
+            var fk = node.Attributes.TryGetValue("ssFocusKey", out var fkk) ? fkk : "focusedKey";
+            var fid = node.Attributes.TryGetValue("ssFocusId", out var focusId) ? focusId : ssFocusKey;
+            cascades.Add(
+                $"backgroundColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ {focusBg} ] ifFalse: [ {idleHex} ])");
+            cascades.RemoveAll(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal));
+            cascades.Add($"foregroundColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ '#17151F' ] ifFalse: [ '{{AppThemeBinding Light=#17151F, Dark=#F4F2FA}}' ])");
+            cascades.RemoveAll(c => c.StartsWith("placeholderColor:", StringComparison.Ordinal));
+            cascades.Add($"placeholderColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ '#3F3B4D' ] ifFalse: [ '{{AppThemeBinding Light=#6B6682, Dark=#8C879F}}' ])");
+        }
+        if (node.Attributes.TryGetValue("ssFadeEnter", out _))
+        {
+            if (!cascades.Any(c => c.StartsWith("animateOnFocus:", StringComparison.Ordinal)))
+                cascades.Add("animateOnFocus: (Anim backgroundColorTo: '#FF00FF' textColor: '#17151F' ms: 1000 easing: #Linear rate: 16)");
+            if (!cascades.Any(c => c.StartsWith("animateOnBlur:", StringComparison.Ordinal)))
+                cascades.Add("animateOnBlur: (Anim backgroundColorTo: '#FFFFFF' textColor: '#17151F' ms: 1000 easing: #Linear rate: 16)");
+        }
+        if (node.Attributes.TryGetValue("ssPopOnTap", out _))
+        {
+            if (!cascades.Any(c => c.StartsWith("animateOnTap:", StringComparison.Ordinal)))
+                cascades.Add("animateOnTap: (Anim sequence: ((#( ) addImmutable: (Anim scaleTo: 2 from: 1 ms: 250)) addImmutable: (Anim scaleTo: 1 from: 2 ms: 250)))");
+        }
+        if (node.Attributes.TryGetValue("ssAdaptiveBreakpoint", out var abp) &&
+            !cascades.Any(c => c.StartsWith("breakpoint:", StringComparison.Ordinal)))
+            cascades.Add($"breakpoint: {abp}");
+        if (node.Attributes.TryGetValue("ssBackgroundExpr", out var bgExpr) &&
+            !string.IsNullOrWhiteSpace(bgExpr))
+        {
+            cascades.RemoveAll(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal));
+            cascades.Add($"backgroundColor: {bgExpr}");
+        }
         if (TryExtractFirstNumber(node, "HeightRequest", out var height))
             cascades.Add($"height: {height}");
         else if (TryExtractFirstNumber(node, "MinimumHeightRequest", out var minHeight))

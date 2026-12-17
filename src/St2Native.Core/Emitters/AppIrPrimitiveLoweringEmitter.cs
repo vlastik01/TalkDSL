@@ -183,6 +183,8 @@ public static class TalkDSLPrimitives
     [TalkDslPrimitive(IsPure = true)]
     public static AppIrResult<long> ScreenHeight() => AppIrResult<long>.Ok(768L);
     [TalkDslPrimitive(IsPure = true)]
+    public static AppIrResult<string> ScreenPlatform() => AppIrResult<string>.Ok("MacCatalyst");
+    [TalkDslPrimitive(IsPure = true)]
     public static AppIrResult<IReadOnlyList<string>> SpeechLocales()
         => AppIrResult<IReadOnlyList<string>>.Ok(new[] { "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "ja-JP", "zh-CN" });
 

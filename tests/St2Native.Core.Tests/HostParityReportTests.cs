@@ -382,4 +382,20 @@ public class HostParityReportTests
         var desktop = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "CSharpDesktopEmitter.cs"));
         Assert.Contains("HOST_PARITY: DockPanelSpacingZero", desktop, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Screen_metrics_label_maxwidth_and_responsive_stack_are_present()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+        foreach (var subject in new[] { "ScreenMetrics", "LabelMaxWidth", "ResponsiveStackOrientation" })
+        {
+            var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == subject);
+            Assert.True(row.Live, subject + " Live");
+            Assert.True(row.Swift, subject + " Swift");
+            Assert.True(row.Kotlin, subject + " Kotlin");
+            Assert.False(row.IsGap);
+        }
+    }
 }

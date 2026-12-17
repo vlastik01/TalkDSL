@@ -15,6 +15,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -981,6 +982,21 @@ public class LiveDesktopAppWindow : Window
         // Mac Catalyst samples open near 1024×768. Match that so a side-by-side Live window shows the same page.
         Width = 1024;
         Height = 900;
+        Opened += (_, _) =>
+        {
+            SyncScreenMetrics();
+            EnqueueMvuWork(RenderCurrentModel);
+        };
+        SizeChanged += (_, _) =>
+        {
+            var prevW = St2Native.Core.Interpreter.ScreenMetrics.Width;
+            var prevO = St2Native.Core.Interpreter.ScreenMetrics.Orientation;
+            SyncScreenMetrics();
+            var crossed = (prevW >= 800) != (St2Native.Core.Interpreter.ScreenMetrics.Width >= 800)
+                          || !string.Equals(prevO, St2Native.Core.Interpreter.ScreenMetrics.Orientation, StringComparison.OrdinalIgnoreCase);
+            if (crossed)
+                EnqueueMvuWork(RenderCurrentModel);
+        };
 
         _instance = _workspace.Interpreter.Instantiate(appClass.Name);
         _effectRunner = new StEffectRunner(
@@ -1464,8 +1480,33 @@ public class LiveDesktopAppWindow : Window
         });
     }
 
+    private void SyncScreenMetrics()
+    {
+        // HOST_PARITY: ScreenMetrics — Live Screen width/height/orientation follow the window.
+        var w = (int)Math.Max(1, Bounds.Width > 1 ? Bounds.Width : Width);
+        var h = (int)Math.Max(1, Bounds.Height > 1 ? Bounds.Height : Height);
+        var orient = w >= h ? "landscape" : "portrait";
+        try
+        {
+            var screen = Screens.ScreenFromVisual(this) ?? Screens.Primary;
+            if (screen is not null)
+            {
+                var o = screen.CurrentOrientation;
+                orient = o is ScreenOrientation.Landscape or ScreenOrientation.LandscapeFlipped
+                    ? "landscape"
+                    : "portrait";
+            }
+        }
+        catch
+        {
+            // Fallback to window aspect when Screens is unavailable.
+        }
+        St2Native.Core.Interpreter.ScreenMetrics.Set(w, h, orient, "MacCatalyst");
+    }
+
     private void RenderCurrentModel()
     {
+        SyncScreenMetrics();
         // Always serialize dispatch through the MVU queue (never call DispatchMessage
         // inline from a widget callback — that raced the UI thread with Flyout rebuilds).
         var dispatchBlock = new NativeDispatchBlock(
@@ -2419,9 +2460,12 @@ public class LiveDesktopAppWindow : Window
             }
             case "ResponsiveStack":
             {
+                // HOST_PARITY: ResponsiveStackOrientation — MAUI AdaptiveTrigger MinWindowWidth 800.
+                var bp = GetDoubleProp(node, "breakpoint", 800);
+                var wide = ScreenMetrics.Width >= bp;
                 var sp = new StackPanel
                 {
-                    Orientation = Orientation.Horizontal,
+                    Orientation = wide ? Orientation.Horizontal : Orientation.Vertical,
                     Spacing = GetDoubleProp(node, "spacing", 8)
                 };
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
@@ -2832,6 +2876,9 @@ public class LiveDesktopAppWindow : Window
                 // HOST_PARITY: LabelUnderline
                 if (HasFlag(node, "underline"))
                     tb.TextDecorations = TextDecorations.Underline;
+                // HOST_PARITY: LabelMaxWidth
+                if (TryGetDoubleProp(node, "maxWidth", out var labelMaxW) && labelMaxW > 0)
+                    tb.MaxWidth = labelMaxW;
                 var alignRaw = GetProp(node, "alignment") is StSymbol asym
                     ? asym.Name
                     : GetProp(node, "alignment")?.ToString()?.TrimStart('#');

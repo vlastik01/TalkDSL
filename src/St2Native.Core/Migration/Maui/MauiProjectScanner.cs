@@ -276,6 +276,7 @@ public static class MauiProjectScanner
         MauiDataBindingHoister.ApplyAfterStyles(project);
         MauiLocalizationHoister.Apply(project);
         MauiInteractionHoister.Hoist(project);
+        MauiTriggerParityHoister.Apply(project);
         MauiDataBindingHoister.WireExpanderTaps(project);
         SeedNamedObjectCollections(project);
 

@@ -2179,6 +2179,14 @@ private struct SsFlyoutHost: View {
     }
 }
 
+private func ssDockEdge(_ child: TalkDSLWidget) -> String? {
+    let raw = ssAsString(child.props["dock"] ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "# ")).lowercased()
+    switch raw {
+    case "top", "bottom", "left", "right", "fill", "center": return raw
+    default: return nil
+    }
+}
+
 private func ssOverlayPositioned(_ child: TalkDSLWidget) -> Bool {
     let h = ssAsString(child.props["alignment"] ?? "").lowercased()
     if h.contains("stretch") || h.contains("fill") { return false }
@@ -2879,6 +2887,49 @@ public struct TalkDSLWidgetView: View {
                     .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
                 )
             }
+        case "DockPanel":
+            // HOST_PARITY: DockPanelSpacingZero
+            // spacing: 0 is an explicit gap. Unset spacing keeps MAUI DockLayout defaults 15 / 10.
+            let hasSpacing = node.props["spacing"] != nil
+            let gap = hasSpacing ? ssDouble(node.props["spacing"]!) : 0.0
+            let hGap = node.props["horizontalSpacing"] != nil
+                ? CGFloat(ssDouble(node.props["horizontalSpacing"]!))
+                : CGFloat(hasSpacing ? gap : 15)
+            let vGap = node.props["verticalSpacing"] != nil
+                ? CGFloat(ssDouble(node.props["verticalSpacing"]!))
+                : CGFloat(hasSpacing ? gap : 10)
+            let fillH = ssBool(node.props["fillHeight"] ?? nil) || node.props["height"] != nil
+            let tops = node.children.filter { ssDockEdge($0) == "top" }
+            let bottoms = node.children.filter { ssDockEdge($0) == "bottom" }
+            let lefts = node.children.filter { ssDockEdge($0) == "left" }
+            let rights = node.children.filter { ssDockEdge($0) == "right" }
+            let fills = node.children.filter {
+                let edge = ssDockEdge($0)
+                return edge == nil || edge == "fill" || edge == "center"
+            }
+            base = AnyView(
+                VStack(spacing: vGap) {
+                    ForEach(Array(tops.enumerated()), id: \.offset) { _, child in
+                        renderNode(child).frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                    HStack(spacing: hGap) {
+                        ForEach(Array(lefts.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                        }
+                        ForEach(Array(fills.enumerated()), id: \.offset) { _, child in
+                            renderNode(child).frame(maxWidth: .infinity, maxHeight: fillH ? .infinity : nil, alignment: .topLeading)
+                        }
+                        ForEach(Array(rights.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: fillH ? .infinity : nil, alignment: .topLeading)
+                    ForEach(Array(bottoms.enumerated()), id: \.offset) { _, child in
+                        renderNode(child).frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: fillH ? .infinity : nil, alignment: .topLeading)
+            )
         case "Hamburger":
             let bar = ssColor((node.props["color"] ?? nil) ?? (node.props["foregroundColor"] ?? nil))
                 ?? Color(red: 13.0/255.0, green: 13.0/255.0, blue: 13.0/255.0)

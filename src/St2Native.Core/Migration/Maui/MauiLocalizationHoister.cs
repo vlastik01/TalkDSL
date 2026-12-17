@@ -38,7 +38,9 @@ internal static class MauiLocalizationHoister
         "ExpandLess" or "Calculate" or "LooksOne" or "LooksTwo" or "Looks3" or "LooksThree" or
         "Looks4" or "LooksFour" or "Menu" or "Tab" or "WebAsset" or "Folder" or "Layers" or
         "Article" or "SubdirectoryArrowRight" or "Circle" or "Notes" or "ViewList" or
-        "Widgets" or "AltRoute" or "Check" or "Close" => true,
+        "Widgets" or "AltRoute" or "Check" or "Close" or
+        "Animation" or "AspectRatio" or "Bolt" or "Checklist" or "CompareArrows" or
+        "Devices" or "FormatColorFill" or "ScreenRotation" => true,
         _ => false
     };
 

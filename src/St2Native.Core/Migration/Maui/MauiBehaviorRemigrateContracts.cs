@@ -1625,6 +1625,24 @@ public static class MauiBehaviorRemigrateContracts
                 "Search cats"
             ],
             ["toggleFlyout", "closeFlyout"]),
+        new(
+            "TriggersParity",
+            [
+                "onFocus:",
+                "#F59E0B",
+                "enabled:",
+                "tryParseFloat",
+                "animateOnFocus:",
+                "animateOnTap:",
+                "ResponsiveStack new",
+                "Screen width",
+                "Running on",
+                "maxWidth:",
+                "#popupKind",
+                "ModalLayer new",
+                "#5B21B6"
+            ],
+            []),
         // ShellFlyoutSample look (Flyout + Hamburger + hierarchy cards) is locked by
         // sibling ShellFlyoutSampleLogicTests + BundledResolvedGaps/AppShell.md catalog fill.
         // DisplayAlert / ActionSheet / Prompt: catalog fill locked by

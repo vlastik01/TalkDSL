@@ -255,6 +255,7 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ApplicationItemTemplate", subjects);
         Assert.Contains("ContentViewRoot", subjects);
         Assert.Contains("ShellChromeHub", subjects);
+        Assert.Contains("TriggersParity", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -5719,6 +5720,39 @@ public class MauiBehaviorRemigrateContractTests
                 }
                 """),
 
+            "TriggersParity" => (
+                "PropertyTriggerPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.PropertyTriggerPage"
+                             Title="Property trigger">
+                    <ContentPage.Resources>
+                        <Style TargetType="Entry">
+                            <Style.Triggers>
+                                <Trigger TargetType="Entry" Property="IsFocused" Value="True">
+                                    <Setter Property="BackgroundColor" Value="#F59E0B" />
+                                    <Setter Property="TextColor" Value="#17151F" />
+                                    <Setter Property="PlaceholderColor" Value="#3F3B4D" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout>
+                        <Entry Placeholder="Enter name">
+                            <Entry.Triggers>
+                                <Trigger TargetType="Entry" Property="IsFocused" Value="True">
+                                    <Setter Property="BackgroundColor" Value="#F59E0B" />
+                                </Trigger>
+                            </Entry.Triggers>
+                        </Entry>
+                        <Entry Placeholder="Enter address" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class PropertyTriggerPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 
@@ -5762,6 +5796,219 @@ public class MauiBehaviorRemigrateContractTests
                             Cats.Add(new Animal { Name = "Abyssinian", Location = "Ethiopia", ImageUrl = "cat.png" });
                         }
                     }
+                    """);
+            }
+            if (subject.Equals("TriggersParity", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "App.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 x:Class="Test.App">
+                        <Application.Resources>
+                            <Style x:Key="DeviceStateTriggerPageStyle" TargetType="ContentPage">
+                                <Setter Property="VisualStateManager.VisualStateGroups">
+                                    <VisualStateGroupList>
+                                        <VisualStateGroup>
+                                            <VisualState x:Name="iOS">
+                                                <VisualState.StateTriggers>
+                                                    <DeviceStateTrigger Device="iOS" />
+                                                </VisualState.StateTriggers>
+                                                <VisualState.Setters>
+                                                    <Setter Property="BackgroundColor" Value="#D5D1E0" />
+                                                </VisualState.Setters>
+                                            </VisualState>
+                                        </VisualStateGroup>
+                                    </VisualStateGroupList>
+                                </Setter>
+                            </Style>
+                            <Style x:Key="OrientationStateTriggerPageStyle" TargetType="ContentPage">
+                                <Setter Property="VisualStateManager.VisualStateGroups">
+                                    <VisualStateGroupList>
+                                        <VisualStateGroup>
+                                            <VisualState x:Name="Landscape">
+                                                <VisualState.StateTriggers>
+                                                    <OrientationStateTrigger Orientation="Landscape" />
+                                                </VisualState.StateTriggers>
+                                                <VisualState.Setters>
+                                                    <Setter Property="BackgroundColor" Value="#D6ECF8" />
+                                                </VisualState.Setters>
+                                            </VisualState>
+                                        </VisualStateGroup>
+                                    </VisualStateGroupList>
+                                </Setter>
+                            </Style>
+                        </Application.Resources>
+                    </Application>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "DataTriggerPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 x:Class="Test.DataTriggerPage">
+                        <VerticalStackLayout>
+                            <Entry x:Name="entry" Text="" Placeholder="Enter text" />
+                            <Button x:Name="button" Text="Save">
+                                <Button.Triggers>
+                                    <DataTrigger TargetType="Button"
+                                                 Binding="{Binding Source={x:Reference entry}, Path=Text.Length}"
+                                                 Value="0">
+                                        <Setter Property="IsEnabled" Value="False" />
+                                    </DataTrigger>
+                                </Button.Triggers>
+                            </Button>
+                        </VerticalStackLayout>
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "EventTriggerPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:local="clr-namespace:Test"
+                                 x:Class="Test.EventTriggerPage">
+                        <Entry Placeholder="Enter a System.Double">
+                            <Entry.Triggers>
+                                <EventTrigger Event="TextChanged">
+                                    <local:NumericValidationTriggerAction />
+                                </EventTrigger>
+                            </Entry.Triggers>
+                        </Entry>
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "EnterExitPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:local="clr-namespace:Test"
+                                 x:Class="Test.EnterExitPage">
+                        <Entry Placeholder="Enter job title" Text="">
+                            <Entry.Triggers>
+                                <Trigger TargetType="Entry" Property="IsFocused" Value="True">
+                                    <Trigger.EnterActions>
+                                        <local:FadeTriggerAction StartsFrom="0" />
+                                    </Trigger.EnterActions>
+                                    <Trigger.ExitActions>
+                                        <local:FadeTriggerAction StartsFrom="1" />
+                                    </Trigger.ExitActions>
+                                </Trigger>
+                            </Entry.Triggers>
+                        </Entry>
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "OnClickPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:local="clr-namespace:Test"
+                                 x:Class="Test.OnClickPage">
+                        <ContentPage.Resources>
+                            <Style TargetType="Button">
+                                <Style.Triggers>
+                                    <EventTrigger Event="Clicked">
+                                        <local:VisualElementPopTriggerAction />
+                                    </EventTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ContentPage.Resources>
+                        <Button Text="Do this!" Clicked="OnDoThisClick" />
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "OnClickPage.xaml.cs"),
+                    """
+                    namespace Test;
+                    public partial class OnClickPage : Microsoft.Maui.Controls.ContentPage
+                    {
+                        async void OnDoThisClick(object sender, EventArgs e)
+                        {
+                            await DisplayAlertAsync("Do this", "alert displays as well as TriggerAction", "Cool");
+                        }
+                    }
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "StateTriggerPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 x:Class="Test.StateTriggerPage">
+                        <ContentPage.Resources>
+                            <Style x:Key="DemoGridStyle" TargetType="Grid">
+                                <Setter Property="VisualStateManager.VisualStateGroups">
+                                    <VisualStateGroupList>
+                                        <VisualStateGroup>
+                                            <VisualState x:Name="Checked">
+                                                <VisualState.StateTriggers>
+                                                    <StateTrigger IsActive="{Binding IsToggled}" />
+                                                </VisualState.StateTriggers>
+                                                <VisualState.Setters>
+                                                    <Setter Property="BackgroundColor" Value="#5B21B6" />
+                                                </VisualState.Setters>
+                                            </VisualState>
+                                        </VisualStateGroup>
+                                    </VisualStateGroupList>
+                                </Setter>
+                            </Style>
+                        </ContentPage.Resources>
+                        <Grid Style="{StaticResource DemoGridStyle}">
+                            <CheckBox IsChecked="{Binding IsToggled}" />
+                            <Label Text="Check the CheckBox to modify the Grid background color." MaximumWidthRequest="220" />
+                        </Grid>
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "AdaptivePage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 x:Class="Test.AdaptivePage">
+                        <ContentPage.Resources>
+                            <Style TargetType="StackLayout">
+                                <Setter Property="VisualStateManager.VisualStateGroups">
+                                    <VisualStateGroupList>
+                                        <VisualStateGroup>
+                                            <VisualState x:Name="Horizontal">
+                                                <VisualState.StateTriggers>
+                                                    <AdaptiveTrigger MinWindowWidth="800" />
+                                                </VisualState.StateTriggers>
+                                                <VisualState.Setters>
+                                                    <Setter Property="Orientation" Value="Horizontal" />
+                                                </VisualState.Setters>
+                                            </VisualState>
+                                        </VisualStateGroup>
+                                    </VisualStateGroupList>
+                                </Setter>
+                            </Style>
+                        </ContentPage.Resources>
+                        <StackLayout>
+                            <Label x:Name="widthLabel" />
+                            <Label Text="Label 1" />
+                        </StackLayout>
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "AdaptivePage.xaml.cs"),
+                    """
+                    namespace Test;
+                    public partial class AdaptivePage : Microsoft.Maui.Controls.ContentPage
+                    {
+                        protected override void OnSizeAllocated(double width, double height)
+                        {
+                            widthLabel.Text = $"Window width: {width:0}";
+                        }
+                    }
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "DevicePage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 x:Class="Test.DevicePage"
+                                 Style="{StaticResource DeviceStateTriggerPageStyle}">
+                        <Label x:Name="platformLabel" />
+                    </ContentPage>
                     """);
             }
             if (subject.Equals("ContentViewRoot", StringComparison.Ordinal))

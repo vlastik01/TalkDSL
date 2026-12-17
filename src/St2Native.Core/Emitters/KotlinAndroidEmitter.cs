@@ -567,6 +567,13 @@ fun TalkDSLViewModelWidgetHost(
 fun TalkDSLRoot(entryApp: String) {{
     val idiomPhone = LocalConfiguration.current.smallestScreenWidthDp < 600
     TalkDSLIdiom.isPhone = idiomPhone
+    val cfg = LocalConfiguration.current
+    // HOST_PARITY: ScreenMetrics
+    TalkDSLScreen.width = cfg.screenWidthDp
+    TalkDSLScreen.height = cfg.screenHeightDp
+    TalkDSLScreen.orientation = if (cfg.screenWidthDp >= cfg.screenHeightDp) ""landscape"" else ""portrait""
+    TalkDSLScreen.sizeClass = if (cfg.screenWidthDp < 600) ""compact"" else if (cfg.screenWidthDp < 840) ""medium"" else ""expanded""
+    TalkDSLScreen.platform = ""Android""
     val app = remember(idiomPhone) {{ ssCreateMvuApp(entryApp) }}
     if (app == null) {{
         Text(""No MVU app named '$entryApp'"")
@@ -2055,6 +2062,27 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 }
             }
         }
+        ""ResponsiveStack"" -> {
+            // HOST_PARITY: ResponsiveStackOrientation
+            val spacing = node.doubleProp(""spacing"", 8.0).dp
+            val bp = node.doubleProp(""breakpoint"", 800.0).toInt()
+            val wide = TalkDSLScreen.width >= bp
+            if (wide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().then(node.marginMod()),
+                    horizontalArrangement = Arrangement.spacedBy(spacing)
+                ) {
+                    node.children.forEach { child -> RenderWidget(child, onChanged) }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth().then(node.marginMod()),
+                    verticalArrangement = Arrangement.spacedBy(spacing)
+                ) {
+                    node.children.forEach { child -> RenderWidget(child, onChanged) }
+                }
+            }
+        }
         ""HorizontalStack"" -> {
             val spacing = node.doubleProp(""spacing"", 8.0).dp
             val bg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.Transparent
@@ -2537,6 +2565,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val labelMod = Modifier
                 .then(node.marginMod())
                 .then(if (stretchLabel) Modifier.fillMaxWidth() else Modifier)
+                .then(if (node.prop(""maxWidth"") != null) Modifier.widthIn(max = node.doubleProp(""maxWidth"").dp) else Modifier) // HOST_PARITY: LabelMaxWidth
                 .then(if (labelBg != null) Modifier.background(labelBg, RoundedCornerShape(labelRadius)) else Modifier)
                 .then(if (node.prop(""padding"") != null) node.paddingMod() else Modifier)
                 .then(
@@ -2951,7 +2980,17 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                             Modifier.heightIn(min = 120.dp).fillMaxHeight()
                         else Modifier
                     )
-                    .onFocusChanged { st -> focused = st.isFocused }
+                    .onFocusChanged { st ->
+                        val was = focused
+                        focused = st.isFocused
+                        if (st.isFocused && !was) {
+                            ssCallBlock(node.prop(""onFocus""))
+                            onChanged()
+                        } else if (!st.isFocused && was) {
+                            ssCallBlock(node.prop(""onBlur""))
+                            onChanged()
+                        }
+                    }
                     .onPreviewKeyEvent { e ->
                         if (isSubmitKey(e)) {
                             if (e.type == KeyEventType.KeyUp) fireSubmit()

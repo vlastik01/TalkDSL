@@ -1719,10 +1719,11 @@ public class SmalltalkInterpreter
         {
             return selector switch
             {
-                "width" => 1024,
-                "height" => 768,
-                "orientation" => new StSymbol("landscape"),
-                "sizeClass" => new StSymbol("expanded"),
+                "width" => ScreenMetrics.Width,
+                "height" => ScreenMetrics.Height,
+                "orientation" => new StSymbol(ScreenMetrics.IsLandscape ? "landscape" : "portrait"),
+                "sizeClass" => new StSymbol(ScreenMetrics.SizeClass),
+                "platform" => ScreenMetrics.Platform,
                 _ => null
             };
         }
