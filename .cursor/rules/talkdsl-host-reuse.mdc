@@ -1,0 +1,23 @@
+---
+description: Host widgets by reusing the platform control, then its properties, then the closest subclass or style.
+alwaysApply: true
+---
+
+# Host control reuse
+
+Always follow this order on Live, desktop, SwiftUI, and Compose.
+
+1. **Reuse the host control.** Use what the platform already ships: Avalonia `Button`, `TextBox`, `ComboBox`; SwiftUI `Button`, `TextField`, `Picker`; Material3 `Button`, `TextField`, `DropdownMenu`.
+2. **Change it through properties.** Set fill, radius, enabled, tint, style, and Fluent resources on that control (`Background`, `ButtonBackgroundPressed`, `.tint`, `.buttonStyle(.borderedProminent)`, `ButtonDefaults`).
+3. **Inherit or customize the closest control** only when those properties cannot express the behavior. Subclass Avalonia `Button`, write a SwiftUI `ButtonStyle`, or wrap Material3 `Button`. Stay as close as the host allows.
+
+## Examples
+
+- Press indication: Avalonia Fluent `Button` `:pressed`, SwiftUI `Button` `.borderedProminent`, Compose `Button` ripple.
+- Fill and radius: `Background` / `CornerRadius`, `.tint` / `.buttonBorderShape`, `containerColor` / `shape`.
+
+## Do not
+
+- Start from a `Border`, `Box`, or custom hit target when the host already has the matching control.
+- Add a press timer, homemade hover fill, or parallel chrome before trying the host control’s own pressed/hover state.
+- Jump to a custom style or subclass before the host properties have been tried.

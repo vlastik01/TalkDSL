@@ -340,6 +340,9 @@ public static class TalkDSLRuntime
 
     public static bool AsIntToBool(object? value) => Int(value) != 0;
 
+    public static string CurrentUiCultureNativeName(object? value)
+        => System.Globalization.CultureInfo.CurrentUICulture.NativeName;
+
     public static string NowDateTimeDisplay(object? value)
         => DateTime.Now.ToString(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
 

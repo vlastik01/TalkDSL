@@ -143,7 +143,7 @@ public static class MauiMigrator
         string outputDir,
         MauiMigrationResult? result)
     {
-        if (!project.UsesInsertPageNavigation && !project.UsesPushPopNavigation)
+        if (!project.UsesInsertPageNavigation && !project.UsesPushPopNavigation && !project.UsesShellChromeHub)
             return;
         CopySharedHelpers(outputDir, result,
             "NavStackChrome.st",
@@ -361,6 +361,24 @@ public static class MauiMigrator
         {
             if (!copied.Contains(png, StringComparer.OrdinalIgnoreCase))
                 copied.Add(png);
+        }
+
+        foreach (var leaf in MauiLocalizationHoister.LocalizedImageLeaves(mauiRoot))
+        {
+            var picked = MauiLocalizationHoister.PickLocalizedImage(mauiRoot, leaf);
+            if (string.IsNullOrWhiteSpace(picked) || !File.Exists(picked))
+                continue;
+            var dest = Path.Combine(assetsDir, leaf);
+            try
+            {
+                File.Copy(picked, dest, overwrite: true);
+                if (!copied.Contains(leaf, StringComparer.OrdinalIgnoreCase))
+                    copied.Add(leaf);
+            }
+            catch
+            {
+                // best-effort — a missing flag still leaves the Image placeholder
+            }
         }
 
         return copied.OrderBy(a => a, StringComparer.OrdinalIgnoreCase).ToList();

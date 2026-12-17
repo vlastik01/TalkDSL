@@ -205,7 +205,31 @@ Gaps: 0
 - **Swift:** present
 - **Kotlin:** present
 
+## ButtonPressedChrome
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## SliderAccentTrack
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## PageFlowDirection
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
 ## GridSpanAutoColumn
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## WidgetRotationScale
 
 - **Live:** present
 - **Swift:** present

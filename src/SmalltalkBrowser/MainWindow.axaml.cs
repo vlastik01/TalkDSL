@@ -2932,8 +2932,8 @@ public class LiveDesktopAppWindow : Window
             }
             case "Button":
             {
-                // Do not use Avalonia.Button — FluentTheme swaps ContentPresenter.Background on
-                // :pointerover and makes custom fills disappear on the light live-app canvas.
+                // HOST_PARITY: ButtonPressedChrome — Fluent Button :pressed is scale(0.98)
+                // and ButtonBackgroundPressed. Pin those resources so MAUI fills stay put.
                 var bg = ParseBrush(GetProp(node, "backgroundColor"));
                 var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
                 // Unspecified colors follow Mac Catalyst MAUI Button: system-blue text on clear fill.
@@ -2996,11 +2996,13 @@ public class LiveDesktopAppWindow : Window
                     // MAUI Button ImageSource is visually ~56–64 unless imageWidth:/imageHeight: say otherwise.
                     var iconW = TryGetDoubleProp(node, "imageWidth", out var iw) ? iw : 56;
                     var iconH = TryGetDoubleProp(node, "imageHeight", out var ih) ? ih : 56;
-                    var icon = BuildImageVisual(
-                        imageSource!,
-                        width: iconW,
-                        height: iconH,
-                        tint: ParseBrush(GetProp(node, "tintColor")));
+                    Control icon = imageSource!.StartsWith("fonticon:", StringComparison.OrdinalIgnoreCase)
+                        ? BuildButtonFontIcon(imageSource, iconW, iconH, fgBrush)
+                        : BuildImageVisual(
+                            imageSource,
+                            width: iconW,
+                            height: iconH,
+                            tint: ParseBrush(GetProp(node, "tintColor")));
                     if (string.IsNullOrWhiteSpace(btnText))
                     {
                         btnContent = icon;
@@ -3041,9 +3043,11 @@ public class LiveDesktopAppWindow : Window
                 var btnMinHeight = TryGetDoubleProp(node, "height", out var btnH)
                     ? btnH
                     : (hasImage ? 56.0 : 44.0);
-                var btn = new Border
+                var btn = new Button
                 {
+                    Content = btnContent,
                     Background = bgBrush,
+                    Foreground = fgBrush,
                     BorderBrush = borderBrush,
                     BorderThickness = new Avalonia.Thickness(borderThickness),
                     // Honor an explicit cornerRadius: (sample buttons use 8). Otherwise filled buttons stay nearly square.
@@ -3053,34 +3057,57 @@ public class LiveDesktopAppWindow : Window
                     Padding = btnPadding,
                     // Match MAUI Button: stretch full width (ImageSource or text).
                     HorizontalAlignment = ResolveHorizontalAlignment(node, HorizontalAlignment.Stretch),
+                    HorizontalContentAlignment = HorizontalAlignment.Center,
+                    VerticalContentAlignment = VerticalAlignment.Center,
                     MinHeight = btnMinHeight,
                     MinWidth = TryGetDoubleProp(node, "minimumWidth", out var btnMinW) && btnMinW > 0
                         ? btnMinW
                         : 0,
-                    BoxShadow = TryBuildAvatarBoxShadow(node, out var keyShadow) ? keyShadow : default,
-                    Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
-                    Child = btnContent
+                    Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
                 };
+                // Fluent Button already paints hover/press. Pin declared fills; keep idle when MAUI omitted them.
+                var hoverBrush = declaredHover ?? bgBrush;
+                var pressedBrush = ParseBrush(GetProp(node, "pressedBackgroundColor")) ?? bgBrush;
+                ApplyFluentButtonPressChrome(btn, bgBrush, hoverBrush, pressedBrush, fgBrush, borderBrush);
+                // MAUI Tonal Pressed is Opacity 0.7. Fluent Button already scales and swaps fill
+                // while IsPressed; fade with that same pressed state.
+                if (TryGetDoubleProp(node, "pressedOpacity", out var pressOpacity)
+                    && pressOpacity > 0 && pressOpacity < 0.999)
+                {
+                    var idleOpacity = btn.Opacity;
+                    btn.PropertyChanged += (_, e) =>
+                    {
+                        if (e.Property != Button.IsPressedProperty)
+                            return;
+                        btn.Opacity = btn.IsPressed ? pressOpacity : idleOpacity;
+                    };
+                }
                 // HOST_PARITY: WidgetEnabled — disabled buttons keep the MAUI Disabled fill and caption.
                 if (IsWidgetDisabled(node))
                 {
+                    btn.IsEnabled = false;
                     ApplyDisabledButtonChrome(btn, btnContent, node);
                     btn.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Arrow);
                 }
                 else
                 {
-                    WireMvuSelectableChrome(
-                        btn,
-                        idleBackground: bgBrush,
-                        hoverBackground: declaredHover
-                            ?? (isTransparent || isWhiteFill
-                                ? new SolidColorBrush(Color.Parse("#F2F2F7"))
-                                : DarkenBrush(bgBrush, 0.12)),
-                        onTap: GetProp(node, "onTap") ?? node.OnTap,
-                        animateOnTap: GetProp(node, "animateOnTap"),
-                        pressedBackground: declaredHover is not null && IsTransparentBrush(declaredHover)
-                            ? declaredHover
-                            : null);
+                    var onTap = GetProp(node, "onTap") ?? node.OnTap;
+                    var animateOnTap = GetProp(node, "animateOnTap");
+                    btn.Click += (_, _) =>
+                    {
+                        void DispatchTap()
+                        {
+                            if (onTap is StBlock tapBlock)
+                                EnqueueMvuWork(() => tapBlock.Value());
+                            else if (onTap is Action action)
+                                EnqueueMvuWork(action);
+                        }
+
+                        if (animateOnTap is not null)
+                            _ = PlayWidgetAnimationThen(btn, animateOnTap, DispatchTap);
+                        else
+                            DispatchTap();
+                    };
                 }
                 control = btn;
                 handlesOwnBoxStyles = true;
@@ -3752,9 +3779,16 @@ public class LiveDesktopAppWindow : Window
                 // last undocked (or dock: #fill/#center) child fills the remainder.
                 // Spacing mirrors MAUI HorizontalSpacing / VerticalSpacing (gaps between chips).
                 var lastFill = GetProp(node, "lastChildFill") is not false;
+                // HOST_PARITY: DockPanelSpacingZero
+                // spacing: 0 is an explicit gap. Unset spacing keeps MAUI DockLayout defaults 15 / 10.
+                var hasSpacing = GetProp(node, "spacing") is not null;
                 var gap = GetDoubleProp(node, "spacing", 0);
-                var hGap = GetDoubleProp(node, "horizontalSpacing", gap > 0 ? gap : 15);
-                var vGap = GetDoubleProp(node, "verticalSpacing", gap > 0 ? gap : 10);
+                var hGap = GetProp(node, "horizontalSpacing") is not null
+                    ? GetDoubleProp(node, "horizontalSpacing", 0)
+                    : (hasSpacing ? gap : 15);
+                var vGap = GetProp(node, "verticalSpacing") is not null
+                    ? GetDoubleProp(node, "verticalSpacing", 0)
+                    : (hasSpacing ? gap : 10);
                 // equalChildren: true → side-by-side star columns (equal-width buttons).
                 if (HasFlag(node, "equalChildren") || GetProp(node, "equalChildren") is true)
                 {
@@ -3939,6 +3973,14 @@ public class LiveDesktopAppWindow : Window
             result.Margin = widgetMargin;
         if (TryGetDoubleProp(node, "opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
         ApplyWidgetTransform(result, node);
+        // HOST_PARITY: PageFlowDirection — MAUI FlowDirection RightToLeft mirrors the page.
+        var flow = PropAsString(GetProp(node, "flowDirection"))?.Trim().TrimStart('#') ?? "";
+        if (flow.Equals("rtl", StringComparison.OrdinalIgnoreCase) ||
+            flow.Equals("rightToLeft", StringComparison.OrdinalIgnoreCase))
+            result.FlowDirection = FlowDirection.RightToLeft;
+        else if (flow.Equals("ltr", StringComparison.OrdinalIgnoreCase) ||
+                 flow.Equals("leftToRight", StringComparison.OrdinalIgnoreCase))
+            result.FlowDirection = FlowDirection.LeftToRight;
         // MAUI IsVisible — false collapses (no layout space). Prefer over opacity: 0.
         if (TryGetVisibleProp(node, out var isVisible))
             result.IsVisible = isVisible;
@@ -4497,6 +4539,8 @@ public class LiveDesktopAppWindow : Window
                         tasks.Add(AnimateScaleAsync(control, GetCurrentScale(control), 1.0, ms));
                     tasks.Add(AnimateOpacityAsync(control, control.Opacity, idleOpacity, ms));
                 }
+                else if (Math.Abs(control.Opacity - idleOpacity) > 0.001)
+                    tasks.Add(AnimateOpacityAsync(control, control.Opacity, idleOpacity, ms));
                 if (tasks.Count > 0)
                     await Task.WhenAll(tasks).ConfigureAwait(true);
             }).ConfigureAwait(false);
@@ -7167,10 +7211,42 @@ public class LiveDesktopAppWindow : Window
                (enabled is string enabledStr && bool.TryParse(enabledStr, out var parsed) && !parsed);
     }
 
-    private void ApplyDisabledButtonChrome(Border btn, Control content, StWidgetNode node)
+    /// <summary>
+    /// Fluent Button paints hover/press on PART_ContentPresenter from these resources.
+    /// Setting them keeps the MAUI fill and still uses Fluent :pressed scale(0.98).
+    /// </summary>
+    private static void ApplyFluentButtonPressChrome(
+        Button btn,
+        IBrush idle,
+        IBrush hover,
+        IBrush pressed,
+        IBrush foreground,
+        IBrush border)
+    {
+        btn.Resources["ButtonBackground"] = idle;
+        btn.Resources["ButtonBackgroundPointerOver"] = hover;
+        btn.Resources["ButtonBackgroundPressed"] = pressed;
+        btn.Resources["ButtonForeground"] = foreground;
+        btn.Resources["ButtonForegroundPointerOver"] = foreground;
+        btn.Resources["ButtonForegroundPressed"] = foreground;
+        btn.Resources["ButtonBorderBrush"] = border;
+        btn.Resources["ButtonBorderBrushPointerOver"] = border;
+        btn.Resources["ButtonBorderBrushPressed"] = border;
+    }
+
+    private void ApplyDisabledButtonChrome(Control btn, Control content, StWidgetNode node)
     {
         if (ParseBrush(GetProp(node, "disabledBackgroundColor")) is { } disabledBg)
-            btn.Background = disabledBg;
+        {
+            if (btn is Border border)
+                border.Background = disabledBg;
+            else if (btn is Button button)
+            {
+                button.Background = disabledBg;
+                button.Resources["ButtonBackground"] = disabledBg;
+                button.Resources["ButtonBackgroundDisabled"] = disabledBg;
+            }
+        }
         if (ParseBrush(GetProp(node, "disabledForegroundColor")) is not { } disabledFg)
             return;
         if (content is TextBlock label)
@@ -8873,6 +8949,28 @@ public class LiveDesktopAppWindow : Window
         };
     }
 
+    private Control BuildButtonFontIcon(string source, double width, double height, IBrush? foreground)
+    {
+        var spec = source["fonticon:".Length..];
+        var bar = spec.LastIndexOf('|');
+        var glyph = bar >= 0 ? spec[..bar] : spec;
+        var color = bar >= 0 ? spec[(bar + 1)..] : null;
+        var label = new TextBlock
+        {
+            Text = glyph,
+            FontSize = height > 0 ? height : 20,
+            Width = width > 0 ? width : double.NaN,
+            Height = height > 0 ? height : double.NaN,
+            Foreground = ParseBrush(color) ?? foreground ?? Brushes.Black,
+            TextAlignment = TextAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        if (ResolveWorkspaceFontFamily("MaterialIcons") is { } iconFont)
+            label.FontFamily = iconFont;
+        return label;
+    }
+
     private Control BuildImageVisual(string source, double width, double height, IBrush? tint, bool fill = false)
     {
         var bmp = TryResolveBitmap(source);
@@ -9319,11 +9417,10 @@ public class LiveDesktopAppWindow : Window
 
     private void AbsorbTextFieldsIntoModel(object? msg)
     {
-        var type = MessageTypeName(msg);
-        if (type is not ("login" or "signUp"))
-            return;
+        // HOST_PARITY: EntryTextOnTap — MAUI reads Entry.Text when the button is tapped.
         if (_model is null)
             return;
+        _ = MessageTypeName(msg);
         foreach (var kv in _textFieldsByFocusKey.ToList())
         {
             var key = kv.Key;
@@ -10103,11 +10200,13 @@ public class LiveDesktopAppWindow : Window
         double hoveredScale = 1.0,
         IBrush? pressedBackground = null,
         double pressedRotation = 0,
-        int pressAnimationMs = 250)
+        int pressAnimationMs = 250,
+        double? pressedOpacity = null)
     {
         var hasHoverScale = Math.Abs(hoveredScale - 1.0) > 0.001;
         var hasPressedRotation = Math.Abs(pressedRotation) > 0.001;
         var hasPressedFill = pressedBackground is not null;
+        var hasPressedOpacity = pressedOpacity is double po && po > 0 && Math.Abs(po - 1.0) > 0.001;
         // Prefer declared hover fill; only darken when hover == idle (no HoveredBackgroundColor).
         var fallbackPressedFill = ReferenceEquals(hoverBackground, idleBackground)
             ? DarkenBrush(hoverBackground, 0.08)
@@ -10124,6 +10223,16 @@ public class LiveDesktopAppWindow : Window
         var holdScaleFade = holdAnim && (
             holdOpacity is not null
             || ((kindNorm is "scalepulse" or "scaleto") && holdTo < 0.999));
+        if (hasPressedOpacity)
+        {
+            holdOpacity = pressedOpacity;
+            holdScaleFade = true;
+            if (!holdAnim)
+            {
+                holdKind = "";
+                holdTo = 1.0;
+            }
+        }
         var holdColorRotation = hasPressedFill || hasPressedRotation;
         var holdWhilePressed = holdScaleFade || holdColorRotation;
         var chromeMs = pressAnimationMs > 0
@@ -10133,10 +10242,15 @@ public class LiveDesktopAppWindow : Window
             chromeMs = holdMs;
         var idleOpacity = target.Opacity;
         var isHoldingPress = false;
+        // HOST_PARITY: ButtonPressedChrome — a click is shorter than a frame, so keep the
+        // pressed fill long enough to flash before the MVU rebuild.
+        const int minPressFlashMs = 140;
+        var pressStartedUtc = DateTime.MinValue;
+        var flashingPress = false;
 
         void ApplyHoverChrome(bool on)
         {
-            if (isHoldingPress && holdColorRotation)
+            if ((isHoldingPress || flashingPress) && holdColorRotation)
                 return;
             target.Background = on ? hoverBackground : idleBackground;
             if (!hasHoverScale || holdWhilePressed && isHoldingPress)
@@ -10158,7 +10272,7 @@ public class LiveDesktopAppWindow : Window
                     target.RenderTransformOrigin =
                         new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
                     if (hasPressedFill)
-                        target.Background = activePressedFill;
+                        target.Background = activePressedFill; // already painted on press
                     if (hasPressedRotation)
                     {
                         var rt = EnsureRotateTransform(target);
@@ -10202,7 +10316,7 @@ public class LiveDesktopAppWindow : Window
         };
         target.PointerExited += (_, _) =>
         {
-            if (longPressCts is null && !isHoldingPress)
+            if (longPressCts is null && !isHoldingPress && !flashingPress)
                 ApplyHoverChrome(false);
         };
 
@@ -10223,11 +10337,17 @@ public class LiveDesktopAppWindow : Window
             longPressCts?.Cancel();
             longPressCts?.Dispose();
             longPressCts = null;
+            pressStartedUtc = DateTime.UtcNow;
+            flashingPress = true;
+            if (hasPressedFill)
+                target.Background = activePressedFill;
 
             if (holdWhilePressed)
             {
                 isHoldingPress = true;
                 idleOpacity = target.Opacity <= 0 ? 1.0 : target.Opacity;
+                if (hasPressedOpacity && holdOpacity is double pressOpacity)
+                    target.Opacity = pressOpacity;
                 if (holdColorRotation)
                     _ = ApplyColorRotationPressAsync();
                 if (holdScaleFade)
@@ -10320,12 +10440,23 @@ public class LiveDesktopAppWindow : Window
                     EnqueueMvuWork(action);
             }
 
+            async Task WaitForPressFlashAsync()
+            {
+                var elapsed = pressStartedUtc == DateTime.MinValue
+                    ? minPressFlashMs
+                    : (int)(DateTime.UtcNow - pressStartedUtc).TotalMilliseconds;
+                var remain = minPressFlashMs - elapsed;
+                if (remain > 0)
+                    await Task.Delay(remain).ConfigureAwait(true);
+            }
+
             if (holdWhilePressed && isHoldingPress)
             {
                 isHoldingPress = false;
-                // Release: restore idle chrome, then dispatch (talkdsl-mvu-animation).
+                // Release: keep the pressed flash visible, restore idle chrome, then dispatch.
                 _ = Task.Run(async () =>
                 {
+                    await WaitForPressFlashAsync().ConfigureAwait(true);
                     if (holdColorRotation)
                         await RestoreColorRotationAsync().ConfigureAwait(true);
                     if (holdScaleFade)
@@ -10335,8 +10466,13 @@ public class LiveDesktopAppWindow : Window
                     }
                     if (!_isClosed)
                     {
-                        ApplyHoverChrome(target.IsPointerOver);
-                        DispatchTap();
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            if (_isClosed) return;
+                            flashingPress = false;
+                            ApplyHoverChrome(target.IsPointerOver);
+                            DispatchTap();
+                        });
                     }
                 });
             }
@@ -10348,8 +10484,18 @@ public class LiveDesktopAppWindow : Window
             }
             else
             {
-                ApplyHoverChrome(target.IsPointerOver);
-                DispatchTap();
+                _ = Task.Run(async () =>
+                {
+                    await WaitForPressFlashAsync().ConfigureAwait(true);
+                    if (_isClosed) return;
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (_isClosed) return;
+                        flashingPress = false;
+                        ApplyHoverChrome(target.IsPointerOver);
+                        DispatchTap();
+                    });
+                });
             }
             e.Handled = true;
         }

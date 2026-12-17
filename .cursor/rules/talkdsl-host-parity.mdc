@@ -8,6 +8,10 @@ alwaysApply: true
 TalkDSL `.st` is the source of truth for **intent** (widget tree, messages, `Cmd animate:`).  
 **Live** (Avalonia), **Android** (Compose / `KotlinAndroidEmitter`), and other emitters are separate **hosts**. Same DSL can still diverge when a host only half-implements a prop or anim.
 
+## Reuse the host control first
+
+Follow `.cursor/rules/talkdsl-host-reuse.mdc`: reuse the platform control, then its properties, then the closest subclass or style.
+
 ## Improve parity (required posture)
 
 1. **Host behavior is part of the contract** — not “whatever Avalonia/Compose do.”
@@ -52,3 +56,4 @@ A **missing** marker is a gap: the device build will not do what Live does. Exit
 - Tests: `tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs`
 - Live vs native emitters: `src/St2Native.Core/Migration/Maui/HostParityReport.cs`, `HostParityGaps.md`
 - Catalog: `BundledResolvedGaps/README.md`
+- Host control reuse: `.cursor/rules/talkdsl-host-reuse.mdc`

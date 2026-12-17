@@ -307,6 +307,11 @@ public func ssAsIntToBool(_ value: Any?) -> Bool {
     ssInt(value) != 0
 }
 
+public func ssCurrentUiCultureNativeName(_ value: Any?) -> String {
+    let id = Locale.current.identifier
+    return Locale.current.localizedString(forIdentifier: id) ?? id
+}
+
 public func ssNowDateTimeDisplay(_ value: Any?) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US")
@@ -3243,18 +3248,45 @@ public struct TalkDSLWidgetView: View {
             let buttonBg = ssColor(node.props["backgroundColor"] ?? nil)
             let shownFg = buttonEnabled ? fg : disabledFg
             let shownBg = buttonEnabled ? buttonBg : (disabledBg ?? buttonBg)
-            base = AnyView(
-                SwiftUI.Button(action: { if buttonEnabled { _ = ssCallBlock(onTap) } }) {
-                    Text(title)
-                        .font(.system(size: size, weight: weight))
+            // HOST_PARITY: ButtonPressedChrome — SwiftUI Button borderedProminent already dims on press.
+            let imageSource = ssAsString(node.props["imageSource"] ?? "")
+            let iconSize = CGFloat(ssDouble(node.props["imageWidth"] ?? 20))
+            let corner = CGFloat(ssDouble(node.props["cornerRadius"] ?? 8))
+            let buttonLabel = HStack(spacing: 8) {
+                if imageSource.lowercased().hasPrefix("fonticon:") {
+                    let spec = String(imageSource.dropFirst("fonticon:".count))
+                    let glyph = spec.split(separator: "|", maxSplits: 1).first.map(String.init) ?? spec
+                    Text(glyph)
+                        .font(.custom("MaterialIcons", size: iconSize > 0 ? iconSize : 20))
                         .foregroundColor(shownFg)
-                        .frame(maxWidth: stretch ? .infinity : nil, alignment: .center)
-                        .padding(.vertical, 10)
-                        .background(shownBg ?? Color.clear)
                 }
-                .buttonStyle(.plain)
-                .disabled(!buttonEnabled)
-            )
+                Text(title)
+                    .font(.system(size: size, weight: weight))
+                    .foregroundColor(shownFg)
+            }
+            .frame(maxWidth: stretch ? .infinity : nil, alignment: .center)
+            .padding(.vertical, 10)
+            if shownBg != nil {
+                base = AnyView(
+                    SwiftUI.Button(action: { if buttonEnabled { _ = ssCallBlock(onTap) } }) {
+                        buttonLabel
+                    }
+                    .tint(shownBg)
+                    .foregroundStyle(shownFg)
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.roundedRectangle(radius: corner))
+                    .disabled(!buttonEnabled)
+                )
+            } else {
+                base = AnyView(
+                    SwiftUI.Button(action: { if buttonEnabled { _ = ssCallBlock(onTap) } }) {
+                        buttonLabel
+                    }
+                    .foregroundStyle(shownFg)
+                    .buttonStyle(.borderless)
+                    .disabled(!buttonEnabled)
+                )
+            }
         case "TextField":
             let currentText = ssAsString(node.props["text"] ?? "")
             let placeholder = ssAsString(node.props["placeholder"] ?? "")
@@ -3432,6 +3464,13 @@ public struct TalkDSLWidgetView: View {
         if let tap = node.props["onTap"] ?? nil,
            node.kind != "Button", node.kind != "Hamburger", node.kind != "CheckBox", node.kind != "RadioButton" {
             styled = AnyView(styled.contentShape(Rectangle()).onTapGesture { _ = ssCallBlock(tap) })
+        }
+        // HOST_PARITY: PageFlowDirection — MAUI FlowDirection RightToLeft mirrors the page.
+        let flow = ssAsString(node.props["flowDirection"] ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        if flow == "rtl" || flow == "righttoleft" {
+            styled = AnyView(styled.environment(\.layoutDirection, .rightToLeft))
+        } else if flow == "ltr" || flow == "lefttoright" {
+            styled = AnyView(styled.environment(\.layoutDirection, .leftToRight))
         }
         return styled
     }

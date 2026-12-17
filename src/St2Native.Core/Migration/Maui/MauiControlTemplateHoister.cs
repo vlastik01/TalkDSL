@@ -111,12 +111,22 @@ internal static class MauiControlTemplateHoister
             var relative = Path.GetRelativePath(project.RootDirectory, page.XamlFilePath);
             implicitTemplates.TryGetValue(page.XamlFilePath, out var pageImplicit);
             var pageTemplates = LookupBucket(templates, page.XamlFilePath);
-            var pageDataTemplates = LookupBucket(dataTemplates, page.XamlFilePath);
+            // Application DataTemplates (App.xaml AnimalTemplate) are visible to every page.
+            var pageDataTemplates = MergeResourceBuckets(dataTemplates, page.XamlFilePath);
             selectors.TryGetValue(page.XamlFilePath, out var pageSelectors);
             pageSelectors ??= new Dictionary<string, SelectorResource>(StringComparer.OrdinalIgnoreCase);
 
             if (page.RootContent is not null)
             {
+                // ContentPage whose only child is a ContentView (AnimalDetailView) must expand
+                // that root. ExpandTree only walks children, so a root ContentView stayed a placeholder.
+                if (contentViews.ContainsKey(page.RootContent.ElementName))
+                {
+                    var expandedRoot = ExpandContentViewTemplate(
+                        page.RootContent, relative, contentViews, project.Diagnostics);
+                    if (expandedRoot is not null)
+                        page.RootContent = expandedRoot;
+                }
                 if (CardTypes.Contains(page.RootContent.ElementName))
                 {
                     var expandedRoot = ExpandCard(page.RootContent, page, relative, pageTemplates, pageImplicit, contentViews, project.Diagnostics);
@@ -464,6 +474,29 @@ internal static class MauiControlTemplateHoister
         {
             foreach (var pair in bucket)
                 merged[pair.Key] = pair.Value;
+        }
+        return merged;
+    }
+
+    /// <summary>
+    /// App.xaml / Application.Resources first, then the page dictionary so a page key wins.
+    /// </summary>
+    private static Dictionary<string, XElement> MergeResourceBuckets(
+        Dictionary<string, Dictionary<string, XElement>> map,
+        string pageFile)
+    {
+        var merged = new Dictionary<string, XElement>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in map)
+        {
+            if (!Path.GetFileName(pair.Key).Equals("App.xaml", StringComparison.OrdinalIgnoreCase))
+                continue;
+            foreach (var item in pair.Value)
+                merged[item.Key] = item.Value;
+        }
+        if (map.TryGetValue(pageFile, out var pageBucket))
+        {
+            foreach (var item in pageBucket)
+                merged[item.Key] = item.Value;
         }
         return merged;
     }

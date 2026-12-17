@@ -8,7 +8,7 @@ alwaysApply: true
 **Standing requirement:** every SampleMAUI / Live parity fix (behaviors, validation, focus, images, widgets) must be reusable on remigrate of *other* MAUI apps. Shared hand-tunes alone are incomplete.
 
 ## Required reusable layers (in order)
-1. **Live host** (`MainWindow.axaml.cs`) + **desktop emitter** parity for widget props/events.
+1. **Live host** (`MainWindow.axaml.cs`) + **desktop emitter** parity for widget props/events. Host the matching platform control by the order in `talkdsl-host-reuse.mdc`.
 2. **Interpreter helpers** when many pages need the same string/number/mask logic (`isValidEmail`, `applyInputMask:`, `tryParseFloat`, …).
 3. **BuiltInClassCatalog** — declare new widget props (`selectAllOnFocus:`, `nextFocusKey:`, …).
 4. **MauiInteractionHoister** — bake XAML Behaviors / attached props into node attributes (do not leave stub gaps if a declarative prop exists).

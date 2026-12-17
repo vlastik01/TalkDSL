@@ -894,6 +894,11 @@ public func ssAsIntToBool(_ value: Any?) -> Bool {
     ssInt(value) != 0
 }
 
+public func ssCurrentUiCultureNativeName(_ value: Any?) -> String {
+    let id = Locale.current.identifier
+    return Locale.current.localizedString(forIdentifier: id) ?? id
+}
+
 public func ssNowDateTimeDisplay(_ value: Any?) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US")
@@ -2761,6 +2766,14 @@ private struct SsFlyoutHost: View {
     }
 }
 
+private func ssDockEdge(_ child: TalkDSLWidget) -> String? {
+    let raw = ssAsString(child.props["dock"] ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "# ")).lowercased()
+    switch raw {
+    case "top", "bottom", "left", "right", "fill", "center": return raw
+    default: return nil
+    }
+}
+
 private func ssOverlayPositioned(_ child: TalkDSLWidget) -> Bool {
     let h = ssAsString(child.props["alignment"] ?? "").lowercased()
     if h.contains("stretch") || h.contains("fill") { return false }
@@ -3461,6 +3474,49 @@ public struct TalkDSLWidgetView: View {
                     .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
                 )
             }
+        case "DockPanel":
+            // HOST_PARITY: DockPanelSpacingZero
+            // spacing: 0 is an explicit gap. Unset spacing keeps MAUI DockLayout defaults 15 / 10.
+            let hasSpacing = node.props["spacing"] != nil
+            let gap = hasSpacing ? ssDouble(node.props["spacing"]!) : 0.0
+            let hGap = node.props["horizontalSpacing"] != nil
+                ? CGFloat(ssDouble(node.props["horizontalSpacing"]!))
+                : CGFloat(hasSpacing ? gap : 15)
+            let vGap = node.props["verticalSpacing"] != nil
+                ? CGFloat(ssDouble(node.props["verticalSpacing"]!))
+                : CGFloat(hasSpacing ? gap : 10)
+            let fillH = ssBool(node.props["fillHeight"] ?? nil) || node.props["height"] != nil
+            let tops = node.children.filter { ssDockEdge($0) == "top" }
+            let bottoms = node.children.filter { ssDockEdge($0) == "bottom" }
+            let lefts = node.children.filter { ssDockEdge($0) == "left" }
+            let rights = node.children.filter { ssDockEdge($0) == "right" }
+            let fills = node.children.filter {
+                let edge = ssDockEdge($0)
+                return edge == nil || edge == "fill" || edge == "center"
+            }
+            base = AnyView(
+                VStack(spacing: vGap) {
+                    ForEach(Array(tops.enumerated()), id: \.offset) { _, child in
+                        renderNode(child).frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                    HStack(spacing: hGap) {
+                        ForEach(Array(lefts.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                        }
+                        ForEach(Array(fills.enumerated()), id: \.offset) { _, child in
+                            renderNode(child).frame(maxWidth: .infinity, maxHeight: fillH ? .infinity : nil, alignment: .topLeading)
+                        }
+                        ForEach(Array(rights.enumerated()), id: \.offset) { _, child in
+                            renderNode(child)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: fillH ? .infinity : nil, alignment: .topLeading)
+                    ForEach(Array(bottoms.enumerated()), id: \.offset) { _, child in
+                        renderNode(child).frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: fillH ? .infinity : nil, alignment: .topLeading)
+            )
         case "Hamburger":
             let bar = ssColor((node.props["color"] ?? nil) ?? (node.props["foregroundColor"] ?? nil))
                 ?? Color(red: 13.0/255.0, green: 13.0/255.0, blue: 13.0/255.0)
@@ -3830,18 +3886,45 @@ public struct TalkDSLWidgetView: View {
             let buttonBg = ssColor(node.props["backgroundColor"] ?? nil)
             let shownFg = buttonEnabled ? fg : disabledFg
             let shownBg = buttonEnabled ? buttonBg : (disabledBg ?? buttonBg)
-            base = AnyView(
-                SwiftUI.Button(action: { if buttonEnabled { _ = ssCallBlock(onTap) } }) {
-                    Text(title)
-                        .font(.system(size: size, weight: weight))
+            // HOST_PARITY: ButtonPressedChrome — SwiftUI Button borderedProminent already dims on press.
+            let imageSource = ssAsString(node.props["imageSource"] ?? "")
+            let iconSize = CGFloat(ssDouble(node.props["imageWidth"] ?? 20))
+            let corner = CGFloat(ssDouble(node.props["cornerRadius"] ?? 8))
+            let buttonLabel = HStack(spacing: 8) {
+                if imageSource.lowercased().hasPrefix("fonticon:") {
+                    let spec = String(imageSource.dropFirst("fonticon:".count))
+                    let glyph = spec.split(separator: "|", maxSplits: 1).first.map(String.init) ?? spec
+                    Text(glyph)
+                        .font(.custom("MaterialIcons", size: iconSize > 0 ? iconSize : 20))
                         .foregroundColor(shownFg)
-                        .frame(maxWidth: stretch ? .infinity : nil, alignment: .center)
-                        .padding(.vertical, 10)
-                        .background(shownBg ?? Color.clear)
                 }
-                .buttonStyle(.plain)
-                .disabled(!buttonEnabled)
-            )
+                Text(title)
+                    .font(.system(size: size, weight: weight))
+                    .foregroundColor(shownFg)
+            }
+            .frame(maxWidth: stretch ? .infinity : nil, alignment: .center)
+            .padding(.vertical, 10)
+            if shownBg != nil {
+                base = AnyView(
+                    SwiftUI.Button(action: { if buttonEnabled { _ = ssCallBlock(onTap) } }) {
+                        buttonLabel
+                    }
+                    .tint(shownBg)
+                    .foregroundStyle(shownFg)
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.roundedRectangle(radius: corner))
+                    .disabled(!buttonEnabled)
+                )
+            } else {
+                base = AnyView(
+                    SwiftUI.Button(action: { if buttonEnabled { _ = ssCallBlock(onTap) } }) {
+                        buttonLabel
+                    }
+                    .foregroundStyle(shownFg)
+                    .buttonStyle(.borderless)
+                    .disabled(!buttonEnabled)
+                )
+            }
         case "TextField":
             let currentText = ssAsString(node.props["text"] ?? "")
             let placeholder = ssAsString(node.props["placeholder"] ?? "")
@@ -4019,6 +4102,13 @@ public struct TalkDSLWidgetView: View {
         if let tap = node.props["onTap"] ?? nil,
            node.kind != "Button", node.kind != "Hamburger", node.kind != "CheckBox", node.kind != "RadioButton" {
             styled = AnyView(styled.contentShape(Rectangle()).onTapGesture { _ = ssCallBlock(tap) })
+        }
+        // HOST_PARITY: PageFlowDirection — MAUI FlowDirection RightToLeft mirrors the page.
+        let flow = ssAsString(node.props["flowDirection"] ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        if flow == "rtl" || flow == "righttoleft" {
+            styled = AnyView(styled.environment(\.layoutDirection, .rightToLeft))
+        } else if flow == "ltr" || flow == "lefttoright" {
+            styled = AnyView(styled.environment(\.layoutDirection, .leftToRight))
         }
         return styled
     }
@@ -4674,6 +4764,7 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "mauiAnimals") return "ssMauiAnimals()";
             if (selector == "mauiNamedColors") return "ssMauiNamedColors()";
             if (selector == "mauiNamedColorCatalog") return "ssMauiNamedColorCatalog()";
+            if (selector == "currentUiCultureNativeName") return $"ssCurrentUiCultureNativeName({swiftReceiver})";
             if (selector == "nowDateTimeDisplay") return $"ssNowDateTimeDisplay({swiftReceiver})";
             if (selector == "nowDateTimeTicks") return $"ssNowDateTimeTicks({swiftReceiver})";
             if (selector == "nowMonthName") return $"ssNowMonthName({swiftReceiver})";

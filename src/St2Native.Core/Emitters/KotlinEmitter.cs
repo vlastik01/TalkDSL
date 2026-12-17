@@ -1993,6 +1993,9 @@ fun ssAsTimeSpanC(value: Any?): String {
 
 fun ssAsIntToBool(value: Any?): Boolean = ssInt(value) != 0
 
+fun ssCurrentUiCultureNativeName(value: Any?): String =
+    java.util.Locale.getDefault().getDisplayName(java.util.Locale.getDefault())
+
 fun ssNowDateTimeDisplay(value: Any?): String =
     java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M/d/yyyy h:mm:ss a", java.util.Locale.US))
 
@@ -3603,6 +3606,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "mauiAnimals") return "ssMauiAnimals()";
             if (selector == "mauiNamedColors") return "ssMauiNamedColors()";
             if (selector == "mauiNamedColorCatalog") return "ssMauiNamedColorCatalog()";
+            if (selector == "currentUiCultureNativeName") return $"ssCurrentUiCultureNativeName({kotlinReceiver})";
             if (selector == "nowDateTimeDisplay") return $"ssNowDateTimeDisplay({kotlinReceiver})";
             if (selector == "nowDateTimeTicks") return $"ssNowDateTimeTicks({kotlinReceiver})";
             if (selector == "nowMonthName") return $"ssNowMonthName({kotlinReceiver})";

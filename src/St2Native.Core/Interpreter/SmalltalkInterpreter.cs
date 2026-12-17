@@ -715,6 +715,8 @@ public class SmalltalkInterpreter
                 return MauiNamedColorSupport.ColorsAsList();
             if (selector == "mauiNamedColorCatalog")
                 return MauiNamedColorSupport.CatalogAsList();
+            if (selector == "currentUiCultureNativeName")
+                return System.Globalization.CultureInfo.CurrentUICulture.NativeName;
             if (selector == "nowDateTimeDisplay")
                 return DateTime.Now.ToString(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
             if (selector == "nowDateTimeTicks")

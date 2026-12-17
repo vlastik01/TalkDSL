@@ -48,10 +48,25 @@ public class MauiBehaviorRemigrateContractTests
                     $"Contract '{subject}' missing substring '{needle}' in Shared.");
             }
 
+            if (subject.Equals("LocalizedResxStrings", StringComparison.Ordinal))
+            {
+                Assert.DoesNotContain("AppResources.", shared, StringComparison.Ordinal);
+                Assert.True(File.Exists(Path.Combine(outDir, "Assets", "flag.png")));
+            }
+
             if (subject.Equals("LabelColorResourceName", StringComparison.Ordinal))
             {
                 Assert.DoesNotContain("text: '#16A34A'", shared, StringComparison.Ordinal);
                 Assert.DoesNotContain("text: '#3B82F6'", shared, StringComparison.Ordinal);
+            }
+
+            if (subject.Equals("ButtonPressedChrome", StringComparison.Ordinal))
+            {
+                var settingsAt = shared.IndexOf("text: 'Settings'", StringComparison.Ordinal);
+                Assert.True(settingsAt >= 0, "Settings button missing.");
+                var settingsSlice = shared.Substring(settingsAt, Math.Min(480, shared.Length - settingsAt));
+                Assert.Contains("pressedOpacity: 0.7", settingsSlice, StringComparison.Ordinal);
+                Assert.DoesNotContain("#3E1DB0", settingsSlice, StringComparison.Ordinal);
             }
 
             if (subject.Equals("PageScopedImplicitButton", StringComparison.Ordinal))
@@ -228,10 +243,18 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("NamedColorStaticList", subjects);
         Assert.Contains("PageScopedImplicitButton", subjects);
         Assert.Contains("ButtonDisabledChrome", subjects);
+        Assert.Contains("ButtonPressedChrome", subjects);
+        Assert.Contains("LocalizedResxStrings", subjects);
+        Assert.Contains("BorderZeroPadding", subjects);
         Assert.Contains("BorderAsymmetricCorner", subjects);
         Assert.Contains("FlexLayoutColumnCard", subjects);
         Assert.Contains("AbsoluteLayout", subjects);
         Assert.Contains("ModalPageChrome", subjects);
+        Assert.Contains("DockPanelSpacingZero", subjects);
+        Assert.Contains("StaticCollectionXStatic", subjects);
+        Assert.Contains("ApplicationItemTemplate", subjects);
+        Assert.Contains("ContentViewRoot", subjects);
+        Assert.Contains("ShellChromeHub", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -5342,6 +5365,80 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic partial class EnableButtonsPage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
+            "BorderZeroPadding" => (
+                "FlagBorderPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.FlagBorderPage">
+                    <Border StrokeShape="RoundRectangle 8"
+                            HorizontalOptions="Center">
+                        <Image Source="flag.png" WidthRequest="100" />
+                    </Border>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class FlagBorderPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "LocalizedResxStrings" => (
+                "LocalizedPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             xmlns:strings="clr-namespace:Test.Resources.Strings"
+                             x:Class="Test.LocalizedPage"
+                             Title="{x:Static strings:AppResources.NotesTitle}">
+                    <ScrollView>
+                        <VerticalStackLayout>
+                            <Label x:Name="CultureLabel" TextTransform="Uppercase" />
+                            <Label Text="{x:Static local:MaterialIcons.Language}" FontFamily="MaterialIcons" />
+                            <Label Text="{x:Static strings:AppResources.NotesTitle}" />
+                            <Image Source="flag.png" WidthRequest="100" />
+                            <Entry Placeholder="{x:Static strings:AppResources.NotesPlaceholder}" />
+                            <Button Text="{x:Static strings:AppResources.AddButton}" />
+                            <Button Text="{x:Static strings:AppResources.SettingsTitle}"
+                                    Clicked="OnSettingsClicked">
+                                <Button.ImageSource>
+                                    <FontImageSource FontFamily="MaterialIcons"
+                                                     Glyph="{x:Static local:MaterialIcons.FormatTextdirectionRToL}"
+                                                     Size="20" />
+                                </Button.ImageSource>
+                            </Button>
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                """
+                using System.Globalization;
+                namespace Test;
+                public partial class LocalizedPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    public LocalizedPage() { InitializeComponent(); CultureLabel.Text = CultureInfo.CurrentUICulture.NativeName; }
+                    async void OnSettingsClicked(object sender, EventArgs e)
+                    {
+                        await Navigation.PushAsync(new SettingsPage());
+                    }
+                }
+                """),
+
+            "ButtonPressedChrome" => (
+                "PressedChromePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.PressedChromePage"
+                             Title="Pressed chrome">
+                    <VerticalStackLayout>
+                        <Button Text="Add Note" />
+                        <Button Text="Settings" Style="{StaticResource TonalButton}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class PressedChromePage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
             "ButtonDisabledChrome" => (
                 "EnableButtonsPage",
                 """
@@ -5363,6 +5460,108 @@ public class MauiBehaviorRemigrateContractTests
                 </ContentPage>
                 """,
                 "namespace Test;\npublic class IntToBoolConverter { }\n"),
+
+            "StaticCollectionXStatic" or "ApplicationItemTemplate" => (
+                "CatsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:data="clr-namespace:Test"
+                             x:Class="Test.CatsPage"
+                             Title="Cats">
+                    <CollectionView ItemsSource="{x:Static data:CatData.Cats}"
+                                    ItemTemplate="{StaticResource AnimalTemplate}" />
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public class Animal
+                {
+                    public string Name { get; set; }
+                    public string Location { get; set; }
+                    public string ImageUrl { get; set; }
+                }
+                public static class CatData
+                {
+                    public static System.Collections.Generic.IList<Animal> Cats { get; private set; }
+                    static CatData()
+                    {
+                        Cats = new System.Collections.Generic.List<Animal>();
+                        Cats.Add(new Animal { Name = "Abyssinian", Location = "Ethiopia", ImageUrl = "cat.png" });
+                    }
+                }
+                public partial class CatsPage : Microsoft.Maui.Controls.ContentPage { }
+                """),
+
+            "ContentViewRoot" => (
+                "CatDetailPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:controls="clr-namespace:Test"
+                             x:Class="Test.CatDetailPage"
+                             Title="Cat Details">
+                    <controls:AnimalDetailView />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class CatDetailPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "ShellChromeHub" => (
+                "CatsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:data="clr-namespace:Test"
+                             xmlns:controls="clr-namespace:Test"
+                             x:Class="Test.CatsPage"
+                             Title="Cats">
+                    <Shell.SearchHandler>
+                        <controls:AnimalSearchHandler Placeholder="Search cats" ShowsResults="true" />
+                    </Shell.SearchHandler>
+                    <CollectionView ItemsSource="{x:Static data:CatData.Cats}"
+                                    ItemTemplate="{StaticResource AnimalTemplate}"
+                                    SelectionMode="Single"
+                                    SelectionChanged="OnCollectionViewSelectionChanged" />
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public class Animal
+                {
+                    public string Name { get; set; }
+                    public string Location { get; set; }
+                    public string ImageUrl { get; set; }
+                }
+                public static class CatData
+                {
+                    public static System.Collections.Generic.IList<Animal> Cats { get; private set; }
+                    static CatData()
+                    {
+                        Cats = new System.Collections.Generic.List<Animal>();
+                        Cats.Add(new Animal { Name = "Abyssinian", Location = "Ethiopia", ImageUrl = "cat.png" });
+                    }
+                }
+                public partial class CatsPage : Microsoft.Maui.Controls.ContentPage { }
+                """),
+
+            "DockPanelSpacingZero" => (
+                "DockPanelSpacingZeroPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.DockPanelSpacingZeroPage"
+                             Title="Dock">
+                    <DockLayout Spacing="0">
+                        <Label DockLayout.Dock="Top" Text="Chrome" />
+                        <Label Text="Page" />
+                    </DockLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class DockPanelSpacingZeroPage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
             "BlazorWebView" => (
                 "BlazorWebViewDemoPage",
@@ -5524,6 +5723,101 @@ public class MauiBehaviorRemigrateContractTests
         };
 
             File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml"), xaml);
+            if (subject.Equals("StaticCollectionXStatic", StringComparison.Ordinal) ||
+                subject.Equals("ApplicationItemTemplate", StringComparison.Ordinal) ||
+                subject.Equals("ShellChromeHub", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "App.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:models="clr-namespace:Test"
+                                 x:Class="Test.App">
+                        <Application.Resources>
+                            <ResourceDictionary>
+                                <DataTemplate x:Key="AnimalTemplate" x:DataType="models:Animal">
+                                    <Grid Padding="16,6" ColumnDefinitions="Auto,*,Auto">
+                                        <Image Source="{Binding ImageUrl}" WidthRequest="44" HeightRequest="44" />
+                                        <VerticalStackLayout Grid.Column="1">
+                                            <Label Text="{Binding Name}" />
+                                            <Label Text="{Binding Location}" />
+                                        </VerticalStackLayout>
+                                        <Label Grid.Column="2" Text="›" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ResourceDictionary>
+                        </Application.Resources>
+                    </Application>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "CatData.cs"),
+                    """
+                    namespace Test;
+                    public static class CatData
+                    {
+                        public static System.Collections.Generic.IList<Animal> Cats { get; private set; }
+                        static CatData()
+                        {
+                            Cats = new System.Collections.Generic.List<Animal>();
+                            Cats.Add(new Animal { Name = "Abyssinian", Location = "Ethiopia", ImageUrl = "cat.png" });
+                        }
+                    }
+                    """);
+            }
+            if (subject.Equals("ContentViewRoot", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "AnimalDetailView.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:models="clr-namespace:Test"
+                                 x:Class="Test.AnimalDetailView"
+                                 x:DataType="models:Animal">
+                        <VerticalStackLayout>
+                            <Image Source="{Binding ImageUrl}" />
+                            <Label Text="{Binding Name}" />
+                            <Image Source="globe.png" />
+                            <Label Text="{Binding Location}" />
+                            <Label Text="ABOUT" />
+                            <Label Text="{Binding Details}" />
+                        </VerticalStackLayout>
+                    </ContentView>
+                    """);
+            }
+            if (subject.Equals("ShellChromeHub", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "DogsPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 x:Class="Test.DogsPage"
+                                 Title="Dogs">
+                        <Label Text="Dogs" />
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "DogsPage.xaml.cs"),
+                    "namespace Test;\npublic partial class DogsPage : Microsoft.Maui.Controls.ContentPage { }\n");
+                File.WriteAllText(Path.Combine(mauiDir, "AppShell.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <Shell xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                           xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                           xmlns:views="clr-namespace:Test"
+                           x:Class="Test.AppShell"
+                           FlyoutBackgroundImage="flyout_pattern.png">
+                        <FlyoutItem Title="Domestic" FlyoutDisplayOptions="AsMultipleItems">
+                            <Tab Title="Domestic" Icon="icon_domestic.png" FlyoutIcon="house_with_garden.png">
+                                <ShellContent Route="cats" Title="Cats" Icon="icon_cat.png"
+                                              ContentTemplate="{DataTemplate views:CatsPage}" />
+                                <ShellContent Route="dogs" Title="Dogs" Icon="icon_dog.png"
+                                              ContentTemplate="{DataTemplate views:DogsPage}" />
+                            </Tab>
+                        </FlyoutItem>
+                    </Shell>
+                    """);
+            }
             if (subject.Equals("ControlTemplateCard", StringComparison.Ordinal))
             {
                 File.WriteAllText(Path.Combine(mauiDir, "OtherCardPage.xaml"),
@@ -5752,8 +6046,71 @@ public class MauiBehaviorRemigrateContractTests
                     }
                     """);
             }
+            if (subject.Equals("LocalizedResxStrings", StringComparison.Ordinal))
+            {
+                var stringsDir = Path.Combine(mauiDir, "Resources", "Strings");
+                Directory.CreateDirectory(stringsDir);
+                File.WriteAllText(Path.Combine(stringsDir, "AppResources.resx"),
+                    """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <root>
+                      <data name="NotesTitle" xml:space="preserve"><value>Notes</value></data>
+                      <data name="NotesPlaceholder" xml:space="preserve"><value>e.g. Get Milk</value></data>
+                      <data name="AddButton" xml:space="preserve"><value>Add Note</value></data>
+                      <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
+                    </root>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "MaterialIcons.cs"),
+                    """
+                    namespace Test;
+                    public static class MaterialIcons
+                    {
+                        public const string FormatTextdirectionRToL = "\ue248";
+                        public const string Language = "\ue894";
+                    }
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "SettingsPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 x:Class="Test.SettingsPage"
+                                 Title="Settings">
+                        <ScrollView>
+                            <Switch Toggled="OnRTLToggled" />
+                        </ScrollView>
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "SettingsPage.xaml.cs"),
+                    """
+                    namespace Test;
+                    public partial class SettingsPage : Microsoft.Maui.Controls.ContentPage
+                    {
+                        public SettingsPage() { InitializeComponent(); }
+                        void OnRTLToggled(object sender, ToggledEventArgs e)
+                        {
+                            FlowDirection = e.Value ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                        }
+                    }
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "App.xaml.cs"),
+                    """
+                    namespace Test;
+                    public partial class App : Microsoft.Maui.Controls.Application
+                    {
+                        protected override Window CreateWindow(IActivationState? activationState)
+                            => new Window(new NavigationPage(new LocalizedPage()));
+                    }
+                    """);
+                var flagDir = Path.Combine(mauiDir, "Platforms", "MacCatalyst", "Resources", "en.lproj");
+                Directory.CreateDirectory(flagDir);
+                var png = Convert.FromBase64String(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+                File.WriteAllBytes(Path.Combine(flagDir, "flag.png"), png);
+            }
             if (subject.Equals("PageScopedImplicitButton", StringComparison.Ordinal) ||
-                subject.Equals("ButtonDisabledChrome", StringComparison.Ordinal))
+                subject.Equals("ButtonDisabledChrome", StringComparison.Ordinal) ||
+                subject.Equals("ButtonPressedChrome", StringComparison.Ordinal))
             {
                 var stylesDir = Path.Combine(mauiDir, "Resources", "Styles");
                 Directory.CreateDirectory(stylesDir);
@@ -5764,6 +6121,8 @@ public class MauiBehaviorRemigrateContractTests
                                         xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
                         <Color x:Key="PrimaryLight">#512BD4</Color>
                         <Color x:Key="PrimaryDark">#A893FF</Color>
+                        <Color x:Key="PrimaryPressedLight">#3E1DB0</Color>
+                        <Color x:Key="PrimaryPressedDark">#C2B3FF</Color>
                         <Color x:Key="OnPrimaryLight">#FFFFFF</Color>
                         <Color x:Key="OnPrimaryDark">#1B0C52</Color>
                         <Color x:Key="PrimaryContainerLight">#ECE7FF</Color>
@@ -5790,6 +6149,11 @@ public class MauiBehaviorRemigrateContractTests
                             <Setter Property="VisualStateManager.VisualStateGroups">
                                 <VisualStateGroupList>
                                     <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Property="Background" Value="{AppThemeBinding Light={StaticResource PrimaryPressedLight}, Dark={StaticResource PrimaryPressedDark}}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
                                         <VisualState x:Name="Disabled">
                                             <VisualState.Setters>
                                                 <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextDisabledLight}, Dark={StaticResource TextDisabledDark}}" />
@@ -5804,6 +6168,23 @@ public class MauiBehaviorRemigrateContractTests
                         <Style x:Key="TonalButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
                             <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource OnPrimaryContainerLight}, Dark={StaticResource OnPrimaryContainerDark}}" />
                             <Setter Property="Background" Value="{AppThemeBinding Light={StaticResource PrimaryContainerLight}, Dark={StaticResource PrimaryContainerDark}}" />
+                            <Setter Property="VisualStateManager.VisualStateGroups">
+                                <VisualStateGroupList>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Property="Opacity" Value="0.7" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextDisabledLight}, Dark={StaticResource TextDisabledDark}}" />
+                                                <Setter Property="Background" Value="{AppThemeBinding Light={StaticResource SurfaceVariantLight}, Dark={StaticResource SurfaceVariantDark}}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateGroupList>
+                            </Setter>
                         </Style>
                     </ResourceDictionary>
                     """);
@@ -5989,7 +6370,8 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("FlexLayoutColumnCard", StringComparison.Ordinal) ||
             subject.Equals("AbsoluteLayout", StringComparison.Ordinal) ||
             subject.Equals("BlazorWebView", StringComparison.Ordinal) ||
-            subject.Equals("ModalPageChrome", StringComparison.Ordinal))
+            subject.Equals("ModalPageChrome", StringComparison.Ordinal) ||
+            subject.Equals("LocalizedResxStrings", StringComparison.Ordinal))
         {
             if (subject.Equals("AutoStarAutoGridRow", StringComparison.Ordinal))
             {

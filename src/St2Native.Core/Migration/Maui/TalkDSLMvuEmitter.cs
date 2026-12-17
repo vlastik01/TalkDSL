@@ -111,6 +111,8 @@ public static partial class TalkDSLMvuEmitter
             entryClassName = pushPopEntry;
         else if (TalkDSLModalPageEmitter.TryAppendShell(project, appSb, out var modalEntry))
             entryClassName = modalEntry;
+        else if (TalkDSLShellChromeEmitter.TryAppendShell(project, appSb, out var appShellEntry))
+            entryClassName = appShellEntry;
 
         entryClassName ??= project.Pages[0].AppClassName;
         var manifestClassName = project.ProjectName.EndsWith("Project", StringComparison.Ordinal)
@@ -148,6 +150,14 @@ public static partial class TalkDSLMvuEmitter
         /// Page uses CommunityToolkit AppTheme (UserAppTheme toggle and/or AppThemeBinding values).
         /// </summary>
         public bool UsesAppTheme { get; set; }
+
+        /// <summary>Code-behind sets page <c>FlowDirection</c> from a Switch.</summary>
+        public bool HasFlowDirectionToggle { get; set; }
+
+        /// <summary>
+        /// Localization Notes page: unbound Entry plus an AddButton with no Clicked handler.
+        /// </summary>
+        public bool HasUnboundNoteComposer { get; set; }
 
         /// <summary>
         /// Page hosts sample <c>EasingCard</c> widgets — emit editor drill-in model + update branches.
@@ -413,6 +423,24 @@ public static partial class TalkDSLMvuEmitter
                                       TreeHasProgressBarTimerDemo(page.RootContent);
         if (ctx.HasProgressBarTimerDemo)
             EnsureProgressBarTimerDemoModel(ctx);
+
+        if (ctx.CodeBehindText.Contains("FlowDirection.RightToLeft", StringComparison.Ordinal))
+        {
+            ctx.HasFlowDirectionToggle = true;
+            var rtl = ctx.EnsureProperty("RtlFlow", isBoolean: true);
+            rtl.TalkDSLDefault = "false";
+            ctx.EditableKeys.Add(rtl.Key);
+        }
+
+        if (TreeHasAddNoteButton(page.RootContent) && TreeHasUnboundEntry(page.RootContent))
+        {
+            ctx.HasUnboundNoteComposer = true;
+            var noteText = ctx.EnsureProperty("NoteText");
+            noteText.TalkDSLDefault = "''";
+            ctx.EditableKeys.Add(noteText.Key);
+            var notes = ctx.EnsureProperty("Notes", isCollection: true);
+            notes.TalkDSLDefault = "#( )";
+        }
 
         if (ctx.UsesAppTheme)
         {
@@ -848,6 +876,22 @@ public static partial class TalkDSLMvuEmitter
         if (ctx.HasActivityIndicatorRunningSwitch)
             EmitActivityIndicatorRunningSwitchUpdateBranches(sb, emittedBranches);
 
+        if (ctx.HasUnboundNoteComposer && emittedBranches.Add("addNote"))
+        {
+            sb.AppendLine("        #addNote -> [");
+            sb.AppendLine("            | text notes next |");
+            sb.AppendLine("            text := ((model at: #noteText) asString) trim.");
+            sb.AppendLine("            (text isEmpty)");
+            sb.AppendLine("                ifTrue: [ model ]");
+            sb.AppendLine("                ifFalse: [");
+            sb.AppendLine("                    notes := model at: #notes.");
+            sb.AppendLine("                    (notes == nil) ifTrue: [ notes := #( ) ].");
+            sb.AppendLine("                    next := model at: #notes putImmutable: (notes addImmutable: text).");
+            sb.AppendLine("                    next at: #noteText putImmutable: ''");
+            sb.AppendLine("                ]");
+            sb.AppendLine("        ].");
+        }
+
         if (ctx.HasProgressBarTimerDemo)
             EmitProgressBarTimerDemoUpdateBranches(sb, emittedBranches);
 
@@ -935,6 +979,36 @@ public static partial class TalkDSLMvuEmitter
         sb.AppendLine("            next := model at: #imageButtonClickCount putImmutable: count.");
         sb.AppendLine("            next at: #imageButtonClickStatus putImmutable: status");
         sb.AppendLine("        ].");
+    }
+
+    private static bool TreeHasAddNoteButton(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.Attributes.TryGetValue("ssAddNoteButton", out var stamped) &&
+            stamped.Equals("true", StringComparison.OrdinalIgnoreCase))
+            return true;
+        foreach (var child in node.Children)
+        {
+            if (TreeHasAddNoteButton(child))
+                return true;
+        }
+        return TreeHasAddNoteButton(node.ItemTemplate);
+    }
+
+    private static bool TreeHasUnboundEntry(MauiXamlNode? node)
+    {
+        if (node is null) return false;
+        if (node.ElementName.Equals("Entry", StringComparison.OrdinalIgnoreCase) &&
+            !node.Bindings.ContainsKey("Text") &&
+            !node.Attributes.ContainsKey("Name") &&
+            !node.Attributes.ContainsKey("x:Name"))
+            return true;
+        foreach (var child in node.Children)
+        {
+            if (TreeHasUnboundEntry(child))
+                return true;
+        }
+        return TreeHasUnboundEntry(node.ItemTemplate);
     }
 
     private static bool TreeHasButtonClickCounter(MauiXamlNode? node)
@@ -2279,6 +2353,8 @@ public static partial class TalkDSLMvuEmitter
         var expr = EmitWidgetExpression(page.RootContent, ctx, diagnostics, indentLevel: 1);
         if (ctx.UsesAppTheme)
             expr = EnsureUserAppThemeCascade(expr);
+        if (ctx.HasFlowDirectionToggle)
+            expr = EnsureFlowDirectionCascade(expr);
         if (ctx.HasEasingGallery)
             expr = WrapEasingGalleryWithEditor(expr);
         if (ctx.HasDemoGallery && !ctx.UsesPushPopNavigation)
@@ -2365,6 +2441,26 @@ public static partial class TalkDSLMvuEmitter
             return false;
         key = MauiNaming.ToCamelCase(raw);
         return true;
+    }
+
+    private static bool TryMapClickedPush(string codeBehind, string handler, out string pageKey)
+    {
+        pageKey = "";
+        if (string.IsNullOrWhiteSpace(codeBehind) || string.IsNullOrWhiteSpace(handler))
+            return false;
+        var method = Regex.Match(
+            codeBehind,
+            @"\b" + Regex.Escape(handler.Trim()) + @"\s*\([^)]*\)\s*\{(?<body>[\s\S]*?)\}",
+            RegexOptions.Multiline);
+        if (!method.Success)
+            return false;
+        var push = Regex.Match(
+            method.Groups["body"].Value,
+            @"PushAsync\s*\(\s*new\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?<page>[A-Za-z_][A-Za-z0-9_]*)\s*\(");
+        if (!push.Success)
+            return false;
+        pageKey = TalkDSLNavStackEmitter.PageKey(push.Groups["page"].Value);
+        return pageKey.Length > 0;
     }
 
     private static string MapClickedHandlerSymbol(string handler)
@@ -3494,6 +3590,27 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
     /// <summary>
     /// Inject <c>userAppTheme:</c> so Live / desktop hosts resolve AppThemeBinding without flipping Fluent chrome.
     /// </summary>
+    private static string EnsureFlowDirectionCascade(string widgetExpr)
+    {
+        const string cascade =
+            "flowDirection: (((model at: #rtlFlow) == true) ifTrue: [ #rtl ] ifFalse: [ #ltr ])";
+        if (widgetExpr.Contains("flowDirection:", StringComparison.Ordinal))
+            return widgetExpr;
+
+        var addIdx = widgetExpr.IndexOf("add:", StringComparison.Ordinal);
+        if (addIdx >= 0)
+        {
+            var lineStart = widgetExpr.LastIndexOf('\n', addIdx) + 1;
+            var pad = widgetExpr[lineStart..addIdx];
+            return widgetExpr.Insert(addIdx, $"{cascade};\n{pad}");
+        }
+
+        var semiIdx = widgetExpr.LastIndexOf("; yourself", StringComparison.Ordinal);
+        if (semiIdx >= 0)
+            return widgetExpr.Insert(semiIdx, "; " + cascade);
+        return widgetExpr;
+    }
+
     private static string EnsureUserAppThemeCascade(string widgetExpr)
     {
         const string cascade =
@@ -4237,11 +4354,17 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     node.VisualStateModelKey = null;
                     node.VisualStateSetters.Clear();
                 }
+                if (node.Attributes.ContainsKey("ssUiCultureNativeName"))
+                    textExpr = "('' currentUiCultureNativeName)";
                 if (node.Attributes.TryGetValue("TextTransform", out var transform) &&
-                    transform.Equals("Uppercase", StringComparison.OrdinalIgnoreCase) &&
-                    textExpr.Length >= 2 && textExpr[0] == '\'')
-                    textExpr = MauiNaming.EscapeSmalltalkString(
-                        textExpr.Trim('\'').Replace("''", "'").ToUpperInvariant());
+                    transform.Equals("Uppercase", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (textExpr.Length >= 2 && textExpr[0] == '\'')
+                        textExpr = MauiNaming.EscapeSmalltalkString(
+                            textExpr.Trim('\'').Replace("''", "'").ToUpperInvariant());
+                    else if (!textExpr.Contains("asUppercase", StringComparison.Ordinal))
+                        textExpr = $"({textExpr}) asUppercase";
+                }
                 string? styleFamilyExpr = null;
                 if (TryEmitBoolStyleBinding(node, ctx, out var styleText, out var styleColor, out var styleFamily, out var styleItalic, out var styleBold))
                 {
@@ -4384,7 +4507,13 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 }
                 else if (node.Attributes.TryGetValue("Source", out var btnImgSrc) ||
                     node.Attributes.TryGetValue("ImageSource", out btnImgSrc))
+                {
                     cascades.Add($"imageSource: {MauiNaming.EscapeSmalltalkString(btnImgSrc)}");
+                    if (node.Attributes.TryGetValue("ImageWidth", out var imgW) && !string.IsNullOrWhiteSpace(imgW))
+                        cascades.Add($"imageWidth: {imgW.Trim()}");
+                    if (node.Attributes.TryGetValue("ImageHeight", out var imgH) && !string.IsNullOrWhiteSpace(imgH))
+                        cascades.Add($"imageHeight: {imgH.Trim()}");
+                }
                 if (node.Attributes.TryGetValue("ContentLayout", out var contentLayout) &&
                     !string.IsNullOrWhiteSpace(contentLayout))
                 {
@@ -4442,11 +4571,21 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     if (TryMapStyleIdDemoPushRoute(node, out var demoRoute))
                         cascades.Add(
                             $"onTap: [ dispatch value: #{{ #type -> #openControl. #route -> #{demoRoute} }} ]");
+                    else if (TryMapClickedPush(ctx.CodeBehindText, clickedHandler, out var pushKey))
+                    {
+                        cascades.Add($"onTap: [ dispatch value: #{{ #type -> #pushPage. #value -> #{pushKey} }} ]");
+                    }
                     else
                     {
                         var sym = MapClickedHandlerSymbol(clickedHandler);
                         cascades.Add($"onTap: [ dispatch value: #{sym} ]");
                     }
+                }
+                else if (ctx.HasUnboundNoteComposer &&
+                         node.Attributes.TryGetValue("ssAddNoteButton", out var addNote) &&
+                         addNote.Equals("true", StringComparison.OrdinalIgnoreCase))
+                {
+                    cascades.Add("onTap: [ dispatch value: #addNote ]");
                 }
                 else
                 {
@@ -4488,6 +4627,15 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     cascades.Add($"onChange: [ :val | dispatch value: #{{ #type -> #{setterSym}. #value -> val }} ]");
                     if (!cascades.Any(c => c.StartsWith("focusKey:", StringComparison.Ordinal)))
                         cascades.Add($"focusKey: #{prop.Key}");
+                }
+                else if (ctx.HasUnboundNoteComposer &&
+                         node.ElementName.Equals("Entry", StringComparison.OrdinalIgnoreCase) &&
+                         !node.Bindings.ContainsKey("Text") &&
+                         !node.Attributes.ContainsKey("Name"))
+                {
+                    cascades.Insert(0, "text: (model at: #noteText) asString");
+                    cascades.Add("onChange: [ :val | dispatch value: #{ #type -> #setNoteText. #value -> val } ]");
+                    cascades.Add("focusKey: #noteText");
                 }
                 else if (TryXamlNameModelKey(node, out var namedKey))
                 {
@@ -4667,8 +4815,16 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     cascades.Add(
                         "onChange: [ :val | dispatch value: #{ #type -> #setIsRunning. #value -> val } ]");
                 }
+                else if (ctx.HasFlowDirectionToggle &&
+                         node.ElementName.Equals("Switch", StringComparison.OrdinalIgnoreCase))
+                {
+                    cascades.Insert(0, "isOn: (model at: #rtlFlow)");
+                    cascades.Add("onChange: [ :val | dispatch value: #{ #type -> #setRtlFlow. #value -> val } ]");
+                }
                 else if (ctx.UsesAppTheme &&
-                         node.Attributes.TryGetValue("Toggled", out _))
+                         node.Attributes.TryGetValue("Toggled", out var themeToggle) &&
+                         (themeToggle.Contains("Theme", StringComparison.OrdinalIgnoreCase) ||
+                          ctx.CodeBehindText.Contains("UserAppTheme", StringComparison.Ordinal)))
                 {
                     // AppTheme sample: Switch drives UserAppTheme via #isDarkTheme.
                     cascades.Insert(0, "isOn: (model at: #isDarkTheme)");
@@ -5272,9 +5428,15 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                             !string.IsNullOrWhiteSpace(cardShadowOffset))
                             cascades.Add($"shadowOffset: {MauiNaming.EscapeSmalltalkString(cardShadowOffset.Trim())}");
 
-                        // MAUI Avatar 44×44 Border has no Padding — emit padding: 0 so Live
-                        // does not apply the unsized-Card default of 16 and clip initials.
-                        if (!cascades.Any(c => c.StartsWith("padding:", StringComparison.Ordinal)) &&
+                        // MAUI Border default Padding is 0. Live Card defaults unsized
+                        // padding to 16, which insets a flag Image and leaves square corners
+                        // inside the rounded frame.
+                        if (node.ElementName.Equals("Border", StringComparison.OrdinalIgnoreCase) &&
+                            !cascades.Any(c => c.StartsWith("padding:", StringComparison.Ordinal)) &&
+                            !node.Attributes.ContainsKey("Padding"))
+                            cascades.Add("padding: 0");
+                        // Sized Frame / Avatar without Padding — same zero pad as MAUI.
+                        else if (!cascades.Any(c => c.StartsWith("padding:", StringComparison.Ordinal)) &&
                             !node.Attributes.ContainsKey("Padding") &&
                             TryExtractFirstNumber(node, "WidthRequest", out _) &&
                             TryExtractFirstNumber(node, "HeightRequest", out _))
@@ -5363,6 +5525,13 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                         continue;
                     var childExpr = EmitWidgetExpression(child, ctx, diagnostics, indentLevel + 1);
                     cascades.Add($"add: ({childExpr})");
+                    if (ctx.HasUnboundNoteComposer &&
+                        child.Attributes.TryGetValue("ssAddNoteButton", out var addNoteChild) &&
+                        addNoteChild.Equals("true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        cascades.Add(
+                            "add: ((((model at: #notes) == nil) ifTrue: [ #( ) ] ifFalse: [ model at: #notes ]) inject: (VerticalStack new spacing: 8; yourself) into: [ :col :note | col add: (Label new text: (note asString); fontSize: 16; fontFamily: 'InterRegular'; color: '{AppThemeBinding Light=#17151F, Dark=#F4F2FA}'; yourself) ])");
+                    }
                 }
                 break;
             }
@@ -5517,6 +5686,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (TryExtractColor(node, "pressedBackgroundColor", out var pressedBg) ||
             TryExtractColor(node, "PressedBackgroundColor", out pressedBg))
             cascades.Add($"pressedBackgroundColor: {pressedBg}");
+
+        if (TryExtractFirstNumber(node, "pressedOpacity", out var pressedOpacity) ||
+            TryExtractFirstNumber(node, "PressedOpacity", out pressedOpacity))
+            cascades.Add($"pressedOpacity: {pressedOpacity}");
 
         if (node.Attributes.TryGetValue("pressedRotation", out var pressedRot) ||
             node.Attributes.TryGetValue("PressedRotation", out pressedRot))

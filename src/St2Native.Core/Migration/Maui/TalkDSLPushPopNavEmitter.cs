@@ -318,7 +318,8 @@ internal static class TalkDSLPushPopNavEmitter
     private static readonly HashSet<string> SharedShellKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "isDarkTheme", "status", "demoCount", "filterOptions", "searchText",
-        "selectedFilter", "demoCatalog", "groups", "navReady", "stack", "navTransition"
+        "selectedFilter", "demoCatalog", "groups", "navReady", "stack", "navTransition",
+        "noteText", "notes"
     };
 
     /// <summary>

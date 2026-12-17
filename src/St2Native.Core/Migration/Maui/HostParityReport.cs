@@ -269,6 +269,15 @@ public static class HostParityReport
             "HOST_PARITY: WidgetEnabled",
             "HOST_PARITY: WidgetEnabled"),
         new(
+            "ButtonPressedChrome",
+            "Press indication uses each host's Button chrome. " +
+            "Live and desktop host Avalonia Fluent Button :pressed (scale 0.98, ButtonBackgroundPressed). " +
+            "SwiftUI Button uses borderedProminent, which dims on press. " +
+            "Compose Material3 Button keeps its ripple.",
+            "ButtonBackgroundPressed",
+            "borderedProminent",
+            "HOST_PARITY: ButtonPressedChrome"),
+        new(
             "SliderAccentTrack",
             "MAUI Slider MinimumTrackColor / ThumbColor paint the filled track and thumb; MaximumTrackColor paints the rest. " +
             "Live ApplyMauiSliderChrome sets Fluent SliderTrackValueFill / SliderThumbBackground / SliderTrackFill and thickens the track toward the MAUI bar. " +
@@ -276,6 +285,13 @@ public static class HostParityReport
             "HOST_PARITY: SliderAccentTrack",
             "HOST_PARITY: SliderAccentTrack",
             "HOST_PARITY: SliderAccentTrack"),
+        new(
+            "PageFlowDirection",
+            "MAUI FlowDirection RightToLeft mirrors the page. " +
+            "Live and desktop set Control.FlowDirection. Swift uses layoutDirection. Kotlin provides LocalLayoutDirection Rtl.",
+            "HOST_PARITY: PageFlowDirection",
+            "HOST_PARITY: PageFlowDirection",
+            "HOST_PARITY: PageFlowDirection"),
         new(
             "GridSpanAutoColumn",
             "A Grid child with rowSpan still sizes Auto columns. " +
@@ -293,7 +309,15 @@ public static class HostParityReport
             "Kotlin wraps the widget in graphicsLayer rotationZ / scaleX / scaleY.",
             "HOST_PARITY: WidgetRotationScale",
             "HOST_PARITY: WidgetRotationScale",
-            "HOST_PARITY: WidgetRotationScale")
+            "HOST_PARITY: WidgetRotationScale"),
+        new(
+            "DockPanelSpacingZero",
+            "DockPanel spacing: 0 is an explicit gap between docked chrome and the page. " +
+            "Unset spacing keeps MAUI DockLayout defaults. " +
+            "Live, desktop, Swift, and Kotlin treat a present 0 as 0, not as the 10px fallback.",
+            "HOST_PARITY: DockPanelSpacingZero",
+            "HOST_PARITY: DockPanelSpacingZero",
+            "HOST_PARITY: DockPanelSpacingZero")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

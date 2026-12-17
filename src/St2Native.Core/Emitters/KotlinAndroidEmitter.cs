@@ -812,8 +812,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -1414,6 +1416,19 @@ fun TalkDSLNavPageHost(root: TalkDSLWidget, onChanged: () -> Unit) {
 
 @Composable
 fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
+    // HOST_PARITY: PageFlowDirection — MAUI FlowDirection RightToLeft mirrors the page.
+    val flow = node.stringProp(""flowDirection"", """").trimStart('#')
+    if (flow.equals(""rtl"", ignoreCase = true) || flow.equals(""rightToLeft"", ignoreCase = true)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            RenderWidgetFlow(node, onChanged)
+        }
+        return
+    }
+    RenderWidgetFlow(node, onChanged)
+}
+
+@Composable
+private fun RenderWidgetFlow(node: TalkDSLWidget, onChanged: () -> Unit) {
     val vis = node.prop(""visible"")
     if (vis != null && !ssBool(vis)) return
     val animKeyRaw = node.prop(""animationKey"")
@@ -2691,6 +2706,23 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val buttonBody = @Composable {
                 if (imageSource.isEmpty()) {
                     label()
+                } else if (imageSource.startsWith(""fonticon:"", ignoreCase = true)) {
+                    val spec = imageSource.removePrefix(""fonticon:"").removePrefix(""FONTICON:"")
+                    val bar = spec.lastIndexOf('|')
+                    val glyph = if (bar >= 0) spec.substring(0, bar) else spec
+                    val iconW = node.doubleProp(""imageWidth"", 20.0)
+                    val icon = @Composable {
+                        Text(
+                            text = glyph,
+                            color = fg,
+                            fontSize = iconW.sp,
+                            fontFamily = talkdslFontFamily(""MaterialIcons"")
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        icon()
+                        label()
+                    }
                 } else {
                     val leaf = imageSource.substringAfterLast('/').substringAfterLast('\\')
                     val drawableName = leaf.substringBeforeLast('.').lowercase().replace('-', '_').replace(Regex(""[^a-z0-9_]""), ""_"")
@@ -2727,6 +2759,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             // HOST_PARITY: WidgetEnabled — Disabled VisualState fill and caption.
             val disabledBg = parseComposeColor(node.colorProp(""disabledBackgroundColor""))
             val disabledFg = parseComposeColor(node.colorProp(""disabledForegroundColor"")) ?: fg
+            // HOST_PARITY: ButtonPressedChrome — Material3 Button ripple is the press indication.
             if (transparent) {
                 TextButton(
                     onClick = {
@@ -2738,7 +2771,8 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     contentPadding = padValues,
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = fg,
-                        disabledContentColor = disabledFg
+                        disabledContentColor = disabledFg,
+                        containerColor = Color.Transparent
                     )
                 ) { buttonBody() }
             } else {
@@ -3995,9 +4029,12 @@ fun TalkDSLDock(node: TalkDSLWidget, onChanged: () -> Unit) {
         return
     }
     val lastFill = node.prop(""lastChildFill"")?.let { ssBool(it) } ?: true
+    // HOST_PARITY: DockPanelSpacingZero
+    // spacing: 0 is an explicit gap. Unset spacing keeps MAUI DockLayout defaults 15 / 10.
+    val hasSpacing = node.prop(""spacing"") != null
     val gap = node.doubleProp(""spacing"", 0.0)
-    val hGap = node.doubleProp(""horizontalSpacing"", if (gap > 0.0) gap else 15.0).dp
-    val vGap = node.doubleProp(""verticalSpacing"", if (gap > 0.0) gap else 10.0).dp
+    val hGap = (if (node.prop(""horizontalSpacing"") != null) node.doubleProp(""horizontalSpacing"", 0.0) else if (hasSpacing) gap else 15.0).dp
+    val vGap = (if (node.prop(""verticalSpacing"") != null) node.doubleProp(""verticalSpacing"", 0.0) else if (hasSpacing) gap else 10.0).dp
     // Nav-bar docks must WRAP height. lastChildFill + parent fillMaxSize used to
     // force the title to Constraints.fixed(fullW, fullH) and eat the ScrollView.
     val fillHeight = node.prop(""height"") != null || node.boolProp(""fillHeight"")

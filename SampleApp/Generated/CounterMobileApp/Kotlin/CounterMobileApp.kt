@@ -913,6 +913,9 @@ fun ssAsTimeSpanC(value: Any?): String {
 
 fun ssAsIntToBool(value: Any?): Boolean = ssInt(value) != 0
 
+fun ssCurrentUiCultureNativeName(value: Any?): String =
+    java.util.Locale.getDefault().getDisplayName(java.util.Locale.getDefault())
+
 fun ssNowDateTimeDisplay(value: Any?): String =
     java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M/d/yyyy h:mm:ss a", java.util.Locale.US))
 

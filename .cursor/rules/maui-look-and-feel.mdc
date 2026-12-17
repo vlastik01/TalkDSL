@@ -18,7 +18,7 @@ When a MAUI sample and its TalkDSL Live window are both open, make the Live layo
 ## Land it so the next app gets it
 
 - Hand-tune the sample `Shared/*.st` so Live matches now.
-- If the host ignores the prop, teach Live and the desktop emitter, declare it in `BuiltInClassCatalog`, and emit it from `TalkDSLMvuEmitter` (and the Android emitter when that host draws the same widget).
+- If the host ignores the prop, teach Live and the desktop emitter, declare it in `BuiltInClassCatalog`, and emit it from `TalkDSLMvuEmitter` (and the Android emitter when that host draws the same widget). Host that widget by the order in `talkdsl-host-reuse.mdc`.
 - Add a `MauiBehaviorRemigrateContracts` entry plus a `MauiBehaviorRemigrateContractTests` fixture. A Shared-only restyle does not remigrate.
 
 ## Do not

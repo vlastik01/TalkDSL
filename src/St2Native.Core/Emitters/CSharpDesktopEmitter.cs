@@ -519,6 +519,8 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
     private void DispatchMessage(object? msg)
     {
         if (_isClosed || _app is null) return;
+        // HOST_PARITY: EntryTextOnTap — MAUI reads Entry.Text when the button is tapped.
+        AbsorbDesktopTextFields();
         var (nextModel, nextCmd) = TalkDSLTransition.Unwrap(_app.UpdateModel(msg, _model));
         _model = nextModel;
         _cmdRunner?.ReconcileSubscriptions(_app.Subscriptions(_model));
@@ -1316,6 +1318,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                         : (node.GetProp("borderColor") is null ? 1 : 0)),
                     HorizontalAlignment = ResolveDesktopHorizontalAlignment(node, HorizontalAlignment.Stretch),
                     VerticalAlignment = ResolveDesktopVerticalAlignment(node, VerticalAlignment.Stretch),
+                    ClipToBounds = true,
                     Child = cardContent
                 };
                 if (TryBuildDesktopAvatarBoxShadow(node, out var cardShadow) && control is Border cardFace)
@@ -1564,7 +1567,7 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             }
             case "Button":
             {
-                // Border-based control — Avalonia.Button Fluent :pointerover hides custom fills.
+                // HOST_PARITY: ButtonPressedChrome — Fluent Button :pressed scale(0.98) + ButtonBackgroundPressed.
                 var bg = ParseBrush(node.GetProp("backgroundColor"));
                 var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
                 var isTransparent = bg is null || (bg is SolidColorBrush tscb && tscb.Color.A < 8);
@@ -1616,7 +1619,9 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 {
                     var iconW = node.DoubleProp("imageWidth", 48);
                     var iconH = node.DoubleProp("imageHeight", 48);
-                    var icon = BuildDesktopImageVisual(imageSource, iconW, iconH);
+                    Control icon = imageSource.StartsWith("fonticon:", StringComparison.OrdinalIgnoreCase)
+                        ? BuildDesktopButtonFontIcon(imageSource, iconW, iconH, fgBrush)
+                        : BuildDesktopImageVisual(imageSource, iconW, iconH);
                     if (string.IsNullOrWhiteSpace(btnText))
                     {
                         btnContent = icon;
@@ -1648,9 +1653,11 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 {
                     btnContent = MakeButtonLabel();
                 }
-                var btn = new Border
+                var btn = new Button
                 {
+                    Content = btnContent,
                     Background = bgBrush,
+                    Foreground = fgBrush,
                     BorderBrush = borderBrush,
                     BorderThickness = new Thickness(borderThickness),
                     CornerRadius = node.TryGetDoubleProp("cornerRadius", out var cr)
@@ -1661,25 +1668,53 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                         : new Thickness(8, 6),
                     // MAUI Button stretches; ImageSource content is centered inside.
                     HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Center,
+                    VerticalContentAlignment = VerticalAlignment.Center,
                     MinHeight = node.TryGetDoubleProp("height", out var btnH) ? btnH : (hasImage ? 56 : 44),
                     MinWidth = node.TryGetDoubleProp("minimumWidth", out var btnMinW) && btnMinW > 0 ? btnMinW : 0,
-                    Cursor = new Cursor(StandardCursorType.Hand),
-                    Child = btnContent
+                    Cursor = new Cursor(StandardCursorType.Hand)
                 };
                 var onTap = node.GetProp("onTap");
-                var hoverBg = isTransparent || isWhiteFill
-                    ? (IBrush)new SolidColorBrush(Color.Parse("#F2F2F7"))
-                    : DarkenBrush(bgBrush, 0.12);
-                var pressedBg = DarkenBrush(hoverBg, 0.08);
+                var declaredHover = ParseBrush(node.GetProp("hoveredBackgroundColor"));
+                // Fluent Button already paints hover/press. Pin declared fills; keep idle when MAUI omitted them.
+                var hoverBg = declaredHover ?? bgBrush;
+                var pressedBg = ParseBrush(node.GetProp("pressedBackgroundColor")) ?? bgBrush;
+                btn.Resources["ButtonBackground"] = bgBrush;
+                btn.Resources["ButtonBackgroundPointerOver"] = hoverBg;
+                btn.Resources["ButtonBackgroundPressed"] = pressedBg;
+                btn.Resources["ButtonForeground"] = fgBrush;
+                btn.Resources["ButtonForegroundPointerOver"] = fgBrush;
+                btn.Resources["ButtonForegroundPressed"] = fgBrush;
+                btn.Resources["ButtonBorderBrush"] = borderBrush;
+                btn.Resources["ButtonBorderBrushPointerOver"] = borderBrush;
+                btn.Resources["ButtonBorderBrushPressed"] = borderBrush;
+                // MAUI Tonal Pressed is Opacity 0.7. Fluent :pressed already scales and swaps fill.
+                if (node.TryGetDoubleProp("pressedOpacity", out var pressOpacity)
+                    && pressOpacity > 0 && pressOpacity < 0.999)
+                {
+                    var idleOpacity = btn.Opacity;
+                    btn.PropertyChanged += (_, e) =>
+                    {
+                        if (e.Property != Button.IsPressedProperty)
+                            return;
+                        btn.Opacity = btn.IsPressed ? pressOpacity : idleOpacity;
+                    };
+                }
                 // HOST_PARITY: WidgetEnabled — disabled buttons keep the MAUI Disabled fill and caption.
                 var disabled = node.GetProp("enabled") is false ||
                     (node.GetProp("enabled") is string enabledText && bool.TryParse(enabledText, out var enabledFlag) && !enabledFlag);
                 if (disabled)
                 {
+                    btn.IsEnabled = false;
                     if (ParseBrush(node.GetProp("disabledBackgroundColor")) is { } disabledBg)
+                    {
                         btn.Background = disabledBg;
+                        btn.Resources["ButtonBackground"] = disabledBg;
+                        btn.Resources["ButtonBackgroundDisabled"] = disabledBg;
+                    }
                     if (ParseBrush(node.GetProp("disabledForegroundColor")) is { } disabledFg)
                     {
+                        btn.Foreground = disabledFg;
                         if (btnContent is TextBlock disabledLabel)
                             disabledLabel.Foreground = disabledFg;
                         else if (btnContent is Panel disabledPanel)
@@ -1691,28 +1726,15 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 }
                 else
                 {
-                    btn.PointerEntered += (_, _) => btn.Background = hoverBg;
-                    btn.PointerExited += (_, _) => btn.Background = bgBrush;
-                    btn.PointerPressed += (_, e) =>
+                    btn.Click += (_, _) =>
                     {
-                        if (e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed)
-                        {
-                            btn.Background = pressedBg;
-                            e.Handled = true;
-                        }
+                        // HOST_PARITY: WidgetEnabled
+                        if (!btn.IsEnabled)
+                            return;
+                        if (onTap is not null)
+                            TalkDSLRuntime.CallBlock(onTap);
                     };
                 }
-                btn.PointerReleased += (_, e) =>
-                {
-                    if (!disabled)
-                        btn.Background = btn.IsPointerOver ? hoverBg : bgBrush;
-                    // HOST_PARITY: WidgetEnabled
-                    if (!btn.IsEnabled)
-                        return;
-                    if (e.InitialPressMouseButton == MouseButton.Left && onTap is not null)
-                        TalkDSLRuntime.CallBlock(onTap);
-                    e.Handled = true;
-                };
                 control = btn;
                 handlesOwnBoxStyles = true;
                 break;
@@ -2978,9 +3000,16 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     break;
                 }
                 var lastFill = node.GetProp("lastChildFill") is not false;
+                // HOST_PARITY: DockPanelSpacingZero
+                // spacing: 0 is an explicit gap. Unset spacing keeps MAUI DockLayout defaults 15 / 10.
+                var hasSpacing = node.GetProp("spacing") is not null;
                 var gap = node.DoubleProp("spacing", 0);
-                var hGap = node.DoubleProp("horizontalSpacing", gap > 0 ? gap : 15);
-                var vGap = node.DoubleProp("verticalSpacing", gap > 0 ? gap : 10);
+                var hGap = node.GetProp("horizontalSpacing") is not null
+                    ? node.DoubleProp("horizontalSpacing", 0)
+                    : (hasSpacing ? gap : 15);
+                var vGap = node.GetProp("verticalSpacing") is not null
+                    ? node.DoubleProp("verticalSpacing", 0)
+                    : (hasSpacing ? gap : 10);
                 var panel = new DockPanel
                 {
                     LastChildFill = lastFill,
@@ -3301,6 +3330,14 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
             result.Margin = widgetMargin;
         if (node.TryGetDoubleProp("opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
         ApplyDesktopWidgetTransform(result, node);
+        // HOST_PARITY: PageFlowDirection — MAUI FlowDirection RightToLeft mirrors the page.
+        var flow = node.StringProp("flowDirection", "").Trim().TrimStart('#');
+        if (flow.Equals("rtl", StringComparison.OrdinalIgnoreCase) ||
+            flow.Equals("rightToLeft", StringComparison.OrdinalIgnoreCase))
+            result.FlowDirection = FlowDirection.RightToLeft;
+        else if (flow.Equals("ltr", StringComparison.OrdinalIgnoreCase) ||
+                 flow.Equals("leftToRight", StringComparison.OrdinalIgnoreCase))
+            result.FlowDirection = FlowDirection.LeftToRight;
         if (node.GetProp("visible") is bool vis)
             result.IsVisible = vis;
         else if (node.GetProp("visible") is string visStr && bool.TryParse(visStr, out var visParsed))
@@ -4504,6 +4541,27 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         return shell;
     }
 
+    private Control BuildDesktopButtonFontIcon(string source, double width, double height, IBrush? foreground)
+    {
+        var spec = source.Length > "fonticon:".Length ? source["fonticon:".Length..] : "";
+        var bar = spec.LastIndexOf('|');
+        var glyph = bar >= 0 ? spec[..bar] : spec;
+        var color = bar >= 0 ? spec[(bar + 1)..] : null;
+        var label = new TextBlock
+        {
+            Text = glyph,
+            FontSize = height > 0 ? height : 20,
+            Width = width > 0 ? width : double.NaN,
+            Height = height > 0 ? height : double.NaN,
+            Foreground = ParseBrush(color) ?? foreground ?? Brushes.Black,
+            TextAlignment = TextAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            FontFamily = new FontFamily("MaterialIcons")
+        };
+        return label;
+    }
+
     private static Control BuildDesktopImageVisual(string source, double width, double height)
     {
         Bitmap? bmp = null;
@@ -4743,6 +4801,40 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         tb.PointerExited += Reassert;
         tb.GotFocus += Reassert;
         tb.LostFocus += Reassert;
+    }
+
+    private void AbsorbDesktopTextFields()
+    {
+        if (_model is not Dictionary<object, object?> dict)
+            return;
+        var next = new Dictionary<object, object?>(dict);
+        var changed = false;
+        foreach (var kv in _textFieldsByFocusKey.ToList())
+        {
+            var key = kv.Key;
+            var tb = kv.Value;
+            if (string.IsNullOrWhiteSpace(key) ||
+                key.StartsWith("auto:", StringComparison.OrdinalIgnoreCase) ||
+                tb.Parent is null)
+                continue;
+            object? found = null;
+            var has = false;
+            foreach (var existing in next.Keys)
+            {
+                var name = existing?.ToString()?.TrimStart('#') ?? "";
+                if (!name.Equals(key, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                found = existing;
+                has = true;
+                break;
+            }
+            if (!has)
+                continue;
+            next[found!] = tb.Text ?? "";
+            changed = true;
+        }
+        if (changed)
+            _model = next;
     }
 
     private void RegisterTextFieldFocusKey(TextBox tb, TalkDSLWidget node)

@@ -302,6 +302,34 @@ public class HostParityReportTests
     }
 
     [Fact]
+    public void Button_pressed_chrome_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "ButtonPressedChrome");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+    }
+
+    [Fact]
+    public void Page_flow_direction_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "PageFlowDirection");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+    }
+
+    [Fact]
     public void Widget_rotation_and_scale_are_present_on_live_swift_and_kotlin()
     {
         var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
@@ -336,5 +364,22 @@ public class HostParityReportTests
         var desktop = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "CSharpDesktopEmitter.cs"));
         Assert.Contains("HOST_PARITY: GridSpanAutoColumn", desktop, StringComparison.Ordinal);
         Assert.Contains("return new Size(Child.DesiredSize.Width, 0);", desktop, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DockPanel_spacing_zero_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "DockPanelSpacingZero");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+
+        var desktop = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "CSharpDesktopEmitter.cs"));
+        Assert.Contains("HOST_PARITY: DockPanelSpacingZero", desktop, StringComparison.Ordinal);
     }
 }

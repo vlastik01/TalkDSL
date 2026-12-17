@@ -284,6 +284,9 @@ public sealed class MauiPageInfo
     public string AppClassName { get; set; } = string.Empty;
     public string XamlFilePath { get; set; } = string.Empty;
     public string? CodeBehindFilePath { get; set; }
+    /// <summary>Shell.SearchHandler Placeholder, when the page declares one.</summary>
+    public string? SearchPlaceholder { get; set; }
+    public bool SearchShowsResults { get; set; }
     public string? ExplicitDataType { get; set; }
     public string? ExplicitBindingContextType { get; set; }
     /// <summary>
@@ -419,6 +422,8 @@ public sealed class MauiProjectInfo
     public string? EntryPageName { get; set; }
     /// <summary>Ordered ShellContent / FlyoutItem page names from AppShell (first existing XAML page wins).</summary>
     public List<string> ShellRoutePageNames { get; } = new();
+    public MauiShellChrome? ShellChrome { get; set; }
+    public bool UsesShellChromeHub { get; set; }
     public List<MauiPageInfo> Pages { get; } = new();
     public List<MauiViewModelInfo> ViewModels { get; } = new();
     public List<string> PlatformFiles { get; } = new();
@@ -437,6 +442,36 @@ public sealed class MauiProjectInfo
     public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
     /// <summary>Code-only C# reflection ContentPage (e.g. MAUI ClassHierarchy) when no XAML page exists.</summary>
     public MauiCodeOnlyClassHierarchyInfo? CodeOnlyClassHierarchy { get; set; }
+}
+
+/// <summary>Parsed AppShell flyout, tabs, and menu items for the Shell chrome hub.</summary>
+public sealed class MauiShellChrome
+{
+    public bool FlyoutEnabled { get; set; } = true;
+    public string? FlyoutBackgroundImage { get; set; }
+    public string? FlyoutHeaderClass { get; set; }
+    public string? FlyoutFooterClass { get; set; }
+    public List<MauiShellRoute> Routes { get; } = new();
+    public List<MauiShellMenuItem> MenuItems { get; } = new();
+}
+
+public sealed class MauiShellRoute
+{
+    public string PageName { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Route { get; set; } = string.Empty;
+    public string? Icon { get; set; }
+    public string? FlyoutIcon { get; set; }
+    public string? FlyoutTitle { get; set; }
+    public string? TabGroup { get; set; }
+    public string? TabTitle { get; set; }
+}
+
+public sealed class MauiShellMenuItem
+{
+    public string Text { get; set; } = string.Empty;
+    public string? Icon { get; set; }
+    public string? Url { get; set; }
 }
 
 public sealed class MauiMigrationResult

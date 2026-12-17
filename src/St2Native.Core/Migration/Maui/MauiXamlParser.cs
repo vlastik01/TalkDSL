@@ -673,6 +673,7 @@ public static class MauiXamlParser
                          propName.Equals("ImageSource", StringComparison.OrdinalIgnoreCase))
                 {
                     TryApplyGravatarImageSource(node, child);
+                    TryApplyFontImageSource(node, child);
                 }
                 else if (propName.Equals("Stroke", StringComparison.OrdinalIgnoreCase))
                 {
@@ -936,6 +937,31 @@ public static class MauiXamlParser
     /// <summary>
     /// Capture nested <c>GravatarImageSource</c> under Image/Button/AvatarView Source.
     /// </summary>
+    /// <summary>Button.ImageSource FontImageSource → <c>fonticon:glyph|color</c>.</summary>
+    private static void TryApplyFontImageSource(MauiXamlNode node, XElement propertyElement)
+    {
+        var font = propertyElement.DescendantsAndSelf()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("FontImageSource", StringComparison.OrdinalIgnoreCase));
+        if (font is null)
+            return;
+        var glyph = font.Attribute("Glyph")?.Value?.Trim()
+                    ?? font.Attributes().FirstOrDefault(a => a.Name.LocalName == "Glyph")?.Value?.Trim()
+                    ?? "";
+        if (string.IsNullOrWhiteSpace(glyph))
+            return;
+        var color = font.Attribute("Color")?.Value?.Trim()
+                    ?? font.Attributes().FirstOrDefault(a => a.Name.LocalName == "Color")?.Value?.Trim()
+                    ?? "White";
+        node.Attributes["ImageSource"] = "fonticon:" + glyph + "|" + color;
+        var size = font.Attribute("Size")?.Value?.Trim()
+                   ?? font.Attributes().FirstOrDefault(a => a.Name.LocalName == "Size")?.Value?.Trim();
+        if (!string.IsNullOrWhiteSpace(size))
+        {
+            node.Attributes["ImageWidth"] = size;
+            node.Attributes["ImageHeight"] = size;
+        }
+    }
+
     public static bool TryApplyGravatarImageSource(MauiXamlNode node, XElement propertyElement)
     {
         var gravatar = propertyElement.Elements()

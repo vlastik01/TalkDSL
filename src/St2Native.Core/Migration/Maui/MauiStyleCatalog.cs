@@ -219,7 +219,9 @@ public sealed class MauiStyleCatalog
                 if (TryGetImplicitStyle(implicitTarget, out var implicitBeforeKeyed))
                     ApplyStyleSetters(node, implicitBeforeKeyed, diagnostics, inlineKeys);
                 ApplyStyleSetters(node, style, diagnostics, inlineKeys);
-                node.Attributes.Remove("Style");
+                // Keep Style through the second catalog pass. Removing it here made that
+                // pass reapply only the implicit Button style and restore Primary pressed fill
+                // on Tonal buttons.
             }
             else
             {
@@ -409,6 +411,16 @@ public sealed class MauiStyleCatalog
             ApplyStyleSetters(node, baseStyle, diagnostics, inlineKeys);
         }
 
+        // MAUI replaces VisualStateManager on a derived Style. Tonal Pressed is Opacity,
+        // so the inherited Primary pressed fill must not flash on that button.
+        if (style.HasVisualStateGroups)
+        {
+            if (!inlineKeys.Contains("pressedBackgroundColor"))
+                node.Attributes.Remove("pressedBackgroundColor");
+            if (!inlineKeys.Contains("pressedOpacity"))
+                node.Attributes.Remove("pressedOpacity");
+        }
+
         foreach (var setter in style.Setters)
         {
             if (inlineKeys.Contains(setter.Property))
@@ -539,9 +551,12 @@ public sealed class MauiStyleCatalog
                 continue;
             }
 
-            // Style VisualState Disabled setters become button disabled chrome.
+            // Style VisualState Disabled / Pressed setters become button chrome.
             if (prop.Contains("VisualStateManager", StringComparison.OrdinalIgnoreCase))
-                HarvestDisabledVisualState(style, setter);
+            {
+                style.HasVisualStateGroups = true;
+                HarvestButtonVisualStates(style, setter);
+            }
 
             // Complex Setter.Value (e.g. Shadow Brush/Opacity/Radius/Offset).
             if (prop.Equals("Shadow", StringComparison.OrdinalIgnoreCase))
@@ -553,19 +568,23 @@ public sealed class MauiStyleCatalog
             }
         }
 
-        HarvestDisabledVisualState(style, styleEl);
+        HarvestButtonVisualStates(style, styleEl);
         return style;
     }
 
-    private static void HarvestDisabledVisualState(MauiStyleInfo style, XElement root)
+    private static void HarvestButtonVisualStates(MauiStyleInfo style, XElement root)
     {
         foreach (var state in root.Descendants().Where(e => e.Name.LocalName == "VisualState"))
         {
             var name = state.Attribute("Name")?.Value
                        ?? state.Attributes().FirstOrDefault(a => a.Name.LocalName == "Name")?.Value
                        ?? "";
-            if (!name.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+            var disabled = name.Equals("Disabled", StringComparison.OrdinalIgnoreCase);
+            var pressed = name.Equals("Pressed", StringComparison.OrdinalIgnoreCase);
+            if (!disabled && !pressed)
                 continue;
+            if (pressed)
+                style.HasVisualStateGroups = true;
             foreach (var setter in state.Descendants().Where(e => e.Name.LocalName == "Setter"))
             {
                 var prop = setter.Attribute("Property")?.Value
@@ -574,11 +593,18 @@ public sealed class MauiStyleCatalog
                           ?? setter.Attributes().FirstOrDefault(a => a.Name.LocalName == "Value")?.Value;
                 if (string.IsNullOrWhiteSpace(prop) || val is null)
                     continue;
-                if (prop.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
+                if (disabled && prop.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
                     style.Setters.Add(new MauiStyleSetter("ssDisabledForeground", val.Trim()));
-                else if (prop.Equals("Background", StringComparison.OrdinalIgnoreCase) ||
-                         prop.Equals("BackgroundColor", StringComparison.OrdinalIgnoreCase))
+                else if (disabled &&
+                         (prop.Equals("Background", StringComparison.OrdinalIgnoreCase) ||
+                          prop.Equals("BackgroundColor", StringComparison.OrdinalIgnoreCase)))
                     style.Setters.Add(new MauiStyleSetter("ssDisabledBackground", val.Trim()));
+                else if (pressed &&
+                         (prop.Equals("Background", StringComparison.OrdinalIgnoreCase) ||
+                          prop.Equals("BackgroundColor", StringComparison.OrdinalIgnoreCase)))
+                    style.Setters.Add(new MauiStyleSetter("pressedBackgroundColor", val.Trim()));
+                else if (pressed && prop.Equals("Opacity", StringComparison.OrdinalIgnoreCase))
+                    style.Setters.Add(new MauiStyleSetter("pressedOpacity", val.Trim()));
             }
         }
     }
@@ -763,6 +789,7 @@ public sealed class MauiStyleInfo
 {
     public string TargetType { get; set; } = string.Empty;
     public string? BasedOnKey { get; set; }
+    public bool HasVisualStateGroups { get; set; }
     public List<MauiStyleSetter> Setters { get; } = new();
 }
 

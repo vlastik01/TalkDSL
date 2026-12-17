@@ -267,10 +267,14 @@ public static class MauiProjectScanner
             catalog.ApplyToTree(page.FlyoutContent, project.Diagnostics);
             catalog.ApplyToTree(page.DetailContent, project.Diagnostics);
             ApplyCatalogToItemTemplates(catalog, page.RootContent, project.Diagnostics);
+            StripAppliedStyleAttributes(page.RootContent);
+            StripAppliedStyleAttributes(page.FlyoutContent);
+            StripAppliedStyleAttributes(page.DetailContent);
         }
         catalog.UsePageResources(null);
 
         MauiDataBindingHoister.ApplyAfterStyles(project);
+        MauiLocalizationHoister.Apply(project);
         MauiInteractionHoister.Hoist(project);
         MauiDataBindingHoister.WireExpanderTaps(project);
         SeedNamedObjectCollections(project);
@@ -425,6 +429,8 @@ public static class MauiProjectScanner
                     "Each ContentPage is emitted as its own SmalltalkMVUApp class; compose tabs/routes in a root MVU model. Pick a Gallery page in Projects.st #entryClass."));
             }
 
+            project.ShellChrome = ParseShellChrome(doc);
+
             foreach (var shellContent in shellContents)
             {
                 var contentTemplate = shellContent.Attribute("ContentTemplate")?.Value;
@@ -444,6 +450,105 @@ public static class MauiProjectScanner
         catch
         {
         }
+    }
+
+    private static MauiShellChrome ParseShellChrome(XDocument doc)
+    {
+        var chrome = new MauiShellChrome();
+        var root = doc.Root;
+        if (root is null)
+            return chrome;
+        chrome.FlyoutBackgroundImage = root.Attributes()
+            .FirstOrDefault(a => a.Name.LocalName == "FlyoutBackgroundImage")?.Value;
+        var behavior = root.Attributes()
+            .FirstOrDefault(a => a.Name.LocalName is "FlyoutBehavior" or "Shell.FlyoutBehavior")?.Value;
+        chrome.FlyoutEnabled = string.IsNullOrWhiteSpace(behavior) ||
+                               !behavior.Equals("Disabled", StringComparison.OrdinalIgnoreCase);
+
+        var header = root.Elements().FirstOrDefault(e => e.Name.LocalName is "FlyoutHeader" or "Shell.FlyoutHeader");
+        var headerView = header?.Elements().FirstOrDefault();
+        if (headerView is not null)
+            chrome.FlyoutHeaderClass = headerView.Name.LocalName;
+        var footer = root.Elements().FirstOrDefault(e => e.Name.LocalName is "FlyoutFooter" or "Shell.FlyoutFooter");
+        var footerView = footer?.Elements().FirstOrDefault();
+        if (footerView is not null)
+            chrome.FlyoutFooterClass = footerView.Name.LocalName;
+
+        void AddContent(XElement content, string? tabGroup, string? tabTitle, string? flyoutTitle, string? flyoutIcon)
+        {
+            var template = content.Attribute("ContentTemplate")?.Value ?? "";
+            var m = Regex.Match(template, @"DataTemplate\s+(?:[A-Za-z0-9_]+:)?(?<page>[A-Za-z_][A-Za-z0-9_]*)");
+            if (!m.Success)
+                return;
+            chrome.Routes.Add(new MauiShellRoute
+            {
+                PageName = m.Groups["page"].Value,
+                Title = content.Attribute("Title")?.Value ?? flyoutTitle ?? m.Groups["page"].Value,
+                Route = content.Attribute("Route")?.Value ?? m.Groups["page"].Value,
+                Icon = content.Attribute("Icon")?.Value,
+                FlyoutIcon = flyoutIcon ?? content.Attribute("FlyoutIcon")?.Value ?? content.Attribute("Icon")?.Value,
+                FlyoutTitle = flyoutTitle ?? content.Attribute("Title")?.Value,
+                TabGroup = tabGroup,
+                TabTitle = tabTitle
+            });
+        }
+
+        foreach (var child in root.Elements())
+        {
+            var name = child.Name.LocalName;
+            if (name.Equals("FlyoutItem", StringComparison.OrdinalIgnoreCase))
+            {
+                var asMultiple = string.Equals(
+                    child.Attribute("FlyoutDisplayOptions")?.Value,
+                    "AsMultipleItems",
+                    StringComparison.OrdinalIgnoreCase);
+                if (asMultiple)
+                {
+                    foreach (var nested in child.Elements())
+                    {
+                        if (nested.Name.LocalName.Equals("Tab", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var tabTitle = nested.Attribute("Title")?.Value ?? "Tab";
+                            var tabIcon = nested.Attribute("FlyoutIcon")?.Value ?? nested.Attribute("Icon")?.Value;
+                            foreach (var content in nested.Elements().Where(e => e.Name.LocalName == "ShellContent"))
+                                AddContent(content, tabTitle, content.Attribute("Title")?.Value, tabTitle, tabIcon);
+                        }
+                        else if (nested.Name.LocalName.Equals("ShellContent", StringComparison.OrdinalIgnoreCase))
+                        {
+                            AddContent(nested, null, null, nested.Attribute("Title")?.Value, nested.Attribute("FlyoutIcon")?.Value);
+                        }
+                    }
+                }
+                else
+                {
+                    var first = child.Descendants().FirstOrDefault(e => e.Name.LocalName == "ShellContent");
+                    if (first is not null)
+                        AddContent(first, null, null, child.Attribute("Title")?.Value, child.Attribute("FlyoutIcon")?.Value);
+                }
+            }
+            else if (name.Equals("TabBar", StringComparison.OrdinalIgnoreCase) ||
+                     name.Equals("Tab", StringComparison.OrdinalIgnoreCase))
+            {
+                chrome.FlyoutEnabled = chrome.FlyoutEnabled && !name.Equals("TabBar", StringComparison.OrdinalIgnoreCase);
+                foreach (var content in child.Descendants().Where(e => e.Name.LocalName == "ShellContent"))
+                    AddContent(content, child.Attribute("Title")?.Value, content.Attribute("Title")?.Value, child.Attribute("Title")?.Value, child.Attribute("Icon")?.Value);
+            }
+            else if (name.Equals("ShellContent", StringComparison.OrdinalIgnoreCase))
+            {
+                AddContent(child, null, null, child.Attribute("Title")?.Value, child.Attribute("Icon")?.Value);
+            }
+            else if (name.Equals("MenuItem", StringComparison.OrdinalIgnoreCase))
+            {
+                chrome.MenuItems.Add(new MauiShellMenuItem
+                {
+                    Text = child.Attribute("Text")?.Value ?? "Menu",
+                    Icon = child.Attribute("IconImageSource")?.Value ?? child.Attribute("Icon")?.Value,
+                    Url = child.Attribute("CommandParameter")?.Value
+                });
+            }
+        }
+
+        return chrome;
     }
 
     private static void ResolveEntryPage(MauiProjectInfo project)
@@ -652,6 +757,25 @@ public static class MauiProjectScanner
         }
         foreach (var child in node.Children)
             ApplyCatalogToItemTemplates(catalog, child, diagnostics);
+        StripAppliedStyleAttributes(node.ItemTemplate);
+        StripAppliedStyleAttributes(node.InvalidItemTemplate);
+    }
+
+    /// <summary>
+    /// Style stays on the node through the second catalog pass so keyed styles such as
+    /// TonalButton still override the implicit Button style. Emit does not use Style.
+    /// </summary>
+    private static void StripAppliedStyleAttributes(MauiXamlNode? node)
+    {
+        if (node is null)
+            return;
+        node.Attributes.Remove("Style");
+        StripAppliedStyleAttributes(node.ItemTemplate);
+        StripAppliedStyleAttributes(node.InvalidItemTemplate);
+        StripAppliedStyleAttributes(node.Header);
+        StripAppliedStyleAttributes(node.Footer);
+        foreach (var child in node.Children)
+            StripAppliedStyleAttributes(child);
     }
 
     /// <summary>
@@ -750,12 +874,13 @@ public static class MauiProjectScanner
                 }
             }
 
-            SeedCollectionViews(page);
+            SeedCollectionViews(page, project.RootDirectory);
         }
     }
 
-    private static void SeedCollectionViews(MauiPageInfo page)
+    private static void SeedCollectionViews(MauiPageInfo page, string rootDirectory)
     {
+        StampSearchHandler(page);
         if (page.ViewModel is null)
             return;
         var code = !string.IsNullOrWhiteSpace(page.CodeBehindFilePath) && File.Exists(page.CodeBehindFilePath)
@@ -765,10 +890,31 @@ public static class MauiProjectScanner
             !string.IsNullOrWhiteSpace(page.ViewModel.FilePath) &&
             File.Exists(page.ViewModel.FilePath))
             code += "\n" + File.ReadAllText(page.ViewModel.FilePath);
-        WalkCollection(page.RootContent, page, code);
+        WalkCollection(page.RootContent, page, code, rootDirectory);
+        StampSearchHandler(page);
     }
 
-    private static void WalkCollection(MauiXamlNode? node, MauiPageInfo page, string code)
+    private static void StampSearchHandler(MauiPageInfo page)
+    {
+        if (string.IsNullOrWhiteSpace(page.XamlFilePath) || !File.Exists(page.XamlFilePath))
+            return;
+        var text = File.ReadAllText(page.XamlFilePath);
+        if (!text.Contains("SearchHandler", StringComparison.OrdinalIgnoreCase))
+            return;
+        var placeholder = Regex.Match(
+            text,
+            @"SearchHandler\b[^>]*\bPlaceholder\s*=\s*""(?<p>[^""]+)""",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        page.SearchPlaceholder = placeholder.Success ? placeholder.Groups["p"].Value : "Search";
+        var shows = Regex.Match(
+            text,
+            @"SearchHandler\b[^>]*\bShowsResults\s*=\s*""(?<s>[^""]+)""",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        page.SearchShowsResults = !shows.Success ||
+                                  shows.Groups["s"].Value.Equals("True", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void WalkCollection(MauiXamlNode? node, MauiPageInfo page, string code, string rootDirectory)
     {
         if (node is null)
             return;
@@ -799,20 +945,23 @@ public static class MauiProjectScanner
             if (string.IsNullOrWhiteSpace(prop.TalkDSLDefault) ||
                 prop.TalkDSLDefault is "#( )" or "''")
             {
-                if (node.Attributes.TryGetValue("ItemsSource", out var itemsSource) &&
+                node.Attributes.TryGetValue("ItemsSource", out var itemsSource);
+                if (!string.IsNullOrWhiteSpace(itemsSource) &&
                     itemsSource.Contains("NamedColor.All", StringComparison.OrdinalIgnoreCase))
                 {
                     prop.IsCollection = true;
                     prop.TalkDSLDefault = "'' mauiNamedColorCatalog";
                     foreach (var child in node.Children)
-                        WalkCollection(child, page, code);
+                        WalkCollection(child, page, code, rootDirectory);
                     if (node.ItemTemplate is not null)
-                        WalkCollection(node.ItemTemplate, page, code);
+                        WalkCollection(node.ItemTemplate, page, code, rootDirectory);
                     return;
                 }
                 var rows = node.StaticItems.Count > 0
                     ? node.StaticItems
-                    : HarvestCodeBehindRows(code);
+                    : HarvestXStaticRows(itemsSource ?? "", rootDirectory);
+                if (rows.Count == 0)
+                    rows = HarvestCodeBehindRows(code);
                 if (rows.Count > 0)
                 {
                     var namesOnly = node.ItemTemplate is null && node.InvalidItemTemplate is null;
@@ -825,7 +974,38 @@ public static class MauiProjectScanner
         }
 
         foreach (var child in node.Children)
-            WalkCollection(child, page, code);
+            WalkCollection(child, page, code, rootDirectory);
+    }
+
+    /// <summary>
+    /// <c>ItemsSource="{x:Static data:CatData.Cats}"</c> → rows from <c>Cats.Add(new Animal { ... })</c>.
+    /// </summary>
+    private static List<Dictionary<string, string>> HarvestXStaticRows(string itemsSource, string rootDirectory)
+    {
+        var rows = new List<Dictionary<string, string>>();
+        if (string.IsNullOrWhiteSpace(itemsSource) ||
+            !itemsSource.Contains("x:Static", StringComparison.OrdinalIgnoreCase))
+            return rows;
+        var match = Regex.Match(
+            itemsSource,
+            @"x:Static\s+(?:[A-Za-z_][A-Za-z0-9_]*:)?(?<type>[A-Za-z_][A-Za-z0-9_]*)\.(?<prop>[A-Za-z_][A-Za-z0-9_]*)",
+            RegexOptions.IgnoreCase);
+        if (!match.Success)
+            return rows;
+        var typeName = match.Groups["type"].Value;
+        string? file = null;
+        try
+        {
+            file = Directory.GetFiles(rootDirectory, typeName + ".cs", SearchOption.AllDirectories)
+                .FirstOrDefault(f => !IsIgnoredPath(rootDirectory, f));
+        }
+        catch
+        {
+            return rows;
+        }
+        if (file is null || !File.Exists(file))
+            return rows;
+        return HarvestCodeBehindRows(File.ReadAllText(file));
     }
 
     private static List<Dictionary<string, string>> HarvestCodeBehindRows(string code)

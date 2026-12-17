@@ -1532,6 +1532,14 @@ public static class MauiBehaviorRemigrateContracts
             ],
             []),
         new(
+            "ButtonPressedChrome",
+            [
+                "pressedBackgroundColor:",
+                "#3E1DB0",
+                "pressedOpacity: 0.7"
+            ],
+            []),
+        new(
             "ButtonDisabledChrome",
             [
                 "enabled: false",
@@ -1543,12 +1551,80 @@ public static class MauiBehaviorRemigrateContracts
             ],
             []),
         new(
+            "LocalizedResxStrings",
+            [
+                "text: 'Notes'",
+                "placeholder: 'e.g. Get Milk'",
+                "text: 'Add Note'",
+                "currentUiCultureNativeName",
+                "source: 'flag.png'",
+                "#pushPage",
+                "#rtlFlow",
+                "flowDirection:",
+                "fonticon:",
+                "#addNote",
+                "focusKey: #noteText",
+                "#setNoteText"
+            ],
+            []),
+        new(
+            "BorderZeroPadding",
+            [
+                "Card new",
+                "padding: 0",
+                "cornerRadius: 8",
+                "source: 'flag.png'",
+                "width: 100"
+            ],
+            []),
+        new(
             "BlazorWebView",
             [
                 "WebView new",
                 "source: 'asset://blazor/index.html'"
             ],
             []),
+        new(
+            "DockPanelSpacingZero",
+            [
+                "DockPanel new",
+                "spacing: 0"
+            ],
+            []),
+        new(
+            "StaticCollectionXStatic",
+            [
+                "Abyssinian",
+                "Ethiopia",
+                "itemRows:"
+            ],
+            []),
+        new(
+            "ApplicationItemTemplate",
+            [
+                "Abyssinian",
+                "cat.png",
+                "›"
+            ],
+            []),
+        new(
+            "ContentViewRoot",
+            [
+                "ABOUT",
+                "globe.png",
+                "(model at: #name)"
+            ],
+            []),
+        new(
+            "ShellChromeHub",
+            [
+                "Flyout new",
+                "Hamburger new",
+                "#toggleFlyout",
+                "Abyssinian",
+                "Search cats"
+            ],
+            ["toggleFlyout", "closeFlyout"]),
         // ShellFlyoutSample look (Flyout + Hamburger + hierarchy cards) is locked by
         // sibling ShellFlyoutSampleLogicTests + BundledResolvedGaps/AppShell.md catalog fill.
         // DisplayAlert / ActionSheet / Prompt: catalog fill locked by
