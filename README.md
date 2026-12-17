@@ -9,6 +9,7 @@ Write declarative UI and deterministic `update:model:` logic in `.st` sources. T
 ## What you get
 
 - **MVU core** — `init`, `update:model:`, `view:dispatch:`, plus `Cmd` / `Sub` for effects
+- **Canonical `AppIr` primitives & Roslyn guardrails** — language-neutral primitive contracts (`AppIrType`, `AppIrPrimitiveContract`) validated before emission, reflection-free Native AOT C# / Swift / Kotlin lowering, and Roslyn `IOperation` analyzers (`TDSL001`–`TDSL004`) enforcing closed-world dispatch and `render:` purity with `#line` source mapping
 - **Live host** — Avalonia desktop preview with instant feedback
 - **Native emitters** — Swift (iOS), Kotlin (Android), C# desktop
 - **MAUI migration** — import CommunityToolkit / MAUI samples into TalkDSL MVU apps, including **Blazor / `BlazorWebView`** Razor components compiled to offline WebAssembly (`Assets/blazor/`) and hosted natively inside `WebView` on Android, iOS, and Live desktop
@@ -39,10 +40,11 @@ Static site sources live in [`docs/`](docs/) (landing page: [`docs/index.html`](
 | [Landing page](docs/index.html) | TalkDSL overview and quick links |
 | [User guide](docs/user_guide.html) | Language, widgets, Live workflow |
 | [Author a mobile app](docs/authoring-a-mobile-app.html) | End-to-end tutorial: the Errands app, Live, iOS, and Android |
-| [Architecture](docs/architecture.html) | Interpreter, emitters, MVU runtime |
-| [Primitives](docs/primitives.html) | `<primitive: #…>` tags and where Live, Kotlin, Swift, and C# implement them |
-| [Smalltalk on C#](docs/smalltalk_on_csharp.html) | How the hosted Smalltalk model maps onto .NET |
-| [Roslyn source generator](docs/roslyn_source_generator.html) | Codegen / generator notes |
+| [Editing views with Figma MCP](docs/figma-mcp-views.html) | Pull Figma frames/tokens into `view:dispatch:`, push TalkDSL views to Figma, and widget mapping |
+| [Architecture](docs/architecture.html) | Interpreter, emitters, MVU runtime, canonical `AppIr` contracts, and `TDSL001`–`TDSL004` analyzers |
+| [Primitives](docs/primitives.html) | `<primitive: #…>` tags, canonical `AppIr` contracts, purity rules, and Live/Kotlin/Swift/C# lowering |
+| [Smalltalk on C#](docs/smalltalk_on_csharp.html) | How the hosted Smalltalk model maps onto .NET and Native AOT guardrails |
+| [Roslyn & guardrail analyzers](docs/roslyn_source_generator.html) | Static reflection-free codegen and `TDSL001`–`TDSL004` Roslyn analyzers |
 
 To publish as **GitHub Pages** at `https://vlastik01.github.io/TalkDSL/`, the repository must be **public** (or on a plan that includes Pages for private repos). Then enable **Settings → Pages → Deploy from branch** with branch `main` (or `develop`) and folder `/docs`.
 
@@ -50,7 +52,8 @@ To publish as **GitHub Pages** at `https://vlastik01.github.io/TalkDSL/`, the re
 
 | Path | Role |
 |------|------|
-| `src/St2Native.Core` | Parser, interpreter, emitters, MAUI migrator |
+| `src/St2Native.Core` | Parser, interpreter, `AppIr` primitive contracts & validator, emitters, MAUI migrator |
+| `src/TalkDSL.Analyzers` | Roslyn `IOperation` guardrail analyzers (`TDSL001`–`TDSL004`) |
 | `src/St2Native.Cli` | CLI (`migrate-maui`, `host-parity`, emit, project tools) |
 | `src/SmalltalkBrowser` | Live Avalonia host / browser |
 | `docs/` | HTML documentation and GitHub Pages site |

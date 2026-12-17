@@ -156,7 +156,7 @@ BadProbeApp >> view: model dispatch: dispatch [
     }
 
     [Fact]
-    public void Validator_accepts_valid_pure_render_and_typed_update_primitive_calls()
+    public async Task Validator_accepts_valid_pure_render_and_typed_update_primitive_calls()
     {
         var src = """
 SmalltalkMVUApp subclass: #GoodProbeApp
@@ -206,21 +206,10 @@ GoodProbeApp >> view: model dispatch: dispatch [
         Assert.Contains("public readonly record struct AppIrResult<T>", csharp, StringComparison.Ordinal);
         Assert.Contains("public static class TalkDSLPrimitives", csharp, StringComparison.Ordinal);
 
-        // Verify emitted Native AOT C# compiles cleanly with Roslyn (zero errors).
-        var tree = CSharpSyntaxTree.ParseText(csharp);
-        var refs = AppDomain.CurrentDomain.GetAssemblies()
-            .Where(a => !a.IsDynamic && !string.IsNullOrWhiteSpace(a.Location))
-            .Select(a => MetadataReference.CreateFromFile(a.Location))
-            .ToList();
-        var compilation = CSharpCompilation.Create(
-            "TalkDSLPrimitiveProbe",
-            new[] { tree },
-            refs,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var errors = compilation.GetDiagnostics()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-        Assert.Empty(errors);
+        // Verify emitted Native AOT C# compiles cleanly with Roslyn (zero errors, zero TDSL001–TDSL004 diagnostics).
+        var analysis = await Analyzers.TalkDslAnalyzerRunner.AnalyzeCSharpAsync(csharp);
+        Assert.Empty(analysis.CompilerErrors);
+        Assert.Empty(analysis.AnalyzerDiagnostics);
 
         // Task 2.5: Swift emits idiomatic Optional, Result<T, AppIrError>, Sendable closed enums.
         Assert.Contains("public enum AppIrErrorKind: String, Error, Sendable, Equatable, Hashable", swift, StringComparison.Ordinal);

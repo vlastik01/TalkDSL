@@ -145,6 +145,7 @@
   <nav>
     <div class="container">
       <a href="authoring-a-mobile-app.html">Author a mobile app</a>
+      <a href="figma-mcp-views.html">Figma MCP Views</a>
       <a href="architecture.html">Architecture</a>
       <a href="primitives.html">Primitives</a>
       <a href="user_guide.html">User Guide</a>
@@ -163,6 +164,7 @@
       <a href="#maui-migration">9. Migrating MAUI Apps</a>
       <a href="#maui-gaps-catalog">9b. Gaps, Catalog &amp; Remigrate</a>
       <a href="#sibling-repos">9c. Sibling App Repositories</a>
+      <a href="#two-phase-migration">9d. Two-Phase Migration &amp; Mock APIs</a>
       <a href="#cli">10. CLI &amp; Native Runners</a>
     </div>
   </nav>
@@ -848,6 +850,89 @@ AcmeApp/AcmeApp-TalkDSL/
       </p>
     </section>
 
+    <section id="two-phase-migration">
+      <h2>9d. Two-Phase Migration: Intent &amp; Contract-First Mock APIs</h2>
+      <p>
+        When migrating a real MAUI app, trying to port layout, styling, navigation, and live REST/auth backends in a
+        single pass slows both tracks down: broken endpoints block UI review, and UI churn forces data-plumbing rewrites.
+        Instead, split migration into two phases &mdash; <strong>Phase 1 (Intent, Look &amp; Feel, and Workflow Sign-off)</strong>
+        followed by <strong>Phase 2 (Real Backend Switch-Over)</strong> &mdash; using <strong>contract-first fake data</strong>.
+      </p>
+      <h3>Contract-First Mock vs. Static Shortcut</h3>
+      <p>
+        A <em>static shortcut</em> hardcodes toy strings into <code>init</code> and leaves actions synchronous. When you
+        later wire a real REST endpoint, you have to rewrite <code>init</code>, <code>update:model:</code>, and
+        <code>view:dispatch:</code> because the signed-off UI never handled real DTO shapes, loading states, empty results,
+        or HTTP errors.
+      </p>
+      <p>
+        <strong>Contract-first fake data</strong> fakes only the <em>transport</em>, never the <em>architecture</em>:
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Layer</th>
+            <th>Phase 1 (Mock Sign-off)</th>
+            <th>Phase 2 (Real REST API)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Model &amp; MVU states</strong></td>
+            <td>Real async lifecycle from day 1: <code>#status</code> (<code>#idle</code>, <code>#loading</code>, <code>#loaded</code>, <code>#error</code>), <code>#errorMessage</code>, and real DTO field shapes.</td>
+            <td>Unchanged.</td>
+          </tr>
+          <tr>
+            <td><strong>Messages in <code>update:model:</code></strong></td>
+            <td>Real trigger + completion pairs (<code>#fetchWeather</code> &rarr; <code>#weatherLoaded</code> / <code>#weatherFailed</code>) returning <code>Cmd</code>.</td>
+            <td>Unchanged.</td>
+          </tr>
+          <tr>
+            <td><strong><code>view:dispatch:</code> &amp; Figma</strong></td>
+            <td>Renders and gets signed off on all states (Empty, Loading, Loaded, Error) &mdash; optionally iterated via <a href="figma-mcp-views.html">Figma MCP</a>.</td>
+            <td>Unchanged.</td>
+          </tr>
+          <tr>
+            <td><strong>API boundary (<code>Shared/&lt;App&gt;Api.st</code>)</strong></td>
+            <td>Returns <code>Cmd key:delay:dispatch:</code> with realistic fixtures seeded from real backend DTOs/JSON (including edge cases and an error trigger).</td>
+            <td>Swaps mock fixtures for real <code>Http get:</code> / <code>Http post:headers:body:</code> via <code>toCmdKey:onSuccess:onError:</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>Example API Boundary (<code>Shared/WeatherApi.st</code>)</h3>
+      <pre>"Isolate endpoint URLs, DTO shapes, and mock/live switching in one module"
+WeatherApi &gt;&gt; fetchByCity: city onSuccess: okBlock onError: errBlock [
+    "Phase 1: fake transport, REAL response shape + REAL async Cmd lifecycle"
+    (self useMock) ifTrue: [
+        | fakeResponse |
+        (city = 'error') ifTrue: [
+            ^ Cmd key: #fetchWeather delay: 300 dispatch: (errBlock value: 'HTTP 404: City not found')
+        ].
+        fakeResponse := #{
+            #name -&gt; city.
+            #main -&gt; #{ #temp -&gt; 68.4. #humidity -&gt; 62 }.
+            #wind -&gt; #{ #speed -&gt; 5.2 }.
+            #weather -&gt; #( #{ #description -&gt; 'few clouds'. #icon -&gt; '02d' } )
+        }.
+        ^ Cmd key: #fetchWeather delay: 300 dispatch: (okBlock value: fakeResponse)
+    ].
+
+    "Phase 2: flip useMock -&gt; false to hit the live REST endpoint"
+    ^ (Http get: ('https://api.example.com/weather?q=' , city))
+        toCmdKey: #fetchWeather
+        onSuccess: okBlock
+        onError: errBlock
+]</pre>
+      <div class="tip">
+        <strong>End-to-end migration loop:</strong> (1) Run <code>migrate-maui</code> and isolate endpoints behind
+        <code>Shared/&lt;App&gt;Api.st</code> with contract-shaped fixtures, (2) push screens &amp; states
+        (<code>Empty</code>, <code>Loading</code>, <code>Loaded</code>, <code>Error</code>) to Figma via
+        <a href="figma-mcp-views.html#talkdsl-to-figma">Figma MCP Workflow B</a> for look-and-feel refinement and
+        stakeholder sign-off, (3) pull approved Figma edits back into <code>view:dispatch:</code>, and (4) switch
+        <code>&lt;App&gt;Api.st</code> from mock fixtures to real REST endpoints with zero UI rework.
+      </div>
+    </section>
+
     <section id="cli">
       <h2>10. CLI (<code>st2native</code>) &amp; Running Generated Native Targets</h2>
       <table>
@@ -911,7 +996,21 @@ cd SampleApp/Generated/CounterMobileApp/Kotlin &amp;&amp; gradle run --args="--s
 dotnet run --project SampleApp/Generated/CounterMobileApp/CSharpDesktop -- --smoke-test
 
 # C# NativeAOT console runner
-dotnet run --project SampleApp/Generated/CounterMobileApp/CSharp -- --smoke-test</pre>
+dotnet run --project SampleApp/Generated/CounterMobileApp/CSharp -- --smoke-test
+
+# Native AOT release publish (verify zero AOT warnings and zero TDSL001–TDSL004 diagnostics)
+dotnet publish interop/CSharpNativeAotLib/TalkDSL.NativeAotLib.csproj -c Release -r osx-arm64</pre>
+      <h3>Guardrails &amp; Roslyn Analyzers (<code>TDSL001</code>–<code>TDSL004</code>)</h3>
+      <p>
+        Before emitting Swift, Kotlin, or C#, <code>PrimitiveContractValidator</code> checks canonical
+        <code>AppIr</code> primitive contracts (selector registration, arity, parameter types, and render purity).
+        For lowered C#, <code>src/TalkDSL.Analyzers/</code> (<code>TalkDslGuardrailAnalyzer</code>) enforces
+        closed-world Native AOT safety (<code>TDSL001</code>), direct and transitive <code>render:</code> /
+        <code>view:dispatch:</code> purity (<code>TDSL002</code>), no external mutation in render (<code>TDSL003</code>),
+        and deterministic rendering (<code>TDSL004</code>), mapping every diagnostic back to the original
+        <code>.talk</code> / <code>.st</code> span via <code>#line</code> directives. Run
+        <code>dotnet test</code> after editing any compiler pass, emitter, or analyzer.
+      </p>
     </section>
   </main>
 

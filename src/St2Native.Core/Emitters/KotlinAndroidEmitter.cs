@@ -341,11 +341,9 @@ include("":app"")
     private static string EmitAppBuild(string appId, bool viewModelHost = false)
     {
         var vmDeps = viewModelHost
-            ? """
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-"""
+            ? "    implementation(\"androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7\")\n"
+            + "    implementation(\"androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7\")\n"
+            + "    implementation(\"androidx.lifecycle:lifecycle-runtime-compose:2.8.7\")\n"
             : "";
         return $@"plugins {{
     id(""com.android.application"")
@@ -435,7 +433,7 @@ dependencies {{
     private static string EmitMainActivity(string entryClass, string projectName, bool viewModelHost = false)
     {
         var rootCall = viewModelHost
-            ? $"{entryClass}Screen()"
+            ? $"TalkDSLIdiom.isPhone = LocalConfiguration.current.smallestScreenWidthDp < 600\n                {entryClass}Screen()"
             : $"TalkDSLRoot(entryApp = \"{entryClass}\")";
         var mainOnly = $@"package com.talkdsl.generated
 
@@ -458,6 +456,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -503,7 +502,56 @@ class MainActivity : ComponentActivity() {{
 }}
 ";
         if (viewModelHost)
-            return mainOnly;
+        {
+            return mainOnly + """
+
+@Composable
+fun TalkDSLViewModelWidgetHost(
+    tree: TalkDSLWidget?,
+    onRefresh: () -> Unit
+) {
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    DisposableEffect(Unit) {
+        TalkDSLAnimateHook.handler = { key ->
+            TalkDSLAnimationBus.request(key)
+            mainHandler.post { TalkDSLAnimationBus.flush() }
+        }
+        TalkDSLSwipeHook.handler = { key, pos ->
+            TalkDSLSwipeBus.request(key, pos)
+            mainHandler.post { TalkDSLSwipeBus.flush() }
+        }
+        onDispose {
+            TalkDSLAnimateHook.handler = null
+            TalkDSLSwipeHook.handler = null
+        }
+    }
+
+    LaunchedEffect(tree) {
+        TalkDSLAnimationBus.flush()
+        TalkDSLSwipeBus.flush()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            if (tree != null) {
+                CompositionLocalProvider(LocalTalkDSLStatusInset provides true) {
+                    TalkDSLNavPageHost(tree) { onRefresh() }
+                }
+            }
+        }
+    }
+}
+""";
+        }
 
         // MVU / widget host — append TalkDSLRoot (scrubbed to AppRoot in Standalone).
         return mainOnly + $@"

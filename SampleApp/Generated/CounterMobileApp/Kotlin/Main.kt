@@ -1,3 +1,4 @@
+// Auto-generated TalkDSL Kotlin Runnable Entry Point
 package com.talkdsl.generated
 
 import java.awt.BorderLayout

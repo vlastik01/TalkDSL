@@ -15,6 +15,7 @@ public class KotlinEmitter
     private readonly NativeEmissionMode _mode;
     private readonly StandaloneArchitecture _standaloneArch;
     private IReadOnlyList<string>? _releaseMessages;
+    private HashSet<string>? _payloadMessageNames;
     private Dictionary<string, StandaloneMvuAnalyzer.AppShape>? _standaloneShapes;
 
     private static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
@@ -96,16 +97,21 @@ public class KotlinEmitter
         // Runtime.kt
         {
             var sb = new StringBuilder();
-            AppendPackageAndImports(sb, compose: true, viewModel: false, libImports, hasOfflineSyncImport);
+            AppendPackageAndImports(sb, compose: true, viewModel: false, libImports, hasOfflineSyncImport, runtimeImports: true);
             EmitKotlinRuntime(sb, includeFallbackOfflineSyncEngine: !hasOfflineSyncImport, standaloneCompose: true);
             AppIrPrimitiveLoweringEmitter.EmitKotlin(sb, primitiveCatalog);
             files.Add(ScrubFile("Runtime.kt", sb, projectName));
         }
 
         // Msg — public for MVU/UDF; internal-only bridge for ViewModel (not a handoff type).
+        var hasMsg = false;
+        _payloadMessageNames = new HashSet<string>(StringComparer.Ordinal);
         if (_standaloneShapes.Count > 0)
         {
             var merged = StandaloneKotlinEmit.MergedMessages(_standaloneShapes.Values);
+            hasMsg = merged.Count > 0;
+            foreach (var msg in merged.Where(m => m.PayloadFields.Count > 0))
+                _payloadMessageNames.Add(msg.Name);
             if (merged.Count > 0)
             {
                 var viewModelHidesMsg = _standaloneArch == StandaloneArchitecture.ViewModel;
@@ -151,7 +157,7 @@ public class KotlinEmitter
                     ? "// Architecture: ViewModel + StateFlow (team choice)"
                     : "// Architecture: UDF reducer + ViewModel.dispatch (team choice)");
                 sb.AppendLine();
-                StandaloneKotlinArchEmit.EmitOneApp(sb, shape, methods, _standaloneArch);
+                StandaloneKotlinArchEmit.EmitOneApp(sb, shape, methods, _standaloneArch, hasMsg);
                 files.Add(ScrubFile($"{shape.ClassName}ViewModel.kt", sb, projectName));
             }
         }
@@ -167,24 +173,28 @@ public class KotlinEmitter
         bool compose,
         bool viewModel,
         IReadOnlyList<string>? libImports,
-        bool hasOfflineSyncImport)
+        bool hasOfflineSyncImport,
+        bool runtimeImports = false)
     {
         sb.AppendLine("package com.talkdsl.generated");
         sb.AppendLine();
-        sb.AppendLine("import java.net.URI");
-        sb.AppendLine("import java.net.http.HttpClient");
-        sb.AppendLine("import java.net.http.HttpRequest");
-        sb.AppendLine("import java.net.http.HttpResponse");
-        sb.AppendLine("import java.time.Duration");
-        sb.AppendLine("import java.util.UUID");
-        sb.AppendLine("import java.util.concurrent.CancellationException");
-        sb.AppendLine("import java.util.concurrent.CompletableFuture");
-        sb.AppendLine("import java.util.concurrent.CompletionException");
-        sb.AppendLine("import java.util.concurrent.ConcurrentHashMap");
-        sb.AppendLine("import java.util.concurrent.Executors");
-        sb.AppendLine("import java.util.concurrent.ScheduledExecutorService");
-        sb.AppendLine("import java.util.concurrent.TimeUnit");
-        sb.AppendLine("import java.util.concurrent.atomic.AtomicBoolean");
+        if (runtimeImports)
+        {
+            sb.AppendLine("import java.net.URI");
+            sb.AppendLine("import java.net.http.HttpClient");
+            sb.AppendLine("import java.net.http.HttpRequest");
+            sb.AppendLine("import java.net.http.HttpResponse");
+            sb.AppendLine("import java.time.Duration");
+            sb.AppendLine("import java.util.UUID");
+            sb.AppendLine("import java.util.concurrent.CancellationException");
+            sb.AppendLine("import java.util.concurrent.CompletableFuture");
+            sb.AppendLine("import java.util.concurrent.CompletionException");
+            sb.AppendLine("import java.util.concurrent.ConcurrentHashMap");
+            sb.AppendLine("import java.util.concurrent.Executors");
+            sb.AppendLine("import java.util.concurrent.ScheduledExecutorService");
+            sb.AppendLine("import java.util.concurrent.TimeUnit");
+            sb.AppendLine("import java.util.concurrent.atomic.AtomicBoolean");
+        }
         if (compose)
         {
             sb.AppendLine("import androidx.compose.foundation.clickable");
@@ -280,6 +290,12 @@ public class KotlinEmitter
         AppIrPrimitiveLoweringEmitter.EmitKotlin(sb, primitiveCatalog);
         _standaloneShapes = EmissionModeHelpers.ShouldEmitTypedMvu(_mode)
             ? StandaloneMvuAnalyzer.AnalyzeAll(classes, methods)
+            : null;
+        _payloadMessageNames = _standaloneShapes is { Count: > 0 }
+            ? StandaloneKotlinEmit.MergedMessages(_standaloneShapes.Values)
+                .Where(m => m.PayloadFields.Count > 0)
+                .Select(m => m.Name)
+                .ToHashSet(StringComparer.Ordinal)
             : null;
         _releaseMessages = EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
             ? ReleaseMessageCatalog.Collect(methods)
@@ -426,11 +442,12 @@ object TalkDSLDevInspector {
         StandaloneMvuAnalyzer.AppShape? shape = null;
         _standaloneShapes?.TryGetValue(cls.Name, out shape);
 
-        // Standalone init → typed Model constructor (no map literal).
+        // Standalone init → typed Model constructor (no map literal) when init is a pure literal dict.
         if (EmissionModeHelpers.ShouldEmitTypedMvu(_mode)
             && !isCompanion
             && m.Selector == "init"
-            && shape is not null)
+            && shape is not null
+            && StandaloneMvuAnalyzer.HasSimpleLiteralInit(m.BodySource ?? ""))
         {
             sb.AppendLine($"{indent}{funMod} {methodName}(): Any? = {StandaloneKotlinEmit.EmitModelConstructor(shape)}");
             return;
@@ -488,7 +505,8 @@ object TalkDSLDevInspector {
             m.BodySource,
             _mode,
             _releaseMessages,
-            shape);
+            shape,
+            _payloadMessageNames);
 
         var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
         if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
@@ -1068,6 +1086,10 @@ data class TalkDSLSymbol(val name: String) {
 
 /** A Smalltalk class used as a value, so `page new` can construct it. */
 class TalkDSLClassRef(val name: String, val create: () -> Any?)
+
+interface TalkDSLMvuMsg {
+    val msgTag: String
+}
 
 open class TalkDSLObject {
     open fun yourself(): Any? = this
@@ -2258,6 +2280,8 @@ fun ssEq(lhs: Any?, rhs: Any?): Boolean {
     if (lhs is Number && rhs is Number) return lhs.toDouble() == rhs.toDouble()
     if (lhs is Boolean && rhs is Boolean) return lhs == rhs
     // Msg data objects / data classes (Standalone / Release)
+    if (lhs is TalkDSLMvuMsg && rhs is TalkDSLSymbol) return lhs.msgTag == rhs.name
+    if (lhs is TalkDSLSymbol && rhs is TalkDSLMvuMsg) return lhs.name == rhs.msgTag
     if (lhs == rhs) return true
     return ssAsString(lhs) == ssAsString(rhs)
 }
@@ -2610,7 +2634,9 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
         private readonly NativeEmissionMode _mode;
         private readonly IReadOnlyList<string>? _releaseMessages;
         private readonly StandaloneMvuAnalyzer.AppShape? _standaloneShape;
+        private readonly HashSet<string>? _payloadMessageNames;
         private readonly HashSet<string> _modelTypedLocals = new(StringComparer.Ordinal);
+        private int _initDictDepth;
         private int _tempCounter;
 
         public MethodBodyTranspiler(
@@ -2626,7 +2652,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             string body,
             NativeEmissionMode mode = NativeEmissionMode.Existing,
             IReadOnlyList<string>? releaseMessages = null,
-            StandaloneMvuAnalyzer.AppShape? standaloneShape = null)
+            StandaloneMvuAnalyzer.AppShape? standaloneShape = null,
+            HashSet<string>? payloadMessageNames = null)
         {
             _mapper = mapper;
             _workspaceClasses = workspaceClasses;
@@ -2641,6 +2668,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             _mode = mode;
             _releaseMessages = releaseMessages;
             _standaloneShape = standaloneShape;
+            _payloadMessageNames = payloadMessageNames;
             if (standaloneShape is not null && paramsSet.Contains("model"))
                 _modelTypedLocals.Add("model");
         }
@@ -3011,8 +3039,23 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                     var payloadMsg = StandaloneKotlinEmit.TryEmitPayloadMsg(inner, TranspileExpression);
                     if (payloadMsg is not null)
                         return payloadMsg;
+
+                    if (_selector == "init" && _standaloneShape is not null && _initDictDepth == 0)
+                    {
+                        var modelCtor = TryTranspileInitModelDict(inner);
+                        if (modelCtor is not null)
+                            return modelCtor;
+                    }
                 }
-                return $"ssDict({TranspileAssociationList(inner)})";
+                _initDictDepth++;
+                try
+                {
+                    return $"ssDict({TranspileAssociationList(inner)})";
+                }
+                finally
+                {
+                    _initDictDepth--;
+                }
             }
 
             // Array literal `#( ... )`
@@ -3032,7 +3075,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             {
                 var symbol = expr[1..];
                 if (EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
-                    && ReleaseMessageCatalog.Contains(_releaseMessages, symbol))
+                    && ReleaseMessageCatalog.Contains(_releaseMessages, symbol)
+                    && !(_payloadMessageNames?.Contains(symbol) ?? false))
                     return $"Msg.{ReleaseMessageCatalog.Pascal(symbol)}";
                 return $"TalkDSLSymbol({EscapeKotlinString(symbol)})";
             }
@@ -3622,6 +3666,43 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             }
 
             return false;
+        }
+
+        private string? TryTranspileInitModelDict(string inner)
+        {
+            if (_standaloneShape is null || _standaloneShape.Fields.Count == 0)
+                return null;
+            var entries = SplitStatements(inner);
+            if (entries.Count == 0)
+                return null;
+
+            var allowedFields = _standaloneShape.Fields
+                .Select(f => f.Name)
+                .ToHashSet(StringComparer.Ordinal);
+            var args = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            _initDictDepth++;
+            try
+            {
+                foreach (var entry in entries)
+                {
+                    var arrow = FindTopLevelArrow(entry);
+                    if (arrow < 0) return null;
+                    var keyRaw = entry[..arrow].Trim();
+                    if (!keyRaw.StartsWith('#')) return null;
+                    var key = keyRaw[1..];
+                    if (!allowedFields.Contains(key) || !seen.Add(key)) return null;
+                    var valKotlin = TranspileExpression(entry[(arrow + 2)..].Trim());
+                    args.Add($"{key} = {valKotlin}");
+                }
+            }
+            finally
+            {
+                _initDictDepth--;
+            }
+
+            var modelType = StandaloneMvuAnalyzer.ModelTypeName(_className);
+            return $"{modelType}({string.Join(", ", args)})";
         }
 
         private string TranspileAssociationList(string inner)

@@ -36,24 +36,25 @@ internal static class StandaloneKotlinEmit
         var vis = internalApi ? "internal " : "";
         if (internalApi)
             sb.AppendLine("// Internal bridge for updateModel — not part of the ViewModel public API.");
-        sb.AppendLine($"{vis}sealed class Msg {{");
+        sb.AppendLine($"{vis}sealed class Msg(override val msgTag: String) : TalkDSLMvuMsg {{");
         foreach (var msg in messages)
         {
             var pascal = StandaloneMvuAnalyzer.Pascal(msg.Name);
+            var tag = msg.Name.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
             if (msg.PayloadFields.Count == 0)
             {
-                sb.AppendLine($"    data object {pascal} : Msg()");
+                sb.AppendLine($"    data object {pascal} : Msg(\"{tag}\")");
                 continue;
             }
 
             var paramsList = string.Join(
                 ", ",
                 msg.PayloadFields.Select(f => $"val {StandaloneMvuAnalyzer.Camel(f)}: Any? = null"));
-            sb.AppendLine($"    data class {pascal}({paramsList}) : Msg()");
+            sb.AppendLine($"    data class {pascal}({paramsList}) : Msg(\"{tag}\")");
         }
         sb.AppendLine("}");
         sb.AppendLine();
-        sb.AppendLine($"{vis}/** Payload access for updateModel (`msg at: #field`). */");
+        sb.AppendLine("/** Payload access for updateModel (`msg at: #field`). */");
         sb.AppendLine($"{vis}fun ssMsgAt(msg: Any?, key: Any?): Any? {{");
         sb.AppendLine("    val k = ssKeyString(key)");
         sb.AppendLine("    if (k == \"type\") return msg");

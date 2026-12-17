@@ -74,6 +74,21 @@ public static class AppIrPrimitiveLoweringEmitter
 // Canonical AppIr Primitive Schema Types & Native AOT Bindings
 // =========================================================================
 
+[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+internal sealed class TalkDslRenderAttribute : Attribute { }
+
+[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+internal sealed class TalkDslUpdateAttribute : Attribute { }
+
+[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+internal sealed class TalkDslPureAttribute : Attribute { }
+
+[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+internal sealed class TalkDslPrimitiveAttribute : Attribute
+{
+    public bool IsPure { get; set; }
+}
+
 public enum AppIrErrorKind
 {
     None = 0,
@@ -121,6 +136,7 @@ public static class TalkDSLPrimitives
 {
     private static readonly HttpClient PrimitiveHttpClient = new() { Timeout = TimeSpan.FromSeconds(30) };
 
+    [TalkDslPrimitive(IsPure = true)]
     public static AppIrResult<double> PricingCalculateTax(double amount, double taxRate)
     {
         if (double.IsNaN(amount) || double.IsInfinity(amount) || double.IsNaN(taxRate) || double.IsInfinity(taxRate))
@@ -128,6 +144,7 @@ public static class TalkDSLPrimitives
         return AppIrResult<double>.Ok(Math.Round(amount * (1.0 + taxRate), 2));
     }
 
+    [TalkDslPrimitive(IsPure = true)]
     public static AppIrResult<string> CryptoSealSecret(string plainText, string keySeed)
     {
         if (plainText is null || keySeed is null)
@@ -137,6 +154,7 @@ public static class TalkDSLPrimitives
         return AppIrResult<string>.Ok(Convert.ToBase64String(digest));
     }
 
+    [TalkDslPrimitive(IsPure = false)]
     public static AppIrResult<AppIrOptional<string>> OsEnv(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -145,6 +163,7 @@ public static class TalkDSLPrimitives
         return AppIrResult<AppIrOptional<string>>.Ok(AppIrOptional<string>.OfNullable(value));
     }
 
+    [TalkDslPrimitive(IsPure = false)]
     public static AppIrResult<string> SyncEnqueueRecord(string entityId, string payloadJson)
     {
         if (string.IsNullOrWhiteSpace(entityId))
@@ -152,17 +171,22 @@ public static class TalkDSLPrimitives
         return AppIrResult<string>.Ok($"QUEUED[{entityId}] -> local ({payloadJson})");
     }
 
+    [TalkDslPrimitive(IsPure = false)]
     public static AppIrResult<AppIrUnit> TranscriptShow(string message)
     {
         Console.WriteLine(message);
         return AppIrResult<AppIrUnit>.Ok(AppIrUnit.Value);
     }
 
+    [TalkDslPrimitive(IsPure = true)]
     public static AppIrResult<long> ScreenWidth() => AppIrResult<long>.Ok(1024L);
+    [TalkDslPrimitive(IsPure = true)]
     public static AppIrResult<long> ScreenHeight() => AppIrResult<long>.Ok(768L);
+    [TalkDslPrimitive(IsPure = true)]
     public static AppIrResult<IReadOnlyList<string>> SpeechLocales()
         => AppIrResult<IReadOnlyList<string>>.Ok(new[] { "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "ja-JP", "zh-CN" });
 
+    [TalkDslPrimitive(IsPure = false)]
     public static async Task<AppIrResult<string>> HttpGetAsync(string url, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
@@ -185,6 +209,7 @@ public static class TalkDSLPrimitives
         }
     }
 
+    [TalkDslPrimitive(IsPure = false)]
     public static async Task<AppIrResult<byte[]>> HttpGetBytesAsync(string url, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
@@ -207,6 +232,7 @@ public static class TalkDSLPrimitives
         }
     }
 
+    [TalkDslPrimitive(IsPure = false)]
     public static async Task<AppIrResult<string>> HttpPostAsync(
         string url,
         IReadOnlyDictionary<string, string> headers,

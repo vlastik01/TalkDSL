@@ -152,6 +152,7 @@
       <a href="#services">Tasks and services</a>
       <a href="#http-get-bytes">Finding #httpGetBytes</a>
       <a href="#monads">Option and Result</a>
+      <a href="#appir-contracts">AppIr Contracts &amp; Purity</a>
     </div>
   </nav>
 
@@ -410,10 +411,60 @@
         <li><code>#listBind</code> — <code>bind:</code> over a list</li>
       </ul>
     </section>
+
+    <section id="appir-contracts">
+      <h2>Canonical <code>AppIr</code> Contracts &amp; Purity Guardrails</h2>
+      <p>
+        Alongside the browser's <code>&lt;primitive: #...&gt;</code> tags, TalkDSL defines typed, language-neutral
+        primitive contracts in <code>src/St2Native.Core/AppIr/</code> and <code>src/St2Native.Core/Primitives/</code>
+        so Native AOT C#, Swift, and Kotlin lower every primitive without reflection or platform-leaky types.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Purpose</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>QualifiedName</code></td>
+            <td>Canonical primitive identifier (for example <code>http.get</code>, <code>crypto.sealToken</code>, <code>pricing.calculateTotal</code>).</td>
+          </tr>
+          <tr>
+            <td><code>IsPure</code></td>
+            <td>Marks whether the primitive is safe inside <code>render:</code> / <code>view:dispatch:</code>. Impure primitives (<code>IsPure = false</code>) are restricted to <code>update:model:</code> and effect handlers, enforced by <code>PrimitiveContractValidator</code> and Roslyn <code>TDSL002</code>.</td>
+          </tr>
+          <tr>
+            <td><code>ExecutionMode</code></td>
+            <td><code>Sync</code>, <code>Async</code>, or <code>EventStream</code>.</td>
+          </tr>
+          <tr>
+            <td><code>InputSchema</code> &amp; <code>OutputSchema</code></td>
+            <td>Closed <code>AppIrType</code> schemas (<code>Unit</code>, <code>Bool</code>, <code>Int64</code>, <code>Float64</code>, <code>String</code>, <code>Bytes</code>, <code>Optional&lt;T&gt;</code>, <code>List&lt;T&gt;</code>, <code>Map&lt;String, T&gt;</code>, <code>Record</code>, <code>Union</code>, <code>Result&lt;T, ErrorKind&gt;</code>). Platform types such as <code>Task&lt;T&gt;</code>, <code>HttpResponseMessage</code>, <code>ReadOnlySpan&lt;char&gt;</code>, raw <code>Exception</code>, and <code>dynamic</code> are rejected by <code>AppIrTypeNormalizer</code>.</td>
+          </tr>
+          <tr>
+            <td><code>ErrorKinds</code></td>
+            <td>Closed <code>AppIrErrorKind</code> enum (<code>None</code>, <code>InvalidInput</code>, <code>NotFound</code>, <code>Unauthorized</code>, <code>Network</code>, <code>Timeout</code>, <code>Cancelled</code>, <code>Io</code>, <code>Serialization</code>, <code>PlatformUnavailable</code>, <code>Internal</code>).</td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>Compile-Time Validation &amp; Target Lowering</h3>
+      <ul>
+        <li><strong>Catalog &amp; Interop Audit:</strong> <code>CanonicalPrimitiveCatalog</code> registers built-in primitives and merges entries from <code>talkdsl.interop.json</code>.</li>
+        <li><strong>Pre-Emission Validation:</strong> <code>PrimitiveContractValidator</code> checks selector registration (<code>TDSL001</code>), arity, parameter types, and direct + transitive render purity (<code>TDSL002</code>) before emitting target code.</li>
+        <li><strong>Target Value Types:</strong> <code>AppIrPrimitiveLoweringEmitter</code> emits reflection-free C# <code>TalkDSLPrimitives</code> (annotated with <code>[TalkDslPrimitive(IsPure = true|false)]</code> and <code>AppIrResult&lt;T&gt;</code>), Swift <code>Result&lt;T, AppIrErrorKind&gt;</code> / <code>Optional</code>, and Kotlin <code>sealed class AppIrResult&lt;out T&gt;</code> / nullable types.</li>
+      </ul>
+      <div class="tip">
+        When adding a new primitive end-to-end across <code>AppIr</code>, Roslyn analyzer metadata, and C#/Swift/Kotlin
+        emitters, follow the workflow in <code>.cursor/skills/talkdsl-new-primitive/SKILL.md</code> and run
+        <code>dotnet test</code> to verify zero <code>TDSL001</code>–<code>TDSL004</code> diagnostics.
+      </div>
+    </section>
   </main>
 
   <footer>
-    TalkDSL primitives — catalog in <code>BuiltInClassCatalog.cs</code>
+    TalkDSL primitives — catalog in <code>BuiltInClassCatalog.cs</code> &amp; <code>CanonicalPrimitiveCatalog.cs</code>
   </footer>
 </body>
 </html>

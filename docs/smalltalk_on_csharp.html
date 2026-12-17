@@ -91,8 +91,9 @@
 <nav>
   <a href="architecture.html">Architecture</a>
   <a href="user_guide.html">User Guide</a>
+  <a href="primitives.html">Primitives</a>
   <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
-  <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
+  <a href="roslyn_source_generator.html">Roslyn &amp; Analyzers</a>
 </nav>
 
   <div class="container">
@@ -136,6 +137,24 @@
         Saving a <code>.st</code> file refreshes the Live interpreter only. The generated desktop project updates when
         targets are rebuilt (<code>Cmd+S</code> in the browser does this; an external save reloads the interpreter and
         leaves <code>Generated/</code> until the next extract).
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>4. Closed-World Purity &amp; Native AOT Guardrails</h2>
+      <p>
+        <code>CSharpEmitter</code> marks lowered methods with internal attributes
+        (<code>[TalkDslRender]</code>, <code>[TalkDslUpdate]</code>, <code>[TalkDslPure]</code>) and annotates
+        canonical <code>TalkDSLPrimitives</code> bindings with <code>[TalkDslPrimitive(IsPure = true|false)]</code>
+        alongside <code>#line</code> source-map directives back to <code>.talk</code> / <code>.st</code> sources.
+      </p>
+      <p>
+        The Roslyn analyzer assembly <code>src/TalkDSL.Analyzers/TalkDSL.Analyzers.csproj</code> enforces
+        <code>TDSL001</code> (closed-world, no <code>System.Reflection</code> / <code>dynamic</code> /
+        <code>Activator.CreateInstance</code>), <code>TDSL002</code> (direct and transitive render purity),
+        <code>TDSL003</code> (no external mutations in render while allowing non-escaping locals and local builders),
+        and <code>TDSL004</code> (no ambient nondeterminism or <code>Task.Run</code> in render). Lowered C# targets
+        publish cleanly with <code>&lt;PublishAot&gt;true&lt;/PublishAot&gt;</code> and zero reflection.
       </p>
     </div>
   </div>

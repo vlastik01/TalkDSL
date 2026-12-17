@@ -83,6 +83,9 @@ public class CSharpEmitter
             foreach (var m in clsMethods)
             {
                 sb.AppendLine();
+                var markerAttr = ResolveMethodMarkerAttribute(m);
+                if (markerAttr is not null)
+                    sb.AppendLine($"    [{markerAttr}]");
                 if (EmissionModeHelpers.ShouldEmitSourceMaps(_mode))
                     sb.AppendLine($"    #line {Math.Max(1, m.StartLine)} \"{Path.GetFileName(m.FilePath)}\"");
                 var modifier = m.IsClassSide
@@ -380,6 +383,23 @@ public static class LocalSyncQueue
         => $"QUEUED[{TalkDSLRuntime.AsString(entityId)}] -> local ({TalkDSLRuntime.AsString(payloadJson)})";
 }
 """);
+    }
+
+    private static string? ResolveMethodMarkerAttribute(MethodNode method)
+    {
+        if (method.IsClassSide)
+            return null;
+
+        if (method.Selector is "render:" or "view:dispatch:")
+            return "TalkDslRender";
+
+        if (method.Selector is "update:" or "update:model:")
+            return "TalkDslUpdate";
+
+        if (method.Protocol is "ui-views" or "render" or "pure" or "helpers" or "accessing" or "converting")
+            return "TalkDslPure";
+
+        return null;
     }
 
     private static bool NeedsOverride(

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Replacing Reflection &amp; Dynamic Behaviors with Roslyn Source Generators</title>
+  <title>Roslyn Source Generation &amp; Guardrail Analyzers (TDSL001–TDSL004)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -91,13 +91,14 @@
 <nav>
   <a href="architecture.html">Architecture</a>
   <a href="user_guide.html">User Guide</a>
+  <a href="primitives.html">Primitives</a>
   <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
-  <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
+  <a href="roslyn_source_generator.html">Roslyn &amp; Analyzers</a>
 </nav>
 
   <div class="container">
-    <h1>How Roslyn Source Generators Replace Reflection &amp; Dynamic Behaviors</h1>
-    <p class="muted">Move dynamic selector dispatch and AOT-unsafe reflection to compile-time generation. TalkDSL already follows that pattern in its emitters and MAUI ViewModel analyzer.</p>
+    <h1>Roslyn Source Generation &amp; Compile-Time Guardrail Analyzers</h1>
+    <p class="muted">Move dynamic selector dispatch and AOT-unsafe reflection to compile-time generation, and enforce closed-world purity with Roslyn <code>IOperation</code> analyzers (<code>TDSL001</code>–<code>TDSL004</code>).</p>
     <p class="muted">Application repositories are cloned next to the TalkDSL folder. Their <code>{App}-TalkDSL/Tests</code> files compile into the TalkDSL test assembly. See <a href="user_guide.html#sibling-repos">sibling app repositories</a>.</p>
 
     <div class="card">
@@ -133,6 +134,52 @@
         (<code>Concat</code> / <code>ssConcat</code> expressions for migrated Flyout chrome—never
         <code>SendDynamic</code> / reflection—so NativeAOT and device builds remain trim-safe. Desktop JIT may keep
         convenience helpers, but Flyout rendering and AOT bindings do not use them.
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>4. Roslyn <code>IOperation</code> Guardrail Analyzers (<code>TalkDSL.Analyzers</code>)</h2>
+      <p>
+        Static emission alone does not stop an impure or reflection-based call from sneaking into a lowered
+        <code>render:</code> method. TalkDSL ships a dedicated <code>netstandard2.0</code> Roslyn analyzer assembly
+        (<code>src/TalkDSL.Analyzers/TalkDSL.Analyzers.csproj</code>) that inspects lowered C# using compiler marker
+        attributes emitted by <code>CSharpEmitter</code> and <code>AppIrPrimitiveLoweringEmitter</code>:
+        <code>[TalkDslRender]</code>, <code>[TalkDslUpdate]</code>, <code>[TalkDslPure]</code>, and
+        <code>[TalkDslPrimitive(IsPure = true|false)]</code>.
+      </p>
+      <table>
+        <thead>
+          <tr><th>Rule ID</th><th>Name</th><th>What It Enforces</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>TDSL001</code></td>
+            <td>Closed-World</td>
+            <td>Forbids <code>System.Reflection</code>, <code>dynamic</code>, <code>Activator.CreateInstance</code>, and unregistered external calls across all lowered TalkDSL methods.</td>
+          </tr>
+          <tr>
+            <td><code>TDSL002</code></td>
+            <td>Render Purity</td>
+            <td>Forbids calling any <code>IsPure == false</code> primitive from <code>[TalkDslRender]</code>, directly or transitively through helpers (via <code>RegisterCompilationEndAction</code>, reporting on both the helper and the <code>render:</code> call site).</td>
+          </tr>
+          <tr>
+            <td><code>TDSL003</code></td>
+            <td>No External Mutation</td>
+            <td>Forbids mutating fields, static state, parameters, or escaping/captured locals inside <code>[TalkDslRender]</code>, while allowing discards, non-escaping locals, immediately-invoked cascade lambdas, and fresh local builders.</td>
+          </tr>
+          <tr>
+            <td><code>TDSL004</code></td>
+            <td>Render Determinism</td>
+            <td>Forbids ambient nondeterministic reads (<code>DateTime.Now</code>, <code>Guid.NewGuid()</code>, <code>Random</code>, <code>Environment.*</code>) and <code>Task.Run</code> inside <code>[TalkDslRender]</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        Emitted C# methods include <code>#line</code> directives pointing back to the originating <code>.talk</code> /
+        <code>.st</code> source file and line so every <code>TDSL001</code>–<code>TDSL004</code> diagnostic maps
+        directly back to TalkDSL source spans. Unit and verifier tests live in
+        <code>tests/St2Native.Core.Tests/TalkDslGuardrailAnalyzerTests.cs</code> (using
+        <code>Microsoft.CodeAnalysis.CSharp.Testing</code>).
       </p>
     </div>
   </div>

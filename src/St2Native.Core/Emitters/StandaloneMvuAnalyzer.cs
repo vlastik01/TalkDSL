@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
 
@@ -73,18 +74,247 @@ internal static class StandaloneMvuAnalyzer
         return char.ToLowerInvariant(name[0]) + name[1..];
     }
 
+    public static bool HasSimpleLiteralInit(string body)
+    {
+        var stripped = EmissionModeHelpers.StripCommentsAndPragmas(body).Trim();
+        if (stripped.Contains("withCmd:", StringComparison.Ordinal))
+            return false;
+        if (stripped.StartsWith('|'))
+            return false;
+        if (!stripped.StartsWith('^'))
+            return false;
+
+        var expr = stripped[1..].Trim().TrimEnd('.').Trim();
+        if (!expr.StartsWith("#{", StringComparison.Ordinal) || !expr.EndsWith('}'))
+            return false;
+        if (FindMatchingBrace(expr, 1) != expr.Length - 1)
+            return false;
+
+        var entries = SplitTopLevelEntries(expr[2..^1]);
+        foreach (var entry in entries)
+        {
+            var arrow = FindTopLevelArrow(entry);
+            if (arrow < 0) return false;
+            var key = entry[..arrow].Trim();
+            if (!Regex.IsMatch(key, @"^#[A-Za-z_][A-Za-z0-9_]*$")) return false;
+            var val = entry[(arrow + 2)..].Trim();
+            if (!IsSimpleLiteralValue(val)) return false;
+        }
+        return true;
+    }
+
+    private static bool IsSimpleLiteralValue(string rawValue)
+    {
+        var v = rawValue.Trim();
+        if (v is "true" or "false" or "nil")
+            return true;
+        if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+            return true;
+        if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _) && v.Contains('.'))
+            return true;
+        if (v.Length >= 2 && v.StartsWith('\'') && v.EndsWith('\'') && IsSingleStringLiteral(v))
+            return true;
+        if (Regex.IsMatch(v, @"^#[A-Za-z0-9_]+$"))
+            return true;
+        if (Regex.IsMatch(v, @"^#\(\s*\)$") || Regex.IsMatch(v, @"^#\{\s*\}$"))
+            return true;
+        return false;
+    }
+
+    private static bool IsSingleStringLiteral(string s)
+    {
+        if (s.Length < 2 || s[0] != '\'' || s[^1] != '\'') return false;
+        for (var i = 1; i < s.Length - 1; i++)
+        {
+            if (s[i] == '\'')
+            {
+                if (i + 1 < s.Length - 1 && s[i + 1] == '\'') { i++; continue; }
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static List<ModelField> CollectModelFields(string body)
     {
-        var fields = new List<ModelField>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (Match m in InitAssoc.Matches(body))
+        var stripped = EmissionModeHelpers.StripCommentsAndPragmas(body);
+        var rootDictInner = FindRootModelDictInner(stripped);
+        if (rootDictInner is not null)
+        {
+            var fields = new List<ModelField>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in SplitTopLevelEntries(rootDictInner))
+            {
+                var arrow = FindTopLevelArrow(entry);
+                if (arrow < 0) continue;
+                var key = entry[..arrow].Trim();
+                if (!Regex.IsMatch(key, @"^#[A-Za-z_][A-Za-z0-9_]*$")) continue;
+                var name = key[1..];
+                if (!seen.Add(name)) continue;
+                var raw = entry[(arrow + 2)..].Trim();
+                fields.Add(InferField(name, raw));
+            }
+            if (fields.Count > 0)
+                return fields;
+        }
+
+        var fallback = new List<ModelField>();
+        var fallbackSeen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Match m in InitAssoc.Matches(stripped))
         {
             var name = m.Groups[1].Value;
-            if (!seen.Add(name)) continue;
+            if (!fallbackSeen.Add(name)) continue;
             var raw = m.Groups[2].Value.Trim().TrimEnd('.');
-            fields.Add(InferField(name, raw));
+            fallback.Add(InferField(name, raw));
         }
-        return fields;
+        return fallback;
+    }
+
+    private static string? FindRootModelDictInner(string code)
+    {
+        var inStr = false;
+        for (var i = 0; i < code.Length - 1; i++)
+        {
+            var c = code[i];
+            if (inStr)
+            {
+                if (c == '\'')
+                {
+                    if (i + 1 < code.Length && code[i + 1] == '\'') i++;
+                    else inStr = false;
+                }
+                continue;
+            }
+            if (c == '\'') { inStr = true; continue; }
+            if (c == '#' && code[i + 1] == '{')
+            {
+                var end = FindMatchingBrace(code, i + 1);
+                if (end > i + 1)
+                {
+                    var inner = code[(i + 2)..end];
+                    // Skip message payload dicts like #{ #type -> #boot }.
+                    if (Regex.IsMatch(inner.TrimStart(), @"^#type\s*->"))
+                    {
+                        i = end;
+                        continue;
+                    }
+                    return inner;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static int FindMatchingBrace(string code, int openIdx)
+    {
+        var depth = 0;
+        var inStr = false;
+        for (var i = openIdx; i < code.Length; i++)
+        {
+            var c = code[i];
+            if (inStr)
+            {
+                if (c == '\'')
+                {
+                    if (i + 1 < code.Length && code[i + 1] == '\'') i++;
+                    else inStr = false;
+                }
+                continue;
+            }
+            if (c == '\'') { inStr = true; continue; }
+            if (c == '{') depth++;
+            else if (c == '}')
+            {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    private static List<string> SplitTopLevelEntries(string inner)
+    {
+        var result = new List<string>();
+        var sb = new StringBuilder();
+        var brace = 0;
+        var paren = 0;
+        var bracket = 0;
+        var inStr = false;
+
+        for (var i = 0; i < inner.Length; i++)
+        {
+            var c = inner[i];
+            if (inStr)
+            {
+                sb.Append(c);
+                if (c == '\'')
+                {
+                    if (i + 1 < inner.Length && inner[i + 1] == '\'')
+                    {
+                        sb.Append(inner[++i]);
+                    }
+                    else inStr = false;
+                }
+                continue;
+            }
+            if (c == '\'') { inStr = true; sb.Append(c); continue; }
+            if (c == '{') brace++;
+            else if (c == '}') brace--;
+            else if (c == '(') paren++;
+            else if (c == ')') paren--;
+            else if (c == '[') bracket++;
+            else if (c == ']') bracket--;
+
+            if (c == '.' && brace == 0 && paren == 0 && bracket == 0)
+            {
+                var prevDigit = i > 0 && char.IsDigit(inner[i - 1]);
+                var nextDigit = i + 1 < inner.Length && char.IsDigit(inner[i + 1]);
+                if (prevDigit && nextDigit)
+                {
+                    sb.Append(c);
+                    continue;
+                }
+                var part = sb.ToString().Trim();
+                if (part.Length > 0) result.Add(part);
+                sb.Clear();
+                continue;
+            }
+            sb.Append(c);
+        }
+        var tail = sb.ToString().Trim();
+        if (tail.Length > 0) result.Add(tail);
+        return result;
+    }
+
+    private static int FindTopLevelArrow(string entry)
+    {
+        var brace = 0;
+        var paren = 0;
+        var bracket = 0;
+        var inStr = false;
+        for (var i = 0; i < entry.Length - 1; i++)
+        {
+            var c = entry[i];
+            if (inStr)
+            {
+                if (c == '\'')
+                {
+                    if (i + 1 < entry.Length && entry[i + 1] == '\'') i++;
+                    else inStr = false;
+                }
+                continue;
+            }
+            if (c == '\'') { inStr = true; continue; }
+            if (c == '{') brace++;
+            else if (c == '}') brace--;
+            else if (c == '(') paren++;
+            else if (c == ')') paren--;
+            else if (c == '[') bracket++;
+            else if (c == ']') bracket--;
+            if (brace == 0 && paren == 0 && bracket == 0 && c == '-' && entry[i + 1] == '>')
+                return i;
+        }
+        return -1;
     }
 
     private static ModelField InferField(string name, string rawValue)

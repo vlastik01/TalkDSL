@@ -372,6 +372,151 @@ LedgerApp >> view: model dispatch: dispatch [
         Assert.False(Directory.Exists(stale), "Stale com.talkdsl package tree must be cleared");
     }
 
+    [Theory]
+    [InlineData(StandaloneArchitecture.ViewModel)]
+    [InlineData(StandaloneArchitecture.UdfReducer)]
+    public void Standalone_ViewModel_and_Udf_run_async_effects_and_full_widget_host_on_Android(
+        StandaloneArchitecture arch)
+    {
+        using var dir = TempProject.CreateNamed("WeatherVm", "WeatherVmApp", """
+SmalltalkMVUApp subclass: #WeatherVmApp
+    instanceVariableNames: ''
+    classVariableNames: ''.
+
+WeatherVmApp >> init [
+    <protocol: 'mvu-lifecycle'>
+    ^ #{
+        #status -> 'booting'.
+        #query -> 'Seattle'.
+        #items -> #(
+            #{ #city -> 'Seattle'. #temp -> '68°' }
+            #{ #city -> 'Lagos'. #temp -> '83°' }
+        )
+    } withCmd: (Cmd key: #boot delay: 250 dispatch: #bootReady)
+]
+
+WeatherVmApp >> subscriptions: model [
+    <protocol: 'mvu-lifecycle'>
+    ^ Sub key: #ticker every: 1000 dispatch: #tick
+]
+
+WeatherVmApp >> update: msg model: model [
+    <protocol: 'mvu-lifecycle'>
+    | rawType msgType |
+    rawType := msg at: #type.
+    msgType := (rawType == nil) ifTrue: [ msg ] ifFalse: [ rawType ].
+    ^ msgType match: #{
+        #bootReady -> [ model at: #status putImmutable: 'ready' ].
+        #tick -> [ model at: #status putImmutable: 'ticked' ].
+        #setQuery -> [ model at: #query putImmutable: ((msg at: #value) asString) ].
+        #fetch -> [
+            | next |
+            next := model at: #status putImmutable: 'loading'.
+            next withCmd: ((Http get: 'https://example.com')
+                toCmdKey: #fetch
+                onSuccess: [ :body | #{ #type -> #fetchLoaded. #payload -> body } ]
+                onError: [ :err | #{ #type -> #fetchFailed. #error -> err } ])
+        ].
+        #fetchLoaded -> [
+            | next |
+            next := model at: #status putImmutable: ((msg at: #payload) asString).
+            next withCmd: (Cmd animate: #heroCard)
+        ].
+        #fetchFailed -> [ model at: #status putImmutable: ((msg at: #error) asString) ].
+        #_ -> [ model ]
+    }
+]
+
+WeatherVmApp >> view: model dispatch: dispatch [
+    <protocol: 'ui-views'>
+    ^ ScrollView new
+        add: (VerticalStack new
+            padding: 16;
+            spacing: 12;
+            add: (Card new
+                animationKey: #heroCard;
+                padding: 16;
+                add: (VerticalStack new
+                    add: (Label new text: (model at: #status) asString; yourself);
+                    add: (TextField new
+                        text: (model at: #query) asString;
+                        onChange: [ :v | dispatch value: #{ #type -> #setQuery. #value -> v } ];
+                        yourself);
+                    add: (Button new
+                        text: 'Fetch';
+                        onTap: [ dispatch value: #fetch ];
+                        yourself);
+                    yourself);
+                yourself);
+            yourself);
+        yourself
+]
+""");
+        var ws = new SmalltalkWorkspace(dir.Path)
+        {
+            EmissionMode = NativeEmissionMode.Standalone,
+            StandaloneArchitecture = arch
+        };
+        ws.ActiveProject = ws.DiscoveredProjects.FirstOrDefault();
+        ws.RebuildAllTargets();
+
+        var androidRoot = System.IO.Path.Combine(dir.Path, "Generated", "WeatherVm", "KotlinAndroid");
+        var pkgRoot = System.IO.Path.Combine(androidRoot, "app", "src", "main", "java", "com", "weathervm", "app");
+
+        var appBuild = File.ReadAllText(System.IO.Path.Combine(androidRoot, "app", "build.gradle.kts"));
+        Assert.Contains("lifecycle-viewmodel-compose:2.8.7\")\n", appBuild, StringComparison.Ordinal);
+        Assert.Contains("lifecycle-runtime-compose:2.8.7\")\n", appBuild, StringComparison.Ordinal);
+        Assert.DoesNotContain("2.8.7\")    implementation(", appBuild, StringComparison.Ordinal);
+
+        var modelKt = File.ReadAllText(System.IO.Path.Combine(pkgRoot, "model", "WeatherVmAppModel.kt"));
+        Assert.Contains("val status:", modelKt, StringComparison.Ordinal);
+        Assert.Contains("val query:", modelKt, StringComparison.Ordinal);
+        Assert.Contains("val items:", modelKt, StringComparison.Ordinal);
+        Assert.DoesNotContain("val city:", modelKt, StringComparison.Ordinal);
+        Assert.DoesNotContain("val temp:", modelKt, StringComparison.Ordinal);
+        Assert.DoesNotContain("java.net.http", modelKt, StringComparison.Ordinal);
+
+        var appKt = File.ReadAllText(System.IO.Path.Combine(pkgRoot, "WeatherVmApp.kt"));
+        Assert.Contains("ssWithCmd(WeatherVmAppModel(", appKt, StringComparison.Ordinal);
+        Assert.Contains("\"Seattle\"", appKt, StringComparison.Ordinal);
+        Assert.Contains("\"Lagos\"", appKt, StringComparison.Ordinal);
+        Assert.Contains("AppCmd.delay(250, Msg.BootReady", appKt, StringComparison.Ordinal);
+        Assert.Contains("AppSub.every(", appKt, StringComparison.Ordinal);
+        Assert.Contains("Named(\"setQuery\") to", appKt, StringComparison.Ordinal);
+        Assert.DoesNotContain("Msg.SetQuery to", appKt, StringComparison.Ordinal);
+        Assert.DoesNotContain("java.net.http", appKt, StringComparison.Ordinal);
+
+        var msgPath = arch == StandaloneArchitecture.ViewModel
+            ? System.IO.Path.Combine(pkgRoot, "internal", "Msg.kt")
+            : System.IO.Path.Combine(pkgRoot, "Msg.kt");
+        var msgKt = File.ReadAllText(msgPath);
+        Assert.Contains("MvuMsg", msgKt, StringComparison.Ordinal);
+        Assert.Contains("data class SetQuery(", msgKt, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal /**", msgKt, StringComparison.Ordinal);
+        Assert.DoesNotContain("java.net.http", msgKt, StringComparison.Ordinal);
+
+        var vmKt = File.ReadAllText(System.IO.Path.Combine(pkgRoot, "WeatherVmAppViewModel.kt"));
+        Assert.Contains("private val store = MvuStore(app)", vmKt, StringComparison.Ordinal);
+        Assert.Contains("store.subscribe", vmKt, StringComparison.Ordinal);
+        Assert.Contains("store.dispatch(", vmKt, StringComparison.Ordinal);
+        Assert.Contains("override fun onCleared()", vmKt, StringComparison.Ordinal);
+        Assert.Contains("store.dispose()", vmKt, StringComparison.Ordinal);
+        Assert.Contains("val widgetTree: StateFlow<Widget?>", vmKt, StringComparison.Ordinal);
+        Assert.Contains("ViewModelWidgetHost(tree = tree, onRefresh = { vm.refreshTree() })", vmKt, StringComparison.Ordinal);
+        Assert.DoesNotContain("Open this screen via the MVU widget host", vmKt, StringComparison.Ordinal);
+        Assert.DoesNotContain("TalkDSL", vmKt, StringComparison.Ordinal);
+        Assert.DoesNotContain("java.net.http", vmKt, StringComparison.Ordinal);
+
+        var mainKt = File.ReadAllText(System.IO.Path.Combine(pkgRoot, "MainActivity.kt"));
+        Assert.Contains("Idiom.isPhone =", mainKt, StringComparison.Ordinal);
+        Assert.Contains("WeatherVmAppScreen()", mainKt, StringComparison.Ordinal);
+        Assert.Contains("fun ViewModelWidgetHost(", mainKt, StringComparison.Ordinal);
+        Assert.Contains("AnimateHook.handler =", mainKt, StringComparison.Ordinal);
+        Assert.Contains("SwipeHook.handler =", mainKt, StringComparison.Ordinal);
+        Assert.Contains("NavPageHost(tree)", mainKt, StringComparison.Ordinal);
+        Assert.DoesNotContain("TalkDSL", mainKt, StringComparison.Ordinal);
+    }
+
     private sealed class TempProject : IDisposable
     {
         public string Path { get; }

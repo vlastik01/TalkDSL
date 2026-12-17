@@ -158,6 +158,7 @@
     <div class="container">
       <a href="architecture.html">Architecture</a>
       <a href="user_guide.html">User Guide</a>
+      <a href="figma-mcp-views.html">Figma MCP Views</a>
       <a href="primitives.html">Primitives</a>
       <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
       <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
@@ -171,6 +172,7 @@
       <a href="#flyout">6. Flyout Widget</a>
       <a href="#extractor">7. Project Extractor</a>
       <a href="#emitters">8. Emitters &amp; Interop</a>
+      <a href="#appir-guardrails">8b. AppIr &amp; Analyzers</a>
       <a href="#maui-migrator">9. MAUI Migrator &amp; Routing</a>
       <a href="#maui-catalog">9b. Resolved Catalog &amp; Remigrate</a>
       <a href="#sibling-repos">9c. Sibling App Repositories</a>
@@ -485,12 +487,93 @@ AsyncTimerProject class &gt;&gt; spec [
           <tr>
             <td><code>CSharpEmitter</code></td>
             <td><code>CSharp/&lt;Name&gt;.g.cs</code>, <code>&lt;Name&gt;.csproj</code>, <code>Program.cs</code></td>
-            <td>Targets .NET 11 with <code>&lt;IsAotCompatible&gt;true&lt;/IsAotCompatible&gt;</code>, <code>#line</code> directives, console MVU runner + <code>--smoke-test</code>, and NativeAOT-safe <code>Task</code>/<code>Cmd</code>/<code>Sub</code> runtime.</td>
+            <td>Targets .NET 11 with <code>&lt;IsAotCompatible&gt;true&lt;/IsAotCompatible&gt;</code>, <code>#line</code> source-map directives, compiler marker attributes (<code>[TalkDslRender]</code>, <code>[TalkDslUpdate]</code>, <code>[TalkDslPure]</code>, <code>[TalkDslPrimitive]</code>), reflection-free <code>TalkDSLPrimitives</code> / <code>AppIrResult&lt;T&gt;</code> lowering, console MVU runner + <code>--smoke-test</code>, and NativeAOT-safe <code>Task</code>/<code>Cmd</code>/<code>Sub</code> runtime.</td>
           </tr>
           <tr>
             <td><code>CSharpDesktopEmitter</code></td>
             <td><code>CSharpDesktop/&lt;Name&gt;.g.cs</code>, <code>&lt;Name&gt;.csproj</code>, <code>TalkDSLDesktopRuntime.cs</code></td>
             <td>Targets non-AOT .NET 11 CLR/JIT (<code>&lt;PublishAot&gt;false&lt;/PublishAot&gt;</code>, tiered compilation &amp; PGO), Avalonia 11.2.3 desktop UI host, platform guards (<code>OperatingSystem.IsWindows()</code> / <code>IsMacOS()</code>), dynamic CLR dispatch, NuGet <code>&lt;PackageReference&gt;</code> injection, and <code>--smoke-test</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="appir-guardrails">
+      <h2>8b. Canonical <code>AppIr</code> Primitive Contracts &amp; Roslyn Guardrails (<code>TDSL001</code>–<code>TDSL004</code>)</h2>
+      <p>
+        TalkDSL keeps the DSL thin (declarative UI trees, immutable MVU models, action dispatch, pure transitions)
+        and isolates all I/O, HTTP, OS APIs, and heavy compute behind typed, reflection-free <strong>primitives</strong>.
+        Primitives are defined as language-neutral <code>AppIr</code> contracts and enforced at compile time before
+        target emission and again in Roslyn over lowered C#.
+      </p>
+      <div class="grid-2">
+        <div class="card">
+          <span class="badge">Language-Neutral IR</span>
+          <h3>Canonical <code>AppIr</code> Schema (<code>src/St2Native.Core/AppIr/</code>)</h3>
+          <p>
+            <code>AppIrType.cs</code> defines a closed type universe: <code>Unit</code>, <code>Bool</code>,
+            <code>Int64</code>, <code>Float64</code>, <code>String</code>, <code>Bytes</code>,
+            <code>Optional&lt;T&gt;</code>, <code>List&lt;T&gt;</code>, <code>Map&lt;String, T&gt;</code>,
+            closed <code>Record</code>/<code>Union</code>, and <code>Result&lt;T, ErrorKind&gt;</code>.
+            <code>AppIrTypeNormalizer</code> rejects leaky platform types (<code>Task&lt;T&gt;</code>,
+            <code>HttpResponseMessage</code>, <code>ReadOnlySpan&lt;char&gt;</code>, raw <code>Exception</code>/<code>Throwable</code>,
+            <code>URLSession</code>, <code>OkHttpClient</code>, <code>dynamic</code>, <code>object</code>).
+          </p>
+        </div>
+        <div class="card">
+          <span class="badge">Pre-Emission Gate</span>
+          <h3>Contracts &amp; Validation (<code>src/St2Native.Core/Primitives/</code>)</h3>
+          <p>
+            Every <code>AppIrPrimitiveContract</code> declares <code>QualifiedName</code>, <code>IsPure</code>,
+            <code>ExecutionMode</code> (<code>Sync</code> | <code>Async</code> | <code>EventStream</code>),
+            <code>InputSchema</code>, <code>OutputSchema</code>, and a closed <code>AppIrErrorKind</code> enum.
+            <code>CanonicalPrimitiveCatalog</code> merges built-ins with <code>talkdsl.interop.json</code>, and
+            <code>PrimitiveContractValidator</code> verifies selector registration, arity, parameter types, and
+            direct + transitive render purity before emitters run.
+          </p>
+        </div>
+      </div>
+      <h3>Cross-Target Value-Type Lowering (<code>AppIrPrimitiveLoweringEmitter</code>)</h3>
+      <ul>
+        <li><strong>C# Native AOT:</strong> Emits static <code>TalkDSLPrimitives</code> methods annotated with <code>[TalkDslPrimitive(IsPure = true|false)]</code>, readonly <code>AppIrResult&lt;T&gt;</code>, and <code>AppIrErrorKind</code> — zero <code>System.Reflection</code>, <code>dynamic</code>, or <code>Activator.CreateInstance</code>.</li>
+        <li><strong>Swift:</strong> Emits <code>enum AppIrErrorKind: Error, Equatable</code>, idiomatic <code>Optional</code>, and <code>Result&lt;T, AppIrErrorKind&gt;</code>.</li>
+        <li><strong>Kotlin:</strong> Emits <code>enum class AppIrErrorKind</code>, nullable types, and <code>sealed class AppIrResult&lt;out T&gt;</code> (<code>Ok</code> / <code>Err</code>).</li>
+      </ul>
+      <h3>Roslyn <code>IOperation</code> Guardrail Analyzer (<code>src/TalkDSL.Analyzers/</code>)</h3>
+      <p>
+        <code>CSharpEmitter</code> annotates lowered methods with internal marker attributes
+        (<code>[TalkDslRender]</code>, <code>[TalkDslUpdate]</code>, <code>[TalkDslPure]</code>) alongside
+        <code>#line</code> directives pointing back to the original <code>.talk</code>/<code>.st</code> file and line.
+        <code>TalkDslGuardrailAnalyzer</code> (a <code>netstandard2.0</code> Roslyn analyzer assembly) enforces four rules:
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Diagnostic</th>
+            <th>Rule</th>
+            <th>Enforcement Scope</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>TDSL001</code></td>
+            <td><strong>Closed-World</strong></td>
+            <td>Flags <code>System.Reflection</code>, <code>dynamic</code>, <code>Activator.CreateInstance</code>, and unregistered external calls across all lowered TalkDSL methods.</td>
+          </tr>
+          <tr>
+            <td><code>TDSL002</code></td>
+            <td><strong>Render Purity (Direct &amp; Transitive)</strong></td>
+            <td>Flags invocations of any primitive with <code>IsPure == false</code> inside <code>[TalkDslRender]</code>, and runs compilation-end call-graph analysis (<code>RegisterCompilationEndAction</code>) to report impure helper chains on both the helper and the <code>render:</code> call site.</td>
+          </tr>
+          <tr>
+            <td><code>TDSL003</code></td>
+            <td><strong>No External Mutation in Render</strong></td>
+            <td>Flags <code>SimpleAssignment</code>, <code>CompoundAssignment</code>, <code>Increment</code>, and <code>Decrement</code> inside <code>[TalkDslRender]</code> targeting fields, static state, parameters, or escaping/captured locals. Permits discards (<code>_ = ...</code>), non-escaping locals, immediately-invoked cascade lambdas, and fresh local builder mutations.</td>
+          </tr>
+          <tr>
+            <td><code>TDSL004</code></td>
+            <td><strong>Determinism in Render</strong></td>
+            <td>Flags ambient nondeterministic reads (<code>DateTime.Now</code>/<code>UtcNow</code>/<code>Today</code>, <code>DateTimeOffset.Now</code>/<code>UtcNow</code>, <code>Guid.NewGuid()</code>, <code>Random</code>/<code>Random.Shared</code>, <code>Environment.*</code>) and <code>Task.Run</code> inside <code>[TalkDslRender]</code>.</td>
           </tr>
         </tbody>
       </table>
