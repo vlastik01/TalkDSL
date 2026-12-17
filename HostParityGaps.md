@@ -193,3 +193,21 @@ Gaps: 0
 - **Swift:** present
 - **Kotlin:** present
 
+## LabelUnderline
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## WidgetEnabled
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## GridSpanAutoColumn
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+

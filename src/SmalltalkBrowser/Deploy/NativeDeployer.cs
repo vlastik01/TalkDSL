@@ -71,11 +71,11 @@ public static class NativeDeployer
         IProgress<string>? progress,
         CancellationToken ct)
     {
-        var freshCli = FindNewerSt2NativeCliDll();
+            var freshCli = FindOnDiskSt2NativeCliDll();
         if (freshCli is not null)
         {
             var args = BuildCliEmitArgs(workspace, freshCli);
-            progress?.Report("Detected newer St2Native compiler on disk — emitting with fresh CLI…");
+            progress?.Report("Emitting with on-disk St2Native.Cli so Deploy never uses a stale in-memory emitter…");
             var (ok, cliLog) = await RunAsync("dotnet", args, workspace.ProjectRoot, null, ct, progress)
                 .ConfigureAwait(false);
             if (ok)
@@ -121,11 +121,10 @@ public static class NativeDeployer
         return sb.ToString();
     }
 
-    private static string? FindNewerSt2NativeCliDll()
+    private static string? FindOnDiskSt2NativeCliDll()
     {
         try
         {
-            var processStartUtc = Process.GetCurrentProcess().StartTime.ToUniversalTime();
             var coreAsmPath = typeof(SmalltalkWorkspace).Assembly.Location;
             if (string.IsNullOrWhiteSpace(coreAsmPath))
                 return null;
@@ -145,20 +144,13 @@ public static class NativeDeployer
                     .Select(p => new FileInfo(p))
                     .OrderByDescending(f => f.LastWriteTimeUtc)
                     .FirstOrDefault();
-                if (newest is null)
-                    continue;
-
-                var coreDiskTime = File.Exists(coreAsmPath)
-                    ? File.GetLastWriteTimeUtc(coreAsmPath)
-                    : DateTime.MinValue;
-                var latestOnDisk = newest.LastWriteTimeUtc > coreDiskTime ? newest.LastWriteTimeUtc : coreDiskTime;
-                if (latestOnDisk > processStartUtc.AddSeconds(2))
+                if (newest is not null)
                     return newest.FullName;
             }
         }
         catch
         {
-            // Best-effort staleness detection; fall back to in-process emit.
+            // Best-effort CLI lookup; fall back to in-process emit.
         }
         return null;
     }
@@ -254,13 +246,83 @@ public static class NativeDeployer
         await RunAsync(adb, $"-s {device.Id} shell am force-stop {appId}", androidDir, null, ct, progress)
             .ConfigureAwait(false);
         await Task.Delay(300, ct).ConfigureAwait(false);
-        var activity = $"{appId}/{mainActivityFqcn}";
+
+        // The installed launcher component is the source of truth. Namespace and
+        // MainActivity.kt can disagree on a stale emit; start whatever the APK actually registered.
+        var activity = await ResolveInstalledLauncherComponentAsync(adb, device.Id, appId, mainActivityFqcn, androidDir, ct, progress)
+            .ConfigureAwait(false);
         var (launchOk, launchLog) = await RunAsync(adb, $"-s {device.Id} shell am start -W -n {activity}", androidDir, null, ct, progress)
             .ConfigureAwait(false);
-        var combined = prepLog + "\n" + log + "\n" + launchLog;
-        return launchOk
+        launchOk = launchOk && LaunchLogLooksSuccessful(launchLog);
+
+        await Task.Delay(400, ct).ConfigureAwait(false);
+        var (_, pidLog) = await RunAsync(adb, $"-s {device.Id} shell pidof {appId}", androidDir, null, ct, progress)
+            .ConfigureAwait(false);
+        var processAlive = AndroidProcessIsAlive(pidLog);
+
+        if (!processAlive)
+        {
+            // One retry: first install can race Package Manager / Samsung update chrome.
+            await Task.Delay(500, ct).ConfigureAwait(false);
+            var retryStart = await RunAsync(adb, $"-s {device.Id} shell am start -W -n {activity}", androidDir, null, ct, progress)
+                .ConfigureAwait(false);
+            launchLog += "\n--- Retry launch ---\n" + retryStart.Log;
+            launchOk = retryStart.Ok && LaunchLogLooksSuccessful(retryStart.Log);
+            await Task.Delay(400, ct).ConfigureAwait(false);
+            (_, pidLog) = await RunAsync(adb, $"-s {device.Id} shell pidof {appId}", androidDir, null, ct, progress)
+                .ConfigureAwait(false);
+            processAlive = AndroidProcessIsAlive(pidLog);
+        }
+
+        var combined = prepLog + "\n" + log + "\n" + launchLog + "\n" + pidLog;
+        return launchOk && processAlive
             ? new NativeDeployResult { Succeeded = true, Message = $"Deployed to {device.DisplayName}.", Log = combined }
             : new NativeDeployResult { Succeeded = false, Message = "Install succeeded but launch failed.", Log = combined };
+    }
+
+    private static bool AndroidProcessIsAlive(string pidLog) =>
+        pidLog.Split(['\n', '\r', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
+            .Any(token => token.Length > 0 && token.All(char.IsDigit));
+
+    private static bool LaunchLogLooksSuccessful(string launchLog)
+    {
+        if (string.IsNullOrWhiteSpace(launchLog))
+            return false;
+        if (launchLog.Contains("Error type", StringComparison.OrdinalIgnoreCase)
+            || launchLog.Contains("does not exist", StringComparison.OrdinalIgnoreCase)
+            || launchLog.Contains("Unable to resolve", StringComparison.OrdinalIgnoreCase)
+            || launchLog.Contains("Activity class", StringComparison.OrdinalIgnoreCase)
+               && launchLog.Contains("does not exist", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return launchLog.Contains("Status: ok", StringComparison.OrdinalIgnoreCase)
+               || launchLog.Contains("Starting: Intent", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<string> ResolveInstalledLauncherComponentAsync(
+        string adb,
+        string deviceId,
+        string appId,
+        string fallbackFqcn,
+        string androidDir,
+        CancellationToken ct,
+        IProgress<string>? progress)
+    {
+        var fallback = $"{appId}/{fallbackFqcn}";
+        var (_, resolveLog) = await RunAsync(
+                adb,
+                $"-s {deviceId} shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER {appId}",
+                androidDir,
+                null,
+                ct,
+                progress)
+            .ConfigureAwait(false);
+        foreach (var raw in resolveLog.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith(appId + "/", StringComparison.Ordinal) && line.Contains('.'))
+                return line;
+        }
+        return fallback;
     }
 
     private static (string AppId, string MainActivityFqcn) ResolveAndroidIdentity(string androidDir, string projectName)
@@ -271,7 +333,10 @@ public static class NativeDeployer
         {
             var appBuildPath = Path.Combine(androidDir, "app", "build.gradle.kts");
             var appId = defaultAppId;
-            var pkg = "com.talkdsl.generated";
+            var namespacePkg = "com.talkdsl.generated";
+            var kotlinPkg = namespacePkg;
+            var hasNamespace = false;
+            var hasKotlinPackage = false;
             if (File.Exists(appBuildPath))
             {
                 var text = File.ReadAllText(appBuildPath);
@@ -280,10 +345,12 @@ public static class NativeDeployer
                     appId = appIdMatch.Groups[1].Value;
                 var nsMatch = Regex.Match(text, @"namespace\s*=\s*""([^""]+)""");
                 if (nsMatch.Success)
-                    pkg = nsMatch.Groups[1].Value;
+                {
+                    namespacePkg = nsMatch.Groups[1].Value;
+                    hasNamespace = true;
+                }
             }
 
-            // Read the actual package from MainActivity.kt (Standalone mode scrubs package away from com.talkdsl.generated).
             var javaDir = Path.Combine(androidDir, "app", "src", "main", "java");
             if (Directory.Exists(javaDir))
             {
@@ -293,11 +360,22 @@ public static class NativeDeployer
                 {
                     var pkgMatch = Regex.Match(File.ReadAllText(mainActivityPath), @"^\s*package\s+([A-Za-z0-9_.]+)", RegexOptions.Multiline);
                     if (pkgMatch.Success)
-                        pkg = pkgMatch.Groups[1].Value;
+                    {
+                        kotlinPkg = pkgMatch.Groups[1].Value;
+                        hasKotlinPackage = true;
+                    }
                 }
             }
 
-            return (appId, $"{pkg}.MainActivity");
+            // Manifest android:name=".MainActivity" binds to Gradle namespace. Prefer
+            // that component. If Standalone sources were scrubbed and namespace lagged,
+            // the Kotlin package is the class that was actually compiled.
+            var activityPkg = hasNamespace ? namespacePkg : kotlinPkg;
+            if (hasNamespace && hasKotlinPackage
+                && !string.Equals(namespacePkg, kotlinPkg, StringComparison.Ordinal))
+                activityPkg = kotlinPkg;
+
+            return (appId, $"{activityPkg}.MainActivity");
         }
         catch
         {

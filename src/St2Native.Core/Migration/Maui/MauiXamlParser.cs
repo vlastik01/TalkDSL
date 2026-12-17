@@ -82,9 +82,11 @@ public static class MauiXamlParser
             .FirstOrDefault(e =>
                 e.Name.LocalName.Equals("ContentPage.BindingContext", StringComparison.Ordinal) ||
                 e.Name.LocalName.EndsWith(".BindingContext", StringComparison.Ordinal));
+        XElement? bindingContextObject = null;
         if (bcElement is not null)
         {
-            bindingContextType = bcElement.Elements().FirstOrDefault()?.Name.LocalName;
+            bindingContextObject = bcElement.Elements().FirstOrDefault();
+            bindingContextType = bindingContextObject?.Name.LocalName;
         }
 
         // Locate visual content child (ignoring *.Resources, *.BindingContext, TitleView, ToolbarItems, etc.).
@@ -119,8 +121,36 @@ public static class MauiXamlParser
             PageName = pageName,
             XamlFilePath = xamlPath,
             ExplicitDataType = dataType,
-            ExplicitBindingContextType = bindingContextType
+            ExplicitBindingContextType = bindingContextType,
+            RootElementName = root.Name.LocalName,
+            Title = root.Attributes()
+                .FirstOrDefault(a => a.Name.LocalName.Equals("Title", StringComparison.OrdinalIgnoreCase))
+                ?.Value?.Trim(),
+            HeaderText = root.Attributes()
+                .FirstOrDefault(a => a.Name.LocalName.Equals("HeaderText", StringComparison.OrdinalIgnoreCase))
+                ?.Value?.Trim(),
+            ControlTemplateKey = MauiStyleCatalog.ExtractResourceKey(
+                root.Attributes()
+                    .FirstOrDefault(a => a.Name.LocalName.Equals("ControlTemplate", StringComparison.OrdinalIgnoreCase))
+                    ?.Value ?? ""),
+            HideNavigationBar = root.Attributes().Any(a =>
+                (a.Name.LocalName.Equals("HasNavigationBar", StringComparison.OrdinalIgnoreCase) ||
+                 a.Name.LocalName.EndsWith(".HasNavigationBar", StringComparison.OrdinalIgnoreCase)) &&
+                a.Value.Equals("False", StringComparison.OrdinalIgnoreCase))
         };
+
+        if (bindingContextObject is not null)
+        {
+            foreach (var attr in bindingContextObject.Attributes())
+            {
+                if (attr.IsNamespaceDeclaration) continue;
+                var name = attr.Name.LocalName;
+                if (name is "Class" or "FactoryMethod" or "Key" or "Name" or "Type")
+                    continue;
+                if (!string.IsNullOrWhiteSpace(attr.Value))
+                    page.BindingContextAttributes[name] = attr.Value.Trim();
+            }
+        }
 
         MauiXamlNode? body = null;
         if (contentElement is not null)
@@ -318,7 +348,7 @@ public static class MauiXamlParser
     /// <summary>
     /// First visual inside a property element. Unwraps <c>DataTemplate</c>.
     /// </summary>
-    private static MauiXamlNode? FirstPropertyVisual(
+    internal static MauiXamlNode? FirstPropertyVisual(
         System.Xml.Linq.XElement propertyElement,
         string relativePath,
         List<MauiMigrationDiagnostic> diagnostics)
@@ -387,7 +417,7 @@ public static class MauiXamlParser
         return node;
     }
 
-    private static MauiXamlNode ParseElement(
+    internal static MauiXamlNode ParseElement(
         XElement el,
         string relativePath,
         List<MauiMigrationDiagnostic> diagnostics)
@@ -501,6 +531,17 @@ public static class MauiXamlParser
                         if (!string.IsNullOrWhiteSpace(hSpace))
                             node.Attributes["ItemsLayoutHorizontalSpacing"] = hSpace;
                     }
+                    var linear = child.Elements()
+                        .FirstOrDefault(e => e.Name.LocalName.Equals("LinearItemsLayout", StringComparison.OrdinalIgnoreCase));
+                    if (linear is not null)
+                    {
+                        var orient = linear.Attribute("Orientation")?.Value?.Trim();
+                        if (!string.IsNullOrWhiteSpace(orient))
+                            node.Attributes["ItemsLayoutOrientation"] = orient;
+                        var itemSpace = linear.Attribute("ItemSpacing")?.Value?.Trim();
+                        if (!string.IsNullOrWhiteSpace(itemSpace))
+                            node.Attributes["ItemsLayoutItemSpacing"] = itemSpace;
+                    }
                 }
                 else if (propName.Equals("Header", StringComparison.OrdinalIgnoreCase))
                 {
@@ -582,6 +623,11 @@ public static class MauiXamlParser
                     // Keep Behaviors/Effects/VSM/Triggers/gestures/AnimationType so the hoister can lower them.
                     node.Children.Add(ParseElement(child, relativePath, diagnostics));
                 }
+                else if (propName.Equals("ItemsSource", StringComparison.OrdinalIgnoreCase))
+                {
+                    // <CollectionView.ItemsSource><x:Array>…</x:Array> seeds TalkDSL list rows.
+                    ParseStaticItemsSource(node, child);
+                }
                 else if (propName.Equals("Items", StringComparison.OrdinalIgnoreCase))
                 {
                     // <Picker.Items><x:String>Aqua</x:String>… → Items attribute (newline-separated).
@@ -603,11 +649,25 @@ public static class MauiXamlParser
                 {
                     ApplyFormattedText(node, child);
                 }
+                else if (propName.Equals("EmptyView", StringComparison.OrdinalIgnoreCase))
+                {
+                    var empty = FirstPropertyVisual(child, relativePath, diagnostics);
+                    var emptyText = empty?.Attributes.GetValueOrDefault("Text");
+                    if (string.IsNullOrWhiteSpace(emptyText))
+                        emptyText = empty?.Children.Select(c => c.Attributes.GetValueOrDefault("Text")).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
+                    if (!string.IsNullOrWhiteSpace(emptyText))
+                        node.Attributes["ssEmptyViewText"] = emptyText;
+                }
                 else if (propName.Equals("Text", StringComparison.OrdinalIgnoreCase) ||
-                         propName.Equals("Binding", StringComparison.OrdinalIgnoreCase))
+                         propName.Equals("Binding", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("Value", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("Color", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("TextColor", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("Style", StringComparison.OrdinalIgnoreCase))
                 {
                     TryApplyMultiMathBinding(node, child);
                     TryApplyVariableMultiBinding(node, child);
+                    TryApplyPropertyBinding(node, propName, child);
                 }
                 else if (propName.Equals("Source", StringComparison.OrdinalIgnoreCase) ||
                          propName.Equals("ImageSource", StringComparison.OrdinalIgnoreCase))
@@ -629,6 +689,72 @@ public static class MauiXamlParser
         }
 
         return node;
+    }
+
+    /// <summary>
+    /// Harvest <c>&lt;Label.Text&gt;&lt;Binding …/&gt;&lt;/Label.Text&gt;</c> (and Value/Color)
+    /// including Converter / ConverterParameter children.
+    /// </summary>
+    public static bool TryApplyPropertyBinding(MauiXamlNode node, string propName, XElement propertyElement)
+    {
+        var bindEl = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("Binding", StringComparison.OrdinalIgnoreCase));
+        if (bindEl is null)
+            return false;
+
+        var parts = new List<string>();
+        foreach (var attr in bindEl.Attributes())
+        {
+            if (attr.IsNamespaceDeclaration) continue;
+            var name = attr.Name.LocalName;
+            if (string.IsNullOrWhiteSpace(attr.Value)) continue;
+            parts.Add($"{name}={attr.Value.Trim()}");
+        }
+
+        var converterParam = bindEl.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("Binding.ConverterParameter", StringComparison.OrdinalIgnoreCase));
+        if (converterParam is not null)
+        {
+            var literal = converterParam.Elements().FirstOrDefault()?.Value?.Trim()
+                          ?? converterParam.Value?.Trim();
+            if (!string.IsNullOrWhiteSpace(literal) &&
+                !parts.Any(p => p.StartsWith("ConverterParameter=", StringComparison.OrdinalIgnoreCase)))
+                parts.Add("ConverterParameter=" + literal);
+        }
+
+        var converter = bindEl.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("Binding.Converter", StringComparison.OrdinalIgnoreCase));
+        if (converter is not null)
+        {
+            foreach (var converterEl in converter.DescendantsAndSelf())
+            {
+                if (!converterEl.Name.LocalName.Equals("Binding", StringComparison.OrdinalIgnoreCase) &&
+                    !converterEl.Name.LocalName.Equals("Binding.Converter", StringComparison.OrdinalIgnoreCase))
+                    parts.Add("Converter=" + converterEl.Name.LocalName);
+            }
+            foreach (var attr in converter.DescendantsAndSelf().SelectMany(e => e.Attributes()))
+            {
+                if (attr.IsNamespaceDeclaration || string.IsNullOrWhiteSpace(attr.Value))
+                    continue;
+                var key = attr.Name.LocalName;
+                if (key is "TrueObject" or "FalseObject" or "ConverterParameter")
+                    parts.Add(key + "=" + attr.Value.Trim());
+            }
+            foreach (var setter in converter.Descendants().Where(e => e.Name.LocalName.Equals("Setter", StringComparison.OrdinalIgnoreCase)))
+            {
+                var prop = setter.Attribute("Property")?.Value?.Trim();
+                var val = setter.Attribute("Value")?.Value?.Trim();
+                if (string.IsNullOrWhiteSpace(prop) || string.IsNullOrWhiteSpace(val))
+                    continue;
+                parts.Add("StyleSetter." + prop + "=" + val);
+            }
+        }
+
+        var raw = parts.Count == 0 ? "{Binding}" : "{Binding " + string.Join(", ", parts) + "}";
+        if (!TryParseBinding(raw, out var binding))
+            return false;
+        node.Bindings[propName] = binding;
+        return true;
     }
 
     public static bool TryParseBinding(string rawValue, out MauiBinding binding)
@@ -677,13 +803,26 @@ public static class MauiXamlParser
         var current = new System.Text.StringBuilder();
         bool inSingle = false;
         bool inDouble = false;
+        int depth = 0;
 
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
             if (c == '\'' && !inDouble) { inSingle = !inSingle; current.Append(c); continue; }
             if (c == '"' && !inSingle) { inDouble = !inDouble; current.Append(c); continue; }
-            if (c == ',' && !inSingle && !inDouble)
+            if (c == '{' && !inSingle && !inDouble)
+            {
+                depth++;
+                current.Append(c);
+                continue;
+            }
+            if (c == '}' && !inSingle && !inDouble)
+            {
+                if (depth > 0) depth--;
+                current.Append(c);
+                continue;
+            }
+            if (c == ',' && !inSingle && !inDouble && depth == 0)
             {
                 parts.Add(current.ToString());
                 current.Clear();
@@ -953,6 +1092,24 @@ public static class MauiXamlParser
                     if (trimmedCheck.Contains("FlaggedTileCount", StringComparison.OrdinalIgnoreCase) ||
                         trimmedCheck.Contains("BugCount", StringComparison.OrdinalIgnoreCase))
                         node.Attributes["ssBugCountLabel"] = "true";
+                    else if (TryParseBinding(val, out var spanBind))
+                    {
+                        var path = MauiNaming.ToCamelCase(spanBind.Path);
+                        var piece = string.IsNullOrEmpty(spanBind.StringFormat)
+                            ? $"(model at: #{path}) asString"
+                            : BuildSpanFormat(spanBind.StringFormat, $"(model at: #{path}) asString");
+                        var rawSpan = spanBind.RawExpression ?? "";
+                        var token = ReadMarkupToken(rawSpan, "TargetNullValue");
+                        if (!string.IsNullOrWhiteSpace(token))
+                        {
+                            piece =
+                                $"((((model at: #{path}) == nil) or: [ (((model at: #{path}) asString) size) = 0 ]) ifTrue: [ {MauiNaming.EscapeSmalltalkString(token)} ] ifFalse: [ {piece} ])";
+                        }
+                        var prior = node.Attributes.GetValueOrDefault("ssFormattedText");
+                        node.Attributes["ssFormattedText"] = string.IsNullOrEmpty(prior)
+                            ? piece
+                            : prior + " , " + piece;
+                    }
                 }
                 else if (trimmedCheck.Contains("MaterialIcons.", StringComparison.OrdinalIgnoreCase) ||
                          trimmedCheck.Contains("Constants.", StringComparison.OrdinalIgnoreCase))
@@ -974,6 +1131,84 @@ public static class MauiXamlParser
         {
             node.Bindings["Text"] = mathBind;
         }
+    }
+
+    private static string ReadMarkupToken(string raw, string key)
+    {
+        var at = raw.IndexOf(key + "=", StringComparison.OrdinalIgnoreCase);
+        if (at < 0)
+            return "";
+        var i = at + key.Length + 1;
+        while (i < raw.Length && char.IsWhiteSpace(raw[i]))
+            i++;
+        if (i >= raw.Length)
+            return "";
+        if (raw[i] == '{')
+        {
+            var depth = 0;
+            var start = i;
+            for (; i < raw.Length; i++)
+            {
+                if (raw[i] == '{') depth++;
+                else if (raw[i] == '}')
+                {
+                    depth--;
+                    if (depth == 0)
+                        return raw[start..(i + 1)];
+                }
+            }
+            return raw[start..];
+        }
+        var end = raw.IndexOfAny([',', '}'], i);
+        var token = end < 0 ? raw[i..] : raw[i..end];
+        return token.Trim().Trim('\'', '"');
+    }
+
+    private static string BuildSpanFormat(string format, string argExpr)
+    {
+        var idx = format.IndexOf("{0}", StringComparison.Ordinal);
+        if (idx < 0)
+            return argExpr;
+        var prefix = format[..idx];
+        var suffix = format[(idx + 3)..];
+        var parts = new List<string>();
+        if (prefix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(prefix));
+        parts.Add(argExpr);
+        if (suffix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(suffix));
+        return parts.Count == 1 ? parts[0] : "(" + string.Join(" , ", parts) + ")";
+    }
+
+    /// <summary>
+    /// Harvest <c>x:Array</c> object rows from <c>CollectionView.ItemsSource</c>.
+    /// </summary>
+    private static void ParseStaticItemsSource(MauiXamlNode node, XElement itemsSource)
+    {
+        var array = itemsSource.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("Array", StringComparison.OrdinalIgnoreCase));
+        if (array is null)
+            return;
+
+        foreach (var item in array.Elements())
+        {
+            if (IsXamlDirectiveElement(item.Name.LocalName))
+                continue;
+            var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var attr in item.Attributes())
+            {
+                var name = attr.Name.LocalName;
+                if (name.Contains('.') || name is "Key" or "Type" or "DataType")
+                    continue;
+                row[MauiNaming.ToCamelCase(name)] = attr.Value;
+            }
+            if (row.Count > 0)
+                node.StaticItems.Add(row);
+        }
+
+        if (node.StaticItems.Count == 0)
+            return;
+
+        if (!node.Bindings.ContainsKey("ItemsSource"))
+            node.Bindings["ItemsSource"] = new MauiBinding("Items", null, null, "{Binding Items}");
     }
 
     /// <summary>

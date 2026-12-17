@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -252,6 +253,8 @@ public static class MauiViewModelAnalyzer
                 AnalyzeStatements(ExtractLambdaStatements(lambda), cmd, propByClr, backingFieldToProp, relativePath, diagnostics);
             }
 
+            CaptureCanExecute(creation, cmd, propByClr, backingFieldToProp);
+
             vm.Commands.Add(cmd);
             seenCommands.Add(propName);
         }
@@ -325,6 +328,9 @@ public static class MauiViewModelAnalyzer
 
                 // Handle simple conditional mutation on collection count: if (Items.Count > 0) Items.RemoveAt(...)
                 if (TryLowerCollectionCountGuard(ifStmt, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics))
+                    continue;
+
+                if (TryLowerConditionalMutation(ifStmt, cmd, propByClr, backingFieldToProp, locals, relativePath, diagnostics))
                     continue;
 
                 RecordUnsupported(stmt, cmd, "Complex conditional statement", relativePath, diagnostics);
@@ -648,6 +654,12 @@ public static class MauiViewModelAnalyzer
         string relativePath,
         List<MauiMigrationDiagnostic> diagnostics)
     {
+        // PersonEdit.PropertyChanged += / -= is notification glue; MVU re-reads the model.
+        if (expr is AssignmentExpressionSyntax notifyEarly &&
+            notifyEarly.Left is MemberAccessExpressionSyntax notifyLeftEarly &&
+            notifyLeftEarly.Name.Identifier.Text == "PropertyChanged")
+            return true;
+
         // Postfix / prefix ++ / --
         if (expr is PostfixUnaryExpressionSyntax post)
         {
@@ -717,6 +729,13 @@ public static class MauiViewModelAnalyzer
             if (assign.IsKind(SyntaxKind.AddAssignmentExpression) &&
                 TryTranslateExpr(assign.Right, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var addDelta))
             {
+                if (IsStringProperty(target))
+                {
+                    cmd.Operations.Add(new SetPropertyOp(
+                        target.Key,
+                        $"(((model at: #{target.Key}) asString) , (({addDelta}) asString))"));
+                    return true;
+                }
                 cmd.Operations.Add(new IncrementPropertyOp(target.Key, addDelta, Subtract: false));
                 return true;
             }
@@ -747,12 +766,29 @@ public static class MauiViewModelAnalyzer
                     cmd.Operations.Add(new SetPropertyOp(target.Key, rhs));
                     return true;
                 }
+
+                if (assign.Right is ObjectCreationExpressionSyntax created &&
+                    created.Type.ToString().IndexOf("Command", StringComparison.Ordinal) < 0)
+                {
+                    cmd.Operations.Add(new SetPropertyOp(target.Key, "ssNew:" + created.Type.ToString().Split('.').Last()));
+                    return true;
+                }
             }
 
             return false;
         }
 
         if (TryLowerFlyoutChrome(expr, cmd, propByClr, backingFieldToProp, locals))
+            return true;
+
+        if (expr is InvocationExpressionSyntax refresh &&
+            refresh.Expression is IdentifierNameSyntax refreshId &&
+            (refreshId.Identifier.Text is "RefreshCanExecutes" or "ChangeCanExecute"))
+            return true;
+
+        if (expr is AssignmentExpressionSyntax notify &&
+            notify.Left is MemberAccessExpressionSyntax notifyLeft &&
+            notifyLeft.Name.Identifier.Text == "PropertyChanged")
             return true;
 
         // Collection invocations: Items.Add(...), Items.RemoveAt(...), Items.Clear()
@@ -763,9 +799,29 @@ public static class MauiViewModelAnalyzer
             if (colProp is not null)
             {
                 var methodName = ma.Name.Identifier.Text;
+                // People.Remove(People.FirstOrDefault(p => p.Name.Equals(name)))
+                if (methodName == "Remove" &&
+                    inv.ArgumentList.Arguments.Count == 1 &&
+                    TryLowerRemoveMatching(inv.ArgumentList.Arguments[0].Expression, colProp, cmd))
+                    return true;
+
+                if (methodName == "Remove" && inv.ArgumentList.Arguments.Count == 1 &&
+                    TryTranslateExpr(inv.ArgumentList.Arguments[0].Expression, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var removed))
+                {
+                    cmd.Operations.Add(new CollectionRemoveItemOp(colProp.Key, removed));
+                    return true;
+                }
+
                 if (methodName == "Add" && inv.ArgumentList.Arguments.Count == 1)
                 {
                     var argExpr = inv.ArgumentList.Arguments[0].Expression;
+                    var addedProp = ResolveProperty(argExpr, propByClr, backingFieldToProp);
+                    if (addedProp is not null && !addedProp.IsCollection &&
+                        !IsPrimitiveType(addedProp.TypeName))
+                    {
+                        cmd.Operations.Add(new CollectionAddOp(colProp.Key, "ssItem:" + addedProp.Key));
+                        return true;
+                    }
                     if (TryTranslateExpr(argExpr, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var itemExpr))
                     {
                         cmd.Operations.Add(new CollectionAddOp(colProp.Key, itemExpr));
@@ -978,6 +1034,82 @@ public static class MauiViewModelAnalyzer
         return null;
     }
 
+    private static bool TryLowerConditionalMutation(
+        IfStatementSyntax ifStmt,
+        MauiCommandInfo cmd,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp,
+        Dictionary<string, string> locals,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        if (ifStmt.Else is not null) return false;
+        if (!TryTranslateExpr(ifStmt.Condition, propByClr, backingFieldToProp, locals, cmd.ParameterName, out var cond))
+            return false;
+
+        var inner = ifStmt.Statement is BlockSyntax blk
+            ? blk.Statements.ToList()
+            : new List<StatementSyntax> { ifStmt.Statement };
+        var nested = new MauiCommandInfo
+        {
+            CommandName = cmd.CommandName,
+            MessageSymbol = cmd.MessageSymbol,
+            ParameterName = cmd.ParameterName
+        };
+        var nestedDiagnostics = new List<MauiMigrationDiagnostic>();
+        AnalyzeStatements(inner, nested, propByClr, backingFieldToProp, relativePath, nestedDiagnostics);
+        if (nested.Operations.Count == 0 || nested.Operations.Any(o => o is UnsupportedStatementOp))
+            return false;
+
+        cmd.Operations.Add(new ConditionalMutationOp(cond, nested.Operations.ToList()));
+        return true;
+    }
+
+    private static void CaptureCanExecute(
+        ObjectCreationExpressionSyntax creation,
+        MauiCommandInfo cmd,
+        Dictionary<string, MauiStateProperty> propByClr,
+        Dictionary<string, MauiStateProperty> backingFieldToProp)
+    {
+        var args = creation.ArgumentList?.Arguments;
+        if (args is null) return;
+        ExpressionSyntax? can = null;
+        foreach (var arg in args)
+        {
+            if (arg.NameColon?.Name.Identifier.Text == "canExecute")
+                can = arg.Expression;
+        }
+        if (can is null && args.Value.Count >= 2)
+            can = args.Value[1].Expression;
+        if (can is not LambdaExpressionSyntax lambda) return;
+
+        string? param = cmd.ParameterName;
+        if (lambda is SimpleLambdaExpressionSyntax simple)
+            param = simple.Parameter.Identifier.Text;
+        else if (lambda is ParenthesizedLambdaExpressionSyntax paren)
+            param = paren.ParameterList.Parameters.FirstOrDefault()?.Identifier.Text ?? param;
+
+        ExpressionSyntax? body = lambda.ExpressionBody;
+        if (body is null && lambda.Block is not null)
+        {
+            var ret = lambda.Block.Statements.OfType<ReturnStatementSyntax>().FirstOrDefault();
+            body = ret?.Expression;
+        }
+        if (body is null) return;
+        if (TryTranslateExpr(body, propByClr, backingFieldToProp, new Dictionary<string, string>(StringComparer.Ordinal), param, out var expr))
+            cmd.CanExecuteExpr = expr;
+    }
+
+    private static bool IsStringProperty(MauiStateProperty prop)
+        => prop.TypeName.Contains("string", StringComparison.OrdinalIgnoreCase) ||
+           prop.TalkDSLDefault.StartsWith('\'');
+
+    private static bool IsPrimitiveType(string typeName)
+    {
+        var t = typeName.Trim().TrimEnd('?');
+        return t is "string" or "String" or "int" or "double" or "float" or "bool" or "Boolean" or "decimal";
+    }
+
     private static MauiStateProperty? FindStatusProperty(Dictionary<string, MauiStateProperty> propByClr)
         => propByClr.Values.FirstOrDefault(p => p.Key.Contains("status", StringComparison.OrdinalIgnoreCase));
 
@@ -993,6 +1125,20 @@ public static class MauiViewModelAnalyzer
 
         switch (expr)
         {
+            case CastExpressionSyntax cast:
+                return TryTranslateExpr(cast.Expression, propByClr, backingFieldToProp, locals, paramName, out talkDSLExpr);
+
+            case BinaryExpressionSyntax asBin when asBin.IsKind(SyntaxKind.AsExpression):
+                return TryTranslateExpr(asBin.Left, propByClr, backingFieldToProp, locals, paramName, out talkDSLExpr);
+
+            case PrefixUnaryExpressionSyntax notExpr when notExpr.IsKind(SyntaxKind.LogicalNotExpression):
+                if (TryTranslateExpr(notExpr.Operand, propByClr, backingFieldToProp, locals, paramName, out var notInner))
+                {
+                    talkDSLExpr = $"({notInner}) not";
+                    return true;
+                }
+                return false;
+
             case ParenthesizedExpressionSyntax paren:
                 if (TryTranslateExpr(paren.Expression, propByClr, backingFieldToProp, locals, paramName, out var inner))
                 {
@@ -1078,12 +1224,17 @@ public static class MauiViewModelAnalyzer
                 }
                 if (ma.Name.Identifier.Text == "Count" || ma.Name.Identifier.Text == "Length")
                 {
-                    var prop = ResolveProperty(ma.Expression, propByClr, backingFieldToProp);
-                    if (prop is not null)
+                    if (TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out var sized))
                     {
-                        talkDSLExpr = $"((model at: #{prop.Key}) size)";
+                        talkDSLExpr = $"(({sized}) size)";
                         return true;
                     }
+                }
+                var owner = ResolveProperty(ma.Expression, propByClr, backingFieldToProp);
+                if (owner is not null && !owner.IsCollection)
+                {
+                    talkDSLExpr = $"((model at: #{owner.Key}) at: #{MauiNaming.ToCamelCase(ma.Name.Identifier.Text)})";
+                    return true;
                 }
                 return false;
             }
@@ -1115,6 +1266,31 @@ public static class MauiViewModelAnalyzer
                         return true;
                     }
                 }
+                if (methodName is "StartsWith" or "Contains" && inv.ArgumentList.Arguments.Count == 1 &&
+                    TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out var hay) &&
+                    TryTranslateExpr(inv.ArgumentList.Arguments[0].Expression, propByClr, backingFieldToProp, locals, paramName, out var needle))
+                {
+                    var sel = methodName == "StartsWith" ? "beginsWith:" : "includesSubstring:";
+                    talkDSLExpr = $"((({hay}) asString) {sel} (({needle}) asString))";
+                    return true;
+                }
+                if (methodName == "Substring" &&
+                    TryTranslateExpr(ma.Expression, propByClr, backingFieldToProp, locals, paramName, out var sliceSrc))
+                {
+                    if (inv.ArgumentList.Arguments.Count == 2 &&
+                        TryTranslateExpr(inv.ArgumentList.Arguments[0].Expression, propByClr, backingFieldToProp, locals, paramName, out var start) &&
+                        TryTranslateExpr(inv.ArgumentList.Arguments[1].Expression, propByClr, backingFieldToProp, locals, paramName, out var len))
+                    {
+                        talkDSLExpr = $"((({sliceSrc}) asString) copyFrom: (({start}) + 1) to: (({start}) + ({len})))";
+                        return true;
+                    }
+                    if (inv.ArgumentList.Arguments.Count == 1 &&
+                        TryTranslateExpr(inv.ArgumentList.Arguments[0].Expression, propByClr, backingFieldToProp, locals, paramName, out var from))
+                    {
+                        talkDSLExpr = $"((({sliceSrc}) asString) copyFrom: (({from}) + 1) to: ((({sliceSrc}) asString) size))";
+                        return true;
+                    }
+                }
                 return false;
             }
 
@@ -1136,8 +1312,14 @@ public static class MauiViewModelAnalyzer
                     SyntaxKind.LessThanExpression => "<",
                     SyntaxKind.GreaterThanOrEqualExpression => ">=",
                     SyntaxKind.LessThanOrEqualExpression => "<=",
+                    SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression => bin.IsKind(SyntaxKind.LogicalAndExpression) ? "and:" : "or:",
                     _ => null
                 };
+                if (op is "and:" or "or:")
+                {
+                    talkDSLExpr = $"(({lhs}) {op} [ {rhs} ])";
+                    return true;
+                }
                 if (op is null) return false;
 
                 talkDSLExpr = $"({lhs} {op} {rhs})";
@@ -1220,6 +1402,29 @@ public static class MauiViewModelAnalyzer
 
         talkDSLExpr =
             $"(((model at: #{canvasKey}) > 1) ifTrue: [ model at: #{canvasKey} ] ifFalse: [ 200 ])";
+        return true;
+    }
+
+    private static bool TryLowerRemoveMatching(
+        ExpressionSyntax argument,
+        MauiStateProperty colProp,
+        MauiCommandInfo cmd)
+    {
+        var text = argument.ToString().Replace(" ", "");
+        var match = Regex.Match(
+            text,
+            @"FirstOrDefault\(\s*(?<item>[A-Za-z_][A-Za-z0-9_]*)\s*=>\s*\k<item>\.(?<field>[A-Za-z_][A-Za-z0-9_]*)\.Equals\(\s*(?<param>[A-Za-z_][A-Za-z0-9_]*)\s*\)\s*\)");
+        if (!match.Success)
+            return false;
+        var param = match.Groups["param"].Value;
+        var valueExpr = !string.IsNullOrWhiteSpace(cmd.ParameterName) &&
+                        param.Equals(cmd.ParameterName, StringComparison.Ordinal)
+            ? "(msg at: #value)"
+            : MauiNaming.EscapeSmalltalkString(param);
+        cmd.Operations.Add(new CollectionRemoveMatchingOp(
+            colProp.Key,
+            MauiNaming.ToCamelCase(match.Groups["field"].Value),
+            valueExpr));
         return true;
     }
 

@@ -149,6 +149,13 @@ internal static class TalkDSLModalPageEmitter
                     ? MauiNaming.EscapeSmalltalkString(raw[1..^1])
                     : raw;
             }
+            if (fields.TryGetValue("forename", out var fore) &&
+                fields.TryGetValue("surname", out var sur) &&
+                !fields.ContainsKey("fullname"))
+            {
+                var full = (UnquoteSeed(fore) + " " + UnquoteSeed(sur)).Trim();
+                fields["fullname"] = MauiNaming.EscapeSmalltalkString(full);
+            }
             if (fields.Count == 0)
                 continue;
             if (fields.TryGetValue("name", out var nameLit) && !fields.ContainsKey("initials"))
@@ -159,6 +166,14 @@ internal static class TalkDSLModalPageEmitter
             seeds.Add(fields);
         }
         return seeds;
+    }
+
+    private static string UnquoteSeed(string lit)
+    {
+        var t = lit.Trim();
+        if (t.Length >= 2 && t[0] == '\'' && t[^1] == '\'')
+            return t[1..^1].Replace("''", "'");
+        return t;
     }
 
     private static string Initials(string name)

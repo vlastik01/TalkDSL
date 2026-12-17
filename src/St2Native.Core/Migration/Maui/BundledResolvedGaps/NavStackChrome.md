@@ -33,7 +33,7 @@ NavStackChrome class >> applyToScroll: scroll model: model [
 ].
 ```
 
-App `init` includes `#navTransition -> #none`. Push/pop handlers call `NavStackChrome withNav: #push model: …` (or `#pop`). `view:` puts the nav bar outside; `NavStackChrome applyToScroll:` wraps the page `ScrollView` only.
+App `init` includes `#navTransition -> #none`. Push/pop handlers call `NavStackChrome withNav: #push model: …` (or `#pop`). `view:` docks the nav bar at the top of a `DockPanel fillHeight: true` and puts the page body in the fill region, so star-row pages keep a bottom footer. `NavStackChrome applyToScroll:` animates that body.
 
 Stack insert/remove without push/pop omit `withNav:`.
 

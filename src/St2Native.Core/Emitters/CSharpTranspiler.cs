@@ -383,6 +383,40 @@ public static class TalkDSLRuntime
     public static string AsFixed2(object? value)
         => Double(value).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
 
+    public static string AsFixed4(object? value)
+        => Double(value).ToString("F4", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string AsScientific7(object? value)
+        => Double(value).ToString("E7", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static string AsGrouped0(object? value)
+        => Double(value).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static string AsTimeSpanC(object? value)
+    {
+        var raw = AsString(value);
+        if (TimeSpan.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, out var span) ||
+            TimeSpan.TryParse(raw, System.Globalization.CultureInfo.GetCultureInfo("en-US"), out span))
+            return span.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+        if (DateTime.TryParse(raw, System.Globalization.CultureInfo.GetCultureInfo("en-US"),
+                System.Globalization.DateTimeStyles.None, out var clock))
+            return clock.TimeOfDay.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+        return TimeSpan.Zero.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public static bool AsIntToBool(object? value) => Int(value) != 0;
+
+    public static string NowDateTimeDisplay(object? value)
+        => DateTime.Now.ToString(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static long NowDateTimeTicks(object? value) => DateTime.Now.Ticks;
+
+    public static string NowMonthName(object? value)
+        => DateTime.Now.ToString("MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static string NowLongDate(object? value)
+        => DateTime.Now.ToString("D", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
     /// <summary>MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%").</summary>
     public static string AsPercent0(object? value)
     {
@@ -446,6 +480,41 @@ public static class TalkDSLRuntime
             C("White", "#FFFFFF", 1, 1, 1, 0, 0, 1),
             C("Yellow", "#FFFF00", 1, 1, 0, 1.0 / 6.0, 1, 0.5),
         };
+    }
+
+    /// <summary>DataBindingDemos NamedColor.All — MAUI Colors fields, friendly names.</summary>
+    public static List<object?> MauiNamedColorCatalog()
+    {
+        var list = new List<object?>();
+        foreach (var entry in MauiNamedColorPalette)
+        {
+            var r = entry.R / 255.0;
+            var g = entry.G / 255.0;
+            var b = entry.B / 255.0;
+            RgbToHsl(r, g, b, out var h, out var s, out var l);
+            var hex = $"#{entry.R:X2}{entry.G:X2}{entry.B:X2}";
+            var friendly = new StringBuilder();
+            for (var i = 0; i < entry.Name.Length; i++)
+            {
+                if (i != 0 && char.IsUpper(entry.Name[i]))
+                    friendly.Append(' ');
+                friendly.Append(entry.Name[i]);
+            }
+            list.Add(new Dictionary<object, object?>
+            {
+                [new TalkDSLSymbol("name")] = entry.Name,
+                [new TalkDSLSymbol("friendlyName")] = friendly.ToString(),
+                [new TalkDSLSymbol("hex")] = hex,
+                [new TalkDSLSymbol("color")] = hex,
+                [new TalkDSLSymbol("red")] = r,
+                [new TalkDSLSymbol("green")] = g,
+                [new TalkDSLSymbol("blue")] = b,
+                [new TalkDSLSymbol("hue")] = h,
+                [new TalkDSLSymbol("saturation")] = s,
+                [new TalkDSLSymbol("luminosity")] = l,
+            });
+        }
+        return list;
     }
 
     /// <summary>ControlGallery TabbedPageDemo ItemsSource (Red/Green/Blue/Yellow).</summary>
@@ -600,6 +669,285 @@ public static class TalkDSLRuntime
 
     public static int DoubleToIntRatio(object? value, object? ratio)
         => (int)Math.Round(Double(value) * Double(ratio));
+
+    private static readonly (string Name, byte R, byte G, byte B)[] MauiNamedColorPalette =
+    [
+        ("AliceBlue", 240, 248, 255),
+        ("AntiqueWhite", 250, 235, 215),
+        ("Aqua", 0, 255, 255),
+        ("Aquamarine", 127, 255, 212),
+        ("Azure", 240, 255, 255),
+        ("Beige", 245, 245, 220),
+        ("Bisque", 255, 228, 196),
+        ("Black", 0, 0, 0),
+        ("BlanchedAlmond", 255, 235, 205),
+        ("Blue", 0, 0, 255),
+        ("BlueViolet", 138, 43, 226),
+        ("Brown", 165, 42, 42),
+        ("BurlyWood", 222, 184, 135),
+        ("CadetBlue", 95, 158, 160),
+        ("Chartreuse", 127, 255, 0),
+        ("Chocolate", 210, 105, 30),
+        ("Coral", 255, 127, 80),
+        ("CornflowerBlue", 100, 149, 237),
+        ("Cornsilk", 255, 248, 220),
+        ("Crimson", 220, 20, 60),
+        ("Cyan", 0, 255, 255),
+        ("DarkBlue", 0, 0, 139),
+        ("DarkCyan", 0, 139, 139),
+        ("DarkGoldenrod", 184, 134, 11),
+        ("DarkGray", 169, 169, 169),
+        ("DarkGreen", 0, 100, 0),
+        ("DarkGrey", 169, 169, 169),
+        ("DarkKhaki", 189, 183, 107),
+        ("DarkMagenta", 139, 0, 139),
+        ("DarkOliveGreen", 85, 107, 47),
+        ("DarkOrange", 255, 140, 0),
+        ("DarkOrchid", 153, 50, 204),
+        ("DarkRed", 139, 0, 0),
+        ("DarkSalmon", 233, 150, 122),
+        ("DarkSeaGreen", 143, 188, 143),
+        ("DarkSlateBlue", 72, 61, 139),
+        ("DarkSlateGray", 47, 79, 79),
+        ("DarkSlateGrey", 47, 79, 79),
+        ("DarkTurquoise", 0, 206, 209),
+        ("DarkViolet", 148, 0, 211),
+        ("DeepPink", 255, 20, 147),
+        ("DeepSkyBlue", 0, 191, 255),
+        ("DimGray", 105, 105, 105),
+        ("DimGrey", 105, 105, 105),
+        ("DodgerBlue", 30, 144, 255),
+        ("Firebrick", 178, 34, 34),
+        ("FloralWhite", 255, 250, 240),
+        ("ForestGreen", 34, 139, 34),
+        ("Fuchsia", 255, 0, 255),
+        ("Gainsboro", 220, 220, 220),
+        ("GhostWhite", 248, 248, 255),
+        ("Gold", 255, 215, 0),
+        ("Goldenrod", 218, 165, 32),
+        ("Gray", 128, 128, 128),
+        ("Green", 0, 128, 0),
+        ("GreenYellow", 173, 255, 47),
+        ("Grey", 128, 128, 128),
+        ("Honeydew", 240, 255, 240),
+        ("HotPink", 255, 105, 180),
+        ("IndianRed", 205, 92, 92),
+        ("Indigo", 75, 0, 130),
+        ("Ivory", 255, 255, 240),
+        ("Khaki", 240, 230, 140),
+        ("Lavender", 230, 230, 250),
+        ("LavenderBlush", 255, 240, 245),
+        ("LawnGreen", 124, 252, 0),
+        ("LemonChiffon", 255, 250, 205),
+        ("LightBlue", 173, 216, 230),
+        ("LightCoral", 240, 128, 128),
+        ("LightCyan", 224, 255, 255),
+        ("LightGoldenrodYellow", 250, 250, 210),
+        ("LightGray", 211, 211, 211),
+        ("LightGreen", 144, 238, 144),
+        ("LightGrey", 211, 211, 211),
+        ("LightPink", 255, 182, 193),
+        ("LightSalmon", 255, 160, 122),
+        ("LightSeaGreen", 32, 178, 170),
+        ("LightSkyBlue", 135, 206, 250),
+        ("LightSlateGray", 119, 136, 153),
+        ("LightSlateGrey", 119, 136, 153),
+        ("LightSteelBlue", 176, 196, 222),
+        ("LightYellow", 255, 255, 224),
+        ("Lime", 0, 255, 0),
+        ("LimeGreen", 50, 205, 50),
+        ("Linen", 250, 240, 230),
+        ("Magenta", 255, 0, 255),
+        ("Maroon", 128, 0, 0),
+        ("MediumAquamarine", 102, 205, 170),
+        ("MediumBlue", 0, 0, 205),
+        ("MediumOrchid", 186, 85, 211),
+        ("MediumPurple", 147, 112, 216),
+        ("MediumSeaGreen", 60, 179, 113),
+        ("MediumSlateBlue", 123, 104, 238),
+        ("MediumSpringGreen", 0, 250, 154),
+        ("MediumTurquoise", 72, 209, 204),
+        ("MediumVioletRed", 199, 21, 133),
+        ("MidnightBlue", 25, 25, 112),
+        ("MintCream", 245, 255, 250),
+        ("MistyRose", 255, 228, 225),
+        ("Moccasin", 255, 228, 181),
+        ("NavajoWhite", 255, 222, 173),
+        ("Navy", 0, 0, 128),
+        ("OldLace", 253, 245, 230),
+        ("Olive", 128, 128, 0),
+        ("OliveDrab", 107, 142, 35),
+        ("Orange", 255, 165, 0),
+        ("OrangeRed", 255, 69, 0),
+        ("Orchid", 218, 112, 214),
+        ("PaleGoldenrod", 238, 232, 170),
+        ("PaleGreen", 152, 251, 152),
+        ("PaleTurquoise", 175, 238, 238),
+        ("PaleVioletRed", 216, 112, 147),
+        ("PapayaWhip", 255, 239, 213),
+        ("PeachPuff", 255, 218, 185),
+        ("Peru", 205, 133, 63),
+        ("Pink", 255, 192, 203),
+        ("Plum", 221, 160, 221),
+        ("PowderBlue", 176, 224, 230),
+        ("Purple", 128, 0, 128),
+        ("Red", 255, 0, 0),
+        ("RosyBrown", 188, 143, 143),
+        ("RoyalBlue", 65, 105, 225),
+        ("SaddleBrown", 139, 69, 19),
+        ("Salmon", 250, 128, 114),
+        ("SandyBrown", 244, 164, 96),
+        ("SeaGreen", 46, 139, 87),
+        ("SeaShell", 255, 245, 238),
+        ("Sienna", 160, 82, 45),
+        ("Silver", 192, 192, 192),
+        ("SkyBlue", 135, 206, 235),
+        ("SlateBlue", 106, 90, 205),
+        ("SlateGray", 112, 128, 144),
+        ("SlateGrey", 112, 128, 144),
+        ("Snow", 255, 250, 250),
+        ("SpringGreen", 0, 255, 127),
+        ("SteelBlue", 70, 130, 180),
+        ("Tan", 210, 180, 140),
+        ("Teal", 0, 128, 128),
+        ("Thistle", 216, 191, 216),
+        ("Tomato", 255, 99, 71),
+        ("Transparent", 0, 0, 0),
+        ("Turquoise", 64, 224, 208),
+        ("Violet", 238, 130, 238),
+        ("Wheat", 245, 222, 179),
+        ("White", 255, 255, 255),
+        ("WhiteSmoke", 245, 245, 245),
+        ("Yellow", 255, 255, 0),
+        ("YellowGreen", 154, 205, 50)
+    ];
+
+    /// <summary>MAUI StringFormat '{0:X2}'.</summary>
+    public static string AsHex2(object? value)
+    {
+        var n = (int)Math.Round(Double(value), MidpointRounding.AwayFromZero);
+        n = Math.Clamp(n, 0, 255);
+        return n.ToString("X2", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public static string HexFromHsl(object? hue, object? saturation, object? luminosity)
+        => ColorSeedFromHsl(hue, saturation, luminosity).Hex;
+
+    public static string HexFromRgb(object? red, object? green, object? blue)
+        => ColorSeedFromRgb(red, green, blue).Hex;
+
+    public static double HslHue(object? hex) => ColorSeedFromHex(hex).Hue;
+    public static double HslSaturation(object? hex) => ColorSeedFromHex(hex).Saturation;
+    public static double HslLuminosity(object? hex) => ColorSeedFromHex(hex).Luminosity;
+    public static double RgbRed(object? hex) => ColorSeedFromHex(hex).Red;
+    public static double RgbGreen(object? hex) => ColorSeedFromHex(hex).Green;
+    public static double RgbBlue(object? hex) => ColorSeedFromHex(hex).Blue;
+    public static string NearestColorName(object? hex) => ColorSeedFromHex(hex).Name;
+
+    private readonly record struct ColorSeed(string Hex, string Name, double Hue, double Saturation, double Luminosity, double Red, double Green, double Blue);
+
+    private static ColorSeed ColorSeedFromHsl(object? hue, object? saturation, object? luminosity)
+    {
+        HslToRgb(Double(hue), Double(saturation), Double(luminosity), out var r, out var g, out var b);
+        return ColorSeedFromRgb01(r, g, b);
+    }
+
+    private static ColorSeed ColorSeedFromRgb(object? red, object? green, object? blue)
+        => ColorSeedFromRgb01(Double(red), Double(green), Double(blue));
+
+    private static ColorSeed ColorSeedFromHex(object? hex)
+    {
+        ParseHexRgb(AsString(hex), out var r, out var g, out var b);
+        return ColorSeedFromRgb01(r, g, b);
+    }
+
+    private static ColorSeed ColorSeedFromRgb01(double r, double g, double b)
+    {
+        r = Math.Clamp(r, 0, 1); g = Math.Clamp(g, 0, 1); b = Math.Clamp(b, 0, 1);
+        RgbToHsl(r, g, b, out var h, out var s, out var l);
+        var hex = $"#{ToByte(r):X2}{ToByte(g):X2}{ToByte(b):X2}";
+        return new ColorSeed(hex, NearestNamedColor(r, g, b), h, s, l, r, g, b);
+    }
+
+    private static int ToByte(double channel) => (int)Math.Round(Math.Clamp(channel, 0, 1) * 255.0);
+
+    private static void ParseHexRgb(string raw, out double r, out double g, out double b)
+    {
+        r = g = b = 0;
+        var key = (raw ?? "").Trim().Trim('\'', '"');
+        foreach (var entry in MauiNamedColorPalette)
+        {
+            if (entry.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
+            {
+                r = entry.R / 255.0; g = entry.G / 255.0; b = entry.B / 255.0;
+                return;
+            }
+        }
+        var hex = key.StartsWith('#') ? key[1..] : key;
+        if (hex.Length >= 6 &&
+            int.TryParse(hex[..2], System.Globalization.NumberStyles.HexNumber, null, out var ri) &&
+            int.TryParse(hex[2..4], System.Globalization.NumberStyles.HexNumber, null, out var gi) &&
+            int.TryParse(hex[4..6], System.Globalization.NumberStyles.HexNumber, null, out var bi))
+        {
+            r = ri / 255.0; g = gi / 255.0; b = bi / 255.0;
+        }
+    }
+
+    private static string NearestNamedColor(double r, double g, double b)
+    {
+        var shortest = double.MaxValue;
+        var closest = "Black";
+        foreach (var entry in MauiNamedColorPalette)
+        {
+            var dr = r - entry.R / 255.0;
+            var dg = g - entry.G / 255.0;
+            var db = b - entry.B / 255.0;
+            var distance = Math.Sqrt(dr * dr + dg * dg + db * db);
+            if (distance < shortest)
+            {
+                shortest = distance;
+                closest = entry.Name;
+            }
+        }
+        return closest;
+    }
+
+    private static void RgbToHsl(double r, double g, double b, out double h, out double s, out double l)
+    {
+        var max = Math.Max(r, Math.Max(g, b));
+        var min = Math.Min(r, Math.Min(g, b));
+        l = (max + min) / 2.0;
+        if (Math.Abs(max - min) < 1e-12)
+        {
+            h = 0; s = 0; return;
+        }
+        var delta = max - min;
+        s = l > 0.5 ? delta / (2.0 - max - min) : delta / (max + min);
+        if (Math.Abs(r - max) < 1e-12) h = (g - b) / delta + (g < b ? 6 : 0);
+        else if (Math.Abs(g - max) < 1e-12) h = (b - r) / delta + 2;
+        else h = (r - g) / delta + 4;
+        h /= 6.0;
+    }
+
+    private static void HslToRgb(double h, double s, double l, out double r, out double g, out double b)
+    {
+        h = h - Math.Floor(h);
+        if (s <= 0) { r = g = b = l; return; }
+        double Hue(double p, double q, double t)
+        {
+            if (t < 0) t += 1;
+            if (t > 1) t -= 1;
+            if (t < 1.0 / 6.0) return p + (q - p) * 6.0 * t;
+            if (t < 1.0 / 2.0) return q;
+            if (t < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - t) * 6.0;
+            return p;
+        }
+        var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+        var p = 2 * l - q;
+        r = Hue(p, q, h + 1.0 / 3.0);
+        g = Hue(p, q, h);
+        b = Hue(p, q, h - 1.0 / 3.0);
+    }
 
     public static object Add(object? lhs, object? rhs)
     {
@@ -2165,9 +2513,27 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "searchMauiProperties") return $"TalkDSLRuntime.SearchMauiProperties({csReceiver})";
         if (selector == "asFixed1") return $"TalkDSLRuntime.AsFixed1({csReceiver})";
         if (selector == "asFixed2") return $"TalkDSLRuntime.AsFixed2({csReceiver})";
+        if (selector == "asFixed4") return $"TalkDSLRuntime.AsFixed4({csReceiver})";
+        if (selector == "asScientific7") return $"TalkDSLRuntime.AsScientific7({csReceiver})";
+        if (selector == "asGrouped0") return $"TalkDSLRuntime.AsGrouped0({csReceiver})";
+        if (selector == "asTimeSpanC") return $"TalkDSLRuntime.AsTimeSpanC({csReceiver})";
+        if (selector == "asIntToBool") return $"TalkDSLRuntime.AsIntToBool({csReceiver})";
+        if (selector == "asHex2") return $"TalkDSLRuntime.AsHex2({csReceiver})";
+        if (selector == "hslHue") return $"TalkDSLRuntime.HslHue({csReceiver})";
+        if (selector == "hslSaturation") return $"TalkDSLRuntime.HslSaturation({csReceiver})";
+        if (selector == "hslLuminosity") return $"TalkDSLRuntime.HslLuminosity({csReceiver})";
+        if (selector == "rgbRed") return $"TalkDSLRuntime.RgbRed({csReceiver})";
+        if (selector == "rgbGreen") return $"TalkDSLRuntime.RgbGreen({csReceiver})";
+        if (selector == "rgbBlue") return $"TalkDSLRuntime.RgbBlue({csReceiver})";
+        if (selector == "nearestColorName") return $"TalkDSLRuntime.NearestColorName({csReceiver})";
         if (selector == "asPercent0") return $"TalkDSLRuntime.AsPercent0({csReceiver})";
         if (selector == "mauiAnimals") return "TalkDSLRuntime.MauiAnimals()";
         if (selector == "mauiNamedColors") return "TalkDSLRuntime.MauiNamedColors()";
+        if (selector == "mauiNamedColorCatalog") return "TalkDSLRuntime.MauiNamedColorCatalog()";
+        if (selector == "nowDateTimeDisplay") return $"TalkDSLRuntime.NowDateTimeDisplay({csReceiver})";
+        if (selector == "nowDateTimeTicks") return $"TalkDSLRuntime.NowDateTimeTicks({csReceiver})";
+        if (selector == "nowMonthName") return $"TalkDSLRuntime.NowMonthName({csReceiver})";
+        if (selector == "nowLongDate") return $"TalkDSLRuntime.NowLongDate({csReceiver})";
         if (selector == "mauiTabbedNamedColors") return "TalkDSLRuntime.MauiTabbedNamedColors()";
         if (selector == "asInteger") return $"TalkDSLRuntime.Int({csReceiver})";
         if (selector == "asNumber") return $"TalkDSLRuntime.Double({csReceiver})";
@@ -2325,6 +2691,10 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"TalkDSLRuntime.RemoveAtImmutable({recvCs}, {csArgs[0]})";
         if (selector == "doubleToIntRatio:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.DoubleToIntRatio({recvCs}, {csArgs[0]})";
+        if (selector == "hexFromHsl:saturation:luminosity:" && csArgs.Count == 3)
+            return $"TalkDSLRuntime.HexFromHsl({csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
+        if (selector == "hexFromRgb:green:blue:" && csArgs.Count == 3)
+            return $"TalkDSLRuntime.HexFromRgb({csArgs[0]}, {csArgs[1]}, {csArgs[2]})";
         if (selector == "value:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.CallBlock({recvCs}, {csArgs[0]})";
         if (selector == "value:value:" && csArgs.Count == 2)

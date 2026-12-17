@@ -54,6 +54,17 @@ public class MauiBehaviorRemigrateContractTests
                 Assert.DoesNotContain("text: '#3B82F6'", shared, StringComparison.Ordinal);
             }
 
+            if (subject.Equals("PageScopedImplicitButton", StringComparison.Ordinal))
+            {
+                var searchAt = shared.IndexOf("text: 'Search'", StringComparison.Ordinal);
+                Assert.True(searchAt >= 0, "Search button missing.");
+                var searchSlice = shared.Substring(searchAt, Math.Min(420, shared.Length - searchAt));
+                Assert.Contains("fontSize: 16", searchSlice, StringComparison.Ordinal);
+                Assert.Contains("Light=#512BD4", searchSlice, StringComparison.Ordinal);
+                Assert.DoesNotContain("fontSize: 28", searchSlice, StringComparison.Ordinal);
+                Assert.DoesNotContain("Light=#ECE7FF", searchSlice, StringComparison.Ordinal);
+            }
+
             foreach (var symbol in contract.RequiredNonHollowSymbols)
             {
                 Assert.True(
@@ -163,6 +174,9 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("RatingViewXaml", subjects);
         Assert.Contains("ChangeStateWithAnimation", subjects);
         Assert.Contains("EasingCard", subjects);
+        Assert.Contains("ControlTemplateHome", subjects);
+        Assert.Contains("ControlTemplateCard", subjects);
+        Assert.Contains("ControlTemplateChrome", subjects);
         Assert.Contains("AnimationsHome", subjects);
         Assert.Contains("FadeToAsync", subjects);
         Assert.Contains("RotateToAsync", subjects);
@@ -196,6 +210,24 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("IndicatorCarouselDemo", subjects);
         Assert.Contains("SizedCardZeroPadding", subjects);
         Assert.Contains("BoxViewFilledRectangle", subjects);
+        Assert.Contains("DecimalKeypadCommands", subjects);
+        Assert.Contains("PersonEntryCommands", subjects);
+        Assert.Contains("DeleteEmployeeCommand", subjects);
+        Assert.Contains("CardViewExpander", subjects);
+        Assert.Contains("SeparatorHairline", subjects);
+        Assert.Contains("BoxViewSelfHeight", subjects);
+        Assert.Contains("DataTemplateHome", subjects);
+        Assert.Contains("DataTemplateLists", subjects);
+        Assert.Contains("DataBindingHome", subjects);
+        Assert.Contains("HslColorSelector", subjects);
+        Assert.Contains("RgbColorSelector", subjects);
+        Assert.Contains("NamedSliderRotation", subjects);
+        Assert.Contains("ReverseOpacityBinding", subjects);
+        Assert.Contains("SwitchBoolConverter", subjects);
+        Assert.Contains("BindingNullFallback", subjects);
+        Assert.Contains("NamedColorStaticList", subjects);
+        Assert.Contains("PageScopedImplicitButton", subjects);
+        Assert.Contains("ButtonDisabledChrome", subjects);
         Assert.Contains("BorderAsymmetricCorner", subjects);
         Assert.Contains("FlexLayoutColumnCard", subjects);
         Assert.Contains("AbsoluteLayout", subjects);
@@ -2853,6 +2885,575 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic partial class FlexLayoutDemoPage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
+            "ControlTemplateHome" => (
+                "MainPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             xmlns:models="clr-namespace:Test.Models"
+                             x:Class="Test.MainPage"
+                             x:DataType="local:MainPage"
+                             Title="Control templates"
+                             NavigationPage.HasNavigationBar="False">
+                    <ContentPage.Resources>
+                        <DataTemplate x:Key="DemoCardTemplate" x:DataType="models:DemoInfo">
+                            <Border Padding="14">
+                                <Label Text="{Binding Title}" />
+                            </Border>
+                        </DataTemplate>
+                    </ContentPage.Resources>
+                    <ScrollView>
+                        <VerticalStackLayout Padding="20" Spacing="10">
+                            <Grid>
+                                <Ellipse Fill="#1AFFFFFF"
+                                         WidthRequest="240"
+                                         HeightRequest="240"
+                                         HorizontalOptions="End"
+                                         VerticalOptions="Start"
+                                         Margin="0,-110,-80,0" />
+                                <Ellipse Fill="#12FFFFFF"
+                                         WidthRequest="160"
+                                         HeightRequest="160"
+                                         HorizontalOptions="Start"
+                                         VerticalOptions="End"
+                                         Margin="-60,0,0,-90" />
+                                <Label Text="Control templates" />
+                            </Grid>
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding ControlDemos}"
+                                                 BindableLayout.ItemTemplate="{StaticResource DemoCardTemplate}"
+                                                 Spacing="10" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding PageDemos}"
+                                                 BindableLayout.ItemTemplate="{StaticResource DemoCardTemplate}"
+                                                 Spacing="10" />
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Windows.Input;
+                using Test.Models;
+                public partial class MainPage
+                {
+                    public MainPage() { BindingContext = this; }
+                    static readonly object ControlAccent = new();
+                    static readonly object PageAccent = new();
+                    public IReadOnlyList<DemoInfo> ControlDemos { get; } =
+                    [
+                        new("TemplateBinding", "Template parameters with TemplateBinding", "Link", typeof(DetailPage), ControlAccent),
+                        new("RelativeSource binding", "Bind to the TemplatedParent", "AccountTree", typeof(DetailPage), ControlAccent),
+                    ];
+                    public IReadOnlyList<DemoInfo> PageDemos { get; } =
+                    [
+                        new("ContentPresenter", "Show page content inside a template", "WebAsset", typeof(DetailPage), PageAccent),
+                        new("Change template at runtime", "GetTemplateChild in OnApplyTemplate", "FindInPage", typeof(DetailPage), PageAccent),
+                    ];
+                    public ICommand NavigateCommand { get; } = new Command<Type>(async _ => { await Navigation.PushAsync(new DetailPage()); });
+                }
+                public class DetailPage : ContentPage { }
+                namespace Test.Models;
+                public record DemoInfo(string Title, string Description, string Glyph, Type Page, object Accent);
+                """),
+
+            "ControlTemplateCard" => (
+                "CardPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:controls="clr-namespace:Test.Controls"
+                             x:Class="Test.CardPage"
+                             Title="TemplateBinding">
+                    <ContentPage.Resources>
+                        <ControlTemplate x:Key="CardViewControlTemplate">
+                            <Border Padding="16" StrokeThickness="1">
+                                <Border.Shadow>
+                                    <Shadow Brush="Black" Offset="0,6" Radius="16" Opacity="0.12" />
+                                </Border.Shadow>
+                                <VerticalStackLayout Spacing="8">
+                                    <Image Source="{TemplateBinding IconImageSource}" WidthRequest="40" HeightRequest="40" />
+                                    <Label Text="{TemplateBinding CardTitle}" FontSize="20" />
+                                    <Label Text="{TemplateBinding CardDescription}" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </ControlTemplate>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout Spacing="20">
+                        <controls:CardView CardTitle="John Doe"
+                                           CardDescription="Lorem ipsum"
+                                           IconImageSource="man.png"
+                                           ControlTemplate="{StaticResource CardViewControlTemplate}" />
+                        <controls:CardView CardTitle="Jane Doe"
+                                           CardDescription="Phasellus"
+                                           IconImageSource="woman.png"
+                                           ControlTemplate="{StaticResource CardViewControlTemplate}" />
+                        <controls:CardView CardTitle=".NET Bot"
+                                           CardDescription="Aliquam"
+                                           IconImageSource="dotnet_bot.png"
+                                           ControlTemplate="{StaticResource CardViewControlTemplate}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class CardPage { }
+                public partial class OtherCardPage { }
+                public partial class PeoplePage { }
+                public class PeopleViewModel
+                {
+                    public System.Collections.ObjectModel.ObservableCollection<Person> People { get; } = new()
+                    {
+                        new Person { Name = "John Doe", Description = "Lorem ipsum" }
+                    };
+                    public System.Windows.Input.ICommand DeletePersonCommand { get; }
+                    public PeopleViewModel()
+                    {
+                        DeletePersonCommand = new Microsoft.Maui.Controls.Command((name) =>
+                        {
+                            People.Remove(People.FirstOrDefault(p => p.Name.Equals(name)));
+                        });
+                    }
+                }
+                public class Person
+                {
+                    public string Name { get; set; }
+                    public string Description { get; set; }
+                }
+                """),
+
+            "ControlTemplateChrome" => (
+                "ChromePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <controls:HeaderFooterPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:controls="clr-namespace:Test.Controls"
+                             x:Class="Test.ChromePage"
+                             Title="ContentPresenter"
+                             HeaderText="MyApp"
+                             ControlTemplate="{StaticResource SecondaryColorTemplate}">
+                    <ContentPage.Resources>
+                        <ControlTemplate x:Key="SecondaryColorTemplate">
+                            <Grid RowDefinitions="0.1*,0.8*,0.1*">
+                                <Label Text="{TemplateBinding HeaderText}" />
+                                <ContentPresenter Grid.Row="1" />
+                                <Grid Grid.Row="2">
+                                    <Label x:Name="changeThemeLabel" Text="Change Theme">
+                                        <Label.GestureRecognizers>
+                                            <TapGestureRecognizer Tapped="OnChangeThemeLabelTapped" />
+                                        </Label.GestureRecognizers>
+                                    </Label>
+                                    <controls:HyperlinkLabel Text="Help"
+                                                             TextDecorations="Underline"
+                                                             Url="https://learn.microsoft.com/dotnet/maui/" />
+                                </Grid>
+                            </Grid>
+                        </ControlTemplate>
+                    </ContentPage.Resources>
+                    <Label Text="Inside the template" />
+                </controls:HeaderFooterPage>
+                """,
+                "namespace Test;\npublic partial class ChromePage { }\n"),
+
+            "DataTemplateHome" => (
+                "MainPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             xmlns:models="clr-namespace:Test.Models"
+                             x:Class="Test.MainPage"
+                             x:DataType="local:MainPage"
+                             Title="Data templates"
+                             NavigationPage.HasNavigationBar="False">
+                    <ScrollView>
+                        <VerticalStackLayout>
+                            <Label Text="Data templates" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Demos}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="models:DemoInfo">
+                                        <Border>
+                                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                                <Border WidthRequest="44" HeightRequest="44" Background="{StaticResource Violet}">
+                                                    <Label Text="{Binding Glyph}" FontFamily="MaterialIcons" />
+                                                </Border>
+                                                <Label Grid.Column="1" Text="{Binding Title}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Windows.Input;
+                using Test.Models;
+                public partial class MainPage
+                {
+                    public ICommand NavigateCommand { get; private set; }
+                    public IReadOnlyList<DemoInfo> Demos { get; } =
+                    [
+                        new("No data template", "CollectionView displays each item's ToString()", MaterialIcons.Notes, typeof(WithoutDataTemplatePage)),
+                        new("Inline template", "A DataTemplate set as the ItemTemplate", MaterialIcons.ViewList, typeof(WithDataTemplatePage)),
+                        new("Template from a type", "A DataTemplate that creates a ContentView", MaterialIcons.Widgets, typeof(WithDataTemplatePageFromType)),
+                        new("Template selector", "A DataTemplateSelector picks a template per item", MaterialIcons.AltRoute, typeof(WithDataTemplateSelectorPage)),
+                    ];
+                    public MainPage()
+                    {
+                        NavigateCommand = new Command<Type>(async (Type pageType) =>
+                        {
+                            await Navigation.PushAsync((Page)Activator.CreateInstance(pageType)!);
+                        });
+                        BindingContext = this;
+                    }
+                }
+                public class WithoutDataTemplatePage : ContentPage { }
+                public class WithDataTemplatePage : ContentPage { }
+                public class WithDataTemplatePageFromType : ContentPage { }
+                public class WithDataTemplateSelectorPage : ContentPage { }
+                """),
+
+            "DataTemplateLists" => (
+                "WithDataTemplatePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.WithDataTemplatePage"
+                             Title="Inline template">
+                    <CollectionView>
+                        <CollectionView.ItemsSource>
+                            <x:Array Type="{x:Type local:Person}">
+                                <local:Person Name="Steve" Age="21" Location="USA" />
+                                <local:Person Name="John" Age="37" Location="USA" />
+                            </x:Array>
+                        </CollectionView.ItemsSource>
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate x:DataType="local:Person">
+                                <Grid ColumnDefinitions="Auto,0.5*,0.2*,0.3*">
+                                    <Label Text="{x:Static local:MaterialIcons.Person}" FontFamily="MaterialIcons" />
+                                    <Label Grid.Column="1" Text="{Binding Name}" FontAttributes="Bold" />
+                                    <Label Grid.Column="2" Text="{Binding Age}" />
+                                    <Label Grid.Column="3" Text="{Binding Location}" />
+                                </Grid>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class WithDataTemplatePage : Microsoft.Maui.Controls.ContentPage { public WithDataTemplatePage() { } }\npublic class Person { public string Name { get; set; } public int Age { get; set; } public string Location { get; set; } public DateTime DateOfBirth { get; set; } }\npublic static class MaterialIcons { public const string Person = \"\\ue7fd\"; public const string Check = \"\\ue5ca\"; public const string Close = \"\\ue5cd\"; }\n"),
+
+            "DataBindingHome" => (
+                "MainPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             xmlns:models="clr-namespace:Test.Models"
+                             x:Class="Test.MainPage"
+                             x:DataType="local:MainPage"
+                             Title="Data binding"
+                             NavigationPage.HasNavigationBar="False">
+                    <Grid RowDefinitions="Auto,Auto,*">
+                        <Label Text="{Binding DemoCount, StringFormat='{0} demos of bindings, converters, commands, and more.'}" />
+                        <VerticalStackLayout Grid.Row="1">
+                            <SearchBar Placeholder="Search demos" TextChanged="OnSearchTextChanged" />
+                            <CollectionView ItemsSource="{Binding FilterOptions}"
+                                            HeightRequest="44"
+                                            Margin="-20,0">
+                                <CollectionView.ItemsLayout>
+                                    <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+                                </CollectionView.ItemsLayout>
+                                <CollectionView.ItemTemplate>
+                                    <DataTemplate x:DataType="models:DemoCategory">
+                                        <Label Text="{Binding Name}" />
+                                    </DataTemplate>
+                                </CollectionView.ItemTemplate>
+                            </CollectionView>
+                        </VerticalStackLayout>
+                        <CollectionView Grid.Row="2"
+                                        ItemsSource="{Binding Groups}"
+                                        IsGrouped="True">
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="models:DemoInfo">
+                                    <Label Text="{Binding Title}" />
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                            <CollectionView.EmptyView>
+                                <Label Text="No demos found" />
+                            </CollectionView.EmptyView>
+                        </CollectionView>
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Windows.Input;
+                using Test.Models;
+                public partial class MainPage
+                {
+                    public MainPage() { BindingContext = this; }
+                    public IReadOnlyList<DemoGroup> Groups { get; private set; } = [];
+                    public IReadOnlyList<DemoCategory> FilterOptions { get; } = [];
+                    public int DemoCount => DemoCatalog.Demos.Count;
+                    public ICommand NavigateCommand { get; } = new Command<DemoInfo>(async demo =>
+                    {
+                        await Navigation.PushAsync((Page)Activator.CreateInstance(demo.PageType)!);
+                    });
+                    void OnSearchTextChanged(object sender, TextChangedEventArgs e) { }
+                }
+                public class DetailPage : ContentPage { }
+                """),
+
+            "HslColorSelector" => (
+                "CompiledColorSelectorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.CompiledColorSelectorPage"
+                             x:DataType="local:HslColorViewModel"
+                             Title="Compiled color selector">
+                    <ContentPage.BindingContext>
+                        <local:HslColorViewModel Color="Sienna" />
+                    </ContentPage.BindingContext>
+                    <VerticalStackLayout>
+                        <BoxView Color="{Binding Color}" HeightRequest="160" CornerRadius="16" />
+                        <Label Text="{Binding Name}" />
+                        <Slider Value="{Binding Hue}" />
+                        <Label Text="{Binding Hue, StringFormat='Hue = {0:F2}'}" />
+                        <Slider Value="{Binding Saturation}" />
+                        <Label Text="{Binding Saturation, StringFormat='Saturation = {0:F2}'}" />
+                        <Slider Value="{Binding Luminosity}" />
+                        <Label Text="{Binding Luminosity, StringFormat='Luminosity = {0:F2}'}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class HslColorViewModel { public string Color { get; set; } public string Name { get; set; } public float Hue { get; set; } public float Saturation { get; set; } public float Luminosity { get; set; } }\n"),
+
+            "NamedSliderRotation" => (
+                "BasicXamlBindingPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.BasicXamlBindingPage"
+                             Title="XAML binding">
+                    <VerticalStackLayout>
+                        <Label Text="TEXT"
+                               BindingContext="{x:Reference Name=slider}"
+                               Rotation="{Binding Path=Value}" />
+                        <Slider x:Name="slider" Maximum="360" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class BasicXamlBindingPage { }\n"),
+
+            "ReverseOpacityBinding" => (
+                "ReverseBindingPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.ReverseBindingPage"
+                             Title="Reverse binding">
+                    <VerticalStackLayout>
+                        <Label x:Name="label" Text="TEXT" />
+                        <Slider x:Name="slider"
+                                Value="{Binding Source={x:Reference label}, Path=Opacity}" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class ReverseBindingPage { }\n"),
+
+            "SwitchBoolConverter" => (
+                "SwitchIndicatorsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.SwitchIndicatorsPage"
+                             Title="Switch indicators">
+                    <ContentPage.Resources>
+                        <Color x:Key="YesText">#15803D</Color>
+                        <Color x:Key="NoText">#E11D48</Color>
+                    </ContentPage.Resources>
+                    <VerticalStackLayout>
+                        <Switch x:Name="switch1" />
+                        <Label FontSize="18">
+                            <Label.Text>
+                                <Binding Source="{x:Reference switch1}" Path="IsToggled">
+                                    <Binding.Converter>
+                                        <local:BoolToObjectConverter TrueObject="Of course!" FalseObject="No way!" />
+                                    </Binding.Converter>
+                                </Binding>
+                            </Label.Text>
+                        </Label>
+                        <Switch x:Name="switch2" />
+                        <Label>
+                            <Label.TextColor>
+                                <Binding Source="{x:Reference switch2}" Path="IsToggled">
+                                    <Binding.Converter>
+                                        <local:BoolToObjectConverter TrueObject="{StaticResource YesText}" FalseObject="{StaticResource NoText}" />
+                                    </Binding.Converter>
+                                </Binding>
+                            </Label.TextColor>
+                        </Label>
+                        <Switch x:Name="switch3" />
+                        <Label>
+                            <Label.Style>
+                                <Binding Source="{x:Reference switch3}" Path="IsToggled">
+                                    <Binding.Converter>
+                                        <local:BoolToObjectConverter>
+                                            <local:BoolToObjectConverter.TrueObject>
+                                                <Style TargetType="Label">
+                                                    <Setter Property="Text" Value="Indubitably!" />
+                                                <Setter Property="FontFamily" Value="InterBoldItalic" />
+                                                <Setter Property="FontAttributes" Value="Italic, Bold" />
+                                                </Style>
+                                            </local:BoolToObjectConverter.TrueObject>
+                                            <local:BoolToObjectConverter.FalseObject>
+                                                <Style TargetType="Label">
+                                                    <Setter Property="Text" Value="Maybe later" />
+                                                    <Setter Property="FontFamily" Value="InterRegular" />
+                                                    <Setter Property="FontAttributes" Value="None" />
+                                                </Style>
+                                            </local:BoolToObjectConverter.FalseObject>
+                                        </local:BoolToObjectConverter>
+                                    </Binding.Converter>
+                                </Binding>
+                            </Label.Style>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class BoolToObjectConverter { }\n"),
+
+            "BindingNullFallback" => (
+                "MonkeysPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.MonkeysPage"
+                             Title="Monkeys"
+                             x:DataType="local:MonkeysViewModel">
+                    <ContentPage.Resources>
+                        <x:String x:Key="fallbackImageUrl">red_question_mark.png</x:String>
+                        <x:String x:Key="locationUnknown">Location unknown</x:String>
+                        <x:String x:Key="populationUnknown">Population size unknown</x:String>
+                    </ContentPage.Resources>
+                    <CollectionView ItemsSource="{Binding Monkeys}"
+                                    SelectionMode="Single"
+                                    SelectionChanged="OnCollectionViewSelectionChanged">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <VerticalStackLayout>
+                                    <Image Source="{Binding ImageUrl, TargetNullValue={StaticResource fallbackImageUrl}}" />
+                                    <Label Text="{Binding Name}" />
+                                    <Label Text="{Binding Location, TargetNullValue={StaticResource locationUnknown}}" />
+                                </VerticalStackLayout>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public class Monkey { public string Name { get; set; } public string Location { get; set; } public string ImageUrl { get; set; } }
+                public class MonkeysViewModel
+                {
+                    public System.Collections.Generic.List<Monkey> Monkeys { get; } = new()
+                    {
+                        new Monkey { Name = "Baboon", Location = "Africa & Asia", ImageUrl = "monkey_face.png" }
+                    };
+                }
+                public partial class MonkeysPage
+                {
+                    async void OnCollectionViewSelectionChanged(object sender, SelectionChangedEventArgs e)
+                    {
+                        var page = new MonkeyDetailsPage();
+                        await Navigation.PushAsync(page);
+                    }
+                }
+                public class MonkeyDetailsPage : ContentPage { }
+                """),
+
+            "NamedColorStaticList" => (
+                "CompiledColorListPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.CompiledColorListPage"
+                             Title="Compiled color list">
+                    <Grid>
+                        <CollectionView x:Name="colorCollectionView"
+                                        SelectionMode="Single"
+                                        ItemsSource="{x:Static local:NamedColor.All}">
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate>
+                                    <Label Text="{Binding FriendlyName}" />
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                        <BoxView BindingContext="{Binding Source={x:Reference colorCollectionView}, Path=SelectedItem}"
+                                 Color="{Binding Color}" />
+                    </Grid>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class NamedColor { public static object All { get; } = null!; public string FriendlyName { get; set; } public string Color { get; set; } }\n"),
+
+            "RgbColorSelector" => (
+                "RgbColorSelectorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.RgbColorSelectorPage"
+                             x:DataType="local:RgbColorViewModel"
+                             Title="RGB color selector">
+                    <ContentPage.BindingContext>
+                        <local:RgbColorViewModel Color="Gray" />
+                    </ContentPage.BindingContext>
+                    <ContentPage.Resources>
+                        <local:FloatToIntConverter x:Key="floatToInt" />
+                    </ContentPage.Resources>
+                    <VerticalStackLayout>
+                        <BoxView Color="{Binding Color}" HeightRequest="160" CornerRadius="16" />
+                        <Label Text="{Binding Name}" />
+                        <Slider Value="{Binding Red}" />
+                        <Label Text="{Binding Red, Converter={StaticResource floatToInt}, ConverterParameter=255, StringFormat='Red = {0:X2}'}" />
+                        <Slider Value="{Binding Green}" />
+                        <Label Text="{Binding Green, Converter={StaticResource floatToInt}, ConverterParameter=255, StringFormat='Green = {0:X2}'}" />
+                        <Slider Value="{Binding Blue}" />
+                        <Label>
+                            <Label.Text>
+                                <Binding Path="Blue" StringFormat="Blue = {0:X2}" Converter="{StaticResource floatToInt}">
+                                    <Binding.ConverterParameter>
+                                        <x:Single>255</x:Single>
+                                    </Binding.ConverterParameter>
+                                </Binding>
+                            </Label.Text>
+                        </Label>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class RgbColorViewModel { public string Color { get; set; } public string Name { get; set; } public float Red { get; set; } public float Green { get; set; } public float Blue { get; set; } }\npublic class FloatToIntConverter { }\n"),
+
             "AnimationsHome" => (
                 "MainPage",
                 """
@@ -4357,6 +4958,305 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic partial class AvatarPage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
+            "DecimalKeypadCommands" => (
+                "DecimalKeypadPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.DecimalKeypadPage"
+                             x:DataType="local:DecimalKeypadViewModel">
+                    <VerticalStackLayout>
+                        <Label Text="{Binding Entry}" />
+                        <Button Text="CLEAR" Command="{Binding ClearCommand}" />
+                        <Button Text="{x:Static local:MaterialIcons.Backspace}"
+                                FontFamily="MaterialIcons"
+                                Command="{Binding BackspaceCommand}" />
+                        <Button Text="7" Command="{Binding DigitCommand}" CommandParameter="7" />
+                        <Button Text="." Command="{Binding DigitCommand}" CommandParameter="." />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Windows.Input;
+                public static class MaterialIcons { public const string Backspace = "\ue14a"; }
+                public class DecimalKeypadViewModel : System.ComponentModel.INotifyPropertyChanged
+                {
+                    public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+                    string entry = "0";
+                    public DecimalKeypadViewModel()
+                    {
+                        ClearCommand = new Command(execute: () => { Entry = "0"; RefreshCanExecutes(); });
+                        BackspaceCommand = new Command(
+                            execute: () =>
+                            {
+                                Entry = Entry.Substring(0, Entry.Length - 1);
+                                if (Entry == "") Entry = "0";
+                                RefreshCanExecutes();
+                            },
+                            canExecute: () => Entry.Length > 1 || Entry != "0");
+                        DigitCommand = new Command<string>(
+                            execute: (string arg) =>
+                            {
+                                Entry += arg;
+                                if (Entry.StartsWith("0") && !Entry.StartsWith("0."))
+                                    Entry = Entry.Substring(1);
+                                RefreshCanExecutes();
+                            },
+                            canExecute: (string arg) => !(arg == "." && Entry.Contains(".")));
+                    }
+                    void RefreshCanExecutes() { }
+                    public string Entry
+                    {
+                        get => entry;
+                        private set
+                        {
+                            if (entry != value)
+                            {
+                                entry = value;
+                                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs("Entry"));
+                            }
+                        }
+                    }
+                    public ICommand ClearCommand { get; private set; }
+                    public ICommand BackspaceCommand { get; private set; }
+                    public ICommand DigitCommand { get; private set; }
+                }
+                """),
+
+            "PersonEntryCommands" => (
+                "PersonEntryPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.PersonEntryPage"
+                             x:DataType="local:PersonCollectionViewModel">
+                    <VerticalStackLayout>
+                        <Button Text="New" Command="{Binding NewCommand}" />
+                        <Grid IsEnabled="{Binding IsEditing}">
+                            <Grid BindingContext="{Binding PersonEdit}">
+                                <Entry Text="{Binding Name}" />
+                                <Stepper Value="{Binding Age}" Maximum="100" />
+                                <Entry Text="{Binding Skills}" />
+                            </Grid>
+                        </Grid>
+                        <Button Text="Submit" Command="{Binding SubmitCommand}" />
+                        <Button Text="Cancel" Command="{Binding CancelCommand}" />
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Persons}">
+                            <BindableLayout.EmptyView>
+                                <Label Text="People you submit appear here." />
+                            </BindableLayout.EmptyView>
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate>
+                                    <Label>
+                                        <Label.FormattedText>
+                                            <FormattedString>
+                                                <Span Text="{Binding Name}" />
+                                                <Span Text="{Binding Age, StringFormat=', age {0}'}" />
+                                            </FormattedString>
+                                        </Label.FormattedText>
+                                    </Label>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.ObjectModel;
+                using System.Windows.Input;
+                public class PersonViewModel
+                {
+                    public string Name { get; set; }
+                    public double Age { get; set; }
+                    public string Skills { get; set; }
+                }
+                public class PersonCollectionViewModel
+                {
+                    PersonViewModel personEdit;
+                    bool isEditing;
+                    public PersonCollectionViewModel()
+                    {
+                        NewCommand = new Command(
+                            execute: () =>
+                            {
+                                PersonEdit = new PersonViewModel();
+                                PersonEdit.PropertyChanged += OnPersonEditPropertyChanged;
+                                IsEditing = true;
+                                RefreshCanExecutes();
+                            },
+                            canExecute: () => !IsEditing);
+                        SubmitCommand = new Command(
+                            execute: () =>
+                            {
+                                PersonEdit.PropertyChanged -= OnPersonEditPropertyChanged;
+                                Persons.Add(PersonEdit);
+                                PersonEdit = null;
+                                IsEditing = false;
+                                RefreshCanExecutes();
+                            },
+                            canExecute: () => PersonEdit != null && PersonEdit.Name != null && PersonEdit.Name.Length > 1 && PersonEdit.Age > 0);
+                        CancelCommand = new Command(
+                            execute: () =>
+                            {
+                                PersonEdit.PropertyChanged -= OnPersonEditPropertyChanged;
+                                PersonEdit = null;
+                                IsEditing = false;
+                                RefreshCanExecutes();
+                            },
+                            canExecute: () => IsEditing);
+                    }
+                    void OnPersonEditPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs args) { }
+                    void RefreshCanExecutes() { }
+                    public bool IsEditing { get => isEditing; private set => isEditing = value; }
+                    public PersonViewModel PersonEdit { get => personEdit; set => personEdit = value; }
+                    public ICommand NewCommand { get; private set; }
+                    public ICommand SubmitCommand { get; private set; }
+                    public ICommand CancelCommand { get; private set; }
+                    public ObservableCollection<PersonViewModel> Persons { get; } = new();
+                }
+                """),
+
+            "DeleteEmployeeCommand" => (
+                "FindAncestorPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.FindAncestorPage"
+                             x:DataType="local:PeopleViewModel">
+                    <CollectionView ItemsSource="{Binding Employees}">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Label Text="{Binding Fullname}" />
+                                    <Button Text="Delete"
+                                            Command="{Binding DeleteEmployeeCommand}"
+                                            CommandParameter="{Binding}" />
+                                </Grid>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                using System.Collections.ObjectModel;
+                using System.Windows.Input;
+                public class Person
+                {
+                    public string Forename { get; set; }
+                    public string Surname { get; set; }
+                    public string Fullname => Forename + " " + Surname;
+                }
+                public class PeopleViewModel
+                {
+                    public ObservableCollection<Person> Employees { get; set; }
+                    public ICommand DeleteEmployeeCommand { get; private set; }
+                    public PeopleViewModel()
+                    {
+                        Employees = new ObservableCollection<Person>
+                        {
+                            new Person { Forename = "John", Surname = "Doe" }
+                        };
+                    DeleteEmployeeCommand = new Command((employee) =>
+                        {
+                            Employees.Remove(employee as Person);
+                        });
+                    }
+                }
+                public partial class FindAncestorPage
+                {
+                    public PeopleViewModel DefaultViewModel { get; } = new PeopleViewModel();
+                }
+                """),
+
+            "CardViewExpander" => (
+                "MultiBindingPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             xmlns:controls="clr-namespace:Test.Controls"
+                             x:Class="Test.MultiBindingPage">
+                    <ContentPage.Resources>
+                        <FontImageSource x:Key="PersonIcon" Glyph="{x:Static local:MaterialIcons.Person}" FontFamily="MaterialIcons" Color="White" />
+                        <ControlTemplate x:Key="CardViewExpanderControlTemplate">
+                            <local:Expander IsExpanded="{Binding IsExpanded}" RowDefinitions="Auto,Auto">
+                                <local:Expander.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnTapGestureRecognized" />
+                                </local:Expander.GestureRecognizers>
+                                <Label Text="{Binding CardTitle}" />
+                                <Label Text="{x:Static local:MaterialIcons.ExpandMore}" FontFamily="MaterialIcons" />
+                                <Image Source="{Binding IconImageSource}" WidthRequest="28" HeightRequest="28" />
+                                <Label Text="{Binding CardDescription}" />
+                            </local:Expander>
+                        </ControlTemplate>
+                    </ContentPage.Resources>
+                    <controls:CardViewExpander CardTitle="John Doe"
+                                               CardDescription="Lorem"
+                                               IconImageSource="{StaticResource PersonIcon}"
+                                               ControlTemplate="{StaticResource CardViewExpanderControlTemplate}"
+                                               IsExpanded="True" />
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public static class MaterialIcons { public const string Person = "\ue7fd"; public const string ExpandMore = "\ue5cf"; }
+                public class Expander : Microsoft.Maui.Controls.Grid
+                {
+                    public bool IsExpanded { get; set; }
+                }
+                namespace Test.Controls;
+                public class CardViewExpander : Microsoft.Maui.Controls.ContentView
+                {
+                    public string CardTitle { get; set; }
+                    public string CardDescription { get; set; }
+                    public object IconImageSource { get; set; }
+                    public bool IsExpanded { get; set; }
+                }
+                public class MultiBindingViewModel
+                {
+                    public string Status { get; set; }
+                }
+                """),
+
+            "SeparatorHairline" => (
+                "SelfPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:controls="clr-namespace:Test.Controls"
+                             x:Class="Test.SelfPage">
+                    <VerticalStackLayout>
+                        <controls:Separator />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class SelfPage { }\n"),
+
+            "BoxViewSelfHeight" => (
+                "SquarePage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.SquarePage">
+                    <BoxView Color="#F43F5E"
+                             WidthRequest="200"
+                             HeightRequest="{Binding Source={RelativeSource Self}, Path=WidthRequest}" />
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class SquarePage { }\n"),
+
             "BoxViewFilledRectangle" => (
                 "BoxViewDemoPage",
                 """
@@ -4426,6 +5326,43 @@ public class MauiBehaviorRemigrateContractTests
                 </ContentPage>
                 """,
                 "namespace Test;\npublic partial class AbsoluteLayoutDemoPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "PageScopedImplicitButton" => (
+                "EnableButtonsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             x:Class="Test.EnableButtonsPage"
+                             Title="Enable buttons">
+                    <VerticalStackLayout>
+                        <Button Text="Search" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class EnableButtonsPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "ButtonDisabledChrome" => (
+                "EnableButtonsPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:local="clr-namespace:Test"
+                             x:Class="Test.EnableButtonsPage"
+                             Title="Enable buttons">
+                    <ContentPage.Resources>
+                        <local:IntToBoolConverter x:Key="intToBool" />
+                    </ContentPage.Resources>
+                    <VerticalStackLayout>
+                        <Entry x:Name="entry1" Text="" />
+                        <Button Text="Search"
+                                IsEnabled="{Binding Source={x:Reference entry1}, Path=Text.Length, Converter={StaticResource intToBool}}" />
+                        <Button Text="Locked" IsEnabled="False" />
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic class IntToBoolConverter { }\n"),
 
             "BlazorWebView" => (
                 "BlazorWebViewDemoPage",
@@ -4586,9 +5523,425 @@ public class MauiBehaviorRemigrateContractTests
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 
-        File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml"), xaml);
+            File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml"), xaml);
+            if (subject.Equals("ControlTemplateCard", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "OtherCardPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:controls="clr-namespace:Test.Controls"
+                                 x:Class="Test.OtherCardPage"
+                                 Title="Other">
+                        <ContentPage.Resources>
+                            <ControlTemplate x:Key="CardViewControlTemplate">
+                                <Border Padding="16">
+                                    <Label Text="Page local" />
+                                </Border>
+                            </ControlTemplate>
+                        </ContentPage.Resources>
+                        <VerticalStackLayout>
+                            <controls:CardView CardTitle="Other"
+                                               ControlTemplate="{StaticResource CardViewControlTemplate}" />
+                        </VerticalStackLayout>
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "PeoplePage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:local="clr-namespace:Test"
+                                 xmlns:controls="clr-namespace:Test.Controls"
+                                 x:Class="Test.PeoplePage"
+                                 x:DataType="local:PeopleViewModel"
+                                 Title="Bind to a viewmodel">
+                        <ContentPage.BindingContext>
+                            <local:PeopleViewModel />
+                        </ContentPage.BindingContext>
+                        <ContentPage.Resources>
+                            <ControlTemplate x:Key="CardViewControlTemplate">
+                                <Border Padding="16">
+                                    <Label Text="{Binding CardTitle}" />
+                                    <Button Text="Delete"
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type local:PeopleViewModel}}, Path=DeletePersonCommand}"
+                                            CommandParameter="{Binding CardTitle}" />
+                                </Border>
+                            </ControlTemplate>
+                            <DataTemplate x:Key="PersonTemplate" x:DataType="local:Person">
+                                <controls:CardView BorderColor="#7C5CFF"
+                                                   CardTitle="{Binding Name}"
+                                                   CardDescription="{Binding Description}"
+                                                   ControlTemplate="{StaticResource CardViewControlTemplate}" />
+                            </DataTemplate>
+                        </ContentPage.Resources>
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding People}"
+                                             BindableLayout.ItemTemplate="{StaticResource PersonTemplate}" />
+                    </ContentPage>
+                    """);
+            }
+            if (subject.Equals("DataTemplateHome", StringComparison.Ordinal))
+            {
+                var stylesDir = Path.Combine(mauiDir, "Resources", "Styles");
+                Directory.CreateDirectory(stylesDir);
+                File.WriteAllText(Path.Combine(stylesDir, "Colors.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                        <Color x:Key="Violet">#7C5CFF</Color>
+                    </ResourceDictionary>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "MaterialIcons.cs"),
+                    """
+                    namespace Test;
+                    public static class MaterialIcons
+                    {
+                        public const string Notes = "\ue26c";
+                        public const string ViewList = "\ue8ef";
+                        public const string Widgets = "\ue75e";
+                        public const string AltRoute = "\uf184";
+                    }
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "DemoInfo.cs"),
+                    """
+                    namespace Test.Models;
+                    public record DemoInfo(string Title, string Description, string Glyph, Type Page);
+                    """);
+                foreach (var page in new[] { "WithoutDataTemplatePage", "WithDataTemplatePage", "WithDataTemplatePageFromType", "WithDataTemplateSelectorPage" })
+                {
+                    File.WriteAllText(Path.Combine(mauiDir, page + ".xaml"),
+                        $"""
+                        <?xml version="1.0" encoding="utf-8" ?>
+                        <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                     x:Class="Test.{page}"
+                                     Title="{page}">
+                            <Label Text="{page}" />
+                        </ContentPage>
+                        """);
+                }
+            }
+            if (subject.Equals("DataTemplateLists", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "WithoutDataTemplatePage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:local="clr-namespace:Test"
+                                 x:Class="Test.WithoutDataTemplatePage"
+                                 Title="No data template">
+                        <CollectionView>
+                            <CollectionView.ItemsSource>
+                                <x:Array Type="{x:Type local:Person}">
+                                    <local:Person Name="Steve" Age="21" Location="USA" />
+                                    <local:Person Name="John" Age="37" Location="USA" />
+                                </x:Array>
+                            </CollectionView.ItemsSource>
+                        </CollectionView>
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "WithoutDataTemplatePage.xaml.cs"),
+                    "namespace Test;\npublic partial class WithoutDataTemplatePage : Microsoft.Maui.Controls.ContentPage { }\n");
+                File.WriteAllText(Path.Combine(mauiDir, "PersonView.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:local="clr-namespace:Test"
+                                 x:Class="Test.PersonView"
+                                 x:DataType="local:Person">
+                        <Grid ColumnDefinitions="Auto,0.5*,0.2*,0.3*">
+                            <Border WidthRequest="44" HeightRequest="44" Background="#0D9488">
+                                <Label Text="{x:Static local:MaterialIcons.Person}" FontFamily="MaterialIcons" TextColor="White" />
+                            </Border>
+                            <Label Grid.Column="1" Text="{Binding Name}" FontAttributes="Bold" />
+                            <Label Grid.Column="2" Text="{Binding Age}" />
+                            <Label Grid.Column="3" Text="{Binding Location}" />
+                        </Grid>
+                    </ContentView>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "WithDataTemplatePageFromType.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:local="clr-namespace:Test"
+                                 x:Class="Test.WithDataTemplatePageFromType"
+                                 Title="Template from a type">
+                        <CollectionView>
+                            <CollectionView.ItemsSource>
+                                <x:Array Type="{x:Type local:Person}">
+                                    <local:Person Name="Steve" Age="21" Location="USA" />
+                                </x:Array>
+                            </CollectionView.ItemsSource>
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate>
+                                    <local:PersonView />
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "WithDataTemplatePageFromType.xaml.cs"),
+                    "namespace Test;\npublic partial class WithDataTemplatePageFromType : Microsoft.Maui.Controls.ContentPage { }\n");
+                File.WriteAllText(Path.Combine(mauiDir, "PersonDataTemplateSelector.cs"),
+                    """
+                    namespace Test;
+                    public class PersonDataTemplateSelector : Microsoft.Maui.Controls.DataTemplateSelector
+                    {
+                        public DataTemplate ValidTemplate { get; set; }
+                        public DataTemplate InvalidTemplate { get; set; }
+                        protected override DataTemplate OnSelectTemplate(object item, BindableObject container)
+                        {
+                            return ((Person)item).DateOfBirth.Year >= 1980 ? ValidTemplate : InvalidTemplate;
+                        }
+                    }
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "WithDataTemplateSelectorPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:local="clr-namespace:Test"
+                                 x:Class="Test.WithDataTemplateSelectorPage"
+                                 Title="Template selector">
+                        <ContentPage.Resources>
+                            <DataTemplate x:Key="validPersonTemplate" x:DataType="local:Person">
+                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+                                    <Border Grid.RowSpan="2" WidthRequest="44" HeightRequest="44" Background="#16A34A">
+                                        <Label Text="{x:Static local:MaterialIcons.Check}" FontFamily="MaterialIcons" TextColor="White" />
+                                    </Border>
+                                    <Label Grid.Column="1" Text="{Binding Name}" TextColor="#16A34A" FontAttributes="Bold" />
+                                    <Label Grid.Row="1" Grid.Column="1" Text="{Binding Location}" TextColor="#16A34A" />
+                                    <Label Grid.Column="2" Grid.RowSpan="2" Text="{Binding DateOfBirth, StringFormat='{0:d}'}" VerticalOptions="Center" />
+                                </Grid>
+                            </DataTemplate>
+                            <DataTemplate x:Key="invalidPersonTemplate" x:DataType="local:Person">
+                                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+                                    <Border Grid.RowSpan="2" WidthRequest="44" HeightRequest="44" Background="#F43F5E">
+                                        <Label Text="{x:Static local:MaterialIcons.Close}" FontFamily="MaterialIcons" TextColor="White" />
+                                    </Border>
+                                    <Label Grid.Column="1" Text="{Binding Name}" TextColor="#F43F5E" FontAttributes="Bold" />
+                                    <Label Grid.Row="1" Grid.Column="1" Text="{Binding Location}" TextColor="#F43F5E" />
+                                    <Label Grid.Column="2" Grid.RowSpan="2" Text="{Binding DateOfBirth, StringFormat='{0:d}'}" VerticalOptions="Center" />
+                                </Grid>
+                            </DataTemplate>
+                            <local:PersonDataTemplateSelector x:Key="personDataTemplateSelector"
+                                                              ValidTemplate="{StaticResource validPersonTemplate}"
+                                                              InvalidTemplate="{StaticResource invalidPersonTemplate}" />
+                        </ContentPage.Resources>
+                        <CollectionView ItemTemplate="{StaticResource personDataTemplateSelector}" />
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "WithDataTemplateSelectorPage.xaml.cs"),
+                    """
+                    namespace Test;
+                    public partial class WithDataTemplateSelectorPage : Microsoft.Maui.Controls.ContentPage
+                    {
+                        public WithDataTemplateSelectorPage()
+                        {
+                            var people = new System.Collections.Generic.List<Person>
+                            {
+                                new Person { Name = "Kath", DateOfBirth = new DateTime(1985, 11, 20), Location = "France" },
+                                new Person { Name = "Steve", DateOfBirth = new DateTime(1975, 1, 15), Location = "USA" }
+                            };
+                        }
+                    }
+                    """);
+            }
+            if (subject.Equals("PageScopedImplicitButton", StringComparison.Ordinal) ||
+                subject.Equals("ButtonDisabledChrome", StringComparison.Ordinal))
+            {
+                var stylesDir = Path.Combine(mauiDir, "Resources", "Styles");
+                Directory.CreateDirectory(stylesDir);
+                File.WriteAllText(Path.Combine(stylesDir, "Colors.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                        <Color x:Key="PrimaryLight">#512BD4</Color>
+                        <Color x:Key="PrimaryDark">#A893FF</Color>
+                        <Color x:Key="OnPrimaryLight">#FFFFFF</Color>
+                        <Color x:Key="OnPrimaryDark">#1B0C52</Color>
+                        <Color x:Key="PrimaryContainerLight">#ECE7FF</Color>
+                        <Color x:Key="PrimaryContainerDark">#2D2363</Color>
+                        <Color x:Key="OnPrimaryContainerLight">#2A1077</Color>
+                        <Color x:Key="OnPrimaryContainerDark">#E5DEFF</Color>
+                        <Color x:Key="SurfaceVariantLight">#EFEDF6</Color>
+                        <Color x:Key="SurfaceVariantDark">#2A2737</Color>
+                        <Color x:Key="TextDisabledLight">#B3AEC2</Color>
+                        <Color x:Key="TextDisabledDark">#5A566B</Color>
+                    </ResourceDictionary>
+                    """);
+                File.WriteAllText(Path.Combine(stylesDir, "Styles.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                        <Style x:Key="PrimaryButton" TargetType="Button">
+                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource OnPrimaryLight}, Dark={StaticResource OnPrimaryDark}}" />
+                            <Setter Property="Background" Value="{AppThemeBinding Light={StaticResource PrimaryLight}, Dark={StaticResource PrimaryDark}}" />
+                            <Setter Property="FontSize" Value="16" />
+                            <Setter Property="CornerRadius" Value="14" />
+                            <Setter Property="Padding" Value="20,12" />
+                            <Setter Property="VisualStateManager.VisualStateGroups">
+                                <VisualStateGroupList>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextDisabledLight}, Dark={StaticResource TextDisabledDark}}" />
+                                                <Setter Property="Background" Value="{AppThemeBinding Light={StaticResource SurfaceVariantLight}, Dark={StaticResource SurfaceVariantDark}}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateGroupList>
+                            </Setter>
+                        </Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}" />
+                        <Style x:Key="TonalButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+                            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource OnPrimaryContainerLight}, Dark={StaticResource OnPrimaryContainerDark}}" />
+                            <Setter Property="Background" Value="{AppThemeBinding Light={StaticResource PrimaryContainerLight}, Dark={StaticResource PrimaryContainerDark}}" />
+                        </Style>
+                    </ResourceDictionary>
+                    """);
+            }
+            if (subject.Equals("PageScopedImplicitButton", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "DecimalKeypadPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 x:Class="Test.DecimalKeypadPage"
+                                 Title="Decimal keypad">
+                        <ContentPage.Resources>
+                            <Style TargetType="Button" BasedOn="{StaticResource TonalButton}">
+                                <Setter Property="FontSize" Value="28" />
+                                <Setter Property="HeightRequest" Value="64" />
+                                <Setter Property="Padding" Value="0" />
+                            </Style>
+                        </ContentPage.Resources>
+                        <Button Text="7" />
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "DecimalKeypadPage.xaml.cs"),
+                    "namespace Test;\npublic partial class DecimalKeypadPage : Microsoft.Maui.Controls.ContentPage { }\n");
+            }
+
+            if (subject.Equals("HslColorSelector", StringComparison.Ordinal) ||
+                subject.Equals("RgbColorSelector", StringComparison.Ordinal))
+            {
+                var stylesDir = Path.Combine(mauiDir, "Resources", "Styles");
+                Directory.CreateDirectory(stylesDir);
+                File.WriteAllText(Path.Combine(stylesDir, "Colors.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                        <Color x:Key="PrimaryLight">#512BD4</Color>
+                        <Color x:Key="PrimaryDark">#A893FF</Color>
+                        <Color x:Key="OutlineStrongLight">#948EA8</Color>
+                        <Color x:Key="OutlineStrongDark">#6E6982</Color>
+                    </ResourceDictionary>
+                    """);
+                File.WriteAllText(Path.Combine(stylesDir, "Styles.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                        xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                        <Style TargetType="Slider">
+                            <Setter Property="MinimumTrackColor" Value="{AppThemeBinding Light={StaticResource PrimaryLight}, Dark={StaticResource PrimaryDark}}" />
+                            <Setter Property="MaximumTrackColor" Value="{AppThemeBinding Light={StaticResource OutlineStrongLight}, Dark={StaticResource OutlineStrongDark}}" />
+                            <Setter Property="ThumbColor" Value="{AppThemeBinding Light={StaticResource PrimaryLight}, Dark={StaticResource PrimaryDark}}" />
+                        </Style>
+                    </ResourceDictionary>
+                    """);
+            }
+            if (subject.Equals("DataBindingHome", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "DetailPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 x:Class="Test.DetailPage"
+                                 Title="Detail">
+                        <Label Text="Detail" />
+                    </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "DemoCatalog.cs"),
+                    """
+                    namespace Test.Models;
+                    public class DemoCategory
+                    {
+                        public DemoCategory(string name, string accent) { Name = name; Accent = accent; }
+                        public string Name { get; }
+                        public string Accent { get; }
+                    }
+                    public class DemoInfo
+                    {
+                        public DemoInfo(string title, string description, string glyph, Type pageType, DemoCategory category)
+                        {
+                            Title = title; Description = description; Glyph = glyph; PageType = pageType; Category = category;
+                        }
+                        public string Title { get; }
+                        public string Description { get; }
+                        public string Glyph { get; }
+                        public Type PageType { get; }
+                        public DemoCategory Category { get; }
+                    }
+                    public class DemoGroup : List<DemoInfo>
+                    {
+                        public DemoGroup(DemoCategory category, IEnumerable<DemoInfo> demos) : base(demos) { Category = category; }
+                        public DemoCategory Category { get; }
+                        public string Name => Category.Name;
+                    }
+                    public static class DemoCatalog
+                    {
+                        public static IReadOnlyList<DemoInfo> Demos { get; }
+                        static DemoCatalog()
+                        {
+                            var basics = new DemoCategory("Basic bindings", AccentColor("Blue"));
+                            var compiled = new DemoCategory("Compiled bindings", AccentColor("DeepViolet"));
+                            Demos =
+                            [
+                                new("Code binding", "SetBinding with a BindingContext", MaterialIcons.Code, typeof(DetailPage), basics),
+                                new("Compiled color selector", "x:DataType on the page", MaterialIcons.Bolt, typeof(DetailPage), compiled),
+                            ];
+                        }
+                        static string AccentColor(string key) => key;
+                    }
+                    public static class MaterialIcons
+                    {
+                        public const string Code = "\ue86f";
+                        public const string Bolt = "\uea0b";
+                    }
+                    """);
+            }
+            if (subject.Equals("ControlTemplateHome", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "DetailPage.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 x:Class="Test.DetailPage"
+                                 Title="Detail">
+                        <Label Text="Detail" />
+                    </ContentPage>
+                    """);
+            }
         // Code-behind fixtures (demos / FadeToAsync / RotateToAsync / ColorTo / BugBoard); others write ViewModel.cs.
-        if (subject.Equals("AnimationsHome", StringComparison.Ordinal) ||
+        if (subject.Equals("ControlTemplateHome", StringComparison.Ordinal) ||
+            subject.Equals("ControlTemplateCard", StringComparison.Ordinal) ||
+            subject.Equals("ControlTemplateChrome", StringComparison.Ordinal) ||
+            subject.Equals("AnimationsHome", StringComparison.Ordinal) ||
+            subject.Equals("DataTemplateHome", StringComparison.Ordinal) ||
+            subject.Equals("DataTemplateLists", StringComparison.Ordinal) ||
+            subject.Equals("DataBindingHome", StringComparison.Ordinal) ||
             subject.Equals("FadeToAsync", StringComparison.Ordinal) ||
             subject.Equals("RotateToAsync", StringComparison.Ordinal) ||
             subject.Equals("ColorTo", StringComparison.Ordinal) ||
@@ -4708,6 +6061,23 @@ public class MauiBehaviorRemigrateContractTests
         }
         else
             File.WriteAllText(Path.Combine(mauiDir, pageName.Replace("Page", "ViewModel") + ".cs"), vm);
+
+        if (subject.Equals("CardViewExpander", StringComparison.Ordinal))
+        {
+            File.WriteAllText(Path.Combine(mauiDir, pageName + ".xaml.cs"),
+                """
+                namespace Test;
+                public partial class MultiBindingPage
+                {
+                    void OnTapGestureRecognized(object sender, System.EventArgs e)
+                    {
+                        var expanderGrid = sender as Expander;
+                        expanderGrid.IsExpanded = !expanderGrid.IsExpanded;
+                        expanderGrid.IsVisible = false;
+                    }
+                }
+                """);
+        }
 
         if (subject.Equals("LoginFlowLook", StringComparison.Ordinal))
         {

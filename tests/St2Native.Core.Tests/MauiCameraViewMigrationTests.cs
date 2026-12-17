@@ -52,9 +52,9 @@ public class MauiCameraViewMigrationTests
             var result = MauiMigrator.Migrate(dir, outDir);
             var st = File.ReadAllText(result.GeneratedFiles.First(f => f.Contains("Shared") && f.EndsWith(".st")));
             Assert.DoesNotContain("[Unsupported MAUI control: CameraView]", st);
-            Assert.Contains("Card new", st);
-            Assert.Contains("isPreviewing", st);
-            Assert.Contains("Preview on", st);
+            Assert.Contains("CameraView new", st);
+            Assert.Contains("isPreviewing:", st);
+            Assert.Contains("captureSeq:", st);
             Assert.DoesNotContain(
                 result.Diagnostics,
                 d => d.Severity == MauiDiagnosticSeverity.Gap &&

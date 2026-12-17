@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
 using St2Native.Core.Parsing;
+using St2Native.Core.Workspace;
 
 namespace St2Native.Core.Interpreter;
 
@@ -467,7 +468,8 @@ public class SmalltalkInterpreter
                     widget.OnDismiss = dismissBlock;
                 return widget;
             }
-            if (selector is "bold" or "italic" or "aspectFit" or "searchBar")
+            if (selector is "bold" or "italic" or "aspectFit" or "searchBar" ||
+                BuiltInClassCatalog.IsWidgetFlag(selector))
             {
                 widget.Props[selector] = true;
                 return widget;
@@ -568,6 +570,30 @@ public class SmalltalkInterpreter
                     return dn;
                 return 0.0;
             }
+            if (selector == "asFixed1")
+                return MauiColorSelectorSupport.ToDouble(str).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+            if (selector == "asFixed2")
+                return MauiColorSelectorSupport.ToDouble(str).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+            if (selector == "asHex2")
+                return MauiColorSelectorSupport.AsHex2(str);
+            if (selector == "hslHue")
+                return MauiColorSelectorSupport.HslHue(str);
+            if (selector == "hslSaturation")
+                return MauiColorSelectorSupport.HslSaturation(str);
+            if (selector == "hslLuminosity")
+                return MauiColorSelectorSupport.HslLuminosity(str);
+            if (selector == "rgbRed")
+                return MauiColorSelectorSupport.RgbRed(str);
+            if (selector == "rgbGreen")
+                return MauiColorSelectorSupport.RgbGreen(str);
+            if (selector == "rgbBlue")
+                return MauiColorSelectorSupport.RgbBlue(str);
+            if (selector == "nearestColorName")
+                return MauiColorSelectorSupport.NearestColorName(str);
+            if (selector == "hexFromHsl:saturation:luminosity:" && args.Length == 3)
+                return MauiColorSelectorSupport.HexFromHsl(args[0], args[1], args[2]);
+            if (selector == "hexFromRgb:green:blue:" && args.Length == 3)
+                return MauiColorSelectorSupport.HexFromRgb(args[0], args[1], args[2]);
             // MAUI DoubleToIntConverter — (int)Math.Round(value * ratio).
             if (selector == "doubleToIntRatio:" && args.Length == 1)
             {
@@ -687,6 +713,24 @@ public class SmalltalkInterpreter
             // ControlGallery NamedColor list — FlyoutPageDemo color picker.
             if (selector == "mauiNamedColors")
                 return MauiNamedColorSupport.ColorsAsList();
+            if (selector == "mauiNamedColorCatalog")
+                return MauiNamedColorSupport.CatalogAsList();
+            if (selector == "nowDateTimeDisplay")
+                return DateTime.Now.ToString(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "nowDateTimeTicks")
+                return DateTime.Now.Ticks;
+            if (selector == "nowMonthName")
+                return DateTime.Now.ToString("MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "nowLongDate")
+                return DateTime.Now.ToString("D", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "asTimeSpanC")
+                return FormatTimeSpanC(str);
+            if (selector == "asFixed4")
+                return MauiColorSelectorSupport.ToDouble(str).ToString("F4", System.Globalization.CultureInfo.InvariantCulture);
+            if (selector == "asScientific7")
+                return MauiColorSelectorSupport.ToDouble(str).ToString("E7", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "asGrouped0")
+                return MauiColorSelectorSupport.ToDouble(str).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
             // ControlGallery TabbedPageDemo ItemsSource (Red/Green/Blue/Yellow).
             if (selector == "mauiTabbedNamedColors")
                 return MauiNamedColorSupport.TabbedColorsAsList();
@@ -808,10 +852,20 @@ public class SmalltalkInterpreter
                 return Convert.ToDouble(receiver).ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
             // MAUI StringFormat='{0:F1}' / ControlGallery Slider value label.
             if (selector == "asFixed1")
-                return Convert.ToDouble(receiver).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+                return MauiColorSelectorSupport.ToDouble(receiver).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
             // MAUI StringFormat='{0:F2}' / ControlGallery FlyoutPage RGB/HSL labels.
             if (selector == "asFixed2")
-                return Convert.ToDouble(receiver).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+                return MauiColorSelectorSupport.ToDouble(receiver).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+            if (selector == "asFixed4")
+                return MauiColorSelectorSupport.ToDouble(receiver).ToString("F4", System.Globalization.CultureInfo.InvariantCulture);
+            if (selector == "asScientific7")
+                return MauiColorSelectorSupport.ToDouble(receiver).ToString("E7", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "asGrouped0")
+                return MauiColorSelectorSupport.ToDouble(receiver).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "asTimeSpanC")
+                return FormatTimeSpanC(Convert.ToString(receiver, System.Globalization.CultureInfo.InvariantCulture) ?? "");
+            if (selector == "asHex2")
+                return MauiColorSelectorSupport.AsHex2(receiver);
             // MAUI StringFormat='{0:P0}' / ControlGallery ProgressBar label ("50%").
             if (selector == "asPercent0")
             {
@@ -1443,6 +1497,22 @@ public class SmalltalkInterpreter
         if (left is int or long or double or float or decimal &&
             right is int or long or double or float or decimal)
             return Convert.ToDouble(left) == Convert.ToDouble(right);
+        if (left is Dictionary<object, object?> leftDict && right is Dictionary<object, object?> rightDict)
+        {
+            if (leftDict.Count != rightDict.Count) return false;
+            foreach (var pair in leftDict)
+            {
+                if (!rightDict.TryGetValue(pair.Key, out var other) &&
+                    !rightDict.Keys.Any(k => string.Equals(k?.ToString(), pair.Key?.ToString(), StringComparison.Ordinal)))
+                    return false;
+                var matchKey = rightDict.ContainsKey(pair.Key)
+                    ? pair.Key
+                    : rightDict.Keys.First(k => string.Equals(k?.ToString(), pair.Key?.ToString(), StringComparison.Ordinal));
+                if (!SameValue(pair.Value, rightDict[matchKey]))
+                    return false;
+            }
+            return true;
+        }
         return Equals(left, right);
     }
 
@@ -1793,6 +1863,19 @@ public class SmalltalkInterpreter
     /// Formats a date string as MAUI <c>DateTimeOffset.ToString()</c> for en-US with UTC offset
     /// (e.g. <c>12/31/2026 12:00:00 AM +00:00</c>).
     /// </summary>
+    /// <summary>MAUI TimeSpan ToString("c"): [-][d.]hh:mm:ss[.fffffff].</summary>
+    private static string FormatTimeSpanC(string raw)
+    {
+        TimeSpan span;
+        if (TimeSpan.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, out span) ||
+            TimeSpan.TryParse(raw, System.Globalization.CultureInfo.GetCultureInfo("en-US"), out span))
+            return span.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+        if (DateTime.TryParse(raw, System.Globalization.CultureInfo.GetCultureInfo("en-US"),
+                System.Globalization.DateTimeStyles.None, out var clock))
+            return clock.TimeOfDay.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+        return TimeSpan.Zero.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private static string FormatDateTimeOffsetDisplay(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw))

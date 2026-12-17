@@ -70,6 +70,18 @@ public sealed class MauiXamlNode
     /// <summary>CollectionView/ListView item template root (DataTemplate unwrapped).</summary>
     public MauiXamlNode? ItemTemplate { get; set; }
 
+    /// <summary>DataTemplateSelector InvalidTemplate visual. Valid template stays on <see cref="ItemTemplate"/>.</summary>
+    public MauiXamlNode? InvalidItemTemplate { get; set; }
+
+    /// <summary>Year threshold from <c>DateOfBirth.Year &gt;= N</c> in the selector.</summary>
+    public int? TemplateSelectorMinYear { get; set; }
+
+    /// <summary>Item key holding the birth year, typically <c>dateOfBirthYear</c>.</summary>
+    public string? TemplateSelectorYearKey { get; set; }
+
+    /// <summary>Literal <c>x:Array</c> rows from <c>CollectionView.ItemsSource</c>.</summary>
+    public List<Dictionary<string, string>> StaticItems { get; } = new();
+
     /// <summary>CollectionView.Header visual root.</summary>
     public MauiXamlNode? Header { get; set; }
 
@@ -199,6 +211,20 @@ public sealed record CollectionAddOp(string TargetKey, string ItemExpr) : MauiAc
 
 public sealed record CollectionRemoveAtOp(string TargetKey, string IndexExpr, bool IsLast) : MauiActionOp;
 
+/// <summary>
+/// <c>People.Remove(People.FirstOrDefault(p =&gt; p.Name.Equals(name)))</c> —
+/// drop the first item whose field equals the command parameter.
+/// </summary>
+public sealed record CollectionRemoveMatchingOp(string TargetKey, string FieldKey, string ValueExpr) : MauiActionOp;
+
+/// <summary>
+/// <c>Employees.Remove(employee as Person)</c> — drop the row equal to the command parameter.
+/// </summary>
+public sealed record CollectionRemoveItemOp(string TargetKey, string ValueExpr) : MauiActionOp;
+
+/// <summary>MAUI <c>if (cond) { mutations }</c> that does not return early.</summary>
+public sealed record ConditionalMutationOp(string ConditionExpr, List<MauiActionOp> ThenOps) : MauiActionOp;
+
 public sealed record CollectionClearOp(string TargetKey) : MauiActionOp;
 
 public sealed record GuardReturnIfEmptyOp(string PropertyKey) : MauiActionOp;
@@ -237,6 +263,8 @@ public sealed class MauiCommandInfo
     public bool IsAsync { get; set; }
     public string? ParameterName { get; set; }
     public List<MauiActionOp> Operations { get; } = new();
+    /// <summary>TalkDSL boolean for MAUI <c>Command</c> <c>canExecute</c>. Null when the command always runs.</summary>
+    public string? CanExecuteExpr { get; set; }
     public string SourceFile { get; set; } = string.Empty;
     public int Line { get; set; }
 }
@@ -258,6 +286,11 @@ public sealed class MauiPageInfo
     public string? CodeBehindFilePath { get; set; }
     public string? ExplicitDataType { get; set; }
     public string? ExplicitBindingContextType { get; set; }
+    /// <summary>
+    /// Literal attributes on the XAML BindingContext object
+    /// (e.g. <c>&lt;local:HslColorViewModel Color="Sienna" /&gt;</c>).
+    /// </summary>
+    public Dictionary<string, string> BindingContextAttributes { get; } = new(StringComparer.OrdinalIgnoreCase);
     public MauiXamlNode? RootContent { get; set; }
     public MauiXamlNode? FlyoutContent { get; set; }
     public MauiXamlNode? DetailContent { get; set; }
@@ -265,6 +298,20 @@ public sealed class MauiPageInfo
     public string? FlyoutTitle { get; set; }
     /// <summary>ContentPage.Title from FlyoutPage.Detail (typically "Detail"); drives NavigationPage chrome.</summary>
     public string? DetailTitle { get; set; }
+    /// <summary>ContentPage.Title from the page XAML. Drives NavigationPage chrome.</summary>
+    public string? Title { get; set; }
+    /// <summary>False when <c>NavigationPage.HasNavigationBar</c> is False.</summary>
+    public bool HideNavigationBar { get; set; }
+    /// <summary>XAML root local name, e.g. HeaderFooterPage.</summary>
+    public string? RootElementName { get; set; }
+    /// <summary>StaticResource key of the page ControlTemplate, if any.</summary>
+    public string? ControlTemplateKey { get; set; }
+    /// <summary>HeaderFooterPage.HeaderText baked into the page template.</summary>
+    public string? HeaderText { get; set; }
+    /// <summary>Page is a HeaderFooterPage whose template swaps on Change Theme.</summary>
+    public bool UsesHeaderFooterChrome { get; set; }
+    /// <summary>AccessTemplateElementPage rewrites the footer label after OnApplyTemplate.</summary>
+    public bool RewritesThemeLabel { get; set; }
     public bool IsFlyoutPage { get; set; }
     public string? IsPresentedExpression { get; set; }
     public MauiViewModelInfo? ViewModel { get; set; }
@@ -279,6 +326,12 @@ public sealed class MauiPageInfo
     /// (e.g. Animations MainPage).
     /// </summary>
     public List<MauiDemoEntry> DemoEntries { get; } = new();
+
+    /// <summary>
+    /// Final MVU init defaults from the page emitter. Push/pop shells copy these
+    /// so Live reads the same keys the page view binds.
+    /// </summary>
+    public Dictionary<string, string> ShellSeedDefaults { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Code-behind uses <c>FadeToAsync</c> on an image (Animations FadePage).
@@ -350,7 +403,13 @@ public sealed class MauiPageInfo
 }
 
 /// <summary>One BindableLayout demo row (title, subtitle, destination page type).</summary>
-public sealed record MauiDemoEntry(string Title, string Description, string PageType);
+public sealed record MauiDemoEntry(
+    string Title,
+    string Description,
+    string PageType,
+    string? Glyph = null,
+    string? Accent = null,
+    string? ListName = null);
 
 public sealed class MauiProjectInfo
 {

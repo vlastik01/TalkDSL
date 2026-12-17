@@ -1,3 +1,4 @@
+using St2Native.Core.Migration.Maui;
 using St2Native.Core.Workspace;
 using Xunit;
 
@@ -118,6 +119,21 @@ public class AndroidDeployEmissionTests
             dir.Path, "Generated", "DeployProbe", "KotlinAndroid", "app", "build.gradle.kts"));
         Assert.Contains("ignoreAssetsPattern", appBuildGradle, StringComparison.Ordinal);
         Assert.DoesNotContain("!_*", appBuildGradle, StringComparison.Ordinal);
+        // Existing-mode launch identity: Gradle namespace, Kotlin package, and manifest activity must agree.
+        Assert.Contains("namespace = \"com.talkdsl.generated\"", appBuildGradle, StringComparison.Ordinal);
+        Assert.Contains("applicationId = \"com.talkdsl.", appBuildGradle, StringComparison.Ordinal);
+        var manifest = File.ReadAllText(Path.Combine(
+            dir.Path, "Generated", "DeployProbe", "KotlinAndroid",
+            "app", "src", "main", "AndroidManifest.xml"));
+        Assert.Contains("android:name=\"com.talkdsl.generated.MainActivity\"", manifest, StringComparison.Ordinal);
+        Assert.Contains("package com.talkdsl.generated", activity, StringComparison.Ordinal);
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+        var deployer = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "Deploy", "NativeDeployer.cs"));
+        Assert.Contains("resolve-activity --brief", deployer, StringComparison.Ordinal);
+        Assert.Contains("pidof {appId}", deployer, StringComparison.Ordinal);
+        Assert.Contains("FindOnDiskSt2NativeCliDll", deployer, StringComparison.Ordinal);
         var iosBlazorIndex = Path.Combine(
             dir.Path, "Generated", "DeployProbe", "SwiftIOS",
             "WebAssets", "blazor", "index.html");

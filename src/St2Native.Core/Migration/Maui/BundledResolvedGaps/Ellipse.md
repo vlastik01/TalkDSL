@@ -28,3 +28,4 @@ Ellipse new
 
 - **HOST_PARITY: EllipseShape** — do **not** remigrate as `Card` + `cornerRadius:` (pill look). Use `Ellipse` `fill:` / `stroke:`.
 - Radial StageGlow ellipses may still emit Card + `fillKind: #radial`.
+- Hero banner ellipses emit `Ellipse` inside an `Overlay` with `alignment:`, `verticalAlignment:`, and `margin:`.

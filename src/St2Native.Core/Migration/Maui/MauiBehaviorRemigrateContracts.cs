@@ -31,7 +31,7 @@ public static class MauiBehaviorRemigrateContracts
             []),
         new(
             "CalculatorGridDisplay",
-            ["Overlay new", "equalChildren: true", "fontFamily:"],
+            ["Overlay new", "Grid new", "rowHeights:", "fontFamily:"],
             []),
         new(
             "SetFocusOnEntryCompletedBehavior",
@@ -79,7 +79,7 @@ public static class MauiBehaviorRemigrateContracts
             ["behavior_StatusBarBehavior"]),
         new(
             "Slider",
-            ["Slider new", "min:", "max:", "value:"],
+            ["Slider new", "min:", "max:", "value:", "foregroundColor: #blue"],
             []),
         new(
             "SliderValueLabel",
@@ -916,6 +916,55 @@ public static class MauiBehaviorRemigrateContracts
             ],
             []),
         new(
+            "ControlTemplateHome",
+            [
+                "TemplateBinding",
+                "RelativeSource binding",
+                "ContentPresenter",
+                "Change template at runtime",
+                "#7C5CFF",
+                "#0D9488",
+                "fontFamily: 'MaterialIcons'",
+                "columnWidths: 'auto,*,auto'",
+                "color: '#6B6682'; alignment: #center; margin: '0,0,-5,0'",
+                "#pushPage",
+                "hidesNavBar:",
+                "Control templates",
+                "Ellipse new",
+                "#1AFFFFFF",
+                "#12FFFFFF",
+                "width: 240",
+                "Overlay new",
+                "alignment: #start"
+            ],
+            ["pushPage", "pop"]),
+        new(
+            "ControlTemplateCard",
+            [
+                "John Doe",
+                "man.png",
+                "Jane Doe",
+                "dotnet_bot.png",
+                "shadowRadius: 16",
+                "shadowColor:",
+                "Page local",
+                "deletePerson",
+                "(item at: #name)"
+            ],
+            []),
+        new(
+            "ControlTemplateChrome",
+            [
+                "MyApp",
+                "spacing: 0",
+                "underline",
+                "#openUrl",
+                "learn.microsoft.com",
+                "Change Theme",
+                "#changeTheme"
+            ],
+            ["changeTheme"]),
+        new(
             "AnimationsHome",
             [
                 "backgroundBrushStart:",
@@ -1111,14 +1160,17 @@ public static class MauiBehaviorRemigrateContracts
                 "#navigateButtonClicked",
                 "Jane Doe",
                 "#stack ->",
-                "applyToScroll:"
+                "applyToScroll:",
+                "DockPanel new",
+                "fillHeight: true",
+                "dock: #top"
             ],
             ["navigateButtonClicked", "pop"]),
         new(
             "LoginFlowLook",
             [
                 "isPassword: true",
-                "HorizontalStack new",
+                "DockPanel new",
                 "USERNAME",
                 "NAVIGATIONPAGE",
                 "Demo account: Xamarin / password",
@@ -1247,6 +1299,199 @@ public static class MauiBehaviorRemigrateContracts
             ],
             []),
         new(
+            "DecimalKeypadCommands",
+            [
+                "beginsWith:",
+                "copyFrom:",
+                "enabled:",
+                "\ue14a",
+                "#backspace",
+                "#digit"
+            ],
+            ["clear", "backspace", "digit"]),
+        new(
+            "PersonEntryCommands",
+            [
+                "addImmutable:",
+                "enabled:",
+                ", age ",
+                "People you submit appear here."
+            ],
+            ["new", "submit", "cancel"]),
+        new(
+            "DeleteEmployeeCommand",
+            [
+                "John Doe",
+                "select:",
+                "#deleteEmployee",
+                "#value -> item"
+            ],
+            ["deleteEmployee"]),
+        new(
+            "CardViewExpander",
+            [
+                "John Doe",
+                "cardVisible",
+                "hideCardVisible",
+                "visible:",
+                "\ue7fd"
+            ],
+            []),
+        new(
+            "SeparatorHairline",
+            [
+                "height: 1",
+                "#E3E0EC"
+            ],
+            []),
+        new(
+            "BoxViewSelfHeight",
+            [
+                "width: 200",
+                "height: 200",
+                "#F43F5E"
+            ],
+            []),
+        new(
+            "DataTemplateHome",
+            [
+                "Data templates",
+                "#pushPage",
+                "No data template",
+                "Inline template",
+                "Template from a type",
+                "Template selector",
+                "#7C5CFF",
+                "\ue26c",
+                "\ue8ef",
+                "\ue75e",
+                "\uf184",
+                "fontFamily: 'MaterialIcons'"
+            ],
+            []),
+        new(
+            "DataTemplateLists",
+            [
+                "'Steve'",
+                "'John'",
+                "columnWidths: 'auto,0.5*,0.2*,0.3*'",
+                "fontFamily: 'InterBold'",
+                "\ue7fd",
+                "#0D9488",
+                "itemRows:",
+                "dateOfBirthYear",
+                "11/20/1985",
+                ">= 1980",
+                "#16A34A",
+                "#F43F5E",
+                "Kath",
+                "France",
+                "rowSpan: 2",
+                "columnWidths: 'auto,*,auto'",
+                "#items -> #( 'Steve' 'John' )"
+            ],
+            []),
+        new(
+            "DataBindingHome",
+            [
+                "demos of bindings",
+                "orientation: #horizontal",
+                "horizontalScrollBarVisibility: #never",
+                "demoFilterChips:",
+                "demoGallery:",
+                "applyDemoFilter:",
+                "#searchDemos",
+                "#selectDemoFilter",
+                "#pushPage",
+                "Code binding",
+                "Basic bindings",
+                "#demoCount -> 2",
+                "#selectedFilter -> 'All'",
+                "No demos found",
+                "fontFamily: 'MaterialIcons'"
+            ],
+            ["searchDemos", "selectDemoFilter"]),
+        new(
+            "HslColorSelector",
+            [
+                "Card new",
+                "backgroundColor: (model at: #color)",
+                "#name -> 'Sienna'",
+                "hexFromHsl: (msg at: #value) saturation:",
+                "nearestColorName",
+                "asFixed2",
+                "Hue = ",
+                "Light=#512BD4",
+                "Light=#948EA8"
+            ],
+            ["setHue", "setSaturation", "setLuminosity"]),
+        new(
+            "RgbColorSelector",
+            [
+                "Card new",
+                "backgroundColor: (model at: #color)",
+                "#name -> 'Gray'",
+                "hexFromRgb: (msg at: #value) green:",
+                "nearestColorName",
+                "asHex2",
+                "doubleToIntRatio: 255",
+                "Blue = ",
+                "Light=#512BD4",
+                "Light=#948EA8"
+            ],
+            ["setRed", "setGreen", "setBlue"]),
+        new(
+            "NamedSliderRotation",
+            [
+                "rotation: (model at: #sliderValue)",
+                "max: 360",
+                "#setSliderValue",
+                "#sliderValue -> 0"
+            ],
+            ["setSliderValue"]),
+        new(
+            "ReverseOpacityBinding",
+            [
+                "#opacity -> 1",
+                "opacity: (model at: #opacity)",
+                "value: (model at: #opacity)",
+                "#setOpacity"
+            ],
+            ["setOpacity"]),
+        new(
+            "SwitchBoolConverter",
+            [
+                "isOn: (model at: #switch1)",
+                "Of course!",
+                "No way!",
+                "#setSwitch1",
+                "#15803D",
+                "#E11D48",
+                "Indubitably!",
+                "InterBoldItalic",
+                "InterRegular",
+                "italic:"
+            ],
+            ["setSwitch1", "setSwitch2", "setSwitch3"]),
+        new(
+            "BindingNullFallback",
+            [
+                "Location unknown",
+                "red_question_mark.png",
+                "Baboon",
+                "#collectionViewSelectionChanged"
+            ],
+            ["collectionViewSelectionChanged"]),
+        new(
+            "NamedColorStaticList",
+            [
+                "mauiNamedColorCatalog",
+                "friendlyName",
+                "#collectionViewSelectionChanged",
+                "backgroundColor: (model at: #color)"
+            ],
+            ["collectionViewSelectionChanged"]),
+        new(
             "BoxViewFilledRectangle",
             [
                 "Card new",
@@ -1275,6 +1520,26 @@ public static class MauiBehaviorRemigrateContracts
                 "layoutBounds:",
                 "layoutFlags: #positionProportional",
                 "AbsoluteLayout"
+            ],
+            []),
+        new(
+            "PageScopedImplicitButton",
+            [
+                "text: 'Search'",
+                "Light=#512BD4",
+                "fontSize: 28",
+                "Light=#ECE7FF"
+            ],
+            []),
+        new(
+            "ButtonDisabledChrome",
+            [
+                "enabled: false",
+                "disabledBackgroundColor:",
+                "disabledForegroundColor:",
+                "#EFEDF6",
+                "#B3AEC2",
+                "asIntToBool"
             ],
             []),
         new(

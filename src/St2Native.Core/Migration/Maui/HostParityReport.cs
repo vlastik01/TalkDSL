@@ -251,7 +251,49 @@ public static class HostParityReport
             "Live Avalonia WrapPanel; Swift LazyVGrid adaptive; Kotlin TalkDSLWrapStack.",
             "HOST_PARITY: WrapStackLayout",
             "HOST_PARITY: WrapStackLayout",
-            "HOST_PARITY: WrapStackLayout")
+            "HOST_PARITY: WrapStackLayout"),
+        new(
+            "LabelUnderline",
+            "MAUI TextDecorations=Underline and HyperlinkLabel draw a line under the caption. " +
+            "Live sets TextDecorations.Underline. Swift uses Text.underline(). " +
+            "Kotlin sets TextDecoration.Underline.",
+            "HOST_PARITY: LabelUnderline",
+            "HOST_PARITY: LabelUnderline",
+            "HOST_PARITY: LabelUnderline"),
+        new(
+            "WidgetEnabled",
+            "MAUI IsEnabled and Command CanExecute disable the control. " +
+            "Live ignores taps when enabled: false and paints disabledBackgroundColor / disabledForegroundColor. " +
+            "Swift disables the Button and uses those Disabled VisualState colors. Kotlin sets enabled and disabledContainerColor.",
+            "HOST_PARITY: WidgetEnabled",
+            "HOST_PARITY: WidgetEnabled",
+            "HOST_PARITY: WidgetEnabled"),
+        new(
+            "SliderAccentTrack",
+            "MAUI Slider MinimumTrackColor / ThumbColor paint the filled track and thumb; MaximumTrackColor paints the rest. " +
+            "Live ApplyMauiSliderChrome sets Fluent SliderTrackValueFill / SliderThumbBackground / SliderTrackFill and thickens the track toward the MAUI bar. " +
+            "SwiftUI.Slider uses .tint. Kotlin SliderDefaults uses accent and maxTrack.",
+            "HOST_PARITY: SliderAccentTrack",
+            "HOST_PARITY: SliderAccentTrack",
+            "HOST_PARITY: SliderAccentTrack"),
+        new(
+            "GridSpanAutoColumn",
+            "A Grid child with rowSpan still sizes Auto columns. " +
+            "Live GridSpanSlot reports the child's width and zero height. " +
+            "Kotlin Auto columns include colSpan==1 children even when rowSpan > 1. " +
+            "Swift auto tracks keep the fallback width used by row-spanning cells.",
+            "HOST_PARITY: GridSpanAutoColumn",
+            "HOST_PARITY: GridSpanAutoColumn",
+            "HOST_PARITY: GridSpanAutoColumn"),
+        new(
+            "WidgetRotationScale",
+            "MAUI Rotation and Scale apply to labels and other views, not only images. " +
+            "Live ApplyWidgetTransform composes ScaleTransform and RotateTransform. " +
+            "Swift uses scaleEffect and rotationEffect. " +
+            "Kotlin wraps the widget in graphicsLayer rotationZ / scaleX / scaleY.",
+            "HOST_PARITY: WidgetRotationScale",
+            "HOST_PARITY: WidgetRotationScale",
+            "HOST_PARITY: WidgetRotationScale")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

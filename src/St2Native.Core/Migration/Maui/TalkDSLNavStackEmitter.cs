@@ -139,12 +139,14 @@ internal static class TalkDSLNavStackEmitter
             appSb.AppendLine($"        #{p.Key} -> [ {p.Page.AppClassName} new view: model dispatch: dispatch ].");
         appSb.AppendLine($"        #_ -> [ {pages[0].Page.AppClassName} new view: model dispatch: dispatch ]");
         appSb.AppendLine("    }.");
-        appSb.AppendLine("    ^ VerticalStack new");
+        // Dock the bar and give the page the remaining height so star rows pin footers.
+        appSb.AppendLine("    ^ DockPanel new");
         appSb.AppendLine("        spacing: 0;");
+        appSb.AppendLine("        fillHeight: true;");
         appSb.AppendLine("        pageKey: page;");
         appSb.AppendLine("        backgroundColor: '#F6F5FA';");
         appSb.AppendLine("        userAppTheme: #light;");
-        appSb.AppendLine($"        add: (self navBar: model dispatch: dispatch);");
+        appSb.AppendLine("        add: ((self navBar: model dispatch: dispatch) dock: #top; yourself);");
         appSb.AppendLine("        add: (NavStackChrome applyToScroll: body model: model);");
         appSb.AppendLine("        yourself");
         appSb.AppendLine("]");

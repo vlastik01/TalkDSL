@@ -26,6 +26,6 @@ Zero-size placeholders (`HeightRequest="0"`) stay `Spacer` so Auto grid rows sta
 
 ## Host / emitter notes
 
-- `HasSolidBoxFill` treats any `Color` attribute as a fill (including StaticResource markup).
+- `HasSolidBoxFill` treats any `Color` attribute or `{Binding Color}` as a fill (including StaticResource markup). Bound color selectors emit `backgroundColor: (model at: #color)`.
 - Live/desktop `Spacer` also honors `backgroundColor:` + size when present (legacy emits).
 - Do not leave ControlGallery BoxViewDemo as a colorless Spacer.

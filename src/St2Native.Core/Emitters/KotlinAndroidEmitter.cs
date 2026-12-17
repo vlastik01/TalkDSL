@@ -28,6 +28,11 @@ public static class KotlinAndroidEmitter
         var appId = standalone
             ? StandaloneKotlinBrand.AppIdFor(projectName)
             : "com.talkdsl." + Sanitize(projectName);
+        // Gradle namespace is the Android component package. `.MainActivity` in the
+        // manifest resolves against this value, so it must match the Kotlin package.
+        var androidNamespace = standalone
+            ? StandaloneKotlinBrand.PackageFor(projectName)
+            : "com.talkdsl.generated";
         var pkgRel = standalone
             ? StandaloneKotlinBrand.JavaSourceRelativePath(projectName)
             : Path.Combine("com", "talkdsl", "generated");
@@ -76,12 +81,14 @@ public static class KotlinAndroidEmitter
             Path.Combine(srcDir, "MainActivity.kt"),
             MaybeScrub(EmitMainActivity(entryClass, projectName, viewModelHost)));
         File.WriteAllText(Path.Combine(srcDir, "ComposeWidgets.kt"), MaybeScrub(EmitComposeWidgets()));
-        File.WriteAllText(Path.Combine(androidDir, "app", "src", "main", "AndroidManifest.xml"), EmitManifest(appId));
+        File.WriteAllText(
+            Path.Combine(androidDir, "app", "src", "main", "AndroidManifest.xml"),
+            EmitManifest(androidNamespace));
         File.WriteAllText(Path.Combine(androidDir, "app", "src", "main", "res", "values", "strings.xml"),
             $"<resources><string name=\"app_name\">{EscapeXml(projectName)}</string></resources>\n");
         File.WriteAllText(Path.Combine(androidDir, "settings.gradle.kts"), EmitSettings(projectName));
         File.WriteAllText(Path.Combine(androidDir, "build.gradle.kts"), EmitRootBuild());
-        File.WriteAllText(Path.Combine(androidDir, "app", "build.gradle.kts"), MaybeScrub(EmitAppBuild(appId, viewModelHost)));
+        File.WriteAllText(Path.Combine(androidDir, "app", "build.gradle.kts"), MaybeScrub(EmitAppBuild(appId, androidNamespace, viewModelHost)));
         File.WriteAllText(Path.Combine(androidDir, "gradle.properties"),
             "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nkotlin.code.style=official\n");
         WriteLocalProperties(androidDir, scrubBanner: standalone);
@@ -338,7 +345,7 @@ include("":app"")
 }
 ";
 
-    private static string EmitAppBuild(string appId, bool viewModelHost = false)
+    private static string EmitAppBuild(string appId, string androidNamespace, bool viewModelHost = false)
     {
         var vmDeps = viewModelHost
             ? "    implementation(\"androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7\")\n"
@@ -352,7 +359,7 @@ include("":app"")
 }}
 
 android {{
-    namespace = ""com.talkdsl.generated""
+    namespace = ""{androidNamespace}""
     compileSdk = 35
 
     defaultConfig {{
@@ -408,7 +415,7 @@ dependencies {{
 ";
     }
 
-    private static string EmitManifest(string appId) => $@"<?xml version=""1.0"" encoding=""utf-8""?>
+    private static string EmitManifest(string androidNamespace) => $@"<?xml version=""1.0"" encoding=""utf-8""?>
 <manifest xmlns:android=""http://schemas.android.com/apk/res/android"">
     <uses-permission android:name=""android.permission.INTERNET"" />
     <application
@@ -418,7 +425,7 @@ dependencies {{
         android:usesCleartextTraffic=""true""
         android:theme=""@android:style/Theme.Material.Light.NoActionBar"">
         <activity
-            android:name="".MainActivity""
+            android:name=""{androidNamespace}.MainActivity""
             android:exported=""true""
             android:windowSoftInputMode=""adjustResize"">
             <intent-filter>
@@ -798,6 +805,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -1412,8 +1420,20 @@ fun RenderWidget(node: TalkDSLWidget, onChanged: () -> Unit) {
     val animSpec = node.prop(""animate"")
     val animKey = animKeyRaw?.let { ssKeyString(it) }
     val handledByRootNav = LocalTalkDSLRootNavHandled.current && animKey == ""navPage""
+    // HOST_PARITY: WidgetRotationScale — MAUI Rotation/Scale. Image keeps its own rotate.
+    val widgetRot = if (node.kind == ""Image"" || node.kind == ""ImageButton"") 0.0 else node.doubleProp(""rotation"", 0.0)
+    val widgetScale = if (node.kind == ""Image"" || node.kind == ""ImageButton"" || node.prop(""scale"") == null) 1.0 else node.doubleProp(""scale"", 1.0)
+    val transformChrome = animKey == null && (widgetRot != 0.0 || widgetScale != 1.0)
     if (animKey != null && animSpec != null && !handledByRootNav) {
         TalkDSLAnimChrome(animKey, animSpec) {
+            RenderWidgetBody(node, onChanged)
+        }
+    } else if (transformChrome) {
+        Box(Modifier.graphicsLayer {
+            rotationZ = widgetRot.toFloat()
+            scaleX = widgetScale.toFloat()
+            scaleY = widgetScale.toFloat()
+        }) {
             RenderWidgetBody(node, onChanged)
         }
     } else {
@@ -1503,7 +1523,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val stroke = parseComposeColor(node.colorProp(""stroke"") ?: node.colorProp(""borderColor""))
             var thick = node.doubleProp(""strokeThickness"", node.doubleProp(""borderThickness"", 0.0))
             if (stroke != null && thick <= 0.0) thick = 4.0
-            Canvas(modifier = Modifier.width(ew).height(eh)) {
+            Canvas(modifier = Modifier.width(ew).height(eh).then(node.marginMod())) {
                 val inset = (thick.dp.toPx() / 2f)
                 if (fill != null) {
                     drawOval(color = fill, topLeft = Offset(inset, inset), size = Size(size.width - inset * 2, size.height - inset * 2))
@@ -2448,6 +2468,8 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val sideDocked = dockEdge.contains(""left"") || dockEdge.contains(""right"")
             val stretchLabel = !wrapPass && !overlayCentered && !sideDocked && textAlign != TextAlign.Start
             val onTap = node.prop(""onTap"")
+            // HOST_PARITY: LabelUnderline
+            val underline = node.boolProp(""underline"")
             val vAlignRaw = node.stringProp(""verticalAlignment"").lowercase()
             if (inGridCell) {
                 val cellAlign = when {
@@ -2492,7 +2514,8 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         textAlign = textAlign,
                         maxLines = if (node.prop(""maxLines"") != null) node.doubleProp(""maxLines"", 1.0).toInt().coerceAtLeast(1) else Int.MAX_VALUE,
                         softWrap = node.prop(""maxLines"") == null,
-                        overflow = TextOverflow.Clip
+                        overflow = TextOverflow.Clip,
+                        textDecoration = if (underline) TextDecoration.Underline else TextDecoration.None
                     )
                 }
             } else {
@@ -2522,6 +2545,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 maxLines = if (node.prop(""maxLines"") != null) node.doubleProp(""maxLines"", 1.0).toInt().coerceAtLeast(1) else Int.MAX_VALUE,
                 softWrap = node.prop(""maxLines"") == null,
                 overflow = TextOverflow.Clip,
+                textDecoration = if (underline) TextDecoration.Underline else TextDecoration.None,
                 modifier = labelMod
             )
             }
@@ -2619,6 +2643,8 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 ?: Color(0xFF007AFF)
             val transparent = bg == null || bg.alpha < 0.05f
             val onTap = node.prop(""onTap"")
+            // HOST_PARITY: WidgetEnabled
+            val buttonEnabled = node.prop(""enabled"")?.let { ssBool(it) } ?: true
             val shape = RoundedCornerShape(node.doubleProp(""cornerRadius"", if (transparent) 0.0 else 8.0).dp)
             // padding may be '20,0' (Play again) — use PaddingValues from the same parser as marginMod.
             val padValues = node.paddingValues(default = 8f)
@@ -2698,14 +2724,22 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val strokeW = node.doubleProp(""borderThickness"", 0.0)
             val outlined = if (stroke != null && strokeW > 0.0)
                 Modifier.border(strokeW.dp, stroke, shape) else Modifier
+            // HOST_PARITY: WidgetEnabled — Disabled VisualState fill and caption.
+            val disabledBg = parseComposeColor(node.colorProp(""disabledBackgroundColor""))
+            val disabledFg = parseComposeColor(node.colorProp(""disabledForegroundColor"")) ?: fg
             if (transparent) {
                 TextButton(
                     onClick = {
                         if (onTap != null) ssCallBlock(onTap)
                         onChanged()
                     },
+                    enabled = buttonEnabled,
                     modifier = buttonMod.then(outlined),
-                    contentPadding = padValues
+                    contentPadding = padValues,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = fg,
+                        disabledContentColor = disabledFg
+                    )
                 ) { buttonBody() }
             } else {
                 Button(
@@ -2713,11 +2747,14 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                         if (onTap != null) ssCallBlock(onTap)
                         onChanged()
                     },
+                    enabled = buttonEnabled,
                     modifier = buttonMod,
                     contentPadding = padValues,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = bg ?: Color(0xFF512BD4),
-                        contentColor = fg
+                        contentColor = fg,
+                        disabledContainerColor = disabledBg ?: (bg ?: Color(0xFF512BD4)),
+                        disabledContentColor = disabledFg
                     ),
                     shape = shape
                 ) { buttonBody() }
@@ -3188,11 +3225,14 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             )
         }
         ""Slider"" -> {
+            // HOST_PARITY: SliderAccentTrack — MAUI MinimumTrackColor / ThumbColor / MaximumTrackColor.
             val min = node.doubleProp(""min"", 0.0).toFloat()
             val max = node.doubleProp(""max"", 1.0).toFloat().coerceAtLeast(min)
             val value = node.doubleProp(""value"", min.toDouble()).toFloat().coerceIn(min, max)
             val accent = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
                 ?: Color(0xFF512BD4)
+            val maxTrack = parseComposeColor(node.colorProp(""backgroundColor""))
+                ?: Color(0xFFD5D1E0)
             val onChange = node.prop(""onChange"")
             Slider(
                 value = value,
@@ -3214,14 +3254,14 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(1.5.dp))
-                            .background(Color(0xFFD5D1E0))
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(maxTrack)
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(frac)
-                                .height(3.dp)
+                                .height(4.dp)
                                 .background(accent)
                         )
                     }
@@ -3229,7 +3269,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 colors = SliderDefaults.colors(
                     thumbColor = accent,
                     activeTrackColor = accent,
-                    inactiveTrackColor = Color(0xFFD5D1E0)
+                    inactiveTrackColor = maxTrack
                 )
             )
         }
@@ -4674,6 +4714,7 @@ private fun TalkDSLGrid(node: TalkDSLWidget, onChanged: () -> Unit) {
             CellSpec(idx, child, r, c, rs, cs)
         }
 
+        // HOST_PARITY: GridSpanAutoColumn — Auto columns include row-spanning children (colSpan==1).
         // Pass 1: Column widths (FIXED, AUTO from colSpan==1 children, STAR from remaining width).
         val colWidths = IntArray(colCount)
         var fixedAutoW = 0
@@ -4816,10 +4857,16 @@ private fun TalkDSLGrid(node: TalkDSLWidget, onChanged: () -> Unit) {
             val ch = spanHeight(cell.row, cell.rowSpan)
             val hasExplicitW = cell.child.prop(""width"") != null
             val hasExplicitH = cell.child.prop(""height"") != null
+            val align = cell.child.stringProp(""alignment"").trimStart('#').lowercase()
+            val valign = cell.child.stringProp(""verticalAlignment"").trimStart('#').lowercase()
+            val hugW = align.contains(""start"") || align.contains(""end"") || align.contains(""center"") ||
+                align.contains(""left"") || align.contains(""right"") || align.contains(""lead"") || align.contains(""trail"")
+            val hugH = valign.contains(""top"") || valign.contains(""bottom"") || valign.contains(""center"") ||
+                valign.contains(""start"") || valign.contains(""end"") || valign.contains(""middle"")
             val childConstraints = Constraints(
-                minWidth = if (hasExplicitW) 0 else cw,
+                minWidth = if (hasExplicitW || hugW) 0 else cw,
                 maxWidth = cw,
-                minHeight = if (hasExplicitH) 0 else ch,
+                minHeight = if (hasExplicitH || hugH) 0 else ch,
                 maxHeight = ch
             )
             val placeables = subcompose(""cell_${cell.idx}"") {
@@ -4845,9 +4892,23 @@ private fun TalkDSLGrid(node: TalkDSLWidget, onChanged: () -> Unit) {
                 val y0 = rowOffsets[cell.row]
                 val hasExplicitW = cell.child.prop(""width"") != null
                 val hasExplicitH = cell.child.prop(""height"") != null
+                val align = cell.child.stringProp(""alignment"").trimStart('#').lowercase()
+                val valign = cell.child.stringProp(""verticalAlignment"").trimStart('#').lowercase()
                 placeables.forEach { p ->
-                    val dx = if (hasExplicitW) ((cw - p.width) / 2).coerceAtLeast(0) else 0
-                    val dy = if (hasExplicitH) ((ch - p.height) / 2).coerceAtLeast(0) else 0
+                    val dx = when {
+                        align.contains(""end"") || align.contains(""right"") || align.contains(""trail"") ->
+                            (cw - p.width).coerceAtLeast(0)
+                        align.contains(""center"") || align.contains(""middle"") || (hasExplicitW && align.isBlank()) ->
+                            ((cw - p.width) / 2).coerceAtLeast(0)
+                        else -> 0
+                    }
+                    val dy = when {
+                        valign.contains(""bottom"") || valign.contains(""end"") ->
+                            (ch - p.height).coerceAtLeast(0)
+                        valign.contains(""center"") || valign.contains(""middle"") || (hasExplicitH && valign.isBlank()) ->
+                            ((ch - p.height) / 2).coerceAtLeast(0)
+                        else -> 0
+                    }
                     p.placeRelative(x0 + dx, y0 + dy)
                 }
             }

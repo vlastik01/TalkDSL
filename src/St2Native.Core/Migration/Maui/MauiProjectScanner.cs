@@ -25,7 +25,11 @@ public static class MauiProjectScanner
     /// Animations MainPage-style <c>new("Title", "Desc", glyph, typeof(FadePage))</c> DemoInfo rows.
     /// </summary>
     private static readonly Regex DemoInfoCtorRegex = new(
-        @"new\s*\(\s*""(?<title>[^""]+)""\s*,\s*""(?<desc>[^""]*)""\s*,\s*[^,]+,\s*typeof\s*\(\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?<page>[A-Za-z_][A-Za-z0-9_]*)\s*\)\s*\)",
+        @"new\s*\(\s*""(?<title>[^""]+)""\s*,\s*""(?<desc>[^""]*)""\s*,\s*(?:MaterialIcons\.)?(?:""(?<glyphLit>[^""]*)""|(?<glyph>[A-Za-z_][A-Za-z0-9_]*))\s*,\s*typeof\s*\(\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?<page>[A-Za-z_][A-Za-z0-9_]*)\s*\)(?:\s*,\s*(?<accent>[A-Za-z_][A-Za-z0-9_.]*))?",
+        RegexOptions.Compiled);
+
+    private static readonly Regex DemoListRegex = new(
+        @"IReadOnlyList\s*<\s*DemoInfo\s*>\s+(?<list>[A-Za-z_][A-Za-z0-9_]*)\s*\{[^}]*\}\s*=\s*\[(?<body>[\s\S]*?)\]\s*;",
         RegexOptions.Compiled);
 
     public static MauiProjectInfo Scan(string mauiProjectDir)
@@ -135,6 +139,12 @@ public static class MauiProjectScanner
             var parsed = MauiXamlParser.ParsePage(xamlFile, rel, project.Diagnostics);
             if (parsed is null)
                 continue;
+            // Template-only page bases (HeaderFooterPage) are chrome, not a navigation destination.
+            var relNorm = rel.Replace('\\', '/');
+            if (parsed.RootContent is null &&
+                (relNorm.StartsWith("Controls/", StringComparison.OrdinalIgnoreCase) ||
+                 relNorm.Contains("/Controls/", StringComparison.OrdinalIgnoreCase)))
+                continue;
 
             var codeBehind = xamlFile + ".cs";
             if (File.Exists(codeBehind))
@@ -205,8 +215,15 @@ public static class MauiProjectScanner
                     null,
                     page.PageName,
                     $"No matching ViewModel found for '{page.PageName}'. Synthesizing MVU model keys from XAML bindings."));
+                page.ViewModel = new MauiViewModelInfo
+                {
+                    ClassName = page.PageName + "ViewModel",
+                    FilePath = page.CodeBehindFilePath ?? page.XamlFilePath
+                };
             }
         }
+
+        HarvestSharedDemoCatalog(project);
 
         // Resolve entry: prefer AppShell routes that have migrated XAML (code-only WelcomePage is skipped).
         ResolveEntryPage(project);
@@ -214,12 +231,16 @@ public static class MauiProjectScanner
         // Visual style catalog + apply Style/StaticResource, then hoist Behaviors/Effects/VSM/Triggers to VM.
         var catalog = MauiStyleCatalog.Load(project);
         project.StyleCatalog = catalog;
+        foreach (var xamlFile in Directory.GetFiles(fullRoot, "*.xaml", SearchOption.AllDirectories)
+                     .Where(f => !IsIgnoredPath(fullRoot, f)))
+            catalog.RegisterDeclaredKeys(xamlFile);
         foreach (var page in project.Pages)
         {
             catalog.LoadXamlResources(
                 page.XamlFilePath,
                 Path.GetRelativePath(fullRoot, page.XamlFilePath),
                 project.Diagnostics);
+            catalog.UsePageResources(page.XamlFilePath);
             catalog.ApplyToTree(page.RootContent, project.Diagnostics);
             catalog.ApplyToTree(page.FlyoutContent, project.Diagnostics);
             catalog.ApplyToTree(page.DetailContent, project.Diagnostics);
@@ -237,7 +258,22 @@ public static class MauiProjectScanner
                 $"Resource '{key}' was referenced but not found in App/Resources dictionaries."));
         }
 
+        MauiControlTemplateHoister.Apply(project);
+        MauiDataBindingHoister.Apply(project);
+        foreach (var page in project.Pages)
+        {
+            catalog.UsePageResources(page.XamlFilePath);
+            catalog.ApplyToTree(page.RootContent, project.Diagnostics);
+            catalog.ApplyToTree(page.FlyoutContent, project.Diagnostics);
+            catalog.ApplyToTree(page.DetailContent, project.Diagnostics);
+            ApplyCatalogToItemTemplates(catalog, page.RootContent, project.Diagnostics);
+        }
+        catalog.UsePageResources(null);
+
+        MauiDataBindingHoister.ApplyAfterStyles(project);
         MauiInteractionHoister.Hoist(project);
+        MauiDataBindingHoister.WireExpanderTaps(project);
+        SeedNamedObjectCollections(project);
 
         if (project.Pages.Count == 0)
         {
@@ -565,14 +601,23 @@ public static class MauiProjectScanner
         else if (Regex.IsMatch(text, @"\.ColorTo\s*\("))
             page.BotAnimDemo = "colorPage";
 
+        var listed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Match list in DemoListRegex.Matches(text))
+        {
+            var listName = list.Groups["list"].Value.Trim();
+            foreach (Match m in DemoInfoCtorRegex.Matches(list.Groups["body"].Value))
+            {
+                if (TryAddDemo(page, m, listName))
+                    listed.Add(m.Groups["title"].Value.Trim());
+            }
+        }
+
         foreach (Match m in DemoInfoCtorRegex.Matches(text))
         {
             var title = m.Groups["title"].Value.Trim();
-            var desc = m.Groups["desc"].Value.Trim();
-            var pageType = m.Groups["page"].Value.Trim();
-            if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(pageType))
+            if (listed.Contains(title))
                 continue;
-            page.DemoEntries.Add(new MauiDemoEntry(title, desc, pageType));
+            TryAddDemo(page, m, listName: null);
         }
 
         // Note non-trivial event handlers in code-behind if present.
@@ -586,6 +631,310 @@ public static class MauiProjectScanner
                 m.Groups["name"].Value,
                 $"Code-behind event handler '{m.Groups["name"].Value}' detected. MVP prioritizes MVVM Commands; migrate custom code-behind logic into update:model:."));
         }
+    }
+
+    private static void ApplyCatalogToItemTemplates(
+        MauiStyleCatalog catalog,
+        MauiXamlNode? node,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        if (node is null)
+            return;
+        if (node.ItemTemplate is not null)
+        {
+            catalog.ApplyToTree(node.ItemTemplate, diagnostics);
+            ApplyCatalogToItemTemplates(catalog, node.ItemTemplate, diagnostics);
+        }
+        if (node.InvalidItemTemplate is not null)
+        {
+            catalog.ApplyToTree(node.InvalidItemTemplate, diagnostics);
+            ApplyCatalogToItemTemplates(catalog, node.InvalidItemTemplate, diagnostics);
+        }
+        foreach (var child in node.Children)
+            ApplyCatalogToItemTemplates(catalog, child, diagnostics);
+    }
+
+    /// <summary>
+    /// DataBindingDemos keeps DemoInfo rows in DemoCatalog.cs, not on MainPage.xaml.cs.
+    /// Pages that read DemoCatalog inherit those rows so the home gallery remigrates.
+    /// </summary>
+    private static void HarvestSharedDemoCatalog(MauiProjectInfo project)
+    {
+        var catalogFiles = Directory.GetFiles(project.RootDirectory, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !IsIgnoredPath(project.RootDirectory, f) && !f.EndsWith(".xaml.cs", StringComparison.OrdinalIgnoreCase))
+            .Select(f => File.ReadAllText(f))
+            .Where(t => t.Contains("DemoInfo", StringComparison.Ordinal) && t.Contains("typeof(", StringComparison.Ordinal))
+            .ToList();
+        if (catalogFiles.Count == 0)
+            return;
+
+        var categories = new Dictionary<string, (string Name, string Accent)>(StringComparer.Ordinal);
+        var demos = new List<MauiDemoEntry>();
+        foreach (var text in catalogFiles)
+        {
+            foreach (Match cat in Regex.Matches(
+                         text,
+                         @"(?:var|DemoCategory)\s+(?<var>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*new\s+DemoCategory\s*\(\s*""(?<name>[^""]+)""\s*,\s*AccentColor\s*\(\s*""(?<accent>[^""]+)"""))
+            {
+                categories[cat.Groups["var"].Value] = (cat.Groups["name"].Value, cat.Groups["accent"].Value);
+            }
+            foreach (Match m in DemoInfoCtorRegex.Matches(text))
+            {
+                var title = m.Groups["title"].Value.Trim();
+                var pageType = m.Groups["page"].Value.Trim();
+                if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(pageType))
+                    continue;
+                var glyph = m.Groups["glyph"].Success && m.Groups["glyph"].Length > 0
+                    ? m.Groups["glyph"].Value.Trim()
+                    : m.Groups["glyphLit"].Value.Trim();
+                var accentVar = m.Groups["accent"].Success ? m.Groups["accent"].Value.Trim() : null;
+                var accent = accentVar is not null && categories.TryGetValue(accentVar, out var catInfo)
+                    ? catInfo.Accent
+                    : accentVar;
+                var listName = accentVar is not null && categories.TryGetValue(accentVar, out var named)
+                    ? named.Name
+                    : "Demos";
+                if (demos.Any(d => d.Title.Equals(title, StringComparison.Ordinal) && d.PageType.Equals(pageType, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                demos.Add(new MauiDemoEntry(title, m.Groups["desc"].Value.Trim(), pageType, glyph, accent, listName));
+            }
+        }
+        if (demos.Count == 0)
+            return;
+
+        foreach (var page in project.Pages)
+        {
+            if (page.DemoEntries.Count > 0)
+                continue;
+            if (string.IsNullOrWhiteSpace(page.CodeBehindFilePath) || !File.Exists(page.CodeBehindFilePath))
+                continue;
+            var code = File.ReadAllText(page.CodeBehindFilePath);
+            if (!code.Contains("DemoCatalog", StringComparison.Ordinal))
+                continue;
+            page.DemoEntries.AddRange(demos);
+        }
+    }
+
+    private static bool TryAddDemo(MauiPageInfo page, Match m, string? listName)
+    {
+        var title = m.Groups["title"].Value.Trim();
+        var desc = m.Groups["desc"].Value.Trim();
+        var pageType = m.Groups["page"].Value.Trim();
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(pageType))
+            return false;
+        var glyph = m.Groups["glyph"].Success && m.Groups["glyph"].Length > 0
+            ? m.Groups["glyph"].Value.Trim()
+            : m.Groups["glyphLit"].Value.Trim();
+        var accent = m.Groups["accent"].Success ? m.Groups["accent"].Value.Trim() : null;
+        page.DemoEntries.Add(new MauiDemoEntry(title, desc, pageType, glyph, accent, listName));
+        return true;
+    }
+
+    private static void SeedNamedObjectCollections(MauiProjectInfo project)
+    {
+        foreach (var page in project.Pages)
+        {
+            var vm = page.ViewModel;
+            if (vm is not null && !string.IsNullOrWhiteSpace(vm.FilePath) && File.Exists(vm.FilePath))
+            {
+                var text = File.ReadAllText(vm.FilePath);
+                foreach (var prop in vm.Properties.Where(p => p.IsCollection))
+                {
+                    if (!string.IsNullOrWhiteSpace(prop.TalkDSLDefault) &&
+                        prop.TalkDSLDefault != "#( )" &&
+                        prop.TalkDSLDefault != "''")
+                        continue;
+                    var seed = SeedObjectInitializerList(text, prop.ClrName);
+                    if (seed is not null)
+                        prop.TalkDSLDefault = seed;
+                }
+            }
+
+            SeedCollectionViews(page);
+        }
+    }
+
+    private static void SeedCollectionViews(MauiPageInfo page)
+    {
+        if (page.ViewModel is null)
+            return;
+        var code = !string.IsNullOrWhiteSpace(page.CodeBehindFilePath) && File.Exists(page.CodeBehindFilePath)
+            ? File.ReadAllText(page.CodeBehindFilePath)
+            : "";
+        if (page.ViewModel is not null &&
+            !string.IsNullOrWhiteSpace(page.ViewModel.FilePath) &&
+            File.Exists(page.ViewModel.FilePath))
+            code += "\n" + File.ReadAllText(page.ViewModel.FilePath);
+        WalkCollection(page.RootContent, page, code);
+    }
+
+    private static void WalkCollection(MauiXamlNode? node, MauiPageInfo page, string code)
+    {
+        if (node is null)
+            return;
+        if (node.ElementName is "CollectionView" or "ListView" or "CarouselView")
+        {
+            var path = "Items";
+            if (node.Bindings.TryGetValue("ItemsSource", out var bind) &&
+                !string.IsNullOrWhiteSpace(bind.Path) &&
+                bind.Path != ".")
+                path = bind.Path;
+            var prop = page.ViewModel!.Properties.FirstOrDefault(p =>
+                p.ClrName.Equals(path, StringComparison.OrdinalIgnoreCase) ||
+                p.Key.Equals(MauiNaming.ToCamelCase(path), StringComparison.OrdinalIgnoreCase));
+            if (prop is null)
+            {
+                prop = new MauiStateProperty
+                {
+                    ClrName = path,
+                    Key = MauiNaming.ToCamelCase(path),
+                    TypeName = "ObservableCollection<object>",
+                    IsCollection = true,
+                    TalkDSLDefault = "#( )",
+                    SourceFile = page.XamlFilePath
+                };
+                page.ViewModel.Properties.Add(prop);
+            }
+
+            if (string.IsNullOrWhiteSpace(prop.TalkDSLDefault) ||
+                prop.TalkDSLDefault is "#( )" or "''")
+            {
+                if (node.Attributes.TryGetValue("ItemsSource", out var itemsSource) &&
+                    itemsSource.Contains("NamedColor.All", StringComparison.OrdinalIgnoreCase))
+                {
+                    prop.IsCollection = true;
+                    prop.TalkDSLDefault = "'' mauiNamedColorCatalog";
+                    foreach (var child in node.Children)
+                        WalkCollection(child, page, code);
+                    if (node.ItemTemplate is not null)
+                        WalkCollection(node.ItemTemplate, page, code);
+                    return;
+                }
+                var rows = node.StaticItems.Count > 0
+                    ? node.StaticItems
+                    : HarvestCodeBehindRows(code);
+                if (rows.Count > 0)
+                {
+                    var namesOnly = node.ItemTemplate is null && node.InvalidItemTemplate is null;
+                    prop.IsCollection = true;
+                    prop.TalkDSLDefault = namesOnly
+                        ? "#( " + string.Join(" ", rows.Select(r => MauiNaming.EscapeSmalltalkString(DisplayName(r)))) + " )"
+                        : SeedRows(rows);
+                }
+            }
+        }
+
+        foreach (var child in node.Children)
+            WalkCollection(child, page, code);
+    }
+
+    private static List<Dictionary<string, string>> HarvestCodeBehindRows(string code)
+    {
+        var rows = new List<Dictionary<string, string>>();
+        if (string.IsNullOrWhiteSpace(code))
+            return rows;
+        foreach (Match block in Regex.Matches(code, @"new\s+[A-Za-z_][A-Za-z0-9_\.]*\s*\{(?<fields>[^{}]*)\}", RegexOptions.Singleline))
+        {
+            var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var fields = block.Groups["fields"].Value;
+            foreach (Match field in Regex.Matches(fields, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*""(?<value>[^""]*)"""))
+                row[MauiNaming.ToCamelCase(field.Groups["name"].Value)] = field.Groups["value"].Value;
+            foreach (Match field in Regex.Matches(fields, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<value>-?\d+)"))
+                row[MauiNaming.ToCamelCase(field.Groups["name"].Value)] = field.Groups["value"].Value;
+            foreach (Match field in Regex.Matches(fields, @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<value>true|false)\b", RegexOptions.IgnoreCase))
+                row[MauiNaming.ToCamelCase(field.Groups["name"].Value)] = field.Groups["value"].Value.ToLowerInvariant();
+            var born = Regex.Match(fields, @"DateOfBirth\s*=\s*new\s+DateTime\s*\(\s*(?<y>\d+)\s*,\s*(?<m>\d+)\s*,\s*(?<d>\d+)\s*\)");
+            if (born.Success)
+            {
+                var date = new DateTime(
+                    int.Parse(born.Groups["y"].Value),
+                    int.Parse(born.Groups["m"].Value),
+                    int.Parse(born.Groups["d"].Value));
+                row["dateOfBirth"] = date.ToString("d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+                row["dateOfBirthYear"] = born.Groups["y"].Value;
+            }
+            if (row.Count > 0)
+                rows.Add(row);
+        }
+        return rows;
+    }
+
+    private static string SeedRows(List<Dictionary<string, string>> rows)
+    {
+        var items = new List<string>();
+        foreach (var row in rows)
+        {
+            var fields = row
+                .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                .Select(kv => "#" + kv.Key + " -> " + SeedLiteral(kv.Key, kv.Value));
+            items.Add("#{ " + string.Join(". ", fields) + " }");
+        }
+        return "#( " + string.Join(" ", items) + " )";
+    }
+
+    private static string SeedLiteral(string key, string value)
+    {
+        if (key.EndsWith("Year", StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(value, out _))
+            return value;
+        if (int.TryParse(value, out _) && !key.Equals("name", StringComparison.OrdinalIgnoreCase))
+            return value;
+        if (value.Equals("true", StringComparison.OrdinalIgnoreCase) ||
+            value.Equals("false", StringComparison.OrdinalIgnoreCase))
+            return value.ToLowerInvariant();
+        return MauiNaming.EscapeSmalltalkString(value);
+    }
+
+    private static string DisplayName(Dictionary<string, string> row)
+    {
+        if (row.TryGetValue("name", out var name) && !string.IsNullOrWhiteSpace(name))
+            return name;
+        return row.Values.FirstOrDefault() ?? "";
+    }
+
+    private static string? SeedObjectInitializerList(string text, string propertyName)
+    {
+        var assign = Regex.Match(
+            text,
+            propertyName + @"\s*=\s*new\s+ObservableCollection\s*<[^>]+>\s*\{(?<body>[\s\S]*?)\}\s*;",
+            RegexOptions.IgnoreCase);
+        if (!assign.Success)
+            return null;
+        var items = new List<string>();
+        foreach (Match obj in Regex.Matches(
+                     assign.Groups["body"].Value,
+                     @"new\s+[A-Za-z_][A-Za-z0-9_]*\s*\{(?<fields>[^{}]*)\}"))
+        {
+            var fields = new List<string>();
+            foreach (Match field in Regex.Matches(
+                         obj.Groups["fields"].Value,
+                         @"(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*""(?<value>[^""]*)"""))
+            {
+                fields.Add(
+                    $"#{MauiNaming.ToCamelCase(field.Groups["name"].Value)} -> {MauiNaming.EscapeSmalltalkString(field.Groups["value"].Value)}");
+            }
+            if (fields.Count > 0)
+            {
+                var fore = fields.FirstOrDefault(f => f.StartsWith("#forename -> ", StringComparison.Ordinal));
+                var sur = fields.FirstOrDefault(f => f.StartsWith("#surname -> ", StringComparison.Ordinal));
+                if (fore is not null && sur is not null &&
+                    fields.All(f => !f.StartsWith("#fullname -> ", StringComparison.Ordinal)))
+                {
+                    var full = (UnquoteSeed(fore["#forename -> ".Length..]) + " " + UnquoteSeed(sur["#surname -> ".Length..])).Trim();
+                    fields.Add("#fullname -> " + MauiNaming.EscapeSmalltalkString(full));
+                }
+                items.Add("#{ " + string.Join(". ", fields) + " }");
+            }
+        }
+        return items.Count == 0 ? null : "#( " + string.Join(" ", items) + " )";
+    }
+
+    private static string UnquoteSeed(string lit)
+    {
+        var t = lit.Trim();
+        if (t.Length >= 2 && t[0] == '\'' && t[^1] == '\'')
+            return t[1..^1].Replace("''", "'");
+        return t;
     }
 
     private static string BuildAppClassName(string pageName, string projectName, bool insertPageNavigation)

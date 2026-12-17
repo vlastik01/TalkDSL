@@ -775,9 +775,11 @@
             <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
               <TextBlock Text="{Binding MigrationGapsStatus}" Foreground="#A6ADC8" TextWrapping="Wrap"/>
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="↻ Refresh"
+                <Button Name="RefreshMigrationGapsButton"
+                        Content="↻ Refresh"
                         Command="{Binding RefreshMigrationGapsCommand}"
-                        FontSize="12" Padding="8,4"/>
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Reload MigrationGaps/*.md from disk"/>
                 <CheckBox Content="Show resolved"
                           IsChecked="{Binding ShowResolvedMigrationGaps}"
                           VerticalAlignment="Center"
@@ -825,9 +827,11 @@
             <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
               <TextBlock Text="{Binding HostParityGapsStatus}" Foreground="#A6ADC8" TextWrapping="Wrap"/>
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="↻ Refresh"
+                <Button Name="RefreshHostParityGapsButton"
+                        Content="↻ Refresh"
                         Command="{Binding RefreshHostParityGapsCommand}"
-                        FontSize="12" Padding="8,4"/>
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Re-check Live against the Swift and Kotlin emitters"/>
                 <Button Content="Copy what to fix"
                         Command="{Binding CopyHostParityFixCommand}"
                         Background="#A6E3A1" Foreground="#11111B" FontWeight="SemiBold"

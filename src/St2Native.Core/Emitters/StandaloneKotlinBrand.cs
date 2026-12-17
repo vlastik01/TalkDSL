@@ -87,6 +87,12 @@ internal static class StandaloneKotlinBrand
             @"^package\s+com\.talkdsl\.generated\b",
             $"package {pkg}",
             RegexOptions.Multiline);
+        // Gradle namespace must follow the scrubbed Kotlin package or `.MainActivity`
+        // launches a class that was never compiled into the APK.
+        s = Regex.Replace(
+            s,
+            @"namespace\s*=\s*""com\.talkdsl\.generated""",
+            $"namespace = \"{pkg}\"");
 
         // Drop the sync import unless the engine type is used beyond the import line.
         var engineRefs = Regex.Matches(s, @"\bOfflineSyncEngine\b").Count;

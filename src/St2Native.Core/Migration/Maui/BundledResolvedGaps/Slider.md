@@ -33,7 +33,10 @@ add: (Slider new
 
 ## Host / emitter notes
 
+- Live and the desktop host thicken the Fluent slider track toward the MAUI bar after `SliderAccentTrack` paints MinimumTrackColor and MaximumTrackColor.
+
 - Live + desktop hosts implement `Slider` (Avalonia `Slider`).
 - Multiple bound sliders use distinct keys (`#redSliderValue`, etc.) via `sliderKey:`.
 - ControlGallery `x:Reference` Value label → see `SliderValueLabel.md`.
 - See also `CompareConverter.md` for CompareConverter-driven Label chrome.
+- Implicit `MinimumTrackColor` / `ThumbColor` expand to `foregroundColor:` (`Light=#512BD4`). `MaximumTrackColor` expands to `backgroundColor:` (`Light=#948EA8`). Live paints Fluent `SliderTrackValueFill` / `SliderThumbBackground` / `SliderTrackFill`. HSL/RGB color selectors recompute the swatch; see `HslColorSelector.md` and `RgbColorSelector.md`.

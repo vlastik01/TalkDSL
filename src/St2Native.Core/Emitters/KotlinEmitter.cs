@@ -1971,6 +1971,42 @@ fun ssAsFixed1(value: Any?): String =
 fun ssAsFixed2(value: Any?): String =
     String.format(java.util.Locale.US, "%.2f", ssDouble(value))
 
+fun ssAsFixed4(value: Any?): String =
+    String.format(java.util.Locale.US, "%.4f", ssDouble(value))
+
+fun ssAsScientific7(value: Any?): String =
+    String.format(java.util.Locale.US, "%.7E", ssDouble(value))
+
+fun ssAsGrouped0(value: Any?): String =
+    String.format(java.util.Locale.US, "%,.0f", ssDouble(value))
+
+fun ssAsTimeSpanC(value: Any?): String {
+    val raw = ssAsString(value).trim()
+    val clock = runCatching {
+        java.time.LocalTime.parse(raw, java.time.format.DateTimeFormatter.ofPattern("h:mm:ss a", java.util.Locale.US))
+    }.getOrNull()
+    val seconds = clock?.toSecondOfDay() ?: runCatching { java.time.Duration.parse(raw).seconds.toInt() }.getOrDefault(0)
+    val sign = if (seconds < 0) "-" else ""
+    val abs = kotlin.math.abs(seconds)
+    return sign + String.format(java.util.Locale.US, "%02d:%02d:%02d", abs / 3600, (abs % 3600) / 60, abs % 60)
+}
+
+fun ssAsIntToBool(value: Any?): Boolean = ssInt(value) != 0
+
+fun ssNowDateTimeDisplay(value: Any?): String =
+    java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M/d/yyyy h:mm:ss a", java.util.Locale.US))
+
+fun ssNowDateTimeTicks(value: Any?): Long {
+    val instant = java.time.Instant.now()
+    return instant.epochSecond * 10_000_000L + instant.nano / 100L + 621_355_968_000_000_000L
+}
+
+fun ssNowMonthName(value: Any?): String =
+    java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.US))
+
+fun ssNowLongDate(value: Any?): String =
+    java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", java.util.Locale.US))
+
 /** MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%"). */
 fun ssAsPercent0(value: Any?): String {
     val pct = kotlin.math.round(ssDouble(value) * 100.0).toInt()
@@ -2033,6 +2069,35 @@ fun ssMauiTabbedNamedColors(): List<Any?> {
     )
 }
 
+/** DataBindingDemos NamedColor.All — MAUI Colors fields, friendly names. */
+fun ssMauiNamedColorCatalog(): List<Any?> {
+    return ssMauiNamedColorPalette.map { (name, rgb) ->
+        val r = rgb[0] / 255.0
+        val g = rgb[1] / 255.0
+        val b = rgb[2] / 255.0
+        val hsl = ssRgbToHsl(r, g, b)
+        val hex = String.format(java.util.Locale.US, "#%02X%02X%02X", rgb[0], rgb[1], rgb[2])
+        val friendly = buildString {
+            name.forEachIndexed { i, ch ->
+                if (i != 0 && ch.isUpperCase()) append(' ')
+                append(ch)
+            }
+        }
+        ssDict(listOf(
+            TalkDSLSymbol("name") to name,
+            TalkDSLSymbol("friendlyName") to friendly,
+            TalkDSLSymbol("hex") to hex,
+            TalkDSLSymbol("color") to hex,
+            TalkDSLSymbol("red") to r,
+            TalkDSLSymbol("green") to g,
+            TalkDSLSymbol("blue") to b,
+            TalkDSLSymbol("hue") to hsl.first,
+            TalkDSLSymbol("saturation") to hsl.second,
+            TalkDSLSymbol("luminosity") to hsl.third,
+        ))
+    }
+}
+
 /** ControlGallery AnimalData.All — CarouselView / CollectionView seed. */
 fun ssMauiAnimals(): List<Any?> = listOf(
     ssDict(listOf(TalkDSLSymbol("name") to "Monkey", TalkDSLSymbol("location") to "Africa, Asia & the Americas", TalkDSLSymbol("image") to "monkey.png", TalkDSLSymbol("details") to "There are more than 260 species of monkeys. Old World monkeys live in Africa and Asia, and New World monkeys from southern Mexico to South America.")),
@@ -2089,6 +2154,260 @@ fun ssAsCurrency(value: Any?): String =
 /** MAUI DoubleToIntConverter — (int)Math.Round(value * ratio). */
 fun ssDoubleToIntRatio(value: Any?, ratio: Any?): Int =
     kotlin.math.round(ssDouble(value) * ssDouble(ratio)).toInt()
+
+private val ssMauiNamedColorPalette: List<Pair<String, IntArray>> = listOf(
+    "AliceBlue" to intArrayOf(240, 248, 255),
+    "AntiqueWhite" to intArrayOf(250, 235, 215),
+    "Aqua" to intArrayOf(0, 255, 255),
+    "Aquamarine" to intArrayOf(127, 255, 212),
+    "Azure" to intArrayOf(240, 255, 255),
+    "Beige" to intArrayOf(245, 245, 220),
+    "Bisque" to intArrayOf(255, 228, 196),
+    "Black" to intArrayOf(0, 0, 0),
+    "BlanchedAlmond" to intArrayOf(255, 235, 205),
+    "Blue" to intArrayOf(0, 0, 255),
+    "BlueViolet" to intArrayOf(138, 43, 226),
+    "Brown" to intArrayOf(165, 42, 42),
+    "BurlyWood" to intArrayOf(222, 184, 135),
+    "CadetBlue" to intArrayOf(95, 158, 160),
+    "Chartreuse" to intArrayOf(127, 255, 0),
+    "Chocolate" to intArrayOf(210, 105, 30),
+    "Coral" to intArrayOf(255, 127, 80),
+    "CornflowerBlue" to intArrayOf(100, 149, 237),
+    "Cornsilk" to intArrayOf(255, 248, 220),
+    "Crimson" to intArrayOf(220, 20, 60),
+    "Cyan" to intArrayOf(0, 255, 255),
+    "DarkBlue" to intArrayOf(0, 0, 139),
+    "DarkCyan" to intArrayOf(0, 139, 139),
+    "DarkGoldenrod" to intArrayOf(184, 134, 11),
+    "DarkGray" to intArrayOf(169, 169, 169),
+    "DarkGreen" to intArrayOf(0, 100, 0),
+    "DarkGrey" to intArrayOf(169, 169, 169),
+    "DarkKhaki" to intArrayOf(189, 183, 107),
+    "DarkMagenta" to intArrayOf(139, 0, 139),
+    "DarkOliveGreen" to intArrayOf(85, 107, 47),
+    "DarkOrange" to intArrayOf(255, 140, 0),
+    "DarkOrchid" to intArrayOf(153, 50, 204),
+    "DarkRed" to intArrayOf(139, 0, 0),
+    "DarkSalmon" to intArrayOf(233, 150, 122),
+    "DarkSeaGreen" to intArrayOf(143, 188, 143),
+    "DarkSlateBlue" to intArrayOf(72, 61, 139),
+    "DarkSlateGray" to intArrayOf(47, 79, 79),
+    "DarkSlateGrey" to intArrayOf(47, 79, 79),
+    "DarkTurquoise" to intArrayOf(0, 206, 209),
+    "DarkViolet" to intArrayOf(148, 0, 211),
+    "DeepPink" to intArrayOf(255, 20, 147),
+    "DeepSkyBlue" to intArrayOf(0, 191, 255),
+    "DimGray" to intArrayOf(105, 105, 105),
+    "DimGrey" to intArrayOf(105, 105, 105),
+    "DodgerBlue" to intArrayOf(30, 144, 255),
+    "Firebrick" to intArrayOf(178, 34, 34),
+    "FloralWhite" to intArrayOf(255, 250, 240),
+    "ForestGreen" to intArrayOf(34, 139, 34),
+    "Fuchsia" to intArrayOf(255, 0, 255),
+    "Gainsboro" to intArrayOf(220, 220, 220),
+    "GhostWhite" to intArrayOf(248, 248, 255),
+    "Gold" to intArrayOf(255, 215, 0),
+    "Goldenrod" to intArrayOf(218, 165, 32),
+    "Gray" to intArrayOf(128, 128, 128),
+    "Green" to intArrayOf(0, 128, 0),
+    "GreenYellow" to intArrayOf(173, 255, 47),
+    "Grey" to intArrayOf(128, 128, 128),
+    "Honeydew" to intArrayOf(240, 255, 240),
+    "HotPink" to intArrayOf(255, 105, 180),
+    "IndianRed" to intArrayOf(205, 92, 92),
+    "Indigo" to intArrayOf(75, 0, 130),
+    "Ivory" to intArrayOf(255, 255, 240),
+    "Khaki" to intArrayOf(240, 230, 140),
+    "Lavender" to intArrayOf(230, 230, 250),
+    "LavenderBlush" to intArrayOf(255, 240, 245),
+    "LawnGreen" to intArrayOf(124, 252, 0),
+    "LemonChiffon" to intArrayOf(255, 250, 205),
+    "LightBlue" to intArrayOf(173, 216, 230),
+    "LightCoral" to intArrayOf(240, 128, 128),
+    "LightCyan" to intArrayOf(224, 255, 255),
+    "LightGoldenrodYellow" to intArrayOf(250, 250, 210),
+    "LightGray" to intArrayOf(211, 211, 211),
+    "LightGreen" to intArrayOf(144, 238, 144),
+    "LightGrey" to intArrayOf(211, 211, 211),
+    "LightPink" to intArrayOf(255, 182, 193),
+    "LightSalmon" to intArrayOf(255, 160, 122),
+    "LightSeaGreen" to intArrayOf(32, 178, 170),
+    "LightSkyBlue" to intArrayOf(135, 206, 250),
+    "LightSlateGray" to intArrayOf(119, 136, 153),
+    "LightSlateGrey" to intArrayOf(119, 136, 153),
+    "LightSteelBlue" to intArrayOf(176, 196, 222),
+    "LightYellow" to intArrayOf(255, 255, 224),
+    "Lime" to intArrayOf(0, 255, 0),
+    "LimeGreen" to intArrayOf(50, 205, 50),
+    "Linen" to intArrayOf(250, 240, 230),
+    "Magenta" to intArrayOf(255, 0, 255),
+    "Maroon" to intArrayOf(128, 0, 0),
+    "MediumAquamarine" to intArrayOf(102, 205, 170),
+    "MediumBlue" to intArrayOf(0, 0, 205),
+    "MediumOrchid" to intArrayOf(186, 85, 211),
+    "MediumPurple" to intArrayOf(147, 112, 216),
+    "MediumSeaGreen" to intArrayOf(60, 179, 113),
+    "MediumSlateBlue" to intArrayOf(123, 104, 238),
+    "MediumSpringGreen" to intArrayOf(0, 250, 154),
+    "MediumTurquoise" to intArrayOf(72, 209, 204),
+    "MediumVioletRed" to intArrayOf(199, 21, 133),
+    "MidnightBlue" to intArrayOf(25, 25, 112),
+    "MintCream" to intArrayOf(245, 255, 250),
+    "MistyRose" to intArrayOf(255, 228, 225),
+    "Moccasin" to intArrayOf(255, 228, 181),
+    "NavajoWhite" to intArrayOf(255, 222, 173),
+    "Navy" to intArrayOf(0, 0, 128),
+    "OldLace" to intArrayOf(253, 245, 230),
+    "Olive" to intArrayOf(128, 128, 0),
+    "OliveDrab" to intArrayOf(107, 142, 35),
+    "Orange" to intArrayOf(255, 165, 0),
+    "OrangeRed" to intArrayOf(255, 69, 0),
+    "Orchid" to intArrayOf(218, 112, 214),
+    "PaleGoldenrod" to intArrayOf(238, 232, 170),
+    "PaleGreen" to intArrayOf(152, 251, 152),
+    "PaleTurquoise" to intArrayOf(175, 238, 238),
+    "PaleVioletRed" to intArrayOf(216, 112, 147),
+    "PapayaWhip" to intArrayOf(255, 239, 213),
+    "PeachPuff" to intArrayOf(255, 218, 185),
+    "Peru" to intArrayOf(205, 133, 63),
+    "Pink" to intArrayOf(255, 192, 203),
+    "Plum" to intArrayOf(221, 160, 221),
+    "PowderBlue" to intArrayOf(176, 224, 230),
+    "Purple" to intArrayOf(128, 0, 128),
+    "Red" to intArrayOf(255, 0, 0),
+    "RosyBrown" to intArrayOf(188, 143, 143),
+    "RoyalBlue" to intArrayOf(65, 105, 225),
+    "SaddleBrown" to intArrayOf(139, 69, 19),
+    "Salmon" to intArrayOf(250, 128, 114),
+    "SandyBrown" to intArrayOf(244, 164, 96),
+    "SeaGreen" to intArrayOf(46, 139, 87),
+    "SeaShell" to intArrayOf(255, 245, 238),
+    "Sienna" to intArrayOf(160, 82, 45),
+    "Silver" to intArrayOf(192, 192, 192),
+    "SkyBlue" to intArrayOf(135, 206, 235),
+    "SlateBlue" to intArrayOf(106, 90, 205),
+    "SlateGray" to intArrayOf(112, 128, 144),
+    "SlateGrey" to intArrayOf(112, 128, 144),
+    "Snow" to intArrayOf(255, 250, 250),
+    "SpringGreen" to intArrayOf(0, 255, 127),
+    "SteelBlue" to intArrayOf(70, 130, 180),
+    "Tan" to intArrayOf(210, 180, 140),
+    "Teal" to intArrayOf(0, 128, 128),
+    "Thistle" to intArrayOf(216, 191, 216),
+    "Tomato" to intArrayOf(255, 99, 71),
+    "Transparent" to intArrayOf(0, 0, 0),
+    "Turquoise" to intArrayOf(64, 224, 208),
+    "Violet" to intArrayOf(238, 130, 238),
+    "Wheat" to intArrayOf(245, 222, 179),
+    "White" to intArrayOf(255, 255, 255),
+    "WhiteSmoke" to intArrayOf(245, 245, 245),
+    "Yellow" to intArrayOf(255, 255, 0),
+    "YellowGreen" to intArrayOf(154, 205, 50)
+)
+
+fun ssAsHex2(value: Any?): String {
+    val n = kotlin.math.round(ssDouble(value)).toInt().coerceIn(0, 255)
+    return n.toString(16).uppercase().padStart(2, '0')
+}
+
+fun ssHexFromHsl(hue: Any?, saturation: Any?, luminosity: Any?): String =
+    ssColorSeedFromRgb(ssHslToRgb(ssDouble(hue), ssDouble(saturation), ssDouble(luminosity))).first
+
+fun ssHexFromRgb(red: Any?, green: Any?, blue: Any?): String =
+    ssColorSeedFromRgb(Triple(ssDouble(red), ssDouble(green), ssDouble(blue))).first
+
+fun ssHslHue(hex: Any?): Double = ssColorSeedFromHex(hex).second[0]
+fun ssHslSaturation(hex: Any?): Double = ssColorSeedFromHex(hex).second[1]
+fun ssHslLuminosity(hex: Any?): Double = ssColorSeedFromHex(hex).second[2]
+fun ssRgbRed(hex: Any?): Double = ssColorSeedFromHex(hex).second[3]
+fun ssRgbGreen(hex: Any?): Double = ssColorSeedFromHex(hex).second[4]
+fun ssRgbBlue(hex: Any?): Double = ssColorSeedFromHex(hex).second[5]
+fun ssNearestColorName(hex: Any?): String = ssColorSeedFromHex(hex).third
+
+private fun ssColorSeedFromHex(hex: Any?): Triple<String, DoubleArray, String> {
+    val rgb = ssParseHexRgb(ssAsString(hex))
+    return ssColorSeedFromRgb(rgb)
+}
+
+private fun ssColorSeedFromRgb(rgb: Triple<Double, Double, Double>): Triple<String, DoubleArray, String> {
+    val r = rgb.first.coerceIn(0.0, 1.0)
+    val g = rgb.second.coerceIn(0.0, 1.0)
+    val b = rgb.third.coerceIn(0.0, 1.0)
+    val hsl = ssRgbToHsl(r, g, b)
+    val hex = "#" + ssByte(r).toString(16).uppercase().padStart(2, '0') +
+        ssByte(g).toString(16).uppercase().padStart(2, '0') +
+        ssByte(b).toString(16).uppercase().padStart(2, '0')
+    return Triple(hex, doubleArrayOf(hsl.first, hsl.second, hsl.third, r, g, b), ssNearestNamedColor(r, g, b))
+}
+
+private fun ssByte(channel: Double): Int = kotlin.math.round(channel.coerceIn(0.0, 1.0) * 255.0).toInt()
+
+private fun ssParseHexRgb(raw: String): Triple<Double, Double, Double> {
+    val key = raw.trim().trim('\'', '"')
+    for ((name, rgb) in ssMauiNamedColorPalette) {
+        if (name.equals(key, ignoreCase = true))
+            return Triple(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
+    }
+    val hex = if (key.startsWith("#")) key.substring(1) else key
+    if (hex.length >= 6) {
+        val ri = hex.substring(0, 2).toIntOrNull(16)
+        val gi = hex.substring(2, 4).toIntOrNull(16)
+        val bi = hex.substring(4, 6).toIntOrNull(16)
+        if (ri != null && gi != null && bi != null)
+            return Triple(ri / 255.0, gi / 255.0, bi / 255.0)
+    }
+    return Triple(0.0, 0.0, 0.0)
+}
+
+private fun ssNearestNamedColor(r: Double, g: Double, b: Double): String {
+    var shortest = Double.MAX_VALUE
+    var closest = "Black"
+    for ((name, rgb) in ssMauiNamedColorPalette) {
+        val dr = r - rgb[0] / 255.0
+        val dg = g - rgb[1] / 255.0
+        val db = b - rgb[2] / 255.0
+        val distance = kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+        if (distance < shortest) {
+            shortest = distance
+            closest = name
+        }
+    }
+    return closest
+}
+
+private fun ssRgbToHsl(r: Double, g: Double, b: Double): Triple<Double, Double, Double> {
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val l = (max + min) / 2.0
+    if (kotlin.math.abs(max - min) < 1e-12) return Triple(0.0, 0.0, l)
+    val delta = max - min
+    val s = if (l > 0.5) delta / (2.0 - max - min) else delta / (max + min)
+    var h = when {
+        kotlin.math.abs(r - max) < 1e-12 -> (g - b) / delta + if (g < b) 6.0 else 0.0
+        kotlin.math.abs(g - max) < 1e-12 -> (b - r) / delta + 2.0
+        else -> (r - g) / delta + 4.0
+    }
+    h /= 6.0
+    return Triple(h, s, l)
+}
+
+private fun ssHslToRgb(hIn: Double, s: Double, l: Double): Triple<Double, Double, Double> {
+    var h = hIn - kotlin.math.floor(hIn)
+    if (s <= 0.0) return Triple(l, l, l)
+    fun hue(p: Double, q: Double, tIn: Double): Double {
+        var t = tIn
+        if (t < 0) t += 1
+        if (t > 1) t -= 1
+        if (t < 1.0 / 6.0) return p + (q - p) * 6.0 * t
+        if (t < 1.0 / 2.0) return q
+        if (t < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        return p
+    }
+    val q = if (l < 0.5) l * (1 + s) else l + s - l * s
+    val p = 2 * l - q
+    return Triple(hue(p, q, h + 1.0 / 3.0), hue(p, q, h), hue(p, q, h - 1.0 / 3.0))
+}
 
 fun ssIncludesSubstring(haystack: Any?, needle: Any?): Boolean =
     ssAsString(haystack).contains(ssAsString(needle))
@@ -3267,9 +3586,27 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "searchMauiProperties") return $"ssSearchMauiProperties({kotlinReceiver})";
             if (selector == "asFixed1") return $"ssAsFixed1({kotlinReceiver})";
             if (selector == "asFixed2") return $"ssAsFixed2({kotlinReceiver})";
+            if (selector == "asFixed4") return $"ssAsFixed4({kotlinReceiver})";
+            if (selector == "asScientific7") return $"ssAsScientific7({kotlinReceiver})";
+            if (selector == "asGrouped0") return $"ssAsGrouped0({kotlinReceiver})";
+            if (selector == "asTimeSpanC") return $"ssAsTimeSpanC({kotlinReceiver})";
+            if (selector == "asIntToBool") return $"ssAsIntToBool({kotlinReceiver})";
+            if (selector == "asHex2") return $"ssAsHex2({kotlinReceiver})";
+            if (selector == "hslHue") return $"ssHslHue({kotlinReceiver})";
+            if (selector == "hslSaturation") return $"ssHslSaturation({kotlinReceiver})";
+            if (selector == "hslLuminosity") return $"ssHslLuminosity({kotlinReceiver})";
+            if (selector == "rgbRed") return $"ssRgbRed({kotlinReceiver})";
+            if (selector == "rgbGreen") return $"ssRgbGreen({kotlinReceiver})";
+            if (selector == "rgbBlue") return $"ssRgbBlue({kotlinReceiver})";
+            if (selector == "nearestColorName") return $"ssNearestColorName({kotlinReceiver})";
             if (selector == "asPercent0") return $"ssAsPercent0({kotlinReceiver})";
             if (selector == "mauiAnimals") return "ssMauiAnimals()";
             if (selector == "mauiNamedColors") return "ssMauiNamedColors()";
+            if (selector == "mauiNamedColorCatalog") return "ssMauiNamedColorCatalog()";
+            if (selector == "nowDateTimeDisplay") return $"ssNowDateTimeDisplay({kotlinReceiver})";
+            if (selector == "nowDateTimeTicks") return $"ssNowDateTimeTicks({kotlinReceiver})";
+            if (selector == "nowMonthName") return $"ssNowMonthName({kotlinReceiver})";
+            if (selector == "nowLongDate") return $"ssNowLongDate({kotlinReceiver})";
             if (selector == "mauiTabbedNamedColors") return "ssMauiTabbedNamedColors()";
             if (selector == "asLowercase") return $"ssAsLowercase({kotlinReceiver})";
             if (selector == "not") return $"ssNot({kotlinReceiver})";
@@ -3476,6 +3813,10 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssInGroupsOf({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "doubleToIntRatio:" && kotlinArgs.Count == 1)
                 return $"ssDoubleToIntRatio({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "hexFromHsl:saturation:luminosity:" && kotlinArgs.Count == 3)
+                return $"ssHexFromHsl({kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
+            if (selector == "hexFromRgb:green:blue:" && kotlinArgs.Count == 3)
+                return $"ssHexFromRgb({kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
             if (selector == "indexOf:" && kotlinArgs.Count == 1)
                 return $"ssIndexOf({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "indexOfSubstring:" && kotlinArgs.Count == 1)

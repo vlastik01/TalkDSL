@@ -366,6 +366,16 @@ LedgerApp >> view: model dispatch: dispatch [
         var mainText = File.ReadAllText(androidMain);
         Assert.Contains("package com.acmebank.app", mainText, StringComparison.Ordinal);
         Assert.DoesNotContain("com.talkdsl.generated", mainText, StringComparison.Ordinal);
+        var gradle = File.ReadAllText(Path.Combine(
+            dir.Path, "Generated", "AcmeBank", "KotlinAndroid", "app", "build.gradle.kts"));
+        Assert.Contains("namespace = \"com.acmebank.app\"", gradle, StringComparison.Ordinal);
+        Assert.Contains("applicationId = \"com.acmebank\"", gradle, StringComparison.Ordinal);
+        Assert.DoesNotContain("namespace = \"com.talkdsl.generated\"", gradle, StringComparison.Ordinal);
+        var manifest = File.ReadAllText(Path.Combine(
+            dir.Path, "Generated", "AcmeBank", "KotlinAndroid",
+            "app", "src", "main", "AndroidManifest.xml"));
+        Assert.Contains("android:name=\"com.acmebank.app.MainActivity\"", manifest, StringComparison.Ordinal);
+        Assert.DoesNotContain("android:name=\".MainActivity\"", manifest, StringComparison.Ordinal);
         var stale = System.IO.Path.Combine(
             dir.Path, "Generated", "AcmeBank", "KotlinAndroid",
             "app", "src", "main", "java", "com", "talkdsl");

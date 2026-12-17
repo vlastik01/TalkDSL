@@ -28,7 +28,11 @@ internal static class TalkDSLPushPopNavEmitter
             shellName += "Nav";
 
         var pages = project.Pages
-            .Select(p => (Page: p, Key: TalkDSLNavStackEmitter.PageKey(p.PageName), Title: PageTitle(p.PageName)))
+            .Select(p => (
+                Page: p,
+                Key: TalkDSLNavStackEmitter.PageKey(p.PageName),
+                Title: string.IsNullOrWhiteSpace(p.Title) ? PageTitle(p.PageName) : p.Title!,
+                HideBar: p.HideNavigationBar))
             .ToList();
         var entryKey = TalkDSLNavStackEmitter.PageKey(project.EntryPageName ?? pages[0].Page.PageName);
         if (!pages.Any(p => p.Key.Equals(entryKey, StringComparison.OrdinalIgnoreCase)))
@@ -56,7 +60,33 @@ internal static class TalkDSLPushPopNavEmitter
             appSb.AppendLine("        #date -> ('' nowUniversalSortableString).");
         foreach (var key in contact.Keys.OrderBy(k => k, StringComparer.Ordinal))
             appSb.AppendLine($"        #{key} -> ''.");
-        appSb.AppendLine("        #isDarkTheme -> false");
+        appSb.AppendLine("        #isDarkTheme -> false.");
+        var emittedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "isDarkTheme", "stack", "navTransition", "date"
+        };
+        foreach (var key in contact.Keys)
+            emittedKeys.Add(key);
+        foreach (var page in project.Pages)
+        {
+            if (page.UsesHeaderFooterChrome && emittedKeys.Add("originalTemplate"))
+                appSb.AppendLine("        #originalTemplate -> true.");
+            if (page.ViewModel is null)
+                continue;
+            foreach (var prop in page.ViewModel.Properties)
+            {
+                if (!emittedKeys.Add(prop.Key))
+                    continue;
+                appSb.AppendLine($"        #{prop.Key} -> {prop.TalkDSLDefault}.");
+            }
+            foreach (var seed in page.ShellSeedDefaults)
+            {
+                if (!emittedKeys.Add(seed.Key))
+                    continue;
+                appSb.AppendLine($"        #{seed.Key} -> {seed.Value}.");
+            }
+        }
+        appSb.AppendLine("        #navReady -> true");
         appSb.AppendLine("    }");
         appSb.AppendLine("]");
         appSb.AppendLine();
@@ -91,7 +121,15 @@ internal static class TalkDSLPushPopNavEmitter
         appSb.AppendLine("                ]");
         appSb.AppendLine("                ifFalse: [ model ]");
         appSb.AppendLine("        ].");
-        appSb.AppendLine("        #_ -> [ model ]");
+        appSb.AppendLine("        #pushPage -> [");
+        appSb.AppendLine("            | dest next |");
+        appSb.AppendLine("            dest := msg at: #value.");
+        appSb.AppendLine("            next := model.");
+        AppendPushPageSeeds(appSb, project);
+        appSb.AppendLine("            next := next at: #stack putImmutable: (stack addImmutable: dest).");
+        appSb.AppendLine("            NavStackChrome withNav: #push model: next");
+        appSb.AppendLine("        ].");
+        appSb.AppendLine("        #_ -> [ self forwardPage: page msg: msg model: model ]");
         appSb.AppendLine("    }");
         appSb.AppendLine("]");
         appSb.AppendLine();
@@ -105,32 +143,54 @@ internal static class TalkDSLPushPopNavEmitter
             appSb.AppendLine($"        #{p.Key} -> [ {p.Page.AppClassName} new view: model dispatch: dispatch ].");
         appSb.AppendLine($"        #_ -> [ {pages[0].Page.AppClassName} new view: model dispatch: dispatch ]");
         appSb.AppendLine("    }.");
-        appSb.AppendLine("    ^ VerticalStack new");
+        // Dock the bar and give the page the remaining height so star rows
+        // (HeaderFooterPage 0.1*/0.8*/0.1*) pin the footer to the bottom.
+        appSb.AppendLine("    ^ DockPanel new");
         appSb.AppendLine("        spacing: 0;");
+        appSb.AppendLine("        fillHeight: true;");
         appSb.AppendLine("        pageKey: page;");
         appSb.AppendLine("        backgroundColor: '#F6F5FA';");
         appSb.AppendLine("        userAppTheme: #light;");
-        appSb.AppendLine("        add: (self navBar: model dispatch: dispatch);");
+        appSb.AppendLine("        add: ((self navBar: model dispatch: dispatch) dock: #top; yourself);");
         appSb.AppendLine("        add: (NavStackChrome applyToScroll: body model: model);");
         appSb.AppendLine("        yourself");
         appSb.AppendLine("]");
         appSb.AppendLine();
         EmitNavBar(appSb, shellName, pages);
+        EmitForwardPage(appSb, shellName, pages);
 
         entryClassName = shellName;
         return true;
     }
 
+    private static void EmitForwardPage(
+        StringBuilder appSb,
+        string shellName,
+        List<(MauiPageInfo Page, string Key, string Title, bool HideBar)> pages)
+    {
+        appSb.AppendLine($"{shellName} >> forwardPage: page msg: msg model: model [");
+        appSb.AppendLine("    <protocol: 'mvu-lifecycle'>");
+        appSb.AppendLine("    ^ (page asString) match: #{");
+        foreach (var p in pages)
+            appSb.AppendLine($"        #{p.Key} -> [ {p.Page.AppClassName} new update: msg model: model ].");
+        appSb.AppendLine("        #_ -> [ model ]");
+        appSb.AppendLine("    }");
+        appSb.AppendLine("]");
+        appSb.AppendLine();
+    }
+
     private static void EmitNavBar(
         StringBuilder appSb,
         string shellName,
-        List<(MauiPageInfo Page, string Key, string Title)> pages)
+        List<(MauiPageInfo Page, string Key, string Title, bool HideBar)> pages)
     {
         appSb.AppendLine($"{shellName} >> navBar: model dispatch: dispatch [");
         appSb.AppendLine("    <protocol: 'ui-views'>");
         appSb.AppendLine("    | stack page title |");
         appSb.AppendLine("    stack := model at: #stack.");
         appSb.AppendLine("    page := stack at: (stack size).");
+        appSb.AppendLine("    (self hidesNavBar: page)");
+        appSb.AppendLine("        ifTrue: [ ^ VerticalStack new spacing: 0; yourself ].");
         appSb.AppendLine("    title := Label new");
         appSb.AppendLine("        text: (self pageTitle: page);");
         appSb.AppendLine("        fontSize: 17;");
@@ -167,6 +227,15 @@ internal static class TalkDSLPushPopNavEmitter
         appSb.AppendLine("                add: title;");
         appSb.AppendLine("                yourself");
         appSb.AppendLine("        ]");
+        appSb.AppendLine("]");
+        appSb.AppendLine();
+        appSb.AppendLine($"{shellName} >> hidesNavBar: page [");
+        appSb.AppendLine("    <protocol: 'mvu-helpers'>");
+        appSb.AppendLine("    | name |");
+        appSb.AppendLine("    name := page asString.");
+        foreach (var p in pages.Where(p => p.HideBar))
+            appSb.AppendLine($"    (name = '{p.Key}') ifTrue: [ ^ true ].");
+        appSb.AppendLine("    ^ false");
         appSb.AppendLine("]");
         appSb.AppendLine();
         appSb.AppendLine($"{shellName} >> pageTitle: page [");
@@ -244,6 +313,48 @@ internal static class TalkDSLPushPopNavEmitter
                 sb.Append(char.ToUpperInvariant(part[0]));
         }
         return sb.ToString();
+    }
+
+    private static readonly HashSet<string> SharedShellKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "isDarkTheme", "status", "demoCount", "filterOptions", "searchText",
+        "selectedFilter", "demoCatalog", "groups", "navReady", "stack", "navTransition"
+    };
+
+    /// <summary>
+    /// Pushing a page copies that page's list seeds. Pages share <c>#items</c>, and Live
+    /// renders the shell model, so the destination seed must replace the previous list.
+    /// </summary>
+    private static void AppendPushPageSeeds(StringBuilder appSb, MauiProjectInfo project)
+    {
+        var branches = new List<(string Key, List<(string SeedKey, string Value)> Seeds)>();
+        foreach (var page in project.Pages)
+        {
+            var seeds = page.ShellSeedDefaults
+                .Where(kv => !SharedShellKeys.Contains(kv.Key))
+                .Where(kv => kv.Value is not "''" and not "false" and not "true")
+                .Select(kv => (kv.Key, kv.Value))
+                .ToList();
+            if (seeds.Count == 0)
+                continue;
+            branches.Add((TalkDSLNavStackEmitter.PageKey(page.PageName), seeds));
+        }
+        if (branches.Count == 0)
+            return;
+
+        appSb.AppendLine("            next := (dest asString) match: #{");
+        foreach (var branch in branches)
+        {
+            appSb.AppendLine($"                #{branch.Key} -> [");
+            appSb.AppendLine("                    | seeded |");
+            appSb.AppendLine("                    seeded := next.");
+            foreach (var seed in branch.Seeds)
+                appSb.AppendLine($"                    seeded := seeded at: #{seed.SeedKey} putImmutable: {seed.Value}.");
+            appSb.AppendLine("                    seeded");
+            appSb.AppendLine("                ].");
+        }
+        appSb.AppendLine("                #_ -> [ next ]");
+        appSb.AppendLine("            }.");
     }
 
     private static string PageTitle(string pageName)

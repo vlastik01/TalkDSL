@@ -260,6 +260,79 @@ public func ssAsFixed2(_ value: Any?) -> String {
     String(format: "%.2f", ssDouble(value))
 }
 
+public func ssAsFixed4(_ value: Any?) -> String {
+    String(format: "%.4f", ssDouble(value))
+}
+
+public func ssAsScientific7(_ value: Any?) -> String {
+    String(format: "%.7E", ssDouble(value))
+}
+
+public func ssAsGrouped0(_ value: Any?) -> String {
+    let f = NumberFormatter()
+    f.locale = Locale(identifier: "en_US")
+    f.numberStyle = .decimal
+    f.maximumFractionDigits = 0
+    return f.string(from: NSNumber(value: ssDouble(value))) ?? "0"
+}
+
+public func ssAsTimeSpanC(_ value: Any?) -> String {
+    let raw = ssAsString(value)
+    if let span = TimeInterval(raw) {
+        return ssFormatTimeSpanC(span)
+    }
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US")
+    f.dateFormat = "h:mm:ss a"
+    if let date = f.date(from: raw) {
+        let cal = Calendar(identifier: .gregorian)
+        let comps = cal.dateComponents([.hour, .minute, .second], from: date)
+        let seconds = Double((comps.hour ?? 0) * 3600 + (comps.minute ?? 0) * 60 + (comps.second ?? 0))
+        return ssFormatTimeSpanC(seconds)
+    }
+    return "00:00:00"
+}
+
+private func ssFormatTimeSpanC(_ seconds: Double) -> String {
+    let total = Int(seconds.rounded(.towardZero))
+    let sign = total < 0 ? "-" : ""
+    let abs = total < 0 ? -total : total
+    let h = abs / 3600
+    let m = (abs % 3600) / 60
+    let s = abs % 60
+    return String(format: "%@%02d:%02d:%02d", sign, h, m, s)
+}
+
+public func ssAsIntToBool(_ value: Any?) -> Bool {
+    ssInt(value) != 0
+}
+
+public func ssNowDateTimeDisplay(_ value: Any?) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US")
+    f.dateStyle = .short
+    f.timeStyle = .medium
+    return f.string(from: Date())
+}
+
+public func ssNowDateTimeTicks(_ value: Any?) -> Int {
+    Int(Date().timeIntervalSinceReferenceDate * 10_000_000) + 621_355_968_000_000_000
+}
+
+public func ssNowMonthName(_ value: Any?) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US")
+    f.dateFormat = "MMMM"
+    return f.string(from: Date())
+}
+
+public func ssNowLongDate(_ value: Any?) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US")
+    f.dateFormat = "EEEE, MMMM d, yyyy"
+    return f.string(from: Date())
+}
+
 /// MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%").
 public func ssAsPercent0(_ value: Any?) -> String {
     let pct = Int((ssDouble(value) * 100.0).rounded())
@@ -322,6 +395,36 @@ public func ssMauiTabbedNamedColors() -> [Any?] {
         color("Blue", "#0000FF", 0, 0, 1, 2.0 / 3.0, 1, 0.5),
         color("Yellow", "#FFFF00", 1, 1, 0, 1.0 / 6.0, 1, 0.5),
     ]
+}
+
+/// DataBindingDemos NamedColor.All — MAUI Colors fields, friendly names.
+public func ssMauiNamedColorCatalog() -> [Any?] {
+    var rows: [Any?] = []
+    for entry in ssMauiNamedColorPalette {
+        let r = Double(entry.1) / 255.0
+        let g = Double(entry.2) / 255.0
+        let b = Double(entry.3) / 255.0
+        let hsl = ssRgbToHsl(r, g, b)
+        let hex = String(format: "#%02X%02X%02X", entry.1, entry.2, entry.3)
+        var friendly = ""
+        for (i, ch) in entry.0.enumerated() {
+            if i != 0 && ch.isUppercase { friendly.append(" ") }
+            friendly.append(ch)
+        }
+        rows.append(ssDict([
+            (TalkDSLSymbol("name"), entry.0),
+            (TalkDSLSymbol("friendlyName"), friendly),
+            (TalkDSLSymbol("hex"), hex),
+            (TalkDSLSymbol("color"), hex),
+            (TalkDSLSymbol("red"), r),
+            (TalkDSLSymbol("green"), g),
+            (TalkDSLSymbol("blue"), b),
+            (TalkDSLSymbol("hue"), hsl.0),
+            (TalkDSLSymbol("saturation"), hsl.1),
+            (TalkDSLSymbol("luminosity"), hsl.2),
+        ]))
+    }
+    return rows
 }
 
 /// ControlGallery AnimalData.All — CarouselView / CollectionView seed.
@@ -392,6 +495,272 @@ public func ssAsCurrency(_ value: Any?) -> String {
 
 public func ssDoubleToIntRatio(_ value: Any?, _ ratio: Any?) -> Int {
     Int((ssDouble(value) * ssDouble(ratio)).rounded())
+}
+
+private let ssMauiNamedColorPalette: [(String, Int, Int, Int)] = [
+    ("AliceBlue", 240, 248, 255),
+    ("AntiqueWhite", 250, 235, 215),
+    ("Aqua", 0, 255, 255),
+    ("Aquamarine", 127, 255, 212),
+    ("Azure", 240, 255, 255),
+    ("Beige", 245, 245, 220),
+    ("Bisque", 255, 228, 196),
+    ("Black", 0, 0, 0),
+    ("BlanchedAlmond", 255, 235, 205),
+    ("Blue", 0, 0, 255),
+    ("BlueViolet", 138, 43, 226),
+    ("Brown", 165, 42, 42),
+    ("BurlyWood", 222, 184, 135),
+    ("CadetBlue", 95, 158, 160),
+    ("Chartreuse", 127, 255, 0),
+    ("Chocolate", 210, 105, 30),
+    ("Coral", 255, 127, 80),
+    ("CornflowerBlue", 100, 149, 237),
+    ("Cornsilk", 255, 248, 220),
+    ("Crimson", 220, 20, 60),
+    ("Cyan", 0, 255, 255),
+    ("DarkBlue", 0, 0, 139),
+    ("DarkCyan", 0, 139, 139),
+    ("DarkGoldenrod", 184, 134, 11),
+    ("DarkGray", 169, 169, 169),
+    ("DarkGreen", 0, 100, 0),
+    ("DarkGrey", 169, 169, 169),
+    ("DarkKhaki", 189, 183, 107),
+    ("DarkMagenta", 139, 0, 139),
+    ("DarkOliveGreen", 85, 107, 47),
+    ("DarkOrange", 255, 140, 0),
+    ("DarkOrchid", 153, 50, 204),
+    ("DarkRed", 139, 0, 0),
+    ("DarkSalmon", 233, 150, 122),
+    ("DarkSeaGreen", 143, 188, 143),
+    ("DarkSlateBlue", 72, 61, 139),
+    ("DarkSlateGray", 47, 79, 79),
+    ("DarkSlateGrey", 47, 79, 79),
+    ("DarkTurquoise", 0, 206, 209),
+    ("DarkViolet", 148, 0, 211),
+    ("DeepPink", 255, 20, 147),
+    ("DeepSkyBlue", 0, 191, 255),
+    ("DimGray", 105, 105, 105),
+    ("DimGrey", 105, 105, 105),
+    ("DodgerBlue", 30, 144, 255),
+    ("Firebrick", 178, 34, 34),
+    ("FloralWhite", 255, 250, 240),
+    ("ForestGreen", 34, 139, 34),
+    ("Fuchsia", 255, 0, 255),
+    ("Gainsboro", 220, 220, 220),
+    ("GhostWhite", 248, 248, 255),
+    ("Gold", 255, 215, 0),
+    ("Goldenrod", 218, 165, 32),
+    ("Gray", 128, 128, 128),
+    ("Green", 0, 128, 0),
+    ("GreenYellow", 173, 255, 47),
+    ("Grey", 128, 128, 128),
+    ("Honeydew", 240, 255, 240),
+    ("HotPink", 255, 105, 180),
+    ("IndianRed", 205, 92, 92),
+    ("Indigo", 75, 0, 130),
+    ("Ivory", 255, 255, 240),
+    ("Khaki", 240, 230, 140),
+    ("Lavender", 230, 230, 250),
+    ("LavenderBlush", 255, 240, 245),
+    ("LawnGreen", 124, 252, 0),
+    ("LemonChiffon", 255, 250, 205),
+    ("LightBlue", 173, 216, 230),
+    ("LightCoral", 240, 128, 128),
+    ("LightCyan", 224, 255, 255),
+    ("LightGoldenrodYellow", 250, 250, 210),
+    ("LightGray", 211, 211, 211),
+    ("LightGreen", 144, 238, 144),
+    ("LightGrey", 211, 211, 211),
+    ("LightPink", 255, 182, 193),
+    ("LightSalmon", 255, 160, 122),
+    ("LightSeaGreen", 32, 178, 170),
+    ("LightSkyBlue", 135, 206, 250),
+    ("LightSlateGray", 119, 136, 153),
+    ("LightSlateGrey", 119, 136, 153),
+    ("LightSteelBlue", 176, 196, 222),
+    ("LightYellow", 255, 255, 224),
+    ("Lime", 0, 255, 0),
+    ("LimeGreen", 50, 205, 50),
+    ("Linen", 250, 240, 230),
+    ("Magenta", 255, 0, 255),
+    ("Maroon", 128, 0, 0),
+    ("MediumAquamarine", 102, 205, 170),
+    ("MediumBlue", 0, 0, 205),
+    ("MediumOrchid", 186, 85, 211),
+    ("MediumPurple", 147, 112, 216),
+    ("MediumSeaGreen", 60, 179, 113),
+    ("MediumSlateBlue", 123, 104, 238),
+    ("MediumSpringGreen", 0, 250, 154),
+    ("MediumTurquoise", 72, 209, 204),
+    ("MediumVioletRed", 199, 21, 133),
+    ("MidnightBlue", 25, 25, 112),
+    ("MintCream", 245, 255, 250),
+    ("MistyRose", 255, 228, 225),
+    ("Moccasin", 255, 228, 181),
+    ("NavajoWhite", 255, 222, 173),
+    ("Navy", 0, 0, 128),
+    ("OldLace", 253, 245, 230),
+    ("Olive", 128, 128, 0),
+    ("OliveDrab", 107, 142, 35),
+    ("Orange", 255, 165, 0),
+    ("OrangeRed", 255, 69, 0),
+    ("Orchid", 218, 112, 214),
+    ("PaleGoldenrod", 238, 232, 170),
+    ("PaleGreen", 152, 251, 152),
+    ("PaleTurquoise", 175, 238, 238),
+    ("PaleVioletRed", 216, 112, 147),
+    ("PapayaWhip", 255, 239, 213),
+    ("PeachPuff", 255, 218, 185),
+    ("Peru", 205, 133, 63),
+    ("Pink", 255, 192, 203),
+    ("Plum", 221, 160, 221),
+    ("PowderBlue", 176, 224, 230),
+    ("Purple", 128, 0, 128),
+    ("Red", 255, 0, 0),
+    ("RosyBrown", 188, 143, 143),
+    ("RoyalBlue", 65, 105, 225),
+    ("SaddleBrown", 139, 69, 19),
+    ("Salmon", 250, 128, 114),
+    ("SandyBrown", 244, 164, 96),
+    ("SeaGreen", 46, 139, 87),
+    ("SeaShell", 255, 245, 238),
+    ("Sienna", 160, 82, 45),
+    ("Silver", 192, 192, 192),
+    ("SkyBlue", 135, 206, 235),
+    ("SlateBlue", 106, 90, 205),
+    ("SlateGray", 112, 128, 144),
+    ("SlateGrey", 112, 128, 144),
+    ("Snow", 255, 250, 250),
+    ("SpringGreen", 0, 255, 127),
+    ("SteelBlue", 70, 130, 180),
+    ("Tan", 210, 180, 140),
+    ("Teal", 0, 128, 128),
+    ("Thistle", 216, 191, 216),
+    ("Tomato", 255, 99, 71),
+    ("Transparent", 0, 0, 0),
+    ("Turquoise", 64, 224, 208),
+    ("Violet", 238, 130, 238),
+    ("Wheat", 245, 222, 179),
+    ("White", 255, 255, 255),
+    ("WhiteSmoke", 245, 245, 245),
+    ("Yellow", 255, 255, 0),
+    ("YellowGreen", 154, 205, 50)
+]
+
+public func ssAsHex2(_ value: Any?) -> String {
+    let n = min(255, max(0, Int(ssDouble(value).rounded())))
+    return String(format: "%02X", n)
+}
+
+public func ssHexFromHsl(_ hue: Any?, _ saturation: Any?, _ luminosity: Any?) -> String {
+    ssColorSeedFromRgb(ssHslToRgb(ssDouble(hue), ssDouble(saturation), ssDouble(luminosity))).hex
+}
+
+public func ssHexFromRgb(_ red: Any?, _ green: Any?, _ blue: Any?) -> String {
+    ssColorSeedFromRgb((ssDouble(red), ssDouble(green), ssDouble(blue))).hex
+}
+
+public func ssHslHue(_ hex: Any?) -> Double { ssColorSeedFromHex(hex).hue }
+public func ssHslSaturation(_ hex: Any?) -> Double { ssColorSeedFromHex(hex).saturation }
+public func ssHslLuminosity(_ hex: Any?) -> Double { ssColorSeedFromHex(hex).luminosity }
+public func ssRgbRed(_ hex: Any?) -> Double { ssColorSeedFromHex(hex).red }
+public func ssRgbGreen(_ hex: Any?) -> Double { ssColorSeedFromHex(hex).green }
+public func ssRgbBlue(_ hex: Any?) -> Double { ssColorSeedFromHex(hex).blue }
+public func ssNearestColorName(_ hex: Any?) -> String { ssColorSeedFromHex(hex).name }
+
+private struct SsColorSeed {
+    let hex: String
+    let name: String
+    let hue: Double
+    let saturation: Double
+    let luminosity: Double
+    let red: Double
+    let green: Double
+    let blue: Double
+}
+
+private func ssColorSeedFromHex(_ hex: Any?) -> SsColorSeed {
+    ssColorSeedFromRgb(ssParseHexRgb(ssAsString(hex)))
+}
+
+private func ssColorSeedFromRgb(_ rgb: (Double, Double, Double)) -> SsColorSeed {
+    let r = min(1, max(0, rgb.0))
+    let g = min(1, max(0, rgb.1))
+    let b = min(1, max(0, rgb.2))
+    let hsl = ssRgbToHsl(r, g, b)
+    let hex = String(format: "#%02X%02X%02X", ssByte(r), ssByte(g), ssByte(b))
+    return SsColorSeed(hex: hex, name: ssNearestNamedColor(r, g, b), hue: hsl.0, saturation: hsl.1, luminosity: hsl.2, red: r, green: g, blue: b)
+}
+
+private func ssByte(_ channel: Double) -> Int {
+    Int((min(1, max(0, channel)) * 255.0).rounded())
+}
+
+private func ssParseHexRgb(_ raw: String) -> (Double, Double, Double) {
+    let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
+    for entry in ssMauiNamedColorPalette {
+        if entry.0.caseInsensitiveCompare(key) == .orderedSame {
+            return (Double(entry.1) / 255.0, Double(entry.2) / 255.0, Double(entry.3) / 255.0)
+        }
+    }
+    var hex = key
+    if hex.hasPrefix("#") { hex = String(hex.dropFirst()) }
+    if hex.count >= 6,
+       let ri = Int(hex.prefix(2), radix: 16),
+       let gi = Int(hex.dropFirst(2).prefix(2), radix: 16),
+       let bi = Int(hex.dropFirst(4).prefix(2), radix: 16) {
+        return (Double(ri) / 255.0, Double(gi) / 255.0, Double(bi) / 255.0)
+    }
+    return (0, 0, 0)
+}
+
+private func ssNearestNamedColor(_ r: Double, _ g: Double, _ b: Double) -> String {
+    var shortest = Double.greatestFiniteMagnitude
+    var closest = "Black"
+    for entry in ssMauiNamedColorPalette {
+        let dr = r - Double(entry.1) / 255.0
+        let dg = g - Double(entry.2) / 255.0
+        let db = b - Double(entry.3) / 255.0
+        let distance = (dr * dr + dg * dg + db * db).squareRoot()
+        if distance < shortest {
+            shortest = distance
+            closest = entry.0
+        }
+    }
+    return closest
+}
+
+private func ssRgbToHsl(_ r: Double, _ g: Double, _ b: Double) -> (Double, Double, Double) {
+    let maxv = max(r, max(g, b))
+    let minv = min(r, min(g, b))
+    let l = (maxv + minv) / 2.0
+    if abs(maxv - minv) < 1e-12 { return (0, 0, l) }
+    let delta = maxv - minv
+    let s = l > 0.5 ? delta / (2.0 - maxv - minv) : delta / (maxv + minv)
+    var h: Double
+    if abs(r - maxv) < 1e-12 { h = (g - b) / delta + (g < b ? 6 : 0) }
+    else if abs(g - maxv) < 1e-12 { h = (b - r) / delta + 2 }
+    else { h = (r - g) / delta + 4 }
+    h /= 6.0
+    return (h, s, l)
+}
+
+private func ssHslToRgb(_ hIn: Double, _ s: Double, _ l: Double) -> (Double, Double, Double) {
+    var h = hIn - floor(hIn)
+    if s <= 0 { return (l, l, l) }
+    func hue(_ p: Double, _ q: Double, _ tIn: Double) -> Double {
+        var t = tIn
+        if t < 0 { t += 1 }
+        if t > 1 { t -= 1 }
+        if t < 1.0 / 6.0 { return p + (q - p) * 6.0 * t }
+        if t < 1.0 / 2.0 { return q }
+        if t < 2.0 / 3.0 { return p + (q - p) * (2.0 / 3.0 - t) * 6.0 }
+        return p
+    }
+    let q = l < 0.5 ? l * (1 + s) : l + s - l * s
+    let p = 2 * l - q
+    return (hue(p, q, h + 1.0 / 3.0), hue(p, q, h), hue(p, q, h - 1.0 / 3.0))
 }
 
 public func ssIncludesSubstring(_ haystack: Any?, _ needle: Any?) -> Bool {
@@ -2061,6 +2430,7 @@ private struct SsPickerView: View {
 
 private struct SsGridView: View {
     // HOST_PARITY: Grid2DTracksAndSpans
+    // HOST_PARITY: GridSpanAutoColumn — auto tracks keep a fallback width for row-spanning cells.
     let node: TalkDSLWidget
     let render: (TalkDSLWidget) -> AnyView
 
@@ -2117,7 +2487,7 @@ private struct SsGridView: View {
                     let cw = colWidths[c..<(c + cs)].reduce(0, +) + spacing * CGFloat(max(0, cs - 1))
                     let ch = rowHeights[r..<(r + rs)].reduce(0, +) + spacing * CGFloat(max(0, rs - 1))
                     render(child)
-                        .frame(width: max(0, cw), height: max(0, ch))
+                        .frame(width: max(0, cw), height: max(0, ch), alignment: ssOverlayAlignment(child))
                         .offset(x: colOffsets[c], y: rowOffsets[r])
                 }
             }
@@ -2766,6 +3136,8 @@ public struct TalkDSLWidgetView: View {
                 ?? Color(red: 28.0/255.0, green: 28.0/255.0, blue: 30.0/255.0)
             var txt = Text(text).font(font).foregroundColor(fg)
             if ssBool(node.props["italic"] ?? nil) { txt = txt.italic() }
+            // HOST_PARITY: LabelUnderline
+            if ssBool(node.props["underline"] ?? nil) { txt = txt.underline() }
             base = AnyView(txt)
         case "CheckBox":
             let checked = ssBool(node.props["isChecked"] ?? nil) || ssBool(node.props["isOn"] ?? nil)
@@ -2829,11 +3201,33 @@ public struct TalkDSLWidgetView: View {
             base = AnyView(SsTimePickerView(node: node))
         case "Picker":
             base = AnyView(SsPickerView(node: node))
+        case "Slider":
+            // HOST_PARITY: SliderAccentTrack — MAUI MinimumTrackColor / ThumbColor / MaximumTrackColor.
+            let sliderMin = ssDouble((node.props["min"] ?? nil) ?? (node.props["minimum"] ?? 0))
+            let sliderMaxRaw = ssDouble((node.props["max"] ?? nil) ?? (node.props["maximum"] ?? 1))
+            let sliderMax = max(sliderMaxRaw, sliderMin)
+            let sliderValue = min(max(ssDouble(node.props["value"] ?? sliderMin), sliderMin), sliderMax)
+            let sliderChange = node.props["onChange"] ?? nil
+            let sliderBinding = Binding<Double>(
+                get: { sliderValue },
+                set: { newVal in _ = ssCallBlock(sliderChange, newVal) }
+            )
+            let sliderAccent = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
+                ?? Color(red: 81.0/255.0, green: 43.0/255.0, blue: 212.0/255.0)
+            let sliderTrack = ssColor(node.props["backgroundColor"] ?? nil)
+                ?? Color(red: 148.0/255.0, green: 142.0/255.0, blue: 168.0/255.0)
+            base = AnyView(
+                SwiftUI.Slider(value: sliderBinding, in: sliderMin...sliderMax)
+                    .tint(sliderAccent)
+                    .background(sliderTrack.opacity(0.15))
+            )
         case "Stepper":
             base = AnyView(SsStepperView(node: node))
         case "DoughnutChart":
             base = AnyView(SsDoughnutChart(node: node))
         case "Button":
+            // HOST_PARITY: WidgetEnabled
+            let buttonEnabled = node.props["enabled"] == nil || ssBool(node.props["enabled"] ?? nil)
             let title = ssAsString(node.props["text"] ?? "Button")
             let onTap = node.props["onTap"] ?? nil
             let stretch = ssAsString(node.props["alignment"] ?? "").lowercased().contains("stretch")
@@ -2843,14 +3237,23 @@ public struct TalkDSLWidgetView: View {
             // Mac Catalyst / default MAUI Button: system-blue text when no color is set.
             let fg = ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil))
                 ?? Color(red: 0, green: 122.0/255.0, blue: 1.0)
+            // HOST_PARITY: WidgetEnabled — Disabled VisualState fill and caption.
+            let disabledFg = ssColor(node.props["disabledForegroundColor"] ?? nil) ?? fg
+            let disabledBg = ssColor(node.props["disabledBackgroundColor"] ?? nil)
+            let buttonBg = ssColor(node.props["backgroundColor"] ?? nil)
+            let shownFg = buttonEnabled ? fg : disabledFg
+            let shownBg = buttonEnabled ? buttonBg : (disabledBg ?? buttonBg)
             base = AnyView(
-                SwiftUI.Button(action: { _ = ssCallBlock(onTap) }) {
+                SwiftUI.Button(action: { if buttonEnabled { _ = ssCallBlock(onTap) } }) {
                     Text(title)
                         .font(.system(size: size, weight: weight))
-                        .foregroundColor(fg)
+                        .foregroundColor(shownFg)
                         .frame(maxWidth: stretch ? .infinity : nil, alignment: .center)
+                        .padding(.vertical, 10)
+                        .background(shownBg ?? Color.clear)
                 }
                 .buttonStyle(.plain)
+                .disabled(!buttonEnabled)
             )
         case "TextField":
             let currentText = ssAsString(node.props["text"] ?? "")
@@ -2978,8 +3381,11 @@ public struct TalkDSLWidgetView: View {
         // Cards and columns fill the page width. An explicit width (project card 200)
         // stays fixed. A horizontal scroll proposes unbounded width, so maxWidth
         // infinity there keeps the card's own width.
-        let fillWidth = boxW == nil && (node.kind == "VerticalStack" || node.kind == "Card"
-            || (isButton && ssAsString(node.props["alignment"] ?? "").lowercased().contains("stretch")))
+        let alignRaw = ssAsString(node.props["alignment"] ?? "").lowercased()
+        let packHoriz = alignRaw.contains("start") || alignRaw.contains("end") || alignRaw.contains("center")
+            || alignRaw.contains("left") || alignRaw.contains("right") || alignRaw.contains("lead") || alignRaw.contains("trail")
+        let fillWidth = boxW == nil && !packHoriz && (node.kind == "VerticalStack" || node.kind == "Card"
+            || (isButton && alignRaw.contains("stretch")))
         if fillWidth {
             styled = AnyView(styled.frame(maxWidth: .infinity, alignment: .leading))
         }
@@ -3013,6 +3419,15 @@ public struct TalkDSLWidgetView: View {
         }
         if let opacity = node.props["opacity"] ?? nil {
             styled = AnyView(styled.opacity(ssDouble(opacity)))
+        }
+        // HOST_PARITY: WidgetRotationScale — MAUI Rotation/Scale. Image keeps its own rotation.
+        if node.kind != "Image" && node.kind != "ImageButton" && (node.props["animationKey"] ?? nil) == nil {
+            if let scale = node.props["scale"] ?? nil {
+                styled = AnyView(styled.scaleEffect(ssDouble(scale)))
+            }
+            if let rotation = node.props["rotation"] ?? nil {
+                styled = AnyView(styled.rotationEffect(.degrees(ssDouble(rotation))))
+            }
         }
         if let tap = node.props["onTap"] ?? nil,
            node.kind != "Button", node.kind != "Hamburger", node.kind != "CheckBox", node.kind != "RadioButton" {

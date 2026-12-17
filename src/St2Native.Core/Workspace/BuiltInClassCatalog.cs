@@ -630,6 +630,12 @@ public static class BuiltInClassCatalog
                 M("View", "opacity:", "styling", false,
                     "\"Set view opacity between 0.0 and 1.0 and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "alpha"),
+                M("View", "rotation:", "styling", false,
+                    "\"MAUI Rotation in degrees, clockwise, about the view center.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "degrees"),
+                M("View", "scale:", "styling", false,
+                    "\"MAUI Scale. 1 is identity. Negative values flip the view.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "factor"),
                 M("View", "visible:", "layout", false,
                     "\"MAUI IsVisible — false collapses the control (no layout space).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aBoolean"),
@@ -902,7 +908,10 @@ public static class BuiltInClassCatalog
                     "pixels"),
                 M("DockPanel", "verticalSpacing:", "layout", false,
                     "\"Gap between top/bottom docked children and the fill region (MAUI VerticalSpacing).\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "pixels")
+                    "pixels"),
+                M("DockPanel", "fillHeight:", "layout", false,
+                    "\"When true, the dock fills the parent height so the last child gets the remaining space.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean")
             }),
 
         new(
@@ -1207,14 +1216,28 @@ public static class BuiltInClassCatalog
                     "count"),
                 M("Label", "bold", "typography", false,
                     "\"Render label text in bold font weight.\"\n    <primitive: #widgetFlag>\n    ^ self"),
+                M("Label", "bold:", "typography", false,
+                    "\"Render label text in bold when the boolean is true. Style converters switch this with the model.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
                 M("Label", "italic", "typography", false,
                     "\"Render label text in italic style.\"\n    <primitive: #widgetFlag>\n    ^ self"),
+                M("Label", "italic:", "typography", false,
+                    "\"Render label text in italic when the boolean is true. Style converters switch this with the model.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
                 M("Label", "color:", "styling", false,
                     "\"Set text color symbol or hex string.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "colorValue"),
+                M("Label", "alignment:", "layout", false,
+                    "\"MAUI HorizontalTextAlignment (#start, #center, #end). Icon chevrons use #center.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol"),
                 M("Label", "wrap:", "typography", false,
                     "\"When false, keep the text on one line so the host can shrink-wrap it (MAUI Popup label).\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "aBoolean")
+                    "aBoolean"),
+                M("Label", "underline", "typography", false,
+                    "\"MAUI TextDecorations=Underline. Hosts draw a line under the label.\"\n    <primitive: #widgetFlag>\n    ^ self"),
+                M("Label", "onTap:", "events", false,
+                    "\"Tap block. HyperlinkLabel dispatches #{ #type -> #openUrl. #value -> url }.\"\n    <primitive: #widgetOnTap>\n    ^ self",
+                    "aBlock")
             }),
 
         new(
@@ -1249,6 +1272,12 @@ public static class BuiltInClassCatalog
                     "pixels"),
                 M("Button", "tintColor:", "styling", false,
                     "\"Optional image tint (MAUI IconTintColorBehavior on ImageButton).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Button", "disabledBackgroundColor:", "styling", false,
+                    "\"MAUI Button Disabled VisualState Background. Hosts paint this fill when enabled: is false.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Button", "disabledForegroundColor:", "styling", false,
+                    "\"MAUI Button Disabled VisualState TextColor. Hosts paint this caption when enabled: is false.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color"),
                 M("Button", "onTap:", "events", false,
                     "\"Attach a zero-argument block invoked when clicked (e.g. [ dispatch value: #increment ]).\"\n    <primitive: #widgetOnTap>\n    ^ self",
@@ -1931,7 +1960,7 @@ public static class BuiltInClassCatalog
             Name: "Slider",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "value min max onChange foregroundColor sliderKey",
+            InstanceVariableNames: "value min max onChange foregroundColor backgroundColor sliderKey",
             Comment: "Continuous value picker (MAUI Slider). value:/min:/max: with onChange:.",
             IsWidget: true,
             Methods: new[]
@@ -1953,6 +1982,9 @@ public static class BuiltInClassCatalog
                     "changeBlock"),
                 M("Slider", "foregroundColor:", "styling", false,
                     "\"Track/thumb accent (MAUI MinimumTrackColor / ThumbColor).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Slider", "backgroundColor:", "styling", false,
+                    "\"Unfilled track (MAUI MaximumTrackColor).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color")
             }),
 

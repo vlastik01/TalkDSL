@@ -936,6 +936,33 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         timer.Start();
     }
 
+    // HOST_PARITY: WidgetRotationScale
+    private static void ApplyDesktopWidgetTransform(Control control, TalkDSLWidget node)
+    {
+        if (string.Equals(node.Kind, "Image", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(node.Kind, "ImageButton", StringComparison.OrdinalIgnoreCase))
+            return;
+        if (node.GetProp("animationKey") is not null)
+            return;
+
+        var hasRotation = node.TryGetDoubleProp("rotation", out var degrees);
+        var hasScale = node.TryGetDoubleProp("scale", out var scale);
+        if (!hasRotation && !hasScale)
+            return;
+        if (hasRotation && Math.Abs(degrees) <= 0.01 && (!hasScale || Math.Abs(scale - 1.0) <= 0.001))
+            return;
+        if (!hasRotation && Math.Abs(scale - 1.0) <= 0.001)
+            return;
+
+        var group = new TransformGroup();
+        if (hasScale)
+            group.Children.Add(new ScaleTransform(scale, scale));
+        if (hasRotation)
+            group.Children.Add(new RotateTransform(degrees));
+        control.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        control.RenderTransform = group;
+    }
+
     private Control BuildControl(TalkDSLWidget node)
     {
         ApplyUserAppThemeFromNode(node);
@@ -1450,6 +1477,8 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 };
                 if (node.TryGetDoubleProp("characterSpacing", out var labelTracking))
                     tb.LetterSpacing = tb.FontSize * labelTracking / 100.0;
+                if (node.BoolProp("underline"))
+                    tb.TextDecorations = TextDecorations.Underline;
                 var deskLabelFont = node.StringProp("fontFamily", "");
                 if (string.IsNullOrWhiteSpace(deskLabelFont))
                     deskLabelFont = node.StringProp("font", "");
@@ -1642,19 +1671,44 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     ? (IBrush)new SolidColorBrush(Color.Parse("#F2F2F7"))
                     : DarkenBrush(bgBrush, 0.12);
                 var pressedBg = DarkenBrush(hoverBg, 0.08);
-                btn.PointerEntered += (_, _) => btn.Background = hoverBg;
-                btn.PointerExited += (_, _) => btn.Background = bgBrush;
-                btn.PointerPressed += (_, e) =>
+                // HOST_PARITY: WidgetEnabled — disabled buttons keep the MAUI Disabled fill and caption.
+                var disabled = node.GetProp("enabled") is false ||
+                    (node.GetProp("enabled") is string enabledText && bool.TryParse(enabledText, out var enabledFlag) && !enabledFlag);
+                if (disabled)
                 {
-                    if (e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed)
+                    if (ParseBrush(node.GetProp("disabledBackgroundColor")) is { } disabledBg)
+                        btn.Background = disabledBg;
+                    if (ParseBrush(node.GetProp("disabledForegroundColor")) is { } disabledFg)
                     {
-                        btn.Background = pressedBg;
-                        e.Handled = true;
+                        if (btnContent is TextBlock disabledLabel)
+                            disabledLabel.Foreground = disabledFg;
+                        else if (btnContent is Panel disabledPanel)
+                        {
+                            foreach (var child in disabledPanel.Children.OfType<TextBlock>())
+                                child.Foreground = disabledFg;
+                        }
                     }
-                };
+                }
+                else
+                {
+                    btn.PointerEntered += (_, _) => btn.Background = hoverBg;
+                    btn.PointerExited += (_, _) => btn.Background = bgBrush;
+                    btn.PointerPressed += (_, e) =>
+                    {
+                        if (e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed)
+                        {
+                            btn.Background = pressedBg;
+                            e.Handled = true;
+                        }
+                    };
+                }
                 btn.PointerReleased += (_, e) =>
                 {
-                    btn.Background = btn.IsPointerOver ? hoverBg : bgBrush;
+                    if (!disabled)
+                        btn.Background = btn.IsPointerOver ? hoverBg : bgBrush;
+                    // HOST_PARITY: WidgetEnabled
+                    if (!btn.IsEnabled)
+                        return;
                     if (e.InitialPressMouseButton == MouseButton.Left && onTap is not null)
                         TalkDSLRuntime.CallBlock(onTap);
                     e.Handled = true;
@@ -2551,8 +2605,11 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     Focusable = true
                 };
-                var accent = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
-                if (accent is not null) slider.Foreground = accent;
+                // HOST_PARITY: SliderAccentTrack — MAUI MinimumTrackColor / ThumbColor / MaximumTrackColor.
+                ApplyMauiSliderChrome(
+                    slider,
+                    ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color")),
+                    ParseBrush(node.GetProp("backgroundColor")));
                 // Defer MVU onChange until pointer release — rebuild mid-drag kills the thumb.
                 var onChange = node.GetProp("onChange");
                 if (onChange is not null)
@@ -3155,17 +3212,27 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                 foreach (var childNode in node.Children)
                 {
                     var child = BuildControl(childNode);
-                    child.HorizontalAlignment = childNode.TryGetDoubleProp("width", out _)
-                        ? HorizontalAlignment.Center
-                        : HorizontalAlignment.Stretch;
-                    child.VerticalAlignment = childNode.TryGetDoubleProp("height", out _)
-                        ? VerticalAlignment.Center
-                        : VerticalAlignment.Stretch;
+                    var hasAlign = childNode.GetProp("alignment") is not null
+                                   || childNode.GetProp("horizontalAlignment") is not null
+                                   || childNode.GetProp("hAlign") is not null;
+                    var hasVAlign = childNode.GetProp("verticalAlignment") is not null
+                                    || childNode.GetProp("vAlign") is not null;
+                    child.HorizontalAlignment = hasAlign
+                        ? ResolveDesktopHorizontalAlignment(childNode, HorizontalAlignment.Stretch)
+                        : childNode.TryGetDoubleProp("width", out _)
+                            ? HorizontalAlignment.Center
+                            : HorizontalAlignment.Stretch;
+                    child.VerticalAlignment = hasVAlign
+                        ? ResolveDesktopVerticalAlignment(childNode, VerticalAlignment.Stretch)
+                        : childNode.TryGetDoubleProp("height", out _)
+                            ? VerticalAlignment.Center
+                            : VerticalAlignment.Stretch;
                     var row = Math.Max(0, (int)childNode.DoubleProp("row", 0));
                     var col = Math.Max(0, (int)childNode.DoubleProp("column", 0));
                     var rowSpan = Math.Max(1, (int)childNode.DoubleProp("rowSpan", 1));
                     var colSpan = Math.Max(1, (int)childNode.DoubleProp("columnSpan", 1));
                     var step = gap > 0 ? 2 : 1;
+                    // HOST_PARITY: GridSpanAutoColumn
                     var placed = rowSpan > 1 ? new GridSpanSlot { Child = child } : child;
                     Grid.SetRow(placed, row * step);
                     Grid.SetColumn(placed, col * step);
@@ -3229,11 +3296,19 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     result.Height = height;
             }
         }
+        if (result.Margin == default &&
+            TryParseDesktopThickness(node.GetProp("margin"), out var widgetMargin))
+            result.Margin = widgetMargin;
         if (node.TryGetDoubleProp("opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
+        ApplyDesktopWidgetTransform(result, node);
         if (node.GetProp("visible") is bool vis)
             result.IsVisible = vis;
         else if (node.GetProp("visible") is string visStr && bool.TryParse(visStr, out var visParsed))
             result.IsVisible = visParsed;
+        // HOST_PARITY: WidgetEnabled
+        if (node.GetProp("enabled") is false ||
+            (node.GetProp("enabled") is string enabledStr && bool.TryParse(enabledStr, out var enabledParsed) && !enabledParsed))
+            result.IsEnabled = false;
         return result;
     }
 
@@ -3265,6 +3340,40 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
         else if (raw.Equals("light", StringComparison.OrdinalIgnoreCase) ||
                  raw.Equals("false", StringComparison.OrdinalIgnoreCase))
             _userAppThemeIsDark = false;
+    }
+
+    private static void ApplyMauiSliderChrome(Slider slider, IBrush? accent, IBrush? maxTrack)
+    {
+        if (accent is not null)
+        {
+            slider.Foreground = accent;
+            slider.Resources["SliderTrackValueFill"] = accent;
+            slider.Resources["SliderTrackValueFillPointerOver"] = accent;
+            slider.Resources["SliderTrackValueFillPressed"] = accent;
+            slider.Resources["SliderThumbBackground"] = accent;
+            slider.Resources["SliderThumbBackgroundPointerOver"] = accent;
+            slider.Resources["SliderThumbBackgroundPressed"] = accent;
+        }
+        if (maxTrack is not null)
+        {
+            slider.Resources["SliderTrackFill"] = maxTrack;
+            slider.Resources["SliderTrackFillPointerOver"] = maxTrack;
+            slider.Resources["SliderTrackFillPressed"] = maxTrack;
+        }
+        slider.Resources["SliderTrackThemeHeight"] = 4d;
+        slider.Resources["SliderHorizontalThumbWidth"] = 22d;
+        slider.Resources["SliderHorizontalThumbHeight"] = 16d;
+        slider.Resources["SliderThumbCornerRadius"] = new CornerRadius(8);
+        slider.TemplateApplied += (_, _) =>
+        {
+            foreach (var visual in slider.GetVisualDescendants())
+            {
+                if (visual is Rectangle rect && rect.Bounds.Width > 24 && rect.Bounds.Height > 0 && rect.Bounds.Height < 3.5)
+                    rect.Height = 4;
+                else if (visual is Border border && border.Bounds.Width > 24 && border.Bounds.Height > 0 && border.Bounds.Height < 3.5)
+                    border.Height = 4;
+            }
+        };
     }
 
     private static string ResolveAppThemeBinding(string raw, bool isDark)
@@ -4789,10 +4898,13 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
 
     private sealed class GridSpanSlot : Decorator
     {
+        // HOST_PARITY: GridSpanAutoColumn
         protected override Size MeasureOverride(Size available)
         {
-            Child?.Measure(available);
-            return new Size(0, 0);
+            if (Child is null)
+                return default;
+            Child.Measure(available);
+            return new Size(Child.DesiredSize.Width, 0);
         }
 
         protected override Size ArrangeOverride(Size finalSize)

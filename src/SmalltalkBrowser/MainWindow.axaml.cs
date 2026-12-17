@@ -134,6 +134,16 @@ public partial class MainWindow : Window
                 RunWorkspaceSnippet(vm, stepInto: true);
         };
         ResumeDeviceButton.Click += async (_, _) => await ResumeDeviceAsync();
+        RefreshMigrationGapsButton.Click += (_, _) =>
+        {
+            if (DataContext is SystemBrowserViewModel vm)
+                vm.RefreshMigrationGapsFromUi();
+        };
+        RefreshHostParityGapsButton.Click += (_, _) =>
+        {
+            if (DataContext is SystemBrowserViewModel vm)
+                vm.RefreshHostParityGapsFromUi();
+        };
         StartInspectorServer();
         ClassesListBox.Tapped += (_, _) =>
         {
@@ -344,11 +354,16 @@ public partial class MainWindow : Window
             {
                 if (_isClosed || !ReferenceEquals(DataContext, vm))
                     return;
-                if (!vm.Workspace.TryReloadIfSourcesChanged())
-                    return;
-                vm.ApplyExternalSourceReload();
-                foreach (var win in _liveWindows)
-                    win.RefreshAfterSourceReload();
+                if (vm.Workspace.TryReloadIfSourcesChanged())
+                {
+                    vm.ApplyExternalSourceReload();
+                    foreach (var win in _liveWindows)
+                        win.RefreshAfterSourceReload();
+                }
+
+                // Gap markdown is outside the .st stamp. Refresh must still see a new
+                // MigrationGaps/*.md even when the Smalltalk image did not change.
+                vm.LoadMigrationGaps();
             });
         });
     }
@@ -963,9 +978,9 @@ public class LiveDesktopAppWindow : Window
         _appClass = appClass;
         _onCycleFinished = onCycleFinished;
         Title = $"Live TalkDSL App — {appClass.Name}";
-        Width = 520;
-        // Tall enough that SampleMAUI pages (Gravatar + cache controls) can scroll usefully.
-        Height = 720;
+        // Mac Catalyst samples open near 1024×768. Match that so a side-by-side Live window shows the same page.
+        Width = 1024;
+        Height = 900;
 
         _instance = _workspace.Interpreter.Instantiate(appClass.Name);
         _effectRunner = new StEffectRunner(
@@ -2198,19 +2213,30 @@ public class LiveDesktopAppWindow : Window
                 continue;
             var child = BuildControl(childNode);
             // A fixed width/height stays that size and centers in the cell (color swatch, icon button).
-            child.HorizontalAlignment = TryGetDoubleProp(childNode, "width", out _)
-                ? HorizontalAlignment.Center
-                : HorizontalAlignment.Stretch;
-            child.VerticalAlignment = TryGetDoubleProp(childNode, "height", out _)
-                ? VerticalAlignment.Center
-                : VerticalAlignment.Stretch;
+            // alignment: #start keeps a chip content-sized (hero ".NET MAUI FUNDAMENTALS").
+            var hasAlign = GetProp(childNode, "alignment") is not null
+                           || GetProp(childNode, "horizontalAlignment") is not null
+                           || GetProp(childNode, "hAlign") is not null;
+            var hasVAlign = GetProp(childNode, "verticalAlignment") is not null
+                            || GetProp(childNode, "vAlign") is not null;
+            child.HorizontalAlignment = hasAlign
+                ? ResolveHorizontalAlignment(childNode, HorizontalAlignment.Stretch)
+                : TryGetDoubleProp(childNode, "width", out _)
+                    ? HorizontalAlignment.Center
+                    : HorizontalAlignment.Stretch;
+            child.VerticalAlignment = hasVAlign
+                ? ResolveVerticalAlignment(childNode, VerticalAlignment.Stretch)
+                : TryGetDoubleProp(childNode, "height", out _)
+                    ? VerticalAlignment.Center
+                    : VerticalAlignment.Stretch;
             var row = Math.Max(0, (int)GetDoubleProp(childNode, "row", 0));
             var col = Math.Max(0, (int)GetDoubleProp(childNode, "column", 0));
             var rowSpan = Math.Max(1, (int)GetDoubleProp(childNode, "rowSpan", 1));
             var colSpan = Math.Max(1, (int)GetDoubleProp(childNode, "columnSpan", 1));
             var step = gap > 0 ? 2 : 1;
+            // HOST_PARITY: GridSpanAutoColumn
             // Row-span must not inflate an Auto row (RPN display vs the C key).
-            // Column-span still reports its height so the entry line is visible.
+            // Auto columns still take the spanning child's width (icon tile, date).
             var placed = rowSpan > 1 ? new GridSpanSlot { Child = child } : child;
             Grid.SetRow(placed, row * step);
             Grid.SetColumn(placed, col * step);
@@ -2223,14 +2249,18 @@ public class LiveDesktopAppWindow : Window
     }
 
     /// <summary>
-    /// Grid child that fills its spanned cells without contributing to Auto row/column measure.
+    /// Grid child that fills its spanned cells. Auto rows ignore the spanned height
+    /// so a tall key does not stretch a neighboring Auto row. Auto columns still
+    /// take the child's width (HOST_PARITY: GridSpanAutoColumn).
     /// </summary>
     private sealed class GridSpanSlot : Decorator
     {
         protected override Size MeasureOverride(Size available)
         {
-            Child?.Measure(available);
-            return new Size(0, 0);
+            if (Child is null)
+                return default;
+            Child.Measure(available);
+            return new Size(Child.DesiredSize.Width, 0);
         }
 
         protected override Size ArrangeOverride(Size finalSize)
@@ -2799,6 +2829,9 @@ public class LiveDesktopAppWindow : Window
                 // MAUI CharacterSpacing is in 1/100 em.
                 if (TryGetDoubleProp(node, "characterSpacing", out var labelTracking))
                     tb.LetterSpacing = tb.FontSize * labelTracking / 100.0;
+                // HOST_PARITY: LabelUnderline
+                if (HasFlag(node, "underline"))
+                    tb.TextDecorations = TextDecorations.Underline;
                 var alignRaw = GetProp(node, "alignment") is StSymbol asym
                     ? asym.Name
                     : GetProp(node, "alignment")?.ToString()?.TrimStart('#');
@@ -3028,18 +3061,27 @@ public class LiveDesktopAppWindow : Window
                     Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
                     Child = btnContent
                 };
-                WireMvuSelectableChrome(
-                    btn,
-                    idleBackground: bgBrush,
-                    hoverBackground: declaredHover
-                        ?? (isTransparent || isWhiteFill
-                            ? new SolidColorBrush(Color.Parse("#F2F2F7"))
-                            : DarkenBrush(bgBrush, 0.12)),
-                    onTap: GetProp(node, "onTap") ?? node.OnTap,
-                    animateOnTap: GetProp(node, "animateOnTap"),
-                    pressedBackground: declaredHover is not null && IsTransparentBrush(declaredHover)
-                        ? declaredHover
-                        : null);
+                // HOST_PARITY: WidgetEnabled — disabled buttons keep the MAUI Disabled fill and caption.
+                if (IsWidgetDisabled(node))
+                {
+                    ApplyDisabledButtonChrome(btn, btnContent, node);
+                    btn.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Arrow);
+                }
+                else
+                {
+                    WireMvuSelectableChrome(
+                        btn,
+                        idleBackground: bgBrush,
+                        hoverBackground: declaredHover
+                            ?? (isTransparent || isWhiteFill
+                                ? new SolidColorBrush(Color.Parse("#F2F2F7"))
+                                : DarkenBrush(bgBrush, 0.12)),
+                        onTap: GetProp(node, "onTap") ?? node.OnTap,
+                        animateOnTap: GetProp(node, "animateOnTap"),
+                        pressedBackground: declaredHover is not null && IsTransparentBrush(declaredHover)
+                            ? declaredHover
+                            : null);
+                }
                 control = btn;
                 handlesOwnBoxStyles = true;
                 break;
@@ -3896,6 +3938,7 @@ public class LiveDesktopAppWindow : Window
         if (TryParseThickness(GetProp(node, "margin"), out var widgetMargin))
             result.Margin = widgetMargin;
         if (TryGetDoubleProp(node, "opacity", out var opacity)) result.Opacity = Math.Clamp(opacity, 0.0, 1.0);
+        ApplyWidgetTransform(result, node);
         // MAUI IsVisible — false collapses (no layout space). Prefer over opacity: 0.
         if (TryGetVisibleProp(node, out var isVisible))
             result.IsVisible = isVisible;
@@ -5059,6 +5102,38 @@ public class LiveDesktopAppWindow : Window
             return;
         control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
         control.RenderTransform = new RotateTransform(degrees);
+    }
+
+    /// <summary>
+    /// MAUI Rotation / Scale on labels and other views.
+    /// HOST_PARITY: WidgetRotationScale
+    /// Image rotation stays on the image visual so this pass does not rotate twice.
+    /// animationKey widgets keep the host animation transform.
+    /// </summary>
+    private static void ApplyWidgetTransform(Control control, StWidgetNode node)
+    {
+        if (string.Equals(node.Kind, "Image", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(node.Kind, "ImageButton", StringComparison.OrdinalIgnoreCase))
+            return;
+        if (GetProp(node, "animationKey") is not null)
+            return;
+
+        var hasRotation = TryGetDoubleProp(node, "rotation", out var degrees);
+        var hasScale = TryGetDoubleProp(node, "scale", out var scale);
+        if (!hasRotation && !hasScale)
+            return;
+        if (hasRotation && Math.Abs(degrees) <= 0.01 && (!hasScale || Math.Abs(scale - 1.0) <= 0.001))
+            return;
+        if (!hasRotation && Math.Abs(scale - 1.0) <= 0.001)
+            return;
+
+        var group = new TransformGroup();
+        if (hasScale)
+            group.Children.Add(new ScaleTransform(scale, scale));
+        if (hasRotation)
+            group.Children.Add(new RotateTransform(degrees));
+        control.RenderTransformOrigin = new Avalonia.RelativePoint(0.5, 0.5, Avalonia.RelativeUnit.Relative);
+        control.RenderTransform = group;
     }
 
     /// <summary>
@@ -6988,9 +7063,11 @@ public class LiveDesktopAppWindow : Window
                 surface.Slider.Value = value;
         }
 
-        var accent = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
-        if (accent is not null)
-            surface.Slider.Foreground = accent;
+        // HOST_PARITY: SliderAccentTrack — MAUI MinimumTrackColor / ThumbColor / MaximumTrackColor.
+        ApplyMauiSliderChrome(
+            surface.Slider,
+            ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color")),
+            ParseBrush(GetProp(node, "backgroundColor")));
 
         if (!surface.HandlersWired && GetProp(node, "onChange") is StBlock sliderChange)
         {
@@ -7029,6 +7106,80 @@ public class LiveDesktopAppWindow : Window
         }
 
         return surface.Slider;
+    }
+
+    private static void ApplyMauiSliderChrome(Slider slider, IBrush? accent, IBrush? maxTrack)
+    {
+        if (accent is not null)
+        {
+            slider.Foreground = accent;
+            slider.Resources["SliderTrackValueFill"] = accent;
+            slider.Resources["SliderTrackValueFillPointerOver"] = accent;
+            slider.Resources["SliderTrackValueFillPressed"] = accent;
+            slider.Resources["SliderThumbBackground"] = accent;
+            slider.Resources["SliderThumbBackgroundPointerOver"] = accent;
+            slider.Resources["SliderThumbBackgroundPressed"] = accent;
+        }
+        if (maxTrack is not null)
+        {
+            slider.Resources["SliderTrackFill"] = maxTrack;
+            slider.Resources["SliderTrackFillPointerOver"] = maxTrack;
+            slider.Resources["SliderTrackFillPressed"] = maxTrack;
+        }
+        // MAUI Mac slider: ~4pt track and a short capsule thumb.
+        slider.Resources["SliderTrackThemeHeight"] = 4d;
+        slider.Resources["SliderHorizontalThumbWidth"] = 22d;
+        slider.Resources["SliderHorizontalThumbHeight"] = 16d;
+        slider.Resources["SliderThumbCornerRadius"] = new Avalonia.CornerRadius(8);
+        // MAUI Mac slider track is about 4pt; Fluent's default hairline is thinner.
+        slider.TemplateApplied -= ThickenMauiSliderTrack;
+        slider.TemplateApplied += ThickenMauiSliderTrack;
+        ThickenMauiSlider(slider);
+    }
+
+    private static void ThickenMauiSliderTrack(object? sender, Avalonia.Controls.Primitives.TemplateAppliedEventArgs e)
+    {
+        if (sender is Slider slider)
+            ThickenMauiSlider(slider);
+    }
+
+    private static void ThickenMauiSlider(Slider slider)
+    {
+        foreach (var visual in slider.GetVisualDescendants())
+        {
+            if (visual is Avalonia.Controls.Shapes.Rectangle rect &&
+                rect.Bounds.Width > 24 &&
+                rect.Bounds.Height > 0 &&
+                rect.Bounds.Height < 3.5)
+                rect.Height = 4;
+            else if (visual is Border border &&
+                     border.Bounds.Width > 24 &&
+                     border.Bounds.Height > 0 &&
+                     border.Bounds.Height < 3.5)
+                border.Height = 4;
+        }
+    }
+
+    private static bool IsWidgetDisabled(StWidgetNode node)
+    {
+        var enabled = GetProp(node, "enabled");
+        return enabled is false ||
+               (enabled is string enabledStr && bool.TryParse(enabledStr, out var parsed) && !parsed);
+    }
+
+    private void ApplyDisabledButtonChrome(Border btn, Control content, StWidgetNode node)
+    {
+        if (ParseBrush(GetProp(node, "disabledBackgroundColor")) is { } disabledBg)
+            btn.Background = disabledBg;
+        if (ParseBrush(GetProp(node, "disabledForegroundColor")) is not { } disabledFg)
+            return;
+        if (content is TextBlock label)
+            label.Foreground = disabledFg;
+        else if (content is Panel panel)
+        {
+            foreach (var child in panel.Children.OfType<TextBlock>())
+                child.Foreground = disabledFg;
+        }
     }
 
     private static Avalonia.Controls.Primitives.ScrollBarVisibility ResolveScrollBarVisibility(
@@ -10057,6 +10208,9 @@ public class LiveDesktopAppWindow : Window
 
         void OnPressed(object? _, PointerPressedEventArgs e)
         {
+            // HOST_PARITY: WidgetEnabled — enabled: false ignores the tap.
+            if (!target.IsEnabled)
+                return;
             var pt = e.GetCurrentPoint(target);
             if (!pt.Properties.IsLeftButtonPressed &&
                 e.Pointer.Type != PointerType.Touch &&
@@ -10132,6 +10286,8 @@ public class LiveDesktopAppWindow : Window
 
         void OnReleased(object? _, PointerReleasedEventArgs e)
         {
+            if (!target.IsEnabled)
+                return;
             CancelLongPress();
             if (e.InitialPressMouseButton != Avalonia.Input.MouseButton.Left &&
                 e.Pointer.Type != PointerType.Touch &&

@@ -251,12 +251,8 @@ public static class MauiResolvedGapStore
                     continue;
                 if (IsHollowTodoBranch(catalogBranch))
                     continue;
-                if (!TryExtractMatchBranch(result, symbol, out var existing))
-                    continue;
-                // Only replace hollow/TODO stubs — do not clobber a richer local remigrate preserve.
-                if (!IsHollowTodoBranch(existing))
-                    continue;
-                result = ReplaceMatchBranch(result, symbol, catalogBranch);
+                // Replace every hollow occurrence. Shared pages reuse the same stub symbol.
+                result = ReplaceHollowMatchBranches(result, symbol, catalogBranch);
             }
         }
 
@@ -361,6 +357,44 @@ public static class MauiResolvedGapStore
         var idx = source.IndexOf(oldBranch, StringComparison.Ordinal);
         if (idx < 0) return source;
         return source[..idx] + newBranch + source[(idx + oldBranch.Length)..];
+    }
+
+    /// <summary>Replace every hollow <c>#symbol -&gt; [ … ]</c> with the catalog branch.</summary>
+    public static string ReplaceHollowMatchBranches(string source, string symbol, string catalogBranch)
+    {
+        var result = source;
+        var searchFrom = 0;
+        var guard = 0;
+        while (guard++ < 64 &&
+               TryExtractMatchBranchFrom(result, symbol, searchFrom, out var existing, out var at))
+        {
+            if (!IsHollowTodoBranch(existing))
+            {
+                searchFrom = at + existing.Length;
+                continue;
+            }
+            result = result[..at] + catalogBranch + result[(at + existing.Length)..];
+            searchFrom = at + catalogBranch.Length;
+        }
+        return result;
+    }
+
+    private static bool TryExtractMatchBranchFrom(
+        string source,
+        string symbol,
+        int start,
+        out string branchBodyWithBrackets,
+        out int at)
+    {
+        branchBodyWithBrackets = "";
+        at = -1;
+        if (start < 0 || start >= source.Length)
+            return false;
+        var slice = source[start..];
+        if (!TryExtractMatchBranch(slice, symbol, out branchBodyWithBrackets))
+            return false;
+        at = start + slice.IndexOf(branchBodyWithBrackets, StringComparison.Ordinal);
+        return at >= start;
     }
 
     /// <summary>Pull ```smalltalk fence under Implemented Smalltalk, else Suggested Smalltalk.</summary>

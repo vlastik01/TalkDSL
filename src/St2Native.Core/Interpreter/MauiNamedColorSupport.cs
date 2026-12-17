@@ -30,6 +30,43 @@ internal static class MauiNamedColorSupport
     }
 
     /// <summary>
+    /// DataBindingDemos <c>NamedColor.All</c>: MAUI <c>Colors</c> fields, friendly names, sorted by name.
+    /// </summary>
+    public static List<object?> CatalogAsList()
+    {
+        var list = new List<object?>();
+        foreach (var entry in MauiNamedColorPalette.All)
+        {
+            if (!MauiColorSelectorSupport.TrySeed(entry.Name, out var seed))
+                continue;
+            var row = Color(
+                entry.Name,
+                seed.Hex,
+                seed.Red,
+                seed.Green,
+                seed.Blue,
+                seed.Hue,
+                seed.Saturation,
+                seed.Luminosity);
+            row[new StSymbol("friendlyName")] = FriendlyName(entry.Name);
+            list.Add(row);
+        }
+        return list;
+    }
+
+    private static string FriendlyName(string name)
+    {
+        var sb = new System.Text.StringBuilder(name.Length + 4);
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (i != 0 && char.IsUpper(name[i]))
+                sb.Append(' ');
+            sb.Append(name[i]);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
     /// ControlGallery TabbedPageDemo ItemsSource order: Red, Green, Blue, Yellow.
     /// </summary>
     public static List<object?> TabbedColorsAsList()

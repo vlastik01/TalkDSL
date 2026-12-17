@@ -1,9 +1,9 @@
 namespace St2Native.Core.Workspace;
 
 /// <summary>
-/// Watches <c>.st</c> files under a project and reports a burst of edits as one callback.
+/// Watches <c>.st</c> files and <c>MigrationGaps/*.md</c> under a project and reports a burst of edits as one callback.
 /// Browser saves and assistant writes both land here; <see cref="SmalltalkWorkspace.TryReloadIfSourcesChanged"/>
-/// ignores a callback whose bytes already match the image.
+/// ignores a callback whose Smalltalk bytes already match the image. Gap markdown still needs a list reload.
 /// </summary>
 public sealed class StSourceWatcher : IDisposable
 {
@@ -38,7 +38,7 @@ public sealed class StSourceWatcher : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0)
             return;
-        if (!SmalltalkWorkspace.IsEditedSource(path))
+        if (!IsWatchedPath(path))
             return;
         try
         {
@@ -60,6 +60,16 @@ public sealed class StSourceWatcher : IDisposable
         catch (ObjectDisposedException)
         {
         }
+    }
+
+    public static bool IsWatchedPath(string path)
+    {
+        if (SmalltalkWorkspace.IsEditedSource(path))
+            return true;
+        if (!path.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var dir = Path.GetFileName(Path.GetDirectoryName(path));
+        return string.Equals(dir, "MigrationGaps", StringComparison.OrdinalIgnoreCase);
     }
 
     public void Dispose()

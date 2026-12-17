@@ -199,8 +199,9 @@ public partial class SystemBrowserViewModel : ObservableObject
         LoadHostParityGaps();
     }
 
-    public void LoadMigrationGaps()
+    public void LoadMigrationGaps(bool announce = false)
     {
+        var keepPath = SelectedMigrationGap?.FilePath;
         MigrationGaps.Clear();
         SelectedMigrationGap = null;
         var root = Workspace.ProjectRoot;
@@ -208,6 +209,8 @@ public partial class SystemBrowserViewModel : ObservableObject
         if (!Directory.Exists(gapsDir))
         {
             MigrationGapsStatus = "No MigrationGaps/ folder — re-import MAUI or open a migrated workspace.";
+            if (announce)
+                StatusMessage = MigrationGapsStatus;
             return;
         }
 
@@ -253,17 +256,28 @@ public partial class SystemBrowserViewModel : ObservableObject
         else
             MigrationGapsStatus = $"{MigrationGaps.Count} gap suggestion(s) in {gapsDir}.";
 
-        if (MigrationGaps.Count > 0)
-            SelectedMigrationGap = MigrationGaps[0];
+        if (announce)
+            MigrationGapsStatus += $" Reloaded {DateTime.Now:HH:mm:ss}.";
+
+        SelectedMigrationGap = keepPath is null
+            ? MigrationGaps.FirstOrDefault()
+            : MigrationGaps.FirstOrDefault(g => string.Equals(g.FilePath, keepPath, StringComparison.OrdinalIgnoreCase))
+              ?? MigrationGaps.FirstOrDefault();
+
+        if (announce)
+            StatusMessage = $"Reloaded migration gaps: {MigrationGapsStatus}";
     }
 
     partial void OnShowResolvedMigrationGapsChanged(bool value) => LoadMigrationGaps();
 
-    [RelayCommand]
-    private void RefreshMigrationGaps() => LoadMigrationGaps();
+    public void RefreshMigrationGapsFromUi() => LoadMigrationGaps(announce: true);
 
-    public void LoadHostParityGaps()
+    [RelayCommand]
+    private void RefreshMigrationGaps() => RefreshMigrationGapsFromUi();
+
+    public void LoadHostParityGaps(bool announce = false)
     {
+        var keepTitle = SelectedHostParityGap?.Title;
         HostParityGaps.Clear();
         SelectedHostParityGap = null;
         var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
@@ -272,6 +286,8 @@ public partial class SystemBrowserViewModel : ObservableObject
         {
             HostParityGapsStatus = "TalkDSL repo not found — cannot compare Live with the Swift and Kotlin emitters.";
             HostParityTabHeader = "Host Gaps";
+            if (announce)
+                StatusMessage = HostParityGapsStatus;
             return;
         }
 
@@ -294,12 +310,20 @@ public partial class SystemBrowserViewModel : ObservableObject
         HostParityGapsStatus = HostParityGaps.Count == 0
             ? $"No host parity gaps. Live, Swift, and Kotlin match ({repo})."
             : $"{HostParityGaps.Count} host gap(s). Live has these; the named emitters do not ({repo}).";
-        if (HostParityGaps.Count > 0)
-            SelectedHostParityGap = HostParityGaps[0];
+        if (announce)
+            HostParityGapsStatus += $" Reloaded {DateTime.Now:HH:mm:ss}.";
+        SelectedHostParityGap = keepTitle is null
+            ? HostParityGaps.FirstOrDefault()
+            : HostParityGaps.FirstOrDefault(g => g.Title == keepTitle)
+              ?? HostParityGaps.FirstOrDefault();
+        if (announce)
+            StatusMessage = $"Reloaded host gaps: {HostParityGapsStatus}";
     }
 
+    public void RefreshHostParityGapsFromUi() => LoadHostParityGaps(announce: true);
+
     [RelayCommand]
-    private void RefreshHostParityGaps() => LoadHostParityGaps();
+    private void RefreshHostParityGaps() => RefreshHostParityGapsFromUi();
 
     [RelayCommand]
     private void CopyHostParityFix()

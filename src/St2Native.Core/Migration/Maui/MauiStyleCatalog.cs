@@ -16,7 +16,13 @@ public sealed class MauiStyleCatalog
     private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, MauiStyleInfo> _styles = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, MauiStyleInfo> _implicitStyles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, MauiStyleInfo>> _pageImplicitStyles =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _declaredKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _loadedSources = new(StringComparer.OrdinalIgnoreCase);
+    private bool _appResourcesLoaded;
+    private string? _loadingPagePath;
+    private string? _activePagePath;
 
     public int ColorCount => _values.Count;
     public int StyleCount => _styles.Count + _implicitStyles.Count;
@@ -51,7 +57,18 @@ public sealed class MauiStyleCatalog
                 catalog.LoadXamlResources(path, name, project.Diagnostics);
         }
 
+        // Page XAML loaded after this point keeps implicit styles on that page only.
+        // A Decimal keypad TargetType=Button style must not restyle Enable buttons.
+        catalog._appResourcesLoaded = true;
         return catalog;
+    }
+
+    /// <summary>
+    /// Selects the page whose ContentPage.Resources implicit styles apply during the next ApplyToTree.
+    /// </summary>
+    public void UsePageResources(string? xamlPath)
+    {
+        _activePagePath = string.IsNullOrWhiteSpace(xamlPath) ? null : Path.GetFullPath(xamlPath);
     }
 
     public void ReportSummary(MauiProjectInfo project)
@@ -66,30 +83,47 @@ public sealed class MauiStyleCatalog
 
     public void LoadXamlResources(string xamlPath, string relativePath, List<MauiMigrationDiagnostic> diagnostics)
     {
-        if (!_loadedSources.Add(Path.GetFullPath(xamlPath)))
+        var fullPath = Path.GetFullPath(xamlPath);
+        if (!_loadedSources.Add(fullPath))
             return;
 
-        XDocument doc;
+        var previousPage = _loadingPagePath;
+        if (_appResourcesLoaded)
+        {
+            // Merged dictionaries stay on the page that pulled them in.
+            _loadingPagePath = previousPage ?? fullPath;
+            if (!_pageImplicitStyles.ContainsKey(_loadingPagePath))
+                _pageImplicitStyles[_loadingPagePath] = new Dictionary<string, MauiStyleInfo>(StringComparer.OrdinalIgnoreCase);
+        }
+
         try
         {
-            doc = XDocument.Load(xamlPath, LoadOptions.SetLineInfo);
+            XDocument doc;
+            try
+            {
+                doc = XDocument.Load(xamlPath, LoadOptions.SetLineInfo);
+            }
+            catch (Exception ex)
+            {
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Warning,
+                    relativePath,
+                    null,
+                    "ResourceDictionary",
+                    $"Failed to parse resource XAML: {ex.Message}"));
+                return;
+            }
+
+            var root = doc.Root;
+            if (root is null) return;
+
+            foreach (var dict in FindResourceDictionaries(root))
+                IngestDictionary(dict, xamlPath, relativePath, diagnostics);
         }
-        catch (Exception ex)
+        finally
         {
-            diagnostics.Add(new MauiMigrationDiagnostic(
-                MauiDiagnosticSeverity.Warning,
-                relativePath,
-                null,
-                "ResourceDictionary",
-                $"Failed to parse resource XAML: {ex.Message}"));
-            return;
+            _loadingPagePath = previousPage;
         }
-
-        var root = doc.Root;
-        if (root is null) return;
-
-        foreach (var dict in FindResourceDictionaries(root))
-            IngestDictionary(dict, xamlPath, relativePath, diagnostics);
     }
 
     public bool TryResolveResource(string markupOrKey, out string value)
@@ -113,7 +147,7 @@ public sealed class MauiStyleCatalog
 
         // Style keys live in _styles; treat a hit there as "resolved" for reporting,
         // but leave the markup for ApplyStyleSetters to expand.
-        if (_styles.ContainsKey(key))
+        if (_styles.ContainsKey(key) || _declaredKeys.Contains(key))
         {
             if (!ResolvedKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
                 ResolvedKeys.Add(key);
@@ -182,7 +216,7 @@ public sealed class MauiStyleCatalog
                 if (!ResolvedKeys.Contains(styleKey, StringComparer.OrdinalIgnoreCase))
                     ResolvedKeys.Add(styleKey);
                 var implicitTarget = NormalizeTargetType(node.ElementName);
-                if (_implicitStyles.TryGetValue(implicitTarget, out var implicitBeforeKeyed))
+                if (TryGetImplicitStyle(implicitTarget, out var implicitBeforeKeyed))
                     ApplyStyleSetters(node, implicitBeforeKeyed, diagnostics, inlineKeys);
                 ApplyStyleSetters(node, style, diagnostics, inlineKeys);
                 node.Attributes.Remove("Style");
@@ -199,7 +233,7 @@ public sealed class MauiStyleCatalog
                     $"Style '{styleRef}' was not found in ResourceDictionaries; visual setters omitted."));
             }
         }
-        else if (_implicitStyles.TryGetValue(NormalizeTargetType(node.ElementName), out var implicitStyle))
+        else if (TryGetImplicitStyle(NormalizeTargetType(node.ElementName), out var implicitStyle))
         {
             ApplyStyleSetters(node, implicitStyle, diagnostics);
         }
@@ -287,7 +321,13 @@ public sealed class MauiStyleCatalog
                leaf.Equals("CaretColor", StringComparison.OrdinalIgnoreCase) ||
                leaf.Equals("UnderlineColor", StringComparison.OrdinalIgnoreCase) ||
                leaf.Equals("pressedBackgroundColor", StringComparison.OrdinalIgnoreCase) ||
-               leaf.Equals("hoveredBackgroundColor", StringComparison.OrdinalIgnoreCase);
+               leaf.Equals("hoveredBackgroundColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("MinimumTrackColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("MaximumTrackColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("ThumbColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("OnColor", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("ssDisabledForeground", StringComparison.OrdinalIgnoreCase) ||
+               leaf.Equals("ssDisabledBackground", StringComparison.OrdinalIgnoreCase);
     }
 
     public bool TryResolveColorToken(string? raw, out string hex)
@@ -424,7 +464,14 @@ public sealed class MauiStyleCatalog
                 if (!string.IsNullOrWhiteSpace(key))
                     _styles[key] = style;
                 else if (!string.IsNullOrWhiteSpace(style.TargetType))
-                    _implicitStyles[NormalizeTargetType(style.TargetType)] = style;
+                {
+                    var target = NormalizeTargetType(style.TargetType);
+                    if (_loadingPagePath is not null &&
+                        _pageImplicitStyles.TryGetValue(_loadingPagePath, out var pageStyles))
+                        pageStyles[target] = style;
+                    else
+                        _implicitStyles[target] = style;
+                }
                 continue;
             }
 
@@ -433,6 +480,33 @@ public sealed class MauiStyleCatalog
 
             if (TryExtractResourceValue(child, out var value))
                 _values[key] = value;
+            else
+                // Page-local ControlTemplate / DataTemplate keys are expanded by the hoister.
+                _declaredKeys.Add(key);
+        }
+    }
+
+    /// <summary>
+    /// Record <c>x:Key</c> values from a XAML file that is not a migrated page
+    /// (template-only <c>Controls/*.xaml</c>) so StaticResource lookups are not reported missing.
+    /// </summary>
+    public void RegisterDeclaredKeys(string xamlPath)
+    {
+        XDocument doc;
+        try
+        {
+            doc = XDocument.Load(xamlPath, LoadOptions.SetLineInfo);
+        }
+        catch
+        {
+            return;
+        }
+
+        foreach (var el in doc.Descendants())
+        {
+            var key = el.Attributes().FirstOrDefault(a => a.Name.LocalName == "Key")?.Value;
+            if (!string.IsNullOrWhiteSpace(key))
+                _declaredKeys.Add(key);
         }
     }
 
@@ -465,6 +539,10 @@ public sealed class MauiStyleCatalog
                 continue;
             }
 
+            // Style VisualState Disabled setters become button disabled chrome.
+            if (prop.Contains("VisualStateManager", StringComparison.OrdinalIgnoreCase))
+                HarvestDisabledVisualState(style, setter);
+
             // Complex Setter.Value (e.g. Shadow Brush/Opacity/Radius/Offset).
             if (prop.Equals("Shadow", StringComparison.OrdinalIgnoreCase))
             {
@@ -475,7 +553,43 @@ public sealed class MauiStyleCatalog
             }
         }
 
+        HarvestDisabledVisualState(style, styleEl);
         return style;
+    }
+
+    private static void HarvestDisabledVisualState(MauiStyleInfo style, XElement root)
+    {
+        foreach (var state in root.Descendants().Where(e => e.Name.LocalName == "VisualState"))
+        {
+            var name = state.Attribute("Name")?.Value
+                       ?? state.Attributes().FirstOrDefault(a => a.Name.LocalName == "Name")?.Value
+                       ?? "";
+            if (!name.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+                continue;
+            foreach (var setter in state.Descendants().Where(e => e.Name.LocalName == "Setter"))
+            {
+                var prop = setter.Attribute("Property")?.Value
+                           ?? setter.Attributes().FirstOrDefault(a => a.Name.LocalName == "Property")?.Value;
+                var val = setter.Attribute("Value")?.Value
+                          ?? setter.Attributes().FirstOrDefault(a => a.Name.LocalName == "Value")?.Value;
+                if (string.IsNullOrWhiteSpace(prop) || val is null)
+                    continue;
+                if (prop.Equals("TextColor", StringComparison.OrdinalIgnoreCase))
+                    style.Setters.Add(new MauiStyleSetter("ssDisabledForeground", val.Trim()));
+                else if (prop.Equals("Background", StringComparison.OrdinalIgnoreCase) ||
+                         prop.Equals("BackgroundColor", StringComparison.OrdinalIgnoreCase))
+                    style.Setters.Add(new MauiStyleSetter("ssDisabledBackground", val.Trim()));
+            }
+        }
+    }
+
+    private bool TryGetImplicitStyle(string target, out MauiStyleInfo style)
+    {
+        if (_activePagePath is not null &&
+            _pageImplicitStyles.TryGetValue(_activePagePath, out var pageStyles) &&
+            pageStyles.TryGetValue(target, out style!))
+            return true;
+        return _implicitStyles.TryGetValue(target, out style!);
     }
 
     private static bool TryExtractResourceValue(XElement el, out string value)
@@ -497,6 +611,20 @@ public sealed class MauiStyleCatalog
             if (string.IsNullOrWhiteSpace(value))
                 value = el.Attribute("Default")?.Value?.Trim() ?? string.Empty;
             return !string.IsNullOrWhiteSpace(value);
+        }
+
+        if (local.Equals("FontImageSource", StringComparison.Ordinal))
+        {
+            var glyph = el.Attribute("Glyph")?.Value?.Trim()
+                        ?? el.Attributes().FirstOrDefault(a => a.Name.LocalName == "Glyph")?.Value?.Trim()
+                        ?? "";
+            var color = el.Attribute("Color")?.Value?.Trim()
+                        ?? el.Attributes().FirstOrDefault(a => a.Name.LocalName == "Color")?.Value?.Trim()
+                        ?? "White";
+            if (string.IsNullOrWhiteSpace(glyph))
+                return false;
+            value = "fonticon:" + glyph + "|" + color;
+            return true;
         }
 
         if (local.Equals("SolidColorBrush", StringComparison.Ordinal))

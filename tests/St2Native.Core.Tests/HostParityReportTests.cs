@@ -82,7 +82,7 @@ public class HostParityReportTests
             ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
         Assert.NotNull(repo);
 
-        foreach (var subject in new[] { "TimePickerNativeDialog", "PickerControl", "Grid2DTracksAndSpans", "ProgressBarControl", "WrapStackLayout" })
+        foreach (var subject in new[] { "TimePickerNativeDialog", "PickerControl", "Grid2DTracksAndSpans", "ProgressBarControl", "WrapStackLayout", "LabelUnderline" })
         {
             var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == subject);
             Assert.True(row.Live);
@@ -285,5 +285,56 @@ public class HostParityReportTests
         Assert.True(row.Swift);
         Assert.True(row.Kotlin);
         Assert.False(row.IsGap);
+    }
+
+    [Fact]
+    public void Slider_accent_track_is_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "SliderAccentTrack");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+    }
+
+    [Fact]
+    public void Widget_rotation_and_scale_are_present_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "WidgetRotationScale");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+    }
+
+    [Fact]
+    public void Grid_row_span_sizes_auto_columns_on_live_swift_and_kotlin()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "GridSpanAutoColumn");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
+
+        var live = File.ReadAllText(Path.Combine(repo!, "src", "SmalltalkBrowser", "MainWindow.axaml.cs"));
+        Assert.Contains("HOST_PARITY: GridSpanAutoColumn", live, StringComparison.Ordinal);
+        Assert.Contains("return new Size(Child.DesiredSize.Width, 0);", live, StringComparison.Ordinal);
+        Assert.DoesNotContain("return new Size(0, 0);", live, StringComparison.Ordinal);
+
+        var desktop = File.ReadAllText(Path.Combine(repo!, "src", "St2Native.Core", "Emitters", "CSharpDesktopEmitter.cs"));
+        Assert.Contains("HOST_PARITY: GridSpanAutoColumn", desktop, StringComparison.Ordinal);
+        Assert.Contains("return new Size(Child.DesiredSize.Width, 0);", desktop, StringComparison.Ordinal);
     }
 }
