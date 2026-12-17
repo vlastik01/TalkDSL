@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Net;
 using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -956,6 +957,11 @@ public class LiveDesktopAppWindow : Window
     private int _retainTextSelStart;
     private int _retainTextSelEnd;
     /// <summary>
+    /// Full MVU tree replace detaches focused TextBoxes and raises LostFocus. Skip onBlur:
+    /// dispatch then (Property trigger / EnterExit fade) so rebuild does not clear focusedKey.
+    /// </summary>
+    private bool _suppressTextFieldBlurDispatch;
+    /// <summary>
     /// MVU rebuilds replace ScrollViewers; keep document-order offsets so animated taps
     /// do not jump the page back to the top. Cleared when #route / #sample changes.
     /// </summary>
@@ -1548,54 +1554,62 @@ public class LiveDesktopAppWindow : Window
             _userAppThemeIsDark = false;
             _diffPrevRoot = null;
             _diffMounted = null;
-            if (rootWidget is StWidgetNode built)
+            _suppressTextFieldBlurDispatch = true;
+            try
             {
-                // Keep the same SplitView instance across MVU renders so open/close animates.
-                if (string.Equals(built.Kind, "Flyout", StringComparison.Ordinal))
+                if (rootWidget is StWidgetNode built)
                 {
-                    _host.Child = BuildOrUpdateFlyout(built);
-                }
-                else
-                {
-                    _flyoutSplit = null;
-                    _flyoutHandlersWired = false;
-                    _flyoutOnDismiss = null;
-                    _flyoutWasOpen = false;
-                    _flyoutDismissArmed = false;
-                    _flyoutPrevPane = null;
-                    _flyoutPrevDetail = null;
-                    _flyoutPendingPane = null;
-                    _flyoutPendingDetail = null;
-                    _animationTargets.Clear();
-                    try
+                    // Keep the same SplitView instance across MVU renders so open/close animates.
+                    if (string.Equals(built.Kind, "Flyout", StringComparison.Ordinal))
                     {
-                        _host.Child = BuildControl(built);
-                        _diffPrevRoot = built;
-                        _diffMounted = _host.Child;
+                        _host.Child = BuildOrUpdateFlyout(built);
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        // Empty Live canvas with a healthy state bar usually means BuildControl
-                        // threw before Child was assigned — surface it instead of a blank host.
-                        _host.Child = new ScrollViewer
+                        _flyoutSplit = null;
+                        _flyoutHandlersWired = false;
+                        _flyoutOnDismiss = null;
+                        _flyoutWasOpen = false;
+                        _flyoutDismissArmed = false;
+                        _flyoutPrevPane = null;
+                        _flyoutPrevDetail = null;
+                        _flyoutPendingPane = null;
+                        _flyoutPendingDetail = null;
+                        _animationTargets.Clear();
+                        try
                         {
-                            Content = new TextBlock
+                            _host.Child = BuildControl(built);
+                            _diffPrevRoot = built;
+                            _diffMounted = _host.Child;
+                        }
+                        catch (Exception ex)
+                        {
+                            // Empty Live canvas with a healthy state bar usually means BuildControl
+                            // threw before Child was assigned — surface it instead of a blank host.
+                            _host.Child = new ScrollViewer
                             {
-                                Text = $"Live render error ({built.Kind}):\n{ex.GetType().Name}: {ex.Message}\n\n{ex.StackTrace}",
-                                TextWrapping = TextWrapping.Wrap,
-                                Margin = new Avalonia.Thickness(16),
-                                Foreground = new SolidColorBrush(Color.Parse("#B00020"))
-                            }
-                        };
-                        _stateBar.Text = $"Runtime error: {ex.Message}";
-                        return;
+                                Content = new TextBlock
+                                {
+                                    Text = $"Live render error ({built.Kind}):\n{ex.GetType().Name}: {ex.Message}\n\n{ex.StackTrace}",
+                                    TextWrapping = TextWrapping.Wrap,
+                                    Margin = new Avalonia.Thickness(16),
+                                    Foreground = new SolidColorBrush(Color.Parse("#B00020"))
+                                }
+                            };
+                            _stateBar.Text = $"Runtime error: {ex.Message}";
+                            return;
+                        }
                     }
                 }
+                _stateBar.Text = stateText;
+                RestoreFocusedTextField();
+                // Re-assert after attach: first measure can clamp Offset to 0 (visible "shake").
+                RestoreScrollOffsets(_scrollRestoreGeneration);
             }
-            _stateBar.Text = stateText;
-            RestoreFocusedTextField();
-            // Re-assert after attach: first measure can clamp Offset to 0 (visible "shake").
-            RestoreScrollOffsets(_scrollRestoreGeneration);
+            finally
+            {
+                _suppressTextFieldBlurDispatch = false;
+            }
         }
 
         if (Dispatcher.UIThread.CheckAccess())
@@ -3310,17 +3324,6 @@ public class LiveDesktopAppWindow : Window
                     tb.Padding = fieldPadTh;
                 else
                     tb.Padding = new Avalonia.Thickness(12, 8);
-                var bg = ParseBrush(GetProp(node, "backgroundColor"));
-                // Transparent Entry on white Live canvas is invisible — use MAUI-like field surface.
-                IBrush surface = bg is null || IsTransparentBrush(bg)
-                    ? new SolidColorBrush(Color.Parse("#FFFFFF"))
-                    : bg;
-                // Keep declared fill on hover/focus — do not invent shade colors.
-                PinTextFieldSurface(tb, surface);
-                var fg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"));
-                if (fg is not null) tb.Foreground = fg;
-                else
-                    tb.Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"));
                 if (TryGetDoubleProp(node, "fontSize", out var fieldFs))
                     tb.FontSize = fieldFs;
                 if (ResolveWorkspaceFontWithTraits(GetProp(node, "fontFamily") ?? GetProp(node, "font")) is { } fieldFont)
@@ -3333,39 +3336,10 @@ public class LiveDesktopAppWindow : Window
                 }
                 if (TryGetDoubleProp(node, "characterSpacing", out var fieldTracking))
                     tb.LetterSpacing = tb.FontSize * fieldTracking / 100.0;
-                if (ParseBrush(GetProp(node, "placeholderColor")) is { } placeholderBrush)
-                    ApplyPlaceholderColor(tb, placeholderBrush);
-                // borderColor: = idle; focusBorderColor: = focused (FocusBorderEffect).
-                // Undeclared / transparent idle → MAUI Entry BorderStyle.None: no ring until focus.
-                var idleBorder = ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"));
-                var focusBorder = ParseBrush(GetProp(node, "focusBorderColor"));
-                var idleBorderless = idleBorder is null || IsTransparentBrush(idleBorder);
-                idleBorder ??= Brushes.Transparent;
-                focusBorder ??= idleBorderless
-                    ? new SolidColorBrush(Color.Parse("#1C1C1E"))
-                    : new SolidColorBrush(Color.Parse("#007AFF"));
-                var idleThickness = TryGetDoubleProp(node, "borderThickness", out var fieldBt)
-                    ? fieldBt
-                    : (idleBorderless ? 0 : 1);
-                var focusThickness = idleBorderless ? Math.Max(1, idleThickness) : Math.Max(2, idleThickness);
-                var isSearchBar = HasFlag(node, "searchBar");
-                void ApplyTextFieldBorder(bool focused)
-                {
-                    if (isSearchBar) return;
-                    tb.BorderBrush = focused ? focusBorder : idleBorder;
-                    tb.BorderThickness = new Avalonia.Thickness(focused ? focusThickness : idleThickness);
-                }
-                if (isSearchBar)
-                {
-                    tb.BorderBrush = idleBorder;
-                    tb.BorderThickness = new Avalonia.Thickness(idleThickness);
-                }
-                else
-                {
-                    ApplyTextFieldBorder(false);
-                }
-                tb.GotFocus += (_, _) => ApplyTextFieldBorder(true);
-                tb.LostFocus += (_, _) => ApplyTextFieldBorder(false);
+                // HOST_PARITY: TextFieldPropertyTrigger — MAUI Trigger Property=IsFocused setters
+                // (focusBackgroundColor: / focusForegroundColor: / focusPlaceholderColor:) plus
+                // focusBorderColor:. Applied on GotFocus/LostFocus without an MVU round-trip.
+                WireTextFieldPropertyTriggerChrome(tb, node, wireFocusHandlers: true);
                 RegisterTextFieldFocusKey(tb, node);
                 // Avalonia may raise TextChanged when the control is realized; that would
                 // re-dispatch the same bound text, rebuild the tree, and freeze the Live window.
@@ -3425,6 +3399,10 @@ public class LiveDesktopAppWindow : Window
                     tb.LostFocus += (_, _) =>
                     {
                         if (blurAnim is not null) PlayWidgetAnimation(tb, blurAnim);
+                        // HOST_PARITY: TextFieldFocusChromeInPlacePatch — skip blur while the tree
+                        // is replaced; LostFocus from teardown must not clear focusedKey.
+                        if (_suppressTextFieldBlurDispatch)
+                            return;
                         if (GetProp(node, "onBlur") is StBlock bb)
                             EnqueueMvuWork(() => bb.Value());
                     };
@@ -9390,17 +9368,43 @@ public class LiveDesktopAppWindow : Window
         => color.A > 200 && color.R > 240 && color.G > 240 && color.B > 240;
 
     /// <summary>
+    /// Mutable pin so in-place MVU chrome updates (Property trigger amber, etc.) stick
+    /// when Fluent reasserts Background on pointer/focus.
+    /// </summary>
+    private sealed class TextFieldSurfaceHolder
+    {
+        public IBrush Surface;
+        public TextFieldSurfaceHolder(IBrush surface) => Surface = surface;
+    }
+
+    private static readonly ConditionalWeakTable<TextBox, TextFieldSurfaceHolder> TextFieldSurfacePins = new();
+
+    /// <summary>
     /// Fluent TextBox ControlTheme swaps Background on :pointerover/:focus (Dark → near-black).
     /// Re-assert the TalkDSL surface only — no Nesting() styles (those throw without a parent selector).
     /// </summary>
     private static void PinTextFieldSurface(TextBox tb, IBrush surface)
     {
+        if (!TextFieldSurfacePins.TryGetValue(tb, out var holder))
+        {
+            holder = new TextFieldSurfaceHolder(surface);
+            TextFieldSurfacePins.Add(tb, holder);
+            void Reassert(object? _, EventArgs __)
+            {
+                if (TextFieldSurfacePins.TryGetValue(tb, out var pinned))
+                    tb.Background = pinned.Surface;
+            }
+            tb.PointerEntered += Reassert;
+            tb.PointerExited += Reassert;
+            tb.GotFocus += Reassert;
+            tb.LostFocus += Reassert;
+        }
+        else
+        {
+            holder.Surface = surface;
+        }
+
         tb.Background = surface;
-        void Reassert(object? _, EventArgs __) => tb.Background = surface;
-        tb.PointerEntered += Reassert;
-        tb.PointerExited += Reassert;
-        tb.GotFocus += Reassert;
-        tb.LostFocus += Reassert;
     }
 
     private void CaptureFocusedTextField()
@@ -9423,6 +9427,8 @@ public class LiveDesktopAppWindow : Window
     /// applied only when the field is not focused so typing is not overwritten.
     /// HOST_PARITY: SearchBarTextFieldInPlacePatch — unwrap Border→Grid SearchBar chrome
     /// so each keystroke does not replace the editor (focus loss).
+    /// HOST_PARITY: TextFieldFocusChromeInPlacePatch — always sync backgroundColor:/foreground
+    /// /placeholder while focused so Property triggers (amber fill) apply without remount.
     /// </summary>
     private bool TryPatchTextFieldInPlace(Control control, StWidgetNode next)
     {
@@ -9430,6 +9436,8 @@ public class LiveDesktopAppWindow : Window
         if (tb is null)
             return false;
         RegisterTextFieldFocusKey(tb, next);
+        // Focus-driven triggers change chrome without remounting; update even while focused.
+        ApplyTextFieldChromeFromNode(tb, next);
         if (tb.IsFocused)
             return true;
         var incoming = GetProp(next, "text")?.ToString() ?? "";
@@ -9437,6 +9445,107 @@ public class LiveDesktopAppWindow : Window
             tb.Text = incoming;
         return true;
     }
+
+    /// <summary>Apply TextField fill/ink/placeholder from the latest widget node (in-place diff).</summary>
+    private void ApplyTextFieldChromeFromNode(TextBox tb, StWidgetNode node)
+        => WireTextFieldPropertyTriggerChrome(tb, node, wireFocusHandlers: false);
+
+    /// <summary>
+    /// MAUI Entry Trigger Property=IsFocused: host applies focusBackgroundColor: /
+    /// focusForegroundColor: / focusPlaceholderColor: (and focusBorderColor:) while focused.
+    /// HOST_PARITY: TextFieldPropertyTrigger
+    /// </summary>
+    private void WireTextFieldPropertyTriggerChrome(TextBox tb, StWidgetNode node, bool wireFocusHandlers)
+    {
+        var bg = ParseBrush(GetProp(node, "backgroundColor"));
+        IBrush idleSurface = bg is null || IsTransparentBrush(bg)
+            ? new SolidColorBrush(Color.Parse("#FFFFFF"))
+            : bg;
+        var focusSurface = ParseBrush(GetProp(node, "focusBackgroundColor"));
+        var idleFg = ParseBrush(GetProp(node, "foregroundColor") ?? GetProp(node, "color"))
+                     ?? new SolidColorBrush(Color.Parse("#1C1C1E"));
+        var focusFg = ParseBrush(GetProp(node, "focusForegroundColor"));
+        var idlePh = ParseBrush(GetProp(node, "placeholderColor"));
+        var focusPh = ParseBrush(GetProp(node, "focusPlaceholderColor"));
+
+        var idleBorder = ParseBrush(GetProp(node, "borderColor") ?? GetProp(node, "stroke"));
+        var focusBorder = ParseBrush(GetProp(node, "focusBorderColor"));
+        var idleBorderless = idleBorder is null || IsTransparentBrush(idleBorder);
+        idleBorder ??= Brushes.Transparent;
+        focusBorder ??= idleBorderless
+            ? new SolidColorBrush(Color.Parse("#1C1C1E"))
+            : new SolidColorBrush(Color.Parse("#007AFF"));
+        var idleThickness = TryGetDoubleProp(node, "borderThickness", out var fieldBt)
+            ? fieldBt
+            : (idleBorderless ? 0 : 1);
+        var focusThickness = idleBorderless ? Math.Max(1, idleThickness) : Math.Max(2, idleThickness);
+        var isSearchBar = HasFlag(node, "searchBar");
+
+        if (!TextFieldChromeStates.TryGetValue(tb, out var state))
+        {
+            state = new TextFieldChromeState();
+            TextFieldChromeStates.Add(tb, state);
+        }
+
+        state.IdleSurface = idleSurface;
+        state.FocusSurface = focusSurface;
+        state.IdleForeground = idleFg;
+        state.FocusForeground = focusFg;
+        state.IdlePlaceholder = idlePh;
+        state.FocusPlaceholder = focusPh;
+        state.IdleBorder = idleBorder;
+        state.FocusBorder = focusBorder;
+        state.IdleBorderThickness = idleThickness;
+        state.FocusBorderThickness = focusThickness;
+        state.IsSearchBar = isSearchBar;
+
+        void ApplyFocused(bool focused)
+        {
+            if (!TextFieldChromeStates.TryGetValue(tb, out var st))
+                return;
+            var fill = focused && st.FocusSurface is not null ? st.FocusSurface : st.IdleSurface;
+            PinTextFieldSurface(tb, fill);
+            tb.Foreground = focused && st.FocusForeground is not null
+                ? st.FocusForeground
+                : st.IdleForeground;
+            var ph = focused && st.FocusPlaceholder is not null
+                ? st.FocusPlaceholder
+                : st.IdlePlaceholder;
+            if (ph is not null)
+                ApplyPlaceholderColor(tb, ph);
+            if (st.IsSearchBar)
+                return;
+            tb.BorderBrush = focused ? st.FocusBorder : st.IdleBorder;
+            tb.BorderThickness = new Avalonia.Thickness(
+                focused ? st.FocusBorderThickness : st.IdleBorderThickness);
+        }
+
+        ApplyFocused(tb.IsFocused);
+
+        if (!wireFocusHandlers || state.FocusHandlersWired)
+            return;
+        state.FocusHandlersWired = true;
+        tb.GotFocus += (_, _) => ApplyFocused(true);
+        tb.LostFocus += (_, _) => ApplyFocused(false);
+    }
+
+    private sealed class TextFieldChromeState
+    {
+        public IBrush IdleSurface = Brushes.White;
+        public IBrush? FocusSurface;
+        public IBrush IdleForeground = Brushes.Black;
+        public IBrush? FocusForeground;
+        public IBrush? IdlePlaceholder;
+        public IBrush? FocusPlaceholder;
+        public IBrush IdleBorder = Brushes.Transparent;
+        public IBrush FocusBorder = Brushes.Black;
+        public double IdleBorderThickness;
+        public double FocusBorderThickness = 1;
+        public bool IsSearchBar;
+        public bool FocusHandlersWired;
+    }
+
+    private static readonly ConditionalWeakTable<TextBox, TextFieldChromeState> TextFieldChromeStates = new();
 
     /// <summary>
     /// Resolve the editor inside optional MAUI SearchBar chrome (Border → Grid → TextBox).

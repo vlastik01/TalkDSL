@@ -2886,23 +2886,6 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     if (onChange != null) ssCallBlock(onChange, incoming.text)
                     onChanged()
                 },
-                placeholder = {
-                    val ph = node.stringProp(""placeholder"", """")
-                    val phColor = parseComposeColor(node.colorProp(""placeholderColor"")) ?: Color.Unspecified
-                    if (ph.isNotEmpty()) Text(
-                        ph,
-                        color = phColor,
-                        fontSize = node.doubleProp(""fontSize"", 16.0).sp,
-                        fontFamily = talkdslFontFamily(node.stringProp(""fontFamily"", """"))
-                    )
-                },
-                textStyle = TextStyle(
-                    fontSize = node.doubleProp(""fontSize"", 16.0).sp,
-                    fontFamily = talkdslFontFamily(node.stringProp(""fontFamily"", """")),
-                    letterSpacing = (node.doubleProp(""characterSpacing"", 0.0) / 100.0 * node.doubleProp(""fontSize"", 16.0)).sp,
-                    color = parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
-                        ?: Color(0xFF1C1C1E)
-                ),
                 singleLine = !isMultiline,
                 keyboardOptions = KeyboardOptions(
                     imeAction = if (isMultiline) ImeAction.Default
@@ -2957,11 +2940,13 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     }
                 } else null,
                 colors = if (hideIndicator) {
-                    val fieldBg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.White
+                    // HOST_PARITY: TextFieldPropertyTrigger — IsFocused → focusBackgroundColor:
+                    val idleBg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.White
+                    val focusBg = parseComposeColor(node.colorProp(""focusBackgroundColor"")) ?: idleBg
                     TextFieldDefaults.colors(
-                        focusedContainerColor = fieldBg,
-                        unfocusedContainerColor = fieldBg,
-                        disabledContainerColor = fieldBg,
+                        focusedContainerColor = focusBg,
+                        unfocusedContainerColor = idleBg,
+                        disabledContainerColor = idleBg,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                         disabledIndicatorColor = Color.Transparent,
@@ -2969,6 +2954,33 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     )
                 } else {
                     TextFieldDefaults.colors()
+                },
+                textStyle = TextStyle(
+                    fontSize = node.doubleProp(""fontSize"", 16.0).sp,
+                    fontFamily = talkdslFontFamily(node.stringProp(""fontFamily"", """")),
+                    letterSpacing = (node.doubleProp(""characterSpacing"", 0.0) / 100.0 * node.doubleProp(""fontSize"", 16.0)).sp,
+                    color = if (focused)
+                        (parseComposeColor(node.colorProp(""focusForegroundColor""))
+                            ?: parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+                            ?: Color(0xFF1C1C1E))
+                    else
+                        (parseComposeColor(node.colorProp(""foregroundColor"") ?: node.colorProp(""color""))
+                            ?: Color(0xFF1C1C1E))
+                ),
+                placeholder = {
+                    val ph = node.stringProp(""placeholder"", """")
+                    val phColor = if (focused)
+                        (parseComposeColor(node.colorProp(""focusPlaceholderColor""))
+                            ?: parseComposeColor(node.colorProp(""placeholderColor""))
+                            ?: Color.Unspecified)
+                    else
+                        (parseComposeColor(node.colorProp(""placeholderColor"")) ?: Color.Unspecified)
+                    if (ph.isNotEmpty()) Text(
+                        ph,
+                        color = phColor,
+                        fontSize = node.doubleProp(""fontSize"", 16.0).sp,
+                        fontFamily = talkdslFontFamily(node.stringProp(""fontFamily"", """"))
+                    )
                 },
                 modifier = Modifier
                     .then(node.marginMod())

@@ -78,6 +78,15 @@ object TalkDSLIdiom {
     var isPhone: Boolean = false
 }
 
+/** HOST_PARITY: ScreenMetrics — Android TalkDSLRoot writes configuration size before view. */
+object TalkDSLScreen {
+    @Volatile var width: Int = 1024
+    @Volatile var height: Int = 768
+    @Volatile var orientation: String = "landscape"
+    @Volatile var sizeClass: String = "expanded"
+    @Volatile var platform: String = "Android"
+}
+
 fun ssResolveIdiomValue(value: Any?): Any? {
     if (value !is String || !value.contains("OnIdiom", ignoreCase = true)) return value
     val body = Regex("(?i)\\{\\s*OnIdiom\\s*(.*)\\}").find(value.trim().trim('\'', '"'))?.groupValues?.get(1)
@@ -1933,6 +1942,7 @@ object TalkDSLPrimitives {
         "io.talkdsl.ui.ScreenHeight",
         "io.talkdsl.ui.ScreenOrientation",
         "io.talkdsl.ui.ScreenSizeClass",
+        "io.talkdsl.screen.ScreenPlatform",
         "io.talkdsl.pricing.CalculateTax",
         "io.talkdsl.crypto.SealSecret",
         "io.talkdsl.sync.EnqueueRecord",

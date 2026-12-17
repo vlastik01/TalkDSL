@@ -5649,18 +5649,26 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         }
         if (node.Attributes.TryGetValue("ssFocusBg", out var focusBg))
         {
-            var idle = cascades.FirstOrDefault(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal));
-            var idleHex = idle is null ? "'#EAE7F3'" : idle["backgroundColor: ".Length..];
-            var fk = node.Attributes.TryGetValue("ssFocusKey", out var fkk) ? fkk : "focusedKey";
-            var fid = node.Attributes.TryGetValue("ssFocusId", out var focusId) ? focusId : ssFocusKey;
+            // Host TextFieldPropertyTrigger — declarative IsFocused setters (no focusedKey MVU).
+            if (!cascades.Any(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal)))
+                cascades.Add("backgroundColor: '{AppThemeBinding Light=#EAE7F3, Dark=#2A2737}'");
+            if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal)))
+                cascades.Add("foregroundColor: '{AppThemeBinding Light=#17151F, Dark=#F4F2FA}'");
+            if (!cascades.Any(c => c.StartsWith("placeholderColor:", StringComparison.Ordinal)))
+                cascades.Add("placeholderColor: '{AppThemeBinding Light=#6B6682, Dark=#8C879F}'");
             cascades.RemoveAll(c =>
-                c.StartsWith("backgroundColor:", StringComparison.Ordinal) ||
-                c.StartsWith("foregroundColor:", StringComparison.Ordinal) ||
-                c.StartsWith("placeholderColor:", StringComparison.Ordinal));
-            cascades.Add(
-                $"backgroundColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ {focusBg} ] ifFalse: [ {idleHex} ])");
-            cascades.Add($"foregroundColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ '#17151F' ] ifFalse: [ '{{AppThemeBinding Light=#17151F, Dark=#F4F2FA}}' ])");
-            cascades.Add($"placeholderColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ '#3F3B4D' ] ifFalse: [ '{{AppThemeBinding Light=#6B6682, Dark=#8C879F}}' ])");
+                c.StartsWith("focusBackgroundColor:", StringComparison.Ordinal) ||
+                c.StartsWith("focusForegroundColor:", StringComparison.Ordinal) ||
+                c.StartsWith("focusPlaceholderColor:", StringComparison.Ordinal));
+            cascades.Add($"focusBackgroundColor: {focusBg}");
+            var focusFg = node.Attributes.TryGetValue("ssFocusFg", out var ffg) && !string.IsNullOrWhiteSpace(ffg)
+                ? ffg
+                : "'#17151F'";
+            var focusPh = node.Attributes.TryGetValue("ssFocusPh", out var fph) && !string.IsNullOrWhiteSpace(fph)
+                ? fph
+                : "'#3F3B4D'";
+            cascades.Add($"focusForegroundColor: {focusFg}");
+            cascades.Add($"focusPlaceholderColor: {focusPh}");
         }
         if (node.Attributes.TryGetValue("ssFadeEnter", out _))
         {
@@ -5740,18 +5748,25 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         }
         if (node.Attributes.TryGetValue("ssFocusBg", out var focusBg))
         {
-            var idle = cascades.FirstOrDefault(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal));
-            if (idle is not null)
-                cascades.Remove(idle);
-            var idleHex = idle is null ? "'#EAE7F3'" : idle["backgroundColor: ".Length..];
-            var fk = node.Attributes.TryGetValue("ssFocusKey", out var fkk) ? fkk : "focusedKey";
-            var fid = node.Attributes.TryGetValue("ssFocusId", out var focusId) ? focusId : ssFocusKey;
-            cascades.Add(
-                $"backgroundColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ {focusBg} ] ifFalse: [ {idleHex} ])");
-            cascades.RemoveAll(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal));
-            cascades.Add($"foregroundColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ '#17151F' ] ifFalse: [ '{{AppThemeBinding Light=#17151F, Dark=#F4F2FA}}' ])");
-            cascades.RemoveAll(c => c.StartsWith("placeholderColor:", StringComparison.Ordinal));
-            cascades.Add($"placeholderColor: ((((model at: #{fk}) asString) = '{fid}') ifTrue: [ '#3F3B4D' ] ifFalse: [ '{{AppThemeBinding Light=#6B6682, Dark=#8C879F}}' ])");
+            if (!cascades.Any(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal)))
+                cascades.Add("backgroundColor: '{AppThemeBinding Light=#EAE7F3, Dark=#2A2737}'");
+            if (!cascades.Any(c => c.StartsWith("foregroundColor:", StringComparison.Ordinal)))
+                cascades.Add("foregroundColor: '{AppThemeBinding Light=#17151F, Dark=#F4F2FA}'");
+            if (!cascades.Any(c => c.StartsWith("placeholderColor:", StringComparison.Ordinal)))
+                cascades.Add("placeholderColor: '{AppThemeBinding Light=#6B6682, Dark=#8C879F}'");
+            cascades.RemoveAll(c =>
+                c.StartsWith("focusBackgroundColor:", StringComparison.Ordinal) ||
+                c.StartsWith("focusForegroundColor:", StringComparison.Ordinal) ||
+                c.StartsWith("focusPlaceholderColor:", StringComparison.Ordinal));
+            cascades.Add($"focusBackgroundColor: {focusBg}");
+            var focusFg = node.Attributes.TryGetValue("ssFocusFg", out var ffg) && !string.IsNullOrWhiteSpace(ffg)
+                ? ffg
+                : "'#17151F'";
+            var focusPh = node.Attributes.TryGetValue("ssFocusPh", out var fph) && !string.IsNullOrWhiteSpace(fph)
+                ? fph
+                : "'#3F3B4D'";
+            cascades.Add($"focusForegroundColor: {focusFg}");
+            cascades.Add($"focusPlaceholderColor: {focusPh}");
         }
         if (node.Attributes.TryGetValue("ssFadeEnter", out _))
         {

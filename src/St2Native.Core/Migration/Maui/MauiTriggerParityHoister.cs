@@ -178,7 +178,7 @@ public static class MauiTriggerParityHoister
         if (!hasFocusTrigger || hasFade)
             return;
 
-        EnsureProp(vm, "focusedKey", "string", "''");
+        // Host paints focusBackgroundColor: on IsFocused — no focusedKey MVU round-trip.
         var i = 0;
         foreach (var node in Walk(page.RootContent))
         {
@@ -194,15 +194,11 @@ public static class MauiTriggerParityHoister
                 key = Slug(PlaceholderOf(node), key);
             EnsureProp(vm, key, "string", "''");
             node.Attributes["ssFocusKey"] = id;
-            node.Attributes["ssFocusId"] = id;
             node.Attributes["ssFocusBg"] = "'#F59E0B'";
-            node.HoistedEventCommands["onFocus"] = "focus" + id;
-            node.HoistedEventCommands["onBlur"] = "blurFocus";
+            node.Attributes["ssFocusFg"] = "'#17151F'";
+            node.Attributes["ssFocusPh"] = "'#3F3B4D'";
             if (!node.HoistedEventCommands.ContainsKey("onChange"))
                 node.HoistedEventCommands["onChange"] = "set" + char.ToUpperInvariant(key[0]) + key[1..];
-            var focusCmd = EnsureCmd(vm, "focus" + id);
-            focusCmd.Operations.Clear();
-            focusCmd.Operations.Add(new SetPropertyOp("focusedKey", MauiNaming.EscapeSmalltalkString(id)));
             var setCmd = EnsureCmd(vm, node.HoistedEventCommands["onChange"]);
             if (setCmd.Operations.Count == 0 || setCmd.Operations.All(o => o is UnsupportedStatementOp))
             {
@@ -210,10 +206,6 @@ public static class MauiTriggerParityHoister
                 setCmd.Operations.Add(new SetPropertyOp(key, "(msg at: #value)"));
             }
         }
-
-        var blur = EnsureCmd(vm, "blurFocus");
-        blur.Operations.Clear();
-        blur.Operations.Add(new SetPropertyOp("focusedKey", "''"));
     }
 
     private static void StampDataTriggers(MauiPageInfo page, XDocument doc, MauiViewModelInfo vm)

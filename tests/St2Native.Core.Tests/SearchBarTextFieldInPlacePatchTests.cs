@@ -20,6 +20,26 @@ public class SearchBarTextFieldInPlacePatchTests
         Assert.Contains("FindMountedTextBox", live, StringComparison.Ordinal);
         Assert.Contains("shell.Child is Grid grid", live, StringComparison.Ordinal);
         Assert.Contains("TryPatchTextFieldInPlace", live, StringComparison.Ordinal);
+        // Property trigger amber fill: chrome must patch while the field stays focused.
+        Assert.Contains("HOST_PARITY: TextFieldFocusChromeInPlacePatch", live, StringComparison.Ordinal);
+        Assert.Contains("HOST_PARITY: TextFieldPropertyTrigger", live, StringComparison.Ordinal);
+        Assert.Contains("WireTextFieldPropertyTriggerChrome", live, StringComparison.Ordinal);
+        Assert.Contains("focusBackgroundColor", live, StringComparison.Ordinal);
+        Assert.Contains("ApplyTextFieldChromeFromNode", live, StringComparison.Ordinal);
+        Assert.Contains("_suppressTextFieldBlurDispatch", live, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void HostParity_TextFieldPropertyTrigger_is_closed()
+    {
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Directory.GetCurrentDirectory());
+        Assert.NotNull(repo);
+        var row = HostParityReport.Evaluate(repo!).Single(r => r.Subject == "TextFieldPropertyTrigger");
+        Assert.True(row.Live);
+        Assert.True(row.Swift);
+        Assert.True(row.Kotlin);
+        Assert.False(row.IsGap);
     }
 
     [Fact]

@@ -21,7 +21,7 @@ public class SwiftEmitter
     {
         "spacing:", "padding:", "margin:", "backgroundColor:", "foregroundColor:", "color:",
         "cornerRadius:", "width:", "height:", "opacity:", "alignment:", "visible:",
-        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "borderThickness:", "focusBorderColor:",
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "borderThickness:", "focusBorderColor:", "focusBackgroundColor:", "focusForegroundColor:", "focusPlaceholderColor:",
         "stroke:", "strokeThickness:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
@@ -3276,6 +3276,8 @@ public func ssColor(_ value: Any?) -> Color? {
 /// multiline: true → TextEditor (MAUI Editor); typing starts at the top of a tall field.
 /// searchBar: magnifier + Clear (×) when text is present (HOST_PARITY: SearchBarClearButton).
 /// HOST_PARITY: SearchBarTextFieldInPlacePatch — @Binding keeps the field across onChange rebuilds.
+/// HOST_PARITY: TextFieldPropertyTrigger — focusBackgroundColor: / focusForegroundColor: /
+/// focusPlaceholderColor: apply while FocusState is true (MAUI Trigger Property=IsFocused).
 private struct FocusBorderTextField: View {
     let placeholder: String
     @Binding var text: String
@@ -3284,6 +3286,12 @@ private struct FocusBorderTextField: View {
     let onSubmit: () -> Void
     var multiline: Bool = false
     var searchBar: Bool = false
+    var idleBackground: Color? = nil
+    var focusBackground: Color? = nil
+    var idleForeground: Color? = nil
+    var focusForeground: Color? = nil
+    var idlePlaceholder: Color? = nil
+    var focusPlaceholder: Color? = nil
     @FocusState private var focused: Bool
 
     private var activeBorder: Color? {
@@ -3295,18 +3303,35 @@ private struct FocusBorderTextField: View {
         return (focused && focusBorder != nil) ? 3 : 2
     }
 
+    private var activeFill: Color? {
+        focused ? (focusBackground ?? idleBackground) : idleBackground
+    }
+
+    private var activeInk: Color {
+        focused
+            ? (focusForeground ?? idleForeground ?? Color(white: 0.1))
+            : (idleForeground ?? Color(white: 0.1))
+    }
+
+    private var activeHint: Color {
+        focused
+            ? (focusPlaceholder ?? idlePlaceholder ?? Color(white: 0.55))
+            : (idlePlaceholder ?? Color(white: 0.55))
+    }
+
     var body: some View {
         Group {
             if multiline {
                 ZStack(alignment: .topLeading) {
                     if text.isEmpty {
                         Text(placeholder)
-                            .foregroundColor(Color(white: 0.55))
+                            .foregroundColor(activeHint)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 8)
                     }
                     TextEditor(text: $text)
                         .scrollContentBackground(.hidden)
+                        .foregroundColor(activeInk)
                         .frame(minHeight: 120, maxHeight: .infinity, alignment: .topLeading)
                 }
             } else if searchBar {
@@ -3315,6 +3340,7 @@ private struct FocusBorderTextField: View {
                         .foregroundColor(Color(white: 0.55))
                     SwiftUI.TextField(placeholder, text: $text)
                         .textFieldStyle(.plain)
+                        .foregroundColor(activeInk)
                         .onSubmit(onSubmit)
                     if !text.isEmpty {
                         Button(action: { text = "" }) {
@@ -3326,11 +3352,15 @@ private struct FocusBorderTextField: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 8)
-                .background(Color(white: 0.96))
+                .background(activeFill ?? Color(white: 0.96))
                 .cornerRadius(10)
             } else {
                 SwiftUI.TextField(placeholder, text: $text)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
+                    .foregroundColor(activeInk)
+                    .padding(8)
+                    .background(activeFill ?? Color(white: 0.96))
+                    .cornerRadius(6)
                     .onSubmit(onSubmit)
             }
         }
@@ -3999,7 +4029,13 @@ public struct TalkDSLWidgetView: View {
                 focusBorder: focusBorder,
                 onSubmit: { _ = ssCallBlock(onSubmit) },
                 multiline: isMultiline,
-                searchBar: isSearchBar
+                searchBar: isSearchBar,
+                idleBackground: ssColor(node.props["backgroundColor"] ?? nil),
+                focusBackground: ssColor(node.props["focusBackgroundColor"] ?? nil),
+                idleForeground: ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil)),
+                focusForeground: ssColor(node.props["focusForegroundColor"] ?? nil),
+                idlePlaceholder: ssColor(node.props["placeholderColor"] ?? nil),
+                focusPlaceholder: ssColor(node.props["focusPlaceholderColor"] ?? nil)
             ))
             if onFocus != nil || onBlur != nil {
                 base = AnyView(FocusEventBridge(field: field, onFocus: onFocus, onBlur: onBlur))

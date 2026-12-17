@@ -103,6 +103,15 @@ public static class HostParityReport
             "HOST_PARITY: SearchBarTextFieldInPlacePatch",
             "HOST_PARITY: SearchBarTextFieldInPlacePatch"),
         new(
+            "TextFieldPropertyTrigger",
+            "MAUI Trigger Property=IsFocused sets Entry BackgroundColor / TextColor / PlaceholderColor. " +
+            "Live WireTextFieldPropertyTriggerChrome applies focusBackgroundColor: on GotFocus. " +
+            "Swift FocusEventBridge + focusBackgroundColor. " +
+            "Kotlin TextFieldDefaults focusedContainerColor from focusBackgroundColor:.",
+            "HOST_PARITY: TextFieldPropertyTrigger",
+            "HOST_PARITY: TextFieldPropertyTrigger",
+            "HOST_PARITY: TextFieldPropertyTrigger"),
+        new(
             "ActivityIndicatorIsRunning",
             "MAUI ActivityIndicator IsRunning shows a circular busy spinner. " +
             "Live/desktop rotate a stroked ellipse; Swift uses ProgressView; Kotlin uses CircularProgressIndicator.",

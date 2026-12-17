@@ -8,15 +8,21 @@
 ## Implemented Smalltalk
 
 ```smalltalk
-#focusName -> [
-    model at: #focusedKey putImmutable: 'name'
-].
-#blurFocus -> [
-    model at: #focusedKey putImmutable: ''
-].
+TextField new
+    backgroundColor: '{AppThemeBinding Light=#EAE7F3, Dark=#2A2737}';
+    focusBackgroundColor: '#F59E0B';
+    focusForegroundColor: '#17151F';
+    focusPlaceholderColor: '#3F3B4D';
+    placeholder: 'Enter name';
+    yourself
 ```
 
 ## Host / emitter notes
 
-- `MauiTriggerParityHoister` stamps `ssFocusBg` / `onFocus:` / `onBlur:` on every Entry when a page Trigger or implicit Entry style sets BackgroundColor on IsFocused.
-- Live TextField dispatches `onFocus:` / `onBlur:`. Focused fill is `#F59E0B`.
+- MAUI `Trigger Property="IsFocused"` setters map to declarative `focusBackgroundColor:` /
+  `focusForegroundColor:` / `focusPlaceholderColor:` — the host paints them on GotFocus /
+  LostFocus (no `focusedKey` MVU round-trip).
+- `MauiTriggerParityHoister` stamps `ssFocusBg` / `ssFocusFg` / `ssFocusPh`; emitter emits the
+  focus* cascades.
+- Live: `HOST_PARITY: TextFieldPropertyTrigger` (`WireTextFieldPropertyTriggerChrome`).
+- Desktop / Kotlin / Swift: same focus* props.

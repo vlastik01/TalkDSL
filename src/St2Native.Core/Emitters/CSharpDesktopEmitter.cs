@@ -2346,14 +2346,18 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     HorizontalAlignment = HorizontalAlignment.Stretch
                 };
                 var bg = ParseBrush(node.GetProp("backgroundColor"));
-                IBrush surface = bg is null || IsTransparentBrush(bg)
+                IBrush idleSurface = bg is null || IsTransparentBrush(bg)
                     ? new SolidColorBrush(Color.Parse("#FFFFFF"))
                     : bg;
-                // Keep declared fill on hover/focus — do not invent shade colors.
-                PinTextFieldSurface(tb, surface);
-                var fg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"));
-                if (fg is not null) tb.Foreground = fg;
-                else tb.Foreground = new SolidColorBrush(Color.Parse("#1C1C1E"));
+                // HOST_PARITY: TextFieldPropertyTrigger — IsFocused setters without MVU.
+                var focusSurface = ParseBrush(node.GetProp("focusBackgroundColor"));
+                var idleFg = ParseBrush(node.GetProp("foregroundColor") ?? node.GetProp("color"))
+                             ?? new SolidColorBrush(Color.Parse("#1C1C1E"));
+                var focusFg = ParseBrush(node.GetProp("focusForegroundColor"));
+                var idlePh = ParseBrush(node.GetProp("placeholderColor"));
+                var focusPh = ParseBrush(node.GetProp("focusPlaceholderColor"));
+                PinTextFieldSurface(tb, idleSurface);
+                tb.Foreground = idleFg;
                 if (node.TryGetDoubleProp("fontSize", out var fieldFs))
                     tb.FontSize = fieldFs;
                 if (node.TryGetDoubleProp("characterSpacing", out var fieldTracking))
@@ -2363,14 +2367,15 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     deskFieldFont = node.StringProp("font", "");
                 if (!string.IsNullOrWhiteSpace(deskFieldFont))
                     tb.FontFamily = new FontFamily(deskFieldFont.Trim().TrimStart('#'));
-                var placeholderBrush = ParseBrush(node.GetProp("placeholderColor"));
-                if (placeholderBrush is not null)
+                void ApplyPlaceholder(IBrush? brush)
                 {
+                    if (brush is null) return;
                     tb.Styles.Add(new Style(x => x.OfType<TextBlock>().Name("PART_Watermark"))
                     {
-                        Setters = { new Setter(TextBlock.ForegroundProperty, placeholderBrush) }
+                        Setters = { new Setter(TextBlock.ForegroundProperty, brush) }
                     });
                 }
+                ApplyPlaceholder(idlePh);
                 // borderColor: = idle; focusBorderColor: = focused (FocusBorderEffect).
                 // Undeclared / transparent idle → MAUI Entry BorderStyle.None: no ring until focus.
                 var idleBorder = ParseBrush(node.GetProp("borderColor") ?? node.GetProp("stroke"));
@@ -2384,21 +2389,25 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
                     ? fieldBt
                     : (idleBorderless ? 0 : 1);
                 var focusThickness = idleBorderless ? Math.Max(1, idleThickness) : Math.Max(2, idleThickness);
-                void ApplyTextFieldBorder(bool focused)
+                void ApplyTextFieldFocusChrome(bool focused)
                 {
+                    var fill = focused && focusSurface is not null ? focusSurface : idleSurface;
+                    PinTextFieldSurface(tb, fill);
+                    tb.Foreground = focused && focusFg is not null ? focusFg : idleFg;
+                    ApplyPlaceholder(focused && focusPh is not null ? focusPh : idlePh);
                     tb.BorderBrush = focused ? focusBorder : idleBorder;
                     tb.BorderThickness = new Avalonia.Thickness(focused ? focusThickness : idleThickness);
                 }
-                ApplyTextFieldBorder(false);
+                ApplyTextFieldFocusChrome(false);
                 tb.GotFocus += (_, _) =>
                 {
-                    ApplyTextFieldBorder(true);
+                    ApplyTextFieldFocusChrome(true);
                     if (node.GetProp("onFocus") is not null)
                         TalkDSLRuntime.CallBlock(node.GetProp("onFocus"));
                 };
                 tb.LostFocus += (_, _) =>
                 {
-                    ApplyTextFieldBorder(false);
+                    ApplyTextFieldFocusChrome(false);
                     if (node.GetProp("onBlur") is not null)
                         TalkDSLRuntime.CallBlock(node.GetProp("onBlur"));
                 };
@@ -4841,18 +4850,42 @@ public sealed class TalkDSLMvuWindow : Window, IDisposable
     private static bool IsTransparentBrush(IBrush brush)
         => brush is SolidColorBrush scb && scb.Color.A < 8;
 
+    private sealed class DesktopTextFieldSurfaceHolder
+    {
+        public IBrush Surface;
+        public DesktopTextFieldSurfaceHolder(IBrush surface) => Surface = surface;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextBox, DesktopTextFieldSurfaceHolder>
+        DesktopTextFieldSurfaces = new();
+
     /// <summary>
     /// Fluent TextBox swaps Background on :pointerover/:focus. Keep the TalkDSL surface only.
     /// Do not use Nesting() styles here — they throw without a parent selector and break MVU.
+    /// Mutable pin so Property trigger focusBackgroundColor: can update without stacking handlers.
     /// </summary>
     private static void PinTextFieldSurface(TextBox tb, IBrush surface)
     {
+        if (!DesktopTextFieldSurfaces.TryGetValue(tb, out var holder))
+        {
+            holder = new DesktopTextFieldSurfaceHolder(surface);
+            DesktopTextFieldSurfaces.Add(tb, holder);
+            void Reassert(object? _, EventArgs __)
+            {
+                if (DesktopTextFieldSurfaces.TryGetValue(tb, out var pinned))
+                    tb.Background = pinned.Surface;
+            }
+            tb.PointerEntered += Reassert;
+            tb.PointerExited += Reassert;
+            tb.GotFocus += Reassert;
+            tb.LostFocus += Reassert;
+        }
+        else
+        {
+            holder.Surface = surface;
+        }
+
         tb.Background = surface;
-        void Reassert(object? _, EventArgs __) => tb.Background = surface;
-        tb.PointerEntered += Reassert;
-        tb.PointerExited += Reassert;
-        tb.GotFocus += Reassert;
-        tb.LostFocus += Reassert;
     }
 
     private void AbsorbDesktopTextFields()

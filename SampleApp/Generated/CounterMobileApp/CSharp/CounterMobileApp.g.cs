@@ -604,6 +604,30 @@ public static class TalkDSLRuntime
             : OperatingSystem.IsIOS() ? "iOS"
             : "Android";
 
+    public static int ScreenMetricWidth = 1024;
+    public static int ScreenMetricHeight = 768;
+    public static string ScreenMetricOrientation = "landscape";
+    public static string ScreenMetricSizeClass = "expanded";
+    public static string ScreenMetricPlatform = MauiDefaultDevicePlatform();
+
+    public static void SetScreenMetrics(int width, int height, string? orientation, string? platform)
+    {
+        ScreenMetricWidth = Math.Max(1, width);
+        ScreenMetricHeight = Math.Max(1, height);
+        var raw = (orientation ?? "").Trim();
+        ScreenMetricOrientation = raw.Contains("portrait", StringComparison.OrdinalIgnoreCase)
+            ? "portrait"
+            : (raw.Length == 0 ? (ScreenMetricWidth >= ScreenMetricHeight ? "landscape" : "portrait") : "landscape");
+        ScreenMetricPlatform = string.IsNullOrWhiteSpace(platform) ? MauiDefaultDevicePlatform() : platform.Trim();
+        ScreenMetricSizeClass = ScreenMetricWidth < 600 ? "compact" : ScreenMetricWidth < 840 ? "medium" : "expanded";
+    }
+
+    public static long ScreenWidth() => ScreenMetricWidth;
+    public static long ScreenHeight() => ScreenMetricHeight;
+    public static TalkDSLSymbol ScreenOrientation() => new(ScreenMetricOrientation);
+    public static TalkDSLSymbol ScreenSizeClass() => new(ScreenMetricSizeClass);
+    public static string ScreenPlatform() => ScreenMetricPlatform;
+
     public static int DoubleToIntRatio(object? value, object? ratio)
         => (int)Math.Round(Double(value) * Double(ratio));
 
@@ -2101,6 +2125,8 @@ public static class TalkDSLPrimitives
     [TalkDslPrimitive(IsPure = true)]
     public static AppIrResult<long> ScreenHeight() => AppIrResult<long>.Ok(768L);
     [TalkDslPrimitive(IsPure = true)]
+    public static AppIrResult<string> ScreenPlatform() => AppIrResult<string>.Ok("MacCatalyst");
+    [TalkDslPrimitive(IsPure = true)]
     public static AppIrResult<IReadOnlyList<string>> SpeechLocales()
         => AppIrResult<IReadOnlyList<string>>.Ok(new[] { "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "ja-JP", "zh-CN" });
 
@@ -2210,6 +2236,7 @@ public static class TalkDSLPrimitives
         "io.talkdsl.ui.ScreenHeight",
         "io.talkdsl.ui.ScreenOrientation",
         "io.talkdsl.ui.ScreenSizeClass",
+        "io.talkdsl.screen.ScreenPlatform",
         "io.talkdsl.pricing.CalculateTax",
         "io.talkdsl.crypto.SealSecret",
         "io.talkdsl.sync.EnqueueRecord",

@@ -1628,8 +1628,10 @@ public static class MauiBehaviorRemigrateContracts
         new(
             "TriggersParity",
             [
-                "onFocus:",
+                "focusBackgroundColor:",
                 "#F59E0B",
+                "focusForegroundColor:",
+                "focusPlaceholderColor:",
                 "enabled:",
                 "tryParseFloat",
                 "animateOnFocus:",
