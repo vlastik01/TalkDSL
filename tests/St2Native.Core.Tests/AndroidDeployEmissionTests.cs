@@ -36,6 +36,9 @@ public class AndroidDeployEmissionTests
         var activityPath = Path.Combine(
             dir.Path, "Generated", "DeployProbe", "KotlinAndroid",
             "app", "src", "main", "java", "com", "talkdsl", "generated", "MainActivity.kt");
+        var factoryPath = Path.Combine(
+            dir.Path, "Generated", "DeployProbe", "KotlinAndroid",
+            "app", "src", "main", "java", "com", "talkdsl", "generated", "AppFactory.kt");
         var composePath = Path.Combine(
             dir.Path, "Generated", "DeployProbe", "KotlinAndroid",
             "app", "src", "main", "java", "com", "talkdsl", "generated", "ComposeWidgets.kt");
@@ -44,9 +47,16 @@ public class AndroidDeployEmissionTests
 
         var kotlin = File.ReadAllText(kotlinPath);
         var activity = File.ReadAllText(activityPath);
+        var factory = File.ReadAllText(factoryPath);
         var compose = File.ReadAllText(composePath);
         var swift = File.ReadAllText(swiftPath);
         var csharp = File.ReadAllText(csharpPath);
+
+        // Kotlin 2.x requires explicit lambda parameter type for ComposeView(model, dispatch: Any?).
+        Assert.Contains("app.ComposeView(model) { msg: Any? -> store.dispatch(msg) }", activity, StringComparison.Ordinal);
+        Assert.DoesNotContain("app.ComposeView(model) { msg -> store.dispatch(msg) }", activity, StringComparison.Ordinal);
+        // AppFactory must carry an explicit List<String> type even when 0 MVU apps exist.
+        Assert.Contains("val ssAndroidAvailableApps: List<String> =", factory, StringComparison.Ordinal);
 
         Assert.Contains("fun ssSend(", kotlin, StringComparison.Ordinal);
         Assert.Contains("fun ssIndexOf(", kotlin, StringComparison.Ordinal);

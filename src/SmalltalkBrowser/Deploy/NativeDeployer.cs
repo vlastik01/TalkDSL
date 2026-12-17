@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
+using St2Native.Core.Emitters;
 using St2Native.Core.Workspace;
 
 namespace SmalltalkBrowser.Deploy;
@@ -24,12 +26,12 @@ public static class NativeDeployer
         try
         {
             progress?.Report("Emitting native targets…");
-            await Task.Run(() => workspace.RebuildAllTargets(), ct).ConfigureAwait(false);
+            var emitLog = await EmitTargetsFreshAsync(workspace, progress, ct).ConfigureAwait(false);
 
             var projectName = workspace.LastResolvedSpec?.Definition.Name ?? "Default";
             var baseOut = Path.Combine(workspace.ProjectRoot, "Generated", projectName);
 
-            return os switch
+            var result = os switch
             {
                 DeployTargetOs.Android => await DeployAndroidAsync(baseOut, projectName, device, progress, ct).ConfigureAwait(false),
                 DeployTargetOs.Mac => await DeployMacAsync(baseOut, projectName, progress, ct).ConfigureAwait(false),
@@ -37,6 +39,17 @@ public static class NativeDeployer
                 DeployTargetOs.iOS => await DeployIosAsync(baseOut, projectName, device, progress, ct).ConfigureAwait(false),
                 _ => Fail($"Unsupported OS: {os}")
             };
+
+            if (!string.IsNullOrWhiteSpace(emitLog))
+            {
+                return new NativeDeployResult
+                {
+                    Succeeded = result.Succeeded,
+                    Message = result.Message,
+                    Log = emitLog + "\n" + result.Log
+                };
+            }
+            return result;
         }
         catch (OperationCanceledException)
         {
@@ -46,6 +59,108 @@ public static class NativeDeployer
         {
             return Fail(ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Emits native targets. If <c>St2Native.Core.dll</c> or <c>St2Native.Cli.dll</c> on disk was
+    /// rebuilt after this Browser process started, delegates to the fresh <c>St2Native.Cli</c>
+    /// subprocess so Deploy never overwrites generated Kotlin/Swift with a stale in-memory emitter.
+    /// </summary>
+    private static async Task<string> EmitTargetsFreshAsync(
+        SmalltalkWorkspace workspace,
+        IProgress<string>? progress,
+        CancellationToken ct)
+    {
+        var freshCli = FindNewerSt2NativeCliDll();
+        if (freshCli is not null)
+        {
+            var args = BuildCliEmitArgs(workspace, freshCli);
+            progress?.Report("Detected newer St2Native compiler on disk — emitting with fresh CLI…");
+            var (ok, cliLog) = await RunAsync("dotnet", args, workspace.ProjectRoot, null, ct, progress)
+                .ConfigureAwait(false);
+            if (ok)
+            {
+                // Refresh workspace metadata so LastResolvedSpec matches the emitted project name.
+                await Task.Run(() => workspace.RefreshResolvedProject(), ct).ConfigureAwait(false);
+                return cliLog;
+            }
+            // Fall back to in-process emit if CLI invocation failed unexpectedly.
+            await Task.Run(() => workspace.RebuildAllTargets(), ct).ConfigureAwait(false);
+            return cliLog;
+        }
+
+        await Task.Run(() => workspace.RebuildAllTargets(), ct).ConfigureAwait(false);
+        return string.Empty;
+    }
+
+    private static string BuildCliEmitArgs(SmalltalkWorkspace workspace, string cliDll)
+    {
+        var sb = new StringBuilder();
+        sb.Append('"').Append(cliDll).Append("\" \"").Append(workspace.ProjectRoot).Append('"');
+        switch (workspace.EmissionMode)
+        {
+            case NativeEmissionMode.Standalone:
+                sb.Append(" --standalone --arch ");
+                sb.Append(workspace.StandaloneArchitecture switch
+                {
+                    StandaloneArchitecture.ViewModel => "viewmodel",
+                    StandaloneArchitecture.UdfReducer => "udf",
+                    _ => "mvu"
+                });
+                break;
+            case NativeEmissionMode.PureNative:
+                sb.Append(" --pure-native");
+                break;
+            case NativeEmissionMode.Release:
+                sb.Append(" --release");
+                break;
+            default:
+                sb.Append(" --existing");
+                break;
+        }
+        return sb.ToString();
+    }
+
+    private static string? FindNewerSt2NativeCliDll()
+    {
+        try
+        {
+            var processStartUtc = Process.GetCurrentProcess().StartTime.ToUniversalTime();
+            var coreAsmPath = typeof(SmalltalkWorkspace).Assembly.Location;
+            if (string.IsNullOrWhiteSpace(coreAsmPath))
+                return null;
+
+            var coreDir = Path.GetDirectoryName(coreAsmPath);
+            if (string.IsNullOrWhiteSpace(coreDir))
+                return null;
+
+            // Search up for src/St2Native.Cli/bin/Debug|Release/<tfm>/St2Native.Cli.dll
+            var dir = new DirectoryInfo(coreDir);
+            for (var depth = 0; depth < 6 && dir is not null; depth++, dir = dir.Parent)
+            {
+                var cliBin = Path.Combine(dir.FullName, "src", "St2Native.Cli", "bin");
+                if (!Directory.Exists(cliBin))
+                    continue;
+                var newest = Directory.EnumerateFiles(cliBin, "St2Native.Cli.dll", SearchOption.AllDirectories)
+                    .Select(p => new FileInfo(p))
+                    .OrderByDescending(f => f.LastWriteTimeUtc)
+                    .FirstOrDefault();
+                if (newest is null)
+                    continue;
+
+                var coreDiskTime = File.Exists(coreAsmPath)
+                    ? File.GetLastWriteTimeUtc(coreAsmPath)
+                    : DateTime.MinValue;
+                var latestOnDisk = newest.LastWriteTimeUtc > coreDiskTime ? newest.LastWriteTimeUtc : coreDiskTime;
+                if (latestOnDisk > processStartUtc.AddSeconds(2))
+                    return newest.FullName;
+            }
+        }
+        catch
+        {
+            // Best-effort staleness detection; fall back to in-process emit.
+        }
+        return null;
     }
 
     private static async Task<NativeDeployResult> DeployAndroidAsync(
@@ -62,16 +177,27 @@ public static class NativeDeployer
         if (!Directory.Exists(androidDir) || !File.Exists(Path.Combine(androidDir, "settings.gradle.kts")))
             return Fail($"KotlinAndroid target missing at {androidDir}. Extract & Build first.");
 
-        var appId = $"com.talkdsl.{SanitizeAppId(projectName)}";
+        var (appId, mainActivityFqcn) = ResolveAndroidIdentity(androidDir, projectName);
         var javaHome = ResolveJavaHomePrefer21();
         var adb = DeviceDiscovery.ResolveAdbPath();
         if (adb is null)
             return Fail("adb not found.");
 
-        // Clear signature mismatches from prior debug/MAUI installs of the same applicationId.
+        var prepLog = new StringBuilder();
         progress?.Report($"Preparing device {device.DisplayName}…");
-        var (_, uninstallLog) = await RunAsync(adb, $"-s {device.Id} uninstall {appId}", androidDir, null, ct, progress)
+        var (_, waitLog) = await RunAsync(adb, $"-s {device.Id} wait-for-device", androidDir, null, ct, progress)
             .ConfigureAwait(false);
+        prepLog.AppendLine(waitLog);
+
+        // Only uninstall when the package is already on the phone (avoids noisy DELETE_FAILED_INTERNAL_ERROR on first deploy).
+        var (pmOk, pmOut) = await RunAsync(adb, $"-s {device.Id} shell pm path {appId}", androidDir, null, ct, progress)
+            .ConfigureAwait(false);
+        if (pmOk && pmOut.Contains("package:", StringComparison.OrdinalIgnoreCase))
+        {
+            var (_, uninstallLog) = await RunAsync(adb, $"-s {device.Id} uninstall {appId}", androidDir, null, ct, progress)
+                .ConfigureAwait(false);
+            prepLog.AppendLine(uninstallLog);
+        }
 
         progress?.Report($"Building & installing on {device.DisplayName}…");
         var androidHome = ResolveAndroidHome();
@@ -102,17 +228,97 @@ public static class NativeDeployer
             env,
             ct,
             progress).ConfigureAwait(false);
+
+        // Auto-recover once from transient first-run Gradle/ADB/transform-cache failures (never retry Kotlin compile errors).
+        if (!ok && IsTransientAndroidInstallFailure(log))
+        {
+            progress?.Report("Transient Gradle/ADB error detected — retrying installDebug once…");
+            await RunAsync(adb, $"-s {device.Id} wait-for-device", androidDir, null, ct, progress)
+                .ConfigureAwait(false);
+            var (retryOk, retryLog) = await RunAsync(
+                gradle,
+                ":app:installDebug --rerun-tasks",
+                androidDir,
+                env,
+                ct,
+                progress).ConfigureAwait(false);
+            ok = retryOk;
+            log = log + "\n--- Retry (:app:installDebug --rerun-tasks) ---\n" + retryLog;
+        }
+
         if (!ok)
-            return new NativeDeployResult { Succeeded = false, Message = "Android installDebug failed.", Log = uninstallLog + "\n" + log };
+            return new NativeDeployResult { Succeeded = false, Message = "Android installDebug failed.", Log = prepLog + "\n" + log };
 
         progress?.Report("Launching app…");
-        var activity = $"{appId}/com.talkdsl.generated.MainActivity";
-        var (launchOk, launchLog) = await RunAsync(adb, $"-s {device.Id} shell am start -n {activity}", androidDir, null, ct, progress)
+        // Clean cold launch: avoids Samsung/Android 14+ PackageUpdateActivity stealing the very first start.
+        await RunAsync(adb, $"-s {device.Id} shell am force-stop {appId}", androidDir, null, ct, progress)
             .ConfigureAwait(false);
-        var combined = uninstallLog + "\n" + log + "\n" + launchLog;
+        await Task.Delay(300, ct).ConfigureAwait(false);
+        var activity = $"{appId}/{mainActivityFqcn}";
+        var (launchOk, launchLog) = await RunAsync(adb, $"-s {device.Id} shell am start -W -n {activity}", androidDir, null, ct, progress)
+            .ConfigureAwait(false);
+        var combined = prepLog + "\n" + log + "\n" + launchLog;
         return launchOk
             ? new NativeDeployResult { Succeeded = true, Message = $"Deployed to {device.DisplayName}.", Log = combined }
             : new NativeDeployResult { Succeeded = false, Message = "Install succeeded but launch failed.", Log = combined };
+    }
+
+    private static (string AppId, string MainActivityFqcn) ResolveAndroidIdentity(string androidDir, string projectName)
+    {
+        var defaultAppId = $"com.talkdsl.{SanitizeAppId(projectName)}";
+        var defaultActivity = "com.talkdsl.generated.MainActivity";
+        try
+        {
+            var appBuildPath = Path.Combine(androidDir, "app", "build.gradle.kts");
+            var appId = defaultAppId;
+            var pkg = "com.talkdsl.generated";
+            if (File.Exists(appBuildPath))
+            {
+                var text = File.ReadAllText(appBuildPath);
+                var appIdMatch = Regex.Match(text, @"applicationId\s*=\s*""([^""]+)""");
+                if (appIdMatch.Success)
+                    appId = appIdMatch.Groups[1].Value;
+                var nsMatch = Regex.Match(text, @"namespace\s*=\s*""([^""]+)""");
+                if (nsMatch.Success)
+                    pkg = nsMatch.Groups[1].Value;
+            }
+
+            // Read the actual package from MainActivity.kt (Standalone mode scrubs package away from com.talkdsl.generated).
+            var javaDir = Path.Combine(androidDir, "app", "src", "main", "java");
+            if (Directory.Exists(javaDir))
+            {
+                var mainActivityPath = Directory.EnumerateFiles(javaDir, "MainActivity.kt", SearchOption.AllDirectories)
+                    .FirstOrDefault();
+                if (mainActivityPath is not null)
+                {
+                    var pkgMatch = Regex.Match(File.ReadAllText(mainActivityPath), @"^\s*package\s+([A-Za-z0-9_.]+)", RegexOptions.Multiline);
+                    if (pkgMatch.Success)
+                        pkg = pkgMatch.Groups[1].Value;
+                }
+            }
+
+            return (appId, $"{pkg}.MainActivity");
+        }
+        catch
+        {
+            return (defaultAppId, defaultActivity);
+        }
+    }
+
+    private static bool IsTransientAndroidInstallFailure(string log)
+    {
+        if (string.IsNullOrWhiteSpace(log))
+            return false;
+        // Do not retry real Kotlin/Java compilation errors.
+        if (log.Contains(":app:compileDebugKotlin FAILED", StringComparison.Ordinal))
+            return false;
+        return log.Contains("No connected devices", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("device offline", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("aar-metadata.properties", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("last-build.bin", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("Could not update", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("INSTALL_FAILED_ABORTED", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("Broken pipe", StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<NativeDeployResult> DeployMacAsync(

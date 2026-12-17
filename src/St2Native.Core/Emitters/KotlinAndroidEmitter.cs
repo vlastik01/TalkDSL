@@ -81,7 +81,7 @@ public static class KotlinAndroidEmitter
             $"<resources><string name=\"app_name\">{EscapeXml(projectName)}</string></resources>\n");
         File.WriteAllText(Path.Combine(androidDir, "settings.gradle.kts"), EmitSettings(projectName));
         File.WriteAllText(Path.Combine(androidDir, "build.gradle.kts"), EmitRootBuild());
-        File.WriteAllText(Path.Combine(androidDir, "app", "build.gradle.kts"), EmitAppBuild(appId, viewModelHost));
+        File.WriteAllText(Path.Combine(androidDir, "app", "build.gradle.kts"), MaybeScrub(EmitAppBuild(appId, viewModelHost)));
         File.WriteAllText(Path.Combine(androidDir, "gradle.properties"),
             "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nkotlin.code.style=official\n");
         WriteLocalProperties(androidDir, scrubBanner: standalone);
@@ -641,7 +641,9 @@ fun TalkDSLRoot(entryApp: String) {{
         var sb = new StringBuilder();
         sb.AppendLine("package com.talkdsl.generated");
         sb.AppendLine();
-        sb.AppendLine($"val ssAndroidAvailableApps = listOf({string.Join(", ", mvuApps.Select(a => $"\"{a}\""))})");
+        sb.AppendLine(mvuApps.Count == 0
+            ? "val ssAndroidAvailableApps: List<String> = emptyList()"
+            : $"val ssAndroidAvailableApps: List<String> = listOf({string.Join(", ", mvuApps.Select(a => $"\"{a}\""))})");
         sb.AppendLine();
         sb.AppendLine("fun ssCreateMvuApp(name: String): TalkDSLMVUApp? = when (name) {");
         foreach (var app in mvuApps)
