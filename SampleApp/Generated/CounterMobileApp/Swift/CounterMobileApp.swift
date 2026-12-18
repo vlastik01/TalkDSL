@@ -269,6 +269,14 @@ public func ssBugTimerNextSecond(_ value: Any?) -> String {
 }
 
 public func ssAsLowercase(_ value: Any?) -> String { ssAsString(value).lowercased() }
+/// Interpreter parity: Math.Round (half to even) / Floor / Ceiling / Abs / Sqrt on doubles.
+public func ssNumRounded(_ value: Any?) -> Double { ssDouble(value).rounded(.toNearestOrEven) }
+public func ssNumTruncated(_ value: Any?) -> Double { ssDouble(value).rounded(.towardZero) }
+public func ssNumFloor(_ value: Any?) -> Double { ssDouble(value).rounded(.down) }
+public func ssNumCeiling(_ value: Any?) -> Double { ssDouble(value).rounded(.up) }
+public func ssNumAbs(_ value: Any?) -> Double { abs(ssDouble(value)) }
+public func ssNumNegated(_ value: Any?) -> Double { -ssDouble(value) }
+public func ssNumSqrt(_ value: Any?) -> Double { ssDouble(value).squareRoot() }
 
 public func ssTryParseFloat(_ value: Any?) -> Double? {
     Double(ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines))
@@ -2689,6 +2697,8 @@ public func ssColor(_ value: Any?) -> Color? {
 /// multiline: true → TextEditor (MAUI Editor); typing starts at the top of a tall field.
 /// searchBar: magnifier + Clear (×) when text is present (HOST_PARITY: SearchBarClearButton).
 /// HOST_PARITY: SearchBarTextFieldInPlacePatch — @Binding keeps the field across onChange rebuilds.
+/// HOST_PARITY: TextFieldPropertyTrigger — focusBackgroundColor: / focusForegroundColor: /
+/// focusPlaceholderColor: apply while FocusState is true (MAUI Trigger Property=IsFocused).
 private struct FocusBorderTextField: View {
     let placeholder: String
     @Binding var text: String
@@ -2697,6 +2707,12 @@ private struct FocusBorderTextField: View {
     let onSubmit: () -> Void
     var multiline: Bool = false
     var searchBar: Bool = false
+    var idleBackground: Color? = nil
+    var focusBackground: Color? = nil
+    var idleForeground: Color? = nil
+    var focusForeground: Color? = nil
+    var idlePlaceholder: Color? = nil
+    var focusPlaceholder: Color? = nil
     @FocusState private var focused: Bool
 
     private var activeBorder: Color? {
@@ -2708,18 +2724,35 @@ private struct FocusBorderTextField: View {
         return (focused && focusBorder != nil) ? 3 : 2
     }
 
+    private var activeFill: Color? {
+        focused ? (focusBackground ?? idleBackground) : idleBackground
+    }
+
+    private var activeInk: Color {
+        focused
+            ? (focusForeground ?? idleForeground ?? Color(white: 0.1))
+            : (idleForeground ?? Color(white: 0.1))
+    }
+
+    private var activeHint: Color {
+        focused
+            ? (focusPlaceholder ?? idlePlaceholder ?? Color(white: 0.55))
+            : (idlePlaceholder ?? Color(white: 0.55))
+    }
+
     var body: some View {
         Group {
             if multiline {
                 ZStack(alignment: .topLeading) {
                     if text.isEmpty {
                         Text(placeholder)
-                            .foregroundColor(Color(white: 0.55))
+                            .foregroundColor(activeHint)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 8)
                     }
                     TextEditor(text: $text)
                         .scrollContentBackground(.hidden)
+                        .foregroundColor(activeInk)
                         .frame(minHeight: 120, maxHeight: .infinity, alignment: .topLeading)
                 }
             } else if searchBar {
@@ -2728,6 +2761,7 @@ private struct FocusBorderTextField: View {
                         .foregroundColor(Color(white: 0.55))
                     SwiftUI.TextField(placeholder, text: $text)
                         .textFieldStyle(.plain)
+                        .foregroundColor(activeInk)
                         .onSubmit(onSubmit)
                     if !text.isEmpty {
                         Button(action: { text = "" }) {
@@ -2739,11 +2773,15 @@ private struct FocusBorderTextField: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 8)
-                .background(Color(white: 0.96))
+                .background(activeFill ?? Color(white: 0.96))
                 .cornerRadius(10)
             } else {
                 SwiftUI.TextField(placeholder, text: $text)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
+                    .foregroundColor(activeInk)
+                    .padding(8)
+                    .background(activeFill ?? Color(white: 0.96))
+                    .cornerRadius(6)
                     .onSubmit(onSubmit)
             }
         }
@@ -2760,7 +2798,7 @@ public struct TalkDSLWidgetView: View {
     public init(_ node: TalkDSLWidget) { self.node = node }
     public var body: some View { renderNode(node) }
 
-    private func renderNode(_ node: TalkDSLWidget) -> AnyView {
+    private func renderNode(_ node: TalkDSLWidget, stretch: Bool = false) -> AnyView {
         if let stored = node.props["visible"], let value = stored, !ssBool(value) {
             return AnyView(EmptyView())
         }
@@ -2811,9 +2849,10 @@ public struct TalkDSLWidgetView: View {
                     }
                 })
             } else {
+                // HOST_PARITY: ResponsiveStackVerticalFill — MAUI StackLayout children default to Fill.
                 base = AnyView(VStack(alignment: .leading, spacing: spacing) {
                     ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                        renderNode(child)
+                        renderNode(child, stretch: child.kind == "Label")
                     }
                 })
             }
@@ -3412,7 +3451,13 @@ public struct TalkDSLWidgetView: View {
                 focusBorder: focusBorder,
                 onSubmit: { _ = ssCallBlock(onSubmit) },
                 multiline: isMultiline,
-                searchBar: isSearchBar
+                searchBar: isSearchBar,
+                idleBackground: ssColor(node.props["backgroundColor"] ?? nil),
+                focusBackground: ssColor(node.props["focusBackgroundColor"] ?? nil),
+                idleForeground: ssColor((node.props["foregroundColor"] ?? nil) ?? (node.props["color"] ?? nil)),
+                focusForeground: ssColor(node.props["focusForegroundColor"] ?? nil),
+                idlePlaceholder: ssColor(node.props["placeholderColor"] ?? nil),
+                focusPlaceholder: ssColor(node.props["focusPlaceholderColor"] ?? nil)
             ))
             if onFocus != nil || onBlur != nil {
                 base = AnyView(FocusEventBridge(field: field, onFocus: onFocus, onBlur: onBlur))
@@ -3526,7 +3571,7 @@ public struct TalkDSLWidgetView: View {
         let packHoriz = alignRaw.contains("start") || alignRaw.contains("end") || alignRaw.contains("center")
             || alignRaw.contains("left") || alignRaw.contains("right") || alignRaw.contains("lead") || alignRaw.contains("trail")
         let fillWidth = boxW == nil && !packHoriz && (node.kind == "VerticalStack" || node.kind == "Card"
-            || (isButton && alignRaw.contains("stretch")))
+            || (isButton && alignRaw.contains("stretch")) || stretch)
         if fillWidth {
             styled = AnyView(styled.frame(maxWidth: .infinity, alignment: .leading))
         }
@@ -3749,6 +3794,7 @@ public struct TalkDSLMVUHostView: View {
     }
 
     public var body: some View {
+        // HOST_PARITY: ResponsiveStackResizePatch — view re-runs on every size change; StateObject keeps the page.
         GeometryReader { geo in
             let _ = {
                 TalkDSLScreen.width = Int(max(1, geo.size.width))

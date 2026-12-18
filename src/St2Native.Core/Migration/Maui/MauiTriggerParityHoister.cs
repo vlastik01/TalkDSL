@@ -40,7 +40,7 @@ public static class MauiTriggerParityHoister
             StampDataTriggers(page, doc, vm);
             StampMultiTriggers(page, doc, vm);
             StampNumericEvent(page, xml, vm);
-            StampFade(page, xml, vm);
+            StampFade(page, doc, vm, project.RootDirectory);
             StampPopAndAlert(page, xml, vm, ReadCodeBehind(page));
             StampStateCompare(page, xml, vm);
             StampAdaptive(page, xml);
@@ -313,11 +313,29 @@ public static class MauiTriggerParityHoister
         }
     }
 
-    private static void StampFade(MauiPageInfo page, string xml, MauiViewModelInfo vm)
+    /// <summary>
+    /// Trigger Property=IsFocused with EnterActions/ExitActions (FadeTriggerAction) →
+    /// animateOnFocus:/animateOnBlur: colorTo. Colors / length / easing come from the
+    /// TriggerAction C#; the host owns the tween (no focusedKey MVU round-trip).
+    /// </summary>
+    private static void StampFade(MauiPageInfo page, XDocument doc, MauiViewModelInfo vm, string? rootDirectory)
     {
-        if (!xml.Contains("FadeTriggerAction", StringComparison.Ordinal))
+        var trigger = doc.Descendants().FirstOrDefault(e =>
+            e.Name.LocalName == "Trigger" &&
+            Attr(e, "Property") is { } p && p.Contains("IsFocused", StringComparison.OrdinalIgnoreCase) &&
+            e.Elements().Any(c => c.Name.LocalName.EndsWith(".EnterActions", StringComparison.Ordinal) && c.HasElements));
+        if (trigger is null)
             return;
-        EnsureProp(vm, "focusedKey", "string", "''");
+        var enter = trigger.Elements().First(c => c.Name.LocalName.EndsWith(".EnterActions", StringComparison.Ordinal))
+            .Elements().First();
+        var exit = trigger.Elements()
+            .FirstOrDefault(c => c.Name.LocalName.EndsWith(".ExitActions", StringComparison.Ordinal))
+            ?.Elements().FirstOrDefault();
+        static Dictionary<string, string> AttrsOf(XElement? e)
+            => e?.Attributes().ToDictionary(a => a.Name.LocalName, a => a.Value, StringComparer.Ordinal)
+               ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        var spec = MauiColorTriggerActionExtractor.Resolve(
+            rootDirectory, enter.Name.LocalName, AttrsOf(enter), AttrsOf(exit));
         var i = 0;
         foreach (var node in Walk(page.RootContent))
         {
@@ -329,23 +347,19 @@ public static class MauiTriggerParityHoister
             EnsureProp(vm, key, "string", string.IsNullOrEmpty(text) ? "''" : MauiNaming.EscapeSmalltalkString(text));
             var id = key;
             node.Attributes["ssFadeEnter"] = "true";
+            node.Attributes["ssFadeEnterBg"] = spec.EnterBackground;
+            if (exit is not null)
+                node.Attributes["ssFadeExitBg"] = spec.ExitBackground;
+            node.Attributes["ssFadeMs"] = spec.Ms.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            node.Attributes["ssFadeEasing"] = spec.Easing;
             node.Attributes["ssFocusKey"] = id;
-            node.HoistedEventCommands["onFocus"] = "focus" + id;
-            node.HoistedEventCommands["onBlur"] = "blurFocus";
             node.HoistedEventCommands["onChange"] = "set" + char.ToUpperInvariant(key[0]) + key[1..];
-            var focusCmd = EnsureCmd(vm, "focus" + id);
-            focusCmd.Operations.Clear();
-            focusCmd.Operations.Add(new SetPropertyOp("focusedKey", MauiNaming.EscapeSmalltalkString(id)));
             var setCmd = EnsureCmd(vm, node.HoistedEventCommands["onChange"]);
             setCmd.Operations.Clear();
             setCmd.Operations.Add(new SetPropertyOp(key, "(msg at: #value)"));
             if (!node.Bindings.ContainsKey("Text"))
                 node.Bindings["Text"] = new MauiBinding(key, null, "TwoWay", "{Binding " + key + "}");
         }
-
-        var blur = EnsureCmd(vm, "blurFocus");
-        blur.Operations.Clear();
-        blur.Operations.Add(new SetPropertyOp("focusedKey", "''"));
     }
 
     private static void StampPopAndAlert(MauiPageInfo page, string xml, MauiViewModelInfo vm, string code)

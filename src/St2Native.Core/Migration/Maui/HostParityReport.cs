@@ -112,6 +112,16 @@ public static class HostParityReport
             "HOST_PARITY: TextFieldPropertyTrigger",
             "HOST_PARITY: TextFieldPropertyTrigger"),
         new(
+            "TextFieldColorToFluentResources",
+            "MAUI Trigger EnterActions/ExitActions (FadeTriggerAction) tween Entry BackgroundColor over 1s on IsFocused. " +
+            "Migrated as animateOnFocus:/animateOnBlur: (Anim backgroundColorTo:…). " +
+            "Live SetControlBackground tweens the TextBox fill through Fluent TextControlBackground* resources " +
+            "and cancels a running fade on the same field. Kotlin tweens the TextField container color " +
+            "with a Compose Animatable keyed on focus. Swift does not play animateOnFocus: yet.",
+            "HOST_PARITY: TextFieldColorToFluentResources",
+            "HOST_PARITY: TextFieldColorToFluentResources",
+            "HOST_PARITY: TextFieldColorToFluentResources"),
+        new(
             "ActivityIndicatorIsRunning",
             "MAUI ActivityIndicator IsRunning shows a circular busy spinner. " +
             "Live/desktop rotate a stroked ellipse; Swift uses ProgressView; Kotlin uses CircularProgressIndicator.",
@@ -344,7 +354,37 @@ public static class HostParityReport
             "ResponsiveStack is horizontal when Screen width is at least breakpoint (default 800).",
             "HOST_PARITY: ResponsiveStackOrientation",
             "HOST_PARITY: ResponsiveStackOrientation",
-            "HOST_PARITY: ResponsiveStackOrientation")
+            "HOST_PARITY: ResponsiveStackOrientation"),
+        new(
+            "ResponsiveStackResizePatch",
+            "Resize / rotation keeps the current page and re-renders so ResponsiveStack and Screen width follow (MAUI AdaptiveTrigger). Android must not recreate the activity.",
+            "HOST_PARITY: ResponsiveStackResizePatch",
+            "HOST_PARITY: ResponsiveStackResizePatch",
+            "HOST_PARITY: ResponsiveStackResizePatch"),
+        new(
+            "ResponsiveStackVerticalFill",
+            "Vertical ResponsiveStack stretches Label children across the parent (MAUI StackLayout HorizontalOptions=Fill), so a Label background spans the card.",
+            "HOST_PARITY: ResponsiveStackVerticalFill",
+            "HOST_PARITY: ResponsiveStackVerticalFill",
+            "HOST_PARITY: ResponsiveStackVerticalFill"),
+        new(
+            "VideoPlayback",
+            "Video plays source: (URL or bundled asset) in the platform player with autoPlay:, transportControls:, isLooping:, playState:.",
+            "HOST_PARITY: VideoPlayback",
+            "HOST_PARITY: VideoPlayback",
+            "HOST_PARITY: VideoPlayback"),
+        new(
+            "VideoTransport",
+            "Video reports onStatusChanged: (#notReady / #playing / #paused), onPositionChanged:, onDurationChanged: and seeks on seekTo:.",
+            "HOST_PARITY: VideoTransport",
+            "HOST_PARITY: VideoTransport",
+            "HOST_PARITY: VideoTransport"),
+        new(
+            "MediaPick",
+            "Button pickMedia: #video / #image opens the platform media picker and passes the path to onMediaPicked:.",
+            "HOST_PARITY: MediaPick",
+            "HOST_PARITY: MediaPick",
+            "HOST_PARITY: MediaPick")
     ];
 
     public static IReadOnlyList<HostParityRow> Evaluate(string repoRoot)

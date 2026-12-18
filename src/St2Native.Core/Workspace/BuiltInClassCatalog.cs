@@ -1259,7 +1259,7 @@ public static class BuiltInClassCatalog
             Name: "Button",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text onTap imageSource imageWidth imageHeight tintColor",
+            InstanceVariableNames: "text onTap imageSource imageWidth imageHeight tintColor pickMedia onMediaPicked",
             Comment: "Interactive button that invokes an MVU dispatch block on tap/click.",
             IsWidget: true,
             Methods: new[]
@@ -1296,7 +1296,13 @@ public static class BuiltInClassCatalog
                     "color"),
                 M("Button", "onTap:", "events", false,
                     "\"Attach a zero-argument block invoked when clicked (e.g. [ dispatch value: #increment ]).\"\n    <primitive: #widgetOnTap>\n    ^ self",
-                    "actionBlock")
+                    "actionBlock"),
+                M("Button", "pickMedia:", "behavior", false,
+                    "\"#video or #image. A tap opens the platform media picker (MAUI MediaPicker.PickVideosAsync).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aSymbol"),
+                M("Button", "onMediaPicked:", "events", false,
+                    "\"One-arg block with the picked file path or content URI; not called when the picker is cancelled.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pickedBlock")
             }),
 
         new(
@@ -1516,6 +1522,47 @@ public static class BuiltInClassCatalog
                 M("WebView", "source:", "content", false,
                     "\"URL or HTML source loaded by the host web view.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "urlOrHtml")
+            }),
+
+        new(
+            Name: "Video",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "source autoPlay transportControls isLooping playState seekTo videoKey onStatusChanged onPositionChanged onDurationChanged",
+            Comment: "MAUI Video (CreateHandlerDemo). Hosts reuse the platform player: AVPlayerView (Live macOS), AVPlayerViewController (iOS), VideoView + MediaController (Android).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Video", "source:", "content", false,
+                    "\"URL, absolute file path, or a bundled asset name (Assets/AppleVideo.mp4).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "urlOrPath"),
+                M("Video", "autoPlay:", "behavior", false,
+                    "\"MAUI AutoPlay. Default true: start as soon as the source is ready.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Video", "transportControls:", "behavior", false,
+                    "\"MAUI AreTransportControlsEnabled. Default true: the platform player shows its own controls.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Video", "isLooping:", "behavior", false,
+                    "\"MAUI IsLooping. Rewind and play again at the end.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Video", "playState:", "behavior", false,
+                    "\"#play, #pause, or #stop. MAUI Video.Play / Pause / Stop as model state for custom transport buttons.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aSymbol"),
+                M("Video", "seekTo:", "behavior", false,
+                    "\"Seconds. The host seeks when the value changes; negative is ignored (MAUI PositionSlider sets Position).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "seconds"),
+                M("Video", "videoKey:", "behavior", false,
+                    "\"Keeps the same platform player across re-renders when the source alone is not unique.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aSymbol"),
+                M("Video", "onStatusChanged:", "events", false,
+                    "\"One-arg block with MAUI VideoStatus: #notReady, #playing, or #paused.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "statusBlock"),
+                M("Video", "onPositionChanged:", "events", false,
+                    "\"One-arg block with the playback position in whole seconds (MAUI Video.Position).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "positionBlock"),
+                M("Video", "onDurationChanged:", "events", false,
+                    "\"One-arg block with the clip duration in whole seconds once it is known (MAUI Video.Duration).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "durationBlock")
             }),
 
         new(

@@ -437,7 +437,10 @@ public class SmalltalkWorkspace
             resolved,
             iosSwiftBridges.Select(name => Path.Combine(swiftDir, name)).ToList(),
             iosFonts,
-            webAssetSubdirs);
+            webAssetSubdirs,
+            Directory.Exists(assetsRootDir)
+                ? Directory.GetFiles(assetsRootDir).Where(IsVideoAsset).ToList()
+                : null);
 
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.g.cs"), csharpEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.csproj"), csharpEmitter.EmitCsproj(resolved));
@@ -517,7 +520,21 @@ public class SmalltalkWorkspace
                 CopyAssetDirectoryClean(subDir, Path.Combine(resourcesRoot, bucket));
             }
         }
+
+        // HOST_PARITY: VideoPlayback — Video source: 'AppleVideo.mp4' plays from Android assets/.
+        if (Directory.Exists(assetsRootDir))
+        {
+            var androidAssetsRoot = Path.Combine(kotlinAndroidDir, "app", "src", "main", "assets");
+            foreach (var clip in Directory.GetFiles(assetsRootDir).Where(IsVideoAsset))
+            {
+                Directory.CreateDirectory(androidAssetsRoot);
+                File.Copy(clip, Path.Combine(androidAssetsRoot, Path.GetFileName(clip)), overwrite: true);
+            }
+        }
     }
+
+    private static bool IsVideoAsset(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".mp4" or ".m4v" or ".mov";
 
     private static void CopyAssetDirectoryClean(string sourceDir, string destDir)
     {

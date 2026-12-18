@@ -277,8 +277,11 @@ public static class MauiProjectScanner
         MauiLocalizationHoister.Apply(project);
         MauiInteractionHoister.Hoist(project);
         MauiTriggerParityHoister.Apply(project);
+        MauiVideoHoister.Apply(project);
         MauiDataBindingHoister.WireExpanderTaps(project);
         SeedNamedObjectCollections(project);
+        foreach (var seededPage in project.Pages)
+            MauiVideoHoister.ResolveSeededResources(seededPage.ViewModel, project.StyleCatalog);
 
         if (project.Pages.Count == 0)
         {

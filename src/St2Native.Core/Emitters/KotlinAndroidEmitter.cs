@@ -427,6 +427,7 @@ dependencies {{
         <activity
             android:name=""{androidNamespace}.MainActivity""
             android:exported=""true""
+            android:configChanges=""orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density""
             android:windowSoftInputMode=""adjustResize"">
             <intent-filter>
                 <action android:name=""android.intent.action.MAIN"" />
@@ -613,6 +614,11 @@ fun TalkDSLRoot(entryApp: String) {{
             unsubscribe()
             store.dispose()
         }}
+    }}
+
+    // HOST_PARITY: ResponsiveStackResizePatch
+    LaunchedEffect(cfg.screenWidthDp, cfg.screenHeightDp) {{
+        tree = store.render()
     }}
 
     Column(
@@ -841,6 +847,7 @@ private val LocalTalkDSLMeasureWrap = compositionLocalOf { false }
 /** SwipeView rightItems: stretch to the row so the revealed Delete fills the card height. */
 private val LocalTalkDSLSwipeAction = compositionLocalOf { false }
 private val LocalTalkDSLGridCell = compositionLocalOf { false }
+private val LocalTalkDSLStretchLabel = compositionLocalOf { false }
 internal val LocalTalkDSLStatusInset = compositionLocalOf { false }
 private val LocalTalkDSLRootNavHandled = compositionLocalOf { false }
 private val LocalTalkDSLPageKey = compositionLocalOf { """" }
@@ -2075,11 +2082,16 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     node.children.forEach { child -> RenderWidget(child, onChanged) }
                 }
             } else {
+                // HOST_PARITY: ResponsiveStackVerticalFill — MAUI StackLayout children default to Fill.
                 Column(
                     modifier = Modifier.fillMaxWidth().then(node.marginMod()),
                     verticalArrangement = Arrangement.spacedBy(spacing)
                 ) {
-                    node.children.forEach { child -> RenderWidget(child, onChanged) }
+                    node.children.forEach { child ->
+                        CompositionLocalProvider(LocalTalkDSLStretchLabel provides (child.kind == ""Label"")) {
+                            RenderWidget(child, onChanged)
+                        }
+                    }
                 }
             }
         }
@@ -2509,7 +2521,8 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             val inGridCell = LocalTalkDSLGridCell.current && !wrapPass
             val dockEdge = node.stringProp(""dock"").lowercase()
             val sideDocked = dockEdge.contains(""left"") || dockEdge.contains(""right"")
-            val stretchLabel = !wrapPass && !overlayCentered && !sideDocked && textAlign != TextAlign.Start
+            val stretchLabel = !wrapPass && !overlayCentered && !sideDocked &&
+                (textAlign != TextAlign.Start || LocalTalkDSLStretchLabel.current)
             val onTap = node.prop(""onTap"")
             // HOST_PARITY: LabelUnderline
             val underline = node.boolProp(""underline"")
@@ -2788,10 +2801,28 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             // HOST_PARITY: WidgetEnabled — Disabled VisualState fill and caption.
             val disabledBg = parseComposeColor(node.colorProp(""disabledBackgroundColor""))
             val disabledFg = parseComposeColor(node.colorProp(""disabledForegroundColor"")) ?: fg
+            // HOST_PARITY: MediaPick — MAUI MediaPicker.PickVideosAsync → Photo Picker; the content:// URI goes to onMediaPicked:.
+            val pickMedia = node.stringProp(""pickMedia"", """").trimStart('#').lowercase()
+            val onPicked = node.prop(""onMediaPicked"")
+            val mediaLauncher = if (pickMedia.isEmpty()) null else androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+            ) { uri ->
+                if (uri != null && onPicked != null) {
+                    ssCallBlock(onPicked, uri.toString())
+                    onChanged()
+                }
+            }
+            val pickIfAsked = {
+                mediaLauncher?.launch(androidx.activity.result.PickVisualMediaRequest(
+                    if (pickMedia == ""image"") androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                    else androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VideoOnly
+                ))
+            }
             // HOST_PARITY: ButtonPressedChrome — Material3 Button ripple is the press indication.
             if (transparent) {
                 TextButton(
                     onClick = {
+                        pickIfAsked()
                         if (onTap != null) ssCallBlock(onTap)
                         onChanged()
                     },
@@ -2807,6 +2838,7 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             } else {
                 Button(
                     onClick = {
+                        pickIfAsked()
                         if (onTap != null) ssCallBlock(onTap)
                         onChanged()
                     },
@@ -2843,6 +2875,32 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
             }
             var focused by remember { mutableStateOf(false) }
             val activeBorder = if (focused) focusBorder else idleBorder
+            // HOST_PARITY: TextFieldColorToFluentResources — Trigger EnterActions/ExitActions
+            // (FadeTriggerAction) → animateOnFocus:/animateOnBlur: colorTo tween the field fill.
+            // The tween owns the container color; a new focus change retargets from the current color.
+            val focusAnimSpec = node.prop(""animateOnFocus"")
+            val blurAnimSpec = node.prop(""animateOnBlur"")
+            fun colorToTarget(spec: Any?): Color? =
+                if (spec != null && talkdslAnimKind(spec) == ""colorto"")
+                    parseComposeColor(ssColor(ssAt(spec, ""background"")))
+                else null
+            val focusFadeBg = colorToTarget(focusAnimSpec)
+            val blurFadeBg = colorToTarget(blurAnimSpec)
+            val fadeOwnsFill = focusFadeBg != null || blurFadeBg != null
+            val fadeIdleBg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.White
+            val fadeFill = remember { androidx.compose.animation.Animatable(fadeIdleBg) }
+            var fadeStarted by remember { mutableStateOf(false) }
+            LaunchedEffect(focused) {
+                if (!fadeOwnsFill) return@LaunchedEffect
+                if (!fadeStarted && !focused) return@LaunchedEffect
+                fadeStarted = true
+                val spec = if (focused) focusAnimSpec else blurAnimSpec
+                val target = (if (focused) focusFadeBg else blurFadeBg) ?: return@LaunchedEffect
+                fadeFill.animateTo(
+                    target,
+                    tween(durationMillis = talkdslAnimMs(spec), easing = talkdslAnimEasing(spec))
+                )
+            }
             // Always hide Material underline — TalkDSL owns the stroke (focus-only by default).
             val hideIndicator = true
             // Keep Compose text in sync when MVU model text changes (without clobbering selection).
@@ -2941,8 +2999,10 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                 } else null,
                 colors = if (hideIndicator) {
                     // HOST_PARITY: TextFieldPropertyTrigger — IsFocused → focusBackgroundColor:
-                    val idleBg = parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.White
-                    val focusBg = parseComposeColor(node.colorProp(""focusBackgroundColor"")) ?: idleBg
+                    val idleBg = if (fadeOwnsFill) fadeFill.value
+                        else parseComposeColor(node.colorProp(""backgroundColor"")) ?: Color.White
+                    val focusBg = if (fadeOwnsFill) fadeFill.value
+                        else parseComposeColor(node.colorProp(""focusBackgroundColor"")) ?: idleBg
                     TextFieldDefaults.colors(
                         focusedContainerColor = focusBg,
                         unfocusedContainerColor = idleBg,
@@ -3238,6 +3298,107 @@ private fun RenderWidgetBody(node: TalkDSLWidget, onChanged: () -> Unit) {
                     }
                 }
             }
+        }
+        ""Video"" -> {
+            // HOST_PARITY: VideoPlayback — MAUI Video → android.widget.VideoView + MediaController (platform player).
+            val source = node.stringProp(""source"", """").trim()
+            val autoPlay = node.prop(""autoPlay"") == null || node.boolProp(""autoPlay"")
+            val controls = node.prop(""transportControls"") == null || node.boolProp(""transportControls"")
+            val looping = node.boolProp(""isLooping"")
+            val playState = node.stringProp(""playState"", """").trimStart('#').lowercase()
+            val held = playState == ""pause"" || playState == ""paused"" || playState == ""stop"" || playState == ""stopped""
+            val videoCtx = LocalContext.current
+            val videoPath = remember(source) {
+                when {
+                    source.isEmpty() -> null
+                    source.contains(""://"") -> source
+                    else -> try {
+                        val out = java.io.File(videoCtx.cacheDir, source.substringAfterLast('/'))
+                        if (!out.exists()) videoCtx.assets.open(source).use { input -> out.outputStream().use { input.copyTo(it) } }
+                        out.absolutePath
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+            }
+            val lastPlayState = remember { arrayOf("""") }
+            // HOST_PARITY: VideoTransport — status / position / duration back into MVU; seekTo: seeks.
+            val onStatus = node.prop(""onStatusChanged"")
+            val onPosition = node.prop(""onPositionChanged"")
+            val onDuration = node.prop(""onDurationChanged"")
+            val seekTo = node.doubleProp(""seekTo"", -1.0)
+            val lastSeek = remember { doubleArrayOf(-1.0) }
+            val videoRef = remember { arrayOfNulls<android.widget.VideoView>(1) }
+            val prepared = remember(videoPath) { booleanArrayOf(false) }
+            if (onStatus != null || onPosition != null || onDuration != null) {
+                LaunchedEffect(videoPath) {
+                    var lastStatus = """"
+                    var lastSecond = -1
+                    var lastDuration = -1
+                    while (true) {
+                        val v = videoRef[0]
+                        if (v != null) {
+                            val status = if (!prepared[0]) ""notReady"" else if (v.isPlaying) ""playing"" else ""paused""
+                            if (status != lastStatus) {
+                                lastStatus = status
+                                if (onStatus != null) { ssCallBlock(onStatus, TalkDSLSymbol(status)); onChanged() }
+                            }
+                            if (prepared[0]) {
+                                val d = v.duration / 1000
+                                if (d >= 0 && d != lastDuration) {
+                                    lastDuration = d
+                                    if (onDuration != null) { ssCallBlock(onDuration, d.toDouble()); onChanged() }
+                                }
+                                val sec = v.currentPosition / 1000
+                                if (sec != lastSecond) {
+                                    lastSecond = sec
+                                    if (onPosition != null) { ssCallBlock(onPosition, sec.toDouble()); onChanged() }
+                                }
+                            }
+                        }
+                        kotlinx.coroutines.delay(500)
+                    }
+                }
+            }
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .defaultMinSize(minHeight = 200.dp)
+                    .then(node.boxSize())
+                    .background(Color.Black),
+                factory = { ctx -> android.widget.VideoView(ctx).also { videoRef[0] = it } },
+                update = { view ->
+                    val key = videoPath ?: """"
+                    if (view.tag != key) {
+                        view.tag = key
+                        view.setMediaController(
+                            if (controls) android.widget.MediaController(view.context).also { it.setAnchorView(view) } else null
+                        )
+                        if (videoPath != null) {
+                            view.setOnPreparedListener { mp ->
+                                prepared[0] = true
+                                mp.isLooping = looping
+                                if (autoPlay && !held) view.start()
+                            }
+                            if (videoPath.contains(""://"")) view.setVideoURI(android.net.Uri.parse(videoPath))
+                            else view.setVideoPath(videoPath)
+                        }
+                    }
+                    if (playState.isNotEmpty() && playState != lastPlayState[0]) {
+                        lastPlayState[0] = playState
+                        when (playState) {
+                            ""play"", ""playing"" -> view.start()
+                            ""pause"", ""paused"" -> view.pause()
+                            ""stop"", ""stopped"" -> { view.pause(); view.seekTo(0) }
+                        }
+                    }
+                    if (seekTo >= 0 && seekTo != lastSeek[0]) {
+                        lastSeek[0] = seekTo
+                        view.seekTo((seekTo * 1000).toInt())
+                    }
+                },
+                onRelease = { view -> view.stopPlayback() }
+            )
         }
         ""WebView"" -> {
             // HOST_PARITY: WebViewSource & WebViewLocalAssetWasm — MAUI WebView / BlazorWebView (android.webkit.WebView).

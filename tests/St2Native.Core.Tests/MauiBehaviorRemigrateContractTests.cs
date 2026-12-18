@@ -40,12 +40,38 @@ public class MauiBehaviorRemigrateContractTests
             Assert.NotEmpty(sharedFiles);
             // Helpers (ModalPageChrome.st / Anim.st / NavStackChrome.st) sit beside the app .st.
             var shared = string.Join("\n", sharedFiles.Select(File.ReadAllText));
-
             foreach (var needle in contract.RequiredSubstrings)
             {
                 Assert.True(
                     shared.Contains(needle, StringComparison.Ordinal),
                     $"Contract '{subject}' missing substring '{needle}' in Shared.");
+            }
+
+            if (subject.Equals("TriggersParity", StringComparison.Ordinal))
+            {
+                // Host owns the fade; a focusedKey round-trip rebuilds the tree and kills the tween.
+                Assert.DoesNotContain("#focusedKey", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("#blurFocus", shared, StringComparison.Ordinal);
+            }
+
+            if (subject.Equals("VideoTransport", StringComparison.Ordinal))
+            {
+                Assert.DoesNotContain("[Unsupported MAUI control: PositionSlider]", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("#statusTrigger", shared, StringComparison.Ordinal);
+                // Clicked="OnPlayPauseButtonClicked" is a transport command, not the Button click-counter demo.
+                Assert.DoesNotContain("#clickCount", shared, StringComparison.Ordinal);
+                // #status is the player's VideoStatus; the AppTheme switch must not overwrite it with a label.
+                Assert.DoesNotContain("#status putImmutable: (dark", shared, StringComparison.Ordinal);
+            }
+
+            if (subject.Equals("VideoSourceSelection", StringComparison.Ordinal))
+                Assert.DoesNotContain("NavStackChrome withNav: #push", shared, StringComparison.Ordinal);
+
+            if (subject.Equals("VideoPlayback", StringComparison.Ordinal))
+            {
+                Assert.DoesNotContain("[Unsupported MAUI control: Video]", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("{StaticResource Sintel}", shared, StringComparison.Ordinal);
+                Assert.True(File.Exists(Path.Combine(outDir, "Assets", "AppleVideo.mp4")));
             }
 
             if (subject.Equals("LocalizedResxStrings", StringComparison.Ordinal))
@@ -256,6 +282,10 @@ public class MauiBehaviorRemigrateContractTests
         Assert.Contains("ContentViewRoot", subjects);
         Assert.Contains("ShellChromeHub", subjects);
         Assert.Contains("TriggersParity", subjects);
+        Assert.Contains("VideoPlayback", subjects);
+        Assert.Contains("VideoTransport", subjects);
+        Assert.Contains("MediaPickVideo", subjects);
+        Assert.Contains("VideoSourceSelection", subjects);
     }
 
     private static void SeedCatalogFromBundled(string catalogDir)
@@ -5753,6 +5783,192 @@ public class MauiBehaviorRemigrateContractTests
                 """,
                 "namespace Test;\npublic partial class PropertyTriggerPage : Microsoft.Maui.Controls.ContentPage { }\n"),
 
+            "VideoPlayback" => (
+                "VideoPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:controls="clr-namespace:Test.Controls"
+                             x:Class="Test.VideoPage"
+                             Title="Video">
+                    <VerticalStackLayout>
+                        <controls:Video AutoPlay="False"
+                                        AreTransportControlsEnabled="False"
+                                        Source="{StaticResource BigBuckBunny}" />
+                        <controls:Video IsLooping="true">
+                            <controls:Video.Source>
+                                <controls:ResourceVideoSource>
+                                    <controls:ResourceVideoSource.Path>
+                                        <OnPlatform x:TypeArguments="x:String">
+                                            <On Platform="Android" Value="AndroidVideo.mp4" />
+                                            <On Platform="iOS" Value="AppleVideo.mp4" />
+                                        </OnPlatform>
+                                    </controls:ResourceVideoSource.Path>
+                                </controls:ResourceVideoSource>
+                            </controls:Video.Source>
+                        </controls:Video>
+                        <CollectionView SelectionMode="Single">
+                            <CollectionView.ItemsSource>
+                                <x:Array Type="{x:Type controls:VideoInfo}">
+                                    <controls:VideoInfo DisplayName="Sintel" VideoSource="{StaticResource Sintel}" />
+                                </x:Array>
+                            </CollectionView.ItemsSource>
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="controls:VideoInfo">
+                                    <Label Text="{Binding DisplayName}" />
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                    </VerticalStackLayout>
+                </ContentPage>
+                """,
+                "namespace Test;\npublic partial class VideoPage : Microsoft.Maui.Controls.ContentPage { }\n"),
+
+            "VideoTransport" => (
+                "TransportPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:controls="clr-namespace:Test.Controls"
+                             x:Class="Test.TransportPage"
+                             Title="Transport">
+                    <Grid RowDefinitions="*,Auto,Auto">
+                        <controls:Video x:Name="video"
+                                        AutoPlay="False"
+                                        AreTransportControlsEnabled="False"
+                                        Source="{StaticResource BigBuckBunny}" />
+                        <ActivityIndicator Color="White" IsVisible="False">
+                            <ActivityIndicator.Triggers>
+                                <DataTrigger TargetType="ActivityIndicator"
+                                             Binding="{Binding Source={x:Reference video}, Path=Status}"
+                                             Value="{x:Static controls:VideoStatus.NotReady}">
+                                    <Setter Property="IsVisible" Value="True" />
+                                    <Setter Property="IsRunning" Value="True" />
+                                </DataTrigger>
+                            </ActivityIndicator.Triggers>
+                        </ActivityIndicator>
+                        <Grid Grid.Row="1" ColumnDefinitions="*,*,*" BindingContext="{x:Reference video}">
+                            <Label Text="{Binding Path=Position, StringFormat='{0:hh\\:mm\\:ss}'}" />
+                            <Button Grid.Column="1" Text="Play" Clicked="OnPlayPauseButtonClicked">
+                                <Button.Triggers>
+                                    <DataTrigger TargetType="Button" Binding="{Binding Status}"
+                                                 Value="{x:Static controls:VideoStatus.Playing}">
+                                        <Setter Property="Text" Value="Pause" />
+                                    </DataTrigger>
+                                    <DataTrigger TargetType="Button" Binding="{Binding Status}"
+                                                 Value="{x:Static controls:VideoStatus.NotReady}">
+                                        <Setter Property="IsEnabled" Value="False" />
+                                    </DataTrigger>
+                                </Button.Triggers>
+                            </Button>
+                            <Button Grid.Column="2" Text="Stop" Clicked="OnStopButtonClicked" />
+                        </Grid>
+                        <controls:PositionSlider Grid.Row="2"
+                                                 BindingContext="{x:Reference video}"
+                                                 Duration="{Binding Duration}"
+                                                 Position="{Binding Position}" />
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class TransportPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    void OnPlayPauseButtonClicked(object sender, System.EventArgs args)
+                    {
+                        if (video.Status == VideoStatus.Playing) video.Pause();
+                        else if (video.Status == VideoStatus.Paused) video.Play();
+                    }
+
+                    void OnStopButtonClicked(object sender, System.EventArgs args)
+                    {
+                        video.Stop();
+                    }
+                }
+                """),
+
+            "MediaPickVideo" => (
+                "LibraryPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:controls="clr-namespace:Test.Controls"
+                             x:Class="Test.LibraryPage"
+                             Title="Library">
+                    <Grid RowDefinitions="*,Auto">
+                        <controls:Video x:Name="video" />
+                        <Grid IsVisible="False" InputTransparent="True">
+                            <Grid.Triggers>
+                                <DataTrigger TargetType="Grid"
+                                             Binding="{Binding Source={x:Reference video}, Path=Source}"
+                                             Value="{x:Null}">
+                                    <Setter Property="IsVisible" Value="True" />
+                                </DataTrigger>
+                            </Grid.Triggers>
+                            <Label Text="Pick a video from your library" />
+                        </Grid>
+                        <Button Grid.Row="1" Text="Show Video Library" Clicked="OnShowVideoLibraryClicked" />
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class LibraryPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    async void OnShowVideoLibraryClicked(object sender, System.EventArgs e)
+                    {
+                        var pickedVideos = await MediaPicker.PickVideosAsync(new MediaPickerOptions { SelectionLimit = 1 });
+                        var pickedVideo = pickedVideos.FirstOrDefault();
+                        if (!string.IsNullOrWhiteSpace(pickedVideo?.FileName))
+                            video.Source = new FileVideoSource { File = pickedVideo.FullPath };
+                    }
+                }
+                """),
+
+            "VideoSourceSelection" => (
+                "SelectPage",
+                """
+                <?xml version="1.0" encoding="utf-8" ?>
+                <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                             xmlns:controls="clr-namespace:Test.Controls"
+                             x:Class="Test.SelectPage"
+                             Title="Select">
+                    <Grid RowDefinitions="*,Auto">
+                        <controls:Video x:Name="video" />
+                        <CollectionView Grid.Row="1"
+                                        SelectionMode="Single"
+                                        SelectionChanged="OnCollectionViewSelectionChanged">
+                            <CollectionView.ItemsSource>
+                                <x:Array Type="{x:Type x:String}">
+                                    <x:String>Big Buck Bunny</x:String>
+                                    <x:String>Sintel</x:String>
+                                </x:Array>
+                            </CollectionView.ItemsSource>
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Label Text="{Binding .}" />
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                    </Grid>
+                </ContentPage>
+                """,
+                """
+                namespace Test;
+                public partial class SelectPage : Microsoft.Maui.Controls.ContentPage
+                {
+                    void OnCollectionViewSelectionChanged(object sender, SelectionChangedEventArgs e)
+                    {
+                        string key = ((string)e.CurrentSelection.FirstOrDefault()).Replace(" ", "").Replace("'", "");
+                        video.Source = (UriVideoSource)Application.Current.Resources[key];
+                    }
+                }
+                """),
+
             _ => throw new ArgumentOutOfRangeException(nameof(subject), subject, "Unknown contract subject")
         };
 
@@ -5797,6 +6013,27 @@ public class MauiBehaviorRemigrateContractTests
                         }
                     }
                     """);
+            }
+            if (subject is "VideoPlayback" or "VideoTransport" or "MediaPickVideo" or "VideoSourceSelection")
+            {
+                File.WriteAllText(Path.Combine(mauiDir, "App.xaml"),
+                    """
+                    <?xml version="1.0" encoding="utf-8" ?>
+                    <Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                                 xmlns:controls="clr-namespace:Test.Controls"
+                                 x:Class="Test.App">
+                        <Application.Resources>
+                            <ResourceDictionary>
+                                <controls:UriVideoSource x:Key="BigBuckBunny" Uri="https://example.com/bunny.mp4" />
+                                <controls:UriVideoSource x:Key="Sintel" Uri="https://example.com/sintel.mp4" />
+                            </ResourceDictionary>
+                        </Application.Resources>
+                    </Application>
+                    """);
+                var rawDir = Path.Combine(mauiDir, "Resources", "Raw");
+                Directory.CreateDirectory(rawDir);
+                File.WriteAllBytes(Path.Combine(rawDir, "AppleVideo.mp4"), [0, 0, 0, 24, 102, 116, 121, 112]);
             }
             if (subject.Equals("TriggersParity", StringComparison.Ordinal))
             {
@@ -5898,6 +6135,24 @@ public class MauiBehaviorRemigrateContractTests
                             </Entry.Triggers>
                         </Entry>
                     </ContentPage>
+                    """);
+                File.WriteAllText(Path.Combine(mauiDir, "FadeTriggerAction.cs"),
+                    """
+                    namespace Test;
+                    public class FadeTriggerAction : TriggerAction<VisualElement>
+                    {
+                        public int StartsFrom { set; get; }
+                        protected override void Invoke(VisualElement sender)
+                        {
+                            sender.Animate("FadeTriggerAction", new Animation((d) =>
+                            {
+                                var val = StartsFrom == 1 ? d : 1 - d;
+                                sender.BackgroundColor = Color.FromRgb(1, val, 1);
+                            }),
+                            length: 1000,
+                            easing: Easing.Linear);
+                        }
+                    }
                     """);
                 File.WriteAllText(Path.Combine(mauiDir, "OnClickPage.xaml"),
                     """
@@ -6618,6 +6873,9 @@ public class MauiBehaviorRemigrateContractTests
             subject.Equals("AbsoluteLayout", StringComparison.Ordinal) ||
             subject.Equals("BlazorWebView", StringComparison.Ordinal) ||
             subject.Equals("ModalPageChrome", StringComparison.Ordinal) ||
+            subject.Equals("VideoTransport", StringComparison.Ordinal) ||
+            subject.Equals("MediaPickVideo", StringComparison.Ordinal) ||
+            subject.Equals("VideoSourceSelection", StringComparison.Ordinal) ||
             subject.Equals("LocalizedResxStrings", StringComparison.Ordinal))
         {
             if (subject.Equals("AutoStarAutoGridRow", StringComparison.Ordinal))

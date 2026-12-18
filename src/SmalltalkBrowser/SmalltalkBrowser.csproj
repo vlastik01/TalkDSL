@@ -39,4 +39,13 @@
     </PropertyGroup>
     <Exec Command="swiftc -emit-library -O -o &quot;$(_WebViewOut)&quot; &quot;$(_WebViewSrc)&quot; -framework WebKit -framework AppKit" IgnoreExitCode="false" ConsoleToMSBuild="false" StandardOutputImportance="Low" StandardErrorImportance="Low" />
   </Target>
+
+  <!-- macOS Live Video helper (AVPlayerView for NativeControlHost). Incremental — skip when up to date. -->
+  <Target Name="BuildLiveVideo" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('OSX'))" Inputs="$(MSBuildProjectDirectory)/Native/LiveVideo/LiveVideo.swift" Outputs="$(OutputPath)libTalkDSLVideo.dylib">
+    <PropertyGroup>
+      <_VideoSrc>$(MSBuildProjectDirectory)/Native/LiveVideo/LiveVideo.swift</_VideoSrc>
+      <_VideoOut>$(OutputPath)libTalkDSLVideo.dylib</_VideoOut>
+    </PropertyGroup>
+    <Exec Command="swiftc -emit-library -O -o &quot;$(_VideoOut)&quot; &quot;$(_VideoSrc)&quot; -framework AVKit -framework AVFoundation -framework AppKit" IgnoreExitCode="false" ConsoleToMSBuild="false" StandardOutputImportance="Low" StandardErrorImportance="Low" />
+  </Target>
 </Project>

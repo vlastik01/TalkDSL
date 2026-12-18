@@ -639,6 +639,14 @@ public sealed class MauiStyleCatalog
             return !string.IsNullOrWhiteSpace(value);
         }
 
+        // CreateHandlerDemo <controls:UriVideoSource x:Key="…" Uri="…" /> → the Video source: string.
+        if (local is "UriVideoSource" or "FileVideoSource" or "ResourceVideoSource")
+        {
+            var attr = local switch { "UriVideoSource" => "Uri", "FileVideoSource" => "File", _ => "Path" };
+            value = el.Attributes().FirstOrDefault(a => a.Name.LocalName == attr)?.Value?.Trim() ?? string.Empty;
+            return value.Length > 0;
+        }
+
         if (local.Equals("FontImageSource", StringComparison.Ordinal))
         {
             var glyph = el.Attribute("Glyph")?.Value?.Trim()

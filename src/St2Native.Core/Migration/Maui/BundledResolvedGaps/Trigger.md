@@ -25,4 +25,27 @@ TextField new
 - `MauiTriggerParityHoister` stamps `ssFocusBg` / `ssFocusFg` / `ssFocusPh`; emitter emits the
   focus* cascades.
 - Live: `HOST_PARITY: TextFieldPropertyTrigger` (`WireTextFieldPropertyTriggerChrome`).
+  Fluent paints `:focus` from `TextControlBackgroundFocused` etc., so the host sets those
+  resources on the TextBox — `TextBox.Background` alone is hidden while focused.
 - Desktop / Kotlin / Swift: same focus* props.
+
+## EnterActions / ExitActions (FadeTriggerAction)
+
+```smalltalk
+TextField new
+    backgroundColor: '#FFFFFF';
+    animateOnFocus: #{ #kind -> #colorTo. #background -> '#FF00FF'. #ms -> 1000. #easing -> #Linear. #rate -> 16 };
+    animateOnBlur: #{ #kind -> #colorTo. #background -> '#FFFFFF'. #ms -> 1000. #easing -> #Linear. #rate -> 16 };
+    yourself
+```
+
+- `Trigger Property="IsFocused"` with `Trigger.EnterActions` / `ExitActions` holding a custom
+  `TriggerAction` that tweens `BackgroundColor` → `animateOnFocus:` / `animateOnBlur:` colorTo.
+- `MauiColorTriggerActionExtractor` reads the action's C# (`Color.FromRgb(…, val, …)` endpoints,
+  `length:`, `Easing.*`, and the `StartsFrom == 1 ? d : 1 - d` direction against each action's
+  XAML attributes). Missing source falls back to the sample fade (magenta, 1000 ms, Linear).
+- No `focusedKey` / `onFocus:` / `onBlur:` round-trip — a rebuild mid-tween destroys the field.
+- Live: `HOST_PARITY: TextFieldColorToFluentResources` — colorTo tweens the TextBox via Fluent
+  `TextControlBackground*` resources, the fade owns the fill (focus chrome does not snap it back),
+  and a new fade cancels the running one (MAUI `Animate(name, …)`).
+- Swift / Kotlin: `animateOnFocus:` not played yet (open row in `HostParityGaps.md`).

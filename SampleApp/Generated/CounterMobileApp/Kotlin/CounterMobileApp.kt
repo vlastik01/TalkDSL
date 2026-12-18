@@ -888,6 +888,15 @@ fun ssConcat(lhs: Any?, rhs: Any?): String = ssAsString(lhs) + ssAsString(rhs)
 
 fun ssAsLowercase(value: Any?): String = ssAsString(value).lowercase()
 
+/** Interpreter parity: Math.Round (half to even) / Floor / Ceiling / Abs / Sqrt on doubles. */
+fun ssNumRounded(value: Any?): Double = kotlin.math.round(ssDouble(value))
+fun ssNumTruncated(value: Any?): Double = kotlin.math.truncate(ssDouble(value))
+fun ssNumFloor(value: Any?): Double = kotlin.math.floor(ssDouble(value))
+fun ssNumCeiling(value: Any?): Double = kotlin.math.ceil(ssDouble(value))
+fun ssNumAbs(value: Any?): Double = kotlin.math.abs(ssDouble(value))
+fun ssNumNegated(value: Any?): Double = -ssDouble(value)
+fun ssNumSqrt(value: Any?): Double = kotlin.math.sqrt(ssDouble(value))
+
 /** MAUI NumericValidationBehavior / Double.TryParse. nil when the text is not a number. */
 fun ssTryParseFloat(value: Any?): Double? =
     ssAsString(value).trim().toDoubleOrNull()

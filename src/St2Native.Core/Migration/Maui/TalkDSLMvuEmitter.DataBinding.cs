@@ -222,6 +222,8 @@ public static partial class TalkDSLMvuEmitter
         if (list.Attributes.TryGetValue("SelectionChanged", out var handler) &&
             !string.IsNullOrWhiteSpace(handler))
             ctx.CollectionSelectMessage = MapClickedHandlerSymbol(handler);
+        else if (list.Attributes.ContainsKey("ssVideoSelect"))
+            ctx.CollectionSelectMessage = "selectVideo";
         else if (ctx.HasSelectedItemColorPreview)
             ctx.CollectionSelectMessage = "collectionViewSelectionChanged";
         else
@@ -348,6 +350,16 @@ public static partial class TalkDSLMvuEmitter
         if (string.IsNullOrWhiteSpace(ctx.CollectionSelectMessage) ||
             !emittedBranches.Add(ctx.CollectionSelectMessage))
             return;
+
+        if (ctx.VideoSelect is { } videoSelect)
+        {
+            // HOST_PARITY: VideoTransport — a row tap sets the Video source from the row's resolved resource.
+            var parts = videoSelect.Split('|');
+            sb.AppendLine($"        #{ctx.CollectionSelectMessage} -> [");
+            sb.AppendLine($"            model at: #{parts[0]} putImmutable: ((msg at: #value) at: #{parts[^1]})");
+            sb.AppendLine("        ].");
+            return;
+        }
 
         sb.AppendLine($"        #{ctx.CollectionSelectMessage} -> [");
         sb.AppendLine("            | next item |");

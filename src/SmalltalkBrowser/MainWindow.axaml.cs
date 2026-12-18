@@ -961,6 +961,7 @@ public class LiveDesktopAppWindow : Window
     /// dispatch then (Property trigger / EnterExit fade) so rebuild does not clear focusedKey.
     /// </summary>
     private bool _suppressTextFieldBlurDispatch;
+    private bool _resizeRenderPending;
     /// <summary>
     /// MVU rebuilds replace ScrollViewers; keep document-order offsets so animated taps
     /// do not jump the page back to the top. Cleared when #route / #sample changes.
@@ -993,15 +994,28 @@ public class LiveDesktopAppWindow : Window
             SyncScreenMetrics();
             EnqueueMvuWork(RenderCurrentModel);
         };
+        // MAUI OnSizeAllocated / AdaptiveTrigger re-evaluate on every resize: views that read
+        // Screen width (Window width: N) must follow the window, not only the 800 crossing.
+        // Coalesce the drag into one render per tick; the widget diff keeps the tree mounted.
         SizeChanged += (_, _) =>
         {
             var prevW = St2Native.Core.Interpreter.ScreenMetrics.Width;
+            var prevH = St2Native.Core.Interpreter.ScreenMetrics.Height;
             var prevO = St2Native.Core.Interpreter.ScreenMetrics.Orientation;
             SyncScreenMetrics();
-            var crossed = (prevW >= 800) != (St2Native.Core.Interpreter.ScreenMetrics.Width >= 800)
+            RefreshResponsiveStacks();
+            var changed = prevW != St2Native.Core.Interpreter.ScreenMetrics.Width
+                          || prevH != St2Native.Core.Interpreter.ScreenMetrics.Height
                           || !string.Equals(prevO, St2Native.Core.Interpreter.ScreenMetrics.Orientation, StringComparison.OrdinalIgnoreCase);
-            if (crossed)
-                EnqueueMvuWork(RenderCurrentModel);
+            if (!changed || _resizeRenderPending)
+                return;
+            _resizeRenderPending = true;
+            DispatcherTimer.RunOnce(() =>
+            {
+                _resizeRenderPending = false;
+                if (!_isClosed)
+                    EnqueueMvuWork(RenderCurrentModel);
+            }, TimeSpan.FromMilliseconds(33));
         };
 
         _instance = _workspace.Interpreter.Instantiate(appClass.Name);
@@ -1711,6 +1725,31 @@ public class LiveDesktopAppWindow : Window
 
         return false;
     }
+
+    /// <summary>MAUI AdaptiveTrigger MinWindowWidth: horizontal once Screen width reaches breakpoint:.</summary>
+    private static Orientation ResponsiveStackOrientation(StWidgetNode node)
+        => ResponsiveStackOrientation(GetDoubleProp(node, "breakpoint", 800));
+
+    private static Orientation ResponsiveStackOrientation(double breakpoint)
+        => ScreenMetrics.Width >= breakpoint ? Orientation.Horizontal : Orientation.Vertical;
+
+    /// <summary>
+    /// MAUI AdaptiveTrigger re-evaluates on Window.SizeChanged, independent of the view tree.
+    /// The widget diff skips unchanged subtrees (a Card holding the stack), so flip every mounted
+    /// ResponsiveStack straight from the window size instead of waiting for a node diff.
+    /// HOST_PARITY: ResponsiveStackResizePatch
+    /// </summary>
+    private void RefreshResponsiveStacks()
+    {
+        _responsiveStacks.RemoveAll(entry => !entry.Panel.TryGetTarget(out _));
+        foreach (var (weak, breakpoint) in _responsiveStacks)
+        {
+            if (weak.TryGetTarget(out var panel))
+                panel.Orientation = ResponsiveStackOrientation(breakpoint);
+        }
+    }
+
+    private readonly List<(WeakReference<StackPanel> Panel, double Breakpoint)> _responsiveStacks = new();
 
     private void ReconcilePanelChildren(Panel panel, List<StWidgetNode> prev, List<StWidgetNode> next)
     {
@@ -2475,13 +2514,13 @@ public class LiveDesktopAppWindow : Window
             case "ResponsiveStack":
             {
                 // HOST_PARITY: ResponsiveStackOrientation — MAUI AdaptiveTrigger MinWindowWidth 800.
-                var bp = GetDoubleProp(node, "breakpoint", 800);
-                var wide = ScreenMetrics.Width >= bp;
                 var sp = new StackPanel
                 {
-                    Orientation = wide ? Orientation.Horizontal : Orientation.Vertical,
+                    Orientation = ResponsiveStackOrientation(node),
                     Spacing = GetDoubleProp(node, "spacing", 8)
                 };
+                _responsiveStacks.Add((new WeakReference<StackPanel>(sp), GetDoubleProp(node, "breakpoint", 800)));
+                // HOST_PARITY: ResponsiveStackVerticalFill — Label TextBlocks are HorizontalAlignment.Stretch.
                 foreach (var c in node.Children) sp.Children.Add(BuildControl(c));
                 control = sp;
                 break;
@@ -3169,6 +3208,24 @@ public class LiveDesktopAppWindow : Window
                         else
                             DispatchTap();
                     };
+                    // HOST_PARITY: MediaPick — MAUI MediaPicker.PickVideosAsync → the platform file picker.
+                    if (PropAsString(GetProp(node, "pickMedia"))?.Trim().TrimStart('#') is { Length: > 0 } pickKind &&
+                        GetProp(node, "onMediaPicked") is StBlock onPicked)
+                    {
+                        btn.Click += async (_, _) =>
+                        {
+                            btn.IsEnabled = false;
+                            try
+                            {
+                                if (await PickMediaAsync(btn, pickKind) is { } picked)
+                                    EnqueueMvuWork(() => onPicked.Value(picked));
+                            }
+                            finally
+                            {
+                                btn.IsEnabled = true;
+                            }
+                        };
+                    }
                 }
                 control = btn;
                 handlesOwnBoxStyles = true;
@@ -3206,6 +3263,12 @@ public class LiveDesktopAppWindow : Window
             {
                 // HOST_PARITY: WebViewSource — MAUI WebView source: (URL or HTML) via WKWebView.
                 control = BuildWebViewControl(node);
+                handlesOwnBoxStyles = true;
+                break;
+            }
+            case "Video":
+            {
+                control = BuildVideoControl(node);
                 handlesOwnBoxStyles = true;
                 break;
             }
@@ -4347,8 +4410,14 @@ public class LiveDesktopAppWindow : Window
         if (toFg is Color sameFg && ColorsNearlyEqual(fromFg, sameFg))
             fromFg = ContrastingSeed(sameFg);
 
+        // MAUI Animate(name, …) replaces a running animation with the same name on that view.
+        var generation = ColorAnimationGenerations.GetOrCreateValue(control);
+        var myGeneration = ++generation.Value;
+
         await AnimateDoubleAsync(ms, rateMs, t =>
         {
+            if (generation.Value != myGeneration)
+                return;
             var eased = ApplyEasing(easingName, t);
             if (toBg is Color bgTarget)
                 SetControlBackground(control, LerpColor(fromBg, bgTarget, eased));
@@ -4362,6 +4431,8 @@ public class LiveDesktopAppWindow : Window
             }
         }).ConfigureAwait(true);
     }
+
+    private static readonly ConditionalWeakTable<Control, StrongBox<int>> ColorAnimationGenerations = new();
 
     private static bool ColorsNearlyEqual(Color a, Color b)
         => Math.Abs(a.R - b.R) < 3 && Math.Abs(a.G - b.G) < 3 && Math.Abs(a.B - b.B) < 3 && Math.Abs(a.A - b.A) < 3;
@@ -4405,6 +4476,12 @@ public class LiveDesktopAppWindow : Window
 
     private static Color? GetControlBackgroundColor(Control control)
     {
+        if (control is TextBox fieldBox)
+        {
+            if (TextFieldSurfacePins.TryGetValue(fieldBox, out var pin) && pin.Surface is SolidColorBrush pinned)
+                return pinned.Color;
+            return (fieldBox.Background as SolidColorBrush)?.Color;
+        }
         if (control is Border { Background: SolidColorBrush borderBg })
             return borderBg.Color;
         if (control is Panel { Background: SolidColorBrush panelBg })
@@ -4419,6 +4496,14 @@ public class LiveDesktopAppWindow : Window
         var brush = new SolidColorBrush(color);
         switch (control)
         {
+            case TextBox fieldBox:
+                // HOST_PARITY: TextFieldColorToFluentResources — Trigger EnterActions/ExitActions
+                // (FadeTriggerAction) tween the field fill; Fluent :focus paints from resources.
+                PinTextFieldSurface(fieldBox, brush);
+                fieldBox.Resources["TextControlBackground"] = brush;
+                fieldBox.Resources["TextControlBackgroundPointerOver"] = brush;
+                fieldBox.Resources["TextControlBackgroundFocused"] = brush;
+                break;
             case Border border:
                 border.Background = brush;
                 break;
@@ -7128,6 +7213,8 @@ public class LiveDesktopAppWindow : Window
             DetachFromVisualParent(surface.Slider);
             surface.Slider.Minimum = min;
             surface.Slider.Maximum = max;
+            // A model-driven value (e.g. video position ticks) is not a user change: do not echo onChange.
+            surface.LastCommitted = value;
             if (Math.Abs(surface.Slider.Value - value) > 0.0001)
                 surface.Slider.Value = value;
         }
@@ -7804,6 +7891,92 @@ public class LiveDesktopAppWindow : Window
         }
 
         return LiveWebViewControl.BuildFallback(source);
+    }
+
+    /// <summary>
+    /// HOST_PARITY: VideoPlayback — MAUI Video (URL / ResourceVideoSource / FileVideoSource) in AVPlayerView.
+    /// A relative source is a bundled asset under the workspace <c>Assets/</c>.
+    /// </summary>
+    private readonly Dictionary<string, LiveVideoControl> _videosByKey = new(StringComparer.Ordinal);
+
+    private static async Task<string?> PickMediaAsync(Control anchor, string kind)
+    {
+        if (TopLevel.GetTopLevel(anchor)?.StorageProvider is not { CanOpen: true } storage)
+            return null;
+        var image = kind.Equals("image", StringComparison.OrdinalIgnoreCase);
+        var files = await storage.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = image ? "Choose a photo" : "Choose a video",
+            AllowMultiple = false,
+            FileTypeFilter = new[]
+            {
+                image
+                    ? new Avalonia.Platform.Storage.FilePickerFileType("Images") { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.heic", "*.gif" } }
+                    : new Avalonia.Platform.Storage.FilePickerFileType("Videos") { Patterns = new[] { "*.mp4", "*.m4v", "*.mov" } }
+            }
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
+    private Control BuildVideoControl(StWidgetNode node)
+    {
+        var source = PropAsString(GetProp(node, "source"))?.Trim() ?? "";
+        if (source.Length > 0 && !source.Contains("://", StringComparison.Ordinal) && !Path.IsPathRooted(source) &&
+            _workspace?.ProjectRoot is { } root)
+        {
+            var asset = Path.Combine(root, "Assets", source);
+            if (File.Exists(asset))
+                source = asset;
+        }
+
+        Control video;
+        // A native NSView paints over Avalonia siblings, so an empty player stays a plain black frame:
+        // MAUI "Choose a movie below" overlays must remain visible until a source is picked.
+        if (source.Length == 0)
+            video = new Border { Background = Brushes.Black, MinHeight = 200 };
+        else if (OperatingSystem.IsMacOS() && MacOsAvPlayerView.IsAvailable)
+        {
+            // HOST_PARITY: VideoTransport — status / position / duration events, playState: and seekTo:.
+            // Re-renders (status / position ticks) re-parent the same control: NativeControlHost defers
+            // native teardown, so the player keeps playing instead of reloading.
+            var key = PropAsString(GetProp(node, "videoKey"))?.Trim().TrimStart('#') is { Length: > 0 } vk ? vk : source;
+            if (!_videosByKey.TryGetValue(key, out var live))
+            {
+                live = new LiveVideoControl
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch,
+                    MinHeight = 200
+                };
+                _videosByKey[key] = live;
+            }
+            else
+                DetachFromVisualParent(live);
+
+            live.AutoPlay = GetProp(node, "autoPlay") is not { } ap || IsTruthyProp(ap);
+            live.TransportControls = GetProp(node, "transportControls") is not { } tc || IsTruthyProp(tc);
+            live.IsLooping = GetProp(node, "isLooping") is { } lp && IsTruthyProp(lp);
+            live.Source = source;
+            live.PlayState = PropAsString(GetProp(node, "playState"));
+            live.SeekTo = TryGetDoubleProp(node, "seekTo", out var seek) ? seek : -1;
+            var onStatus = GetProp(node, "onStatusChanged") as StBlock;
+            var onPosition = GetProp(node, "onPositionChanged") as StBlock;
+            var onDuration = GetProp(node, "onDurationChanged") as StBlock;
+            live.StatusChanged = onStatus is null ? null : s => EnqueueMvuWork(() => onStatus.Value(new StSymbol(s)));
+            live.PositionChanged = onPosition is null ? null : p => EnqueueMvuWork(() => onPosition.Value(p));
+            live.DurationChanged = onDuration is null ? null : d => EnqueueMvuWork(() => onDuration.Value(d));
+            video = live;
+        }
+        else
+        {
+            video = LiveVideoControl.BuildFallback(source);
+        }
+
+        if (TryGetDoubleProp(node, "height", out var h) && h > 0)
+            video.Height = h;
+        if (TryGetDoubleProp(node, "width", out var w) && w > 0)
+            video.Width = w;
+        return video;
     }
 
     /// <summary>
@@ -9481,11 +9654,17 @@ public class LiveDesktopAppWindow : Window
         var focusThickness = idleBorderless ? Math.Max(1, idleThickness) : Math.Max(2, idleThickness);
         var isSearchBar = HasFlag(node, "searchBar");
 
-        if (!TextFieldChromeStates.TryGetValue(tb, out var state))
+        var isNewState = !TextFieldChromeStates.TryGetValue(tb, out var state);
+        if (state is null)
         {
             state = new TextFieldChromeState();
             TextFieldChromeStates.Add(tb, state);
         }
+        // Trigger EnterActions/ExitActions (animateOnFocus:/animateOnBlur: colorTo) own the fill
+        // after mount; focus events and in-place patches must not snap it back to idle.
+        state.AnimationOwnsSurface =
+            AnimSpecHasBackground(GetProp(node, "animateOnFocus")) ||
+            AnimSpecHasBackground(GetProp(node, "animateOnBlur"));
 
         state.IdleSurface = idleSurface;
         state.FocusSurface = focusSurface;
@@ -9498,13 +9677,18 @@ public class LiveDesktopAppWindow : Window
         state.IdleBorderThickness = idleThickness;
         state.FocusBorderThickness = focusThickness;
         state.IsSearchBar = isSearchBar;
+        var animatedFill = state.AnimationOwnsSurface && !isNewState;
+        ApplyTextFieldFluentResources(tb, state, includeSurface: !animatedFill);
 
-        void ApplyFocused(bool focused)
+        void ApplyFocused(bool focused, bool includeSurface)
         {
             if (!TextFieldChromeStates.TryGetValue(tb, out var st))
                 return;
-            var fill = focused && st.FocusSurface is not null ? st.FocusSurface : st.IdleSurface;
-            PinTextFieldSurface(tb, fill);
+            if (includeSurface)
+            {
+                var fill = focused && st.FocusSurface is not null ? st.FocusSurface : st.IdleSurface;
+                PinTextFieldSurface(tb, fill);
+            }
             tb.Foreground = focused && st.FocusForeground is not null
                 ? st.FocusForeground
                 : st.IdleForeground;
@@ -9520,13 +9704,51 @@ public class LiveDesktopAppWindow : Window
                 focused ? st.FocusBorderThickness : st.IdleBorderThickness);
         }
 
-        ApplyFocused(tb.IsFocused);
+        ApplyFocused(tb.IsFocused, includeSurface: !animatedFill);
 
         if (!wireFocusHandlers || state.FocusHandlersWired)
             return;
         state.FocusHandlersWired = true;
-        tb.GotFocus += (_, _) => ApplyFocused(true);
-        tb.LostFocus += (_, _) => ApplyFocused(false);
+        tb.GotFocus += (_, _) => ApplyFocused(true, includeSurface: !state.AnimationOwnsSurface);
+        tb.LostFocus += (_, _) => ApplyFocused(false, includeSurface: !state.AnimationOwnsSurface);
+    }
+
+    private static bool AnimSpecHasBackground(object? spec)
+        => spec is not null && TryGetAnimDictString(spec, "background", out var bg) && !string.IsNullOrWhiteSpace(bg);
+
+    /// <summary>
+    /// Fluent TextBox paints <c>:pointerover</c> / <c>:focus</c> on the template
+    /// <c>Border#PART_BorderElement</c> from TextControl* resources, which outrank
+    /// <see cref="TextBox.Background"/>. Point those resources at the declared idle /
+    /// focus chrome so the Property trigger fill is what Fluent draws.
+    /// </summary>
+    private static void ApplyTextFieldFluentResources(TextBox tb, TextFieldChromeState st, bool includeSurface)
+    {
+        var res = tb.Resources;
+        if (!st.IsSearchBar)
+        {
+            if (includeSurface)
+            {
+                res["TextControlBackground"] = st.IdleSurface;
+                res["TextControlBackgroundPointerOver"] = st.IdleSurface;
+                res["TextControlBackgroundFocused"] = st.FocusSurface ?? st.IdleSurface;
+            }
+            res["TextControlBorderBrush"] = st.IdleBorder;
+            res["TextControlBorderBrushPointerOver"] = st.IdleBorder;
+            res["TextControlBorderBrushFocused"] = st.FocusBorder;
+            res["TextControlBorderThemeThickness"] = new Avalonia.Thickness(st.IdleBorderThickness);
+            res["TextControlBorderThemeThicknessFocused"] = new Avalonia.Thickness(st.FocusBorderThickness);
+        }
+        res["TextControlForeground"] = st.IdleForeground;
+        res["TextControlForegroundPointerOver"] = st.IdleForeground;
+        res["TextControlForegroundFocused"] = st.FocusForeground ?? st.IdleForeground;
+        if (st.IdlePlaceholder is not null)
+        {
+            res["TextControlPlaceholderForeground"] = st.IdlePlaceholder;
+            res["TextControlPlaceholderForegroundPointerOver"] = st.IdlePlaceholder;
+        }
+        if ((st.FocusPlaceholder ?? st.IdlePlaceholder) is { } focusPh)
+            res["TextControlPlaceholderForegroundFocused"] = focusPh;
     }
 
     private sealed class TextFieldChromeState
@@ -9543,6 +9765,7 @@ public class LiveDesktopAppWindow : Window
         public double FocusBorderThickness = 1;
         public bool IsSearchBar;
         public bool FocusHandlersWired;
+        public bool AnimationOwnsSurface;
     }
 
     private static readonly ConditionalWeakTable<TextBox, TextFieldChromeState> TextFieldChromeStates = new();

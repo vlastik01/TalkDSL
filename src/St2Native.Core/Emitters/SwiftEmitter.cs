@@ -168,6 +168,9 @@ public class SwiftEmitter
             sb.AppendLine("#if canImport(WebKit)");
             sb.AppendLine("import WebKit");
             sb.AppendLine("#endif");
+            sb.AppendLine("#if canImport(AVKit)");
+            sb.AppendLine("import AVKit");
+            sb.AppendLine("#endif");
         }
 
         var libs = spec?.RequiredLibraries ?? _mapper.Config.Libraries;
@@ -856,6 +859,14 @@ public func ssBugTimerNextSecond(_ value: Any?) -> String {
 }
 
 public func ssAsLowercase(_ value: Any?) -> String { ssAsString(value).lowercased() }
+/// Interpreter parity: Math.Round (half to even) / Floor / Ceiling / Abs / Sqrt on doubles.
+public func ssNumRounded(_ value: Any?) -> Double { ssDouble(value).rounded(.toNearestOrEven) }
+public func ssNumTruncated(_ value: Any?) -> Double { ssDouble(value).rounded(.towardZero) }
+public func ssNumFloor(_ value: Any?) -> Double { ssDouble(value).rounded(.down) }
+public func ssNumCeiling(_ value: Any?) -> Double { ssDouble(value).rounded(.up) }
+public func ssNumAbs(_ value: Any?) -> Double { abs(ssDouble(value)) }
+public func ssNumNegated(_ value: Any?) -> Double { -ssDouble(value) }
+public func ssNumSqrt(_ value: Any?) -> Double { ssDouble(value).squareRoot() }
 
 public func ssTryParseFloat(_ value: Any?) -> Double? {
     Double(ssAsString(value).trimmingCharacters(in: .whitespacesAndNewlines))
@@ -2547,6 +2558,187 @@ private struct SsWebView: UIViewRepresentable {
 }
 #endif
 
+#if canImport(AVKit) && canImport(UIKit)
+// HOST_PARITY: VideoPlayback — MAUI Video on iOS hosts AVPlayerViewController.
+private struct SsVideoPlayer: UIViewControllerRepresentable {
+    let source: String
+    let autoPlay: Bool
+    let controls: Bool
+    let looping: Bool
+    let playState: String
+    var seekTo: Double = -1
+    // HOST_PARITY: VideoTransport — status (notReady / playing / paused), position and duration seconds.
+    var onStatus: Any? = nil
+    var onPosition: Any? = nil
+    var onDuration: Any? = nil
+
+    final class Coordinator {
+        var lastSource: String?
+        var lastPlayState = ""
+        var lastSeek: Double = -1
+        var endObserver: NSObjectProtocol?
+        var timeObserver: Any?
+        var rateObservation: NSKeyValueObservation?
+        var lastStatus = ""
+        var lastSecond = -1
+        var lastDuration = -1
+        var onStatus: Any?
+        var onPosition: Any?
+        var onDuration: Any?
+        deinit { if let endObserver { NotificationCenter.default.removeObserver(endObserver) } }
+
+        func report(_ player: AVPlayer?) {
+            var status = "notReady"
+            if let item = player?.currentItem, item.status == .readyToPlay {
+                status = (player?.rate ?? 0) > 0 ? "playing" : "paused"
+                let d = item.duration.seconds
+                if d.isFinite && Int(d) != lastDuration {
+                    lastDuration = Int(d)
+                    if onDuration != nil { _ = ssCallBlock(onDuration, Double(lastDuration)) }
+                }
+                let sec = Int(max(0, player?.currentTime().seconds ?? 0))
+                if sec != lastSecond {
+                    lastSecond = sec
+                    if onPosition != nil { _ = ssCallBlock(onPosition, Double(sec)) }
+                }
+            }
+            if status != lastStatus {
+                lastStatus = status
+                if onStatus != nil { _ = ssCallBlock(onStatus, TalkDSLSymbol(status)) }
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let vc = AVPlayerViewController()
+        vc.player = AVPlayer()
+        vc.videoGravity = .resizeAspect
+        let c = context.coordinator
+        c.timeObserver = vc.player?.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main
+        ) { [weak vc, weak c] _ in c?.report(vc?.player) }
+        c.rateObservation = vc.player?.observe(\.rate, options: [.new]) { [weak vc, weak c] _, _ in
+            DispatchQueue.main.async { c?.report(vc?.player) }
+        }
+        apply(vc, c)
+        return vc
+    }
+
+    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {
+        apply(vc, context.coordinator)
+    }
+
+    static func dismantleUIViewController(_ vc: AVPlayerViewController, coordinator: Coordinator) {
+        if let t = coordinator.timeObserver { vc.player?.removeTimeObserver(t) }
+        coordinator.timeObserver = nil
+        coordinator.rateObservation = nil
+        vc.player?.pause()
+    }
+
+    private func apply(_ vc: AVPlayerViewController, _ c: Coordinator) {
+        c.onStatus = onStatus
+        c.onPosition = onPosition
+        c.onDuration = onDuration
+        if seekTo >= 0 && seekTo != c.lastSeek {
+            c.lastSeek = seekTo
+            vc.player?.seek(to: CMTime(seconds: seekTo, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        vc.showsPlaybackControls = controls
+        let held = ["pause", "paused", "stop", "stopped"].contains(playState)
+        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        if c.lastSource != trimmed {
+            c.lastSource = trimmed
+            if let endObserver = c.endObserver { NotificationCenter.default.removeObserver(endObserver) }
+            c.endObserver = nil
+            if let url = resolve(trimmed) {
+                let item = AVPlayerItem(url: url)
+                vc.player?.replaceCurrentItem(with: item)
+                if looping {
+                    c.endObserver = NotificationCenter.default.addObserver(
+                        forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+                    ) { [weak vc] _ in
+                        vc?.player?.seek(to: .zero)
+                        vc?.player?.play()
+                    }
+                }
+                if autoPlay && !held { vc.player?.play() }
+            } else {
+                vc.player?.replaceCurrentItem(with: nil)
+            }
+        }
+        if !playState.isEmpty && playState != c.lastPlayState {
+            c.lastPlayState = playState
+            switch playState {
+            case "play", "playing": vc.player?.play()
+            case "pause", "paused": vc.player?.pause()
+            case "stop", "stopped":
+                vc.player?.pause()
+                vc.player?.seek(to: .zero)
+            default: break
+            }
+        }
+    }
+
+    private func resolve(_ s: String) -> URL? {
+        if s.isEmpty { return nil }
+        if s.contains("://") { return URL(string: s) }
+        if s.hasPrefix("/") { return URL(fileURLWithPath: s) }
+        let ns = s as NSString
+        return Bundle.main.url(forResource: ns.deletingPathExtension, withExtension: ns.pathExtension)
+    }
+}
+
+// HOST_PARITY: MediaPick — MAUI MediaPicker.PickVideosAsync → UIImagePickerController (photo library).
+private struct SsMediaPickTrigger: View {
+    let kind: String
+    let onPicked: Any?
+    let content: AnyView
+    @State private var showing = false
+
+    var body: some View {
+        content
+            .simultaneousGesture(TapGesture().onEnded { showing = true })
+            .sheet(isPresented: $showing) {
+                SsMediaPicker(kind: kind) { url in
+                    showing = false
+                    if let url, onPicked != nil { _ = ssCallBlock(onPicked, url.path) }
+                }
+            }
+    }
+}
+
+private struct SsMediaPicker: UIViewControllerRepresentable {
+    let kind: String
+    let done: (URL?) -> Void
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let done: (URL?) -> Void
+        init(done: @escaping (URL?) -> Void) { self.done = done }
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            done((info[.mediaURL] ?? info[.imageURL]) as? URL)
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .photoLibrary
+        picker.mediaTypes = [kind == "image" ? "public.image" : "public.movie"]
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIImagePickerController, context: Context) {}
+}
+#endif
+
 /// HOST_PARITY: GraphicsViewAnalogClock — ControlGallery GraphicsDrawable (live time).
 private struct SsAnalogClock: View {
     var body: some View {
@@ -3377,7 +3569,7 @@ public struct TalkDSLWidgetView: View {
     public init(_ node: TalkDSLWidget) { self.node = node }
     public var body: some View { renderNode(node) }
 
-    private func renderNode(_ node: TalkDSLWidget) -> AnyView {
+    private func renderNode(_ node: TalkDSLWidget, stretch: Bool = false) -> AnyView {
         if let stored = node.props["visible"], let value = stored, !ssBool(value) {
             return AnyView(EmptyView())
         }
@@ -3428,9 +3620,10 @@ public struct TalkDSLWidgetView: View {
                     }
                 })
             } else {
+                // HOST_PARITY: ResponsiveStackVerticalFill — MAUI StackLayout children default to Fill.
                 base = AnyView(VStack(alignment: .leading, spacing: spacing) {
                     ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                        renderNode(child)
+                        renderNode(child, stretch: child.kind == "Label")
                     }
                 })
             }
@@ -3780,6 +3973,23 @@ public struct TalkDSLWidgetView: View {
                     .frame(width: plW, height: plH)
                 )
             }
+        case "Video":
+            let videoSrc = ssAsString(node.props["source"] ?? "")
+            #if canImport(AVKit) && canImport(UIKit)
+            base = AnyView(SsVideoPlayer(
+                source: videoSrc,
+                autoPlay: node.props["autoPlay"] == nil || ssBool(node.props["autoPlay"] ?? nil),
+                controls: node.props["transportControls"] == nil || ssBool(node.props["transportControls"] ?? nil),
+                looping: ssBool(node.props["isLooping"] ?? nil),
+                playState: ssAsString(node.props["playState"] ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "#")).lowercased(),
+                seekTo: node.props["seekTo"] == nil ? -1 : ssDouble(node.props["seekTo"] ?? nil),
+                onStatus: node.props["onStatusChanged"] ?? nil,
+                onPosition: node.props["onPositionChanged"] ?? nil,
+                onDuration: node.props["onDurationChanged"] ?? nil
+            ).frame(minHeight: 200).background(Color.black))
+            #else
+            base = AnyView(Text(videoSrc).frame(minHeight: 200))
+            #endif
         case "WebView":
             // HOST_PARITY: WebViewSource — MAUI WebView source: via WKWebView.
             let webSrc = ssAsString(node.props["source"] ?? "about:blank")
@@ -4006,6 +4216,12 @@ public struct TalkDSLWidgetView: View {
                     .disabled(!buttonEnabled)
                 )
             }
+            #if canImport(AVKit) && canImport(UIKit)
+            let pickMedia = ssAsString(node.props["pickMedia"] ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "#")).lowercased()
+            if !pickMedia.isEmpty {
+                base = AnyView(SsMediaPickTrigger(kind: pickMedia, onPicked: node.props["onMediaPicked"] ?? nil, content: base))
+            }
+            #endif
         case "TextField":
             let currentText = ssAsString(node.props["text"] ?? "")
             let placeholder = ssAsString(node.props["placeholder"] ?? "")
@@ -4149,7 +4365,7 @@ public struct TalkDSLWidgetView: View {
         let packHoriz = alignRaw.contains("start") || alignRaw.contains("end") || alignRaw.contains("center")
             || alignRaw.contains("left") || alignRaw.contains("right") || alignRaw.contains("lead") || alignRaw.contains("trail")
         let fillWidth = boxW == nil && !packHoriz && (node.kind == "VerticalStack" || node.kind == "Card"
-            || (isButton && alignRaw.contains("stretch")))
+            || (isButton && alignRaw.contains("stretch")) || stretch)
         if fillWidth {
             styled = AnyView(styled.frame(maxWidth: .infinity, alignment: .leading))
         }
@@ -4372,6 +4588,7 @@ public struct TalkDSLMVUHostView: View {
     }
 
     public var body: some View {
+        // HOST_PARITY: ResponsiveStackResizePatch — view re-runs on every size change; StateObject keeps the page.
         GeometryReader { geo in
             let _ = {
                 TalkDSLScreen.width = Int(max(1, geo.size.width))
@@ -4873,6 +5090,9 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "nowLongDate") return $"ssNowLongDate({swiftReceiver})";
             if (selector == "mauiTabbedNamedColors") return "ssMauiTabbedNamedColors()";
             if (selector == "asLowercase") return $"ssAsLowercase({swiftReceiver})";
+            // Numeric unaries the interpreter answers natively (Screen width rounded, …).
+            if (selector is "rounded" or "truncated" or "floor" or "ceiling" or "abs" or "negated" or "sqrt")
+                return $"ssNum{char.ToUpperInvariant(selector[0])}{selector[1..]}({swiftReceiver})";
             if (selector == "not") return $"ssNot({swiftReceiver})";
             if (selector == "notNil") return $"({swiftReceiver} != nil)";
             if (selector == "isNil") return $"({swiftReceiver} == nil)";
@@ -5279,11 +5499,15 @@ public struct TalkDSLMVUHostView: View {
                     _blockParamDepth[p] = Math.Max(0, _blockParamDepth.GetValueOrDefault(p) - 1);
             }
 
+            // Swift closure parameters are immutable; `[ :col :x | col := … ]` rebinds through a var copy.
+            bool Assigned(string p) => Regex.IsMatch(inner, $@"(?<![A-Za-z0-9_:#]){Regex.Escape(p)}\s*:=");
             var sig = parameters.Count == 0
                 ? "() -> Any? in"
-                : $"({string.Join(", ", parameters.Select(p => $"{EscapeSwiftIdent(p)}: Any?"))}) -> Any? in";
+                : $"({string.Join(", ", parameters.Select(p => $"{EscapeSwiftIdent(Assigned(p) ? p + "__arg" : p)}: Any?"))}) -> Any? in";
+            var copies = parameters.Where(Assigned)
+                .Select(p => $"var {EscapeSwiftIdent(p)}: Any? = {EscapeSwiftIdent(p + "__arg")}");
 
-            return $"{{ {sig} {string.Join("; ", bodyLines)} }}";
+            return $"{{ {sig} {string.Join("; ", copies.Concat(bodyLines))} }}";
         }
 
         // ---------------------------------------------------------------------

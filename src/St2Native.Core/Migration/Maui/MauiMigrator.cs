@@ -297,6 +297,13 @@ public static class MauiMigrator
     /// Copy MAUI <c>Resources/Images/**</c> (and Embedded) into TalkDSL <c>Assets/</c> by leaf name
     /// so Live <c>Image source: 'ghost.png'</c> resolves.
     /// </summary>
+    /// <summary>MAUI <c>Resources/Raw</c> clips played by <c>ResourceVideoSource</c> (Video source: 'AppleVideo.mp4').</summary>
+    private static bool IsRawVideoAsset(string file, string ext) =>
+        (ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
+         ext.Equals(".m4v", StringComparison.OrdinalIgnoreCase) ||
+         ext.Equals(".mov", StringComparison.OrdinalIgnoreCase)) &&
+        file.Contains($"{Path.DirectorySeparatorChar}Raw{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase);
+
     internal static List<string> CopyMauiImageAssets(string mauiRoot, string outputDir)
     {
         var copied = new List<string>();
@@ -338,7 +345,8 @@ public static class MauiMigrator
                     !ext.Equals(".gif", StringComparison.OrdinalIgnoreCase) &&
                     !ext.Equals(".webp", StringComparison.OrdinalIgnoreCase) &&
                     !ext.Equals(".bmp", StringComparison.OrdinalIgnoreCase) &&
-                    !ext.Equals(".svg", StringComparison.OrdinalIgnoreCase))
+                    !ext.Equals(".svg", StringComparison.OrdinalIgnoreCase) &&
+                    !IsRawVideoAsset(file, ext))
                     continue;
 
                 var leaf = Path.GetFileName(file);

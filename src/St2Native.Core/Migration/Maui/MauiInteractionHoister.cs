@@ -1275,6 +1275,29 @@ public static class MauiInteractionHoister
                             setters[prop] = val;
                         }
 
+                        var enumMember = System.Text.RegularExpressions.Regex.Match(
+                            expected, @"^\{x:Static\s+(?:[A-Za-z_][\w]*:)?[A-Za-z_][\w.]*\.(?<m>[A-Za-z_]\w*)\s*\}$");
+                        var isNull = System.Text.RegularExpressions.Regex.IsMatch(expected, @"^\{x:Null\s*\}$");
+                        if ((enumMember.Success || isNull) && setters.Count > 0)
+                        {
+                            // Value="{x:Null}" → empty member: the emitter tests (model at: #key) asString isEmpty.
+                            node.EnumDataTriggers.Add(new MauiEnumDataTrigger(
+                                srcKey, isNull ? "" : MauiNaming.ToCamelCase(enumMember.Groups["m"].Value), setters));
+                            Record(project, vm, new MauiHoistedInteraction
+                            {
+                                Kind = "Trigger",
+                                SourceType = "EnumDataTrigger",
+                                SourceFile = page.XamlFilePath,
+                                Line = trigger.Line,
+                                ControlElement = node.ElementName,
+                                ModelKey = srcKey,
+                                Summary = isNull
+                                    ? $"DataTrigger on {bindingPath}==null → live (model at: #{srcKey}) asString isEmpty."
+                                    : $"DataTrigger on {bindingPath}=={expected} → live (model at: #{srcKey}) == #{MauiNaming.ToCamelCase(enumMember.Groups["m"].Value)}."
+                            });
+                            continue;
+                        }
+
                         // IsEqual / IsNotEqual: stamp compare metadata for the emitter (Triggers stripped).
                         var raw = bindingRaw ?? "";
                         var isNotEqual = raw.Contains("IsNotEqualConverter", StringComparison.OrdinalIgnoreCase);

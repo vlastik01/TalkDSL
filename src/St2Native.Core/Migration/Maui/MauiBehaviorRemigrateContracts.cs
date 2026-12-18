@@ -1400,6 +1400,8 @@ public static class MauiBehaviorRemigrateContracts
                 "demoFilterChips:",
                 "demoGallery:",
                 "applyDemoFilter:",
+                // The definition, not only the self send (Kotlin installDebug: Unresolved reference).
+                ">> applyDemoFilter: model [",
                 "#searchDemos",
                 "#selectDemoFilter",
                 "#pushPage",
@@ -1635,6 +1637,9 @@ public static class MauiBehaviorRemigrateContracts
                 "enabled:",
                 "tryParseFloat",
                 "animateOnFocus:",
+                // FadeTriggerAction EnterActions/ExitActions — colors read from the TriggerAction C#.
+                "animateOnFocus: #{ #kind -> #colorTo. #background -> '#FF00FF'. #ms -> 1000. #easing -> #Linear",
+                "animateOnBlur: #{ #kind -> #colorTo. #background -> '#FFFFFF'",
                 "animateOnTap:",
                 "ResponsiveStack new",
                 "Screen width",
@@ -1643,6 +1648,64 @@ public static class MauiBehaviorRemigrateContracts
                 "#popupKind",
                 "ModalLayer new",
                 "#5B21B6"
+            ],
+            []),
+        // CreateHandlerDemo Video: UriVideoSource StaticResource, nested ResourceVideoSource OnPlatform
+        // (iOS/MacCatalyst file for Live), AutoPlay / AreTransportControlsEnabled / IsLooping, and
+        // x:Array rows whose VideoSource is App.xaml markup. Hosts: HOST_PARITY: VideoPlayback.
+        new(
+            "VideoPlayback",
+            [
+                "Video new source: 'https://example.com/bunny.mp4'; autoPlay: false; transportControls: false",
+                "Video new source: 'AppleVideo.mp4'; isLooping: true",
+                "#videoSource -> 'https://example.com/sintel.mp4'"
+            ],
+            []),
+        // MAUI Video driven from code-behind (Play / Pause / Stop), Status DataTriggers on x:Static VideoStatus,
+        // and a Slider subclass bound to Duration + Position. Status / position flow back through host events;
+        // transport and seek flow out through playState: / seekTo:. Hosts: HOST_PARITY: VideoTransport.
+        new(
+            "VideoTransport",
+            [
+                "#status -> #notReady",
+                "playState: (model at: #playState)",
+                "onStatusChanged: [ :s | dispatch value: #{ #type -> #videoStatus. #value -> s } ]",
+                "seekTo: (model at: #seekTo)",
+                "onPositionChanged: [ :p | dispatch value: #{ #type -> #videoPosition. #value -> p } ]",
+                "onDurationChanged: [ :d | dispatch value: #{ #type -> #videoDuration. #value -> d } ]",
+                "text: (((model at: #status) == #playing) ifTrue: [ 'Pause' ] ifFalse: [ 'Play' ])",
+                "enabled: (((model at: #status) == #notReady) ifTrue: [ false ] ifFalse: [ true ])",
+                "visible: (((model at: #status) == #notReady) ifTrue: [ true ] ifFalse: [ false ])",
+                "#playPauseButtonClicked -> [",
+                "ifTrue: [ model at: #playState putImmutable: #pause ]",
+                "model at: #playState putImmutable: #stop",
+                "sliderKey: #videoPosition",
+                "onChange: [ :v | dispatch value: #{ #type -> #videoSeek. #value -> v } ]",
+                "text: ((model at: #position) asString)",
+                ">> videoClock: secs ["
+            ],
+            []),
+        // MAUI MediaPicker.PickVideosAsync + FileVideoSource in a Clicked handler → Button pickMedia: #video;
+        // the empty-state DataTrigger Value="{x:Null}" reads the same #source. Hosts: HOST_PARITY: MediaPick.
+        new(
+            "MediaPickVideo",
+            [
+                "pickMedia: #video",
+                "onMediaPicked: [ :path | dispatch value: #{ #type -> #mediaPicked. #value -> path } ]",
+                "#mediaPicked -> [",
+                "model at: #source putImmutable: (msg at: #value)",
+                "Video new source: (model at: #source) asString",
+                "visible: (((model at: #source) asString isEmpty) ifTrue: [ true ] ifFalse: [ false ])"
+            ],
+            []),
+        // SelectionChanged sets video.Source = (UriVideoSource)Application.Current.Resources[key] from an
+        // x:String row: rows carry the resolved URL; the tap copies it into #source.
+        new(
+            "VideoSourceSelection",
+            [
+                "#{ #value -> 'Big Buck Bunny'. #videoSource -> 'https://example.com/bunny.mp4' }",
+                "model at: #source putImmutable: ((msg at: #value) at: #videoSource)",
+                "Video new source: (model at: #source) asString"
             ],
             []),
         // ShellFlyoutSample look (Flyout + Hamburger + hierarchy cards) is locked by

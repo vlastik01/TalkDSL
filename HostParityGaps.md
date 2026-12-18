@@ -17,7 +17,7 @@ dotnet run --project src/St2Native.Cli -- host-parity
 
 Exit code 2 means at least one gap is open. Exit code 0 means every listed behavior is in all three hosts.
 
-Gaps: 0
+Gaps: 1
 
 ## FlyoutSlide
 
@@ -66,6 +66,19 @@ Gaps: 0
 - **Live:** present
 - **Swift:** present
 - **Kotlin:** present
+
+## TextFieldPropertyTrigger
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## TextFieldColorToFluentResources
+
+- **Live:** present
+- **Swift:** missing
+- **Kotlin:** present
+- **What to fix:** MAUI Trigger EnterActions/ExitActions (FadeTriggerAction) tween Entry BackgroundColor over 1s on IsFocused. Migrated as animateOnFocus:/animateOnBlur: (Anim backgroundColorTo:…). Live SetControlBackground tweens the TextBox fill through Fluent TextControlBackground* resources and cancels a running fade on the same field. Kotlin tweens the TextField container color with a Compose Animatable keyed on focus. Swift does not play animateOnFocus: yet.
 
 ## ActivityIndicatorIsRunning
 
@@ -230,6 +243,60 @@ Gaps: 0
 - **Kotlin:** present
 
 ## WidgetRotationScale
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## DockPanelSpacingZero
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## ScreenMetrics
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## LabelMaxWidth
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## ResponsiveStackOrientation
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## ResponsiveStackResizePatch
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## ResponsiveStackVerticalFill
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## VideoPlayback
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## VideoTransport
+
+- **Live:** present
+- **Swift:** present
+- **Kotlin:** present
+
+## MediaPick
 
 - **Live:** present
 - **Swift:** present

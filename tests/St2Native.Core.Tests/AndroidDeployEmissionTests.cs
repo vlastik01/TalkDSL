@@ -71,6 +71,14 @@ public class AndroidDeployEmissionTests
         Assert.Contains("ssDoubleToIntRatio(", kotlin, StringComparison.Ordinal);
         Assert.Contains("ssNot(", kotlin, StringComparison.Ordinal);
         Assert.Contains("ssNot(", swift, StringComparison.Ordinal);
+        // AdaptiveTrigger "Window width: N" — numeric unary must not fall into reflective ssSend.
+        Assert.Contains("ssNumRounded(TalkDSLScreen.width)", kotlin, StringComparison.Ordinal);
+        // CreateHandlerDemo gallery: `[ :col :group | col := … ]` — lambda / closure params are immutable.
+        Assert.Contains("var acc: Any? = acc__arg", kotlin, StringComparison.Ordinal);
+        Assert.Contains("var acc: Any? = acc__arg", swift, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"rounded\"", kotlin, StringComparison.Ordinal);
+        Assert.Contains("ssNumRounded(", swift, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"rounded\"", swift, StringComparison.Ordinal);
         Assert.Contains(".fixedSize(horizontal: false, vertical: true)", swift, StringComparison.Ordinal);
         Assert.Contains("node.props[\"margin\"]", swift, StringComparison.Ordinal);
         Assert.Contains("TalkDSLRuntime.Not(", csharp, StringComparison.Ordinal);
@@ -377,6 +385,8 @@ DeployProbeApp >> view: model dispatch: dispatch [
         add: (Label new text: ('15' tryParseFloat) asString; yourself);
         add: (Label new text: (1.25 doubleToIntRatio: 2) asString; yourself);
         add: (Label new text: (false not) asString; yourself);
+        add: (Label new text: ((Screen width rounded) asString); yourself);
+        add: (Label new text: ((#(1 2) inject: 0 into: [ :acc :n | acc := acc + n. acc ]) asString); yourself);
         yourself
 ]
 """);

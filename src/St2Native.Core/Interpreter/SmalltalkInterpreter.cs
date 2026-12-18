@@ -836,6 +836,7 @@ public class SmalltalkInterpreter
             if (selector == "floor") return Math.Floor(Convert.ToDouble(receiver));
             if (selector == "ceiling") return Math.Ceiling(Convert.ToDouble(receiver));
             if (selector == "rounded") return Math.Round(Convert.ToDouble(receiver));
+            if (selector == "truncated") return receiver is int or long ? receiver : (int)Math.Truncate(Convert.ToDouble(receiver));
             if (selector == "to:" && args.Length > 0)
             {
                 int from = Convert.ToInt32(receiver);

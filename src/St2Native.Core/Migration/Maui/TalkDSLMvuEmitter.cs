@@ -227,6 +227,14 @@ public static partial class TalkDSLMvuEmitter
 
         /// <summary>MAUI SwipeView RightItems Delete + animal/list rows.</summary>
         public bool HasSwipeViewDemo { get; set; }
+        public bool HasVideoStatus { get; set; }
+        public bool HasVideoPosition { get; set; }
+        public bool HasVideoTransport { get; set; }
+        public bool HasMediaPick { get; set; }
+        /// <summary>"targetKey|rowField" — a row tap copies the row's video source into the model key the Video reads.</summary>
+        public string? VideoSelect { get; set; }
+        /// <summary>Clicked handler → transport kind (toggle / play / pause / stop) from MauiVideoHoister.</summary>
+        public List<(string Handler, string Kind)> VideoCommands { get; } = new();
 
         /// <summary>MAUI FlyoutPage + NamedColor list → detail swatch / RGB / HSL.</summary>
         public bool HasNamedColorFlyoutDemo { get; set; }
@@ -337,6 +345,9 @@ public static partial class TalkDSLMvuEmitter
         ctx.HasSwipeViewDemo = page.RootContent is not null && TreeHasSwipeViewDemo(page.RootContent);
         if (ctx.HasSwipeViewDemo)
             EnsureSwipeViewDemoModel(ctx);
+        ScanVideoTransport(page.RootContent, ctx);
+        ScanVideoTransport(page.FlyoutContent, ctx);
+        ScanVideoTransport(page.DetailContent, ctx);
 
         // Pre-scan XAML bindings to capture two-way Entry/Editor bindings & any unbound properties.
         if (page.RootContent is not null)
@@ -820,6 +831,12 @@ public static partial class TalkDSLMvuEmitter
             sb.AppendLine("        ].");
         }
 
+        if (ctx.UsesAppTheme && ctx.HasVideoStatus && emittedBranches.Add("switch_Toggled"))
+        {
+            sb.AppendLine("        #switch_Toggled -> [");
+            sb.AppendLine("            model at: #isDarkTheme putImmutable: ((msg at: #value) == true)");
+            sb.AppendLine("        ].");
+        }
         if (ctx.UsesAppTheme && emittedBranches.Add("switch_Toggled"))
         {
             sb.AppendLine("        #switch_Toggled -> [");
@@ -836,7 +853,12 @@ public static partial class TalkDSLMvuEmitter
         if (ctx.HasDemoGallery && !ctx.UsesPushPopNavigation)
             EmitDemoGalleryUpdateBranches(sb, emittedBranches);
         if (ctx.HasDemoGallery && ctx.UsesPushPopNavigation)
+        {
             EmitPushPopDemoGalleryUpdateBranches(sb, emittedBranches);
+            // Branches call self applyDemoFilter: — define it even when the view binds neither
+            // filterOptions nor groups (native emitters cannot compile an undefined self send).
+            EnsurePushPopDemoGalleryMethods(ctx);
+        }
         if (ctx.UsesHeaderFooterChrome && emittedBranches.Add("changeTheme"))
         {
             sb.AppendLine("        #changeTheme -> [");
@@ -910,6 +932,15 @@ public static partial class TalkDSLMvuEmitter
 
         EmitCollectionSelectUpdateBranch(ctx, sb, emittedBranches);
 
+        if (ctx.HasVideoStatus || ctx.HasVideoPosition || ctx.HasVideoTransport)
+            EmitVideoTransportUpdateBranches(cls, ctx, sb, emittedBranches);
+        if (ctx.HasMediaPick && emittedBranches.Add("mediaPicked"))
+        {
+            sb.AppendLine("        #mediaPicked -> [");
+            sb.AppendLine("            model at: #source putImmutable: (msg at: #value)");
+            sb.AppendLine("        ].");
+        }
+
         sb.AppendLine("        #_ -> [ model ]");
         sb.AppendLine("    }");
         sb.AppendLine("]");
@@ -924,6 +955,96 @@ public static partial class TalkDSLMvuEmitter
             EmitRefreshViewDemoExtraMethods(cls, ctx);
         if (ctx.HasSwipeViewDemo)
             EmitSwipeViewDemoExtraMethods(cls, ctx);
+    }
+
+    /// <summary>
+    /// HOST_PARITY: VideoTransport — Video reports Status / Position / Duration; code-behind transport handlers
+    /// (classified by MauiVideoHoister) set #playState; PositionSlider drags set #seekTo.
+    /// </summary>
+    private static void EmitVideoTransportUpdateBranches(
+        string cls,
+        PageEmitContext ctx,
+        StringBuilder sb,
+        HashSet<string> emittedBranches)
+    {
+        void Branch(string sym, params string[] body)
+        {
+            if (!emittedBranches.Add(sym)) return;
+            sb.AppendLine($"        #{sym} -> [");
+            foreach (var line in body) sb.AppendLine($"            {line}");
+            sb.AppendLine("        ].");
+        }
+
+        if (ctx.HasVideoStatus)
+            Branch("videoStatus", "model at: #status putImmutable: (msg at: #value)");
+        if (ctx.HasVideoPosition)
+        {
+            Branch("videoPosition",
+                "self videoTimes: model position: (msg at: #value) duration: (model at: #durationSeconds)");
+            Branch("videoDuration",
+                "self videoTimes: model position: (model at: #positionSeconds) duration: (msg at: #value)");
+            Branch("videoSeek",
+                "(self videoTimes: model position: (msg at: #value) duration: (model at: #durationSeconds)) at: #seekTo putImmutable: (msg at: #value)");
+            ctx.ExtraMethods.Add(
+                $"{cls} >> videoTimes: model position: pos duration: dur [\n" +
+                "    <protocol: 'mvu-lifecycle'>\n" +
+                "    | p d next |\n" +
+                "    p := (pos == nil) ifTrue: [ 0 ] ifFalse: [ pos truncated ].\n" +
+                "    d := (dur == nil) ifTrue: [ 0 ] ifFalse: [ dur truncated ].\n" +
+                "    next := model at: #positionSeconds putImmutable: p.\n" +
+                "    next := next at: #durationSeconds putImmutable: d.\n" +
+                "    next := next at: #position putImmutable: (self videoClock: p).\n" +
+                "    ^ next at: #timeToEnd putImmutable: (self videoClock: d - p)\n" +
+                "]");
+            ctx.ExtraMethods.Add(
+                $"{cls} >> videoClock: secs [\n" +
+                "    <protocol: 'mvu-lifecycle'>\n" +
+                "    | s |\n" +
+                "    s := (secs < 0) ifTrue: [ 0 ] ifFalse: [ secs ].\n" +
+                "    ^ (self videoPad2: s // 3600) , ':' , (self videoPad2: (s // 60) \\\\ 60) , ':' , (self videoPad2: s \\\\ 60)\n" +
+                "]");
+            ctx.ExtraMethods.Add(
+                $"{cls} >> videoPad2: n [\n" +
+                "    <protocol: 'mvu-lifecycle'>\n" +
+                "    ^ (n < 10) ifTrue: [ '0' , n asString ] ifFalse: [ n asString ]\n" +
+                "]");
+        }
+
+        foreach (var (handler, kind) in ctx.VideoCommands)
+        {
+            var sym = MapClickedHandlerSymbol(handler);
+            switch (kind)
+            {
+                case "toggle":
+                    Branch(sym,
+                        "((model at: #status) == #playing)",
+                        "    ifTrue: [ model at: #playState putImmutable: #pause ]",
+                        "    ifFalse: [ ((model at: #status) == #paused)",
+                        "        ifTrue: [ model at: #playState putImmutable: #play ]",
+                        "        ifFalse: [ model ] ]");
+                    break;
+                default:
+                    Branch(sym, $"model at: #playState putImmutable: #{kind}");
+                    break;
+            }
+        }
+    }
+
+    private static void ScanVideoTransport(MauiXamlNode? node, PageEmitContext ctx)
+    {
+        if (node is null) return;
+        if (node.Attributes.ContainsKey("ssVideoStatus")) ctx.HasVideoStatus = true;
+        if (node.Attributes.ContainsKey("ssVideoPosition") || node.Attributes.ContainsKey("ssVideoPositionSlider"))
+            ctx.HasVideoPosition = true;
+        if (node.Attributes.ContainsKey("ssVideoTransport")) ctx.HasVideoTransport = true;
+        if (node.Attributes.ContainsKey("ssPickMedia")) ctx.HasMediaPick = true;
+        if (node.Attributes.TryGetValue("ssVideoSelect", out var videoSelect)) ctx.VideoSelect = videoSelect;
+        if (node.Attributes.TryGetValue("ssVideoCommand", out var kind) &&
+            node.Attributes.TryGetValue("Clicked", out var handler) &&
+            ctx.VideoCommands.All(c => c.Handler != handler.Trim()))
+            ctx.VideoCommands.Add((handler.Trim(), kind));
+        foreach (var child in node.Children) ScanVideoTransport(child, ctx);
+        ScanVideoTransport(node.ItemTemplate, ctx);
     }
 
     private static void EnsureButtonClickCounterModel(PageEmitContext ctx)
@@ -1015,6 +1136,7 @@ public static partial class TalkDSLMvuEmitter
     {
         if (node is null) return false;
         if (node.ElementName.Equals("Button", StringComparison.OrdinalIgnoreCase) &&
+            !node.Attributes.ContainsKey("ssVideoCommand") &&
             node.Attributes.TryGetValue("Clicked", out var clicked) &&
             clicked.Contains("ButtonClicked", StringComparison.OrdinalIgnoreCase) &&
             !clicked.Contains("ImageButtonClicked", StringComparison.OrdinalIgnoreCase))
@@ -3892,9 +4014,11 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 : node.HoistedEventCommands.TryGetValue("onSelect", out var sel) ? sel
                 : node.Attributes.TryGetValue("SelectionChanged", out var selectionHandler)
                     ? MapClickedHandlerSymbol(selectionHandler)
-                    : ctx.HasSelectedItemColorPreview
-                        ? "collectionViewSelectionChanged"
-                        : null;
+                    : node.Attributes.ContainsKey("ssVideoSelect")
+                        ? "selectVideo"
+                        : ctx.HasSelectedItemColorPreview
+                            ? "collectionViewSelectionChanged"
+                            : null;
         if (tap is not null)
         {
             var valueExpr = isCarousel
@@ -4058,6 +4182,40 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
     }
 
     private static string EmitWidgetExpression(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        var expr = EmitWidgetExpressionCore(node, ctx, diagnostics, indentLevel);
+        if (node.EnumDataTriggers.Count == 0 || node.Attributes.ContainsKey("ssEnumTriggersApplied"))
+            return expr;
+        // Layout containers return before the leaf cascade pass: inject the trigger cascades here.
+        var cascades = new List<string>();
+        ApplyEnumDataTriggerCascades(node, cascades);
+        foreach (var cascade in cascades)
+            expr = InjectCascade(expr, cascade);
+        return expr;
+    }
+
+    private static string InjectCascade(string widgetExpr, string cascade)
+    {
+        var addIdx = widgetExpr.IndexOf("add:", StringComparison.Ordinal);
+        if (addIdx >= 0)
+        {
+            var lineStart = widgetExpr.LastIndexOf('\n', addIdx) + 1;
+            var pad = widgetExpr[lineStart..addIdx];
+            return widgetExpr.Insert(addIdx, $"{cascade};\n{pad}");
+        }
+        var yourselfIdx = widgetExpr.LastIndexOf(" yourself", StringComparison.Ordinal);
+        if (yourselfIdx < 0)
+            return widgetExpr;
+        return widgetExpr[..yourselfIdx].TrimEnd().EndsWith(';')
+            ? widgetExpr.Insert(yourselfIdx, $" {cascade};")
+            : widgetExpr.Insert(yourselfIdx, $"; {cascade};");
+    }
+
+    private static string EmitWidgetExpressionCore(
         MauiXamlNode node,
         PageEmitContext ctx,
         List<MauiMigrationDiagnostic> diagnostics,
@@ -4272,11 +4430,14 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "Picker" => "Picker",
             "Image" => "Image",
             "WebView" or "BlazorWebView" => "WebView",
+            "Video" => "Video",
             "SfCircularChart" => "DoughnutChart",
             // Colored BoxView fills a Grid cell (ControlGallery) → Card, not Spacer.
             // HeightRequest=0 placeholders (Sky strip) stay Spacer so Auto rows stay tight.
             "BoxView" when HasSolidBoxFill(node) && !IsZeroSizeBox(node) => "Card",
             "BoxView" => "Spacer",
+            // MAUI Slider subclass bound to a Video's Duration + Position (VideoDemos PositionSlider).
+            _ when node.Attributes.ContainsKey("ssVideoPositionSlider") => "Slider",
             _ => null
         };
 
@@ -4608,6 +4769,13 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                     {
                         cascades.Add($"onTap: [ dispatch value: #{msgSym} ]");
                     }
+                }
+                else if (node.Attributes.TryGetValue("ssPickMedia", out var pickKind))
+                {
+                    // HOST_PARITY: MediaPick — code-behind MediaPicker + FileVideoSource → host picker → #source.
+                    ctx.HasMediaPick = true;
+                    cascades.Add($"pickMedia: #{pickKind}");
+                    cascades.Add("onMediaPicked: [ :path | dispatch value: #{ #type -> #mediaPicked. #value -> path } ]");
                 }
                 else if (node.Attributes.TryGetValue("Clicked", out var clickedHandler))
                 {
@@ -4969,6 +5137,18 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 break;
             }
 
+            case "Slider" when node.Attributes.ContainsKey("ssVideoPositionSlider"):
+            {
+                // HOST_PARITY: VideoTransport — PositionSlider: Maximum = Duration seconds, Value = Position, drag seeks.
+                ctx.HasVideoPosition = true;
+                cascades.Add("min: 0");
+                cascades.Add("max: (((model at: #durationSeconds) <= 0) ifTrue: [ 1 ] ifFalse: [ model at: #durationSeconds ])");
+                cascades.Add("value: (model at: #positionSeconds)");
+                cascades.Add("sliderKey: #videoPosition");
+                cascades.Add("onChange: [ :v | dispatch value: #{ #type -> #videoSeek. #value -> v } ]");
+                break;
+            }
+
             case "Slider":
             {
                 EmitNumericRangeControl(node, ctx, cascades, includeIncrement: false);
@@ -5202,6 +5382,51 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 break;
             }
 
+            case "Video":
+            {
+                // HOST_PARITY: VideoPlayback — MauiVideoHoister already resolved Source (URL / StaticResource / ResourceVideoSource).
+                if (node.Bindings.TryGetValue("Source", out var videoBind) && videoBind.Path != ".")
+                {
+                    var prop = ctx.EnsureProperty(videoBind.Path);
+                    cascades.Insert(0, $"source: (model at: #{prop.Key}) asString");
+                }
+                else if (node.Attributes.ContainsKey("ssVideoPickSource"))
+                {
+                    cascades.Insert(0, "source: (model at: #source) asString");
+                }
+                else if (node.Attributes.TryGetValue("Source", out var videoSrc) && !string.IsNullOrWhiteSpace(videoSrc))
+                {
+                    cascades.Insert(0, $"source: {MauiNaming.EscapeSmalltalkString(videoSrc.Trim())}");
+                }
+                if (node.Attributes.TryGetValue("AutoPlay", out var autoPlay) && IsFalseLiteral(autoPlay))
+                    cascades.Add("autoPlay: false");
+                if (node.Attributes.TryGetValue("AreTransportControlsEnabled", out var transport) && IsFalseLiteral(transport))
+                    cascades.Add("transportControls: false");
+                if (node.Attributes.TryGetValue("IsLooping", out var looping) &&
+                    looping.Trim().Equals("true", StringComparison.OrdinalIgnoreCase))
+                    cascades.Add("isLooping: true");
+                // HOST_PARITY: VideoTransport — Status / Position / Duration flow back into the model;
+                // code-behind Play / Pause / Stop and PositionSlider seeks flow out through playState: / seekTo:.
+                if (node.Attributes.ContainsKey("ssVideoTransport"))
+                {
+                    ctx.HasVideoTransport = true;
+                    cascades.Add("playState: (model at: #playState)");
+                }
+                if (node.Attributes.ContainsKey("ssVideoStatus"))
+                {
+                    ctx.HasVideoStatus = true;
+                    cascades.Add("onStatusChanged: [ :s | dispatch value: #{ #type -> #videoStatus. #value -> s } ]");
+                }
+                if (node.Attributes.ContainsKey("ssVideoPosition") || ctx.HasVideoPosition)
+                {
+                    ctx.HasVideoPosition = true;
+                    cascades.Add("seekTo: (model at: #seekTo)");
+                    cascades.Add("onPositionChanged: [ :p | dispatch value: #{ #type -> #videoPosition. #value -> p } ]");
+                    cascades.Add("onDurationChanged: [ :d | dispatch value: #{ #type -> #videoDuration. #value -> d } ]");
+                }
+                break;
+            }
+
             case "WebView":
             {
                 // HOST_PARITY: WebViewSource & WebViewLocalAssetWasm — MAUI WebView / BlazorWebView → source:.
@@ -5412,11 +5637,12 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             case "AbsoluteLayout":
             case "VerticalStack":
             case "HorizontalStack":
+            case "ResponsiveStack":
             case "WrapStack":
             case "Card":
             case "__layoutChildren":
             {
-                if (widgetClass is "Card" or "VerticalStack" or "HorizontalStack" or "WrapStack")
+                if (widgetClass is "Card" or "VerticalStack" or "HorizontalStack" or "ResponsiveStack" or "WrapStack")
                 {
                     if (widgetClass == "Card")
                     {
@@ -5595,6 +5821,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (TryEmitVariableMultiLabel(node, cascades, ctx, out var variableMultiExpr))
             return variableMultiExpr;
 
+        ApplyEnumDataTriggerCascades(node, cascades);
+
         // Boolean DataTrigger (Value="True"/"False", no converter) → live ifTrue:ifFalse: on #srcKey.
         if (TryApplyOrEmitBoolDataTriggerWidget(widgetClass, node, cascades, pad, indentLevel, out var boolTriggerExpr))
             return boolTriggerExpr;
@@ -5607,7 +5835,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             return $"{widgetClass} new yourself";
 
         // Keep simple leaf widgets concise on one line when possible.
-        bool isContainer = widgetClass is "VerticalStack" or "HorizontalStack" or "WrapStack" or "ScrollView" or "Card";
+        bool isContainer = widgetClass is "VerticalStack" or "HorizontalStack" or "ResponsiveStack" or "WrapStack" or "ScrollView" or "Card";
         if (!isContainer && cascades.Count <= 4 && cascades.All(c => !c.Contains('\n')))
         {
             return $"{widgetClass} new {string.Join("; ", cascades)}; yourself";
@@ -5671,12 +5899,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             cascades.Add($"focusPlaceholderColor: {focusPh}");
         }
         if (node.Attributes.TryGetValue("ssFadeEnter", out _))
-        {
-            if (!cascades.Any(c => c.StartsWith("animateOnFocus:", StringComparison.Ordinal)))
-                cascades.Add("animateOnFocus: (Anim backgroundColorTo: '#FF00FF' textColor: '#17151F' ms: 1000 easing: #Linear rate: 16)");
-            if (!cascades.Any(c => c.StartsWith("animateOnBlur:", StringComparison.Ordinal)))
-                cascades.Add("animateOnBlur: (Anim backgroundColorTo: '#FFFFFF' textColor: '#17151F' ms: 1000 easing: #Linear rate: 16)");
-        }
+            AppendFadeTriggerActions(node, cascades);
         if (node.Attributes.TryGetValue("ssPopOnTap", out _) &&
             !cascades.Any(c => c.StartsWith("animateOnTap:", StringComparison.Ordinal)))
         {
@@ -5691,6 +5914,25 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             cascades.RemoveAll(c => c.StartsWith("backgroundColor:", StringComparison.Ordinal));
             cascades.Add($"backgroundColor: {bgExpr}");
         }
+    }
+
+    /// <summary>
+    /// Trigger IsFocused EnterActions/ExitActions color tween (FadeTriggerAction) →
+    /// animateOnFocus:/animateOnBlur: colorTo. Host tweens the field fill (TextFieldColorToFluentResources).
+    /// </summary>
+    private static void AppendFadeTriggerActions(MauiXamlNode node, List<string> cascades)
+    {
+        var fallback = MauiColorTriggerActionExtractor.SampleFadeDefault;
+        var enterBg = node.Attributes.GetValueOrDefault("ssFadeEnterBg") ?? fallback.EnterBackground;
+        var exitBg = node.Attributes.GetValueOrDefault("ssFadeExitBg");
+        var ms = node.Attributes.GetValueOrDefault("ssFadeMs") ?? fallback.Ms.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var easing = node.Attributes.GetValueOrDefault("ssFadeEasing") ?? fallback.Easing;
+        string Spec(string bg) =>
+            $"#{{ #kind -> #colorTo. #background -> '{bg}'. #ms -> {ms}. #easing -> #{easing}. #rate -> 16 }}";
+        if (!cascades.Any(c => c.StartsWith("animateOnFocus:", StringComparison.Ordinal)))
+            cascades.Add($"animateOnFocus: {Spec(enterBg)}");
+        if (exitBg is not null && !cascades.Any(c => c.StartsWith("animateOnBlur:", StringComparison.Ordinal)))
+            cascades.Add($"animateOnBlur: {Spec(exitBg)}");
     }
 
     private static void AppendCommonVisualProps(
@@ -5769,12 +6011,7 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             cascades.Add($"focusPlaceholderColor: {focusPh}");
         }
         if (node.Attributes.TryGetValue("ssFadeEnter", out _))
-        {
-            if (!cascades.Any(c => c.StartsWith("animateOnFocus:", StringComparison.Ordinal)))
-                cascades.Add("animateOnFocus: (Anim backgroundColorTo: '#FF00FF' textColor: '#17151F' ms: 1000 easing: #Linear rate: 16)");
-            if (!cascades.Any(c => c.StartsWith("animateOnBlur:", StringComparison.Ordinal)))
-                cascades.Add("animateOnBlur: (Anim backgroundColorTo: '#FFFFFF' textColor: '#17151F' ms: 1000 easing: #Linear rate: 16)");
-        }
+            AppendFadeTriggerActions(node, cascades);
         if (node.Attributes.TryGetValue("ssPopOnTap", out _))
         {
             if (!cascades.Any(c => c.StartsWith("animateOnTap:", StringComparison.Ordinal)))
@@ -5944,6 +6181,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (colSpan > 1)
             cascades.Add($"columnSpan: {colSpan}");
     }
+
+    private static bool IsFalseLiteral(string? raw) =>
+        (raw ?? "").Trim().Equals("false", StringComparison.OrdinalIgnoreCase);
 
     private static bool HasSolidBoxFill(MauiXamlNode node)
     {
@@ -7307,6 +7547,77 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Enum DataTriggers (<c>Value="{x:Static VideoStatus.Playing}"</c>) → one live cascade per property:
+    /// <c>text: (((model at: #status) == #playing) ifTrue: [ '⏸ Pause' ] ifFalse: [ base ])</c>.
+    /// Later triggers on the same property nest outside earlier ones (MAUI: last matching trigger wins).
+    /// </summary>
+    private static void ApplyEnumDataTriggerCascades(MauiXamlNode node, List<string> cascades)
+    {
+        if (node.EnumDataTriggers.Count == 0)
+            return;
+        node.Attributes["ssEnumTriggersApplied"] = "true";
+        var byProp = new Dictionary<string, List<(string Key, string Member, string Value)>>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (var trigger in node.EnumDataTriggers)
+        {
+            foreach (var (prop, value) in trigger.Setters)
+            {
+                var cascade = MapEnumTriggerSetter(prop, value);
+                if (cascade is null) continue;
+                var sel = cascade[..cascade.IndexOf(':')];
+                if (!byProp.TryGetValue(sel, out var list))
+                {
+                    byProp[sel] = list = new();
+                    order.Add(sel);
+                }
+                list.Add((trigger.ModelKey, trigger.Member, cascade[(sel.Length + 1)..].Trim()));
+            }
+        }
+        foreach (var sel in order)
+        {
+            if (sel == "visible")
+                cascades.RemoveAll(c => c.StartsWith("opacity: 0", StringComparison.Ordinal));
+            var idx = cascades.FindIndex(c => c.StartsWith(sel + ": ", StringComparison.Ordinal));
+            var expr = idx >= 0
+                ? cascades[idx][(sel.Length + 2)..]
+                : sel == "visible" && node.Attributes.TryGetValue("IsVisible", out var vis) &&
+                  vis.Trim().Equals("False", StringComparison.OrdinalIgnoreCase)
+                    ? "false"
+                    : EnumTriggerBaseValue(sel);
+            foreach (var (key, member, value) in byProp[sel])
+            {
+                var cond = member.Length == 0
+                    ? $"((model at: #{key}) asString isEmpty)"
+                    : $"((model at: #{key}) == #{member})";
+                expr = $"({cond} ifTrue: [ {value} ] ifFalse: [ {expr} ])";
+            }
+            if (idx >= 0) cascades[idx] = $"{sel}: {expr}";
+            else cascades.Add($"{sel}: {expr}");
+        }
+    }
+
+    private static string? MapEnumTriggerSetter(string mauiProp, string value)
+    {
+        var v = value.Trim();
+        if (mauiProp.Equals("IsEnabled", StringComparison.OrdinalIgnoreCase))
+            return $"enabled: {(v.Equals("False", StringComparison.OrdinalIgnoreCase) ? "false" : "true")}";
+        if (mauiProp.Equals("IsRunning", StringComparison.OrdinalIgnoreCase))
+            return $"isRunning: {(v.Equals("False", StringComparison.OrdinalIgnoreCase) ? "false" : "true")}";
+        if (mauiProp.Equals("IsVisible", StringComparison.OrdinalIgnoreCase))
+            return $"visible: {(v.Equals("False", StringComparison.OrdinalIgnoreCase) ? "false" : "true")}";
+        return MapVisualSetterToCascade(mauiProp, v);
+    }
+
+    private static string EnumTriggerBaseValue(string selector) => selector switch
+    {
+        "enabled" => "true",
+        "visible" => "true",
+        "isRunning" => "false",
+        "opacity" => "1",
+        _ => "nil"
+    };
+
     private static string? MapVisualSetterToCascade(string mauiProp, string value)
     {
         if (string.IsNullOrWhiteSpace(mauiProp)) return null;
@@ -7928,8 +8239,12 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (TryEmitThicknessProp(grid, "Padding", "padding", padCascades))
             sb.AppendLine($"{pad}{padCascades[0]};");
         // SampleKeyboard / other Grid styles — keep the panel fill after flattening.
-        if (TryExtractColor(grid, "BackgroundColor", out var gridBg) ||
-            TryExtractColor(grid, "Background", out gridBg))
+        // StateTrigger / CompareStateTrigger VSM fill (MauiTriggerParityHoister ssBackgroundExpr) wins.
+        if (grid.Attributes.TryGetValue("ssBackgroundExpr", out var gridBgExpr) &&
+            !string.IsNullOrWhiteSpace(gridBgExpr))
+            sb.AppendLine($"{pad}backgroundColor: {gridBgExpr};");
+        else if (TryExtractColor(grid, "BackgroundColor", out var gridBg) ||
+                 TryExtractColor(grid, "Background", out gridBg))
             sb.AppendLine($"{pad}backgroundColor: {gridBg};");
         if (TryMapAlignment(grid, out var gridAlign))
             sb.AppendLine($"{pad}alignment: #{gridAlign};");
@@ -8209,7 +8524,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         // Leaf widget: `LifeBoard new … yourself` without nested add:.
         var yourselfIdx = widgetExpr.LastIndexOf(" yourself", StringComparison.Ordinal);
         if (yourselfIdx >= 0)
-            return widgetExpr.Insert(yourselfIdx, $"; rowWeight: {w};");
+            return widgetExpr[..yourselfIdx].TrimEnd().EndsWith(';')
+                ? widgetExpr.Insert(yourselfIdx, $" rowWeight: {w};")
+                : widgetExpr.Insert(yourselfIdx, $"; rowWeight: {w};");
         return widgetExpr;
     }
 

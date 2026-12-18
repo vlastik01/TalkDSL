@@ -130,6 +130,12 @@ public sealed class MauiXamlNode
     public bool DataTriggerBoolExpected { get; set; } = true;
 
     /// <summary>
+    /// DataTriggers whose Value is an enum member (<c>{x:Static controls:VideoStatus.Playing}</c>):
+    /// each applies its setters while <c>(model at: #ModelKey) == #member</c>. Several may share a node.
+    /// </summary>
+    public List<MauiEnumDataTrigger> EnumDataTriggers { get; } = new();
+
+    /// <summary>
     /// <c>MultiMathExpressionConverter</c> formula (e.g. <c>x0 + x1 + x2</c>) from MultiBinding.
     /// </summary>
     public string? MultiMathExpression { get; set; }
@@ -277,6 +283,8 @@ public sealed class MauiViewModelInfo
     public List<MauiCommandInfo> Commands { get; } = new();
     public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
 }
+
+public sealed record MauiEnumDataTrigger(string ModelKey, string Member, Dictionary<string, string> Setters);
 
 public sealed class MauiPageInfo
 {

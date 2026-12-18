@@ -1968,6 +1968,15 @@ fun ssConcat(lhs: Any?, rhs: Any?): String = ssAsString(lhs) + ssAsString(rhs)
 
 fun ssAsLowercase(value: Any?): String = ssAsString(value).lowercase()
 
+/** Interpreter parity: Math.Round (half to even) / Floor / Ceiling / Abs / Sqrt on doubles. */
+fun ssNumRounded(value: Any?): Double = kotlin.math.round(ssDouble(value))
+fun ssNumTruncated(value: Any?): Double = kotlin.math.truncate(ssDouble(value))
+fun ssNumFloor(value: Any?): Double = kotlin.math.floor(ssDouble(value))
+fun ssNumCeiling(value: Any?): Double = kotlin.math.ceil(ssDouble(value))
+fun ssNumAbs(value: Any?): Double = kotlin.math.abs(ssDouble(value))
+fun ssNumNegated(value: Any?): Double = -ssDouble(value)
+fun ssNumSqrt(value: Any?): Double = kotlin.math.sqrt(ssDouble(value))
+
 /** MAUI NumericValidationBehavior / Double.TryParse. nil when the text is not a number. */
 fun ssTryParseFloat(value: Any?): Double? =
     ssAsString(value).trim().toDoubleOrNull()
@@ -3622,6 +3631,9 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "nowLongDate") return $"ssNowLongDate({kotlinReceiver})";
             if (selector == "mauiTabbedNamedColors") return "ssMauiTabbedNamedColors()";
             if (selector == "asLowercase") return $"ssAsLowercase({kotlinReceiver})";
+            // Numeric unaries the interpreter answers natively (Screen width rounded, …).
+            if (selector is "rounded" or "truncated" or "floor" or "ceiling" or "abs" or "negated" or "sqrt")
+                return $"ssNum{char.ToUpperInvariant(selector[0])}{selector[1..]}({kotlinReceiver})";
             if (selector == "not") return $"ssNot({kotlinReceiver})";
             if (selector == "asUppercase") return $"ssAsUppercase({kotlinReceiver})";
             if (selector is "trim" or "trimmed") return $"ssTrim({kotlinReceiver})";
@@ -4112,8 +4124,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 {
                     // Kotlin lambdas forbid bare `return`; use an anonymous function when early returns occur.
                     var fnBody = TranspileBlockStatements("[" + inner + "]", allowNonLocalReturn: false, useReturnKeyword: true, out _);
-                    var paramSig = string.Join(", ", parameters.Select(p => $"{EscapeKotlinIdent(p)}: Any?"));
-                    return $"fun({paramSig}): Any? {{ {string.Join("; ", fnBody)} }}";
+                    var paramSig = string.Join(", ", parameters.Select(p => BlockParamSig(p, inner)));
+                    return $"fun({paramSig}): Any? {{ {string.Join("; ", BlockParamCopies(parameters, inner).Concat(fnBody))} }}";
                 }
             }
             finally
@@ -4125,9 +4137,22 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (parameters.Count == 0)
                 return $"{{ {string.Join("; ", bodyLines)} }}";
 
-            var lambdaParams = string.Join(", ", parameters.Select(p => $"{EscapeKotlinIdent(p)}: Any?"));
-            return $"{{ {lambdaParams} -> {string.Join("; ", bodyLines)} }}";
+            var lambdaParams = string.Join(", ", parameters.Select(p => BlockParamSig(p, inner)));
+            return $"{{ {lambdaParams} -> {string.Join("; ", BlockParamCopies(parameters, inner).Concat(bodyLines))} }}";
         }
+
+        // Kotlin lambda parameters are read-only; `[ :col :x | col := … ]` rebinds through a var copy.
+        private static bool BlockAssignsParam(string param, string body) =>
+            Regex.IsMatch(body, $@"(?<![A-Za-z0-9_:#]){Regex.Escape(param)}\s*:=");
+
+        private static string BlockParamSig(string param, string body) =>
+            BlockAssignsParam(param, body)
+                ? $"{EscapeKotlinIdent(param + "__arg")}: Any?"
+                : $"{EscapeKotlinIdent(param)}: Any?";
+
+        private static IEnumerable<string> BlockParamCopies(List<string> parameters, string body) =>
+            parameters.Where(p => BlockAssignsParam(p, body))
+                .Select(p => $"var {EscapeKotlinIdent(p)}: Any? = {EscapeKotlinIdent(p + "__arg")}");
 
         // ---------------------------------------------------------------------
         // Lexical Helpers
