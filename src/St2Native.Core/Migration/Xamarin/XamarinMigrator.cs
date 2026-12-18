@@ -32,7 +32,34 @@ public static class XamarinMigrator
         ["FFImageLoading.Forms"] = "FFImageLoading.Maui",
         ["Xamarin.FFImageLoading.Forms"] = "FFImageLoading.Maui",
         ["Acr.UserDialogs"] = "Acr.UserDialogs (MAUI version) or CommunityToolkit.Maui",
+        ["Xamarin.FFImageLoading"] = "FFImageLoading.Maui",
+        ["SlideOverKit"] = "a `FlyoutPage` or CommunityToolkit.Maui `Popup` (SlideOverKit is built on Xamarin.Forms)",
     };
+
+    /// <summary><c>packages.config</c> lists dependencies flat; these go away with the package that pulled them in.</summary>
+    private static readonly Dictionary<string, string[]> DependenciesOfReplacedPackages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Acr.UserDialogs"] = ["Acr.Support", "AndHUD", "Splat"],
+        ["Xamarin.FFImageLoading.Forms"] = ["Xamarin.FFImageLoading"],
+    };
+
+    /// <summary>Build-time or polyfill packages with no purpose on .NET 11.</summary>
+    private static readonly HashSet<string> ObsoleteInfrastructurePackages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Microsoft.NETCore.Platforms", "Microsoft.NETCore.Targets", "Microsoft.Bcl", "Microsoft.Bcl.Build", "Microsoft.Bcl.Async",
+        "Microsoft.Net.Http", "Xamarin.Build.Download",
+    };
+
+    private static readonly Lazy<HashSet<string>> FrameworkAssemblyNames = new(() =>
+        new HashSet<string>(
+            Directory.EnumerateFiles(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "*.dll")
+                .Select(Path.GetFileNameWithoutExtension)
+                .OfType<string>(),
+            StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>The package only ships an assembly that is now part of the .NET shared framework.</summary>
+    private static bool IsInBoxPackage(string id) =>
+        ObsoleteInfrastructurePackages.Contains(id) || FrameworkAssemblyNames.Value.Contains(id);
 
     private static readonly HashSet<string> KnownCompatiblePackages = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -58,10 +85,10 @@ public static class XamarinMigrator
             throw new InvalidOperationException("The output folder must be outside the Xamarin source folder; the source is never modified.");
 
         var projects = XamarinProjectScanner.Scan(source);
-        var shared = projects.FirstOrDefault(p => p.Kind == XamarinProjectKind.Shared)
+        var android = SelectHead(projects, XamarinProjectKind.Android);
+        var ios = SelectHead(projects, XamarinProjectKind.iOS);
+        var shared = SelectShared(projects, android, ios)
             ?? throw new InvalidOperationException($"No Xamarin.Forms shared project (a .csproj referencing Xamarin.Forms) found under {source}.");
-        var android = projects.FirstOrDefault(p => p.Kind == XamarinProjectKind.Android);
-        var ios = projects.FirstOrDefault(p => p.Kind == XamarinProjectKind.iOS);
 
         var appName = shared.Name;
         var appRoot = Path.Combine(output, appName + ".Maui");
@@ -84,6 +111,7 @@ public static class XamarinMigrator
         result.Projects.AddRange(projects);
 
         var migrated = new[] { shared, android, ios }.OfType<XamarinProjectInfo>().ToList();
+        var libraries = CollectLibraries(projects, migrated);
         var allSources = migrated
             .SelectMany(p => XamarinProjectScanner.EnumerateFiles(p.Directory, "*.cs"))
             .Select(File.ReadAllText)
@@ -92,10 +120,12 @@ public static class XamarinMigrator
         var interfaces = CollectFirstInterfaces(allSources, declaredTypes);
 
         var registrations = new Dictionary<XamarinProjectKind, List<string>>();
+        var rendererHosts = new HashSet<string>(StringComparer.Ordinal);
         foreach (var project in migrated)
-            registrations[project.Kind] = CollectRegistrations(project, rootNamespace, declaredTypes, interfaces);
+            registrations[project.Kind] = CollectRegistrations(project, rootNamespace, declaredTypes, interfaces, rendererHosts);
 
         var state = new MigrationState(result, source, appRoot);
+        state.RendererHosts.UnionWith(rendererHosts);
 
         string CreateMauiAppCall(XamarinProjectKind kind, string? headNamespace)
         {
@@ -104,9 +134,10 @@ public static class XamarinMigrator
                 : $"global::{rootNamespace}.MauiProgram";
             if (single || registrations.GetValueOrDefault(kind) is not { Count: > 0 } regs)
                 return $"{target}.CreateMauiApp()";
-            return $"{target}.CreateMauiApp(builder => {{ {string.Join(" ", regs.Select(r => $"builder.Services.{r};"))} }})";
+            return $"{target}.CreateMauiApp(builder => {{ {string.Join(" ", regs.Select(r => $"builder.{r};"))} }})";
         }
 
+        state.PageTypes.UnionWith(migrated.SelectMany(p => XamarinProjectScanner.EnumerateFiles(p.Directory, "*.xaml")).Select(XamlPageClassName).OfType<string>());
         MigrateProjectFiles(state, shared, sharedOut, rootNamespace, declaredTypes, _ => null, isHead: false, single);
         string? androidNamespace = null;
         if (android is not null && androidOut is not null)
@@ -129,16 +160,15 @@ public static class XamarinMigrator
             WriteAndroidMainApplication(state, androidOut, ns, CreateMauiAppCall(XamarinProjectKind.Android, ns));
         }
 
-        var packages = PlanPackages(state, migrated);
-        WriteProjects(state, shared, android, ios, sharedOut, androidOut, iosOut, rootNamespace, packages, single);
-        WriteSolution(state, sharedOut, androidOut, iosOut, appName, android, ios, single);
+        foreach (var library in libraries)
+            CopyLibrary(state, library, Path.Combine(appRoot, library.Name));
 
-        foreach (var other in projects.Where(p => p.Kind == XamarinProjectKind.Other))
-        {
-            state.AddGap(new XamarinMigrationGap("Project", other.Name, Rel(source, other.ProjectFile),
-                "This project is not a Xamarin.Forms shared project or an Android / iOS head, so it was not migrated.",
-                "Decide whether it is still needed (UWP heads, UI tests, and tools usually are not). Port it by hand if so."));
-        }
+        var packages = PlanPackages(state, migrated);
+        WriteProjects(state, shared, android, ios, sharedOut, androidOut, iosOut, rootNamespace, packages, single, libraries);
+        WriteSolution(state, sharedOut, androidOut, iosOut, appName, android, ios, single, libraries);
+
+        foreach (var skipped in projects.Except(migrated).Except(libraries))
+            state.AddGap(SkippedProjectGap(source, skipped, shared, android, ios, migrated));
 
         WriteGaps(state);
         WriteReport(state);
@@ -156,9 +186,117 @@ public static class XamarinMigrator
         public List<(string File, int Line, string Message)> ObsoleteApis { get; } = new();
         public List<string> DependencyServiceFiles { get; } = new();
         public List<string> EmbeddedResources { get; } = new();
+        public HashSet<string> PageTypes { get; } = new(StringComparer.Ordinal);
+        public List<string> CompatibilityRenderers { get; } = new();
+        public HashSet<string> RendererHosts { get; } = new(StringComparer.Ordinal);
+        public List<string> FramesReplaced { get; } = new();
 
         public void AddGap(XamarinMigrationGap gap) => Result.Gaps.Add(gap);
     }
+
+    private static XamarinProjectInfo? SelectHead(IReadOnlyList<XamarinProjectInfo> projects, XamarinProjectKind kind) =>
+        projects
+            .Where(p => p.Kind == kind && !p.IsTest && !p.IsAppExtension)
+            .OrderByDescending(p => p.StartsFormsApp)
+            .ThenByDescending(p => p.ProjectReferences.Any(r => projects.Any(s => s.Kind == XamarinProjectKind.Shared && !s.IsTest && SamePath(s.ProjectFile, r))))
+            .FirstOrDefault();
+
+    private static XamarinProjectInfo? SelectShared(IReadOnlyList<XamarinProjectInfo> projects, XamarinProjectInfo? android, XamarinProjectInfo? ios)
+    {
+        var heads = new[] { android, ios }.OfType<XamarinProjectInfo>().ToList();
+        return projects
+            .Where(p => p.Kind == XamarinProjectKind.Shared)
+            .OrderBy(p => p.IsTest)
+            .ThenByDescending(p => heads.Count(h => h.ProjectReferences.Any(r => SamePath(r, p.ProjectFile))))
+            .FirstOrDefault();
+    }
+
+    /// <summary>SDK-style class libraries (not Xamarin, not tests) the migrated projects reference, directly or transitively.</summary>
+    private static List<XamarinProjectInfo> CollectLibraries(IReadOnlyList<XamarinProjectInfo> projects, List<XamarinProjectInfo> migrated)
+    {
+        var libraries = new List<XamarinProjectInfo>();
+        var pending = new Queue<string>(migrated.SelectMany(p => p.ProjectReferences));
+        while (pending.Count > 0)
+        {
+            var reference = pending.Dequeue();
+            var project = projects.FirstOrDefault(p => SamePath(p.ProjectFile, reference));
+            if (project is null || project.Kind != XamarinProjectKind.Other || project.IsTest || !project.IsSdkStyle
+                || libraries.Contains(project) || migrated.Any(m => m.Name == project.Name))
+                continue;
+            libraries.Add(project);
+            foreach (var r in project.ProjectReferences)
+                pending.Enqueue(r);
+        }
+        return libraries.OrderBy(l => l.ProjectFile, StringComparer.Ordinal).ToList();
+    }
+
+    private static void CopyLibrary(MigrationState state, XamarinProjectInfo library, string outDir)
+    {
+        foreach (var file in XamarinProjectScanner.EnumerateFiles(library.Directory, "*"))
+        {
+            var target = Path.Combine(outDir, Path.GetRelativePath(library.Directory, file));
+            WriteBytes(target, File.ReadAllBytes(file));
+            state.Result.Files.Add(new MigrationFileEntry(MigrationFileAction.Copied, Rel(state.SourceRoot, file), Rel(state.OutputRoot, target),
+                "Referenced class library, copied unchanged."));
+        }
+    }
+
+    private static IEnumerable<string> LibraryReferences(XamarinProjectInfo project, List<XamarinProjectInfo> libraries) =>
+        libraries.Where(l => project.ProjectReferences.Any(r => SamePath(r, l.ProjectFile))).Select(l => l.Name);
+
+    private static XamarinMigrationGap SkippedProjectGap(
+        string source, XamarinProjectInfo project, XamarinProjectInfo shared, XamarinProjectInfo? android, XamarinProjectInfo? ios,
+        List<XamarinProjectInfo> migrated)
+    {
+        var referencedBy = migrated.Where(m => m.ProjectReferences.Any(r => SamePath(r, project.ProjectFile))).Select(m => m.Name).ToList();
+        var referencers = string.Join(", ", referencedBy.Select(n => $"`{n}`"));
+        var blocking = referencedBy.Count == 0 ? ""
+            : project.IsAppExtension ? $" It was bundled into {referencers}; the migrated app ships without it until it is ported."
+            : $" It is referenced by {referencers}, which will not build until this is resolved.";
+        var selected = project.Kind switch
+        {
+            XamarinProjectKind.Android => android,
+            XamarinProjectKind.iOS => ios,
+            XamarinProjectKind.Shared => shared,
+            _ => null
+        };
+        var (message, whatToDo) = project switch
+        {
+            { IsTest: true } => (
+                "Test project or device test runner; it was not migrated.",
+                "Retarget the tests to the MAUI app if they are still needed (view-model tests usually only need a new `net11.0` test project)."),
+            { IsAppExtension: true } => (
+                "iOS app extension; the migrator only migrates the app head.",
+                "Port it as a separate `net11.0-ios` project with `<IsAppExtension>true</IsAppExtension>`, referenced from the iOS head, or drop it."),
+            { Kind: XamarinProjectKind.Android or XamarinProjectKind.iOS } => (
+                project.StartsFormsApp
+                    ? $"Another {project.Kind} app; `{selected?.Name}` was migrated as the {project.Kind} head."
+                    : $"{project.Kind} class library; only the {project.Kind} head (`{selected?.Name}`) was migrated.",
+                $"If the head needs it, port it as a `{TargetFrameworkVersion}-{project.Kind.ToString().ToLowerInvariant()}` class library (or move its code into the head); otherwise drop it."),
+            { Kind: XamarinProjectKind.Shared } => (
+                $"Another Xamarin.Forms project; `{shared.Name}` was migrated as the shared app.",
+                "Port it as a MAUI class library if it is still needed, or move its code into the shared app."),
+            { IsSdkStyle: false } when referencedBy.Count > 0 => (
+                "Referenced class library in the old (non-SDK) project format; it was not copied.",
+                "Convert it to an SDK-style project (`<Project Sdk=\"Microsoft.NET.Sdk\">`, `netstandard2.0`+ or `net11.0`), add it to the solution, and reference it."),
+            _ => (
+                "This project is not a Xamarin.Forms shared project or an Android / iOS head, so it was not migrated.",
+                "Decide whether it is still needed (UWP heads, UI tests, and tools usually are not). Port it by hand if so.")
+        };
+        return new XamarinMigrationGap("Project", project.Name, Rel(source, project.ProjectFile), message + blocking, whatToDo);
+    }
+
+    /// <summary>Simple class name of a XAML file whose root is a page (<c>x:Class="App.Views.CatalogView"</c> → <c>CatalogView</c>).</summary>
+    private static string? XamlPageClassName(string xamlFile)
+    {
+        var root = LoadXml(xamlFile);
+        if (root is null || !XamarinXamlRewriter.PageRootElements.Contains(root.Name.LocalName))
+            return null;
+        var cls = root.Attributes().FirstOrDefault(a => a.Name.LocalName == "Class")?.Value;
+        return cls?.Split('.')[^1];
+    }
+
+    private static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
 
     private static string? MigrateProjectFiles(
         MigrationState state,
@@ -216,6 +354,8 @@ public static class XamarinMigrator
                 if (report.DeclaresAndroidApplication)
                     state.HasAndroidApplicationClass = true;
 
+                if (report.HandlerRegistrations.Count > 0)
+                    state.CompatibilityRenderers.Add(sourceRel);
                 if (report.IsRendererOrEffect)
                 {
                     WriteBytes(target, bytes);
@@ -227,7 +367,7 @@ public static class XamarinMigrator
                     state.Result.Files.Add(new MigrationFileEntry(MigrationFileAction.ExcludedFromBuild, sourceRel, Rel(state.OutputRoot, target),
                         "Custom renderer / effect: copied, excluded from the build until ported to a MAUI handler."));
                     state.AddGap(new XamarinMigrationGap("Renderer", Path.GetFileNameWithoutExtension(file), sourceRel,
-                        "Custom renderer or effect. MAUI 11 has no compatibility renderers (there is no stable Microsoft.Maui.Controls.Compatibility 11 package), so the file is copied and excluded from the build.",
+                        "Custom effect, or a renderer whose base class (for example `EntryRenderer` or `PageRenderer` on Android) is not in MAUI 11 (there is no stable Microsoft.Maui.Controls.Compatibility 11 package), so the file is copied and excluded from the build.",
                         $"Port it to a MAUI handler (or a `Mapper.AppendToMapping` customization), register it in `MauiProgram.ConfigureMauiHandlers`, then remove its `<Compile Remove>` line from the project file. Until then the control uses the default MAUI look."));
                     continue;
                 }
@@ -253,10 +393,16 @@ public static class XamarinMigrator
             if (ext == ".xaml")
             {
                 var (bytes, text, bom) = ReadText(file);
-                var (newText, gaps) = XamarinXamlRewriter.Rewrite(text);
+                var (newText, gaps) = XamarinXamlRewriter.Rewrite(text, state.PageTypes);
+                var (withBorders, framesReplaced) = XamarinXamlRewriter.ReplaceFramesInside(newText ?? text, state.RendererHosts);
+                if (framesReplaced > 0)
+                {
+                    newText = withBorders;
+                    state.FramesReplaced.Add(sourceRel);
+                }
                 foreach (var (message, line) in gaps)
                     state.AddGap(new XamarinMigrationGap("Xaml", $"{Path.GetFileNameWithoutExtension(file)}_L{line}", $"{sourceRel} (line {line})", message, message));
-                foreach (var (message, line) in XamarinXamlRewriter.FindObsoleteApis(text))
+                foreach (var (message, line) in XamarinXamlRewriter.FindObsoleteApis(newText ?? text))
                     state.ObsoleteApis.Add((sourceRel, line, message));
                 WriteResult(state, file, target, bytes, newText, bom);
                 continue;
@@ -281,7 +427,7 @@ public static class XamarinMigrator
             {
                 var (bytes, text, bom) = ReadText(file);
                 var raised = RaiseAndroidMinSdk(text);
-                WriteResult(state, file, target, bytes, raised == text ? null : raised, bom, "minSdkVersion raised to the .NET for Android minimum.");
+                WriteResult(state, file, target, bytes, raised == text ? null : raised, bom, "minSdkVersion raised to the .NET for Android minimum; package moved to ApplicationId.");
                 continue;
             }
 
@@ -322,7 +468,8 @@ public static class XamarinMigrator
         XamarinProjectInfo project,
         string rootNamespace,
         IReadOnlyDictionary<string, string> declaredTypes,
-        IReadOnlyDictionary<string, string> interfaces)
+        IReadOnlyDictionary<string, string> interfaces,
+        HashSet<string> rendererHosts)
     {
         var registrations = new List<string>();
         foreach (var file in XamarinProjectScanner.EnumerateFiles(project.Directory, "*.cs"))
@@ -331,9 +478,13 @@ public static class XamarinMigrator
             foreach (var impl in report.DependencyImplementations)
             {
                 registrations.Add(interfaces.TryGetValue(impl, out var iface)
-                    ? $"AddSingleton<global::{iface}, global::{impl}>()"
-                    : $"AddSingleton<global::{impl}>()");
+                    ? $"Services.AddSingleton<global::{iface}, global::{impl}>()"
+                    : $"Services.AddSingleton<global::{impl}>()");
             }
+            foreach (var (view, renderer) in report.HandlerRegistrations)
+                rendererHosts.Add(view.Split('.')[^1]);
+            foreach (var (view, renderer) in report.HandlerRegistrations)
+                registrations.Add($"ConfigureMauiHandlers(handlers => handlers.AddHandler(typeof({view}), typeof({renderer})))");
         }
 
         return registrations;
@@ -405,7 +556,7 @@ public static class XamarinMigrator
         if (symbol is not null)
             sb.AppendLine($"#if {symbol}");
         foreach (var r in registrations)
-            sb.AppendLine($"            builder.Services.{r};");
+            sb.AppendLine($"            builder.{r};");
         if (symbol is not null)
             sb.AppendLine("#endif");
     }
@@ -488,6 +639,14 @@ public static class XamarinMigrator
     {
         var plan = new PackagePlan(new(), new(), new());
         var unknown = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var replaced = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var orphanedDependencies = migrated
+            .SelectMany(p => p.Packages)
+            .SelectMany(p => DependenciesOfReplacedPackages.GetValueOrDefault(p.Id) ?? [])
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sharedIds = migrated.Where(p => p.Kind == XamarinProjectKind.Shared)
+            .SelectMany(p => p.Packages).Select(p => p.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var project in migrated)
         {
             var bucket = project.Kind switch
@@ -498,13 +657,15 @@ public static class XamarinMigrator
             };
             foreach (var package in project.Packages)
             {
-                if (RemovedPackagePrefixes.Any(p => package.Id.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                if (RemovedPackagePrefixes.Any(p => package.Id.StartsWith(p, StringComparison.OrdinalIgnoreCase))
+                    || orphanedDependencies.Contains(package.Id) || IsInBoxPackage(package.Id)
+                    || (project.Kind != XamarinProjectKind.Shared && sharedIds.Contains(package.Id)))
                     continue;
-                if (PackagesNeedingReplacement.TryGetValue(package.Id, out var replacement))
+                if (PackagesNeedingReplacement.ContainsKey(package.Id))
                 {
-                    state.AddGap(new XamarinMigrationGap("Package", package.Id, Rel(state.SourceRoot, project.ProjectFile),
-                        $"`{package.Id}` has no MAUI build; it was not carried over.",
-                        $"Add `{replacement}` and update the code that used `{package.Id}`."));
+                    if (!replaced.TryGetValue(package.Id, out var sources))
+                        replaced[package.Id] = sources = new();
+                    sources.Add(Rel(state.SourceRoot, project.ProjectFile));
                     continue;
                 }
                 if (bucket.Any(b => b.Id.Equals(package.Id, StringComparison.OrdinalIgnoreCase)))
@@ -514,6 +675,13 @@ public static class XamarinMigrator
                     && !package.Id.StartsWith("Microsoft.Extensions.", StringComparison.OrdinalIgnoreCase))
                     unknown.Add(package.Id);
             }
+        }
+
+        foreach (var (id, sources) in replaced)
+        {
+            state.AddGap(new XamarinMigrationGap("Package", id, string.Join(", ", sources),
+                $"`{id}` has no MAUI build; it was not carried over.",
+                $"Add `{PackagesNeedingReplacement[id]}` and update the code that used `{id}`."));
         }
 
         if (unknown.Count > 0)
@@ -536,7 +704,8 @@ public static class XamarinMigrator
         string? iosOut,
         string rootNamespace,
         PackagePlan packages,
-        bool single)
+        bool single,
+        List<XamarinProjectInfo> libraries)
     {
         var manifest = android is null ? null : FindFile(android.Directory, "AndroidManifest.xml");
         var plist = ios is null ? null : FindFile(ios.Directory, "Info.plist");
@@ -572,6 +741,8 @@ public static class XamarinMigrator
             AppendPackages(sb, packages.Android, "android");
             AppendPackages(sb, packages.Ios, "ios");
             AppendEmbeddedResources(sb, state.EmbeddedResources);
+            AppendProjectReferences(sb, new[] { shared, android, ios }.OfType<XamarinProjectInfo>()
+                .SelectMany(p => LibraryReferences(p, libraries)).Distinct());
             AppendExcluded(sb, state.ExcludedByProjectDir.GetValueOrDefault(sharedOut));
             sb.AppendLine("</Project>");
             WriteAdded(state, Path.Combine(sharedOut, shared.Name + ".csproj"), sb.ToString(), "MAUI single project.");
@@ -589,6 +760,7 @@ public static class XamarinMigrator
         lib.AppendLine("  </PropertyGroup>");
         AppendPackages(lib, packages.Shared, null);
         AppendEmbeddedResources(lib, state.EmbeddedResources);
+        AppendProjectReferences(lib, LibraryReferences(shared, libraries));
         AppendExcluded(lib, state.ExcludedByProjectDir.GetValueOrDefault(sharedOut));
         lib.AppendLine("</Project>");
         WriteAdded(state, Path.Combine(sharedOut, shared.Name + ".csproj"), lib.ToString(), "Shared MAUI class library.");
@@ -608,9 +780,7 @@ public static class XamarinMigrator
             sb.AppendLine($"    <SupportedOSPlatformVersion>{androidMin}</SupportedOSPlatformVersion>");
             sb.AppendLine("  </PropertyGroup>");
             AppendPackages(sb, packages.Android, null);
-            sb.AppendLine("  <ItemGroup>");
-            sb.AppendLine($"    <ProjectReference Include=\"..\\{shared.Name}\\{shared.Name}.csproj\" />");
-            sb.AppendLine("  </ItemGroup>");
+            AppendProjectReferences(sb, LibraryReferences(android, libraries).Prepend(shared.Name));
             AppendExcluded(sb, state.ExcludedByProjectDir.GetValueOrDefault(androidOut));
             sb.AppendLine("</Project>");
             WriteAdded(state, Path.Combine(androidOut, android.Name + ".csproj"), sb.ToString(), "MAUI Android head.");
@@ -629,13 +799,23 @@ public static class XamarinMigrator
             sb.AppendLine($"    <SupportedOSPlatformVersion>{IosMinVersion}</SupportedOSPlatformVersion>");
             sb.AppendLine("  </PropertyGroup>");
             AppendPackages(sb, packages.Ios, null);
-            sb.AppendLine("  <ItemGroup>");
-            sb.AppendLine($"    <ProjectReference Include=\"..\\{shared.Name}\\{shared.Name}.csproj\" />");
-            sb.AppendLine("  </ItemGroup>");
+            AppendProjectReferences(sb, LibraryReferences(ios, libraries).Prepend(shared.Name));
             AppendExcluded(sb, state.ExcludedByProjectDir.GetValueOrDefault(iosOut));
             sb.AppendLine("</Project>");
             WriteAdded(state, Path.Combine(iosOut, ios.Name + ".csproj"), sb.ToString(), "MAUI iOS head.");
         }
+    }
+
+    private static void AppendProjectReferences(StringBuilder sb, IEnumerable<string> names)
+    {
+        var list = names.ToList();
+        if (list.Count == 0)
+            return;
+        sb.AppendLine();
+        sb.AppendLine("  <ItemGroup>");
+        foreach (var name in list)
+            sb.AppendLine($"    <ProjectReference Include=\"..\\{Escape(name)}\\{Escape(name)}.csproj\" />");
+        sb.AppendLine("  </ItemGroup>");
     }
 
     private static StringBuilder ProjectHeader()
@@ -704,11 +884,13 @@ public static class XamarinMigrator
 
     private static void WriteSolution(
         MigrationState state, string sharedOut, string? androidOut, string? iosOut, string appName,
-        XamarinProjectInfo? android, XamarinProjectInfo? ios, bool single)
+        XamarinProjectInfo? android, XamarinProjectInfo? ios, bool single, List<XamarinProjectInfo> libraries)
     {
         var sb = new StringBuilder();
         sb.AppendLine("<Solution>");
         sb.AppendLine($"  <Project Path=\"{appName}/{appName}.csproj\" />");
+        foreach (var library in libraries)
+            sb.AppendLine($"  <Project Path=\"{library.Name}/{library.Name}.csproj\" />");
         if (!single)
         {
             if (android is not null && androidOut is not null)
@@ -730,6 +912,18 @@ public static class XamarinMigrator
             state.AddGap(new XamarinMigrationGap("Modernize", "ObsoleteApis", "C# files",
                 $"{state.ObsoleteApis.Count} use(s) of Xamarin APIs that still compile in MAUI but are obsolete. They were left unchanged on purpose.",
                 "Optional, after the app runs: move to the MAUI replacements.\n\n" + lines));
+        }
+
+        if (state.CompatibilityRenderers.Count > 0)
+        {
+            var lines = string.Join("\n", state.CompatibilityRenderers.Select(f => $"- `{f}`"));
+            state.AddGap(new XamarinMigrationGap("Modernize", "CompatibilityRenderers", "C# files",
+                "These custom renderers derive from a renderer base class MAUI still ships, so they were kept as compatibility renderers (`[assembly: ExportRenderer]` became a `ConfigureMauiHandlers` registration). They build and run, but renderers are legacy.",
+                "On Android, MAUI's `Frame` consumes touches, so a renderer that listens to `Touch` gets no events when its view contains a `<Frame>`. "
+                + (state.FramesReplaced.Count > 0
+                    ? "Frames inside these views were replaced with `Border` (Xamarin padding / corner defaults kept; shadows dropped) in: " + string.Join(", ", state.FramesReplaced.Select(f => $"`{f}`")) + ". Check they still look right.\n\n"
+                    : "Replace such a `Frame` with a `Border` (`StrokeShape=\"RoundRectangle <CornerRadius>\"`, `StrokeThickness=\"0\"`).\n\n")
+                + "Optional: port each one to a MAUI handler (or a `Mapper.AppendToMapping` customization).\n\n" + lines));
         }
 
         if (state.DependencyServiceFiles.Count > 0)
@@ -840,7 +1034,9 @@ public static class XamarinMigrator
         var raised = Regex.Replace(manifest, @"(android:minSdkVersion="")([0-9]+)("")", m =>
             CompareVersions(m.Groups[2].Value, AndroidMinVersion) < 0 ? m.Groups[1].Value + AndroidMinVersion.Split('.')[0] + m.Groups[3].Value : m.Value);
         // Without targetSdkVersion, .NET for Android targets the TFM's API level (as MAUI templates do).
-        return Regex.Replace(raised, @"\s+android:targetSdkVersion=""[0-9]+""", "");
+        var untargeted = Regex.Replace(raised, @"\s+android:targetSdkVersion=""[0-9]+""", "");
+        // The project's ApplicationId (taken from this attribute) is the only package name; a manifest value would override it.
+        return Regex.Replace(untargeted, @"(<manifest\b[^>]*?)\s+package=""[^""]*""", "$1");
     }
 
     private static (byte[] Bytes, string Text, bool Bom) ReadText(string path)

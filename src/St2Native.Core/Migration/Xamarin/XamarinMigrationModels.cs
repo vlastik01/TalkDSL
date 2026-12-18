@@ -24,7 +24,22 @@ public sealed record XamarinProjectInfo(
     string Name,
     string ProjectFile,
     string Directory,
-    IReadOnlyList<XamarinPackageReference> Packages);
+    IReadOnlyList<XamarinPackageReference> Packages)
+{
+    /// <summary>Full paths of the <c>.csproj</c> files this project references.</summary>
+    public IReadOnlyList<string> ProjectReferences { get; init; } = [];
+
+    /// <summary>Unit / UI test project or device test runner.</summary>
+    public bool IsTest { get; init; }
+
+    /// <summary>iOS app extension (autofill, share, widget, …), not an app head.</summary>
+    public bool IsAppExtension { get; init; }
+
+    /// <summary>Has a source file calling <c>LoadApplication(</c>, i.e. it starts the Forms app.</summary>
+    public bool StartsFormsApp { get; init; }
+
+    public bool IsSdkStyle { get; init; }
+}
 
 public sealed record XamarinPackageReference(string Id, string? Version);
 

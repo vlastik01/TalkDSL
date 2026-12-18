@@ -15,15 +15,48 @@ public static class XamarinProjectScanner
             var text = File.ReadAllText(csproj);
             var packages = ReadPackages(csproj, text);
             var kind = Classify(text, packages);
-            projects.Add(new XamarinProjectInfo(
-                kind,
-                Path.GetFileNameWithoutExtension(csproj),
-                csproj,
-                Path.GetDirectoryName(csproj)!,
-                packages));
+            var dir = Path.GetDirectoryName(csproj)!;
+            var name = Path.GetFileNameWithoutExtension(csproj);
+            projects.Add(new XamarinProjectInfo(kind, name, csproj, dir, packages)
+            {
+                ProjectReferences = ReadProjectReferences(dir, text),
+                IsTest = IsTestProject(name, packages),
+                IsAppExtension = Contains(text, IosAppExtensionProjectType),
+                StartsFormsApp = kind is XamarinProjectKind.Android or XamarinProjectKind.iOS
+                    && EnumerateFiles(dir, "*.cs").Any(f => File.ReadAllText(f).Contains("LoadApplication(", StringComparison.Ordinal)),
+                IsSdkStyle = Contains(text, "<Project Sdk="),
+            });
         }
 
         return projects;
+    }
+
+    private const string IosAppExtensionProjectType = "EE2C853D-36AF-4FDB-B1AD-8E90477E2198";
+
+    private static readonly string[] TestPackagePrefixes =
+        ["xunit", "NUnit", "MSTest.", "Microsoft.NET.Test.Sdk", "Xamarin.UITest"];
+
+    private static bool IsTestProject(string name, IReadOnlyList<XamarinPackageReference> packages) =>
+        packages.Any(p => TestPackagePrefixes.Any(t => p.Id.StartsWith(t, StringComparison.OrdinalIgnoreCase)))
+        || name.EndsWith("Tests", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith(".Test", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("TestRunner", StringComparison.OrdinalIgnoreCase);
+
+    private static IReadOnlyList<string> ReadProjectReferences(string dir, string text)
+    {
+        try
+        {
+            return XDocument.Parse(text).Descendants()
+                .Where(e => e.Name.LocalName == "ProjectReference")
+                .Select(e => (string?)e.Attribute("Include"))
+                .Where(i => !string.IsNullOrWhiteSpace(i))
+                .Select(i => Path.GetFullPath(Path.Combine(dir, i!.Replace('\\', Path.DirectorySeparatorChar))))
+                .ToList();
+        }
+        catch (System.Xml.XmlException)
+        {
+            return [];
+        }
     }
 
     public static IEnumerable<string> EnumerateFiles(string root, string pattern)

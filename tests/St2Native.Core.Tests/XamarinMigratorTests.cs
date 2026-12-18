@@ -155,6 +155,9 @@ public sealed class XamarinMigratorTests : IDisposable
         var manifest = File.ReadAllText(Path.Combine(SharedOut(r), "Platforms/Android/AndroidManifest.xml"));
         Assert.Contains("android:minSdkVersion=\"24\"", manifest);
         Assert.DoesNotContain("targetSdkVersion", manifest);
+        Assert.DoesNotContain("package=", manifest);
+        Assert.Contains("android:versionName=\"1.2\">", manifest);
+        Assert.Contains("<ApplicationId>com.contoso.notes</ApplicationId>", File.ReadAllText(Path.Combine(SharedOut(r), "Contoso.Notes.csproj")));
 
         var assemblyInfo = File.ReadAllText(Path.Combine(SharedOut(r), "Platforms/Android/Properties/AssemblyInfo.cs"));
         Assert.DoesNotContain("AssemblyTitle", assemblyInfo);
@@ -309,6 +312,159 @@ namespace Demo
         Assert.Contains("Contoso.Notes.iOS/Contoso.Notes.iOS.csproj", slnx);
     }
 
+    private void AddProject(string name, string csproj, params (string File, string Content)[] files)
+    {
+        var dir = Src(name);
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, name + ".csproj"), csproj);
+        foreach (var (file, content) in files)
+            File.WriteAllText(Path.Combine(dir, file), content);
+    }
+
+    private const string LegacyIosProject = """
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <ProjectTypeGuids>{0};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Xamarin.Forms" Version="5.0.0.2612" />
+    {1}
+  </ItemGroup>
+  <Import Project="$(MSBuildExtensionsPath)\Xamarin\iOS\Xamarin.iOS.CSharp.targets" />
+</Project>
+""";
+
+    [Theory]
+    [InlineData(XamarinProjectLayout.SingleProject)]
+    [InlineData(XamarinProjectLayout.MultiProject)]
+    public void Heads_skip_test_runners_and_app_extensions_and_libraries_are_copied(XamarinProjectLayout layout)
+    {
+        AddProject("Contoso.Notes.Core", """
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+  </PropertyGroup>
+</Project>
+""", ("Clock.cs", "namespace Contoso.Notes.Core { public static class Clock { } }"));
+        var sharedProject = Src("Contoso.Notes/Contoso.Notes.csproj");
+        File.WriteAllText(sharedProject, File.ReadAllText(sharedProject).Replace("</Project>",
+            "  <ItemGroup>\n    <ProjectReference Include=\"..\\Contoso.Notes.Core\\Contoso.Notes.Core.csproj\" />\n  </ItemGroup>\n</Project>"));
+        AddProject("Contoso.Notes.iOS.Extension",
+            LegacyIosProject.Replace("{0}", "{EE2C853D-36AF-4FDB-B1AD-8E90477E2198}").Replace("{1}", ""));
+        AddProject("Contoso.Notes.A.TestRunner.iOS",
+            LegacyIosProject.Replace("{0}", "{FEACFBD2-3405-455C-9665-78FE426C6842}").Replace("{1}", "<PackageReference Include=\"xunit\" Version=\"2.4.1\" />"),
+            ("AppDelegate.cs", "class AppDelegate { void Go() { LoadApplication(null); } }"));
+
+        var r = Migrate(layout);
+
+        var iosEntries = r.Files.Where(f => f.SourcePath?.Contains(".iOS", StringComparison.Ordinal) == true).ToList();
+        Assert.NotEmpty(iosEntries);
+        Assert.All(iosEntries, f => Assert.StartsWith("Contoso.Notes.iOS/", f.SourcePath));
+        Assert.Contains(r.Gaps, g => g.Category == "Project" && g.Subject == "Contoso.Notes.A.TestRunner.iOS" && g.Message.StartsWith("Test project"));
+        Assert.Contains(r.Gaps, g => g.Category == "Project" && g.Subject == "Contoso.Notes.iOS.Extension" && g.Message.StartsWith("iOS app extension"));
+        Assert.DoesNotContain(r.Gaps, g => g.Subject == "Contoso.Notes.Core");
+
+        Assert.True(File.Exists(Path.Combine(r.OutputDirectory, "Contoso.Notes.Core/Clock.cs")));
+        Assert.Equal(File.ReadAllBytes(Src("Contoso.Notes.Core/Contoso.Notes.Core.csproj")),
+            File.ReadAllBytes(Path.Combine(r.OutputDirectory, "Contoso.Notes.Core/Contoso.Notes.Core.csproj")));
+        Assert.Contains("Contoso.Notes.Core/Contoso.Notes.Core.csproj", File.ReadAllText(r.SolutionPath));
+        Assert.Contains("<ProjectReference Include=\"..\\Contoso.Notes.Core\\Contoso.Notes.Core.csproj\" />",
+            File.ReadAllText(Path.Combine(SharedOut(r), "Contoso.Notes.csproj")));
+    }
+
+    [Theory]
+    [InlineData(XamarinProjectLayout.SingleProject)]
+    [InlineData(XamarinProjectLayout.MultiProject)]
+    public void Renderers_on_bases_maui_still_ships_are_kept_and_registered(XamarinProjectLayout layout)
+    {
+        File.WriteAllText(Src("Contoso.Notes/PressableView.cs"),
+            "using Xamarin.Forms;\n\nnamespace Contoso.Notes.Controls\n{\n    public class PressableView : ContentView { }\n}\n");
+        File.WriteAllText(Src("Contoso.Notes.Android/PressableViewRenderer.cs"), """
+using Android.Content;
+using Xamarin.Forms;
+using Xamarin.Forms.Platform.Android;
+using Contoso.Notes.Controls;
+using Contoso.Notes.Droid;
+
+[assembly: ExportRenderer(typeof(PressableView), typeof(PressableViewRenderer))]
+namespace Contoso.Notes.Droid
+{
+    public class PressableViewRenderer : VisualElementRenderer<PressableView>
+    {
+        public PressableViewRenderer(Context context) : base(context) { }
+    }
+}
+""");
+        File.WriteAllText(Src("Contoso.Notes.iOS/PressableViewRenderer.cs"), """
+using Xamarin.Forms;
+using Xamarin.Forms.Platform.iOS;
+using Contoso.Notes.Controls;
+
+[assembly: ExportRenderer(typeof(PressableView), typeof(Contoso.Notes.iOS.PressableViewRenderer))]
+namespace Contoso.Notes.iOS
+{
+    public class PressableViewRenderer : VisualElementRenderer<PressableView> { }
+}
+""");
+
+        var r = Migrate(layout);
+
+        var android = r.Files.Single(f => f.SourcePath == "Contoso.Notes.Android/PressableViewRenderer.cs");
+        Assert.Equal(MigrationFileAction.Converted, android.Action);
+        var text = File.ReadAllText(Path.Combine(r.OutputDirectory, android.OutputPath));
+        Assert.DoesNotContain("ExportRenderer", text);
+        Assert.DoesNotContain("Xamarin", text);
+        Assert.Contains("using Microsoft.Maui.Controls.Handlers.Compatibility;", text);
+        Assert.Contains("public class PressableViewRenderer : VisualElementRenderer<PressableView>", text);
+        Assert.Equal(MigrationFileAction.Converted, r.Files.Single(f => f.SourcePath == "Contoso.Notes.iOS/PressableViewRenderer.cs").Action);
+        Assert.DoesNotContain(r.Gaps, g => g.Subject == "PressableViewRenderer");
+        Assert.Contains(r.Gaps, g => g.Subject == "CompatibilityRenderers");
+        Assert.Contains(r.Gaps, g => g.Subject == "RoundedEntryRenderer");
+
+        var androidRegistration = "builder.ConfigureMauiHandlers(handlers => handlers.AddHandler(typeof(global::Contoso.Notes.Controls.PressableView), typeof(global::Contoso.Notes.Droid.PressableViewRenderer)));";
+        var iosRegistration = "builder.ConfigureMauiHandlers(handlers => handlers.AddHandler(typeof(global::Contoso.Notes.Controls.PressableView), typeof(global::Contoso.Notes.iOS.PressableViewRenderer)));";
+        var startup = string.Join("\n", Directory.GetFiles(r.OutputDirectory, "*.cs", SearchOption.AllDirectories)
+            .Where(f => Path.GetFileName(f) is "MauiProgram.cs" or "MainApplication.cs" or "AppDelegate.cs")
+            .Select(File.ReadAllText));
+        Assert.Contains(androidRegistration, startup);
+        Assert.Contains(iosRegistration, startup);
+        if (layout == XamarinProjectLayout.SingleProject)
+        {
+            var program = File.ReadAllText(Path.Combine(SharedOut(r), "MauiProgram.cs"));
+            var androidBlock = program.IndexOf("#if ANDROID", StringComparison.Ordinal);
+            Assert.InRange(program.IndexOf(androidRegistration, StringComparison.Ordinal), androidBlock + 1,
+                program.IndexOf("#endif", androidBlock, StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void Packages_config_facades_and_orphaned_dependencies_are_not_carried_over()
+    {
+        var android = Src("Contoso.Notes.Android/Contoso.Notes.Android.csproj");
+        File.WriteAllText(android, File.ReadAllText(android).Replace("</Project>", """
+  <ItemGroup>
+    <PackageReference Include="System.Collections" Version="4.3.0" />
+    <PackageReference Include="Microsoft.Bcl.Build" Version="1.0.21" />
+    <PackageReference Include="Acr.UserDialogs" Version="7.1.0.514" />
+    <PackageReference Include="AndHUD" Version="1.4.3" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="System.Reactive" Version="5.0.0" />
+  </ItemGroup>
+</Project>
+"""));
+
+        var r = Migrate();
+
+        var csproj = File.ReadAllText(Path.Combine(SharedOut(r), "Contoso.Notes.csproj"));
+        foreach (var dropped in new[] { "System.Collections", "Microsoft.Bcl.Build", "Acr.UserDialogs", "AndHUD" })
+            Assert.DoesNotContain($"\"{dropped}\"", csproj);
+        Assert.Contains("\"System.Reactive\"", csproj);
+        Assert.Equal(1, csproj.Split("\"Newtonsoft.Json\"").Length - 1);
+        Assert.Single(r.Gaps, g => g.Category == "Package" && g.Subject == "Acr.UserDialogs");
+        Assert.DoesNotContain(r.Gaps, g => g.Subject == "AndHUD");
+    }
+
     [Fact]
     public void Gaps_are_written_for_packages_and_unmigrated_projects()
     {
@@ -405,6 +561,93 @@ namespace Demo
         Assert.Equal(
             [(2, "`<Frame>`"), (3, "`CenterAndExpand`"), (5, "`<ListView>`"), (7, "`<ViewCell>`")],
             found.Select(f => (f.Line, f.Message[..f.Message.IndexOf(" still", StringComparison.Ordinal)])).ToList());
+    }
+
+    [Fact]
+    public void Xaml_rewrite_renames_properties_removed_in_maui()
+    {
+        var (text, _) = XamarinXamlRewriter.Rewrite("""
+<TabbedPage xmlns="http://xamarin.com/schemas/2014/forms" xmlns:views="clr-namespace:Demo.Views" Icon="tabs.png">
+    <TabbedPage.Resources>
+        <Style x:Key="Round" TargetType="Button">
+            <Setter Property="BorderRadius" Value="8" />
+        </Style>
+        <Style x:Key="Card" TargetType="views:Card">
+            <Setter Property="BorderRadius" Value="8" />
+        </Style>
+        <Style TargetType="{x:Type Button}">
+            <Setter Property="BorderRadius" Value="2" />
+        </Style>
+    </TabbedPage.Resources>
+    <TabbedPage.ToolbarItems>
+        <ToolbarItem Text="Add" Icon="add.png" />
+        <ToolbarItem Text="Settings"><ToolbarItem.Icon>gear.png</ToolbarItem.Icon></ToolbarItem>
+    </TabbedPage.ToolbarItems>
+    <views:IconButton><views:IconButton.Icon>x.png</views:IconButton.Icon></views:IconButton>
+    <views:CatalogView
+        Title="Catalog"
+        Icon="catalog.png" />
+    <views:IconButton Icon="star.png" BorderRadius="4" />
+    <Button Text="Go" BorderRadius="4" />
+</TabbedPage>
+""", new HashSet<string> { "CatalogView" });
+
+        Assert.NotNull(text);
+        Assert.Contains("TabbedPage xmlns=\"http://schemas.microsoft.com/dotnet/2021/maui\" xmlns:views=\"clr-namespace:Demo.Views\" IconImageSource=\"tabs.png\"", text);
+        Assert.Contains("<Setter Property=\"CornerRadius\" Value=\"8\" />\n        </Style>\n        <Style x:Key=\"Card\"", text);
+        Assert.Contains("<Style x:Key=\"Card\" TargetType=\"views:Card\">\n            <Setter Property=\"BorderRadius\"", text);
+        Assert.Contains("<ToolbarItem Text=\"Add\" IconImageSource=\"add.png\" />", text);
+        Assert.Contains("<Style TargetType=\"{x:Type Button}\">\n            <Setter Property=\"CornerRadius\" Value=\"2\" />", text);
+        Assert.Contains("<ToolbarItem.IconImageSource>gear.png</ToolbarItem.IconImageSource>", text);
+        Assert.Contains("<views:IconButton.Icon>x.png</views:IconButton.Icon>", text);
+        Assert.Contains("Title=\"Catalog\"\n        IconImageSource=\"catalog.png\" />", text);
+        Assert.Contains("<views:IconButton Icon=\"star.png\" BorderRadius=\"4\" />", text);
+        Assert.Contains("<Button Text=\"Go\" CornerRadius=\"4\" />", text);
+    }
+
+    [Fact]
+    public void Frames_inside_renderer_hosts_become_borders()
+    {
+        const string xaml = """
+<Grid>
+    <c:PressableView Pressed="OnPressed">
+        <Frame CornerRadius="20"
+               BackgroundColor="Transparent"
+               IsClippedToBounds="true"
+               Padding="0">
+            <Label Text="Press Me" />
+        </Frame>
+    </c:PressableView>
+    <c:PressableView>
+        <Frame BorderColor="Red" HasShadow="True"><Frame.GestureRecognizers /></Frame>
+    </c:PressableView>
+    <c:PressableView><Frame x:Name="Named" /></c:PressableView>
+    <Frame CornerRadius="3" />
+</Grid>
+""";
+        var (text, replaced) = XamarinXamlRewriter.ReplaceFramesInside(xaml, ["PressableView"]);
+
+        Assert.Equal(2, replaced);
+        Assert.Equal(xaml.Split('\n').Length, text.Split('\n').Length);
+        Assert.Contains("""
+        <Border StrokeShape="RoundRectangle 20"
+               BackgroundColor="Transparent"
+               StrokeThickness="0"
+               Padding="0">
+            <Label Text="Press Me" />
+        </Border>
+""", text);
+        Assert.Contains("<Border StrokeShape=\"RoundRectangle 5\" Padding=\"20\" Stroke=\"Red\"><Border.GestureRecognizers /></Border>", text);
+        Assert.Contains("<c:PressableView><Frame x:Name=\"Named\" /></c:PressableView>", text);
+        Assert.Contains("    <Frame CornerRadius=\"3\" />", text);
+    }
+
+    [Fact]
+    public void CSharp_rewriter_maps_android_support_usings_to_androidx()
+    {
+        const string source = "using Android.Support.V7.App;\nusing Android.Support.V4.Content;\nusing Android.Support.Design.Widget;\n\nclass A { }\n";
+        var report = XamarinCSharpRewriter.Rewrite(source, new XamarinCSharpContext(XamarinProjectKind.Android, "Demo", new Dictionary<string, string>()));
+        Assert.Equal("using AndroidX.AppCompat.App;\nusing AndroidX.Core.Content;\nusing Android.Support.Design.Widget;\n\nclass A { }\n", report.NewText);
     }
 
     [XamarinBuildFact]

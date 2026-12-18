@@ -10,7 +10,11 @@ namespace St2Native.Core.Migration.Xamarin;
 public sealed class XamarinCSharpFileReport
 {
     public string? NewText { get; set; }
+    /// <summary>Renderer / effect that cannot be ported automatically (excluded from the build).</summary>
     public bool IsRendererOrEffect { get; set; }
+
+    /// <summary>Renderer kept as a MAUI compatibility renderer; register these in <c>ConfigureMauiHandlers</c>.</summary>
+    public List<(string View, string Renderer)> HandlerRegistrations { get; } = new();
     public bool IsAndroidActivity { get; set; }
     public bool IsIosAppDelegate { get; set; }
     public bool DeclaresAndroidApplication { get; set; }
@@ -34,6 +38,17 @@ public sealed record XamarinCSharpContext(
 /// </summary>
 public static class XamarinCSharpRewriter
 {
+    /// <summary>Android Support → AndroidX namespaces whose packages MAUI already references.</summary>
+    private static readonly Dictionary<string, string> AndroidSupportNamespaces = new(StringComparer.Ordinal)
+    {
+        ["Android.Support.V7.App"] = "AndroidX.AppCompat.App",
+        ["Android.Support.V7.Widget"] = "AndroidX.AppCompat.Widget",
+        ["Android.Support.V4.App"] = "AndroidX.Core.App",
+        ["Android.Support.V4.Content"] = "AndroidX.Core.Content",
+        ["Android.Support.V4.View"] = "AndroidX.Core.View",
+        ["Android.Support.V4.Widget"] = "AndroidX.Core.Widget",
+    };
+
     private static readonly Dictionary<string, string> EssentialsNamespaces = new(StringComparer.Ordinal)
     {
         ["Platform"] = "Microsoft.Maui.ApplicationModel",
@@ -110,6 +125,14 @@ public static class XamarinCSharpRewriter
 
     private static readonly string[] RendererBaseSuffixes = ["Renderer", "PlatformEffect", "ViewRenderer"];
 
+    /// <summary>Renderer base classes that still ship in <c>Microsoft.Maui.Controls.Handlers.Compatibility</c> (MAUI 11).</summary>
+    private static readonly string[] CompatibilityRendererBases = ["VisualElementRenderer", "ViewRenderer"];
+
+    private static readonly string[] IosOnlyCompatibilityRendererBases = ["PageRenderer", "TabbedRenderer", "NavigationRenderer"];
+
+    private static readonly string[] CompatibilityNamespaces =
+        ["Microsoft.Maui.Controls.Handlers.Compatibility", "Microsoft.Maui.Controls.Platform"];
+
     public static XamarinCSharpFileReport Rewrite(string text, XamarinCSharpContext context)
     {
         var report = new XamarinCSharpFileReport();
@@ -119,8 +142,10 @@ public static class XamarinCSharpRewriter
 
         report.Namespace = root.DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString();
         DetectRenderersAndAttributes(root, context, report);
-        if (report.IsRendererOrEffect)
+        var exportRenderers = report.IsRendererOrEffect ? PortableExportRenderers(root, context) : null;
+        if (report.IsRendererOrEffect && exportRenderers is null)
             return report;
+        report.IsRendererOrEffect = false;
 
         var hadForms = root.Usings.Any(u => u.Name?.ToString() is { } n && (n == "Xamarin.Forms" || n.StartsWith("Xamarin.Forms.", StringComparison.Ordinal)))
                        || text.Contains("Xamarin.Forms.", StringComparison.Ordinal);
@@ -134,7 +159,12 @@ public static class XamarinCSharpRewriter
 
         RewriteBaseTypes(root, report, changes, required);
         RemoveFormsStartupStatements(root, source, report, changes);
-        RewriteUsings(root, source, identifiers, changes);
+        RewriteUsings(root, source, identifiers, changes, renderer: exportRenderers is not null);
+        foreach (var (attributeList, view, renderer) in exportRenderers ?? [])
+        {
+            changes.Add(RemoveWholeLine(source, attributeList));
+            report.HandlerRegistrations.Add((QualifyDeclared(view, root, context), QualifyDeclared(renderer, root, context)));
+        }
         RewriteQualifiedPrefixes(root, changes);
         RewriteColors(root, report, changes, required, hadForms);
         CollectGapsAndObsoleteApis(root, report);
@@ -227,6 +257,55 @@ public static class XamarinCSharpRewriter
         }
     }
 
+    /// <summary>
+    /// The file's <c>[assembly: ExportRenderer]</c> lists when every renderer in it derives from a base class MAUI 11 still ships
+    /// (and it exports nothing else); otherwise null, and the file is excluded from the build.
+    /// </summary>
+    private static List<(AttributeListSyntax List, string View, string Renderer)>? PortableExportRenderers(CompilationUnitSyntax root, XamarinCSharpContext context)
+    {
+        if (context.ProjectKind is not (XamarinProjectKind.Android or XamarinProjectKind.iOS))
+            return null;
+        var portableBases = context.ProjectKind == XamarinProjectKind.iOS
+            ? [.. CompatibilityRendererBases, .. IosOnlyCompatibilityRendererBases]
+            : CompatibilityRendererBases;
+
+        var exports = new List<(AttributeListSyntax, string, string)>();
+        foreach (var list in root.AttributeLists.Where(a => a.Target?.Identifier.ValueText == "assembly"))
+        {
+            var names = list.Attributes.Select(a => LastIdentifier(a.Name)).ToList();
+            if (names.Any(n => n.StartsWith("Export", StringComparison.Ordinal) && n is not ("ExportRenderer" or "ExportRendererAttribute")))
+                return null;
+            if (!names.Any(n => n is "ExportRenderer" or "ExportRendererAttribute"))
+                continue;
+            if (list.Attributes.Count != 1 || list.Attributes[0].ArgumentList?.Arguments is not { Count: 2 } args
+                || args[0].Expression is not TypeOfExpressionSyntax view || args[1].Expression is not TypeOfExpressionSyntax renderer)
+                return null;
+            exports.Add((list, view.Type.ToString(), renderer.Type.ToString()));
+        }
+
+        foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+        {
+            var bases = cls.BaseList?.Types.Select(t => LastIdentifier(t.Type)).ToList() ?? [];
+            if (bases.Any(b => RendererBaseSuffixes.Any(s => b.EndsWith(s, StringComparison.Ordinal)) && !portableBases.Contains(b)))
+                return null;
+        }
+
+        return exports;
+    }
+
+    /// <summary><c>global::</c>-qualified name when the type is declared in this file or the app; otherwise as written.</summary>
+    private static string QualifyDeclared(string type, CompilationUnitSyntax root, XamarinCSharpContext context)
+    {
+        var simple = type.Split('.')[^1];
+        var local = root.DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault(c => c.Identifier.ValueText == simple);
+        if (local is not null)
+        {
+            var ns = local.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString();
+            return "global::" + (ns is null ? simple : $"{ns}.{simple}");
+        }
+        return context.DeclaredTypes.TryGetValue(simple, out var full) ? "global::" + full : type;
+    }
+
     private static void RewriteBaseTypes(CompilationUnitSyntax root, XamarinCSharpFileReport report, List<TextChange> changes, SortedSet<string> required)
     {
         foreach (var baseType in root.DescendantNodes().OfType<SimpleBaseTypeSyntax>())
@@ -285,7 +364,7 @@ public static class XamarinCSharpRewriter
         }
     }
 
-    private static void RewriteUsings(CompilationUnitSyntax root, SourceText source, HashSet<string> identifiers, List<TextChange> changes)
+    private static void RewriteUsings(CompilationUnitSyntax root, SourceText source, HashSet<string> identifiers, List<TextChange> changes, bool renderer)
     {
         foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
         {
@@ -293,7 +372,9 @@ public static class XamarinCSharpRewriter
             if (name is null)
                 continue;
 
-            var targets = MapNamespace(name, identifiers);
+            var targets = renderer && name is "Xamarin.Forms.Platform.Android" or "Xamarin.Forms.Platform.iOS"
+                ? CompatibilityNamespaces
+                : MapNamespace(name, identifiers);
             if (targets is null)
                 continue;
 
@@ -320,6 +401,8 @@ public static class XamarinCSharpRewriter
             return needed.Count > 0 ? needed : ["Microsoft.Maui.ApplicationModel"];
         }
 
+        if (AndroidSupportNamespaces.TryGetValue(name, out var androidX))
+            return [androidX];
         if (name is "Xamarin.Forms.Platform.Android" or "Xamarin.Forms.Platform.iOS")
             return ["Microsoft.Maui"];
         if (name == "Xamarin.Forms")
