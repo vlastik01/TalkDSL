@@ -175,9 +175,9 @@
         </tbody>
       </table>
       <p>
-        Emitted C# methods include <code>#line</code> directives pointing back to the originating <code>.talk</code> /
-        <code>.st</code> source file and line so every <code>TDSL001</code>–<code>TDSL004</code> diagnostic maps
-        directly back to TalkDSL source spans. Unit and verifier tests live in
+        In the default <code>Existing</code> emission mode, emitted C# methods include <code>#line</code> directives
+        pointing back to the originating <code>.st</code> source file and line so every
+        <code>TDSL001</code>–<code>TDSL004</code> diagnostic maps directly back to TalkDSL source. Unit and verifier tests live in
         <code>tests/St2Native.Core.Tests/TalkDslGuardrailAnalyzerTests.cs</code> (using
         <code>Microsoft.CodeAnalysis.CSharp.Testing</code>).
       </p>

@@ -18,6 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\St2Native.Core\St2Native.Core.csproj" />
+    <ProjectReference Include="..\..\src\MigrationDashboard.ViewModels\MigrationDashboard.ViewModels.csproj" />
   </ItemGroup>
   <!-- App tests live in {App}-TalkDSL/Tests inside a git repo cloned next to TalkDSL. -->
   <Target Name="IncludeSiblingAppTests" BeforeTargets="CoreCompile">

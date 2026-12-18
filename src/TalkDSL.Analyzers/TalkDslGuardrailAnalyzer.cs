@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace St2Native.Core.Analyzers;
+namespace TalkDSL.Analyzers;
 
 /// <summary>
 /// Roslyn IOperation diagnostic analyzer enforcing TalkDSL guardrails TDSL001–TDSL004:
@@ -91,7 +91,11 @@ public sealed class TalkDslGuardrailAnalyzer : DiagnosticAnalyzer
         "PricingEngineExports",
         "DotNetVault",
         "LocalSyncQueue",
-        "Program"
+        "Program",
+        "AppIrUnit",
+        "AppIrOptional",
+        "AppIrResult",
+        "AppIrErrorKind"
     };
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(
@@ -700,9 +704,7 @@ public sealed class TalkDslGuardrailAnalyzer : DiagnosticAnalyzer
     private static bool IsTrustedRuntimeType(INamedTypeSymbol? type)
     {
         if (type is null) return false;
-        if (TrustedRuntimeClassNames.Contains(type.Name)) return true;
-        if (type.Name.StartsWith("AppIr", StringComparison.Ordinal)) return true;
-        return false;
+        return TrustedRuntimeClassNames.Contains(type.Name);
     }
 
     private static bool IsSystemReflectionNamespace(INamespaceSymbol? ns)

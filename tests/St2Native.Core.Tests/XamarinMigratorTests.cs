@@ -1,0 +1,401 @@
+using System.Diagnostics;
+using St2Native.Core.Migration.Xamarin;
+using Xunit;
+
+namespace St2Native.Core.Tests;
+
+public sealed class XamarinMigratorTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "xamarin-migrator-" + Guid.NewGuid().ToString("N"));
+    private readonly string _source;
+
+    public XamarinMigratorTests()
+    {
+        _source = Path.Combine(_root, "src");
+        XamarinFixture.WriteTo(_source);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private XamarinMigrationResult Migrate(XamarinProjectLayout layout = XamarinProjectLayout.SingleProject, string outName = "out") =>
+        XamarinMigrator.Migrate(_source, Path.Combine(_root, outName), new XamarinMigrationOptions(layout));
+
+    private static string SharedOut(XamarinMigrationResult r) => Path.Combine(r.OutputDirectory, XamarinFixture.AppName);
+
+    private string Src(string relative) => Path.Combine(_source, relative);
+
+    private static string[] NonUsingLines(string text) =>
+        text.Replace("\r\n", "\n").Split('\n').Where(l => !l.TrimStart().StartsWith("using ", StringComparison.Ordinal)).ToArray();
+
+    [Fact]
+    public void Scanner_classifies_shared_heads_and_other_projects()
+    {
+        var projects = XamarinProjectScanner.Scan(_source);
+        Assert.Equal(XamarinProjectKind.Shared, projects.Single(p => p.Name == "Contoso.Notes").Kind);
+        Assert.Equal(XamarinProjectKind.Android, projects.Single(p => p.Name == "Contoso.Notes.Android").Kind);
+        Assert.Equal(XamarinProjectKind.iOS, projects.Single(p => p.Name == "Contoso.Notes.iOS").Kind);
+        Assert.Equal(XamarinProjectKind.Other, projects.Single(p => p.Name == "Contoso.Notes.UITests").Kind);
+    }
+
+    [Theory]
+    [InlineData(XamarinProjectLayout.SingleProject)]
+    [InlineData(XamarinProjectLayout.MultiProject)]
+    public void ViewModels_are_unchanged_except_usings(XamarinProjectLayout layout)
+    {
+        var r = Migrate(layout);
+        foreach (var rel in new[] { "ViewModels/BaseViewModel.cs", "ViewModels/MainViewModel.cs", "Services/IGreetingService.cs", "Models/Note.cs" })
+        {
+            var before = File.ReadAllText(Src(Path.Combine(XamarinFixture.AppName, rel)));
+            var after = File.ReadAllText(Path.Combine(SharedOut(r), rel));
+            Assert.Equal(NonUsingLines(before), NonUsingLines(after));
+        }
+
+        var vm = File.ReadAllText(Path.Combine(SharedOut(r), "ViewModels/MainViewModel.cs"));
+        Assert.Contains("using Microsoft.Maui.Controls;", vm);
+        Assert.Contains("using Microsoft.Maui.Storage;", vm);
+        Assert.DoesNotContain("Xamarin", vm);
+    }
+
+    [Fact]
+    public void Untouched_files_are_copied_byte_for_byte()
+    {
+        var r = Migrate();
+        var shared = SharedOut(r);
+        Assert.Equal(File.ReadAllBytes(Src("Contoso.Notes/Models/Note.cs")), File.ReadAllBytes(Path.Combine(shared, "Models/Note.cs")));
+        Assert.Equal(File.ReadAllBytes(Src("Contoso.Notes/Fonts/OpenSans-Regular.ttf")), File.ReadAllBytes(Path.Combine(shared, "Fonts/OpenSans-Regular.ttf")));
+        Assert.Equal(File.ReadAllBytes(Src("Contoso.Notes.Android/Resources/mipmap-hdpi/icon.png")),
+            File.ReadAllBytes(Path.Combine(shared, "Platforms/Android/Resources/mipmap-hdpi/icon.png")));
+        Assert.Contains(r.Files, f => f.Action == MigrationFileAction.Copied && f.SourcePath == "Contoso.Notes/Models/Note.cs");
+    }
+
+    [Fact]
+    public void Source_folder_is_never_modified()
+    {
+        var before = Snapshot(_source);
+        Migrate();
+        Migrate(XamarinProjectLayout.MultiProject, "out-multi");
+        Assert.Equal(before, Snapshot(_source));
+    }
+
+    [Theory]
+    [InlineData(XamarinProjectLayout.SingleProject)]
+    [InlineData(XamarinProjectLayout.MultiProject)]
+    public void Xaml_uses_maui_namespace(XamarinProjectLayout layout)
+    {
+        var r = Migrate(layout);
+        foreach (var xaml in Directory.EnumerateFiles(r.OutputDirectory, "*.xaml", SearchOption.AllDirectories))
+        {
+            var text = File.ReadAllText(xaml);
+            Assert.Contains("xmlns=\"http://schemas.microsoft.com/dotnet/2021/maui\"", text);
+            Assert.DoesNotContain("xamarin.com/schemas", text);
+        }
+    }
+
+    [Theory]
+    [InlineData(XamarinProjectLayout.SingleProject)]
+    [InlineData(XamarinProjectLayout.MultiProject)]
+    public void CSharp_has_no_Xamarin_Forms_references(XamarinProjectLayout layout)
+    {
+        var r = Migrate(layout);
+        var excluded = r.Files.Where(f => f.Action == MigrationFileAction.ExcludedFromBuild)
+            .Select(f => Path.GetFullPath(Path.Combine(r.OutputDirectory, f.OutputPath)))
+            .ToHashSet();
+        Assert.NotEmpty(excluded);
+        foreach (var cs in Directory.EnumerateFiles(r.OutputDirectory, "*.cs", SearchOption.AllDirectories))
+        {
+            if (excluded.Contains(Path.GetFullPath(cs)))
+                continue;
+            var text = File.ReadAllText(cs);
+            Assert.False(text.Contains("Xamarin.Forms", StringComparison.Ordinal), $"{cs} still references Xamarin.Forms");
+            Assert.False(text.Contains("Xamarin.Essentials", StringComparison.Ordinal), $"{cs} still references Xamarin.Essentials");
+        }
+    }
+
+    [Fact]
+    public void Head_startup_is_converted()
+    {
+        var r = Migrate();
+        var activity = File.ReadAllText(Path.Combine(SharedOut(r), "Platforms/Android/MainActivity.cs"));
+        Assert.Contains("MauiAppCompatActivity", activity);
+        Assert.DoesNotContain("Forms.Init", activity);
+        Assert.DoesNotContain("LoadApplication", activity);
+        Assert.DoesNotContain("TabLayoutResource", activity);
+        Assert.Contains("Platform.Init(this, savedInstanceState);", activity);
+        Assert.Contains("Theme = \"@style/MainTheme\"", activity);
+
+        var appDelegate = File.ReadAllText(Path.Combine(SharedOut(r), "Platforms/iOS/AppDelegate.cs"));
+        Assert.Contains("MauiUIApplicationDelegate", appDelegate);
+        Assert.Contains("protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();", appDelegate);
+        Assert.DoesNotContain("LoadApplication", appDelegate);
+
+        var mainApp = File.ReadAllText(Path.Combine(SharedOut(r), "Platforms/Android/MainApplication.cs"));
+        Assert.Contains("namespace Contoso.Notes.Droid", mainApp);
+        Assert.Contains("MauiApplication", mainApp);
+
+        Assert.True(File.Exists(Path.Combine(SharedOut(r), "Platforms/Android/AndroidManifest.xml")));
+        Assert.False(File.Exists(Path.Combine(SharedOut(r), "Platforms/Android/Resources/layout/Tabbar.axml")));
+        Assert.False(File.Exists(Path.Combine(SharedOut(r), "Platforms/Android/Resources/Resource.designer.cs")));
+
+        var plist = File.ReadAllText(Path.Combine(SharedOut(r), "Platforms/iOS/Info.plist"));
+        Assert.Contains("<string>15.0</string>", plist);
+        Assert.Contains("<key>UIApplicationSceneManifest</key>", plist);
+        var sceneDelegate = File.ReadAllText(Path.Combine(SharedOut(r), "Platforms/iOS/SceneDelegate.cs"));
+        Assert.Contains("namespace Contoso.Notes.iOS", sceneDelegate);
+        Assert.Contains("MauiUISceneDelegate", sceneDelegate);
+
+        var manifest = File.ReadAllText(Path.Combine(SharedOut(r), "Platforms/Android/AndroidManifest.xml"));
+        Assert.Contains("android:minSdkVersion=\"24\"", manifest);
+
+        var assemblyInfo = File.ReadAllText(Path.Combine(SharedOut(r), "Platforms/Android/Properties/AssemblyInfo.cs"));
+        Assert.DoesNotContain("AssemblyTitle", assemblyInfo);
+        Assert.Contains("UsesPermission", assemblyInfo);
+    }
+
+    [Fact]
+    public void Known_apis_are_rewritten_and_obsolete_ones_reported()
+    {
+        var r = Migrate();
+        var page = File.ReadAllText(Path.Combine(SharedOut(r), "MainPage.xaml.cs"));
+        Assert.Contains("BackgroundColor = Colors.White;", page);
+        Assert.Contains("using Microsoft.Maui.Graphics;", page);
+        Assert.Contains("Device.BeginInvokeOnMainThread", page);
+
+        var obsolete = r.Gaps.Single(g => g.Subject == "ObsoleteApis");
+        Assert.Contains("MainPage.xaml.cs", obsolete.WhatToDo);
+    }
+
+    [Fact]
+    public void DependencyService_registrations_move_to_MauiProgram()
+    {
+        var single = Migrate();
+        var program = File.ReadAllText(Path.Combine(SharedOut(single), "MauiProgram.cs"));
+        Assert.Contains("builder.UseMauiApp<global::Contoso.Notes.App>();", program);
+        Assert.Contains("#if ANDROID", program);
+        Assert.Contains("builder.Services.AddSingleton<global::Contoso.Notes.Services.IGreetingService, global::Contoso.Notes.Droid.GreetingService>();", program);
+        Assert.Contains("#if IOS", program);
+        Assert.Contains("builder.Services.AddSingleton<global::Contoso.Notes.Services.IGreetingService, global::Contoso.Notes.iOS.GreetingService>();", program);
+
+        var service = File.ReadAllText(Path.Combine(SharedOut(single), "Platforms/iOS/Services/GreetingService.cs"));
+        Assert.Contains("[assembly: Dependency(typeof(Contoso.Notes.iOS.GreetingService))]", service);
+        Assert.Contains(single.Gaps, g => g.Subject == "DependencyService");
+
+        var multi = Migrate(XamarinProjectLayout.MultiProject, "out-multi");
+        var multiProgram = File.ReadAllText(Path.Combine(SharedOut(multi), "MauiProgram.cs"));
+        Assert.DoesNotContain("AddSingleton", multiProgram);
+        var mainApp = File.ReadAllText(Path.Combine(multi.OutputDirectory, "Contoso.Notes.Android/MainApplication.cs"));
+        Assert.Contains("builder.Services.AddSingleton<global::Contoso.Notes.Services.IGreetingService, global::Contoso.Notes.Droid.GreetingService>();", mainApp);
+        var appDelegate = File.ReadAllText(Path.Combine(multi.OutputDirectory, "Contoso.Notes.iOS/AppDelegate.cs"));
+        Assert.Contains("global::Contoso.Notes.iOS.GreetingService", appDelegate);
+        Assert.Contains("using Microsoft.Extensions.DependencyInjection;", appDelegate);
+    }
+
+    [Fact]
+    public void Custom_renderer_is_copied_excluded_from_build_and_reported()
+    {
+        var r = Migrate();
+        var renderer = Path.Combine(SharedOut(r), "Platforms/Android/Renderers/RoundedEntryRenderer.cs");
+        Assert.Equal(File.ReadAllBytes(Src("Contoso.Notes.Android/Renderers/RoundedEntryRenderer.cs")), File.ReadAllBytes(renderer));
+        Assert.Contains(r.Files, f => f.Action == MigrationFileAction.ExcludedFromBuild && f.SourcePath!.EndsWith("RoundedEntryRenderer.cs"));
+
+        var csproj = File.ReadAllText(Path.Combine(SharedOut(r), "Contoso.Notes.csproj"));
+        Assert.Contains("<Compile Remove=\"Platforms\\Android\\Renderers\\RoundedEntryRenderer.cs\" />", csproj);
+        Assert.Contains(r.Gaps, g => g.Category == "Renderer" && g.Subject == "RoundedEntryRenderer");
+        Assert.True(File.Exists(Path.Combine(r.GapsDirectory, "Renderer_RoundedEntryRenderer.md")));
+    }
+
+    [Fact]
+    public void SingleProject_layout()
+    {
+        var r = Migrate();
+        var csproj = File.ReadAllText(Path.Combine(SharedOut(r), "Contoso.Notes.csproj"));
+        Assert.Contains("<TargetFrameworks>net11.0-android;net11.0-ios</TargetFrameworks>", csproj);
+        Assert.Contains("<SingleProject>true</SingleProject>", csproj);
+        Assert.Contains("<ApplicationId>com.contoso.notes</ApplicationId>", csproj);
+        Assert.Contains("<ApplicationTitle>Contoso Notes</ApplicationTitle>", csproj);
+        Assert.Contains("<ApplicationDisplayVersion>1.2</ApplicationDisplayVersion>", csproj);
+        Assert.Contains("<ApplicationVersion>3</ApplicationVersion>", csproj);
+        Assert.Contains("Microsoft.Maui.Controls", csproj);
+        Assert.Contains("Newtonsoft.Json", csproj);
+        Assert.DoesNotContain("Include=\"Xamarin", csproj);
+        Assert.Contains("<EmbeddedResource Include=\"Fonts\\OpenSans-Regular.ttf\" />", csproj);
+
+        Assert.Single(Directory.EnumerateFiles(r.OutputDirectory, "*.csproj", SearchOption.AllDirectories));
+        Assert.Equal("<Solution>\n  <Project Path=\"Contoso.Notes/Contoso.Notes.csproj\" />\n</Solution>\n",
+            File.ReadAllText(r.SolutionPath).Replace("\r\n", "\n"));
+    }
+
+    [Fact]
+    public void MultiProject_layout()
+    {
+        var r = Migrate(XamarinProjectLayout.MultiProject);
+        var lib = File.ReadAllText(Path.Combine(SharedOut(r), "Contoso.Notes.csproj"));
+        Assert.DoesNotContain("<SingleProject>", lib);
+        Assert.DoesNotContain("<OutputType>Exe</OutputType>", lib);
+
+        var android = File.ReadAllText(Path.Combine(r.OutputDirectory, "Contoso.Notes.Android/Contoso.Notes.Android.csproj"));
+        Assert.Contains("<TargetFramework>net11.0-android</TargetFramework>", android);
+        Assert.Contains("<ProjectReference Include=\"..\\Contoso.Notes\\Contoso.Notes.csproj\" />", android);
+        Assert.Contains("<AndroidManifest>Properties\\AndroidManifest.xml</AndroidManifest>", android);
+        Assert.Contains("<RootNamespace>Contoso.Notes.Droid</RootNamespace>", android);
+
+        var ios = File.ReadAllText(Path.Combine(r.OutputDirectory, "Contoso.Notes.iOS/Contoso.Notes.iOS.csproj"));
+        Assert.Contains("<TargetFramework>net11.0-ios</TargetFramework>", ios);
+
+        Assert.True(File.Exists(Path.Combine(r.OutputDirectory, "Contoso.Notes.Android/MainActivity.cs")));
+        Assert.True(File.Exists(Path.Combine(r.OutputDirectory, "Contoso.Notes.iOS/AppDelegate.cs")));
+        Assert.False(Directory.Exists(Path.Combine(SharedOut(r), "Platforms")));
+
+        var slnx = File.ReadAllText(r.SolutionPath);
+        Assert.Contains("Contoso.Notes.Android/Contoso.Notes.Android.csproj", slnx);
+        Assert.Contains("Contoso.Notes.iOS/Contoso.Notes.iOS.csproj", slnx);
+    }
+
+    [Fact]
+    public void Gaps_are_written_for_packages_and_unmigrated_projects()
+    {
+        var r = Migrate();
+        Assert.Contains(r.Gaps, g => g.Category == "Package" && g.Subject == "Xamarin.CommunityToolkit");
+        Assert.Contains(r.Gaps, g => g.Category == "Project" && g.Subject == "Contoso.Notes.UITests");
+        Assert.DoesNotContain(r.Gaps, g => g.Subject == "VerifyPackages");
+        Assert.Equal(r.Gaps.Count, Directory.GetFiles(r.GapsDirectory, "*.md").Length);
+
+        foreach (var gapFile in r.GapFiles)
+        {
+            var md = File.ReadAllText(gapFile);
+            Assert.Contains("- **Status:** Open", md);
+            Assert.Contains("## What to do", md);
+            Assert.Contains("## Agent prompt", md);
+            Assert.False(St2Native.Core.Migration.Maui.MauiResolvedGapStore.IsResolvedMarkdown(md));
+        }
+    }
+
+    [Fact]
+    public void Migration_is_deterministic()
+    {
+        foreach (var layout in new[] { XamarinProjectLayout.SingleProject, XamarinProjectLayout.MultiProject })
+        {
+            var a = Migrate(layout, "det-a-" + layout);
+            var b = Migrate(layout, "det-b-" + layout);
+            Assert.Equal(Snapshot(a.OutputDirectory), Snapshot(b.OutputDirectory));
+
+            var again = Migrate(layout, "det-a-" + layout);
+            Assert.Equal(Snapshot(a.OutputDirectory), Snapshot(again.OutputDirectory));
+        }
+    }
+
+    [Fact]
+    public void Output_keeps_reflection_based_code()
+    {
+        var r = Migrate();
+        var baseVm = File.ReadAllText(Path.Combine(SharedOut(r), "ViewModels/BaseViewModel.cs"));
+        Assert.Contains("GetType().GetProperty(propertyName)", baseVm);
+        var vm = File.ReadAllText(Path.Combine(SharedOut(r), "ViewModels/MainViewModel.cs"));
+        Assert.Contains("DependencyService.Get<IGreetingService>()", vm);
+        Assert.DoesNotContain(Directory.EnumerateDirectories(r.OutputDirectory, "*", SearchOption.AllDirectories),
+            d => Path.GetFileName(d) == "Generated");
+    }
+
+    [Fact]
+    public void Refuses_unsafe_output_folders()
+    {
+        Assert.Throws<InvalidOperationException>(() => XamarinMigrator.Migrate(_source, Path.Combine(_source, "out")));
+
+        var foreign = Path.Combine(_root, "foreign", XamarinFixture.AppName + ".Maui");
+        Directory.CreateDirectory(foreign);
+        File.WriteAllText(Path.Combine(foreign, "keep.txt"), "user data");
+        Assert.Throws<InvalidOperationException>(() => XamarinMigrator.Migrate(_source, Path.Combine(_root, "foreign")));
+        Assert.True(File.Exists(Path.Combine(foreign, "keep.txt")));
+    }
+
+    [Fact]
+    public void Xaml_rewriter_reports_layouts_without_a_direct_replacement()
+    {
+        var (text, gaps) = XamarinXamlRewriter.Rewrite("""
+<ContentPage xmlns="http://xamarin.com/schemas/2014/forms"
+             xmlns:xct="http://xamarin.com/schemas/2020/toolkit">
+    <RelativeLayout />
+</ContentPage>
+""");
+        Assert.NotNull(text);
+        Assert.Contains("http://schemas.microsoft.com/dotnet/2021/maui", text);
+        Assert.Equal(2, gaps.Count);
+    }
+
+    [XamarinBuildFact]
+    public void Migrated_app_builds_for_android_in_both_layouts()
+    {
+        foreach (var layout in new[] { XamarinProjectLayout.SingleProject, XamarinProjectLayout.MultiProject })
+        {
+            var r = Migrate(layout, "build-" + layout);
+            var project = layout == XamarinProjectLayout.SingleProject
+                ? Path.Combine(SharedOut(r), "Contoso.Notes.csproj")
+                : Path.Combine(r.OutputDirectory, "Contoso.Notes.Android/Contoso.Notes.Android.csproj");
+            var (exit, log) = RunDotnet(r.OutputDirectory, $"build \"{project}\" -f net11.0-android -nologo -v:q -nodeReuse:false");
+            Assert.True(exit == 0, $"{layout} build failed:\n{log}");
+        }
+    }
+
+    [XamarinFixtureExportFact]
+    public void Fixture_is_exported_for_manual_runs()
+    {
+        var dir = Environment.GetEnvironmentVariable(XamarinFixtureExportFactAttribute.Variable)!;
+        if (Directory.Exists(dir))
+            Directory.Delete(dir, recursive: true);
+        XamarinFixture.WriteTo(dir);
+        Assert.Contains(XamarinProjectScanner.Scan(dir), p => p.Kind == XamarinProjectKind.Shared);
+    }
+
+    private static (int Exit, string Log) RunDotnet(string workingDir, string arguments)
+    {
+        var psi = new ProcessStartInfo("dotnet", arguments)
+        {
+            WorkingDirectory = workingDir,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        using var process = Process.Start(psi)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        return (process.ExitCode, stdout.Result + stderr.Result);
+    }
+
+    private static SortedDictionary<string, string> Snapshot(string dir) =>
+        new(Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+            .ToDictionary(
+                f => Path.GetRelativePath(dir, f).Replace('\\', '/'),
+                f => Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f)))),
+            StringComparer.Ordinal);
+}
+
+/// <summary>Runs only when <c>TALKDSL_XAMARIN_BUILD=1</c> (needs the MAUI Android workload; slow).</summary>
+public sealed class XamarinBuildFactAttribute : FactAttribute
+{
+    public XamarinBuildFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("TALKDSL_XAMARIN_BUILD") != "1")
+            Skip = "Set TALKDSL_XAMARIN_BUILD=1 to build the migrated fixture with the MAUI Android workload.";
+    }
+}
+
+/// <summary>Runs only when <c>TALKDSL_XAMARIN_FIXTURE_DIR</c> is set; writes the Xamarin fixture there for CLI / dashboard runs.</summary>
+public sealed class XamarinFixtureExportFactAttribute : FactAttribute
+{
+    public const string Variable = "TALKDSL_XAMARIN_FIXTURE_DIR";
+
+    public XamarinFixtureExportFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(Variable)))
+            Skip = $"Set {Variable}=<folder> to write the synthetic Xamarin.Forms fixture to disk.";
+    }
+}

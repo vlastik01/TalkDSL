@@ -1,12 +1,30 @@
 ---
-description: Canonical AppIr primitive contract schema and multi-target lowering rules.
-globs: ["**/AppIr/**", "**/Primitives/**", "**/Emitters/**"]
+description: Canonical AppIr primitive contract schema, catalog registration, validator/analyzer codes, and C#/Swift/Kotlin lowering.
+globs: src/St2Native.Core/AppIr/**,src/St2Native.Core/Primitives/**,src/St2Native.Core/Analyzers/**,src/TalkDSL.Analyzers/*.cs,src/TalkDSL.Analyzers/*.md,src/TalkDSL.Analyzers/*.csproj,src/St2Native.Core/Emitters/AppIrPrimitiveLoweringEmitter.cs,src/St2Native.Core/Emitters/SelectorMapper.cs,src/St2Native.Core/Emitters/CSharpEmitter.cs,src/St2Native.Core/Emitters/CSharpTranspiler.cs,src/St2Native.Core/Emitters/SwiftEmitter.cs,src/St2Native.Core/Emitters/KotlinEmitter.cs,src/St2Native.Core/Emitters/StandaloneKotlinBrand.cs,src/St2Native.Core/Emitters/StandaloneSwiftBrand.cs,src/St2Native.Core/Workspace/SmalltalkWorkspace.cs,tests/St2Native.Core.Tests/AppIrPrimitiveContractTests.cs,tests/St2Native.Core.Tests/TalkDslGuardrailAnalyzerTests.cs,**/talkdsl.interop.json
 alwaysApply: false
 ---
 
 # Canonical `AppIr` Primitive Contracts
 
-- Define every primitive contract in `AppIr` using closed, language-neutral schema types only: `Bool`, `Int64`, `Float64`, `String`, `Bytes`, `Optional<T>`, `List<T>`, `Map<String, T>`, and declared closed records/unions.
-- Never leak platform-specific types (`Task<T>`, `HttpResponseMessage`, `ReadOnlySpan<char>`, `URLSession`, `OkHttpClient`, raw `Exception`/`Throwable`) into `AppIr` contracts.
-- Every primitive contract must specify `IsPure` (`true` | `false`), `ExecutionMode` (`Sync` | `Async` | `EventStream`), and an explicit `Result<T, ErrorKind>` union with a closed `ErrorKind` enum.
-- When adding or changing a primitive contract, update all three target emitters (Native AOT C#, Swift, Kotlin) and corresponding analyzer metadata in the same change.
+## Schema (`src/St2Native.Core/AppIr/`)
+- Use only `AppIrTypes`: `Unit`, `Bool`, `Int64`, `Float64`, `String`, `Bytes`, `Optional<T>`, `List<T>`, `Map<String, T>`, closed `Record` / `Union`.
+- Never leak platform types (`Task<T>`, `HttpResponseMessage`, `ReadOnlySpan<char>`, `URLSession`, `OkHttpClient`, `Exception` / `Throwable` / `NSError`). `AppIrTypeNormalizer` rejects them.
+- Build contracts with `AppIrPrimitiveContract.Create(qualifiedName, receiverType, selector, isPure, executionMode, inputSchema, okType, errorKinds…)`. The output is always `Result<okType, errorKinds>`. Always pass explicit `errorKinds`; omitting them falls back to `{None}`.
+- `errorKinds` is a closed subset of `AppIrErrorKind`. A new kind must be added in **four** places in one change, keeping the same numeric value: `AppIr/AppIrPrimitiveContract.cs`, and the emitted enums in `AppIrPrimitiveLoweringEmitter.EmitCSharp`, `EmitSwift` (`case camelCase`) and `EmitKotlin` (`UPPER_SNAKE`).
+- `ExecutionMode` is `Sync` | `Async` | `EventStream`, and must match the binding (`Async` ⇔ `Task<AppIrResult<T>>` / `async` / `suspend`). Never model async with `Task<T>` in the schema.
+
+## Registration
+- Built-ins: `CanonicalPrimitiveCatalog.BuiltIn`, qualified name `io.talkdsl.<domain>.<Name>`. It must match `PrimitiveContractValidator.QualifiedNamePattern` (lowercase namespace segments, final segment starting uppercase).
+- Interop: `talkdsl.interop.json` mappings (`SelectorMappingRule`, loaded by `SelectorMapper`) merge via `CanonicalPrimitiveCatalog.FromInteropConfig` (called from `SmalltalkWorkspace.PrimitiveCatalog` and directly from `CSharpEmitter`, `SwiftEmitter` and `KotlinEmitter`). Without `qualifiedName`, the name is `io.talkdsl.interop.<receiver lowercased>.<Selector, first letter uppercased, ':' → '_'>` (`DefaultInteropQualifiedName`). An override matches the built-in receiver case-insensitively and keeps the built-in receiver casing, because call lookups are ordinal. Defaults: `isPure` = **false**, `inputTypes` / `outputType` = `String`, `executionMode` = `Sync`, `errorKinds` = `InvalidArgument`.
+
+## Diagnostics
+- `PrimitiveContractValidator` (pre-emit, Smalltalk line, reads `contract.IsPure` from the catalog): `TDSL_PRIM_CONTRACT`, `TDSL_PRIM_ARITY`, `TDSL_PRIM_TYPE`, `TDSL_PRIM_UNREGISTERED` (unknown primitive selector), `TDSL_PRIM_PURITY` (impure primitive reachable from `view:dispatch:` / `render:` through `self` sends).
+- `TalkDslGuardrailAnalyzer` (Roslyn, `#line`-mapped C#, reads attributes): `TDSL001` closed-world; `TDSL002` impure `[TalkDslPrimitive(IsPure = false)]` call reachable from `[TalkDslRender]` (transitive); `TDSL003` mutation and `TDSL004` nondeterminism **inside the `[TalkDslRender]` body only**.
+- `[TalkDslPure]` / `[TalkDslUpdate]` only mark a method as lowered TalkDSL (subject to `TDSL001`); they do not enforce purity.
+- Attribute simple names (`TalkDslRenderAttribute`, `TalkDslUpdateAttribute`, `TalkDslPureAttribute`, `TalkDslPrimitiveAttribute`; note `Dsl`, not `DSL`) are matched by ordinal string. Do not rename them.
+- The analyzer skips only the exact type names in `TrustedRuntimeClassNames`. A new emitted runtime type must be added there by name.
+
+## Lowering (same change)
+- `AppIrPrimitiveLoweringEmitter`: `MapCSharpType` → `AppIrResult<T>`, `MapSwiftType` → `Result<T, AppIrError>`, `MapKotlinType` → `AppIrResult<T>`. Binding bodies in `EmitCSharp` / `EmitSwift` / `EmitKotlin` are hand-written raw strings; only `RegisteredContracts` is generated from the catalog. Add the binding to each target by hand.
+- C# call-site lowering lives in `CSharpTranspiler` (`TalkDSLPrimitives.<Name>(...).Value`). Wired through `CSharpEmitter`, `SwiftEmitter` and `KotlinEmitter` (`KotlinAndroidEmitter` reuses the Kotlin output; the Standalone brand renames `TalkDSLPrimitives` → `AppPrimitives`).
+- Update `AppIrPrimitiveContractTests` and, when attributes or purity change, `TalkDslGuardrailAnalyzerTests`.

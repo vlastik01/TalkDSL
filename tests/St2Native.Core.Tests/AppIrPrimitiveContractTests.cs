@@ -110,6 +110,48 @@ public class AppIrPrimitiveContractTests
     }
 
     [Fact]
+    public void Interop_mapping_without_qualified_name_gets_a_valid_default_name()
+    {
+        var cfg = new InteropConfig
+        {
+            Mappings = new List<SelectorMappingRule>
+            {
+                new() { ReceiverType = "Foo", Selector = "bar:" }
+            }
+        };
+
+        var catalog = CanonicalPrimitiveCatalog.FromInteropConfig(cfg);
+
+        Assert.True(catalog.TryGetByCall("Foo", "bar:", out var contract));
+        Assert.Equal("io.talkdsl.interop.foo.Bar_", contract.QualifiedName);
+        Assert.DoesNotContain(PrimitiveContractValidator.ValidateContracts(catalog), d => d.Code == "TDSL_PRIM_CONTRACT");
+    }
+
+    [Fact]
+    public void Interop_override_with_different_receiver_casing_keeps_the_built_in_receiver()
+    {
+        var cfg = new InteropConfig
+        {
+            Mappings = new List<SelectorMappingRule>
+            {
+                new()
+                {
+                    ReceiverType = "http",
+                    Selector = "get:",
+                    QualifiedName = "io.talkdsl.http.Get",
+                    ExecutionMode = "Async"
+                }
+            }
+        };
+
+        var catalog = CanonicalPrimitiveCatalog.FromInteropConfig(cfg);
+
+        Assert.True(catalog.TryGetByCall("Http", "get:", out var contract));
+        Assert.Equal("Http", contract.ReceiverType);
+        Assert.False(catalog.TryGetByCall("http", "get:", out _));
+    }
+
+    [Fact]
     public void Validator_flags_arity_type_mismatch_and_impure_render_calls_including_transitive_helpers()
     {
         var src = """
@@ -146,8 +188,8 @@ BadProbeApp >> view: model dispatch: dispatch [
         Assert.Contains(diags, d => d.Code == "TDSL_PRIM_TYPE" && d.PrimitiveQualifiedName == "io.talkdsl.pricing.CalculateTax");
         Assert.Contains(diags, d => d.Code == "TDSL_PRIM_ARITY" && d.PrimitiveQualifiedName == "io.talkdsl.http.Get");
         Assert.Contains(diags, d => d.Code == "TDSL_PRIM_TYPE" && d.PrimitiveQualifiedName == "io.talkdsl.os.Env");
-        Assert.Contains(diags, d => d.Code == "TDSL002" && d.PrimitiveQualifiedName == "io.talkdsl.os.Env");
-        Assert.Contains(diags, d => d.Code == "TDSL002" && d.PrimitiveQualifiedName == "io.talkdsl.http.Get" && d.Message.Contains("transitively", StringComparison.Ordinal));
+        Assert.Contains(diags, d => d.Code == "TDSL_PRIM_PURITY" && d.PrimitiveQualifiedName == "io.talkdsl.os.Env");
+        Assert.Contains(diags, d => d.Code == "TDSL_PRIM_PURITY" && d.PrimitiveQualifiedName == "io.talkdsl.http.Get" && d.Message.Contains("transitively", StringComparison.Ordinal));
 
         var mapper = new SelectorMapper(new InteropConfig());
         Assert.Throws<PrimitiveValidationException>(() => new CSharpEmitter(mapper).Emit(classes, methods));

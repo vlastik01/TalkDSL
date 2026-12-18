@@ -1,6 +1,7 @@
 ---
 description: When Android installDebug fails, rebuild the emitter and regenerate Kotlin. Do not patch Generated sources.
-alwaysApply: true
+globs: src/St2Native.Core/Emitters/Kotlin*.cs,**/Generated/**/KotlinAndroid/**,tests/St2Native.Core.Tests/AndroidDeployEmissionTests.cs
+alwaysApply: false
 ---
 
 # Android deploy

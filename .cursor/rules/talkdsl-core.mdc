@@ -5,16 +5,22 @@ alwaysApply: true
 
 # TalkDSL Core Guardrails
 
+Scope: `.st` sources, the TalkDSL compiler and interpreter, AppIr, analyzers, and emitters. Tools whose output is not emitted from `.st` (the Xamarin→MAUI migrator) follow their own rule (`xamarin-migration.mdc`).
+
 ## Language & Architecture Boundaries
-- TalkDSL uses a bounded Smalltalk-like syntax (keyword messages and `;` cascades). Never introduce Objective-C bracket syntax, C headers, or standard Smalltalk dynamic reflection (`perform:`, `doesNotUnderstand:`, `become:`).
-- Keep TalkDSL code thin: use it only for declarative UI trees (`render:`), MVU `Model` records, `Action` dispatch, and pure state logic.
-- Isolate all I/O, HTTP, database/file access, OS APIs, and heavy compute behind typed **Primitives**.
+- TalkDSL source files are `.st` (the source of truth). Never introduce a `.talk` extension.
+- TalkDSL `.st` uses a bounded Smalltalk-like syntax (keyword messages and `;` cascades). Never introduce Objective-C bracket syntax, C headers, or Smalltalk reflection (`perform:`, `doesNotUnderstand:`, `become:`).
+- Keep TalkDSL thin: declarative widget trees in `view:dispatch:` (legacy `render:`), model dictionaries, `Msg` symbols, and pure state logic in `update:model:` (legacy `update:`).
+- Isolate I/O, HTTP, persistence, OS APIs, and heavy compute behind typed AppIr **primitives** (see `talkdsl-appir-primitives.mdc`).
 
 ## Purity & Native AOT Rules
-- `render:` methods and any helper reachable from `render:` must be 100% pure and deterministic (no impure primitives, no field/global mutation, no `DateTime.Now` / `Guid.NewGuid()` / `Random`).
-- Side-effecting primitives may only be invoked from `update:` action handlers and must return results back into MVU via typed completion actions.
-- Target C# output must be 100% Native AOT compatible: zero `System.Reflection`, zero `dynamic`, zero `Activator.CreateInstance`, and zero reflection-based JSON serialization.
-- Emitted Kotlin/Swift (Standalone MVU / UDF / ViewModel and shared Runtime) must not use platform reflection. See `talkdsl-no-reflection-emit.mdc` and `talkdsl-standalone-swift.mdc`.
+- `view:dispatch:` / `render:` and helpers reachable from them must be pure and deterministic (no impure primitives, no field/global mutation, no `DateTime.Now` / `Guid.NewGuid()` / `Random`). Enforcement: `TDSL002` is transitive; `TDSL003` / `TDSL004` check only the render body, so keep helpers pure by hand.
+- Side-effecting primitives run only from `update:model:` and return results as typed completion messages.
+- `CSharpEmitter` (Native AOT) output: zero `System.Reflection`, `dynamic`, `Activator.CreateInstance`, or reflection-based JSON. `CSharpDesktopEmitter` (Live/desktop) is not Native AOT and still uses `SmalltalkDynamicObject`.
+- Kotlin/Swift: see `talkdsl-no-reflection-emit.mdc`.
+
+## Git
+- Work directly on `develop`; no `feat/*` branches. PR policy: see `no-create-pr.mdc`.
 
 ## Mandatory Verification Loop
-- After modifying any `.talk` file, compiler pass, emitter, or Roslyn analyzer, run `dotnet test` in the terminal and fix any `TDSL001`–`TDSL004` diagnostics before completing the task.
+- After modifying any `.st` file, compiler pass, emitter, `AppIr` / `Primitives`, or `src/TalkDSL.Analyzers`, run `dotnet test` and fix any Roslyn `TDSL001`–`TDSL004` or validator `TDSL_PRIM_*` diagnostics before completing the task.

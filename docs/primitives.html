@@ -433,7 +433,7 @@
           </tr>
           <tr>
             <td><code>IsPure</code></td>
-            <td>Marks whether the primitive is safe inside <code>render:</code> / <code>view:dispatch:</code>. Impure primitives (<code>IsPure = false</code>) are restricted to <code>update:model:</code> and effect handlers, enforced by <code>PrimitiveContractValidator</code> and Roslyn <code>TDSL002</code>.</td>
+            <td>Marks whether the primitive is safe inside <code>render:</code> / <code>view:dispatch:</code>. Impure primitives (<code>IsPure = false</code>) are restricted to <code>update:model:</code> and effect handlers, enforced by <code>PrimitiveContractValidator</code> (<code>TDSL_PRIM_PURITY</code>) and Roslyn <code>TDSL002</code>.</td>
           </tr>
           <tr>
             <td><code>ExecutionMode</code></td>
@@ -452,7 +452,7 @@
       <h3>Compile-Time Validation &amp; Target Lowering</h3>
       <ul>
         <li><strong>Catalog &amp; Interop Audit:</strong> <code>CanonicalPrimitiveCatalog</code> registers built-in primitives and merges entries from <code>talkdsl.interop.json</code>.</li>
-        <li><strong>Pre-Emission Validation:</strong> <code>PrimitiveContractValidator</code> checks selector registration (<code>TDSL001</code>), arity, parameter types, and direct + transitive render purity (<code>TDSL002</code>) before emitting target code.</li>
+        <li><strong>Pre-Emission Validation:</strong> <code>PrimitiveContractValidator</code> checks selector registration (<code>TDSL_PRIM_UNREGISTERED</code>), arity, parameter types, and direct + transitive render purity (<code>TDSL_PRIM_PURITY</code>) before emitting target code.</li>
         <li><strong>Target Value Types:</strong> <code>AppIrPrimitiveLoweringEmitter</code> emits reflection-free C# <code>TalkDSLPrimitives</code> (annotated with <code>[TalkDslPrimitive(IsPure = true|false)]</code> and <code>AppIrResult&lt;T&gt;</code>), Swift <code>Result&lt;T, AppIrErrorKind&gt;</code> / <code>Optional</code>, and Kotlin <code>sealed class AppIrResult&lt;out T&gt;</code> / nullable types.</li>
       </ul>
       <div class="tip">

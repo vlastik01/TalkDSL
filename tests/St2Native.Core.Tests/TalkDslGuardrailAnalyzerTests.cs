@@ -5,6 +5,7 @@ using St2Native.Core.Analyzers;
 using St2Native.Core.Ast;
 using St2Native.Core.Emitters;
 using St2Native.Core.Parsing;
+using TalkDSL.Analyzers;
 using Xunit;
 
 namespace St2Native.Core.Tests;
@@ -90,6 +91,26 @@ public sealed class BadClosedWorld
         Assert.Contains(tdsl001, d => d.GetMessage().Contains("System.Type.GetMethod", StringComparison.Ordinal));
         Assert.Contains(tdsl001, d => d.GetMessage().Contains("System.Activator.CreateInstance", StringComparison.Ordinal));
         Assert.Contains(tdsl001, d => d.GetMessage().Contains("File.ReadAllText", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TDSL001_still_checks_user_classes_whose_name_starts_with_AppIr()
+    {
+        var code = MarkerPreamble + """
+public sealed class AppIrFoo
+{
+    [TalkDslUpdate]
+    public object? Update()
+    {
+        return Activator.CreateInstance(typeof(string));
+    }
+}
+""";
+        var result = await TalkDslAnalyzerRunner.AnalyzeCSharpAsync(code);
+        Assert.Empty(result.CompilerErrors);
+        Assert.Contains(result.AnalyzerDiagnostics, d =>
+            d.Id == TalkDslDiagnostics.ClosedWorldId &&
+            d.GetMessage().Contains("System.Activator.CreateInstance", StringComparison.Ordinal));
     }
 
     [Fact]

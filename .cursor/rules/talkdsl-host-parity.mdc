@@ -1,6 +1,7 @@
 ---
 description: TalkDSL is intent; Live/Android/iOS hosts must share testable semantics — fix parity in emitter+contracts, not one host only.
-alwaysApply: true
+globs: src/SmalltalkBrowser/MainWindow.axaml.cs,src/St2Native.Core/Emitters/**,src/St2Native.Core/Migration/Maui/HostParityReport.cs,src/St2Native.Core/Migration/Maui/MauiBehaviorRemigrateContracts.cs,tests/St2Native.Core.Tests/HostParityReportTests.cs,tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs
+alwaysApply: false
 ---
 
 # TalkDSL multi-host parity
@@ -51,7 +52,7 @@ A **missing** marker is a gap: the device build will not do what Live does. Exit
 
 ## Related
 
-- Generic remigrate layers: `.cursor/rules/maui-migration-generic-fixes.mdc`
+- Generic remigrate layers: `.cursor/rules/maui-migration.mdc`
 - Contracts: `src/St2Native.Core/Migration/Maui/MauiBehaviorRemigrateContracts.cs`
 - Tests: `tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs`
 - Live vs native emitters: `src/St2Native.Core/Migration/Maui/HostParityReport.cs`, `HostParityGaps.md`

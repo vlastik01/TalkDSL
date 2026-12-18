@@ -1,6 +1,7 @@
 ---
 description: Standalone Swift/SwiftUI emit — MVU, ViewModel, UDF; multi-file; no reflection; .st remains source of truth.
-alwaysApply: true
+globs: src/St2Native.Core/Emitters/Standalone*.cs,src/St2Native.Core/Emitters/Swift*.cs,**/Generated/**/Swift/**
+alwaysApply: false
 ---
 
 # Standalone Swift / SwiftUI
@@ -30,8 +31,7 @@ Same `update(_:model:)` underneath all three.
 
 ## No reflection
 
-- See `talkdsl-no-reflection-emit.mdc` (Swift: no `Mirror`, no `objc_msgSend`, no dynamic `ssSend` for app methods)
-- Direct `self.foo(…)`, `Foo.bar(…)`, widget `ssWidgetProp` / props bag
+- See `talkdsl-no-reflection-emit.mdc`.
 
 ## Debug
 

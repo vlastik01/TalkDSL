@@ -74,9 +74,12 @@ public sealed class CanonicalPrimitiveCatalog
             var contract = BuildContractFromInteropRule(rule);
             if (seen.Contains(key))
             {
-                merged.RemoveAll(c =>
+                var existing = merged.First(c =>
                     string.Equals(c.ReceiverType, rule.ReceiverType, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(c.Selector, rule.Selector, StringComparison.Ordinal));
+                // Lookups are ordinal: keep the receiver casing .st code already calls.
+                contract = contract with { ReceiverType = existing.ReceiverType };
+                merged.Remove(existing);
             }
             merged.Add(contract);
             seen.Add(key);
@@ -118,7 +121,7 @@ public sealed class CanonicalPrimitiveCatalog
             errors = new[] { AppIrErrorKind.InvalidArgument };
 
         var qname = string.IsNullOrWhiteSpace(rule.QualifiedName)
-            ? $"io.talkdsl.interop.{rule.ReceiverType}.{rule.Selector.Replace(':', '_')}"
+            ? DefaultInteropQualifiedName(rule.ReceiverType, rule.Selector)
             : rule.QualifiedName.Trim();
 
         return AppIrPrimitiveContract.Create(
@@ -130,6 +133,16 @@ public sealed class CanonicalPrimitiveCatalog
             inputSchema: new AppIrSchema(parameters),
             okType: okType,
             errorKinds: errors);
+    }
+
+    /// <summary>
+    /// <c>io.talkdsl.interop.{receiver}.{Selector}</c>, shaped to pass <c>PrimitiveContractValidator</c>'s
+    /// qualified-name pattern (lowercase namespace segments, final segment starting uppercase).
+    /// </summary>
+    internal static string DefaultInteropQualifiedName(string receiverType, string selector)
+    {
+        var name = selector.Replace(':', '_');
+        return $"io.talkdsl.interop.{receiverType.ToLowerInvariant()}.{char.ToUpperInvariant(name[0])}{name[1..]}";
     }
 
     private static IReadOnlyList<AppIrPrimitiveContract> BuildBuiltInContracts() => new[]
@@ -368,7 +381,7 @@ public sealed class CanonicalPrimitiveCatalog
             okType: AppIrTypes.String,
             AppIrErrorKind.None),
         AppIrPrimitiveContract.Create(
-            qualifiedName: "io.talkdsl.screen.ScreenPlatform",
+            qualifiedName: "io.talkdsl.ui.ScreenPlatform",
             receiverType: "Screen",
             selector: "platform",
             isPure: true,
@@ -407,7 +420,7 @@ public sealed class CanonicalPrimitiveCatalog
             receiverType: "OfflineSyncEngine",
             selector: "enqueueId:payload:",
             isPure: false,
-            executionMode: AppIrExecutionMode.Async,
+            executionMode: AppIrExecutionMode.Sync,
             inputSchema: AppIrSchema.Of(
                 new AppIrParameter("entityId", AppIrTypes.String),
                 new AppIrParameter("payloadJson", AppIrTypes.String)),

@@ -1,6 +1,7 @@
 ---
 description: TalkDSL widget animations — finish chrome pulse before MVU rebuild; animateOnTap labels have no gray hover; TextField taps use handled pointer events.
-alwaysApply: true
+globs: **/*.st,src/SmalltalkBrowser/**,src/St2Native.Core/Emitters/CSharpDesktopEmitter.cs,src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs,src/St2Native.Core/Emitters/SwiftEmitter.cs
+alwaysApply: false
 ---
 
 # TalkDSL MVU + chrome animation (reusable)

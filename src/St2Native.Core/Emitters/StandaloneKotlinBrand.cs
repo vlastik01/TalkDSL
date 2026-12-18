@@ -42,6 +42,7 @@ internal static class StandaloneKotlinBrand
         ("TalkDSLSpringOutEasing", "SpringOutEasing"),
         ("TalkDSLSpringInEasing", "SpringInEasing"),
         ("TalkDSLScrollPositions", "ScrollPositions"),
+        ("TalkDSLScreen", "ScreenInfo"),
         ("TalkDSLNavPageHost", "NavPageHost"),
         ("TalkDSLViewModelWidgetHost", "ViewModelWidgetHost"),
         ("TalkDSLMvuMsg", "MvuMsg"),

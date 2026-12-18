@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 
-namespace St2Native.Core.Analyzers;
+namespace TalkDSL.Analyzers;
 
 public static class TalkDslDiagnostics
 {

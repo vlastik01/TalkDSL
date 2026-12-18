@@ -1,0 +1,140 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:avaloniaEdit="https://github.com/avaloniaui/avaloniaedit"
+        x:Class="MigrationDashboard.MigrationDashboardWindow"
+        Title="Xamarin → MAUI Migration Dashboard"
+        Width="1200" Height="800"
+        Background="{StaticResource DashboardCanvas}">
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Background="{StaticResource DashboardPanel}" Padding="10,6">
+      <TextBlock Text="{Binding Summary}" Foreground="{StaticResource DashboardMuted}" TextTrimming="CharacterEllipsis"/>
+    </Border>
+
+    <TabControl Margin="8">
+      <TabItem Header="Source &amp; options">
+        <StackPanel Spacing="12" Margin="12" MaxWidth="900" HorizontalAlignment="Left">
+          <TextBlock Text="Xamarin.Forms solution folder"/>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBox Text="{Binding SourceDirectory}" Watermark="Folder containing the shared project and platform heads"/>
+            <Button Grid.Column="1" Content="Browse…" Click="OnBrowseSource"/>
+          </Grid>
+          <TextBlock Text="Output folder (the MAUI app is written to &lt;output&gt;/&lt;App&gt;.Maui)"/>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBox Text="{Binding OutputDirectory}" Watermark="Must be outside the Xamarin folder"/>
+            <Button Grid.Column="1" Content="Browse…" Click="OnBrowseOutput"/>
+          </Grid>
+          <TextBlock Text="Project layout"/>
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <RadioButton Content="Single project (Platforms/Android, Platforms/iOS)" IsChecked="{Binding !IsMultiProject}"/>
+            <RadioButton Content="Shared library + one project per platform" IsChecked="{Binding IsMultiProject}"/>
+          </StackPanel>
+          <Button Content="Migrate" Command="{Binding MigrateCommand}" HorizontalAlignment="Left" Padding="24,6"/>
+          <TextBlock Text="The Xamarin folder is never modified. Re-running replaces only a folder this tool created."
+                     Foreground="{StaticResource DashboardMuted}" TextWrapping="Wrap"/>
+        </StackPanel>
+      </TabItem>
+
+      <TabItem Header="Manifest">
+        <DockPanel Margin="4">
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="140,*,*,2*" Margin="12,0,12,6">
+            <TextBlock Text="Action" FontWeight="SemiBold"/>
+            <TextBlock Grid.Column="1" Text="Xamarin source" FontWeight="SemiBold"/>
+            <TextBlock Grid.Column="2" Text="MAUI output" FontWeight="SemiBold"/>
+            <TextBlock Grid.Column="3" Text="Note" FontWeight="SemiBold"/>
+          </Grid>
+          <ListBox ItemsSource="{Binding ManifestRows}" SelectedItem="{Binding SelectedRow}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="140,*,*,2*">
+                  <TextBlock Text="{Binding ActionText}"/>
+                  <TextBlock Grid.Column="1" Text="{Binding SourcePath}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                  <TextBlock Grid.Column="2" Text="{Binding OutputPath}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                  <TextBlock Grid.Column="3" Text="{Binding Note}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource DashboardMuted}"/>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </TabItem>
+
+      <TabItem Header="Diff">
+        <Grid ColumnDefinitions="2*,5,3*">
+          <ListBox ItemsSource="{Binding ManifestRows}" SelectedItem="{Binding SelectedRow}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <TextBlock Text="{Binding OutputPath}" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding ActionText}" FontSize="11" Foreground="{StaticResource DashboardMuted}"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+          <avaloniaEdit:TextEditor x:Name="DiffEditor" Grid.Column="2" IsReadOnly="True"
+                                   FontFamily="Menlo,Consolas,monospace" FontSize="12" ShowLineNumbers="False"
+                                   HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"/>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="Migration Gaps">
+        <Grid ColumnDefinitions="2*,5,3*" RowDefinitions="Auto,*">
+          <StackPanel Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="10" Margin="4,4,4,8">
+            <CheckBox Content="Show resolved" IsChecked="{Binding ShowResolved}"/>
+            <Button Content="Reload" Command="{Binding ReloadGapsCommand}"/>
+            <Button Content="Open gap file" Command="{Binding OpenGapFileCommand}"/>
+            <Button Content="Copy what to do" Command="{Binding CopyWhatToDoCommand}"/>
+            <Button Content="Copy agent prompt" Command="{Binding CopyAgentPromptCommand}"/>
+            <TextBlock Text="{Binding GapSummary}" VerticalAlignment="Center" Foreground="{StaticResource DashboardMuted}"/>
+          </StackPanel>
+          <ListBox Grid.Row="1" ItemsSource="{Binding Gaps}" SelectedItem="{Binding SelectedGap}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                  <TextBlock FontSize="11" Foreground="{StaticResource DashboardMuted}">
+                    <Run Text="{Binding Category}"/>
+                    <Run Text=" · "/>
+                    <Run Text="{Binding StatusText}"/>
+                    <Run Text=" · "/>
+                    <Run Text="{Binding Source}"/>
+                  </TextBlock>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <GridSplitter Grid.Row="1" Grid.Column="1" ResizeDirection="Columns"/>
+          <ScrollViewer Grid.Row="1" Grid.Column="2">
+            <SelectableTextBlock Text="{Binding SelectedGap.Markdown}" TextWrapping="Wrap" Margin="8"
+                                 FontFamily="Menlo,Consolas,monospace" FontSize="12"/>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="Build &amp; Deploy">
+        <StackPanel Spacing="12" Margin="12" MaxWidth="900" HorizontalAlignment="Left">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Target" VerticalAlignment="Center" Width="60"/>
+            <ComboBox ItemsSource="{Binding DeployTargets}" SelectedItem="{Binding SelectedTarget}" Width="160"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Device" VerticalAlignment="Center" Width="60"/>
+            <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" Width="420"/>
+            <Button Content="Refresh" Command="{Binding RefreshDevicesCommand}"/>
+          </StackPanel>
+          <TextBlock Text="Command" Foreground="{StaticResource DashboardMuted}"/>
+          <SelectableTextBlock Text="{Binding DeployCommandLine}" FontFamily="Menlo,Consolas,monospace" FontSize="12" TextWrapping="Wrap"/>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Content="Build &amp; run" Command="{Binding DeployCommand}" Padding="24,6"/>
+            <Button Content="Cancel" Command="{Binding CancelDeployCommand}"/>
+          </StackPanel>
+          <TextBlock Text="Android: devices and emulators from adb. iOS: physical devices only. Output appears in the Log tab."
+                     Foreground="{StaticResource DashboardMuted}" TextWrapping="Wrap"/>
+        </StackPanel>
+      </TabItem>
+
+      <TabItem Header="Log">
+        <ListBox x:Name="LogList" ItemsSource="{Binding LogLines}" FontFamily="Menlo,Consolas,monospace" FontSize="12"/>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

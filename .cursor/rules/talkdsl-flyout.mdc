@@ -1,14 +1,7 @@
 ---
 description: TalkDSL Flyout host chrome is Overlay-only (never Inline push). Lock host/emitter Flyout behavior and MVU Flyout DSL conventions.
-globs:
-  - "**/*.st"
-  - "**/*.cs"
-  - "**/*.axaml"
-  - "**/talkdsl.interop.json"
-  - "**/MainWindow.axaml.cs"
-  - "**/CSharpDesktopEmitter.cs"
-  - "**/TalkDSLDesktopRuntime.cs"
-alwaysApply: true
+globs: **/*.st,**/MainWindow.axaml.cs,**/CSharpDesktopEmitter.cs,**/TalkDSLDesktopRuntime.cs,**/SwiftEmitter.cs,**/KotlinAndroidEmitter.cs,**/talkdsl.interop.json
+alwaysApply: false
 ---
 
 # TalkDSL `Flyout` — locked host chrome

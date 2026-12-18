@@ -555,7 +555,7 @@ AsyncTimerProject class &gt;&gt; spec [
       <p>
         <code>CSharpEmitter</code> annotates lowered methods with internal marker attributes
         (<code>[TalkDslRender]</code>, <code>[TalkDslUpdate]</code>, <code>[TalkDslPure]</code>) alongside
-        <code>#line</code> directives pointing back to the original <code>.talk</code>/<code>.st</code> file and line.
+        <code>#line</code> directives pointing back to the original <code>.st</code> file and line (emitted in the default <code>Existing</code> mode only).
         <code>TalkDslGuardrailAnalyzer</code> (a <code>netstandard2.0</code> Roslyn analyzer assembly) enforces four rules:
       </p>
       <table>
@@ -586,6 +586,41 @@ AsyncTimerProject class &gt;&gt; spec [
             <td><code>TDSL004</code></td>
             <td><strong>Determinism in Render</strong></td>
             <td>Flags ambient nondeterministic reads (<code>DateTime.Now</code>/<code>UtcNow</code>/<code>Today</code>, <code>DateTimeOffset.Now</code>/<code>UtcNow</code>, <code>Guid.NewGuid()</code>, <code>Random</code>/<code>Random.Shared</code>, <code>Environment.*</code>) and <code>Task.Run</code> inside <code>[TalkDslRender]</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Architecture Compliance Tests</h3>
+      <p>
+        <code>tests/St2Native.Core.Tests/ArchitectureComplianceTests.cs</code> locks the current architecture in CI.
+        The pipeline is <code>.st</code> &rarr; <code>SmalltalkParser</code> &rarr; <code>ClassNode</code> /
+        <code>MethodNode</code> &rarr; emitters, and <code>AppIr</code> is the primitive-contract schema only.
+        Run them on their own with <code>dotnet test --filter "FullyQualifiedName~ArchitectureComplianceTests"</code>.
+      </p>
+      <table>
+        <thead>
+          <tr><th>Test</th><th>Guarantee</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>Emitters_do_not_use_Roslyn_or_Tonel</code></td>
+            <td>No file in <code>src/St2Native.Core/Emitters/</code> references <code>Microsoft.CodeAnalysis</code>, <code>PharoImporter</code>, or Tonel.</td>
+          </tr>
+          <tr>
+            <td><code>AppIr_and_primitive_lowering_have_closed_dependencies</code></td>
+            <td><code>AppIr/*.cs</code> imports only <code>System*</code>; <code>AppIrPrimitiveLoweringEmitter</code> imports only <code>System*</code>, <code>St2Native.Core.AppIr</code>, and <code>St2Native.Core.Primitives</code>.</td>
+          </tr>
+          <tr>
+            <td><code>Catalog_contracts_registered_in_all_targets</code></td>
+            <td>Every <code>CanonicalPrimitiveCatalog.BuiltIn</code> qualified name appears in the emitted C#, Swift, and Kotlin registries.</td>
+          </tr>
+          <tr>
+            <td><code>Emit_is_deterministic</code></td>
+            <td>Two fresh workspaces produce byte-identical Swift, Kotlin, and C# output in every <code>NativeEmissionMode</code>.</td>
+          </tr>
+          <tr>
+            <td><code>Native_aot_csharp_is_closed_world</code></td>
+            <td><code>Release</code> C# compiles with zero errors and no <code>TDSL001</code>.</td>
           </tr>
         </tbody>
       </table>

@@ -1,0 +1,961 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace St2Native.Core.Migration.Xamarin;
+
+/// <summary>
+/// Xamarin.Forms MVVM → .NET MAUI MVVM with the fewest possible edits. Output is an ordinary MAUI app
+/// (reflection allowed, no Native AOT); it never goes through TalkDSL <c>.st</c>.
+/// </summary>
+public static class XamarinMigrator
+{
+    public const string ReportFileName = "MIGRATION_REPORT.md";
+    public const string TargetFrameworkVersion = "net11.0";
+    private const string AndroidMinVersion = "24.0";
+    private const string IosMinVersion = "15.0";
+
+    private static readonly string[] RemovedPackagePrefixes =
+        ["Xamarin.Forms", "Xamarin.Essentials", "Xamarin.AndroidX.", "Xamarin.Android.Support.", "Xamarin.Google.", "NETStandard.Library"];
+
+    private static readonly Dictionary<string, string> PackagesNeedingReplacement = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Xamarin.CommunityToolkit"] = "CommunityToolkit.Maui",
+        ["Xamarin.CommunityToolkit.Markup"] = "CommunityToolkit.Maui.Markup",
+        ["Prism.Forms"] = "Prism.Maui",
+        ["Prism.DryIoc.Forms"] = "Prism.DryIoc.Maui",
+        ["Prism.Unity.Forms"] = "Prism.Maui (Unity container)",
+        ["MvvmCross.Forms"] = "MvvmCross with MAUI support",
+        ["Rg.Plugins.Popup"] = "Mopups or CommunityToolkit.Maui Popup",
+        ["FFImageLoading.Forms"] = "FFImageLoading.Maui",
+        ["Xamarin.FFImageLoading.Forms"] = "FFImageLoading.Maui",
+        ["Acr.UserDialogs"] = "Acr.UserDialogs (MAUI version) or CommunityToolkit.Maui",
+    };
+
+    private static readonly HashSet<string> KnownCompatiblePackages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Newtonsoft.Json", "CommunityToolkit.Mvvm", "Microsoft.Toolkit.Mvvm", "sqlite-net-pcl", "Refit", "Polly",
+        "MvvmLightLibsStd10", "System.Text.Json", "Microsoft.Extensions.DependencyInjection", "Microsoft.Extensions.Http",
+    };
+
+    private static readonly string[] AssemblyInfoGeneratedAttributes =
+    [
+        "AssemblyTitle", "AssemblyDescription", "AssemblyConfiguration", "AssemblyCompany", "AssemblyProduct",
+        "AssemblyCopyright", "AssemblyTrademark", "AssemblyCulture", "AssemblyVersion", "AssemblyFileVersion",
+        "AssemblyInformationalVersion"
+    ];
+
+    public static XamarinMigrationResult Migrate(string xamarinSolutionDir, string outputDir, XamarinMigrationOptions? options = null)
+    {
+        options ??= new XamarinMigrationOptions();
+        var source = Path.GetFullPath(xamarinSolutionDir);
+        var output = Path.GetFullPath(outputDir);
+        if (!Directory.Exists(source))
+            throw new DirectoryNotFoundException($"Xamarin solution folder not found: {source}");
+        if (IsSameOrInside(output, source))
+            throw new InvalidOperationException("The output folder must be outside the Xamarin source folder; the source is never modified.");
+
+        var projects = XamarinProjectScanner.Scan(source);
+        var shared = projects.FirstOrDefault(p => p.Kind == XamarinProjectKind.Shared)
+            ?? throw new InvalidOperationException($"No Xamarin.Forms shared project (a .csproj referencing Xamarin.Forms) found under {source}.");
+        var android = projects.FirstOrDefault(p => p.Kind == XamarinProjectKind.Android);
+        var ios = projects.FirstOrDefault(p => p.Kind == XamarinProjectKind.iOS);
+
+        var appName = shared.Name;
+        var appRoot = Path.Combine(output, appName + ".Maui");
+        PrepareOutputFolder(appRoot);
+
+        var rootNamespace = ReadProperty(shared.ProjectFile, "RootNamespace") ?? appName;
+        var sharedOut = Path.Combine(appRoot, appName);
+        var single = options.Layout == XamarinProjectLayout.SingleProject;
+        var androidOut = android is null ? null : single ? Path.Combine(sharedOut, "Platforms", "Android") : Path.Combine(appRoot, android.Name);
+        var iosOut = ios is null ? null : single ? Path.Combine(sharedOut, "Platforms", "iOS") : Path.Combine(appRoot, ios.Name);
+
+        var result = new XamarinMigrationResult
+        {
+            AppName = appName,
+            SourceDirectory = source,
+            OutputDirectory = appRoot,
+            Layout = options.Layout,
+            SolutionPath = Path.Combine(appRoot, appName + ".slnx"),
+        };
+        result.Projects.AddRange(projects);
+
+        var migrated = new[] { shared, android, ios }.OfType<XamarinProjectInfo>().ToList();
+        var allSources = migrated
+            .SelectMany(p => XamarinProjectScanner.EnumerateFiles(p.Directory, "*.cs"))
+            .Select(File.ReadAllText)
+            .ToList();
+        var declaredTypes = XamarinCSharpRewriter.CollectDeclaredTypes(allSources);
+        var interfaces = CollectFirstInterfaces(allSources, declaredTypes);
+
+        var registrations = new Dictionary<XamarinProjectKind, List<string>>();
+        foreach (var project in migrated)
+            registrations[project.Kind] = CollectRegistrations(project, rootNamespace, declaredTypes, interfaces);
+
+        var state = new MigrationState(result, source, appRoot);
+
+        string CreateMauiAppCall(XamarinProjectKind kind, string? headNamespace)
+        {
+            var target = headNamespace is not null && headNamespace.StartsWith(rootNamespace + ".", StringComparison.Ordinal)
+                ? "MauiProgram"
+                : $"global::{rootNamespace}.MauiProgram";
+            if (single || registrations.GetValueOrDefault(kind) is not { Count: > 0 } regs)
+                return $"{target}.CreateMauiApp()";
+            return $"{target}.CreateMauiApp(builder => {{ {string.Join(" ", regs.Select(r => $"builder.Services.{r};"))} }})";
+        }
+
+        MigrateProjectFiles(state, shared, sharedOut, rootNamespace, declaredTypes, _ => null, isHead: false, single);
+        string? androidNamespace = null;
+        if (android is not null && androidOut is not null)
+        {
+            androidNamespace = MigrateProjectFiles(state, android, androidOut, rootNamespace, declaredTypes,
+                ns => CreateMauiAppCall(XamarinProjectKind.Android, ns), isHead: true, single);
+        }
+        if (ios is not null && iosOut is not null)
+        {
+            var iosNamespace = MigrateProjectFiles(state, ios, iosOut, rootNamespace, declaredTypes,
+                ns => CreateMauiAppCall(XamarinProjectKind.iOS, ns), isHead: true, single);
+            if (state.NeedsSceneDelegate && !declaredTypes.ContainsKey("SceneDelegate"))
+                WriteIosSceneDelegate(state, iosOut, iosNamespace ?? rootNamespace + ".iOS");
+        }
+
+        WriteMauiProgram(state, sharedOut, rootNamespace, declaredTypes, single ? registrations : new());
+        if (android is not null && androidOut is not null && !state.HasAndroidApplicationClass)
+        {
+            var ns = androidNamespace ?? rootNamespace + ".Droid";
+            WriteAndroidMainApplication(state, androidOut, ns, CreateMauiAppCall(XamarinProjectKind.Android, ns));
+        }
+
+        var packages = PlanPackages(state, migrated);
+        WriteProjects(state, shared, android, ios, sharedOut, androidOut, iosOut, rootNamespace, packages, single);
+        WriteSolution(state, sharedOut, androidOut, iosOut, appName, android, ios, single);
+
+        foreach (var other in projects.Where(p => p.Kind == XamarinProjectKind.Other))
+        {
+            state.AddGap(new XamarinMigrationGap("Project", other.Name, Rel(source, other.ProjectFile),
+                "This project is not a Xamarin.Forms shared project or an Android / iOS head, so it was not migrated.",
+                "Decide whether it is still needed (UWP heads, UI tests, and tools usually are not). Port it by hand if so."));
+        }
+
+        WriteGaps(state);
+        WriteReport(state);
+        return result;
+    }
+
+    private sealed class MigrationState(XamarinMigrationResult result, string sourceRoot, string outputRoot)
+    {
+        public XamarinMigrationResult Result { get; } = result;
+        public string SourceRoot { get; } = sourceRoot;
+        public string OutputRoot { get; } = outputRoot;
+        public bool HasAndroidApplicationClass { get; set; }
+        public bool NeedsSceneDelegate { get; set; }
+        public Dictionary<string, List<string>> ExcludedByProjectDir { get; } = new(StringComparer.Ordinal);
+        public List<(string File, int Line, string Message)> ObsoleteApis { get; } = new();
+        public List<string> DependencyServiceFiles { get; } = new();
+        public List<string> EmbeddedResources { get; } = new();
+
+        public void AddGap(XamarinMigrationGap gap) => Result.Gaps.Add(gap);
+    }
+
+    private static string? MigrateProjectFiles(
+        MigrationState state,
+        XamarinProjectInfo project,
+        string outDir,
+        string rootNamespace,
+        IReadOnlyDictionary<string, string> declaredTypes,
+        Func<string?, string?> createMauiAppCall,
+        bool isHead,
+        bool single)
+    {
+        string? activityNamespace = null;
+        var compileRoot = single ? Path.Combine(state.OutputRoot, state.Result.AppName) : outDir;
+
+        foreach (var file in XamarinProjectScanner.EnumerateFiles(project.Directory, "*"))
+        {
+            var rel = Path.GetRelativePath(project.Directory, file);
+            var fileName = Path.GetFileName(file);
+            var sourceRel = Rel(state.SourceRoot, file);
+
+            if (file == project.ProjectFile || fileName.Equals("packages.config", StringComparison.OrdinalIgnoreCase)
+                || fileName.EndsWith(".csproj.user", StringComparison.OrdinalIgnoreCase))
+            {
+                state.Result.Files.Add(new MigrationFileEntry(MigrationFileAction.Skipped, sourceRel, "", "Replaced by the generated MAUI project file."));
+                continue;
+            }
+            if (fileName.Equals("Resource.designer.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                state.Result.Files.Add(new MigrationFileEntry(MigrationFileAction.Skipped, sourceRel, "", ".NET for Android generates resource ids at build time."));
+                continue;
+            }
+            if (project.Kind == XamarinProjectKind.Android && fileName is "Tabbar.axml" or "Tabbar.xml" or "Toolbar.axml" or "Toolbar.xml"
+                && rel.Replace('\\', '/').Contains("Resources/layout/", StringComparison.OrdinalIgnoreCase))
+            {
+                state.Result.Files.Add(new MigrationFileEntry(MigrationFileAction.Skipped, sourceRel, "", "Xamarin.Forms FormsAppCompatActivity layout; MAUI does not use it."));
+                continue;
+            }
+
+            var outRel = rel;
+            if (single && project.Kind == XamarinProjectKind.Android
+                && rel.Replace('\\', '/').Equals("Properties/AndroidManifest.xml", StringComparison.OrdinalIgnoreCase))
+                outRel = "AndroidManifest.xml";
+            var target = Path.Combine(outDir, outRel);
+
+            var ext = Path.GetExtension(file).ToLowerInvariant();
+            if (ext == ".cs")
+            {
+                var (bytes, text, bom) = ReadText(file);
+                var context = new XamarinCSharpContext(project.Kind, rootNamespace, declaredTypes);
+                var report = XamarinCSharpRewriter.Rewrite(text, context);
+                if (report.IsIosAppDelegate)
+                    report = XamarinCSharpRewriter.Rewrite(text, context with { CreateMauiAppCall = createMauiAppCall(report.Namespace) });
+                if (report.IsAndroidActivity || report.IsIosAppDelegate)
+                    activityNamespace ??= report.Namespace;
+                if (report.DeclaresAndroidApplication)
+                    state.HasAndroidApplicationClass = true;
+
+                if (report.IsRendererOrEffect)
+                {
+                    WriteBytes(target, bytes);
+                    var excludeRel = Path.GetRelativePath(compileRoot, target).Replace('\\', '/');
+                    var key = compileRoot;
+                    if (!state.ExcludedByProjectDir.TryGetValue(key, out var list))
+                        state.ExcludedByProjectDir[key] = list = new List<string>();
+                    list.Add(excludeRel);
+                    state.Result.Files.Add(new MigrationFileEntry(MigrationFileAction.ExcludedFromBuild, sourceRel, Rel(state.OutputRoot, target),
+                        "Custom renderer / effect: copied, excluded from the build until ported to a MAUI handler."));
+                    state.AddGap(new XamarinMigrationGap("Renderer", Path.GetFileNameWithoutExtension(file), sourceRel,
+                        "Custom renderer or effect. MAUI 11 has no compatibility renderers (there is no stable Microsoft.Maui.Controls.Compatibility 11 package), so the file is copied and excluded from the build.",
+                        $"Port it to a MAUI handler (or a `Mapper.AppendToMapping` customization), register it in `MauiProgram.ConfigureMauiHandlers`, then remove its `<Compile Remove>` line from the project file. Until then the control uses the default MAUI look."));
+                    continue;
+                }
+
+                var newText = report.NewText;
+                if (isHead && fileName.Equals("AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    var stripped = StripGeneratedAssemblyAttributes(newText ?? text);
+                    newText = stripped == text ? null : stripped;
+                }
+
+                foreach (var (message, line) in report.Gaps)
+                    state.AddGap(new XamarinMigrationGap("Api", $"{Path.GetFileNameWithoutExtension(file)}_L{line}", $"{sourceRel} (line {line})", message, message));
+                foreach (var (message, line) in report.ObsoleteApis)
+                    state.ObsoleteApis.Add((sourceRel, line, message));
+                if (report.UsesDependencyServiceGet)
+                    state.DependencyServiceFiles.Add(sourceRel);
+
+                WriteResult(state, file, target, bytes, newText, bom);
+                continue;
+            }
+
+            if (ext == ".xaml")
+            {
+                var (bytes, text, bom) = ReadText(file);
+                var (newText, gaps) = XamarinXamlRewriter.Rewrite(text);
+                foreach (var (message, line) in gaps)
+                    state.AddGap(new XamarinMigrationGap("Xaml", $"{Path.GetFileNameWithoutExtension(file)}_L{line}", $"{sourceRel} (line {line})", message, message));
+                WriteResult(state, file, target, bytes, newText, bom);
+                continue;
+            }
+
+            if (project.Kind == XamarinProjectKind.iOS && fileName.Equals("Info.plist", StringComparison.OrdinalIgnoreCase))
+            {
+                var (bytes, text, bom) = ReadText(file);
+                var plist = RaiseIosMinimumVersion(text);
+                var note = "MinimumOSVersion raised to the .NET for iOS minimum.";
+                if (!plist.Contains("<key>UIApplicationSceneManifest</key>", StringComparison.Ordinal))
+                {
+                    plist = AddSceneManifest(plist);
+                    state.NeedsSceneDelegate = true;
+                    note += " UIKit scene manifest added (required by the iOS 27 SDK).";
+                }
+                WriteResult(state, file, target, bytes, plist == text ? null : plist, bom, note);
+                continue;
+            }
+
+            if (project.Kind == XamarinProjectKind.Android && fileName.Equals("AndroidManifest.xml", StringComparison.OrdinalIgnoreCase))
+            {
+                var (bytes, text, bom) = ReadText(file);
+                var raised = RaiseAndroidMinSdk(text);
+                WriteResult(state, file, target, bytes, raised == text ? null : raised, bom, "minSdkVersion raised to the .NET for Android minimum.");
+                continue;
+            }
+
+            if (!isHead && ext is ".ttf" or ".otf")
+                state.EmbeddedResources.Add(Path.GetRelativePath(project.Directory, file).Replace('\\', '/'));
+
+            WriteBytes(target, File.ReadAllBytes(file));
+            state.Result.Files.Add(new MigrationFileEntry(MigrationFileAction.Copied, sourceRel, Rel(state.OutputRoot, target)));
+        }
+
+        if (!isHead)
+        {
+            foreach (var include in ReadEmbeddedResourceIncludes(project.ProjectFile))
+            {
+                if (!state.EmbeddedResources.Contains(include, StringComparer.OrdinalIgnoreCase))
+                    state.EmbeddedResources.Add(include);
+            }
+        }
+
+        return activityNamespace;
+    }
+
+    private static void WriteResult(MigrationState state, string file, string target, byte[] original, string? newText, bool bom, string? note = null)
+    {
+        var sourceRel = Rel(state.SourceRoot, file);
+        if (newText is null)
+        {
+            WriteBytes(target, original);
+            state.Result.Files.Add(new MigrationFileEntry(MigrationFileAction.Copied, sourceRel, Rel(state.OutputRoot, target)));
+            return;
+        }
+
+        WriteText(target, newText, bom);
+        state.Result.Files.Add(new MigrationFileEntry(MigrationFileAction.Converted, sourceRel, Rel(state.OutputRoot, target), note));
+    }
+
+    private static List<string> CollectRegistrations(
+        XamarinProjectInfo project,
+        string rootNamespace,
+        IReadOnlyDictionary<string, string> declaredTypes,
+        IReadOnlyDictionary<string, string> interfaces)
+    {
+        var registrations = new List<string>();
+        foreach (var file in XamarinProjectScanner.EnumerateFiles(project.Directory, "*.cs"))
+        {
+            var report = XamarinCSharpRewriter.Rewrite(File.ReadAllText(file), new XamarinCSharpContext(project.Kind, rootNamespace, declaredTypes));
+            foreach (var impl in report.DependencyImplementations)
+            {
+                registrations.Add(interfaces.TryGetValue(impl, out var iface)
+                    ? $"AddSingleton<global::{iface}, global::{impl}>()"
+                    : $"AddSingleton<global::{impl}>()");
+            }
+        }
+
+        return registrations;
+    }
+
+    private static Dictionary<string, string> CollectFirstInterfaces(IEnumerable<string> sources, IReadOnlyDictionary<string, string> declaredTypes)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var text in sources)
+        {
+            var root = CSharpSyntaxTree.ParseText(text).GetCompilationUnitRoot();
+            foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+            {
+                var ns = cls.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString();
+                var full = ns is null ? cls.Identifier.ValueText : $"{ns}.{cls.Identifier.ValueText}";
+                foreach (var baseType in cls.BaseList?.Types ?? default)
+                {
+                    var name = baseType.Type is QualifiedNameSyntax q ? q.Right.Identifier.ValueText : baseType.Type.ToString();
+                    if (name.Length > 1 && name[0] == 'I' && char.IsUpper(name[1]) && declaredTypes.TryGetValue(name, out var iface))
+                    {
+                        map[full] = iface;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return map;
+    }
+
+    private static void WriteMauiProgram(
+        MigrationState state,
+        string sharedOut,
+        string rootNamespace,
+        IReadOnlyDictionary<string, string> declaredTypes,
+        Dictionary<XamarinProjectKind, List<string>> registrations)
+    {
+        var app = declaredTypes.TryGetValue("App", out var appFull) ? "global::" + appFull : "App";
+        var sb = new StringBuilder();
+        sb.AppendLine("using System;");
+        sb.AppendLine("using Microsoft.Extensions.DependencyInjection;");
+        sb.AppendLine("using Microsoft.Maui;");
+        sb.AppendLine("using Microsoft.Maui.Controls.Hosting;");
+        sb.AppendLine("using Microsoft.Maui.Hosting;");
+        sb.AppendLine();
+        sb.AppendLine($"namespace {rootNamespace}");
+        sb.AppendLine("{");
+        sb.AppendLine("    public static class MauiProgram");
+        sb.AppendLine("    {");
+        sb.AppendLine("        public static MauiApp CreateMauiApp(Action<MauiAppBuilder> configurePlatform = null)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            var builder = MauiApp.CreateBuilder();");
+        sb.AppendLine($"            builder.UseMauiApp<{app}>();");
+        AppendRegistrations(sb, registrations.GetValueOrDefault(XamarinProjectKind.Shared), null);
+        AppendRegistrations(sb, registrations.GetValueOrDefault(XamarinProjectKind.Android), "ANDROID");
+        AppendRegistrations(sb, registrations.GetValueOrDefault(XamarinProjectKind.iOS), "IOS");
+        sb.AppendLine("            configurePlatform?.Invoke(builder);");
+        sb.AppendLine("            return builder.Build();");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        WriteAdded(state, Path.Combine(sharedOut, "MauiProgram.cs"), sb.ToString(), "MAUI startup; DependencyService registrations are also added to DI.");
+    }
+
+    private static void AppendRegistrations(StringBuilder sb, List<string>? registrations, string? symbol)
+    {
+        if (registrations is not { Count: > 0 })
+            return;
+        if (symbol is not null)
+            sb.AppendLine($"#if {symbol}");
+        foreach (var r in registrations)
+            sb.AppendLine($"            builder.Services.{r};");
+        if (symbol is not null)
+            sb.AppendLine("#endif");
+    }
+
+    private static void WriteAndroidMainApplication(MigrationState state, string androidOut, string ns, string createCall)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("using System;");
+        sb.AppendLine("using Android.App;");
+        sb.AppendLine("using Android.Runtime;");
+        if (createCall.Contains(".Services.", StringComparison.Ordinal))
+            sb.AppendLine("using Microsoft.Extensions.DependencyInjection;");
+        sb.AppendLine("using Microsoft.Maui;");
+        sb.AppendLine("using Microsoft.Maui.Hosting;");
+        sb.AppendLine();
+        sb.AppendLine($"namespace {ns}");
+        sb.AppendLine("{");
+        sb.AppendLine("    [Application]");
+        sb.AppendLine("    public class MainApplication : MauiApplication");
+        sb.AppendLine("    {");
+        sb.AppendLine("        public MainApplication(IntPtr handle, JniHandleOwnership ownership)");
+        sb.AppendLine("            : base(handle, ownership)");
+        sb.AppendLine("        {");
+        sb.AppendLine("        }");
+        sb.AppendLine();
+        sb.AppendLine($"        protected override MauiApp CreateMauiApp() => {createCall};");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        WriteAdded(state, Path.Combine(androidOut, "MainApplication.cs"), sb.ToString(), "MAUI Android application entry point.");
+    }
+
+    private static void WriteIosSceneDelegate(MigrationState state, string iosOut, string ns)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("using Foundation;");
+        sb.AppendLine("using Microsoft.Maui;");
+        sb.AppendLine();
+        sb.AppendLine($"namespace {ns}");
+        sb.AppendLine("{");
+        sb.AppendLine("    [Register(\"SceneDelegate\")]");
+        sb.AppendLine("    public class SceneDelegate : MauiUISceneDelegate");
+        sb.AppendLine("    {");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        WriteAdded(state, Path.Combine(iosOut, "SceneDelegate.cs"), sb.ToString(), "UIKit scene delegate named by the Info.plist scene manifest.");
+    }
+
+    private static string AddSceneManifest(string plist)
+    {
+        const string manifest = """
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>__MAUI_DEFAULT_SCENE_CONFIGURATION__</string>
+					<key>UISceneDelegateClassName</key>
+					<string>SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+
+""";
+        var end = plist.LastIndexOf("</dict>", StringComparison.Ordinal);
+        if (end < 0)
+            return plist;
+        var lineStart = plist.LastIndexOf('\n', end) + 1;
+        return plist[..lineStart] + manifest.Replace("\r\n", "\n") + plist[lineStart..];
+    }
+
+    private sealed record PackagePlan(List<XamarinPackageReference> Shared, List<XamarinPackageReference> Android, List<XamarinPackageReference> Ios);
+
+    private static PackagePlan PlanPackages(MigrationState state, List<XamarinProjectInfo> migrated)
+    {
+        var plan = new PackagePlan(new(), new(), new());
+        var unknown = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var project in migrated)
+        {
+            var bucket = project.Kind switch
+            {
+                XamarinProjectKind.Android => plan.Android,
+                XamarinProjectKind.iOS => plan.Ios,
+                _ => plan.Shared
+            };
+            foreach (var package in project.Packages)
+            {
+                if (RemovedPackagePrefixes.Any(p => package.Id.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                if (PackagesNeedingReplacement.TryGetValue(package.Id, out var replacement))
+                {
+                    state.AddGap(new XamarinMigrationGap("Package", package.Id, Rel(state.SourceRoot, project.ProjectFile),
+                        $"`{package.Id}` has no MAUI build; it was not carried over.",
+                        $"Add `{replacement}` and update the code that used `{package.Id}`."));
+                    continue;
+                }
+                if (bucket.Any(b => b.Id.Equals(package.Id, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                bucket.Add(package);
+                if (!KnownCompatiblePackages.Contains(package.Id) && !package.Id.StartsWith("System.", StringComparison.OrdinalIgnoreCase)
+                    && !package.Id.StartsWith("Microsoft.Extensions.", StringComparison.OrdinalIgnoreCase))
+                    unknown.Add(package.Id);
+            }
+        }
+
+        if (unknown.Count > 0)
+        {
+            state.AddGap(new XamarinMigrationGap("Package", "VerifyPackages", "project files",
+                "These packages were kept as-is: " + string.Join(", ", unknown.Select(u => $"`{u}`")) + ".",
+                "Check that each one supports .NET 11 / MAUI (update the version if needed), or replace it."));
+        }
+
+        return plan;
+    }
+
+    private static void WriteProjects(
+        MigrationState state,
+        XamarinProjectInfo shared,
+        XamarinProjectInfo? android,
+        XamarinProjectInfo? ios,
+        string sharedOut,
+        string? androidOut,
+        string? iosOut,
+        string rootNamespace,
+        PackagePlan packages,
+        bool single)
+    {
+        var manifest = android is null ? null : FindFile(android.Directory, "AndroidManifest.xml");
+        var plist = ios is null ? null : FindFile(ios.Directory, "Info.plist");
+        var appId = ReadAndroidPackage(manifest) ?? ReadPlistValue(plist, "CFBundleIdentifier") ?? $"com.companyname.{shared.Name.ToLowerInvariant()}";
+        var displayVersion = ReadManifestAttribute(manifest, "versionName") ?? ReadPlistValue(plist, "CFBundleShortVersionString") ?? "1.0";
+        var versionCode = ReadManifestAttribute(manifest, "versionCode") ?? ReadPlistValue(plist, "CFBundleVersion") ?? "1";
+        var title = ReadManifestApplicationLabel(manifest) ?? ReadPlistValue(plist, "CFBundleDisplayName") ?? shared.Name;
+        var androidMin = MaxVersion(ReadUsesSdkMin(manifest), AndroidMinVersion);
+
+        var tfms = new List<string>();
+        if (android is not null)
+            tfms.Add($"{TargetFrameworkVersion}-android");
+        if (ios is not null)
+            tfms.Add($"{TargetFrameworkVersion}-ios");
+        if (tfms.Count == 0)
+            tfms.Add($"{TargetFrameworkVersion}-android");
+
+        if (single)
+        {
+            var sb = ProjectHeader();
+            sb.AppendLine($"    <TargetFrameworks>{string.Join(';', tfms)}</TargetFrameworks>");
+            sb.AppendLine("    <OutputType>Exe</OutputType>");
+            sb.AppendLine($"    <RootNamespace>{rootNamespace}</RootNamespace>");
+            sb.AppendLine($"    <AssemblyName>{shared.Name}</AssemblyName>");
+            sb.AppendLine("    <UseMaui>true</UseMaui>");
+            sb.AppendLine("    <SingleProject>true</SingleProject>");
+            sb.AppendLine("    <ImplicitUsings>disable</ImplicitUsings>");
+            AppendAppIdentity(sb, title, appId, displayVersion, versionCode);
+            sb.AppendLine($"    <SupportedOSPlatformVersion Condition=\"$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'\">{androidMin}</SupportedOSPlatformVersion>");
+            sb.AppendLine($"    <SupportedOSPlatformVersion Condition=\"$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'\">{IosMinVersion}</SupportedOSPlatformVersion>");
+            sb.AppendLine("  </PropertyGroup>");
+            AppendPackages(sb, packages.Shared, null);
+            AppendPackages(sb, packages.Android, "android");
+            AppendPackages(sb, packages.Ios, "ios");
+            AppendEmbeddedResources(sb, state.EmbeddedResources);
+            AppendExcluded(sb, state.ExcludedByProjectDir.GetValueOrDefault(sharedOut));
+            sb.AppendLine("</Project>");
+            WriteAdded(state, Path.Combine(sharedOut, shared.Name + ".csproj"), sb.ToString(), "MAUI single project.");
+            return;
+        }
+
+        var lib = ProjectHeader();
+        lib.AppendLine($"    <TargetFrameworks>{string.Join(';', tfms)}</TargetFrameworks>");
+        lib.AppendLine($"    <RootNamespace>{rootNamespace}</RootNamespace>");
+        lib.AppendLine($"    <AssemblyName>{shared.Name}</AssemblyName>");
+        lib.AppendLine("    <UseMaui>true</UseMaui>");
+        lib.AppendLine("    <ImplicitUsings>disable</ImplicitUsings>");
+        lib.AppendLine($"    <SupportedOSPlatformVersion Condition=\"$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'\">{androidMin}</SupportedOSPlatformVersion>");
+        lib.AppendLine($"    <SupportedOSPlatformVersion Condition=\"$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'\">{IosMinVersion}</SupportedOSPlatformVersion>");
+        lib.AppendLine("  </PropertyGroup>");
+        AppendPackages(lib, packages.Shared, null);
+        AppendEmbeddedResources(lib, state.EmbeddedResources);
+        AppendExcluded(lib, state.ExcludedByProjectDir.GetValueOrDefault(sharedOut));
+        lib.AppendLine("</Project>");
+        WriteAdded(state, Path.Combine(sharedOut, shared.Name + ".csproj"), lib.ToString(), "Shared MAUI class library.");
+
+        if (android is not null && androidOut is not null)
+        {
+            var sb = ProjectHeader();
+            sb.AppendLine($"    <TargetFramework>{TargetFrameworkVersion}-android</TargetFramework>");
+            sb.AppendLine("    <OutputType>Exe</OutputType>");
+            sb.AppendLine($"    <RootNamespace>{ReadProperty(android.ProjectFile, "RootNamespace") ?? android.Name}</RootNamespace>");
+            sb.AppendLine($"    <AssemblyName>{ReadProperty(android.ProjectFile, "AssemblyName") ?? android.Name}</AssemblyName>");
+            sb.AppendLine("    <UseMaui>true</UseMaui>");
+            sb.AppendLine("    <ImplicitUsings>disable</ImplicitUsings>");
+            AppendAppIdentity(sb, title, appId, displayVersion, versionCode);
+            if (manifest is not null)
+                sb.AppendLine($"    <AndroidManifest>{Path.GetRelativePath(android.Directory, manifest).Replace('/', '\\')}</AndroidManifest>");
+            sb.AppendLine($"    <SupportedOSPlatformVersion>{androidMin}</SupportedOSPlatformVersion>");
+            sb.AppendLine("  </PropertyGroup>");
+            AppendPackages(sb, packages.Android, null);
+            sb.AppendLine("  <ItemGroup>");
+            sb.AppendLine($"    <ProjectReference Include=\"..\\{shared.Name}\\{shared.Name}.csproj\" />");
+            sb.AppendLine("  </ItemGroup>");
+            AppendExcluded(sb, state.ExcludedByProjectDir.GetValueOrDefault(androidOut));
+            sb.AppendLine("</Project>");
+            WriteAdded(state, Path.Combine(androidOut, android.Name + ".csproj"), sb.ToString(), "MAUI Android head.");
+        }
+
+        if (ios is not null && iosOut is not null)
+        {
+            var sb = ProjectHeader();
+            sb.AppendLine($"    <TargetFramework>{TargetFrameworkVersion}-ios</TargetFramework>");
+            sb.AppendLine("    <OutputType>Exe</OutputType>");
+            sb.AppendLine($"    <RootNamespace>{ReadProperty(ios.ProjectFile, "RootNamespace") ?? ios.Name}</RootNamespace>");
+            sb.AppendLine($"    <AssemblyName>{ReadProperty(ios.ProjectFile, "AssemblyName") ?? ios.Name}</AssemblyName>");
+            sb.AppendLine("    <UseMaui>true</UseMaui>");
+            sb.AppendLine("    <ImplicitUsings>disable</ImplicitUsings>");
+            AppendAppIdentity(sb, title, appId, displayVersion, versionCode);
+            sb.AppendLine($"    <SupportedOSPlatformVersion>{IosMinVersion}</SupportedOSPlatformVersion>");
+            sb.AppendLine("  </PropertyGroup>");
+            AppendPackages(sb, packages.Ios, null);
+            sb.AppendLine("  <ItemGroup>");
+            sb.AppendLine($"    <ProjectReference Include=\"..\\{shared.Name}\\{shared.Name}.csproj\" />");
+            sb.AppendLine("  </ItemGroup>");
+            AppendExcluded(sb, state.ExcludedByProjectDir.GetValueOrDefault(iosOut));
+            sb.AppendLine("</Project>");
+            WriteAdded(state, Path.Combine(iosOut, ios.Name + ".csproj"), sb.ToString(), "MAUI iOS head.");
+        }
+    }
+
+    private static StringBuilder ProjectHeader()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("<Project Sdk=\"Microsoft.NET.Sdk\">");
+        sb.AppendLine();
+        sb.AppendLine("  <PropertyGroup>");
+        return sb;
+    }
+
+    private static void AppendAppIdentity(StringBuilder sb, string title, string appId, string displayVersion, string versionCode)
+    {
+        sb.AppendLine($"    <ApplicationTitle>{Escape(title)}</ApplicationTitle>");
+        sb.AppendLine($"    <ApplicationId>{Escape(appId)}</ApplicationId>");
+        sb.AppendLine($"    <ApplicationDisplayVersion>{Escape(displayVersion)}</ApplicationDisplayVersion>");
+        sb.AppendLine($"    <ApplicationVersion>{Escape(versionCode)}</ApplicationVersion>");
+    }
+
+    private static void AppendPackages(StringBuilder sb, List<XamarinPackageReference> packages, string? platform)
+    {
+        var includeMaui = platform is null;
+        if (!includeMaui && packages.Count == 0)
+            return;
+        sb.AppendLine();
+        sb.AppendLine(platform is null
+            ? "  <ItemGroup>"
+            : $"  <ItemGroup Condition=\"$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == '{platform}'\">");
+        if (includeMaui)
+            sb.AppendLine("    <PackageReference Include=\"Microsoft.Maui.Controls\" Version=\"$(MauiVersion)\" />");
+        foreach (var p in packages)
+        {
+            sb.AppendLine(p.Version is null
+                ? $"    <PackageReference Include=\"{Escape(p.Id)}\" />"
+                : $"    <PackageReference Include=\"{Escape(p.Id)}\" Version=\"{Escape(p.Version)}\" />");
+        }
+        sb.AppendLine("  </ItemGroup>");
+    }
+
+    private static void AppendEmbeddedResources(StringBuilder sb, List<string> resources)
+    {
+        if (resources.Count == 0)
+            return;
+        sb.AppendLine();
+        sb.AppendLine("  <ItemGroup>");
+        foreach (var r in resources.OrderBy(r => r, StringComparer.Ordinal))
+            sb.AppendLine($"    <EmbeddedResource Include=\"{Escape(r.Replace('/', '\\'))}\" />");
+        sb.AppendLine("  </ItemGroup>");
+    }
+
+    private static void AppendExcluded(StringBuilder sb, List<string>? excluded)
+    {
+        if (excluded is not { Count: > 0 })
+            return;
+        sb.AppendLine();
+        sb.AppendLine("  <!-- Xamarin custom renderers / effects: port to MAUI handlers (see MigrationGaps/), then remove these lines. -->");
+        sb.AppendLine("  <ItemGroup>");
+        foreach (var e in excluded.OrderBy(e => e, StringComparer.Ordinal))
+        {
+            var path = Escape(e.Replace('/', '\\'));
+            sb.AppendLine($"    <Compile Remove=\"{path}\" />");
+            sb.AppendLine($"    <None Include=\"{path}\" />");
+        }
+        sb.AppendLine("  </ItemGroup>");
+    }
+
+    private static void WriteSolution(
+        MigrationState state, string sharedOut, string? androidOut, string? iosOut, string appName,
+        XamarinProjectInfo? android, XamarinProjectInfo? ios, bool single)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("<Solution>");
+        sb.AppendLine($"  <Project Path=\"{appName}/{appName}.csproj\" />");
+        if (!single)
+        {
+            if (android is not null && androidOut is not null)
+                sb.AppendLine($"  <Project Path=\"{android.Name}/{android.Name}.csproj\" />");
+            if (ios is not null && iosOut is not null)
+                sb.AppendLine($"  <Project Path=\"{ios.Name}/{ios.Name}.csproj\" />");
+        }
+        sb.AppendLine("</Solution>");
+        WriteAdded(state, state.Result.SolutionPath, sb.ToString(), "Solution (.slnx).");
+    }
+
+    private static void WriteGaps(MigrationState state)
+    {
+        if (state.ObsoleteApis.Count > 0)
+        {
+            var lines = string.Join("\n", state.ObsoleteApis.Select(o => $"- `{o.File}` line {o.Line}: {o.Message}"));
+            state.AddGap(new XamarinMigrationGap("Modernize", "ObsoleteApis", "C# files",
+                $"{state.ObsoleteApis.Count} use(s) of Xamarin APIs that still compile in MAUI but are obsolete. They were left unchanged on purpose.",
+                "Optional, after the app runs: move to the MAUI replacements.\n\n" + lines));
+        }
+
+        if (state.DependencyServiceFiles.Count > 0)
+        {
+            var lines = string.Join("\n", state.DependencyServiceFiles.Distinct().Select(f => $"- `{f}`"));
+            state.AddGap(new XamarinMigrationGap("Modernize", "DependencyService", "C# files",
+                "`DependencyService.Get<T>()` still works in MAUI (the `[assembly: Dependency]` attributes were kept). The same types are also registered in MAUI dependency injection.",
+                "Optional: switch these call sites to constructor injection.\n\n" + lines));
+        }
+
+        Directory.CreateDirectory(state.Result.GapsDirectory);
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var gap in state.Result.Gaps)
+        {
+            var baseName = Sanitize($"{gap.Category}_{gap.Subject}");
+            var name = baseName;
+            for (var i = 2; !used.Add(name); i++)
+                name = $"{baseName}_{i}";
+            var path = Path.Combine(state.Result.GapsDirectory, name + ".md");
+            var md = new StringBuilder();
+            md.AppendLine($"# Migration gap — {gap.Subject}");
+            md.AppendLine();
+            md.AppendLine($"- **Category:** `{gap.Category}`");
+            md.AppendLine($"- **Source:** `{gap.Source}`");
+            md.AppendLine($"- **Message:** {gap.Message}");
+            md.AppendLine("- **Status:** Open");
+            md.AppendLine();
+            md.AppendLine("## What to do");
+            md.AppendLine();
+            md.AppendLine(gap.WhatToDo);
+            md.AppendLine();
+            md.AppendLine("## Agent prompt");
+            md.AppendLine();
+            md.AppendLine("```text");
+            md.AppendLine($"In the migrated .NET MAUI app ({state.Result.AppName}.Maui), fix this migration gap with the smallest change, keeping the existing MVVM structure and names.");
+            md.AppendLine($"Source: {gap.Source}");
+            md.AppendLine($"Problem: {gap.Message}");
+            md.AppendLine("Then set this gap file's Status to Resolved.");
+            md.AppendLine("```");
+            File.WriteAllText(path, md.ToString());
+            state.Result.GapFiles.Add(path);
+            state.Result.Files.Add(new MigrationFileEntry(MigrationFileAction.Added, null, Rel(state.OutputRoot, path), "Migration gap."));
+        }
+    }
+
+    private static void WriteReport(MigrationState state)
+    {
+        var r = state.Result;
+        var sb = new StringBuilder();
+        sb.AppendLine($"# Xamarin.Forms → .NET MAUI migration — {r.AppName}");
+        sb.AppendLine();
+        sb.AppendLine($"- **Layout:** {(r.Layout == XamarinProjectLayout.SingleProject ? "single project" : "multi-project (shared library + platform heads)")}");
+        sb.AppendLine($"- **Solution:** `{Rel(r.OutputDirectory, r.SolutionPath)}`");
+        foreach (var action in Enum.GetValues<MigrationFileAction>())
+            sb.AppendLine($"- **{action}:** {r.Files.Count(f => f.Action == action)} file(s)");
+        sb.AppendLine($"- **Gaps:** {r.Gaps.Count} (see `MigrationGaps/`)");
+        sb.AppendLine();
+        sb.AppendLine("The output is an ordinary MAUI app: reflection-based code (XAML bindings, `DependencyService`, MVVM libraries) is kept as in Xamarin.");
+        sb.AppendLine();
+        sb.AppendLine("## Files");
+        sb.AppendLine();
+        sb.AppendLine("| Action | Xamarin source | MAUI output | Note |");
+        sb.AppendLine("|---|---|---|---|");
+        foreach (var f in r.Files)
+            sb.AppendLine($"| {f.Action} | {f.SourcePath ?? ""} | {f.OutputPath} | {f.Note ?? ""} |");
+        var path = Path.Combine(r.OutputDirectory, ReportFileName);
+        File.WriteAllText(path, sb.ToString());
+        r.ReportPath = path;
+    }
+
+    private static void WriteAdded(MigrationState state, string path, string content, string note)
+    {
+        WriteText(path, content, bom: false);
+        state.Result.Files.Add(new MigrationFileEntry(MigrationFileAction.Added, null, Rel(state.OutputRoot, path), note));
+    }
+
+    private static void PrepareOutputFolder(string appRoot)
+    {
+        if (!Directory.Exists(appRoot))
+        {
+            Directory.CreateDirectory(appRoot);
+            return;
+        }
+        if (!File.Exists(Path.Combine(appRoot, ReportFileName)))
+            throw new InvalidOperationException($"{appRoot} already exists and was not created by the Xamarin migrator. Choose another output folder.");
+        Directory.Delete(appRoot, recursive: true);
+        Directory.CreateDirectory(appRoot);
+    }
+
+    private static string StripGeneratedAssemblyAttributes(string text)
+    {
+        var lines = text.Split('\n');
+        var kept = lines.Where(line =>
+        {
+            var t = line.Trim();
+            return !(t.StartsWith("[assembly:", StringComparison.Ordinal)
+                     && AssemblyInfoGeneratedAttributes.Any(a => Regex.IsMatch(t, $@"^\[assembly:\s*{a}(Attribute)?\s*\(")));
+        });
+        return string.Join('\n', kept);
+    }
+
+    private static string RaiseIosMinimumVersion(string plist) =>
+        Regex.Replace(plist, @"(<key>MinimumOSVersion</key>\s*<string>)([0-9.]+)(</string>)", m =>
+            CompareVersions(m.Groups[2].Value, IosMinVersion) < 0 ? m.Groups[1].Value + IosMinVersion + m.Groups[3].Value : m.Value);
+
+    private static string RaiseAndroidMinSdk(string manifest) =>
+        Regex.Replace(manifest, @"(android:minSdkVersion="")([0-9]+)("")", m =>
+            CompareVersions(m.Groups[2].Value, AndroidMinVersion) < 0 ? m.Groups[1].Value + AndroidMinVersion.Split('.')[0] + m.Groups[3].Value : m.Value);
+
+    private static (byte[] Bytes, string Text, bool Bom) ReadText(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        var text = new UTF8Encoding(false).GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0));
+        return (bytes, text, bom);
+    }
+
+    private static void WriteText(string path, string text, bool bom)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text, new UTF8Encoding(bom));
+    }
+
+    private static void WriteBytes(string path, byte[] bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, bytes);
+    }
+
+    private static string? ReadProperty(string csproj, string name)
+    {
+        try
+        {
+            return XDocument.Load(csproj).Descendants().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim() is { Length: > 0 } v ? v : null;
+        }
+        catch (System.Xml.XmlException)
+        {
+            return null;
+        }
+    }
+
+    private static IEnumerable<string> ReadEmbeddedResourceIncludes(string csproj)
+    {
+        try
+        {
+            return XDocument.Load(csproj).Descendants()
+                .Where(e => e.Name.LocalName == "EmbeddedResource")
+                .Select(e => (string?)e.Attribute("Include"))
+                .Where(i => !string.IsNullOrWhiteSpace(i) && !i!.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase) && !i.Contains('*'))
+                .Select(i => i!.Replace('\\', '/'))
+                .Where(i => File.Exists(Path.Combine(Path.GetDirectoryName(csproj)!, i)))
+                .ToList();
+        }
+        catch (System.Xml.XmlException)
+        {
+            return [];
+        }
+    }
+
+    private static string? FindFile(string dir, string name) =>
+        XamarinProjectScanner.EnumerateFiles(dir, name).FirstOrDefault();
+
+    private static XElement? LoadXml(string? path)
+    {
+        if (path is null)
+            return null;
+        try
+        {
+            return XDocument.Load(path).Root;
+        }
+        catch (System.Xml.XmlException)
+        {
+            return null;
+        }
+    }
+
+    private static readonly XNamespace AndroidNs = "http://schemas.android.com/apk/res/android";
+
+    private static string? ReadAndroidPackage(string? manifest) => (string?)LoadXml(manifest)?.Attribute("package");
+
+    private static string? ReadManifestAttribute(string? manifest, string name) => (string?)LoadXml(manifest)?.Attribute(AndroidNs + name);
+
+    private static string? ReadManifestApplicationLabel(string? manifest)
+    {
+        var label = (string?)LoadXml(manifest)?.Element("application")?.Attribute(AndroidNs + "label");
+        return label is null || label.StartsWith('@') ? null : label;
+    }
+
+    private static string? ReadUsesSdkMin(string? manifest) =>
+        (string?)LoadXml(manifest)?.Element("uses-sdk")?.Attribute(AndroidNs + "minSdkVersion");
+
+    private static string? ReadPlistValue(string? plist, string key)
+    {
+        var dict = LoadXml(plist)?.Element("dict");
+        if (dict is null)
+            return null;
+        var elements = dict.Elements().ToList();
+        for (var i = 0; i < elements.Count - 1; i++)
+        {
+            if (elements[i].Name == "key" && elements[i].Value == key && elements[i + 1].Name == "string")
+                return elements[i + 1].Value is { Length: > 0 } v && !v.StartsWith('$') ? v : null;
+        }
+        return null;
+    }
+
+    private static string MaxVersion(string? a, string b)
+    {
+        if (a is null)
+            return b;
+        var normalized = a.Contains('.') ? a : a + ".0";
+        return CompareVersions(normalized, b) > 0 ? normalized : b;
+    }
+
+    private static int CompareVersions(string a, string b) =>
+        Version.TryParse(a.Contains('.') ? a : a + ".0", out var va) && Version.TryParse(b, out var vb) ? va.CompareTo(vb) : 0;
+
+    private static string Sanitize(string name)
+    {
+        var chars = name.Select(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.' ? c : '_').ToArray();
+        return new string(chars);
+    }
+
+    private static string Escape(string value) => System.Security.SecurityElement.Escape(value) ?? value;
+
+    private static bool IsSameOrInside(string path, string root)
+    {
+        var p = path.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var r = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return p.StartsWith(r, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string Rel(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
+}

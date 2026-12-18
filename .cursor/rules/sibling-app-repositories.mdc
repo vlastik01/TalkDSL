@@ -1,6 +1,7 @@
 ---
 description: App tests live in sibling repositories of the TalkDSL folder
-alwaysApply: true
+globs: tests/**,**/*-TalkDSL/Tests/**
+alwaysApply: false
 ---
 
 # Sibling app repositories

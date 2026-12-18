@@ -1,0 +1,80 @@
+---
+description: MAUI→TalkDSL migration — close gaps, match Live look and feel to MAUI, and land every parity fix in reusable layers (host/hoister/emitter/catalog/contract).
+globs: src/St2Native.Core/Migration/Maui/**,MauiSamples/**,**/*-TalkDSL/**,**/MigrationGaps/**,tests/St2Native.Core.Tests/Maui*.cs
+alwaysApply: false
+---
+
+# MAUI migration
+
+Scope: MAUI→TalkDSL output only (`*-TalkDSL/`, `Shared/*.st`). Xamarin→MAUI output (`*.Maui/MigrationGaps/`) is plain C#/XAML and follows `xamarin-migration.mdc`; ignore this rule there.
+
+A migrate that only writes `MigrationGaps/` and a Live window full of placeholders is not finished. Close it out in the same effort, before starting another app.
+
+## 1. Close as many gaps as you can
+
+- Read every `MigrationGaps/*.md` and the MAUI source it cites.
+- Replace placeholders in `Shared/*.st` with the widget, data, and `update:model:` behavior the page actually uses.
+- Set **Status: Resolved** and the Smalltalk that implements it.
+- A package the page never calls (Windows toast, Win32 tray) is not a Live feature. Say that on the gap and close it. Do not leave it open as unfinished work, and do not invent a fake API.
+
+## 2. Live must look and behave like MAUI
+
+When a MAUI sample and its TalkDSL Live window are both open, make the Live layout, feel, and look match the MAUI page, including fonts and colors.
+
+- Read the MAUI page and its `Resources/Styles` (`Colors.xaml`, `Styles.xaml`) before restyling. Copy those colors, fonts, spacing, alignment, radii, and strokes.
+- Page wash, title, body, field labels, entries, primary and outlined buttons, cards, and footer must follow the MAUI screen, not a generic white form.
+- Use the MAUI font files (`Assets/*.ttf`) through `fontFamily:` (`SpecialElite`, `InterRegular`, and the same aliases MAUI registers). Set `characterSpacing:` where MAUI sets `CharacterSpacing`.
+- Set entry `placeholderColor:`, card `strokeDashArray:` when the stroke is dashed, and `rotation:` when an image is rotated.
+- Keep light/dark pairs as `{AppThemeBinding Light=…, Dark=…}` when the MAUI style is theme-bound.
+- Match the actions a person can take on that page. Do not add buttons, toolbars, or status lines the MAUI page does not show.
+- Behavior lives in `update:model:`. `view:dispatch:` only builds the tree and dispatches.
+
+## 3. Land every parity fix in reusable layers
+
+**Standing requirement:** every SampleMAUI / Live parity fix (behaviors, validation, focus, images, widgets, styling props) must be reusable on remigrate of *other* MAUI apps. Hand-tuning `Shared/*.st` for Live is fine, but a fix that only lives there is incomplete.
+
+Required layers, in order:
+1. **Live host** (`MainWindow.axaml.cs`) + **desktop emitter** parity for widget props/events. Host the matching platform control by the order in `talkdsl-host-reuse.mdc`.
+2. **Interpreter helpers** when many pages need the same string/number/mask logic (`isValidEmail`, `applyInputMask:`, `tryParseFloat`, …).
+3. **BuiltInClassCatalog** — declare new widget props (`selectAllOnFocus:`, `nextFocusKey:`, …).
+4. **MauiInteractionHoister** — bake XAML Behaviors / attached props into node attributes (do not leave stub gaps if a declarative prop exists).
+5. **TalkDSLMvuEmitter** — emit those attributes as TalkDSL cascades (and the Android emitter when that host draws the same widget).
+6. **BundledResolvedGaps/`<Name>.md`** — Status Resolved + Implemented Smalltalk `#msg -> [ … ]` so `ApplyCatalogImplementations` fills hollow update stubs on remigrate.
+7. **Remigrate contract** — add an entry to `MauiBehaviorRemigrateContracts` + assert in `MauiBehaviorRemigrateContractTests` (CI). A Shared-only restyle does not remigrate, and agent rules are not the distribution channel.
+
+Deterministic contracts (source of truth):
+- Registry: `src/St2Native.Core/Migration/Maui/MauiBehaviorRemigrateContracts.cs`
+- Tests: `tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs`
+- Catalog fence rules: `BundledResolvedGaps/README.md`
+
+App-only data (a forecast list, a fake quit) stays in that app's `.st` and gap file. Do not copy it into `BundledResolvedGaps`.
+
+## 4. Deterministic steps become code
+
+If the same step will happen on the next migrate, put it in code and a test. Do not leave it as a chat recipe.
+
+```text
+MAUI SVG icons  →  MauiSvgRaster + CopyMauiImageAssets writes name.png
+                   Live loads name.png, or the SVG when the PNG is missing
+                   MauiSvgRasterTests asserts the PNG header
+```
+
+A shell one-off that only this session knows about is not the lock.
+
+Where ported-app tests go: see `sibling-app-repositories.mdc`.
+
+## Do not
+
+- Leave Live on the default white canvas, system sans, or a solid result border when MAUI uses a desk color, a bundled face, or a dashed stroke.
+- Invent hover, press, or focus fills. Keep the MAUI color.
+- Restyle unrelated widgets to fix one screen.
+- Resolve a Behavior by only stubbing `#behavior_Foo` status text in one page.
+- Rely on Platforms/*.st / interop when a declarative MVU prop + host handler works.
+- Skip catalog/hoister/emitter because “this sample is already hand-tuned.”
+
+## Checklist before done
+- [ ] Gaps closed or explained; Live matches the MAUI page
+- [ ] Host understands the prop/event
+- [ ] Fresh migrate would emit or catalog-fill the pattern
+- [ ] BundledResolvedGaps updated (or hoister already encodes it)
+- [ ] Contract registry + `MauiBehaviorRemigrateContractTests` updated for the behavior

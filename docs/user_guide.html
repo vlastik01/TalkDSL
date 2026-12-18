@@ -1034,7 +1034,7 @@ gradle :app:installDebug --rerun-tasks</pre>
         closed-world Native AOT safety (<code>TDSL001</code>), direct and transitive <code>render:</code> /
         <code>view:dispatch:</code> purity (<code>TDSL002</code>), no external mutation in render (<code>TDSL003</code>),
         and deterministic rendering (<code>TDSL004</code>), mapping every diagnostic back to the original
-        <code>.talk</code> / <code>.st</code> span via <code>#line</code> directives. Run
+        <code>.st</code> line via <code>#line</code> directives (emitted in the default <code>Existing</code> mode). Run
         <code>dotnet test</code> after editing any compiler pass, emitter, or analyzer.
       </p>
     </section>

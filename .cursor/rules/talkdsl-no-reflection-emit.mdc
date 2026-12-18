@@ -1,6 +1,7 @@
 ---
 description: Ban reflection in emitted native code (Kotlin + Swift Standalone MVU/UDF/ViewModel runtimes).
-alwaysApply: true
+globs: src/St2Native.Core/Emitters/**,**/Generated/**
+alwaysApply: false
 ---
 
 # No reflection in emitted native code

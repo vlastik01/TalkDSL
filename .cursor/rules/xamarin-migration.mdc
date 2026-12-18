@@ -1,0 +1,28 @@
+---
+description: Xamarin.Forms → .NET MAUI migrator and Migration Dashboard — minimal-change MVVM port; output is ordinary MAUI (reflection allowed), never TalkDSL.
+globs: src/St2Native.Core/Migration/Xamarin/**,src/MigrationDashboard/**,src/MigrationDashboard.ViewModels/**,tests/St2Native.Core.Tests/XamarinMigrator*.cs,tests/St2Native.Core.Tests/XamarinFixture.cs,tests/St2Native.Core.Tests/MigrationDashboard*.cs
+alwaysApply: false
+---
+
+# Xamarin → MAUI migration
+
+## Goal: fewest possible edits
+- Keep the app's MVVM code familiar: ViewModels, models, and services change only in `using` lines. No MVU, no `.st`, no TalkDSL in between.
+- Change only what MAUI requires: namespaces, XAML xmlns, startup (`Forms.Init` / `LoadApplication` → `MauiProgram` + `MainApplication` / `CreateMauiApp`), base classes (`MauiAppCompatActivity`, `MauiUIApplicationDelegate`), project files, platform minimums (Android API 24, iOS 15, iOS scene manifest).
+- Leave APIs that still compile (`Device.*`, `MessagingCenter`, `DependencyService`) as they are, and list them in a `Modernize_*` gap. Never invent replacement APIs.
+- Copy unchanged files byte-for-byte (BOM and encoding preserved). Never modify the Xamarin source folder.
+
+## Output policy
+- Output is an ordinary MAUI app in `<outputDir>/<AppName>.Maui/`: reflection, XAML bindings, `DependencyService`, and MVVM libraries are allowed, like the original Xamarin app. Never write it into a `Generated/` folder (the no-reflection emitter rules cover `**/Generated/**`).
+- `talkdsl-core.mdc` purity / Native AOT rules and `maui-migration.mdc` (MAUI→TalkDSL close-out) do **not** apply to this output.
+- Custom renderers / effects: MAUI 11 has no stable compatibility package, so copy them, exclude them with `<Compile Remove>`, and write a `Renderer_*` gap to port them to handlers.
+- Gaps: `MigrationGaps/<Category>_<Subject>.md` with `- **Status:** Open`, `## What to do`, `## Agent prompt`. Write them with the Xamarin migrator itself, never with `MauiGapSuggestionBuilder` / `MauiResolvedGapStore.LoadCatalog` (they merge the MAUI→TalkDSL catalog). Resolved detection uses `MauiResolvedGapStore.IsResolvedMarkdown`.
+
+## Dashboard
+- View models live in `src/MigrationDashboard.ViewModels/` (no Avalonia) so tests run headless; the Avalonia app is `src/MigrationDashboard/` (window `MigrationDashboardWindow`).
+- Reuse SmalltalkBrowser code only by `<Compile Include ... Link>` of UI-free files (`Deploy/DeviceDiscovery.cs`, `Deploy/DeployTargetOs.cs`). Do not change SmalltalkBrowser for the dashboard.
+- Deploy command lines come only from `MauiDeployCommand`.
+
+## Verification
+- `dotnet test --filter "FullyQualifiedName~XamarinMigrator|FullyQualifiedName~MigrationDashboard"`, then the full `dotnet test`.
+- After changing conversions or project generation, build the migrated fixture: `TALKDSL_XAMARIN_BUILD=1` (Android, both layouts). Export the fixture for manual CLI / dashboard / iOS runs with `TALKDSL_XAMARIN_FIXTURE_DIR=<folder>`.

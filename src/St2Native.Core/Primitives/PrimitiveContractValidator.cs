@@ -162,7 +162,7 @@ public static partial class PrimitiveContractValidator
                     else
                     {
                         diagnostics.Add(new PrimitiveValidationDiagnostic(
-                            "TDSL001",
+                            "TDSL_PRIM_UNREGISTERED",
                             PrimitiveDiagnosticSeverity.Error,
                             $"Unregistered closed-world primitive selector '{call.ReceiverType}>>{call.Selector}'.",
                             FilePath: method.FilePath,
@@ -219,7 +219,7 @@ public static partial class PrimitiveContractValidator
             }
         }
 
-        // 2. Enforce IsPure on render:/view:dispatch: and transitively reachable helper methods (TDSL002).
+        // 2. Enforce IsPure on render:/view:dispatch: and transitively reachable helper methods (TDSL_PRIM_PURITY).
         var methodLookup = methods
             .GroupBy(m => (m.ClassName, m.Selector))
             .ToDictionary(g => g.Key, g => g.First());
@@ -246,7 +246,7 @@ public static partial class PrimitiveContractValidator
                             ? ""
                             : $" (transitively via {string.Join(" -> ", chain)})";
                         diagnostics.Add(new PrimitiveValidationDiagnostic(
-                            "TDSL002",
+                            "TDSL_PRIM_PURITY",
                             PrimitiveDiagnosticSeverity.Error,
                             $"Impure primitive '{contract.QualifiedName}' (IsPure = false) cannot be called from render method '{method.ClassName}>>{method.Selector}'{via}.",
                             FilePath: method.FilePath,

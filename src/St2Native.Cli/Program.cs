@@ -1,6 +1,7 @@
 using St2Native.Core.Emitters;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Migration.Maui;
+using St2Native.Core.Migration.Xamarin;
 using St2Native.Core.Workspace;
 
 if (args.Length >= 1 && args[0] == "migrate-maui")
@@ -61,6 +62,52 @@ if (args.Length >= 1 && args[0] == "migrate-maui")
     if (result.Promoted)
         return 0;
     return result.EscalatedToAgent ? 3 : 2;
+}
+
+if (args.Length >= 1 && args[0] == "migrate-xamarin")
+{
+    var positional = new List<string>();
+    var layout = XamarinProjectLayout.SingleProject;
+    for (int i = 1; i < args.Length; i++)
+    {
+        if (args[i] == "--layout" && i + 1 < args.Length)
+        {
+            var value = args[++i];
+            if (value is "multi" or "multi-project")
+                layout = XamarinProjectLayout.MultiProject;
+            else if (value is not ("single" or "single-project"))
+            {
+                Console.Error.WriteLine($"Unknown layout '{value}'. Use single or multi.");
+                return 1;
+            }
+        }
+        else
+            positional.Add(args[i]);
+    }
+
+    if (positional.Count < 2)
+    {
+        Console.Error.WriteLine("Usage: st2native migrate-xamarin <xamarinSolutionDir> <outputDir> [--layout single|multi]");
+        return 1;
+    }
+
+    try
+    {
+        var migration = XamarinMigrator.Migrate(positional[0], positional[1], new XamarinMigrationOptions(layout));
+        Console.WriteLine($"[st2native] Migrated Xamarin.Forms app '{migration.AppName}' -> {migration.OutputDirectory}");
+        Console.WriteLine($"  Layout   : {migration.Layout}");
+        Console.WriteLine($"  Solution : {migration.SolutionPath}");
+        foreach (var action in Enum.GetValues<MigrationFileAction>())
+            Console.WriteLine($"  {action,-17}: {migration.Files.Count(f => f.Action == action)} file(s)");
+        Console.WriteLine($"  Gaps     : {migration.Gaps.Count} ({migration.GapsDirectory})");
+        Console.WriteLine($"  Report   : {migration.ReportPath}");
+        return 0;
+    }
+    catch (Exception ex) when (ex is InvalidOperationException or DirectoryNotFoundException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
 }
 
 if (args.Length >= 1 && args[0] == "host-parity")
