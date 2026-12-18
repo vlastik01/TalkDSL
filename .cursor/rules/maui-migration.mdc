@@ -1,6 +1,6 @@
 ---
 description: MAUI→TalkDSL migration — close gaps, match Live look and feel to MAUI, and land every parity fix in reusable layers (host/hoister/emitter/catalog/contract).
-globs: src/St2Native.Core/Migration/Maui/**,MauiSamples/**,**/*-TalkDSL/**,**/MigrationGaps/**,tests/St2Native.Core.Tests/Maui*.cs
+globs: src/St2Native.Core/Migration/Maui/**,MauiSamples/**,**/*-TalkDSL/**,tests/St2Native.Core.Tests/Maui*.cs
 alwaysApply: false
 ---
 

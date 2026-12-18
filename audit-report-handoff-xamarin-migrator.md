@@ -1,332 +1,247 @@
-# Audit: `handoff-xamarin-migrator.md` (reviewed as a plan that hasn't run yet)
+# Audit: `handoff-xamarin-migrator.md` compared with the current code, rules and skills
 
-**Overall:** No stale names were found. `SmallSharp` doesn't appear anywhere, and the `TDSL001`–`TDSL004` / `TDSL_PRIM_*` IDs and `TalkDsl*Attribute` names in the rules match the source. Every path and type the handoff relies on exists. The real problems are:
+**Summary.** The migrator, CLI, dashboard and tests all exist and cover every step in the handoff. There are no stale TalkDSL names: no `SmallSharp`, and the `TDSL` diagnostic IDs and attribute names are consistent. The drift is in the handoff itself. It still describes a `.sln`, a `CSharpSyntaxRewriter`, an XML-DOM XAML rewrite, and a `TalkDSL.Dashboard.Shared` library. The code and `xamarin-migration.mdc` have moved past all four. The handoff has no `- [x]` checkboxes, so I treated Steps 1–4 and the Done Criteria as the checked-off tasks. Shell commands were blocked, so I could not run `dotnet test` or `git diff`; everything below comes from reading files.
 
-- the gap-file format the handoff describes doesn't match the code;
-- one Migration Gaps button label actually belongs to a different tab;
-- the deploy step doesn't match `DeviceDiscovery` / `DeployTargetOs`;
-- there's no planned project reference for the dashboard tests;
-- two rule globs would load the wrong rules into Xamarin work.
+---
 
-## 1. Collisions or stale names
+## 1. Collisions and stale names
 
-### Verified as present and correct
+### TalkDSL names: no drift
 
-| Item the handoff relies on | Status |
-|---|---|
-| `src/St2Native.Core/Migration/Maui/`, `MauiMigrator.Migrate(string, string, bool)`, `MauiProjectScanner`, `MauiResolvedGapStore`, `MauiMigrationModels.cs`, `TalkDSLMvuEmitter.cs`, `MauiBehaviorRemigrateContracts.cs` | Present |
-| `migrate-maui` dispatch in `src/St2Native.Cli/Program.cs` (top-level `if (args[0] == "migrate-maui")`, line 6) | Present |
-| `Microsoft.CodeAnalysis.CSharp` 5.0.0 in `St2Native.Core.csproj` | Present |
-| `NativeEmissionModeTests.TempProject` (`private sealed class`, line 530), `MauiBehaviorRemigrateContractTests` | Present. `TempProject` is private, so copy the pattern rather than reference it |
-| `TalkDSL.sln`, `src/SmalltalkBrowser/Deploy/{DeviceDiscovery,DeployTargetOs,NativeDeployer}.cs` | Present |
-| `CommunityToolkit.Mvvm` 8.3.2 and `Avalonia.AvaloniaEdit` 11.4.0 in `SmalltalkBrowser.csproj` | Present |
-| `MainWindow.axaml.cs` "about 11,000 lines" | Accurate (10,985) |
-| SmalltalkBrowser UI: "Import MAUI...", "Project Extraction Manifest", "Extracted …" `avaloniaEdit:TextEditor` tabs, "Migration Gaps", "Show resolved", "Copy agent prompt", "Transcript & Trace" | Present in `MainWindow.axaml` |
-| `TDSL001`–`TDSL004` (`TalkDslDiagnostics.cs`), `TDSL_PRIM_CONTRACT/ARITY/TYPE/UNREGISTERED/PURITY` (`PrimitiveContractValidator.cs`) | Match `talkdsl-core.mdc`, `talkdsl-appir-primitives.mdc` and `SKILL.md` |
-| `TalkDslRenderAttribute`, `TalkDslUpdateAttribute`, `TalkDslPureAttribute`, `TalkDslPrimitiveAttribute` (`Dsl` casing), `TrustedRuntimeClassNames` | Match the analyzer constants and the emitted attribute classes |
-| `AppIrTypes`, `AppIrTypeNormalizer`, `AppIrErrorKind`, `AppIrExecutionMode`, `AppIrPrimitiveContract.Create`, `CanonicalPrimitiveCatalog.BuiltIn` / `FromInteropConfig` / `DefaultInteropQualifiedName`, `QualifiedNamePattern`, `MapCSharpType` / `MapSwiftType` / `MapKotlinType`, `RegisteredContracts`, `TalkDSLPrimitives` → `AppPrimitives` (both Standalone brands) | Present. The handoff doesn't touch any of these, and the rules and skill agree with each other |
-| No-reflection rules apply only to TalkDSL emitters | Consistent: the `talkdsl-core.mdc` C# bullet names `CSharpEmitter` only |
-
-### Mismatches between the handoff and the code
-
-| # | Handoff text | What the code does | Impact |
+| Item | Rule / skill says | Code | Status |
 |---|---|---|---|
-| 1a | Gap files use "the same format as the MAUI gap files (`Status: Open`, …)" | `MauiGapSuggestionBuilder.FormatGapMarkdown` writes **no** Status line for open gaps. `Status:` only appears as `- **Status:** Resolved …`. The format also contains `## Suggested Smalltalk` and `## Host / emitter notes`, which don't apply to C#→C#. The string "Status: Open" appears nowhere in the repo except this handoff. | "Same format" can't be satisfied and can't be verified |
-| 1b | Step 1 names `MauiResolvedGapStore` as the gap-format source | The writer is `MauiGapSuggestionBuilder.WriteGapFiles` / `FormatGapMarkdown`. `WriteGapFiles` merges `MauiResolvedGapStore.LoadCatalog()`, which reads the bundled catalog plus `~/.talkdsl/maui-resolved-gaps`. | Reusing it would mix MAUI→TalkDSL resolved gaps into Xamarin output |
-| 1c | Migration Gaps screen: "Copy what to fix" reused from the "Migration Gaps" tab | "Copy what to fix" is on the **Host Parity** tab (`CopyHostParityFixCommand`). The Migration Gaps tab has "Copy Smalltalk", "Copy agent prompt", "Open gap file" and "Show resolved". | Wrong reuse source |
-| 1d | "a gap-list view and its view model" given as an example of a **movable** piece | No standalone gap view model exists. The gap logic (`MigrationGapItem`, `LoadMigrationGaps`, `ShowResolvedMigrationGaps`) lives inside `SystemBrowserViewModel.cs` (1,744 lines), and the view is inline in `MainWindow.axaml` (lines 773–823). | The example presumes the answer that Step 1 item 5 is supposed to work out |
-| 1e | Build & Deploy for "Android, iOS, Mac Catalyst, Windows" on "device/simulator" | `DeployTargetOs` = `Android, iOS, Mac, Windows` (no Mac Catalyst). `DeviceDiscovery` lists **physical iOS devices only** ("v1: physical devices only"), and Mac/Windows return the id `"local"`. | The simulator path doesn't exist, and the OS→TFM mapping is unspecified |
-| 1f | "`dotnet build -t:Run -f <tfm>` with the device id" | No device-selection MSBuild property or TFM version is named. The repo builds `net11.0`, and Core pins `Microsoft.Maui.Graphics` 9.0.82. | The Step 4 test "deploy command line is …" isn't concrete |
-| 1g | `tests/St2Native.Core.Tests/MigrationDashboard*Tests.cs` testing dashboard view models | `St2Native.Core.Tests.csproj` references only `St2Native.Core`. `MigrationDashboard` would be an Avalonia `WinExe`. | Won't compile without an added `ProjectReference`, and the handoff doesn't plan one |
-| 1h | Test 1 "differs only in `using` lines" vs the "Known renamed APIs" row (`Device.BeginInvokeOnMainThread` → `MainThread…`) | If the fixture's ViewModel calls `Device.*`, both requirements can't hold at once | Contradiction inside the handoff |
-| 1i | "keep [custom renderers], register via `AddCompatibilityRenderer`" and test 3 "no `Xamarin.Forms` references" | Renderer files also need the `Xamarin.Forms.Platform.*` → `Microsoft.Maui.Controls.Compatibility.Platform.*` rename, the compatibility package, and `UseMauiCompatibility()`. The handoff doesn't specify these, and the availability of the compat API depends on the pinned MAUI version. | Not verifiable as written |
-| 1j | Done: "the dashboard … migrate[s] the fixture for both layouts" | The fixture only exists in a test temp directory, so there is nothing on disk for a manual dashboard or CLI run | Not verifiable |
+| `SmallSharp` | — | Not found anywhere in `src/` | OK |
+| Roslyn IDs | `TDSL001`–`TDSL004` | `TalkDslDiagnostics.cs`: `ClosedWorldId`, `RenderPurityId`, `NoExternalMutationId`, `RenderDeterminismId` | OK |
+| Validator IDs | `TDSL_PRIM_CONTRACT/ARITY/TYPE/UNREGISTERED/PURITY` | `PrimitiveContractValidator.cs`, all five present | OK |
+| Attribute names | `TalkDslRender/Update/Pure/PrimitiveAttribute` (`Dsl`, not `DSL`) | Analyzer constants (lines 22–25) match the emitted classes in `AppIrPrimitiveLoweringEmitter.cs` (lines 78–87) | OK |
+| `TrustedRuntimeClassNames`, `AppIrTypeNormalizer`, `QualifiedNamePattern`, `DefaultInteropQualifiedName`, `FromInteropConfig` | Named in the rule and skill | All exist where the rule says. `FromInteropConfig` is called from the workspace and the C#, Swift and Kotlin emitters | OK |
+| `AppIrErrorKind`, kept in four places | Rule and skill | Defined in `AppIr/AppIrPrimitiveContract.cs` and in the emitter's C#, Swift and Kotlin enums | OK |
+| `AppIrPrimitiveContract.Create(...)` parameter order and `{None}` fallback | Rule | Matches | OK |
+
+### Handoff statements that no longer match the code
+
+| # | Handoff line | Code now |
+|---|---|---|
+| H1 | Line 76: "`.sln` updated". Line 113: "`.sln` entries" | `XamarinMigrator` writes `<AppName>.slnx` (`SolutionPath`, `WriteSolution`), and the tests check `.slnx` |
+| H2 | Line 39: "rewrite C# with Roslyn `CSharpSyntaxRewriter`" | `XamarinCSharpRewriter` parses with Roslyn and applies `TextChange` spans. It does not use `CSharpSyntaxRewriter` |
+| H3 | Line 40: "XAML with `System.Xml.Linq` (`LoadOptions.PreserveWhitespace`)" | `XamarinXamlRewriter` uses plain ordinal text replacements and a regex scan, with no XML DOM |
+| H4 | Line 33: `Migrate(string, string, XamarinMigrationOptions options)` | `XamarinMigrationOptions? options = null` (the default is `SingleProject`) |
+| H5 | Line 81: "`[assembly: Dependency]` → `AddSingleton` in `MauiProgram.cs`" | The attributes are kept. Registrations go into `MauiProgram.cs` only for the single-project layout. For the multi-project layout they go into each head's `CreateMauiApp(builder => …)` (Android `MainApplication`, iOS `AppDelegate`). The gap file is `Modernize_DependencyService` |
+| H6 | Line 85 lists only `Device.*` and `MessagingCenter` as obsolete. Line 88 lists `Frame`/`ListView` as "out of scope (gap only)" | `Modernize_ObsoleteApis` also lists `ListView`, `TableView`, the `*Cell` types, `Frame`, `*AndExpand`, non-`Async` `DisplayAlert`/animations, `Application.MainPage` and `[XamlCompilation]`. A gap is also written for the Xamarin Community Toolkit xmlns (`Xaml_*`) |
+| H7 | Line 80: "`clr-namespace` / `assembly` references renamed to match the new projects" | Only `Xamarin.Forms.Core` and `Xamarin.Forms.Xaml` are renamed. App project and assembly names are kept, so app `clr-namespace` references need no rename |
+| H8 | Line 116, test 8: "skipped when the MAUI workload is missing" | `[XamarinBuildFact]` is opt-in through `TALKDSL_XAMARIN_BUILD=1` and builds Android only (both layouts) |
+| H9 | Lines 61–64 and 121–122: move code into `src/TalkDSL.Dashboard.Shared/`, and change `SmalltalkBrowser` to reference it | That folder does not exist. `xamarin-migration.mdc` now says to link UI-free files with `<Compile Include … Link>` and not to change SmalltalkBrowser. `MigrationDashboard.ViewModels.csproj` links `Deploy/DeployTargetOs.cs` and `Deploy/DeviceDiscovery.cs`. The handoff and the rule contradict each other |
+| H10 | Line 48: the dashboard "referencing `St2Native.Core`" | `MigrationDashboard.csproj` references only `MigrationDashboard.ViewModels`, which references `St2Native.Core`. Line 123 already describes this split |
+| H11 | Lines 21–22: the rule globs are 3 entries | `xamarin-migration.mdc` has 6. It adds `src/MigrationDashboard.ViewModels/**`, `tests/…/XamarinFixture.cs` and `tests/…/MigrationDashboard*.cs` |
+| H12 | Line 56: "command lines from `MauiDeployCommand`", shown as if it already existed | `MauiDeployCommand` is new code in `src/MigrationDashboard.ViewModels/` |
+| H13 | Not mentioned in the handoff | `MIGRATION_REPORT.md` is written, and the migrator refuses to write into an existing output folder it did not create. Worth adding to the summary |
+
+Handoff names that do match the code: `MauiProjectScanner`, `MauiResolvedGapStore.IsResolvedMarkdown` and `LoadCatalog`, `MauiGapSuggestionBuilder`, `MauiMigrationModels.cs`, `TalkDSLMvuEmitter`, `NativeDeployer`, `DeviceDiscovery`, `DeployTargetOs`, `SystemBrowserViewModel.LoadMigrationGaps`, `NativeEmissionModeTests.TempProject` and `MauiBehaviorRemigrateContractTests`. `MainWindow.axaml.cs` is about 10,986 lines ("about 11,000" is correct). All six dashboard tabs exist, `migrate-xamarin` and `--layout single|multi` are in the CLI, and every named test exists. `TempProject` is declared in both `NativeEmissionModeTests` and `AndroidDeployEmissionTests`, but both are private nested classes, so the duplicate name is harmless.
+
+---
 
 ## 2. Path and glob mismatches
 
-### `.cursor/rules/talkdsl-appir-primitives.mdc`
+### `talkdsl-appir-primitives.mdc`
 
-Every glob target exists:
-
-- `AppIr/{AppIrPrimitiveContract,AppIrType}.cs`
-- `Primitives/{CanonicalPrimitiveCatalog,PrimitiveContractValidator}.cs`
-- `Analyzers/TalkDslAnalyzerRunner.cs`
-- `TalkDSL.Analyzers/{*.cs,AnalyzerReleases.*.md,*.csproj}`
-- all 8 named emitters
-- `Workspace/SmalltalkWorkspace.cs`
-- the two test files
-- 5× `talkdsl.interop.json`
-
-None of these globs overlap the handoff's new paths, and I found no stale entries. One gap: the body mentions `KotlinAndroidEmitter`, but the globs don't include it. That's harmless, because the body says it reuses the Kotlin output.
-
-### Paths the handoff creates, checked against existing rule globs
-
-| New path | Glob that matches it | Problem |
+| Glob | Matches | Status |
 |---|---|---|
-| `<outputDir>/<AppName>.Maui/MigrationGaps/*.md` | `maui-migration.mdc`: `**/MigrationGaps/**` | **Collision.** It loads the MAUI→TalkDSL close-out rule ("replace placeholders in `Shared/*.st`", `BundledResolvedGaps`, `TalkDSLMvuEmitter`, remigrate contracts) into Xamarin→MAUI work. That contradicts the handoff's "does not go through TalkDSL". |
-| `src/MigrationDashboard/MainWindow.axaml.cs` (Avalonia's default name) | `talkdsl-flyout.mdc`: `**/MainWindow.axaml.cs` | **Collision.** The Flyout host-chrome rule would load for the dashboard. |
-| `tests/St2Native.Core.Tests/XamarinMigrator*Tests.cs`, `MigrationDashboard*Tests.cs` | `sibling-app-repositories.mdc`: `tests/**` | It says "Do not add app-specific tests under `tests/St2Native.Core.Tests`". The synthetic fixture tests the tool, not an app, so this is fine, but the handoff should say so. |
-| Step 1 reads `src/SmalltalkBrowser/MainWindow.axaml.cs` | `talkdsl-host-parity`, `talkdsl-host-reuse`, `talkdsl-host-chrome`, `talkdsl-mvu-animation`, `talkdsl-flyout` | 5 Live-host rules load and none apply to the dashboard. This is context bloat, not a conflict. |
-| Proposed `.cursor/rules/xamarin-migration.mdc` globs | — | Leaves out `src/TalkDSL.Dashboard.Shared/**` and `tests/St2Native.Core.Tests/MigrationDashboard*.cs` |
-| Step 1 item 6 | — | Only checks the "no-reflection rules' globs". It should also check `maui-migration.mdc` (`**/MigrationGaps/**`, `**/*-TalkDSL/**`) and `talkdsl-flyout.mdc` (`**/MainWindow.axaml.cs`). |
-| `src/St2Native.Core/Migration/Xamarin/**`, `src/MigrationDashboard/**` vs `src/St2Native.Core/Emitters/**`, `**/Generated/**`, `**/Generated/**/Swift/**`, `**/Generated/**/KotlinAndroid/**` | none | OK, as long as `<outputDir>` contains no `Generated` segment (the handoff already requires that) |
+| `src/St2Native.Core/AppIr/**` | `AppIrPrimitiveContract.cs`, `AppIrType.cs` | OK |
+| `src/St2Native.Core/Primitives/**` | `CanonicalPrimitiveCatalog.cs`, `PrimitiveContractValidator.cs` | OK |
+| `src/St2Native.Core/Analyzers/**` | `TalkDslAnalyzerRunner.cs` | OK |
+| `src/TalkDSL.Analyzers/*.cs`, `*.md`, `*.csproj` | Analyzer, diagnostics, `AnalyzerReleases.*.md`, csproj (`bin/` and `obj/` are excluded) | OK |
+| The 8 named `Emitters/*.cs` files and `Workspace/SmalltalkWorkspace.cs` | All exist | OK |
+| The two named test files | Both exist | OK |
+| `**/talkdsl.interop.json` | 5 files (`SampleApp`, 4 under `MauiSamples`) | OK |
+| **Missing:** `src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs` | The rule body says `KotlinAndroidEmitter` reuses the Kotlin primitive output, but the globs leave it out | Minor gap |
 
-## 3. Overlaps and context bloat in `alwaysApply` rules
+### Paths named in the handoff
 
-Only two rules are `alwaysApply: true`: `talkdsl-core.mdc` (about 25 lines) and `no-create-pr.mdc` (6 lines). Both are lean.
+- Missing: `src/TalkDSL.Dashboard.Shared/`. This is H9 and is intentional under the current rule, so the handoff should stop requiring it.
+- The handoff's test glob `tests/St2Native.Core.Tests/XamarinMigrator*.cs` does not match `XamarinFixture.cs`. The rule already fixes this (H11).
+- Step 1 item 6 still holds: `talkdsl-no-reflection-emit.mdc` (`src/St2Native.Core/Emitters/**`, `**/Generated/**`) does not cover the `Migration/Xamarin` folder, the `MigrationDashboard*` folders or `<out>/<App>.Maui/`. The tests also assert that no `Generated` folder is written.
+- `talkdsl-flyout.mdc` (`**/MainWindow.axaml.cs`) is avoided as intended by `MigrationDashboardWindow`.
 
-| Overlap | Where | Note |
+### Rules from other areas that load on Xamarin work
+
+| Rule | Glob | Effect |
 |---|---|---|
-| How TDSL002–004 are enforced (transitive vs. render body only) | `talkdsl-core.mdc` Purity bullet and `talkdsl-appir-primitives.mdc` Diagnostics | Same fact stated twice. It's in sync today but could drift. |
-| PR policy | `talkdsl-core.mdc` Git bullet → `no-create-pr.mdc`, and the handoff's "Branch & Safety" section | Only pointers, low cost |
-| Scope | `talkdsl-core.mdc` has no scope statement | The Purity/AOT section loads for every Xamarin task. It's correctly limited to `CSharpEmitter`, but nothing says that tools whose output doesn't come from `.st` are exempt. The handoff has to argue this itself. |
-| Verification loop | `talkdsl-core.mdc` lists `.st`, compiler, emitter, `AppIr` / `Primitives`, `TalkDSL.Analyzers` | It doesn't cover `Migration/**`. The handoff's Step 3 runs the full `dotnet test` anyway, so there's no gap in practice. |
+| `maui-migration.mdc` | `**/MigrationGaps/**` | Matches the Xamarin output's `*.Maui/MigrationGaps/`. It loads an 80-line MAUI→TalkDSL rule whose first paragraph says to ignore it there. `**/*-TalkDSL/**` already covers the real MAUI→TalkDSL gap folders |
+| `sibling-app-repositories.mdc` | `tests/**` | Loads on `XamarinMigratorTests.cs` with the instruction "do not add app-specific tests here". The Xamarin fixture is synthetic, so this is noise rather than a violation |
+| `talkdsl-host-reuse`, `talkdsl-host-chrome`, `talkdsl-mvu-animation` | `src/SmalltalkBrowser/**` | Load if anyone edits the linked `Deploy/*.cs` files. Low impact |
 
-## 4. Proposed fixes (I haven't applied any of these)
+---
 
-### 4.1 `handoff-xamarin-migrator.md`: the Gaps bullet under Design
+## 3. Overlaps and context bloat in the always-applied rules
 
-Replace:
+Two rules are always applied: `talkdsl-core.mdc` and `no-create-pr.mdc`.
 
-```markdown
-- **Gaps:** anything not converted automatically gets a `MigrationGaps/<Name>.md` in the output, using the same
-  format as the MAUI gap files (`Status: Open`, source file and line, what to do). Do not invent replacement APIs.
-```
+| # | Overlap | Recommendation |
+|---|---|---|
+| A1 | The `talkdsl-core.mdc` Git bullet "PR policy: see `no-create-pr.mdc`" points to a rule that is already always loaded | Keep only "work on `develop`, no `feat/*`" |
+| A2 | The `talkdsl-core.mdc` scope sentence names the Xamarin migrator. That exception is already stated in `xamarin-migration.mdc` (Output policy) and in the scope note of `maui-migration.mdc` | Make the scope generic ("tools whose output is not emitted from `.st` follow their own glob rule") and drop the tool name |
+| A3 | The `TDSL002`/`TDSL003`/`TDSL004` enforcement details in `talkdsl-core.mdc` duplicate the Diagnostics section of `talkdsl-appir-primitives.mdc` | Keep the purity principle in core and point to the primitives rule for which diagnostic checks what |
+| A4 | The `CSharpDesktopEmitter … SmalltalkDynamicObject` detail is about one emitter but sits in an always-loaded rule | Acceptable, since it prevents a real misread. Optionally move it to a desktop-emitter glob rule |
+| A5 | The `talkdsl-core.mdc` verification loop lists `src/TalkDSL.Analyzers` but not `src/St2Native.Core/Analyzers/` (`TalkDslAnalyzerRunner`), which the primitives rule covers | Add the missing path |
+| A6 | `talkdsl-git-pr-workflow.mdc` restates the no-PR policy | Not always applied; no change needed |
 
-with:
+---
 
-```markdown
-- **Gaps:** anything not converted automatically gets a `MigrationGaps/<Name>.md` in the output. Write them with a new
-  `XamarinGapWriter` in `Migration/Xamarin/` (do **not** call `MauiGapSuggestionBuilder.WriteGapFiles` or
-  `MauiResolvedGapStore.LoadCatalog` / `PublishToCatalog`; they merge the MAUI→TalkDSL resolved catalog). Format:
-  `# Migration gap — <Subject>`, `- **Category:** \`<Category>\``, `- **Source:** \`<file>:<line>\``,
-  `- **Status:** Open`, `- **Message:** …`, `## What to do`, `## Agent prompt (paste into Cursor)`.
-  No `## Suggested Smalltalk`. Resolved detection must stay compatible with `MauiResolvedGapStore.IsResolvedMarkdown`.
-  Do not invent replacement APIs.
-```
+## 4. Proposed fixes
 
-### 4.2 `handoff-xamarin-migrator.md`: the Migration Gaps and Build & Deploy rows of the screens table
+No files were changed. Apply these if you want the handoff and rules to match the code.
+
+### 4.1 `handoff-xamarin-migrator.md`: rule globs (lines 21–22)
 
 Replace:
-
-```markdown
-| Migration Gaps | List of `MigrationGaps/*.md` with Show resolved, Open gap file, Copy what to fix, Copy agent prompt | "Migration Gaps" tab |
-| Build & Deploy | `dotnet build` the output per platform, then run on a chosen device/simulator (Android, iOS, Mac Catalyst, Windows) | `Deploy/DeviceDiscovery.cs`, `Deploy/DeployTargetOs.cs`, Deploy toolbar |
-```
-
-with:
-
-```markdown
-| Migration Gaps | List of `MigrationGaps/*.md` with Show resolved, Open gap file, Copy "What to do", Copy agent prompt | "Migration Gaps" tab (`MainWindow.axaml` lines ~773–823; logic in `SystemBrowserViewModel.LoadMigrationGaps` / `MigrationGapItem`). Drop "Copy Smalltalk" |
-| Build & Deploy | `dotnet build` the output per platform, then run on a device from `DeviceDiscovery.ListDevices` (Android devices/emulators via adb, physical iOS devices only, Mac Catalyst and Windows as `local`) | `Deploy/DeviceDiscovery.cs`, `Deploy/DeployTargetOs.cs` (`Mac` maps to the `-maccatalyst` TFM), Deploy toolbar |
-```
-
-### 4.3 `handoff-xamarin-migrator.md`: the reuse rules (movable example and deploy command)
-
-Replace:
-
-```markdown
-  can move **without behavior change** to `SmalltalkBrowser` (for example `DeviceDiscovery`, `DeployTargetOs`, a gap-list view
-  and its view model). `SmalltalkBrowser` then references the shared library.
-```
-
-with:
-
-```markdown
-  can move **without behavior change** to `SmalltalkBrowser` (candidates: `DeviceDiscovery`, `DeployTargetOs` /
-  `DeployDevice` / `DeployTargetOsExtensions`, which have no Avalonia dependency). The gap list lives inside
-  `SystemBrowserViewModel` and `MainWindow.axaml`; classify it in Step 1, do not presume it is movable.
-  `SmalltalkBrowser` then references the shared library.
-```
-
-Then replace:
-
-```markdown
-- MAUI deploy uses `dotnet build -t:Run -f <tfm>` with the device id from `DeviceDiscovery`; do not reuse `NativeDeployer`'s
-  Swift/Kotlin paths.
-```
-
-with:
-
-```markdown
-- MAUI deploy uses `dotnet build -t:Run -f <tfm>` with the device id from `DeviceDiscovery`; do not reuse `NativeDeployer`'s
-  Swift/Kotlin paths. Pin the mapping in one `MauiDeployCommand` class and confirm each property against the pinned MAUI SDK in Step 1:
-  Android `-f net<V>-android -p:AdbTarget="-s <serial>"`; iOS `-f net<V>-ios -p:RuntimeIdentifier=ios-arm64 -p:_DeviceName=<udid>`;
-  `Mac` `-f net<V>-maccatalyst` (no device id); Windows `-f net<V>-windows10.0.19041.0` (no device id).
-  `<V>` = `XamarinMigrationOptions.TargetDotNetVersion` (default `11.0`, matching the repo SDK).
-```
-
-### 4.4 `handoff-xamarin-migrator.md`: the Options bullet
-
-Replace:
-
-```markdown
-- **Options:** `XamarinProjectLayout Layout` = `SingleProject` | `MultiProject`; `bool UseCompatibilityRenderers` (default `true`).
-```
-
-with:
-
-```markdown
-- **Options:** `XamarinProjectLayout Layout` = `SingleProject` | `MultiProject`; `bool UseCompatibilityRenderers` (default `true`);
-  `string TargetDotNetVersion` (default `"11.0"`, used for every `net<V>-<platform>` TFM).
-```
-
-### 4.5 `handoff-xamarin-migrator.md`: the custom renderers row
-
-Replace:
-
-```markdown
-| Custom renderers / effects | With `UseCompatibilityRenderers`: keep them, register via `ConfigureMauiHandlers(h => h.AddCompatibilityRenderer(...))` and add a gap "port to handler". Without it: gap only |
-```
-
-with:
-
-```markdown
-| Custom renderers / effects | With `UseCompatibilityRenderers`: keep them, rename `Xamarin.Forms.Platform.<OS>` → `Microsoft.Maui.Controls.Compatibility.Platform.<OS>`, add `.UseMauiCompatibility()` and register via `ConfigureMauiHandlers(...)` using the compat API available in the pinned MAUI version (confirm in Step 1), and add a gap "port to handler". Without it: gap only |
-```
-
-### 4.6 `handoff-xamarin-migrator.md`: Step 1 item 6 and the new rule's globs
-
-Replace:
-
-```markdown
-6. Confirm the no-reflection rules' globs do not cover `src/St2Native.Core/Migration/Xamarin/**`, `src/MigrationDashboard/**`, or the output folder.
-```
-
-with:
-
-```markdown
-6. Confirm no rule glob in `.cursor/rules/*.mdc` other than `xamarin-migration.mdc` covers `src/St2Native.Core/Migration/Xamarin/**`,
-   `src/MigrationDashboard/**`, `src/TalkDSL.Dashboard.Shared/**`, or the output folder. Known hits today:
-   `maui-migration.mdc` `**/MigrationGaps/**` (output gap files) and `talkdsl-flyout.mdc` `**/MainWindow.axaml.cs`
-   (name the dashboard window `MigrationDashboardWindow.axaml(.cs)`). Ignore the Live-host rules loaded by reading
-   `src/SmalltalkBrowser/MainWindow.axaml.cs`; they do not apply to the dashboard.
-7. Pin the MAUI workload/package version and confirm the compat-renderer API and deploy properties from item 4.3.
-```
-
-Then replace:
-
 ```markdown
 - Add a glob-scoped rule `.cursor/rules/xamarin-migration.mdc` (globs: `src/St2Native.Core/Migration/Xamarin/**`,
   `src/MigrationDashboard/**`, `tests/St2Native.Core.Tests/XamarinMigrator*.cs`) stating this policy and the minimal-change goal.
 ```
-
 with:
-
 ```markdown
 - Add a glob-scoped rule `.cursor/rules/xamarin-migration.mdc` (globs: `src/St2Native.Core/Migration/Xamarin/**`,
-  `src/MigrationDashboard/**`, `src/TalkDSL.Dashboard.Shared/**`, `tests/St2Native.Core.Tests/XamarinMigrator*.cs`,
-  `tests/St2Native.Core.Tests/MigrationDashboard*.cs`) stating this policy, the minimal-change goal, and that
-  `maui-migration.mdc` (MAUI→TalkDSL close-out) does not apply to Xamarin output `MigrationGaps/`.
+  `src/MigrationDashboard/**`, `src/MigrationDashboard.ViewModels/**`, `tests/St2Native.Core.Tests/XamarinMigrator*.cs`,
+  `tests/St2Native.Core.Tests/XamarinFixture.cs`, `tests/St2Native.Core.Tests/MigrationDashboard*.cs`) stating this policy and the minimal-change goal.
 ```
 
-### 4.7 `handoff-xamarin-migrator.md`: the Step 2 fixture and test 1
+### 4.2 Entry point and rewrite technique (lines 33–34 and 39–41)
 
 Replace:
-
 ```markdown
-Build a small synthetic Xamarin.Forms fixture in a temp directory (shared project + Android and iOS heads, one page with
+  next to `Migration/Maui/`. Entry point: `XamarinMigrator.Migrate(string xamarinSolutionDir, string outputDir, XamarinMigrationOptions options)`
+  returning a `XamarinMigrationResult` (files written, gaps written, warnings).
 ```
-
 with:
-
 ```markdown
-Build a small synthetic Xamarin.Forms fixture via a reusable `XamarinFixture.WriteTo(string dir)` test helper (tool test, not an
-app test, so `sibling-app-repositories.mdc` does not apply) in a temp directory (shared project + Android and iOS heads, one page with
+  next to `Migration/Maui/`. Entry point: `XamarinMigrator.Migrate(string xamarinSolutionDir, string outputDir, XamarinMigrationOptions? options = null)`
+  returning a `XamarinMigrationResult` (files, gaps, gap files, warnings, `MIGRATION_REPORT.md` path). The output folder must be outside the
+  source, and an existing `<AppName>.Maui/` is replaced only if it contains `MIGRATION_REPORT.md`.
 ```
-
-Then replace:
-
+Replace:
 ```markdown
-1. `ViewModels_are_unchanged_except_usings`: diff of every ViewModel/model/service file differs only in `using` lines.
+- **Minimal diffs:** rewrite C# with Roslyn `CSharpSyntaxRewriter` (preserve trivia: comments, blank lines,
+  indentation) and XAML with `System.Xml.Linq` (`LoadOptions.PreserveWhitespace`). Only touch nodes that must change.
+  A file with nothing to change is copied byte-for-byte.
 ```
-
 with:
-
 ```markdown
-1. `ViewModels_are_unchanged_except_usings`: diff of every ViewModel/model/service file differs only in `using` lines
-   (the fixture ViewModel must not call `Device.*`; renamed APIs are covered by a separate `Known_renamed_apis_are_rewritten` test on code-behind).
+- **Minimal diffs:** parse C# with Roslyn and apply `TextChange` spans only where MAUI requires an edit (comments, blank lines,
+  indentation untouched); rewrite XAML with ordinal text replacements (xmlns, `Xamarin.Forms.Core` / `.Xaml` assembly names) so
+  attribute order and whitespace stay exact. A file with nothing to change is copied byte-for-byte (BOM preserved).
 ```
 
-### 4.8 `handoff-xamarin-migrator.md`: the Step 4 test project reference and Done criteria
+### 4.3 Conversion table (lines 76, 80, 81 and 85)
+
+Replace the `Layout MultiProject` row's ending `.sln` updated |` with:
+```markdown
+mirroring the Xamarin solution structure; `<AppName>.slnx` lists the library and heads |
+```
+Replace the XAML row with:
+```markdown
+| XAML | Default `xmlns` → `http://schemas.microsoft.com/dotnet/2021/maui`; `clr-namespace:Xamarin.Forms` and `assembly=Xamarin.Forms.Core` / `.Xaml` → MAUI equivalents. App assembly names are unchanged, so app `clr-namespace` references are kept. `RelativeLayout` and the Xamarin Community Toolkit xmlns → `Xaml_*` gap |
+```
+Replace the `DependencyService` row with:
+```markdown
+| `DependencyService` | `[assembly: Dependency(typeof(X))]` kept, and the type is also registered with `AddSingleton<IX, X>()`: in `MauiProgram.cs` (`#if ANDROID` / `#if IOS`) for the single layout, or in each head's `CreateMauiApp(builder => …)` (Android `MainApplication`, iOS `AppDelegate`) for the multi layout. `DependencyService.Get<IX>()` call sites are left working and listed in `Modernize_DependencyService` |
+```
+Replace the `Known renamed APIs` row with:
+```markdown
+| Known renamed APIs | `Color.<Name>` → `Colors.<Name>`. APIs that still compile but are obsolete (`Device.*`, `MessagingCenter`, `ListView` / `TableView` / `*Cell`, `Frame`, `*AndExpand`, non-`Async` `DisplayAlert` / animations, `Application.MainPage`, `[XamlCompilation]`) are left unchanged and listed in `Modernize_ObsoleteApis`; removed members (`Color.Default`, `Color.Accent`, `Application.Properties`) → `Api_*` gap |
+```
+
+### 4.4 Dashboard reuse (lines 48 and 61–64)
 
 Replace:
-
 ```markdown
-- Tests (`tests/St2Native.Core.Tests/MigrationDashboard*Tests.cs`, view models only, headless): migrating the fixture fills the
+A separate Avalonia desktop app, `src/MigrationDashboard/` (added to `TalkDSL.sln`), referencing `St2Native.Core`.
 ```
-
 with:
-
 ```markdown
-- Put the dashboard view models in a non-UI class library `src/MigrationDashboard.ViewModels/` (net11.0, `CommunityToolkit.Mvvm`,
-  references `St2Native.Core`), add it to `TalkDSL.sln`, and add a `ProjectReference` to it from `St2Native.Core.Tests.csproj`.
-- Tests (`tests/St2Native.Core.Tests/MigrationDashboard*Tests.cs`, view models only, headless): migrating the fixture fills the
+A separate Avalonia desktop app, `src/MigrationDashboard/` (added to `TalkDSL.sln`), referencing the UI-free
+`src/MigrationDashboard.ViewModels/` (which references `St2Native.Core`).
 ```
-
-Then replace:
-
-```markdown
-- `st2native migrate-xamarin` and the dashboard both migrate the fixture for both layouts.
-```
-
-with:
-
-```markdown
-- `st2native migrate-xamarin` and the dashboard view model both migrate the fixture (written by `XamarinFixture.WriteTo`) for both layouts,
-  asserted by `XamarinMigrator_cli_both_layouts` and `MigrationDashboard_migrates_both_layouts` tests.
-```
-
-### 4.9 `.cursor/rules/talkdsl-flyout.mdc`: narrow the frontmatter glob
-
 Replace:
-
-```text
-globs: **/*.st,**/MainWindow.axaml.cs,**/CSharpDesktopEmitter.cs,**/TalkDSLDesktopRuntime.cs,**/SwiftEmitter.cs,**/KotlinAndroidEmitter.cs,**/talkdsl.interop.json
+```markdown
+- Move reusable, non-Smalltalk code into a shared library `src/TalkDSL.Dashboard.Shared/` (Avalonia class library) only when it
+  can move **without behavior change** to `SmalltalkBrowser` (for example `DeviceDiscovery`, `DeployTargetOs`, a gap-list view
+  and its view model). `SmalltalkBrowser` then references the shared library.
 ```
-
 with:
-
-```text
-globs: **/*.st,src/SmalltalkBrowser/MainWindow.axaml.cs,**/CSharpDesktopEmitter.cs,**/TalkDSLDesktopRuntime.cs,**/SwiftEmitter.cs,**/KotlinAndroidEmitter.cs,**/talkdsl.interop.json
-```
-
-### 4.10 `.cursor/rules/maui-migration.mdc`: exclude Xamarin output
-
-Add right after the `# MAUI migration` heading:
-
 ```markdown
-Scope: MAUI→TalkDSL output only (`*-TalkDSL/`, `Shared/*.st`). XamarinMigrator output (`*.Maui/MigrationGaps/`) is C#/XAML and follows `xamarin-migration.mdc`; ignore this rule there.
+- Reuse UI-free `SmalltalkBrowser` files only by `<Compile Include="..\SmalltalkBrowser\…" Link="…" />` in
+  `MigrationDashboard.ViewModels.csproj` (currently `Deploy/DeployTargetOs.cs`, `Deploy/DeviceDiscovery.cs`). Do not change
+  `SmalltalkBrowser` and do not create a shared library (see `xamarin-migration.mdc`).
 ```
 
-### 4.11 `.cursor/rules/talkdsl-core.mdc`: add a scope line and remove the duplicated enforcement detail
+### 4.5 Step 2 test 8 and Step 4 (lines 113, 116 and 121–122)
 
-Replace:
+In test 6, replace `.sln` entries with `.slnx` entries.
 
+Replace test 8 with:
 ```markdown
-# TalkDSL Core Guardrails
-
-## Language & Architecture Boundaries
+8. Opt-in (`TALKDSL_XAMARIN_BUILD=1`, needs the MAUI Android workload): `dotnet build -f net11.0-android` of the output succeeds for both layouts.
+```
+Replace the first two Step 4 bullets with:
+```markdown
+- Show the Step 1 item 5 table. Shared code is linked only (no `TalkDSL.Dashboard.Shared`, no `SmalltalkBrowser` changes).
+- Build `src/MigrationDashboard/` with the screens above.
 ```
 
+### 4.6 `.cursor/rules/talkdsl-appir-primitives.mdc`: globs (line 3)
+
+Insert `src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs,` after `src/St2Native.Core/Emitters/KotlinEmitter.cs,`:
+```yaml
+globs: src/St2Native.Core/AppIr/**,src/St2Native.Core/Primitives/**,src/St2Native.Core/Analyzers/**,src/TalkDSL.Analyzers/*.cs,src/TalkDSL.Analyzers/*.md,src/TalkDSL.Analyzers/*.csproj,src/St2Native.Core/Emitters/AppIrPrimitiveLoweringEmitter.cs,src/St2Native.Core/Emitters/SelectorMapper.cs,src/St2Native.Core/Emitters/CSharpEmitter.cs,src/St2Native.Core/Emitters/CSharpTranspiler.cs,src/St2Native.Core/Emitters/SwiftEmitter.cs,src/St2Native.Core/Emitters/KotlinEmitter.cs,src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs,src/St2Native.Core/Emitters/StandaloneKotlinBrand.cs,src/St2Native.Core/Emitters/StandaloneSwiftBrand.cs,src/St2Native.Core/Workspace/SmalltalkWorkspace.cs,tests/St2Native.Core.Tests/AppIrPrimitiveContractTests.cs,tests/St2Native.Core.Tests/TalkDslGuardrailAnalyzerTests.cs,**/talkdsl.interop.json
+```
+
+### 4.7 `.cursor/rules/maui-migration.mdc`: stop loading on Xamarin gaps (line 3)
+
+```yaml
+globs: src/St2Native.Core/Migration/Maui/**,MauiSamples/**,**/*-TalkDSL/**,tests/St2Native.Core.Tests/Maui*.cs
+```
+`**/*-TalkDSL/**` already covers the MAUI→TalkDSL `MigrationGaps/`. Before applying, check that no MAUI→TalkDSL output folder lives outside `*-TalkDSL/`.
+
+### 4.8 `.cursor/rules/talkdsl-core.mdc`: trim the always-loaded context
+
+Replace line 8:
+```markdown
+Scope: `.st` sources, the TalkDSL compiler and interpreter, AppIr, analyzers, and emitters. Tools whose output is not emitted from `.st` (the Xamarin→MAUI migrator) follow their own rule (`xamarin-migration.mdc`).
+```
 with:
-
 ```markdown
-# TalkDSL Core Guardrails
-
-Scope: `.st` sources, the TalkDSL compiler/interpreter, AppIr, analyzers, and emitters. Tools whose output is not emitted from `.st` (e.g. XamarinMigrator's MAUI output) follow their own glob-scoped rule.
-
-## Language & Architecture Boundaries
+Scope: `.st` sources, the TalkDSL compiler and interpreter, AppIr, analyzers, and emitters. Tools whose output is not emitted from `.st` follow their own glob-scoped rule.
 ```
-
-Then replace:
-
+Replace line 17:
 ```markdown
 - `view:dispatch:` / `render:` and helpers reachable from them must be pure and deterministic (no impure primitives, no field/global mutation, no `DateTime.Now` / `Guid.NewGuid()` / `Random`). Enforcement: `TDSL002` is transitive; `TDSL003` / `TDSL004` check only the render body, so keep helpers pure by hand.
 ```
-
 with:
-
 ```markdown
-- `view:dispatch:` / `render:` and helpers reachable from them must be pure and deterministic (no impure primitives, no field/global mutation, no `DateTime.Now` / `Guid.NewGuid()` / `Random`). Only `TDSL002` is transitive; keep helpers pure by hand (details: `talkdsl-appir-primitives.mdc`).
+- `view:dispatch:` / `render:` and helpers reachable from them must be pure and deterministic (no impure primitives, no field/global mutation, no `DateTime.Now` / `Guid.NewGuid()` / `Random`). Only part of this is enforced (see Diagnostics in `talkdsl-appir-primitives.mdc`), so keep helpers pure by hand.
 ```
+Replace the Git section:
+```markdown
+## Git
+- Work directly on `develop`; no `feat/*` branches. PR policy: see `no-create-pr.mdc`.
+```
+with:
+```markdown
+## Git
+- Work directly on `develop`; no `feat/*` branches.
+```
+Replace the verification bullet:
+```markdown
+- After modifying any `.st` file, compiler pass, emitter, `AppIr` / `Primitives`, or `src/TalkDSL.Analyzers`, run `dotnet test` and fix any Roslyn `TDSL001`–`TDSL004` or validator `TDSL_PRIM_*` diagnostics before completing the task.
+```
+with:
+```markdown
+- After modifying any `.st` file, compiler pass, emitter, `AppIr` / `Primitives`, `src/St2Native.Core/Analyzers`, or `src/TalkDSL.Analyzers`, run `dotnet test` and fix any Roslyn `TDSL001`–`TDSL004` or validator `TDSL_PRIM_*` diagnostics before completing the task.
+```
+
+### 4.9 Optional: `.cursor/rules/sibling-app-repositories.mdc` (line 3)
+
+```yaml
+globs: tests/St2Native.Core.Tests/*LogicTests.cs,tests/St2Native.Core.Tests/SiblingApp*.cs,**/*-TalkDSL/Tests/**
+```
+Only apply this if `*LogicTests.cs` and `SiblingApp*.cs` are where app-test mistakes actually land. Otherwise keep `tests/**` and accept the noise.

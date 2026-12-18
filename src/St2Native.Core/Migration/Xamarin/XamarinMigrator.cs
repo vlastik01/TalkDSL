@@ -256,6 +256,8 @@ public static class XamarinMigrator
                 var (newText, gaps) = XamarinXamlRewriter.Rewrite(text);
                 foreach (var (message, line) in gaps)
                     state.AddGap(new XamarinMigrationGap("Xaml", $"{Path.GetFileNameWithoutExtension(file)}_L{line}", $"{sourceRel} (line {line})", message, message));
+                foreach (var (message, line) in XamarinXamlRewriter.FindObsoleteApis(text))
+                    state.ObsoleteApis.Add((sourceRel, line, message));
                 WriteResult(state, file, target, bytes, newText, bom);
                 continue;
             }
@@ -722,7 +724,9 @@ public static class XamarinMigrator
     {
         if (state.ObsoleteApis.Count > 0)
         {
-            var lines = string.Join("\n", state.ObsoleteApis.Select(o => $"- `{o.File}` line {o.Line}: {o.Message}"));
+            var lines = string.Join("\n", state.ObsoleteApis
+                .OrderBy(o => o.File, StringComparer.Ordinal).ThenBy(o => o.Line)
+                .Select(o => $"- `{o.File}` line {o.Line}: {o.Message}"));
             state.AddGap(new XamarinMigrationGap("Modernize", "ObsoleteApis", "C# files",
                 $"{state.ObsoleteApis.Count} use(s) of Xamarin APIs that still compile in MAUI but are obsolete. They were left unchanged on purpose.",
                 "Optional, after the app runs: move to the MAUI replacements.\n\n" + lines));
@@ -831,9 +835,13 @@ public static class XamarinMigrator
         Regex.Replace(plist, @"(<key>MinimumOSVersion</key>\s*<string>)([0-9.]+)(</string>)", m =>
             CompareVersions(m.Groups[2].Value, IosMinVersion) < 0 ? m.Groups[1].Value + IosMinVersion + m.Groups[3].Value : m.Value);
 
-    private static string RaiseAndroidMinSdk(string manifest) =>
-        Regex.Replace(manifest, @"(android:minSdkVersion="")([0-9]+)("")", m =>
+    private static string RaiseAndroidMinSdk(string manifest)
+    {
+        var raised = Regex.Replace(manifest, @"(android:minSdkVersion="")([0-9]+)("")", m =>
             CompareVersions(m.Groups[2].Value, AndroidMinVersion) < 0 ? m.Groups[1].Value + AndroidMinVersion.Split('.')[0] + m.Groups[3].Value : m.Value);
+        // Without targetSdkVersion, .NET for Android targets the TFM's API level (as MAUI templates do).
+        return Regex.Replace(raised, @"\s+android:targetSdkVersion=""[0-9]+""", "");
+    }
 
     private static (byte[] Bytes, string Text, bool Bom) ReadText(string path)
     {

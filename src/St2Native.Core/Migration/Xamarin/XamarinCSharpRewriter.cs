@@ -410,7 +410,80 @@ public static class XamarinCSharpRewriter
                 report.Gaps.Add(("`Application.Current.Properties` was removed in MAUI. Use `Preferences` (Microsoft.Maui.Storage).", LineOf(access)));
             else if (receiver == "DependencyService" && member.StartsWith("Get", StringComparison.Ordinal))
                 report.UsesDependencyServiceGet = true;
+            else if (receiver == "LayoutOptions" && member.EndsWith("AndExpand", StringComparison.Ordinal))
+                report.ObsoleteApis.Add(($"`LayoutOptions.{member}` still compiles in MAUI but StackLayout expansion is obsolete (use a `Grid`).", LineOf(access)));
         }
+
+        foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            var name = invocation.Expression switch
+            {
+                MemberAccessExpressionSyntax m => m.Name.Identifier.ValueText,
+                IdentifierNameSyntax i => i.Identifier.ValueText,
+                _ => null
+            };
+            if (name is not null && ObsoleteAsyncMethods.Contains(name))
+                report.ObsoleteApis.Add(($"`{name}` still compiles in MAUI but is obsolete (use `{name}Async`).", LineOf(invocation)));
+        }
+
+        foreach (var assignment in root.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+        {
+            var target = assignment.Left switch
+            {
+                IdentifierNameSyntax i => i.Identifier.ValueText,
+                MemberAccessExpressionSyntax m => m.Name.Identifier.ValueText,
+                _ => null
+            };
+            if (target == "MainPage" && IsApplicationMainPage(assignment))
+                report.ObsoleteApis.Add(("Setting `Application.MainPage` still compiles in MAUI but is obsolete (override `CreateWindow` and return `new Window(page)`).", LineOf(assignment)));
+        }
+
+        foreach (var creation in root.DescendantNodes().OfType<ObjectCreationExpressionSyntax>())
+        {
+            var type = LastIdentifier(creation.Type);
+            if (ObsoleteControls.TryGetValue(type, out var replacement))
+                report.ObsoleteApis.Add(($"`{type}` still compiles in MAUI but is obsolete ({replacement}).", LineOf(creation)));
+        }
+
+        foreach (var attr in root.DescendantNodes().OfType<AttributeSyntax>())
+        {
+            var name = LastIdentifier(attr.Name);
+            if (name is "XamlCompilation" or "XamlCompilationAttribute")
+                report.ObsoleteApis.Add(("`[XamlCompilation]` still compiles in MAUI but is obsolete (XAML is compiled by default; remove the attribute).", LineOf(attr)));
+        }
+    }
+
+    private static readonly HashSet<string> ObsoleteAsyncMethods = new(StringComparer.Ordinal)
+    {
+        "DisplayAlert", "DisplayActionSheet", "FadeTo", "ScaleTo", "ScaleXTo", "ScaleYTo", "RelScaleTo",
+        "RotateTo", "RotateXTo", "RotateYTo", "RelRotateTo", "TranslateTo", "LayoutTo",
+    };
+
+    /// <summary>Controls that MAUI 11 marks obsolete, with their replacement; shared with the XAML scan.</summary>
+    internal static readonly Dictionary<string, string> ObsoleteControls = new(StringComparer.Ordinal)
+    {
+        ["ListView"] = "use `CollectionView`",
+        ["TableView"] = "use `CollectionView` or a layout",
+        ["TextCell"] = "cells are for `ListView` / `TableView`; use a `CollectionView` `DataTemplate`",
+        ["ImageCell"] = "cells are for `ListView` / `TableView`; use a `CollectionView` `DataTemplate`",
+        ["SwitchCell"] = "cells are for `ListView` / `TableView`; use a `CollectionView` `DataTemplate`",
+        ["EntryCell"] = "cells are for `ListView` / `TableView`; use a `CollectionView` `DataTemplate`",
+        ["ViewCell"] = "cells are for `ListView` / `TableView`; use a `CollectionView` `DataTemplate`",
+        ["Frame"] = "use `Border`",
+    };
+
+    private static bool IsApplicationMainPage(AssignmentExpressionSyntax assignment)
+    {
+        if (assignment.Left is MemberAccessExpressionSyntax m)
+        {
+            var receiver = m.Expression.ToString();
+            if (receiver.EndsWith("Application.Current", StringComparison.Ordinal))
+                return true;
+            if (receiver != "this")
+                return false;
+        }
+        var cls = assignment.Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault();
+        return cls?.BaseList?.Types.Any(t => LastIdentifier(t.Type) == "Application") == true;
     }
 
     private static void InsertCreateMauiApp(CompilationUnitSyntax root, SourceText source, XamarinCSharpContext context, List<TextChange> changes)

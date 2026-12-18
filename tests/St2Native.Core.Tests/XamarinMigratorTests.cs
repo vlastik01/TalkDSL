@@ -154,6 +154,7 @@ public sealed class XamarinMigratorTests : IDisposable
 
         var manifest = File.ReadAllText(Path.Combine(SharedOut(r), "Platforms/Android/AndroidManifest.xml"));
         Assert.Contains("android:minSdkVersion=\"24\"", manifest);
+        Assert.DoesNotContain("targetSdkVersion", manifest);
 
         var assemblyInfo = File.ReadAllText(Path.Combine(SharedOut(r), "Platforms/Android/Properties/AssemblyInfo.cs"));
         Assert.DoesNotContain("AssemblyTitle", assemblyInfo);
@@ -171,6 +172,55 @@ public sealed class XamarinMigratorTests : IDisposable
 
         var obsolete = r.Gaps.Single(g => g.Subject == "ObsoleteApis");
         Assert.Contains("MainPage.xaml.cs", obsolete.WhatToDo);
+    }
+
+    [Fact]
+    public void Obsolete_maui_apis_in_the_fixture_are_listed_in_the_modernize_gap()
+    {
+        var r = Migrate();
+        var whatToDo = r.Gaps.Single(g => g.Subject == "ObsoleteApis").WhatToDo;
+        Assert.Contains("`Contoso.Notes/App.xaml.cs` line 5: `[XamlCompilation]`", whatToDo);
+        Assert.Contains("`Contoso.Notes/App.xaml.cs` line 16: Setting `Application.MainPage`", whatToDo);
+        Assert.Contains("`Contoso.Notes/MainPage.xaml` line 10: `<ListView>`", whatToDo);
+        Assert.Contains("`Contoso.Notes/MainPage.xaml` line 13: `<TextCell>`", whatToDo);
+        Assert.Contains("`Contoso.Notes/MainPage.xaml.cs` line 19: `Device.BeginInvokeOnMainThread`", whatToDo);
+        Assert.Single(whatToDo.Split('\n'), l => l.Contains("<ListView>"));
+
+        var app = File.ReadAllText(Path.Combine(SharedOut(r), "App.xaml.cs"));
+        Assert.Contains("MainPage = new NavigationPage(new MainPage());", app);
+    }
+
+    [Fact]
+    public void CSharp_rewriter_reports_obsolete_maui_apis_without_changing_them()
+    {
+        const string source = """
+using Xamarin.Forms;
+
+namespace Demo
+{
+    public class DetailsPage : ContentPage
+    {
+        public Page MainPage { get; set; }
+
+        public async void OnTapped()
+        {
+            await DisplayAlert("Hi", "There", "OK");
+            await this.FadeTo(0.5, 250);
+            Content = new Frame { HorizontalOptions = LayoutOptions.FillAndExpand };
+            MainPage = null;
+        }
+    }
+}
+""";
+        var report = XamarinCSharpRewriter.Rewrite(source, new XamarinCSharpContext(XamarinProjectKind.Shared, "Demo", new Dictionary<string, string>()));
+        var messages = report.ObsoleteApis.Select(o => o.Message).ToList();
+        Assert.Contains(messages, m => m.StartsWith("`DisplayAlert`") && m.Contains("DisplayAlertAsync"));
+        Assert.Contains(messages, m => m.StartsWith("`FadeTo`") && m.Contains("FadeToAsync"));
+        Assert.Contains(messages, m => m.StartsWith("`Frame`") && m.Contains("Border"));
+        Assert.Contains(messages, m => m.StartsWith("`LayoutOptions.FillAndExpand`"));
+        Assert.DoesNotContain(messages, m => m.Contains("Application.MainPage"));
+        Assert.Equal(4, messages.Count);
+        Assert.Contains("await DisplayAlert(\"Hi\", \"There\", \"OK\");", report.NewText);
     }
 
     [Fact]
@@ -302,6 +352,12 @@ public sealed class XamarinMigratorTests : IDisposable
         Assert.Contains("DependencyService.Get<IGreetingService>()", vm);
         Assert.DoesNotContain(Directory.EnumerateDirectories(r.OutputDirectory, "*", SearchOption.AllDirectories),
             d => Path.GetFileName(d) == "Generated");
+        foreach (var csproj in Directory.EnumerateFiles(r.OutputDirectory, "*.csproj", SearchOption.AllDirectories))
+        {
+            var text = File.ReadAllText(csproj);
+            Assert.DoesNotContain("PublishAot", text);
+            Assert.DoesNotContain("IsAotCompatible", text);
+        }
     }
 
     [Fact]
@@ -328,6 +384,27 @@ public sealed class XamarinMigratorTests : IDisposable
         Assert.NotNull(text);
         Assert.Contains("http://schemas.microsoft.com/dotnet/2021/maui", text);
         Assert.Equal(2, gaps.Count);
+    }
+
+    [Fact]
+    public void Xaml_scan_reports_obsolete_controls_once_per_element()
+    {
+        var found = XamarinXamlRewriter.FindObsoleteApis("""
+<StackLayout>
+    <Frame Padding="8">
+        <Label Text="Hi" HorizontalOptions="CenterAndExpand" />
+    </Frame>
+    <ListView>
+        <ListView.ItemTemplate>
+            <DataTemplate><ViewCell /></DataTemplate>
+        </ListView.ItemTemplate>
+    </ListView>
+    <CollectionView />
+</StackLayout>
+""");
+        Assert.Equal(
+            [(2, "`<Frame>`"), (3, "`CenterAndExpand`"), (5, "`<ListView>`"), (7, "`<ViewCell>`")],
+            found.Select(f => (f.Line, f.Message[..f.Message.IndexOf(" still", StringComparison.Ordinal)])).ToList());
     }
 
     [XamarinBuildFact]
