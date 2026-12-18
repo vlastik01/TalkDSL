@@ -33,6 +33,9 @@ public class SmalltalkWorkspace
         => PrimitiveContractValidator.ValidateMethods(AllMethods, PrimitiveCatalog);
     private string _loadedSourceStamp = "";
 
+    /// <summary>A method was written and the interpreter reloaded. Live windows redraw from this.</summary>
+    public event Action? MethodsSaved;
+
     public SmalltalkWorkspace(string projectRoot)
     {
         ProjectRoot = projectRoot;
@@ -158,6 +161,9 @@ public class SmalltalkWorkspace
     }
 
     public void SaveMethodSource(MethodNode method, string newMethodSource)
+        => SaveMethodSource(method, newMethodSource, rebuildTargets: true);
+
+    public void SaveMethodSource(MethodNode method, string newMethodSource, bool rebuildTargets)
     {
         if (string.IsNullOrEmpty(method.FilePath) || !File.Exists(method.FilePath))
             return;
@@ -169,7 +175,36 @@ public class SmalltalkWorkspace
 
         File.WriteAllText(method.FilePath, updatedFileText);
         Reload();
-        RebuildAllTargets();
+        if (rebuildTargets)
+            RebuildAllTargets();
+        MethodsSaved?.Invoke();
+    }
+
+    /// <summary>
+    /// Write several methods, then reload once. Later offsets in a file are applied first
+    /// so earlier spans stay valid.
+    /// </summary>
+    public void SaveMethodSources(IReadOnlyList<(MethodNode Method, string Source)> updates, bool rebuildTargets = true)
+    {
+        foreach (var group in updates.GroupBy(u => u.Method.FilePath))
+        {
+            if (string.IsNullOrEmpty(group.Key) || !File.Exists(group.Key))
+                continue;
+            var text = File.ReadAllText(group.Key);
+            foreach (var update in group.OrderByDescending(u => u.Method.StartOffset))
+            {
+                if (update.Method.StartOffset < 0 || update.Method.EndOffset > text.Length ||
+                    update.Method.EndOffset < update.Method.StartOffset)
+                    continue;
+                text = text[..update.Method.StartOffset] + update.Source + text[update.Method.EndOffset..];
+            }
+            File.WriteAllText(group.Key, text);
+        }
+
+        Reload();
+        if (rebuildTargets)
+            RebuildAllTargets();
+        MethodsSaved?.Invoke();
     }
 
     public (bool Success, string? SavedClassName, string? Error) SaveClassDefinition(ClassNode cls, string newClassSource)

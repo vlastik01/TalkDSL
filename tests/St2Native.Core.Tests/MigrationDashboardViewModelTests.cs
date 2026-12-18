@@ -175,6 +175,85 @@ public sealed class MigrationDashboardViewModelTests : IDisposable
         Assert.False(vm.DeployCommand.CanExecute(null));
     }
 
+    [Fact]
+    public async Task AppIr_panel_lifts_validates_writes_and_emits_a_talkdsl_project()
+    {
+        var project = Path.Combine(_root, "errands");
+        CopyProject(Path.Combine(RepoRoot(), "tutorials", "Errands"), project);
+        var vm = new MigrationDashboardViewModel(_host, _devices, _processes);
+        var panel = vm.AppIr;
+
+        Assert.False(panel.LiftCommand.CanExecute(null));
+        panel.SourceDirectory = project;
+        Assert.True(panel.LiftCommand.CanExecute(null));
+        await panel.LiftCommand.ExecuteAsync(null);
+
+        Assert.NotNull(panel.Document);
+        Assert.True(File.Exists(panel.DocumentPath));
+        Assert.True(File.Exists(Path.Combine(project, "appir.schema.json")));
+        Assert.Contains(panel.ActionRows, r => r.Name == "toggleMenu" && r.Detail == "toggle menuOpen");
+        Assert.NotEmpty(panel.StateRows);
+        Assert.Contains(panel.ViewRows, r => r.Name == "view:dispatch:");
+        Assert.Contains("\"schema\": \"talkdsl.appir/1\"", panel.DocumentJson);
+
+        panel.ValidateCommand.Execute(null);
+        Assert.DoesNotContain(panel.Diagnostics, d => d.IsError);
+        Assert.StartsWith("0 error(s)", panel.ValidationSummary);
+
+        panel.TalkDslOutputDirectory = Path.Combine(_root, "errands-st");
+        panel.WriteTalkDslCommand.Execute(null);
+        Assert.True(File.Exists(Path.Combine(_root, "errands-st", "Shared", "Errands.st")));
+
+        panel.EmitOutputDirectory = Path.Combine(_root, "errands-native");
+        panel.SelectedArchitecture = St2Native.Core.Emitters.StandaloneArchitecture.UdfReducer;
+        Assert.Equal(St2Native.Core.Emitters.NativeEmissionMode.Standalone, panel.SelectedEmissionMode);
+        await panel.EmitCommand.ExecuteAsync(null);
+        Assert.True(Directory.Exists(panel.GeneratedDirectory), string.Join("\n", vm.LogLines));
+        Assert.False(panel.IsBusy);
+
+        panel.OpenDocumentCommand.Execute(null);
+        Assert.Equal(panel.DocumentPath, _host.Opened);
+    }
+
+    [Fact]
+    public void Continue_in_AppIr_hands_the_migrated_maui_app_to_the_AppIr_tab()
+    {
+        var vm = new MigrationDashboardViewModel(_host, _devices, _processes);
+        Assert.False(vm.ContinueInAppIrCommand.CanExecute(null));
+
+        vm = CreateMigrated();
+        Assert.True(vm.ContinueInAppIrCommand.CanExecute(null));
+        vm.ContinueInAppIrCommand.Execute(null);
+
+        Assert.Equal(MigrationDashboardViewModel.AppIrTabIndex, vm.SelectedTabIndex);
+        Assert.True(vm.AppIr.IsMauiSource);
+        Assert.True(File.Exists(Path.Combine(vm.AppIr.SourceDirectory, "App.xaml")));
+        Assert.EndsWith("-TalkDSL", vm.AppIr.MauiTalkDslDirectory);
+        Assert.True(vm.AppIr.LiftCommand.CanExecute(null));
+    }
+
+    private static void CopyProject(string from, string to)
+    {
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(from, file);
+            if (rel.Replace('\\', '/').Split('/').Any(p => p is "Generated" or "bin" or "obj" || p.StartsWith('.'))) continue;
+            var dest = Path.Combine(to, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            File.Copy(file, dest);
+        }
+    }
+
+    private static string RepoRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "TalkDSL.sln")))
+                return dir.FullName;
+        }
+        throw new InvalidOperationException("TalkDSL.sln not found above " + AppContext.BaseDirectory);
+    }
+
     private sealed class FakeHost : IDashboardHost
     {
         public string? Clipboard { get; private set; }

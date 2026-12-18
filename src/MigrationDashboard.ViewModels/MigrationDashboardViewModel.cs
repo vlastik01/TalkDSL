@@ -25,7 +25,28 @@ public sealed partial class MigrationDashboardViewModel : ObservableObject
         _host = host;
         _devices = devices ?? new DeviceDiscoveryProvider();
         _processes = processes ?? new ProcessRunner();
+        AppIr = new AppIrPanelViewModel(host, Log);
     }
+
+    public AppIrPanelViewModel AppIr { get; }
+
+    /// <summary>Selects the AppIr tab when a migration is handed over (set by the window).</summary>
+    [ObservableProperty]
+    private int _selectedTabIndex;
+
+    public const int AppIrTabIndex = 5;
+
+    private bool HasResult() => Result is not null;
+
+    /// <summary>Next step after Xamarin → MAUI: take the migrated MAUI app into AppIr.</summary>
+    [RelayCommand(CanExecute = nameof(HasResult))]
+    private void ContinueInAppIr()
+    {
+        if (AppIr.UseMigratedMauiApp(Result!))
+            SelectedTabIndex = AppIrTabIndex;
+    }
+
+    partial void OnResultChanged(XamarinMigrationResult? value) => ContinueInAppIrCommand.NotifyCanExecuteChanged();
 
     // Source & options
 

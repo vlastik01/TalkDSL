@@ -22,12 +22,63 @@ public partial class MigrationDashboardWindow : Window
         {
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel.LogAppended -= OnLogAppended;
+            _viewModel.AppIr.PropertyChanged -= OnAppIrPropertyChanged;
         }
         _viewModel = DataContext as MigrationDashboardViewModel;
         if (_viewModel is not null)
         {
             _viewModel.PropertyChanged += OnViewModelPropertyChanged;
             _viewModel.LogAppended += OnLogAppended;
+            _viewModel.AppIr.PropertyChanged += OnAppIrPropertyChanged;
+        }
+    }
+
+    private void OnAppIrPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AppIrPanelViewModel.DocumentJson))
+            AppIrJsonEditor.Text = _viewModel?.AppIr.DocumentJson ?? "";
+    }
+
+    private async void OnBrowseAppIrSource(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null) return;
+        var title = _viewModel.AppIr.IsMauiSource ? "MAUI project folder" : "TalkDSL project folder";
+        if (await PickFolderAsync(title) is { } path)
+            _viewModel.AppIr.SourceDirectory = path;
+    }
+
+    private async void OnBrowseAppIrMauiOut(object? sender, RoutedEventArgs e)
+    {
+        if (await PickFolderAsync("TalkDSL output folder") is { } path && _viewModel is not null)
+            _viewModel.AppIr.MauiTalkDslDirectory = path;
+    }
+
+    private async void OnBrowseAppIrTalkDslOut(object? sender, RoutedEventArgs e)
+    {
+        if (await PickFolderAsync("TalkDSL output folder") is { } path && _viewModel is not null)
+            _viewModel.AppIr.TalkDslOutputDirectory = path;
+    }
+
+    private async void OnBrowseAppIrEmitOut(object? sender, RoutedEventArgs e)
+    {
+        if (await PickFolderAsync("Native output folder") is { } path && _viewModel is not null)
+            _viewModel.AppIr.EmitOutputDirectory = path;
+    }
+
+    private async void OnBrowseAppIrDocument(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null) return;
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "AppIr document",
+            AllowMultiple = false,
+            FileTypeFilter = new[] { new FilePickerFileType("AppIr document") { Patterns = new[] { "*.appir.json" } } }
+        });
+        if (files.FirstOrDefault()?.TryGetLocalPath() is { } path)
+        {
+            _viewModel.AppIr.DocumentPath = path;
+            if (_viewModel.AppIr.LoadDocumentCommand.CanExecute(null))
+                _viewModel.AppIr.LoadDocumentCommand.Execute(null);
         }
     }
 

@@ -1,4 +1,5 @@
 using System.Text;
+using St2Native.Core.Ast;
 
 namespace St2Native.Core.Designer;
 
@@ -53,8 +54,54 @@ public static class ViewTreeEmitter
         return sb.ToString();
     }
 
+    public static Dictionary<string, DesignerWidgetNode> CollectMethodRoots(string entrySelector, DesignerWidgetNode root)
+    {
+        var roots = new Dictionary<string, DesignerWidgetNode>(StringComparer.Ordinal);
+        roots[string.IsNullOrEmpty(root.OwnerSelector) ? entrySelector : root.OwnerSelector] = root;
+        WalkMethodRoots(root, roots);
+        return roots;
+    }
+
+    public static string EmitMethod(MethodNode method, DesignerWidgetNode root)
+    {
+        var header = method.RawSource
+            .Split('\n')[0]
+            .Trim()
+            .TrimEnd();
+        if (!header.EndsWith('['))
+            header = header.TrimEnd() + " [";
+        var protocol = string.IsNullOrWhiteSpace(method.Protocol) ? "ui-views" : method.Protocol;
+        var expr = EmitWidgetExpression(root, indentLevel: 1);
+        var sb = new StringBuilder();
+        sb.AppendLine(header);
+        sb.AppendLine($"    <protocol: '{protocol}'>");
+        if (method.Temporaries.Count > 0)
+            sb.AppendLine($"    | {string.Join(' ', method.Temporaries)} |");
+        sb.AppendLine($"    ^ {expr}");
+        sb.Append(']');
+        return sb.ToString();
+    }
+
+    private static void WalkMethodRoots(DesignerWidgetNode node, Dictionary<string, DesignerWidgetNode> roots)
+    {
+        if (node.IsMethodLink && node.LinkedSelector is string selector && node.Children.Count > 0)
+        {
+            roots[selector] = node.Children[0];
+            WalkMethodRoots(node.Children[0], roots);
+            return;
+        }
+
+        foreach (var child in node.Children)
+            WalkMethodRoots(child, roots);
+    }
+
     public static string EmitWidgetExpression(DesignerWidgetNode node, int indentLevel = 0)
     {
+        if (!string.IsNullOrWhiteSpace(node.LinkedCall))
+            return node.LinkedCall.Trim();
+        if (node.IsScreenMatch)
+            return EmitScreenMatch(node);
+
         var pad = new string(' ', (indentLevel + 1) * 4);
         var segments = new List<string>();
 
@@ -128,6 +175,25 @@ public static class ViewTreeEmitter
         foreach (var seg in segments)
             sb.AppendLine($"{pad}{seg};");
         sb.Append($"{pad}yourself");
+        return sb.ToString();
+    }
+
+    private static string EmitScreenMatch(DesignerWidgetNode node)
+    {
+        var sb = new StringBuilder();
+        sb.Append(node.MatchReceiver?.Trim());
+        sb.AppendLine(" match: #{");
+        foreach (var child in node.Children)
+        {
+            var key = string.IsNullOrWhiteSpace(child.MatchKey) ? "#_" : child.MatchKey;
+            var expr = EmitWidgetExpression(child, indentLevel: 2).Replace("\n", "\n        ");
+            sb.Append("        ");
+            sb.Append(key);
+            sb.Append(" -> [ ");
+            sb.Append(expr);
+            sb.AppendLine(" ].");
+        }
+        sb.Append("    }");
         return sb.ToString();
     }
 }

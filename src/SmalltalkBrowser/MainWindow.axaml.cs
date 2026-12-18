@@ -23,6 +23,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit.Rendering;
 using SmalltalkBrowser.ViewModels;
+using St2Native.Core.Designer;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Migration.Maui;
 using St2Native.Core.Workspace;
@@ -348,6 +349,19 @@ public partial class MainWindow : Window
         if (!Directory.Exists(vm.Workspace.ProjectRoot))
             return;
 
+        vm.Workspace.MethodsSaved += () =>
+        {
+            if (_isClosed)
+                return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosed || !ReferenceEquals(DataContext, vm))
+                    return;
+                foreach (var win in _liveWindows.ToList())
+                    win.RefreshAfterSourceReload();
+            });
+        };
+
         _sourceWatcher = new StSourceWatcher(vm.Workspace.ProjectRoot, () =>
         {
             if (_isClosed)
@@ -614,6 +628,19 @@ public partial class MainWindow : Window
                 var msg = root.TryGetProperty("msg", out var mProp) ? mProp.GetString() ?? "" : "";
                 Dispatcher.UIThread.Post(() => InspectorStatusText.Text = $"[{app}] msg={msg}");
             }
+            else if (ev == "hello")
+            {
+                Dispatcher.UIThread.Post(() => InspectorStatusText.Text = "Inspector: phone connected");
+            }
+            else if (ev == "dispatch")
+            {
+                var message = ReadDeviceDispatch(root);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _liveWindows.FirstOrDefault()?.EnqueueExternalMessage(message);
+                    InspectorStatusText.Text = "Inspector: device dispatch";
+                });
+            }
         }
         catch
         {
@@ -630,6 +657,56 @@ public partial class MainWindow : Window
             await ws.SendAsync(new ArraySegment<byte>(payload), WebSocketMessageType.Text, true, CancellationToken.None);
         ResumeDeviceButton.IsEnabled = false;
         InspectorStatusText.Text = "Inspector: Resumed device";
+    }
+
+    private static object ReadDeviceDispatch(JsonElement root)
+    {
+        if (root.TryGetProperty("type", out var typeProp))
+        {
+            var typeName = typeProp.GetString() ?? "";
+            var value = "";
+            if (root.TryGetProperty("value", out var valueProp))
+                value = valueProp.ValueKind == JsonValueKind.String ? valueProp.GetString() ?? "" : valueProp.ToString();
+            return new Dictionary<object, object?>
+            {
+                [new StSymbol("type")] = new StSymbol(typeName),
+                [new StSymbol("value")] = value
+            };
+        }
+
+        var name = root.TryGetProperty("msg", out var msgProp) ? msgProp.GetString() ?? "" : "";
+        return new StSymbol(name);
+    }
+
+    private void PushSceneToDevices(string json)
+    {
+        var payload = Encoding.UTF8.GetBytes(json);
+        List<WebSocket> targets;
+        lock (_socketLock)
+            targets = _connectedDevices.Where(s => s.State == WebSocketState.Open).ToList();
+        if (targets.Count == 0)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            foreach (var ws in targets)
+            {
+                try
+                {
+                    await ws.SendAsync(new ArraySegment<byte>(payload), WebSocketMessageType.Text, true, CancellationToken.None);
+                }
+                catch
+                {
+                    // The next render tries again. A dropped frame is not a failed save.
+                }
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_isClosed)
+                    InspectorStatusText.Text = $"Inspector: pushed scene to {targets.Count} device{(targets.Count == 1 ? "" : "s")}";
+            });
+        });
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs ke)
@@ -763,7 +840,10 @@ public partial class MainWindow : Window
         }
 
         vm.StatusMessage = $"Launched live desktop app: {appCls.Name}";
-        var win = new LiveDesktopAppWindow(vm.Workspace, appCls, () => vm.NotifyExecutionIdle());
+        var win = new LiveDesktopAppWindow(vm.Workspace, appCls, () => vm.NotifyExecutionIdle())
+        {
+            ScenePushed = PushSceneToDevices
+        };
         _liveWindows.Add(win);
         win.Closed += (_, _) => _liveWindows.Remove(win);
         win.Show();
@@ -839,6 +919,16 @@ public partial class MainWindow : Window
     }
 }
 
+static class LiveEditMark
+{
+    public static readonly AttachedProperty<StWidgetNode?> NodeProperty =
+        AvaloniaProperty.RegisterAttached<LiveDesktopAppWindow, Control, StWidgetNode?>("LiveEditNode");
+
+    public static void SetNode(Control control, StWidgetNode node) => control.SetValue(NodeProperty, node);
+
+    public static StWidgetNode? GetNode(Control control) => control.GetValue(NodeProperty);
+}
+
 public class LiveDesktopAppWindow : Window
 {
     private readonly St2Native.Core.Workspace.SmalltalkWorkspace _workspace;
@@ -848,6 +938,18 @@ public class LiveDesktopAppWindow : Window
     private volatile object? _model;
     private readonly Border _host = new() { Padding = new Avalonia.Thickness(16) };
     private readonly TextBlock _stateBar = new() { FontSize = 12, Foreground = Brushes.LightGray };
+    private readonly CheckBox _editUiToggle = new() { Content = "Edit UI" };
+    private readonly TextBlock _editTarget = new() { Text = "Click a widget", VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox _editText = new() { Watermark = "text", MinWidth = 140 };
+    private readonly TextBox _editBackground = new() { Watermark = "background", MinWidth = 110 };
+    private readonly TextBox _editPadding = new() { Watermark = "padding", MinWidth = 70 };
+    private readonly Button _editApply = new() { Content = "Apply" };
+    private StWidgetNode? _editSelection;
+
+    /// <summary>JSON scene frame for a connected phone. The browser sends it on the inspector socket.</summary>
+    public Action<string>? ScenePushed { get; set; }
+
+    public void EnqueueExternalMessage(object? msg) => EnqueueMvuWork(() => DispatchMessage(msg));
 
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly StEffectRunner _effectRunner;
@@ -1098,7 +1200,34 @@ public class LiveDesktopAppWindow : Window
         _host.VerticalAlignment = VerticalAlignment.Stretch;
         _host.ClipToBounds = true;
 
+        var editRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children =
+            {
+                _editUiToggle,
+                _editTarget,
+                _editText,
+                _editBackground,
+                _editPadding,
+                _editApply
+            }
+        };
+        var editBar = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#F2F2F7")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#C6C6C8")),
+            BorderThickness = new Avalonia.Thickness(0, 0, 0, 1),
+            Padding = new Avalonia.Thickness(10, 6),
+            Child = editRow
+        };
+        _editApply.Click += (_, _) => ApplyLiveEdit();
+        _host.AddHandler(InputElement.PointerPressedEvent, OnLiveEditPointer, RoutingStrategies.Tunnel, handledEventsToo: true);
+
         var dock = new DockPanel();
+        DockPanel.SetDock(editBar, Dock.Top);
+        dock.Children.Add(editBar);
         // Dev state strip stays available for pause/errors but is hidden by default —
         // MAUI pages do not show a model dump under the content.
         var footer = new Border
@@ -1544,6 +1673,7 @@ public class LiveDesktopAppWindow : Window
             if (rootWidget is StWidgetNode motionNode && TrySlideFlyout(motionNode))
             {
                 _stateBar.Text = stateText;
+                PublishScene(motionNode);
                 return;
             }
             if (rootWidget is StWidgetNode w
@@ -1616,6 +1746,8 @@ public class LiveDesktopAppWindow : Window
                     }
                 }
                 _stateBar.Text = stateText;
+                if (rootWidget is StWidgetNode painted)
+                    PublishScene(painted);
                 RestoreFocusedTextField();
                 // Re-assert after attach: first measure can clamp Offset to 0 (visible "shake").
                 RestoreScrollOffsets(_scrollRestoreGeneration);
@@ -1642,6 +1774,7 @@ public class LiveDesktopAppWindow : Window
     {
         if (!string.Equals(prev.Kind, next.Kind, StringComparison.Ordinal))
             return false;
+        LiveEditMark.SetNode(control, next);
         // Stack pages (login vs main) must not reconcile in place — leftover
         // Entry/onTap handlers bounce the user back to the previous screen.
         if (PageKeysDiffer(prev, next) || AnyDescendantPageKeysDiffer(prev, next))
@@ -4081,7 +4214,78 @@ public class LiveDesktopAppWindow : Window
             result.IsEnabled = true;
 
         RegisterAnimationTarget(node, result);
+        LiveEditMark.SetNode(result, node);
         return result;
+    }
+
+    private void PublishScene(StWidgetNode node)
+    {
+        try
+        {
+            ScenePushed?.Invoke(LiveSceneCodec.ToSceneCommand(node));
+        }
+        catch
+        {
+            // A mirror frame must not break the desktop render.
+        }
+    }
+
+    private void OnLiveEditPointer(object? sender, PointerPressedEventArgs e)
+    {
+        if (_editUiToggle.IsChecked != true || e.Source is not Visual visual)
+            return;
+
+        for (Visual? current = visual; current is not null; current = current.GetVisualParent())
+        {
+            if (current is not Control control)
+                continue;
+            var node = LiveEditMark.GetNode(control);
+            if (node is null || node.OriginIndex < 0 || string.IsNullOrEmpty(node.OriginSelector))
+                continue;
+
+            e.Handled = true;
+            _editSelection = node;
+            var className = node.OriginClass ?? _appClass.Name;
+            if (LiveViewEdit.TryRead(_workspace, className, node.OriginSelector, node.OriginIndex, out var props, out var error))
+            {
+                _editTarget.Text = $"{node.OriginSelector} {props.Kind}";
+                _editText.Text = props.Text;
+                _editBackground.Text = props.BackgroundColor;
+                _editPadding.Text = props.Padding;
+            }
+            else
+            {
+                _editTarget.Text = error ?? "This widget is not in a saved method.";
+            }
+            return;
+        }
+    }
+
+    private void ApplyLiveEdit()
+    {
+        var node = _editSelection;
+        if (node is null || node.OriginIndex < 0 || string.IsNullOrEmpty(node.OriginSelector))
+        {
+            _editTarget.Text = "Click a widget first.";
+            return;
+        }
+
+        var className = node.OriginClass ?? _appClass.Name;
+        if (!LiveViewEdit.TryApply(
+                _workspace,
+                className,
+                node.OriginSelector,
+                node.OriginIndex,
+                _editText.Text ?? "",
+                _editBackground.Text ?? "",
+                _editPadding.Text ?? "",
+                out var error))
+        {
+            _editTarget.Text = error ?? "Could not write the widget.";
+            return;
+        }
+
+        _editTarget.Text = $"Saved {node.OriginSelector}";
     }
 
     private void RegisterAnimationTarget(StWidgetNode node, Control control)

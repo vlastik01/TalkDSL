@@ -77,6 +77,12 @@ public class StWidgetNode
     public List<StWidgetNode> Children { get; } = new();
     public StBlock? OnTap { get; set; }
     public StBlock? OnDismiss { get; set; }
+    /// <summary>Class that ran the method which evaluated <c>Widget new</c>.</summary>
+    public string? OriginClass { get; set; }
+    /// <summary>Selector of that method (<c>listScreen:model:dispatch:</c>).</summary>
+    public string? OriginSelector { get; set; }
+    /// <summary>Depth-first creation index inside <see cref="OriginSelector"/>.</summary>
+    public int OriginIndex { get; set; } = -1;
 }
 
 public class SmalltalkInterpreter
@@ -126,6 +132,14 @@ public class SmalltalkInterpreter
 
     private readonly AsyncLocal<int> _blockDepth = new();
     private readonly AsyncLocal<string?> _activeMvuPhase = new();
+    private readonly Stack<WidgetOriginScope> _widgetOrigins = new();
+
+    private sealed class WidgetOriginScope
+    {
+        public string ClassName = "";
+        public string Selector = "";
+        public int Next;
+    }
 
     internal sealed class NonLocalReturn(object? value) : Exception
     {
@@ -1161,6 +1175,12 @@ public class SmalltalkInterpreter
             ? EnterMvuPhase($"{method.ClassName}>>{method.Selector}")
             : null;
 
+        _widgetOrigins.Push(new WidgetOriginScope
+        {
+            ClassName = method.ClassName,
+            Selector = method.Selector
+        });
+
         object? result = null;
         try
         {
@@ -1172,6 +1192,8 @@ public class SmalltalkInterpreter
         }
         finally
         {
+            if (_widgetOrigins.Count > 0)
+                _widgetOrigins.Pop();
             mvuPhaseScope?.Dispose();
             Debugger.PopFrame(result);
         }
@@ -1522,7 +1544,17 @@ public class SmalltalkInterpreter
     private object? EvalPrimitive(string name, string selector, object?[] args)
     {
         if (selector == "new" && SmalltalkParser.IsUiWidgetClass(name))
-            return new StWidgetNode { Kind = name };
+        {
+            var widget = new StWidgetNode { Kind = name };
+            if (_widgetOrigins.Count > 0)
+            {
+                var scope = _widgetOrigins.Peek();
+                widget.OriginClass = scope.ClassName;
+                widget.OriginSelector = scope.Selector;
+                widget.OriginIndex = scope.Next++;
+            }
+            return widget;
+        }
 
         if (name == "Transcript")
         {

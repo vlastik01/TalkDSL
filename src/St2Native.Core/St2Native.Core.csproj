@@ -12,6 +12,9 @@
     <PackageReference Include="Microsoft.Maui.Graphics" Version="9.0.82" />
     <PackageReference Include="Svg.Skia" Version="3.0.2" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="AppIr\appir.schema.json" LogicalName="St2Native.Core.AppIr.appir.schema.json" />
+  </ItemGroup>
   <!-- Shipped MAUI gap resolutions — LoadCatalog merges these for every import. -->
   <ItemGroup>
     <EmbeddedResource Include="Migration\Maui\BundledResolvedGaps\*.md" Exclude="Migration\Maui\BundledResolvedGaps\README.md" />

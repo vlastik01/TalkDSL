@@ -297,7 +297,7 @@ public partial class VisualDesignerViewModel : ObservableObject
             return;
         }
 
-        var parsed = ViewTreeParser.ParseMethod(viewMethod);
+        var parsed = ViewTreeParser.ParseApp(Workspace, SelectedAppName);
         if (!parsed.Success || parsed.Root is null)
         {
             RootNode = null;
@@ -313,9 +313,12 @@ public partial class VisualDesignerViewModel : ObservableObject
 
         RootNode = parsed.Root;
         CanEditTree = true;
+        var helperCount = ViewTreeEmitter.CollectMethodRoots(viewMethod.Selector, parsed.Root).Count - 1;
         DesignerBanner = inherited
             ? $"Showing inherited {viewMethod.ClassName}>>view:dispatch:. Saving will create an override on {SelectedAppName}."
-            : $"Editing {SelectedAppName}>>view:dispatch: (two-way synced with {Path.GetFileName(viewMethod.FilePath)}).";
+            : helperCount > 0
+                ? $"Editing {SelectedAppName}>>view:dispatch: and {helperCount} helper method{(helperCount == 1 ? "" : "s")}."
+                : $"Editing {SelectedAppName}>>view:dispatch: (two-way synced with {Path.GetFileName(viewMethod.FilePath)}).";
 
         RebuildOutline(RootNode.Id);
         RegenerateSourcePreview();
@@ -354,9 +357,17 @@ public partial class VisualDesignerViewModel : ObservableObject
             return;
         }
 
+        var target = SelectedNode ?? RootNode;
+        if (target.IsMethodLink && target.Children.Count > 0)
+            target = target.Children[0];
+        if (target.IsScreenMatch)
+        {
+            _browser.StatusMessage = "Select a screen's stack, then add the widget.";
+            return;
+        }
+
         PushUndoSnapshot();
         var newNode = DesignerWidgetCatalog.CreateDefault(kind);
-        var target = SelectedNode ?? RootNode;
 
         if (target.IsContainer)
         {
@@ -463,6 +474,11 @@ public partial class VisualDesignerViewModel : ObservableObject
             _browser.StatusMessage = "Cannot delete the root widget. Replace or add children instead.";
             return;
         }
+        if (SelectedNode.IsMethodLink || SelectedNode.IsScreenMatch)
+        {
+            _browser.StatusMessage = "That node is the screen structure. Edit the widgets inside it.";
+            return;
+        }
 
         var parent = RootNode.FindParentOf(SelectedNode.Id);
         if (parent is null) return;
@@ -558,14 +574,20 @@ public partial class VisualDesignerViewModel : ObservableObject
         }
 
         RegenerateSourcePreview();
-        var ownViewMethod = Workspace.AllMethods.FirstOrDefault(m =>
-            m.ClassName == SelectedAppName && !m.IsClassSide && m.Selector == "view:dispatch:");
+        var roots = ViewTreeEmitter.CollectMethodRoots("view:dispatch:", RootNode);
+        var updates = new List<(St2Native.Core.Ast.MethodNode Method, string Source)>();
+        foreach (var (selector, node) in roots)
+        {
+            var method = ViewTreeParser.FindInstanceMethod(Workspace, SelectedAppName, selector);
+            if (method is null || !string.Equals(method.ClassName, SelectedAppName, StringComparison.Ordinal))
+                continue;
+            updates.Add((method, ViewTreeEmitter.EmitMethod(method, node)));
+        }
 
         var selectedIdBeforeSave = SelectedNode?.Id;
-
-        if (ownViewMethod is not null)
+        if (updates.Count > 0)
         {
-            Workspace.SaveMethodSource(ownViewMethod, GeneratedViewSource);
+            Workspace.SaveMethodSources(updates);
         }
         else
         {
@@ -660,16 +682,17 @@ public partial class VisualDesignerViewModel : ObservableObject
                 return;
             }
 
-            SelectedNodeHeader = $"{node.Kind}  (#{node.Id})";
-            ShowTextProp = node.Kind is "Label" or "Button" or "TextField" or "Switch";
-            ShowIsOnProp = node.Kind is "Switch";
+            var owner = string.IsNullOrEmpty(node.OwnerSelector) ? "" : node.OwnerSelector + " ";
+            SelectedNodeHeader = $"{owner}{node.Kind}  (#{node.Id})";
+            ShowTextProp = node.Kind is "Label" or "Button" or "TextField" or "Switch" or "CheckBox" or "SearchBar" or "RadioButton";
+            ShowIsOnProp = node.Kind is "Switch" or "CheckBox";
             ShowFontProps = node.Kind is "Label";
-            ShowPlaceholderProp = node.Kind is "TextField";
-            ShowItemsProp = node.Kind is "ListView";
-            ShowSourceProp = node.Kind is "Image";
+            ShowPlaceholderProp = node.Kind is "TextField" or "SearchBar";
+            ShowItemsProp = node.Kind is "ListView" or "Picker";
+            ShowSourceProp = node.Kind is "Image" or "WebView";
             ShowOnTapProp = node.Kind is "Button";
-            ShowOnChangeProp = node.Kind is "TextField" or "Switch";
-            ShowLayoutProps = node.IsContainer || node.Kind is "ListView";
+            ShowOnChangeProp = node.Kind is "TextField" or "Switch" or "CheckBox" or "Slider" or "SearchBar";
+            ShowLayoutProps = node.IsContainer || node.Kind is "ListView" or "Grid";
             ShowOrientationProp = node.Kind is "ScrollView";
             ShowBreakpointProp = node.Kind is "ResponsiveStack";
             ShowElevationProp = node.Kind is "Card";
@@ -785,7 +808,16 @@ public partial class VisualDesignerViewModel : ObservableObject
             GeneratedViewSource = string.Empty;
             return;
         }
-        GeneratedViewSource = ViewTreeEmitter.EmitViewMethod(SelectedAppName, RootNode);
+        var roots = ViewTreeEmitter.CollectMethodRoots("view:dispatch:", RootNode);
+        GeneratedViewSource = string.Join(
+            "\n\n",
+            roots.Select(pair =>
+            {
+                var method = ViewTreeParser.FindInstanceMethod(Workspace, SelectedAppName, pair.Key);
+                return method is null
+                    ? ViewTreeEmitter.EmitViewMethod(SelectedAppName, pair.Value)
+                    : ViewTreeEmitter.EmitMethod(method, pair.Value);
+            }));
     }
 
     private void InitializePreviewModel()

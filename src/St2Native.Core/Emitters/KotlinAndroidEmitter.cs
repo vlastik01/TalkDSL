@@ -291,15 +291,116 @@ public static class KotlinAndroidEmitter
 
     private const string AndroidDevInspectorStub =
 @"object TalkDSLDevInspector {
+    @Volatile var sceneJson: String? = null
+    @Volatile var onScene: ((String?) -> Unit)? = null
+    private var output: java.io.OutputStream? = null
+    private val writeLock = Any()
+
     fun connect(hostIp: String = ""10.0.2.2"", port: Int = 5199) {
-        System.err.println(""TalkDSLDevInspector: Android stub connect ($hostIp:$port)"")
+        Thread {
+            try {
+                val socket = java.net.Socket(hostIp, port)
+                val out = socket.getOutputStream()
+                output = out
+                val req = ""GET /inspector/ HTTP/1.1\r\nHost: $hostIp:$port\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n""
+                out.write(req.toByteArray(Charsets.UTF_8))
+                out.flush()
+                val input = socket.getInputStream()
+                if (!consumeHttpHeaders(input)) return@Thread
+                val hello = org.json.JSONObject()
+                hello.put(""event"", ""hello"")
+                sendDispatch(hello.toString())
+                while (true) {
+                    val text = readTextFrame(input) ?: break
+                    if (text.isEmpty()) continue
+                    if (text.contains(""\""command\"":\""release\"""")) {
+                        sceneJson = null
+                        android.os.Handler(android.os.Looper.getMainLooper()).post { onScene?.invoke(null) }
+                    } else if (text.contains(""\""command\"":\""scene\"""")) {
+                        sceneJson = text
+                        android.os.Handler(android.os.Looper.getMainLooper()).post { onScene?.invoke(text) }
+                    }
+                }
+            } catch (ex: Exception) {
+                System.err.println(""TalkDSLDevInspector: connect failed ($hostIp:$port) — ${ex.message}"")
+            }
+        }.start()
     }
 
     fun halt(location: String, file: String, line: Int) {
-        System.err.println(""TalkDSLDevInspector: Android stub halt at $location ($file:$line)"")
+        System.err.println(""TalkDSLDevInspector: halt at $location ($file:$line)"")
     }
 
     fun sendTransition(app: String, msg: String, modelSummary: String) {
+    }
+
+    fun sendDispatch(json: String) {
+        val out = output ?: return
+        synchronized(writeLock) {
+            try {
+                writeTextFrame(out, json)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun consumeHttpHeaders(input: java.io.InputStream): Boolean {
+        val untilBlank = StringBuilder()
+        var last = 0
+        while (true) {
+            val b = input.read()
+            if (b < 0) return false
+            untilBlank.append(b.toChar())
+            if (last == 10 && b == 10) return untilBlank.contains(""101"")
+            if (last == 13 && b == 10 && untilBlank.endsWith(""\r\n\r\n"")) return untilBlank.contains(""101"")
+            last = b
+            if (untilBlank.length > 8192) return false
+        }
+    }
+
+    private fun readTextFrame(input: java.io.InputStream): String? {
+        val b0 = input.read()
+        val b1 = input.read()
+        if (b0 < 0 || b1 < 0) return null
+        var len = b1 and 0x7F
+        if (len == 126) {
+            val hi = input.read()
+            val lo = input.read()
+            if (hi < 0 || lo < 0) return null
+            len = (hi shl 8) or lo
+        } else if (len == 127) {
+            return null
+        }
+        if (len < 0 || len > 8_000_000) return null
+        val data = ByteArray(len)
+        var off = 0
+        while (off < len) {
+            val n = input.read(data, off, len - off)
+            if (n < 0) return null
+            off += n
+        }
+        val opcode = b0 and 0x0F
+        if (opcode == 0x8) return null
+        if (opcode != 0x1) return """"
+        return String(data, Charsets.UTF_8)
+    }
+
+    private fun writeTextFrame(out: java.io.OutputStream, text: String) {
+        val payload = text.toByteArray(Charsets.UTF_8)
+        val mask = byteArrayOf(0x11, 0x22, 0x33, 0x44)
+        out.write(0x81)
+        if (payload.size < 126) {
+            out.write(0x80 or payload.size)
+        } else {
+            out.write(0x80 or 126)
+            out.write((payload.size shr 8) and 0xFF)
+            out.write(payload.size and 0xFF)
+        }
+        out.write(mask)
+        for (i in payload.indices) {
+            out.write(payload[i].toInt() xor mask[i % 4].toInt())
+        }
+        out.flush()
     }
 }
 ";
@@ -453,6 +554,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -460,7 +562,9 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -503,7 +607,101 @@ class MainActivity : ComponentActivity() {{
         }}
         setContent {{
             MaterialTheme {{
-                {rootCall}
+                var liveScene by remember {{ mutableStateOf(TalkDSLDevInspector.sceneJson) }}
+                DisposableEffect(Unit) {{
+                    TalkDSLDevInspector.onScene = {{ json -> liveScene = json }}
+                    onDispose {{ TalkDSLDevInspector.onScene = null }}
+                }}
+                val scene = liveScene
+                if (scene != null) {{
+                    TalkDSLLiveMirror(scene)
+                }} else {{
+                    {rootCall}
+                }}
+            }}
+        }}
+    }}
+}}
+
+@Composable
+fun TalkDSLLiveMirror(message: String) {{
+    val root = remember(message) {{
+        try {{
+            val obj = org.json.JSONObject(message)
+            if (obj.has(""root"")) obj.getJSONObject(""root"") else obj
+        }} catch (_: Exception) {{
+            null
+        }}
+    }}
+    if (root == null) {{
+        Text(""Live scene could not be read"")
+        return
+    }}
+    Column(Modifier.fillMaxSize().padding(12.dp)) {{
+        TalkDSLLiveNode(root)
+    }}
+}}
+
+@Composable
+fun TalkDSLLiveNode(node: org.json.JSONObject) {{
+    val kind = node.optString(""kind"")
+    val children = node.optJSONArray(""children"")
+    when (kind) {{
+        ""HorizontalStack"" -> Row {{
+            if (children != null) {{
+                for (i in 0 until children.length()) TalkDSLLiveNode(children.getJSONObject(i))
+            }}
+        }}
+        ""Button"" -> Button(onClick = {{
+            val msg = node.optString(""onTap"")
+            if (msg.isNotEmpty()) {{
+                val payload = org.json.JSONObject()
+                payload.put(""event"", ""dispatch"")
+                payload.put(""msg"", msg)
+                TalkDSLDevInspector.sendDispatch(payload.toString())
+            }}
+        }}) {{ Text(node.optString(""text"")) }}
+        ""TextField"", ""SearchBar"" -> {{
+            var value by remember(node.optString(""text"")) {{ mutableStateOf(node.optString(""text"")) }}
+            OutlinedTextField(
+                value = value,
+                onValueChange = {{ next ->
+                    value = next
+                    val type = node.optString(""onChange"")
+                    if (type.isNotEmpty()) {{
+                        val payload = org.json.JSONObject()
+                        payload.put(""event"", ""dispatch"")
+                        payload.put(""type"", type)
+                        payload.put(""value"", next)
+                        TalkDSLDevInspector.sendDispatch(payload.toString())
+                    }}
+                }},
+                label = {{ Text(node.optString(""placeholder"")) }},
+                modifier = Modifier.fillMaxWidth()
+            )
+        }}
+        ""Label"" -> Text(node.optString(""text""))
+        ""ListView"" -> Column {{
+            val items = node.optJSONArray(""items"")
+            if (items != null) {{
+                for (i in 0 until items.length()) {{
+                    val item = items.optString(i)
+                    Button(onClick = {{
+                        val type = node.optString(""onSelect"")
+                        if (type.isNotEmpty()) {{
+                            val payload = org.json.JSONObject()
+                            payload.put(""event"", ""dispatch"")
+                            payload.put(""type"", type)
+                            payload.put(""value"", item)
+                            TalkDSLDevInspector.sendDispatch(payload.toString())
+                        }}
+                    }}) {{ Text(item) }}
+                }}
+            }}
+        }}
+        else -> Column {{
+            if (children != null) {{
+                for (i in 0 until children.length()) TalkDSLLiveNode(children.getJSONObject(i))
             }}
         }}
     }}

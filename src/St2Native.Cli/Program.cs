@@ -4,6 +4,9 @@ using St2Native.Core.Migration.Maui;
 using St2Native.Core.Migration.Xamarin;
 using St2Native.Core.Workspace;
 
+if (AppIrCommands.TryRun(args) is { } appIrExitCode)
+    return appIrExitCode;
+
 if (args.Length >= 1 && args[0] == "migrate-maui")
 {
     var positional = new List<string>();

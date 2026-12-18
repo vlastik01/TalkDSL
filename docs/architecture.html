@@ -545,6 +545,33 @@ AsyncTimerProject class &gt;&gt; spec [
           </p>
         </div>
       </div>
+      <div class="card">
+        <span class="badge">App Layer</span>
+        <h3>AppIr App Model (<code>AppIrDocument</code>, <code>*.appir.json</code>)</h3>
+        <p>
+          AppIr has two layers. The <strong>app layer</strong> (<code>AppIr/AppIrDocument.cs</code>) is an
+          architecture-neutral description of the app: state fields (typed with the same <code>AppIrType</code>
+          universe), actions made of ops (<code>set</code>, <code>toggle</code>, <code>add</code>, <code>removeAt</code>,
+          <code>when</code>, <code>effect</code>), views as widget trees with <code>dispatch</code> events, and an MVVM
+          view-model grouping overlay. The <strong>primitive layer</strong> is the contract schema above; each
+          <code>effect</code> op records the <code>QualifiedName</code>s of the contracts it calls
+          (<code>AppIrBridge/AppIrPrimitiveLinker</code>), and an impure contract reachable from a view is reported as
+          <code>APPIR070</code>.
+        </p>
+        <p>
+          <code>AppIrBridge/</code> converts between <code>.st</code> and AppIr. Lifting is verify-or-raw: a method or
+          expression becomes structured only when printing it back yields the identical syntax tree; otherwise it is kept
+          as TalkDSL text, so <code>.st</code> &rarr; AppIr &rarr; <code>.st</code> is lossless. Native code is still
+          emitted from <code>.st</code>, so AppIr reaches every existing emitter by printing to TalkDSL first; unchanged
+          methods keep their original text, so the native output matches the original project exactly.
+        </p>
+        <p>
+          CLI: <code>appir-from-st</code>, <code>appir-from-maui</code> (adds view models, commands and
+          <code>CanExecute</code> guards), <code>appir-to-st</code>, <code>appir-validate</code>, <code>appir-emit</code>
+          (same <code>--standalone</code> / <code>--arch</code> flags as the default build) and <code>appir-schema</code>.
+          Documents reference <code>appir.schema.json</code> through <code>$schema</code> for editor validation.
+        </p>
+      </div>
       <h3>Cross-Target Value-Type Lowering (<code>AppIrPrimitiveLoweringEmitter</code>)</h3>
       <ul>
         <li><strong>C# Native AOT:</strong> Emits static <code>TalkDSLPrimitives</code> methods annotated with <code>[TalkDslPrimitive(IsPure = true|false)]</code>, readonly <code>AppIrResult&lt;T&gt;</code>, and <code>AppIrErrorKind</code> — zero <code>System.Reflection</code>, <code>dynamic</code>, or <code>Activator.CreateInstance</code>.</li>
@@ -594,7 +621,8 @@ AsyncTimerProject class &gt;&gt; spec [
       <p>
         <code>tests/St2Native.Core.Tests/ArchitectureComplianceTests.cs</code> locks the current architecture in CI.
         The pipeline is <code>.st</code> &rarr; <code>SmalltalkParser</code> &rarr; <code>ClassNode</code> /
-        <code>MethodNode</code> &rarr; emitters, and <code>AppIr</code> is the primitive-contract schema only.
+        <code>MethodNode</code> &rarr; emitters. <code>AppIr</code> has two layers: the app model
+        (<code>AppIrDocument</code>) and the primitive-contract schema it refers to.
         Run them on their own with <code>dotnet test --filter "FullyQualifiedName~ArchitectureComplianceTests"</code>.
       </p>
       <table>

@@ -1,10 +1,12 @@
 ---
 description: Canonical AppIr primitive contract schema, catalog registration, validator/analyzer codes, and C#/Swift/Kotlin lowering.
-globs: src/St2Native.Core/AppIr/**,src/St2Native.Core/Primitives/**,src/St2Native.Core/Analyzers/**,src/TalkDSL.Analyzers/*.cs,src/TalkDSL.Analyzers/*.md,src/TalkDSL.Analyzers/*.csproj,src/St2Native.Core/Emitters/AppIrPrimitiveLoweringEmitter.cs,src/St2Native.Core/Emitters/SelectorMapper.cs,src/St2Native.Core/Emitters/CSharpEmitter.cs,src/St2Native.Core/Emitters/CSharpTranspiler.cs,src/St2Native.Core/Emitters/SwiftEmitter.cs,src/St2Native.Core/Emitters/KotlinEmitter.cs,src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs,src/St2Native.Core/Emitters/StandaloneKotlinBrand.cs,src/St2Native.Core/Emitters/StandaloneSwiftBrand.cs,src/St2Native.Core/Workspace/SmalltalkWorkspace.cs,tests/St2Native.Core.Tests/AppIrPrimitiveContractTests.cs,tests/St2Native.Core.Tests/TalkDslGuardrailAnalyzerTests.cs,**/talkdsl.interop.json
+globs: src/St2Native.Core/AppIr/**,src/St2Native.Core/AppIrBridge/**,src/St2Native.Core/Primitives/**,src/St2Native.Core/Analyzers/**,src/TalkDSL.Analyzers/*.cs,src/TalkDSL.Analyzers/*.md,src/TalkDSL.Analyzers/*.csproj,src/St2Native.Core/Emitters/AppIrPrimitiveLoweringEmitter.cs,src/St2Native.Core/Emitters/SelectorMapper.cs,src/St2Native.Core/Emitters/CSharpEmitter.cs,src/St2Native.Core/Emitters/CSharpTranspiler.cs,src/St2Native.Core/Emitters/SwiftEmitter.cs,src/St2Native.Core/Emitters/KotlinEmitter.cs,src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs,src/St2Native.Core/Emitters/StandaloneKotlinBrand.cs,src/St2Native.Core/Emitters/StandaloneSwiftBrand.cs,src/St2Native.Core/Workspace/SmalltalkWorkspace.cs,tests/St2Native.Core.Tests/AppIrPrimitiveContractTests.cs,tests/St2Native.Core.Tests/TalkDslGuardrailAnalyzerTests.cs,**/talkdsl.interop.json
 alwaysApply: false
 ---
 
 # Canonical `AppIr` Primitive Contracts
+
+AppIr has two layers: the app model (`AppIr/AppIrDocument.cs`, `*.appir.json`) and the primitive contracts below. App-layer `effect` ops refer to contracts by `QualifiedName` (`AppIrBridge/AppIrPrimitiveLinker.cs`); keep both layers on the same `AppIrTypes`. Code that needs the parser, `Primitives` or `Ast` belongs in `AppIrBridge/`, never in `AppIr/` (System-only imports).
 
 ## Schema (`src/St2Native.Core/AppIr/`)
 - Use only `AppIrTypes`: `Unit`, `Bool`, `Int64`, `Float64`, `String`, `Bytes`, `Optional<T>`, `List<T>`, `Map<String, T>`, closed `Record` / `Union`.
