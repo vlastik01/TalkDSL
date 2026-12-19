@@ -165,7 +165,9 @@
       <a href="#maui-gaps-catalog">9b. Gaps, Catalog &amp; Remigrate</a>
       <a href="#sibling-repos">9c. Sibling App Repositories</a>
       <a href="#two-phase-migration">9d. Two-Phase Migration &amp; Mock APIs</a>
+      <a href="#xamarin-migration">9e. Xamarin &rarr; MAUI &amp; Dashboard</a>
       <a href="#cli">10. CLI &amp; Native Runners</a>
+      <a href="#appir">11. AppIr</a>
     </div>
   </nav>
 
@@ -933,6 +935,47 @@ WeatherApi &gt;&gt; fetchByCity: city onSuccess: okBlock onError: errBlock [
       </div>
     </section>
 
+    <section id="xamarin-migration">
+      <h2>9e. Xamarin.Forms &rarr; MAUI &amp; the Migration Dashboard</h2>
+      <p>
+        <code>migrate-xamarin</code> converts a Xamarin.Forms solution into a .NET MAUI app. The Xamarin folder is never
+        modified; the MAUI app is written to <code>&lt;output&gt;/&lt;App&gt;.Maui</code>. Re-running replaces only a
+        folder the tool created.
+      </p>
+      <pre># Single project (Platforms/Android, Platforms/iOS) — the default
+dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./out
+
+# Shared library + one project per platform
+dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./out --layout multi</pre>
+      <ul>
+        <li><strong>What it converts:</strong> project files (SDK-style, <code>net11.0</code> MAUI targets), XAML namespaces and obsolete controls (for example <code>Frame</code> &rarr; <code>Border</code>), obsolete C# APIs (<code>Device.*</code>, <code>MainPage</code>, platform switches), and known packages (Xamarin.CommunityToolkit &rarr; CommunityToolkit.Maui, Prism, FFImageLoading).</li>
+        <li><strong>What it reports:</strong> <code>MIGRATION_REPORT.md</code> lists every file as converted, copied, added, excluded from build, or skipped. Anything that needs a person goes to <code>MigrationGaps/*.md</code>, one file per gap, each with what to do and a ready-made agent prompt. Set <code>Status: Resolved</code> in a gap file when it is done.</li>
+      </ul>
+      <h3>Migration Dashboard</h3>
+      <p>
+        The dashboard is a desktop front end for the whole pipeline: Xamarin &rarr; MAUI, then MAUI or TalkDSL &rarr; AppIr
+        &rarr; TalkDSL and native code. Source and output folders can be passed on the command line.
+      </p>
+      <pre>dotnet run --project src/MigrationDashboard [-- &lt;xamarinDir&gt; &lt;outputDir&gt;]</pre>
+      <table>
+        <thead>
+          <tr>
+            <th>Tab</th>
+            <th>What it does</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Source &amp; options</td><td>Choose the Xamarin solution, the output folder and the layout, then <strong>Migrate</strong>. <strong>Continue in AppIr &rarr;</strong> takes the migrated MAUI app (the project containing <code>App.xaml</code>) to the AppIr tab.</td></tr>
+          <tr><td>Manifest</td><td>Every file and what happened to it.</td></tr>
+          <tr><td>Diff</td><td>Unified diff between the Xamarin source and the MAUI output for the selected file.</td></tr>
+          <tr><td>Migration Gaps</td><td>Open or resolved gaps, with <strong>Copy what to do</strong> and <strong>Copy agent prompt</strong>.</td></tr>
+          <tr><td>Build &amp; Deploy</td><td>Pick Android or iOS and a device, then <strong>Build &amp; run</strong> (<code>dotnet build -t:Run</code>).</td></tr>
+          <tr><td>AppIr</td><td>The <code>appir-*</code> commands: create a document from a TalkDSL or MAUI project, load, validate, write TalkDSL, and emit native code. See <a href="#appir">11. AppIr</a>.</td></tr>
+          <tr><td>Log</td><td>Output of every step, including builds and native emission.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
     <section id="cli">
       <h2>10. CLI (<code>st2native</code>) &amp; Running Generated Native Targets</h2>
       <table>
@@ -954,6 +997,34 @@ WeatherApi &gt;&gt; fetchByCity: city onSuccess: okBlock onError: errBlock [
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- migrate-maui &lt;mauiDir&gt; [outDir] [--build]</code></td>
             <td>Migrates a .NET MAUI (XAML + MVVM / <code>FlyoutPage</code> / <code>BlazorWebView</code>) project into TalkDSL MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>Assets/blazor/</code> (when Razor/<code>BlazorWebView</code> is present), <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- migrate-xamarin &lt;xamarinDir&gt; &lt;outDir&gt; [--layout single|multi]</code></td>
+            <td>Migrates a Xamarin.Forms solution to .NET MAUI in <code>&lt;outDir&gt;/&lt;App&gt;.Maui</code>, with <code>MIGRATION_REPORT.md</code> and <code>MigrationGaps/</code>. See <a href="#xamarin-migration">9e</a>.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-from-st &lt;talkdslDir&gt; [out.appir.json]</code></td>
+            <td>Creates an AppIr document from a TalkDSL project (default <code>&lt;talkdslDir&gt;/&lt;Name&gt;.appir.json</code>) and writes <code>appir.schema.json</code> next to it. See <a href="#appir">11</a>.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-from-maui &lt;mauiDir&gt; [outDir] [--build]</code></td>
+            <td>Runs <code>migrate-maui</code>, lifts the result into AppIr, and adds the MVVM structure: view models, their properties and commands, <code>CanExecute</code> guards, and field types.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-to-st &lt;doc.appir.json&gt; &lt;outDir&gt;</code></td>
+            <td>Writes the document back to <code>.st</code> files, plus the source project's support files (interop config, assets, platform files).</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-validate &lt;doc.appir.json&gt;</code></td>
+            <td>Structural checks (<code>APPIR0xx</code>), primitive-contract checks, and a dry-run print. Exit <code>2</code> on errors.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-emit &lt;doc.appir.json&gt; &lt;outDir&gt; [--standalone|--pure-native|--release|--arch mvu|viewmodel|udf]</code></td>
+            <td>Writes TalkDSL to <code>&lt;outDir&gt;</code> and runs the native emitters there (same flags as the default build).</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-schema [out.schema.json]</code></td>
+            <td>Prints or writes the AppIr JSON Schema.</td>
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- publish-blazor-wasm &lt;mauiDir&gt; &lt;talkdslDir&gt;</code></td>
@@ -1037,6 +1108,67 @@ gradle :app:installDebug --rerun-tasks</pre>
         <code>.st</code> line via <code>#line</code> directives (emitted in the default <code>Existing</code> mode). Run
         <code>dotnet test</code> after editing any compiler pass, emitter, or analyzer.
       </p>
+    </section>
+
+    <section id="appir">
+      <h2>11. AppIr: One Source of Truth for the App</h2>
+      <p>
+        An AppIr document (<code>*.appir.json</code>) describes an app without committing to MVU or MVVM, or to a
+        language: its state, its actions, its views, and (for apps that came from MVVM) which view model owns which
+        properties and commands. TalkDSL is one way to edit it; the JSON file itself, the dashboard, and AI agents are
+        others. Native code is emitted from it through the existing TalkDSL emitters.
+      </p>
+      <pre>                 ┌───────────────────┐
+  MAUI ── migrate ──▶│                   │── appir-to-st ──▶ TalkDSL (.st) ── SmalltalkBrowser / emit
+  (MVVM)  + lift     │   AppIr document  │
+  TalkDSL ── lift ──▶│  (*.appir.json)   │── appir-emit ───▶ C# AOT · Swift · Kotlin (MVU / ViewModel / UDF)
+                     └───────────────────┘</pre>
+      <h3>Typical loops</h3>
+      <pre># MAUI → AppIr (writes the TalkDSL project and the document into the output folder)
+dotnet run --project src/St2Native.Cli -- appir-from-maui MauiSamples/TaskCounterMaui ./TaskCounter-TalkDSL
+
+# TalkDSL → AppIr, edit the JSON, check it, and emit
+dotnet run --project src/St2Native.Cli -- appir-from-st tutorials/Errands
+dotnet run --project src/St2Native.Cli -- appir-validate tutorials/Errands/Errands.appir.json
+dotnet run --project src/St2Native.Cli -- appir-emit tutorials/Errands/Errands.appir.json ./errands-native --arch viewmodel
+
+# Changes made in TalkDSL go back into AppIr by lifting again
+dotnet run --project src/St2Native.Cli -- appir-from-st ./errands-native</pre>
+      <h3>What is in a document</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Section</th>
+            <th>Contents</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>app.state</code></td><td>Fields with an initial value and a canonical AppIr type (<code>String</code>, <code>Int64</code>, <code>List&lt;String&gt;</code>, …).</td></tr>
+          <tr><td><code>app.update.actions</code></td><td>Named actions made of ops: <code>set</code>, <code>toggle</code>, <code>add</code>, <code>removeAt</code>, <code>when</code> (condition), <code>effect</code> (a command such as an HTTP request, linked to its primitive contract), and <code>raw</code>. An optional <code>enabledWhen</code> records an MVVM <code>CanExecute</code> guard.</td></tr>
+          <tr><td><code>app.views</code></td><td>Widget trees: properties, flags and children in order, <code>dispatch</code> events, <code>match</code> screen switches, and references to helper views.</td></tr>
+          <tr><td><code>app.viewModels</code></td><td>MVVM grouping: view model name, page, properties, and commands mapped to actions.</td></tr>
+          <tr><td><code>files</code></td><td>Every <code>.st</code> file: verbatim text, class definitions, and methods. App methods point to the sections above; everything else is kept as TalkDSL text.</td></tr>
+        </tbody>
+      </table>
+      <h3>Lossless round trip</h3>
+      <p>
+        Lifting is <em>verify-or-raw</em>: a method or expression becomes structured only when printing it back gives the
+        identical syntax tree. Anything else, including methods with comments, stays as TalkDSL text inside the document,
+        so <code>.st</code> &rarr; AppIr &rarr; <code>.st</code> never loses code. Unchanged methods keep their original
+        formatting, so emitting from AppIr produces the same native code as emitting from the original project. An edited
+        method is printed from its structure.
+      </p>
+      <p>
+        Lifting a TalkDSL project again picks up changes made in TalkDSL. The MVVM grouping
+        (<code>viewModels</code>, <code>enabledWhen</code>) comes from the MAUI source, so it is only present in documents
+        created with <code>appir-from-maui</code>.
+      </p>
+      <div class="tip">
+        <strong>Editing:</strong> <code>appir-from-st</code> and <code>appir-from-maui</code> write
+        <code>appir.schema.json</code> next to the document and reference it through <code>$schema</code>, so Cursor and
+        VS Code validate and complete the JSON as you type. Run <code>appir-validate</code> before emitting: it reports
+        unknown fields and actions, invalid types, and impure primitives reachable from a view (<code>APPIR070</code>).
+      </div>
     </section>
   </main>
 

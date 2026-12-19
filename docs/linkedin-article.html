@@ -83,23 +83,15 @@
 
   <article id="article">
     <p class="kicker">TalkDSL</p>
-    <h1>Your MAUI app can have one source of truth. Write it in TalkDSL.</h1>
+    <h1>Stay in the live loop, or cut the cord</h1>
 
-    <p>Most migrated apps live in two places at once. The old project still “really” defines the screen, and a second codebase tries to keep up. TalkDSL flips that. After the move, the Smalltalk-shaped <code>.st</code> file is the app. Live preview, iOS, Android, and desktop are hosts that read it.</p>
+    <p>A migration that only hands you a second codebase has done half the job. The screen and the source drift apart the first week someone edits one of them by hand. TalkDSL can keep them together. It can also walk you across once and leave you in ordinary Swift or Kotlin, with the live loop behind you.</p>
 
-    <p>You can also skip the old project entirely and author the app in TalkDSL from the first line.</p>
+    <p>Those are different products. Both are honest. Mixing them is how teams get hurt.</p>
 
-    <h2>What the language actually is</h2>
+    <h2>Why the live loop is worth staying for</h2>
 
-    <p>TalkDSL is a Model-View-Update language with a Smalltalk surface. An app is three methods:</p>
-
-    <ul>
-      <li><strong>init</strong> builds the starting model.</li>
-      <li><strong>update:model:</strong> is the only place state changes. The same message and the same model always produce the same next model.</li>
-      <li><strong>view:dispatch:</strong> declares the widget tree and sends messages. It does not mutate the model.</li>
-    </ul>
-
-    <p>A counter is the whole idea, small enough to read in one glance:</p>
+    <p>TalkDSL is a Model-View-Update language with a Smalltalk surface. An app is three methods. <strong>init</strong> builds the first model. <strong>update:model:</strong> is the only place state changes. <strong>view:dispatch:</strong> declares the widgets and sends messages. A tap dispatches a symbol. The update returns the next model. The view is built again from that model.</p>
 
     <pre>CounterApp >> update: msg model: model [
     ^ msg match: #{
@@ -116,43 +108,46 @@ CounterApp >> view: model dispatch: dispatch [
         yourself
 ]</pre>
 
-    <p>Press the button and the view dispatches <strong>#increment</strong>. The update returns a new model. The view is built again from that model. There is no hidden view-model, no binding engine, and no second copy of the rule in a code-behind file.</p>
+    <p>The amazing part is what happens after you save. The Live window is the interpreter. Save in the browser, or save the <code>.st</code> file from another editor, and the open window keeps its model and runs the new update and the new view on the next tap. Change a label, a color, a list, a screen. The phone-shaped window you are looking at follows.</p>
 
-    <h2>How a MAUI migration works</h2>
+    <p>You can also point at the screen. Turn on <strong>Edit UI</strong>, click a control, change its text or padding, and the method that created that control is written back. Screens built from helper methods and <code>match:</code> branches stay editable, because the designer knows which method owns which widget. The same file is what Swift, Kotlin, and C# are generated from. A connected debug phone can mirror that screen without another install. The compiled app remains the release build. The loop you design in is the Live host.</p>
 
-    <p>TalkDSL reads a .NET MAUI app built with XAML and MVVM and lowers it into that shape.</p>
+    <p>A .NET MAUI app is one way in. The migrator reads the XAML and the view models, writes <code>Shared/*.st</code>, and leaves a report of what moved and what is still open. You fix the interaction while the loop is cheap: one file, one window, every host still downstream of that file.</p>
 
-    <ol>
-      <li><strong>Scan.</strong> The migrator finds the entry page, pairs each page with its view model, and notes NuGet packages and platform files.</li>
-      <li><strong>Read the XAML.</strong> Layouts, labels, buttons, entries, lists, and Flyout pages become a widget tree. Bindings become model keys.</li>
-      <li><strong>Read the C#.</strong> Observable properties, relay commands, delays, and HTTP calls become <strong>init</strong>, <strong>update:model:</strong>, and effect commands.</li>
-      <li><strong>Write TalkDSL.</strong> You get <strong>Shared/*.st</strong>, a project manifest, and a migration report that lists what moved and what is still a gap.</li>
-      <li><strong>Run it live.</strong> The Avalonia Live host evaluates that same <strong>.st</strong> file. You fix the app there, in the language, and see the screen immediately.</li>
-    </ol>
+    <h2>You can migrate and then stop using TalkDSL</h2>
 
-    <p>A straightforward content page can migrate in one pass. A Flyout with handlers, platform services, or unusual controls is marked and kept as a draft, with the reasons written down. The point of the report is honesty: you see the gap instead of discovering it on a device later.</p>
+    <p>Some teams want the translation and then a normal mobile codebase. They will never open a Smalltalk file on a Tuesday. For them, TalkDSL is a bridge.</p>
 
-    <p>Then the original MAUI project stops being the definition of the product. The TalkDSL workspace is. Swift, Kotlin, and C# are generated from it. If a widget needs a behavior the migrator does not know yet, the fix is recorded so the next MAUI app inherits it. Hand-editing one sample is a demo. Teaching the toolchain is how the next migration gets better.</p>
+    <p>Standalone emit writes a brand-free, multi-file handoff. <code>--arch viewmodel</code> produces a Jetpack <strong>ViewModel</strong> and <strong>StateFlow</strong> app, with <code>onIncrement()</code> methods and the message types tucked out of the public API. <code>--arch udf</code> produces a reducer plus <code>dispatch</code>. <code>--arch mvu</code> keeps init, update, and view as ordinary Swift or Kotlin. The same shapes exist for SwiftUI. The generated project does not wear a TalkDSL banner. It is reflection-free code an iOS or Android team can open in Xcode or Android Studio and read.</p>
 
-    <h2>Authoring without a MAUI past</h2>
+    <pre>dotnet run --project src/St2Native.Cli -- migrate-maui /path/to/MauiApp ./Out-TalkDSL
 
-    <p>Migration is a door. It is not the only door.</p>
+dotnet run --project src/St2Native.Cli -- --arch viewmodel ./Out-TalkDSL</pre>
 
-    <p>A new app starts as a <strong>SmalltalkMVUApp</strong> subclass. You write the model, the messages, and the view in TalkDSL. Live is the place you design. When the interaction is right, emitters produce the native projects. The <strong>.st</strong> file remains the place you change behavior. Generated folders are output.</p>
+    <p>Cutting the cord is a decision you make after that emit. You take <code>Generated/</code> as the new repository. You stop running the emitter. The next change is a Swift change or a Kotlin change. Nothing will overwrite it, because nothing is generating it anymore.</p>
 
-    <p>That split is also how repositories are laid out. TalkDSL itself is the language and the toolchain. Each application is cloned as a sibling repository, with its <strong>Shared</strong> sources and its tests beside them. You commit the app in the app repository and the toolchain in the TalkDSL repository. The app does not disappear into the compiler, and the compiler does not fork itself for every sample.</p>
+    <h2>What you lose when you cut</h2>
 
-    <h2>Roadmap</h2>
+    <p>You lose the interactivity that makes the first path feel like one product.</p>
 
-    <p><strong>Now.</strong> Author apps in TalkDSL. Preview them live on the desktop. Migrate MAUI XAML and MVVM into the same language. Emit Swift, Kotlin, and C# from that source.</p>
+    <ul>
+      <li>Saving a <code>.st</code> file no longer moves the screen. There is no Live window on that source.</li>
+      <li>A behavior change is an iOS edit and an Android edit. The two apps can diverge the same way the old MAUI app and its “port” diverged.</li>
+      <li>Click-to-edit, the visual designer, and the migration report stop being daily tools. They belonged to the file you left behind.</li>
+      <li>A later re-emit will replace the native project. Hand edits in <code>Generated/</code> survive only if you have already stopped emitting.</li>
+    </ul>
 
-    <p><strong>Next.</strong> Make one <strong>.st</strong> file mean the same thing on Live, iOS, and Android. Grow the catalog of MAUI behaviors so a second migration picks up what the first one taught the tools. Keep tests with the application, and let the TalkDSL test run find them when the app repository sits next to the toolchain.</p>
+    <p>That cost is real. It is also a legitimate product choice. A team that will maintain Swift and Kotlin should own Swift and Kotlin. Pretending the <code>.st</code> file is still the source, while people patch the generated folder, gives you the worst of both: the DSL is stale, and the native code is one command away from being deleted.</p>
 
-    <p><strong>After that.</strong> Widen the surface that migrates without a handwritten escape hatch: more controls, more effects, more platform services expressed as declarative props. Keep the Live host and the emitters on the same contract, so a fix for one host is a fix for the next app, not a one-off patch in a generated folder.</p>
+    <h2>When to stay, and when to leave</h2>
 
-    <p>The destination is simple to say. You describe the product once. Every host is a reading of that description.</p>
+    <p><strong>Stay</strong> when one description should drive Live, iPhone, and Android, and someone on the team will keep editing that description. Do the screen work in TalkDSL. Emit when you want a device build. Leave <code>Generated/</code> as output.</p>
 
-    <p>TalkDSL is open source, Apache-2.0. The code you generate from your own apps is yours.</p>
+    <p><strong>Leave</strong> when the destination is a ViewModel app or a SwiftUI app, and the people who will maintain it do not want a DSL in the repo. Use the live loop to get the interaction right, while a mistake is still one edit. Then emit standalone, take the native project, and stop. Do the awkward screens before the cut. After the cut, a layout mistake is an afternoon in Xcode or Android Studio.</p>
+
+    <p>TalkDSL is at its best when the screen and the source move together. It is also a bridge you can walk across once. Pick one, and tell the team which one you picked.</p>
+
+    <p>TalkDSL is open source, Apache-2.0. The code emitted from your app is yours, including the day you decide that code is the product.</p>
 
     <p>Repository: <a href="https://github.com/vlastik01/TalkDSL">github.com/vlastik01/TalkDSL</a></p>
   </article>
