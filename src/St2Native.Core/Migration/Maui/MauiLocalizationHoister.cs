@@ -14,6 +14,10 @@ internal static class MauiLocalizationHoister
         @"\{x:Static\s+(?:[A-Za-z_][A-Za-z0-9_]*:)?(?<type>[A-Za-z_][A-Za-z0-9_]*)\.(?<key>[A-Za-z_][A-Za-z0-9_]*)\}",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    private static readonly Regex TranslateMarkup = new(
+        @"\{\s*(?:[A-Za-z_][A-Za-z0-9_]*:)?Translate(?:Extension)?\s+(?:Text\s*=\s*)?['""]?(?<key>[A-Za-z_][A-Za-z0-9_.]*)['""]?(?:\s*,\s*StringFormat\s*=\s*'(?<fmt>[^']*)')?\s*\}",
+        RegexOptions.Compiled);
+
     private static readonly Regex MaterialConst = new(
         @"public\s+const\s+string\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*""(?<value>(?:\\.|[^""\\])*)""",
         RegexOptions.Compiled);
@@ -51,14 +55,14 @@ internal static class MauiLocalizationHoister
         foreach (var page in project.Pages)
         {
             if (!string.IsNullOrWhiteSpace(page.Title))
-                page.Title = Rewrite(page.Title, strings, icons);
+                page.Title = Rewrite(page.Title, strings, icons, null);
             if (!string.IsNullOrWhiteSpace(page.FlyoutTitle))
-                page.FlyoutTitle = Rewrite(page.FlyoutTitle, strings, icons);
+                page.FlyoutTitle = Rewrite(page.FlyoutTitle, strings, icons, null);
             if (!string.IsNullOrWhiteSpace(page.DetailTitle))
-                page.DetailTitle = Rewrite(page.DetailTitle, strings, icons);
-            RewriteTree(page.RootContent, strings, icons);
-            RewriteTree(page.FlyoutContent, strings, icons);
-            RewriteTree(page.DetailContent, strings, icons);
+                page.DetailTitle = Rewrite(page.DetailTitle, strings, icons, null);
+            RewriteTree(page.RootContent, strings, icons, project);
+            RewriteTree(page.FlyoutContent, strings, icons, project);
+            RewriteTree(page.DetailContent, strings, icons, project);
             StampCultureLabel(page);
         }
     }
@@ -134,7 +138,8 @@ internal static class MauiLocalizationHoister
     private static void RewriteTree(
         MauiXamlNode? node,
         Dictionary<string, Dictionary<string, string>> strings,
-        Dictionary<string, string> icons)
+        Dictionary<string, string> icons,
+        MauiProjectInfo project)
     {
         if (node is null) return;
         // AppResources.AddButton sits next to an unbound Entry. Stamp it before the
@@ -144,20 +149,46 @@ internal static class MauiLocalizationHoister
             buttonText.Contains("AppResources.AddButton", StringComparison.OrdinalIgnoreCase))
             node.Attributes["ssAddNoteButton"] = "true";
         foreach (var key in node.Attributes.Keys.ToList())
-            node.Attributes[key] = Rewrite(node.Attributes[key], strings, icons);
+            node.Attributes[key] = Rewrite(node.Attributes[key], strings, icons, project);
         foreach (var child in node.Children)
-            RewriteTree(child, strings, icons);
-        RewriteTree(node.ItemTemplate, strings, icons);
-        RewriteTree(node.Header, strings, icons);
-        RewriteTree(node.Footer, strings, icons);
+            RewriteTree(child, strings, icons, project);
+        RewriteTree(node.ItemTemplate, strings, icons, project);
+        RewriteTree(node.Header, strings, icons, project);
+        RewriteTree(node.Footer, strings, icons, project);
     }
 
+    /// <summary>
+    /// <paramref name="project"/> null resolves to plain text (page titles); otherwise localized
+    /// keys and per-platform values stay as intent markers and the keys are recorded on the project.
+    /// </summary>
     private static string Rewrite(
         string raw,
         Dictionary<string, Dictionary<string, string>> strings,
-        Dictionary<string, string> icons)
+        Dictionary<string, string> icons,
+        MauiProjectInfo? project)
     {
-        if (string.IsNullOrEmpty(raw) || !raw.Contains("x:Static", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrEmpty(raw)) return raw;
+        if (project is not null ? OnPlatformResolver.TryResolveIntent(raw, out var platformValue)
+                                : OnPlatformResolver.TryResolve(raw, out platformValue))
+            raw = platformValue;
+        if (raw.Contains("Translate", StringComparison.Ordinal))
+        {
+            raw = TranslateMarkup.Replace(raw, match =>
+            {
+                var key = match.Groups["key"].Value;
+                foreach (var table in TranslateTables(strings))
+                {
+                    var value = Resolve(table, key, CultureInfo.CurrentUICulture);
+                    if (value is null) continue;
+                    var fmt = match.Groups["fmt"].Value;
+                    if (project is not null && RecordLocalized(project, table, key))
+                        return MauiNaming.LocalizedMarker(key, fmt);
+                    return fmt.Length > 0 ? fmt.Replace("{0}", value, StringComparison.Ordinal) : value;
+                }
+                return match.Value;
+            });
+        }
+        if (!raw.Contains("x:Static", StringComparison.OrdinalIgnoreCase))
             return raw;
 
         return StaticMarkup.Replace(raw, match =>
@@ -172,10 +203,47 @@ internal static class MauiLocalizationHoister
             {
                 var value = Resolve(table, key, CultureInfo.CurrentUICulture);
                 if (value is not null)
-                    return value;
+                    return project is not null && RecordLocalized(project, table, key)
+                        ? MauiNaming.LocalizedMarker(key, null)
+                        : value;
             }
             return match.Value;
         });
+    }
+
+    private static readonly Regex SymbolKey = new(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
+
+    /// <summary>Copies every culture's value for <paramref name="key"/> onto the project; false if the key can't be a symbol.</summary>
+    private static bool RecordLocalized(MauiProjectInfo project, Dictionary<string, string> table, string key)
+    {
+        if (!SymbolKey.IsMatch(key)) return false;
+        foreach (var (entry, value) in table)
+        {
+            var nl = entry.IndexOf('\n');
+            if (nl < 0 || !entry[(nl + 1)..].Equals(key, StringComparison.OrdinalIgnoreCase)) continue;
+            var culture = entry[..nl];
+            if (!project.LocalizedStrings.TryGetValue(culture, out var byKey))
+                project.LocalizedStrings[culture] = byKey = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            byKey[key] = value;
+        }
+        return true;
+    }
+
+    /// <summary>A <c>TranslateExtension</c> reads one ResourceManager; prefer the conventional resx names.</summary>
+    private static IEnumerable<Dictionary<string, string>> TranslateTables(
+        Dictionary<string, Dictionary<string, string>> strings)
+    {
+        string[] preferred = ["Resources", "AppResources", "Strings", "Resource"];
+        foreach (var name in preferred)
+        {
+            if (strings.TryGetValue(name, out var table))
+                yield return table;
+        }
+        foreach (var (name, table) in strings)
+        {
+            if (!preferred.Contains(name, StringComparer.OrdinalIgnoreCase))
+                yield return table;
+        }
     }
 
     private static string? Resolve(

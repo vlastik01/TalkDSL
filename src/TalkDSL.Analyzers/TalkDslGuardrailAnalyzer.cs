@@ -74,6 +74,7 @@ public sealed class TalkDslGuardrailAnalyzer : DiagnosticAnalyzer
         "TalkDSLResult",
         "TalkDSLTask",
         "TalkDSLHttp",
+        "TalkDSLLauncher",
         "TalkDSLCmd",
         "TalkDSLCmdRunner",
         "TalkDSLSub",

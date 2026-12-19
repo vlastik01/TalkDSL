@@ -341,7 +341,7 @@ public class SwiftEmitter
         sb.AppendLine();
         sb.AppendLine("let package = Package(");
         sb.AppendLine($"    name: \"{spec.Definition.Name}\",");
-        sb.AppendLine("    platforms: [.iOS(.v16), .macOS(.v13)],");
+        sb.AppendLine("    platforms: [.iOS(.v16), .macOS(.v14)],");
         sb.AppendLine($"    products: [.executable(name: \"{spec.Definition.Name}\", targets: [\"{spec.Definition.Name}\"])],");
         sb.AppendLine("    dependencies: [");
         foreach (var lib in spec.RequiredLibraries.Where(l => l.Kind == "swift-spm"))
@@ -934,6 +934,29 @@ public func ssCurrentUiCultureNativeName(_ value: Any?) -> String {
     return Locale.current.localizedString(forIdentifier: id) ?? id
 }
 
+public func ssCurrentUiLanguage(_ value: Any?) -> String {
+    let id = Locale.preferredLanguages.first ?? Locale.current.identifier
+    return String(id.split(whereSeparator: { $0 == "-" || $0 == "_" }).first ?? "en").lowercased()
+}
+
+public func ssCurrentPlatform(_ value: Any?) -> String {
+    #if os(iOS)
+    return "ios"
+    #elseif os(macOS)
+    return "macos"
+    #else
+    return "linux"
+    #endif
+}
+
+public func ssCurrentIdiom(_ value: Any?) -> String {
+    #if os(iOS)
+    return "phone"
+    #else
+    return "desktop"
+    #endif
+}
+
 public func ssNowDateTimeDisplay(_ value: Any?) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "en_US")
@@ -1392,6 +1415,14 @@ private func ssHslToRgb(_ hIn: Double, _ s: Double, _ l: Double) -> (Double, Dou
 
 public func ssIncludesSubstring(_ haystack: Any?, _ needle: Any?) -> Bool {
     ssAsString(haystack).contains(ssAsString(needle))
+}
+
+public func ssBeginsWith(_ value: Any?, _ prefix: Any?) -> Bool {
+    ssAsString(value).hasPrefix(ssAsString(prefix))
+}
+
+public func ssEndsWith(_ value: Any?, _ suffix: Any?) -> Bool {
+    ssAsString(value).hasSuffix(ssAsString(suffix))
 }
 
 public func ssIndexOf(_ collection: Any?, _ needle: Any?) -> Int {
@@ -2093,6 +2124,30 @@ public final class TalkDSLTask: @unchecked Sendable, CustomStringConvertible {
     }
 
     public var description: String { "a Task" }
+}
+
+public enum TalkDSLLauncher {
+    public static func openUrl(_ urlObj: Any?) -> TalkDSLTask {
+        let urlStr = ssAsString(urlObj)
+        return TalkDSLTask(_Concurrency.Task.detached {
+            guard let url = URL(string: urlStr), url.scheme != nil else {
+                throw TalkDSLTaskError("Invalid URL: \(urlStr)")
+            }
+            #if os(macOS)
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            process.arguments = [url.absoluteString]
+            try process.run()
+            return true
+            #elseif canImport(UIKit)
+            let opened = await UIApplication.shared.open(url)
+            if !opened { throw TalkDSLTaskError("No app can open \(urlStr)") }
+            return true
+            #else
+            throw TalkDSLTaskError("Opening URLs is not supported on this platform")
+            #endif
+        })
+    }
 }
 
 public enum TalkDSLHttp {
@@ -2853,7 +2908,9 @@ private struct SsCarouselPager: View {
                     .tag(i)
             }
         }
+        #if os(iOS)
         .tabViewStyle(.page(indexDisplayMode: .never))
+        #endif
         .onAppear {
             applying = true
             page = target
@@ -3576,7 +3633,7 @@ public struct TalkDSLWidgetView: View {
         if let stored = node.props["userAppTheme"], let theme = stored {
             ssThemeIsDark = ssAsString(theme).lowercased().contains("dark")
         }
-        let base: AnyView
+        var base: AnyView
         switch node.kind {
         case "VerticalStack", "Card":
             let spacing = CGFloat(ssDouble(node.props["spacing"] ?? 8))
@@ -3698,7 +3755,7 @@ public struct TalkDSLWidgetView: View {
             )
         case "Grid":
             // HOST_PARITY: Grid2DTracksAndSpans
-            base = AnyView(SsGridView(node: node, render: renderNode))
+            base = AnyView(SsGridView(node: node, render: { renderNode($0) }))
         case "Overlay":
             // A child with alignment is a layer (hamburger, title, + button).
             // The unaligned child is the page and sizes the stack. Giving every
@@ -3818,7 +3875,7 @@ public struct TalkDSLWidgetView: View {
             )
         case "SwipeView":
             // HOST_PARITY: SwipeViewReveal — swipe left to reveal rightItems: (not always-visible Delete).
-            base = AnyView(SsSwipeView(node: node, render: renderNode))
+            base = AnyView(SsSwipeView(node: node, render: { renderNode($0) }))
         case "Ellipse":
             // HOST_PARITY: EllipseShape — MAUI Ellipse fill:/stroke: (true oval).
             let ew = CGFloat(ssDouble(node.props["width"] ?? 100))
@@ -4014,7 +4071,7 @@ public struct TalkDSLWidgetView: View {
                 // HOST_PARITY: CarouselIndicatorPosition — carouselPosition:/onCarouselPosition:
                 let hasPager = node.props["carouselPosition"] != nil || node.props["onCarouselPosition"] != nil
                 if hasPager {
-                    base = AnyView(SsCarouselPager(node: node, render: renderNode))
+                    base = AnyView(SsCarouselPager(node: node, render: { renderNode($0) }))
                 } else {
                     let showH = hVis == "always" || hVis == "visible"
                     base = AnyView(SwiftUI.ScrollView(.horizontal, showsIndicators: showH) {
@@ -5084,6 +5141,9 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "mauiNamedColors") return "ssMauiNamedColors()";
             if (selector == "mauiNamedColorCatalog") return "ssMauiNamedColorCatalog()";
             if (selector == "currentUiCultureNativeName") return $"ssCurrentUiCultureNativeName({swiftReceiver})";
+            if (selector == "currentUiLanguage") return $"ssCurrentUiLanguage({swiftReceiver})";
+            if (selector == "currentPlatform") return $"ssCurrentPlatform({swiftReceiver})";
+            if (selector == "currentIdiom") return $"ssCurrentIdiom({swiftReceiver})";
             if (selector == "nowDateTimeDisplay") return $"ssNowDateTimeDisplay({swiftReceiver})";
             if (selector == "nowDateTimeTicks") return $"ssNowDateTimeTicks({swiftReceiver})";
             if (selector == "nowMonthName") return $"ssNowMonthName({swiftReceiver})";
@@ -5141,7 +5201,8 @@ public struct TalkDSLMVUHostView: View {
             if (selector == "isEmpty") return $"ssIsEmpty({swiftReceiver})";
 
             var mappedName = MapUnarySelectorToSwift(selector);
-            if (rawReceiver is "self" or "super" || _workspaceClasses.Contains(rawReceiver))
+            if (rawReceiver is "self" or "super"
+                || (selector == "new" && _workspaceClasses.Contains(rawReceiver)))
                 return $"{swiftReceiver}.{mappedName}()";
             if (TryResolveClassSideReceiver(rawReceiver, swiftReceiver, out var className))
                 return $"{EscapeSwiftIdent(className)}.{mappedName}()";
@@ -5237,6 +5298,8 @@ public struct TalkDSLMVUHostView: View {
                 return $"TalkDSLTask.rejected({swiftArgs[0]})";
             if (recvTrim == "Task" && selector == "all:" && swiftArgs.Count == 1)
                 return $"TalkDSLTask.all({swiftArgs[0]})";
+            if (recvTrim == "Launcher" && selector == "openUrl:" && swiftArgs.Count == 1)
+                return $"TalkDSLLauncher.openUrl({swiftArgs[0]})";
             if (recvTrim == "Http" && selector == "get:" && swiftArgs.Count == 1)
                 return $"TalkDSLHttp.get({swiftArgs[0]})";
             if (recvTrim == "Http" && selector == "getBytes:" && swiftArgs.Count == 1)
@@ -5317,6 +5380,10 @@ public struct TalkDSLMVUHostView: View {
                 return $"ssIndexOfSubstring({recvSwift}, {swiftArgs[0]})";
             if (selector == "jsonField:" && swiftArgs.Count == 1)
                 return $"ssJsonField({recvSwift}, {swiftArgs[0]})";
+            if (selector == "beginsWith:" && swiftArgs.Count == 1)
+                return $"ssBeginsWith({recvSwift}, {swiftArgs[0]})";
+            if (selector == "endsWith:" && swiftArgs.Count == 1)
+                return $"ssEndsWith({recvSwift}, {swiftArgs[0]})";
             if (selector == "copyFrom:to:" && swiftArgs.Count == 2)
                 return $"ssCopyFromTo({recvSwift}, {swiftArgs[0]}, {swiftArgs[1]})";
             if (selector == "or:" && swiftArgs.Count == 1)

@@ -153,6 +153,29 @@ public static class MauiViewModelAnalyzer
             }, backingField);
         }
 
+        // 2b. MvvmHelpers BaseViewModel / project ViewModelBase state used by this class (IsBusy, Title).
+        var baseTypes = cls.BaseList?.Types.Select(t => t.Type.ToString()) ?? Enumerable.Empty<string>();
+        if (baseTypes.Any(b => b.EndsWith("ViewModelBase", StringComparison.Ordinal) ||
+                               b.EndsWith("BaseViewModel", StringComparison.Ordinal)))
+        {
+            var bodyIdentifiers = cls.DescendantNodes().OfType<IdentifierNameSyntax>()
+                .Select(i => i.Identifier.Text)
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (var (name, type, defaultValue) in new[] { ("IsBusy", "bool", "false"), ("Title", "string", "''") })
+            {
+                if (!bodyIdentifiers.Contains(name) || propByClr.ContainsKey(name)) continue;
+                RegisterProperty(new MauiStateProperty
+                {
+                    ClrName = name,
+                    Key = MauiNaming.ToCamelCase(name),
+                    TypeName = type,
+                    TalkDSLDefault = defaultValue,
+                    SourceFile = relativePath,
+                    Line = GetLine(cls)
+                });
+            }
+        }
+
         // 3. Collect [RelayCommand] methods.
         var methodsByName = cls.Members.OfType<MethodDeclarationSyntax>()
             .GroupBy(m => m.Identifier.Text, StringComparer.Ordinal)
@@ -395,6 +418,8 @@ public static class MauiViewModelAnalyzer
             {
                 if (TryLowerFlyoutChrome(exprStmt.Expression, cmd, propByClr, backingFieldToProp, locals))
                     continue;
+                if (TryLowerPageNavigation(exprStmt.Expression, cmd, line))
+                    continue;
 
                 // Check await Task.Delay(ms)
                 if (exprStmt.Expression is AwaitExpressionSyntax awaitStmt)
@@ -435,6 +460,11 @@ public static class MauiViewModelAnalyzer
 
             if (stmt is ReturnStatementSyntax { Expression: null })
                 continue;
+            if (stmt is ReturnStatementSyntax { Expression: { } returned })
+            {
+                if (TryLowerPageNavigation(returned, cmd, line) || IsCompletedTaskExpression(returned))
+                    continue;
+            }
 
             RecordUnsupported(stmt, cmd, $"Unsupported C# statement kind '{stmt.Kind()}'", relativePath, diagnostics);
         }
@@ -620,6 +650,62 @@ public static class MauiViewModelAnalyzer
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// <c>[await] [return] NavigationService.NavigateToAsync&lt;TViewModel&gt;(…)</c> → <see cref="PushPageOp"/>;
+    /// <c>NavigateBackAsync()</c> / <c>Navigation.PopAsync()</c> → <see cref="PopPageOp"/>.
+    /// </summary>
+    private static bool TryLowerPageNavigation(ExpressionSyntax expr, MauiCommandInfo cmd, int line)
+    {
+        var inner = expr is AwaitExpressionSyntax aw ? aw.Expression : expr;
+        if (inner is not InvocationExpressionSyntax inv ||
+            inv.Expression is not MemberAccessExpressionSyntax ma)
+            return false;
+
+        var raw = expr.ToString().Trim().Replace("\r\n", " ").Replace("\n", " ");
+        if (raw.Length > 100) raw = raw[..97] + "...";
+
+        static string SimpleTypeName(TypeSyntax type) => type switch
+        {
+            QualifiedNameSyntax q => SimpleTypeName(q.Right),
+            AliasQualifiedNameSyntax a => SimpleTypeName(a.Name),
+            GenericNameSyntax gen => gen.Identifier.Text,
+            SimpleNameSyntax s => s.Identifier.Text,
+            _ => type.ToString()
+        };
+
+        // NavigateToAsync<TViewModel>(…) / NavigateToPopupAsync<TViewModel>(…) (popups open as stack pages).
+        if (ma.Name is GenericNameSyntax { TypeArgumentList.Arguments.Count: 1 } g &&
+            g.Identifier.Text is "NavigateToAsync" or "NavigateToPopupAsync")
+        {
+            cmd.Operations.Add(new PushPageOp(SimpleTypeName(g.TypeArgumentList.Arguments[0]), raw, line));
+            return true;
+        }
+
+        // NavigateToAsync(typeof(TViewModel), parameter)
+        if (ma.Name.Identifier.Text is "NavigateToAsync" or "NavigateToPopupAsync" &&
+            inv.ArgumentList.Arguments.Count >= 1 &&
+            inv.ArgumentList.Arguments[0].Expression is TypeOfExpressionSyntax typeOf)
+        {
+            cmd.Operations.Add(new PushPageOp(SimpleTypeName(typeOf.Type), raw, line));
+            return true;
+        }
+
+        var name = ma.Name.Identifier.Text;
+        if (name is "NavigateBackAsync" or "PopAsync" && inv.ArgumentList.Arguments.Count <= 1)
+        {
+            cmd.Operations.Add(new PopPageOp(raw, line));
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsCompletedTaskExpression(ExpressionSyntax expr)
+    {
+        var text = expr.ToString().Replace(" ", "");
+        return text is "Task.CompletedTask" or "Task.FromResult(true)" or "Task.FromResult(false)" or "Task.FromResult(0)";
     }
 
     private static bool TryLowerFlyoutChrome(
@@ -1517,7 +1603,8 @@ public static class MauiViewModelAnalyzer
     }
 
     private static bool IsCollectionType(string typeStr)
-        => typeStr.Contains("ObservableCollection<", StringComparison.Ordinal) ||
+        // Collection< also covers MvvmHelpers ObservableRangeCollection<T>, ICollection<T>, ReadOnlyCollection<T>.
+        => typeStr.Contains("Collection<", StringComparison.Ordinal) ||
            typeStr.Contains("List<", StringComparison.Ordinal) ||
            typeStr.Contains("IList<", StringComparison.Ordinal) ||
            typeStr.Contains("IEnumerable<", StringComparison.Ordinal) ||

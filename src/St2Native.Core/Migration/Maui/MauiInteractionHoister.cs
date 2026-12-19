@@ -95,6 +95,8 @@ public static class MauiInteractionHoister
         // Children first so nested attachments are processed.
         foreach (var child in node.Children.ToList())
             HoistTree(child, page, vm, project);
+        foreach (var sub in TemplateSubtrees(node))
+            HoistTree(sub, page, vm, project);
 
         HoistBehaviorsAndEffects(node, page, vm, project);
         HoistVisualStateManager(node, page, vm, project);
@@ -140,6 +142,24 @@ public static class MauiInteractionHoister
 
                 if (TryHoistAnimationBehavior(node, attachment, vm, project, page))
                     continue;
+
+                // UnderlineTextEffect / UnderlineEffect on a Label → built-in Label underline.
+                if (isEffect &&
+                    typeName.Contains("Underline", StringComparison.OrdinalIgnoreCase) &&
+                    node.ElementName is "Label" or "HyperlinkLabel")
+                {
+                    node.Attributes["TextDecorations"] = "Underline";
+                    Record(project, vm, new MauiHoistedInteraction
+                    {
+                        Kind = "Effect",
+                        SourceType = typeName,
+                        SourceFile = page.XamlFilePath,
+                        Line = attachment.Line,
+                        ControlElement = node.ElementName,
+                        Summary = $"{typeName} → Label underline."
+                    });
+                    continue;
+                }
 
                 // Pull attached Effect.* visual props from the host (e.g. FocusBorderEffect.BorderColor).
                 BakeAttachedVisualPropsFromHost(node, project.StyleCatalog);
@@ -1496,6 +1516,10 @@ public static class MauiInteractionHoister
                     if (!node.Bindings.ContainsKey("Command"))
                         node.Bindings["Command"] = new MauiBinding(
                             commandPath ?? "TappedCommand", null, null, "{Binding TappedCommand}");
+                    if (gesture.Bindings.TryGetValue("CommandParameter", out var tapParam) &&
+                        tapParam.Path is "." or "" &&
+                        !node.Bindings.ContainsKey("CommandParameter"))
+                        node.Bindings["CommandParameter"] = tapParam;
                     Record(project, vm, new MauiHoistedInteraction
                     {
                         Kind = "Gesture",
@@ -1565,6 +1589,33 @@ public static class MauiInteractionHoister
                 MessageSymbol = msg,
                 Summary = $"RefreshView.Command → #{msg} (onRefresh: + isRefreshing:)."
             });
+        }
+
+        // Attached list behaviors (e.g. ItemTappedCommandListView.ItemTappedCommand="{Binding X}")
+        // → onSelect: so each row dispatches #{ #type -> #x. #value -> item }.
+        if (node.ElementName is "ListView" or "CollectionView" &&
+            !node.HoistedEventCommands.ContainsKey("onSelect"))
+        {
+            var attached = node.Bindings.FirstOrDefault(b =>
+                b.Key.Contains('.') &&
+                (b.Key.EndsWith("ItemTappedCommand", StringComparison.Ordinal) ||
+                 b.Key.EndsWith("ItemSelectedCommand", StringComparison.Ordinal)) &&
+                !string.IsNullOrWhiteSpace(b.Value.Path));
+            if (attached.Value is not null)
+            {
+                var msg = ResolveOrCreateCommand(vm, attached.Value.Path, page.XamlFilePath, node.Line);
+                node.HoistedEventCommands["onSelect"] = msg;
+                Record(project, vm, new MauiHoistedInteraction
+                {
+                    Kind = "Behavior",
+                    SourceType = attached.Key,
+                    SourceFile = page.XamlFilePath,
+                    Line = node.Line,
+                    ControlElement = node.ElementName,
+                    MessageSymbol = msg,
+                    Summary = $"{attached.Key} → onSelect: #{msg} with the tapped row as #value."
+                });
+            }
         }
 
         // MAUI SwipeItem.Command → rightItems: Button onTap: (revealed by SwipeView host).
@@ -1725,6 +1776,16 @@ public static class MauiInteractionHoister
             c.ElementName.Equals("GestureRecognizers", StringComparison.OrdinalIgnoreCase));
         foreach (var child in node.Children)
             StripAttachmentSubtrees(child);
+        foreach (var sub in TemplateSubtrees(node))
+            StripAttachmentSubtrees(sub);
+    }
+
+    private static IEnumerable<MauiXamlNode> TemplateSubtrees(MauiXamlNode node)
+    {
+        if (node.ItemTemplate is not null) yield return node.ItemTemplate;
+        if (node.InvalidItemTemplate is not null) yield return node.InvalidItemTemplate;
+        if (node.Header is not null) yield return node.Header;
+        if (node.Footer is not null) yield return node.Footer;
     }
 
     private static void Record(MauiProjectInfo project, MauiViewModelInfo vm, MauiHoistedInteraction item)

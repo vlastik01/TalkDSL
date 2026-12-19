@@ -181,6 +181,17 @@ public sealed class CanonicalPrimitiveCatalog
             okType: AppIrTypes.String,
             AppIrErrorKind.InvalidArgument, AppIrErrorKind.NetworkError, AppIrErrorKind.HttpStatusError, AppIrErrorKind.Timeout, AppIrErrorKind.Cancelled),
 
+        // --- Launcher (Async, Impure): MAUI Launcher.OpenAsync / Device.OpenUri ---
+        AppIrPrimitiveContract.Create(
+            qualifiedName: "io.talkdsl.os.OpenUrl",
+            receiverType: "Launcher",
+            selector: "openUrl:",
+            isPure: false,
+            executionMode: AppIrExecutionMode.Async,
+            inputSchema: AppIrSchema.Of(new AppIrParameter("url", AppIrTypes.String)),
+            okType: AppIrTypes.Bool,
+            AppIrErrorKind.InvalidArgument, AppIrErrorKind.UnsupportedOperation, AppIrErrorKind.PermissionDenied),
+
         // --- OS / Environment primitives (Sync, Impure) ---
         AppIrPrimitiveContract.Create(
             qualifiedName: "io.talkdsl.os.Env",

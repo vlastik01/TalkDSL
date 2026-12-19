@@ -96,7 +96,12 @@ internal static class CSharpCodegenHelpers
     internal static void EmitSharedRuntimeClasses(StringBuilder sb)
     {
         sb.AppendLine("""
-public readonly record struct TalkDSLSymbol(string Name)
+public interface ITalkDSLSymbolName
+{
+    string Name { get; }
+}
+
+public readonly record struct TalkDSLSymbol(string Name) : ITalkDSLSymbolName
 {
     public override string ToString() => $"#{Name}";
 }
@@ -302,7 +307,7 @@ public static class TalkDSLRuntime
     {
         null => "nil",
         string s => s,
-        TalkDSLSymbol sym => sym.ToString(),
+        ITalkDSLSymbolName sym => sym.Name,
         int i => i.ToString(System.Globalization.CultureInfo.InvariantCulture),
         long l => l.ToString(System.Globalization.CultureInfo.InvariantCulture),
         double d => d.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -328,7 +333,7 @@ public static class TalkDSLRuntime
     {
         null => "nil",
         string s => $"'{s}'",
-        TalkDSLSymbol sym => sym.ToString(),
+        ITalkDSLSymbolName sym => "#" + sym.Name,
         bool b => b ? "true" : "false",
         IDictionary<string, object?> dict => "#{ " + string.Join(". ", dict.Select(kv => $"#{kv.Key} -> {FormatValue(kv.Value)}")) + " }",
         IList<object?> list => "#( " + string.Join(" ", list.Select(FormatValue)) + " )",
@@ -409,6 +414,19 @@ public static class TalkDSLRuntime
 
     public static string CurrentUiCultureNativeName(object? value)
         => System.Globalization.CultureInfo.CurrentUICulture.NativeName;
+
+    public static string CurrentUiLanguage(object? value)
+        => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+
+    public static string CurrentPlatform(object? value)
+        => OperatingSystem.IsAndroid() ? "android"
+            : OperatingSystem.IsIOS() ? "ios"
+            : OperatingSystem.IsMacOS() ? "macos"
+            : OperatingSystem.IsWindows() ? "windows"
+            : "linux";
+
+    public static string CurrentIdiom(object? value)
+        => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? "phone" : "desktop";
 
     public static string NowDateTimeDisplay(object? value)
         => DateTime.Now.ToString(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
@@ -626,6 +644,48 @@ public static class TalkDSLRuntime
                 return i + 1;
         }
         return 0;
+    }
+
+    public static bool IsEmpty(object? value) => value switch
+    {
+        null => true,
+        string s => s.Length == 0,
+        System.Collections.ICollection c => c.Count == 0,
+        _ => false
+    };
+
+    public static string CopyFromTo(object? value, object? start, object? endInclusive)
+    {
+        var text = AsString(value);
+        var from = Math.Max(Int(start) - 1, 0);
+        var to = Math.Min(Int(endInclusive), text.Length);
+        return to <= from || from >= text.Length ? "" : text[from..to];
+    }
+
+    public static bool BeginsWith(object? value, object? prefix)
+        => AsString(value).StartsWith(AsString(prefix), StringComparison.Ordinal);
+
+    public static bool EndsWith(object? value, object? suffix)
+        => AsString(value).EndsWith(AsString(suffix), StringComparison.Ordinal);
+
+    public static bool Or(object? lhs, object? rhs) => Bool(lhs) || Bool(CallBlock(rhs));
+
+    public static bool And(object? lhs, object? rhs) => Bool(lhs) && Bool(CallBlock(rhs));
+
+    public static object? NumUnary(object? value, string selector)
+    {
+        var d = Double(value);
+        return selector switch
+        {
+            "rounded" => (long)Math.Round(d, MidpointRounding.AwayFromZero),
+            "truncated" => (long)Math.Truncate(d),
+            "floor" => (long)Math.Floor(d),
+            "ceiling" => (long)Math.Ceiling(d),
+            "abs" => value is long or int ? Math.Abs((long)d) : Math.Abs(d),
+            "negated" => value is long or int ? -(long)d : -d,
+            "sqrt" => Math.Sqrt(d),
+            _ => value
+        };
     }
 
     public static int IndexOfSubstring(object? haystack, object? needle)
@@ -1036,7 +1096,7 @@ public static class TalkDSLRuntime
             return oa.IsSome == ob.IsSome && (!oa.IsSome || Eq(oa.Value, ob.Value));
         if (lhs is TalkDSLResult ra && rhs is TalkDSLResult rb)
             return ra.IsOk == rb.IsOk && (ra.IsOk ? Eq(ra.Value, rb.Value) : Eq(ra.Error, rb.Error));
-        if (lhs is TalkDSLSymbol sa && rhs is TalkDSLSymbol sb) return sa == sb;
+        if (lhs is ITalkDSLSymbolName sa && rhs is ITalkDSLSymbolName sb) return string.Equals(sa.Name, sb.Name, StringComparison.Ordinal);
         if (lhs is string a && rhs is string b) return string.Equals(a, b, StringComparison.Ordinal);
         if (lhs is int ia && rhs is int ib) return ia == ib;
         if (lhs is double da && rhs is double db) return da == db;
@@ -1426,6 +1486,26 @@ public sealed class TalkDSLTask
         TaskStatus.Canceled => "a Task(cancelled)",
         _ => "a Task(pending)"
     };
+}
+
+public static class TalkDSLLauncher
+{
+    public static TalkDSLTask OpenUrl(object? urlObj)
+    {
+        var url = TalkDSLRuntime.AsString(urlObj);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out _))
+            return TalkDSLTask.Rejected("Invalid URL: " + url);
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            return TalkDSLTask.Resolved(true);
+        }
+        catch (Exception ex)
+        {
+            return TalkDSLTask.Rejected(ex.Message);
+        }
+    }
 }
 
 public static class TalkDSLHttp
@@ -2084,6 +2164,9 @@ public class OfflineSyncEngine
 
 internal sealed class CSharpMethodBodyTranspiler
 {
+    /// <summary>Owning class for a class-side (static) method: <c>self</c> sends become static calls.</summary>
+    public string? ClassSideOwner { get; init; }
+
     private readonly SelectorMapper _mapper;
     private readonly bool _isDesktop;
     private readonly HashSet<string> _workspaceClasses;
@@ -2293,7 +2376,8 @@ internal sealed class CSharpMethodBodyTranspiler
             {
                 result.Add($"return {TranspileExpression(s[1..].Trim())};");
             }
-            else if (TryTranspileConditionalStatement(s, out var nested))
+            // A value block's last conditional must yield its branch value (expression form below).
+            else if (!(isLast && !allowNonLocalReturn) && TryTranspileConditionalStatement(s, out var nested))
             {
                 result.AddRange(nested);
             }
@@ -2375,7 +2459,7 @@ internal sealed class CSharpMethodBodyTranspiler
 
         // Primitive literals & identifiers
         if (expr == "nil") return "null";
-        if (expr == "self") return "this";
+        if (expr == "self") return ClassSideOwner ?? "this";
         if (expr == "super") return "base";
         if (expr is "true" or "false") return expr;
 
@@ -2529,6 +2613,12 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "asString") return $"TalkDSLRuntime.AsString({csReceiver})";
         if (selector == "asCurrency") return $"TalkDSLRuntime.AsCurrency({csReceiver})";
         if (selector == "not") return $"TalkDSLRuntime.Not({csReceiver})";
+        if (selector == "isEmpty") return $"TalkDSLRuntime.IsEmpty({csReceiver})";
+        if (selector == "isNil") return $"({csReceiver} is null)";
+        if (selector == "notNil") return $"({csReceiver} is not null)";
+        if (selector == "notEmpty") return $"(!TalkDSLRuntime.IsEmpty({csReceiver}))";
+        if (selector is "rounded" or "truncated" or "floor" or "ceiling" or "abs" or "negated" or "sqrt")
+            return $"TalkDSLRuntime.NumUnary({csReceiver}, \"{selector}\")";
         if (selector == "asUppercase") return $"TalkDSLRuntime.AsString({csReceiver}).ToUpperInvariant()";
         if (selector is "trim" or "trimmed") return $"TalkDSLRuntime.AsString({csReceiver}).Trim()";
         if (selector == "jsonEscape") return $"TalkDSLRuntime.JsonEscape({csReceiver})";
@@ -2559,6 +2649,9 @@ internal sealed class CSharpMethodBodyTranspiler
         if (selector == "mauiNamedColors") return "TalkDSLRuntime.MauiNamedColors()";
         if (selector == "mauiNamedColorCatalog") return "TalkDSLRuntime.MauiNamedColorCatalog()";
         if (selector == "currentUiCultureNativeName") return $"TalkDSLRuntime.CurrentUiCultureNativeName({csReceiver})";
+        if (selector == "currentUiLanguage") return $"TalkDSLRuntime.CurrentUiLanguage({csReceiver})";
+        if (selector == "currentPlatform") return $"TalkDSLRuntime.CurrentPlatform({csReceiver})";
+        if (selector == "currentIdiom") return $"TalkDSLRuntime.CurrentIdiom({csReceiver})";
         if (selector == "nowDateTimeDisplay") return $"TalkDSLRuntime.NowDateTimeDisplay({csReceiver})";
         if (selector == "nowDateTimeTicks") return $"TalkDSLRuntime.NowDateTimeTicks({csReceiver})";
         if (selector == "nowMonthName") return $"TalkDSLRuntime.NowMonthName({csReceiver})";
@@ -2665,6 +2758,8 @@ internal sealed class CSharpMethodBodyTranspiler
             return $"TalkDSLTask.Rejected({csArgs[0]})";
         if (recvTrim == "Task" && selector == "all:" && csArgs.Count == 1)
             return $"TalkDSLTask.All({csArgs[0]})";
+        if (recvTrim == "Launcher" && selector == "openUrl:" && csArgs.Count == 1)
+            return $"TalkDSLLauncher.OpenUrl({csArgs[0]})";
         if (recvTrim == "Http" && selector == "get:" && csArgs.Count == 1)
             return $"TalkDSLHttp.Get({csArgs[0]})";
         if (recvTrim == "Http" && selector == "getBytes:" && csArgs.Count == 1)
@@ -2781,6 +2876,16 @@ internal sealed class CSharpMethodBodyTranspiler
 
         if (selector == "indexOf:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.IndexOf({recvCs}, {csArgs[0]})";
+        if (selector == "copyFrom:to:" && csArgs.Count == 2)
+            return $"TalkDSLRuntime.CopyFromTo({recvCs}, {csArgs[0]}, {csArgs[1]})";
+        if (selector == "beginsWith:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.BeginsWith({recvCs}, {csArgs[0]})";
+        if (selector == "endsWith:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.EndsWith({recvCs}, {csArgs[0]})";
+        if (selector == "or:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.Or({recvCs}, {csArgs[0]})";
+        if (selector == "and:" && csArgs.Count == 1)
+            return $"TalkDSLRuntime.And({recvCs}, {csArgs[0]})";
         if (selector == "indexOfSubstring:" && csArgs.Count == 1)
             return $"TalkDSLRuntime.IndexOfSubstring({recvCs}, {csArgs[0]})";
         if (selector == "jsonField:" && csArgs.Count == 1)

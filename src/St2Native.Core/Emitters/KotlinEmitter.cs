@@ -912,10 +912,13 @@ object TalkDSLDevInspector {
         sb.AppendLine($"    val selectedApp = args.firstOrNull {{ !it.startsWith(\"--\") }} ?: \"{entryClass}\"");
         sb.AppendLine("    val smokeTest = args.contains(\"--smoke-test\") || args.contains(\"--headless\")");
         sb.AppendLine("    val inspectorHost = args.firstOrNull { it.startsWith(\"--inspector-host=\") }?.substringAfter(\"=\")");
-        sb.AppendLine("    if (!smokeTest) {");
-        sb.AppendLine("        // Emulator loopback to host is 10.0.2.2; override with --inspector-host= for device/LAN.");
-        sb.AppendLine("        TalkDSLDevInspector.connect(hostIp = inspectorHost ?: \"10.0.2.2\")");
-        sb.AppendLine("    }");
+        if (EmissionModeHelpers.ShouldEmitInspectorHooks(_mode))
+        {
+            sb.AppendLine("    if (!smokeTest) {");
+            sb.AppendLine("        // Emulator loopback to host is 10.0.2.2; override with --inspector-host= for device/LAN.");
+            sb.AppendLine("        TalkDSLDevInspector.connect(hostIp = inspectorHost ?: \"10.0.2.2\")");
+            sb.AppendLine("    }");
+        }
         sb.AppendLine("    if (smokeTest || GraphicsEnvironment.isHeadless() || ssCreateMvuApp(selectedApp) == null) {");
         sb.AppendLine("        ssRunSmokeTest(selectedApp)");
         sb.AppendLine("        return");
@@ -1380,6 +1383,25 @@ class TalkDSLTask(val future: CompletableFuture<Any?>) {
         fun extractErrorValue(ex: Throwable): Any? {
             val root = unwrapThrowable(ex)
             return if (root is TalkDSLTaskException) (root.errorValue ?: root.message) else (root.message ?: root.toString())
+        }
+    }
+}
+
+object TalkDSLLauncher {
+    fun openUrl(urlObj: Any?): TalkDSLTask {
+        val url = ssAsString(urlObj)
+        if (!Regex("^[A-Za-z][A-Za-z0-9+.-]*:.+").matches(url)) return TalkDSLTask.rejected("Invalid URL: $url")
+        return try {
+            val os = System.getProperty("os.name").orEmpty().lowercase()
+            val cmd = when {
+                os.contains("mac") -> listOf("open", url)
+                os.contains("win") -> listOf("rundll32", "url.dll,FileProtocolHandler", url)
+                else -> listOf("xdg-open", url)
+            }
+            ProcessBuilder(cmd).start()
+            TalkDSLTask.resolved(true)
+        } catch (ex: Throwable) {
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
         }
     }
 }
@@ -2014,6 +2036,20 @@ fun ssAsIntToBool(value: Any?): Boolean = ssInt(value) != 0
 fun ssCurrentUiCultureNativeName(value: Any?): String =
     java.util.Locale.getDefault().getDisplayName(java.util.Locale.getDefault())
 
+fun ssCurrentUiLanguage(value: Any?): String = java.util.Locale.getDefault().language
+
+fun ssCurrentPlatform(value: Any?): String {
+    if (System.getProperty("java.vm.name").orEmpty().contains("Dalvik")) return "android"
+    val os = System.getProperty("os.name").orEmpty().lowercase()
+    return when {
+        os.contains("mac") -> "macos"
+        os.contains("win") -> "windows"
+        else -> "linux"
+    }
+}
+
+fun ssCurrentIdiom(value: Any?): String = if (TalkDSLIdiom.isPhone) "phone" else "desktop"
+
 fun ssNowDateTimeDisplay(value: Any?): String =
     java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M/d/yyyy h:mm:ss a", java.util.Locale.US))
 
@@ -2432,6 +2468,10 @@ private fun ssHslToRgb(hIn: Double, s: Double, l: Double): Triple<Double, Double
 
 fun ssIncludesSubstring(haystack: Any?, needle: Any?): Boolean =
     ssAsString(haystack).contains(ssAsString(needle))
+
+fun ssBeginsWith(value: Any?, prefix: Any?): Boolean = ssAsString(value).startsWith(ssAsString(prefix))
+
+fun ssEndsWith(value: Any?, suffix: Any?): Boolean = ssAsString(value).endsWith(ssAsString(suffix))
 
 /** 1-based collection index, or 0 when missing (Live `indexOf:`). Not Java List.indexOf (-1). */
 fun ssIndexOf(collection: Any?, needle: Any?): Int {
@@ -3601,6 +3641,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             if (selector == "size") return $"ssSize({kotlinReceiver})";
             if (selector == "isEmpty") return $"ssIsEmpty({kotlinReceiver})";
+            if (selector == "isNil") return $"({kotlinReceiver} == null)";
+            if (selector == "notNil") return $"({kotlinReceiver} != null)";
             if (selector == "asString") return $"ssAsString({kotlinReceiver})";
             if (selector == "asCurrency") return $"ssAsCurrency({kotlinReceiver})";
             if (selector == "tryParseFloat") return $"ssTryParseFloat({kotlinReceiver})";
@@ -3625,6 +3667,9 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "mauiNamedColors") return "ssMauiNamedColors()";
             if (selector == "mauiNamedColorCatalog") return "ssMauiNamedColorCatalog()";
             if (selector == "currentUiCultureNativeName") return $"ssCurrentUiCultureNativeName({kotlinReceiver})";
+            if (selector == "currentUiLanguage") return $"ssCurrentUiLanguage({kotlinReceiver})";
+            if (selector == "currentPlatform") return $"ssCurrentPlatform({kotlinReceiver})";
+            if (selector == "currentIdiom") return $"ssCurrentIdiom({kotlinReceiver})";
             if (selector == "nowDateTimeDisplay") return $"ssNowDateTimeDisplay({kotlinReceiver})";
             if (selector == "nowDateTimeTicks") return $"ssNowDateTimeTicks({kotlinReceiver})";
             if (selector == "nowMonthName") return $"ssNowMonthName({kotlinReceiver})";
@@ -3740,6 +3785,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"TalkDSLTask.rejected({kotlinArgs[0]})";
             if (recvTrim == "Task" && selector == "all:" && kotlinArgs.Count == 1)
                 return $"TalkDSLTask.all({kotlinArgs[0]})";
+            if (recvTrim == "Launcher" && selector == "openUrl:" && kotlinArgs.Count == 1)
+                return $"TalkDSLLauncher.openUrl({kotlinArgs[0]})";
             if (recvTrim == "Http" && selector == "get:" && kotlinArgs.Count == 1)
                 return $"TalkDSLHttp.get({kotlinArgs[0]})";
             if (recvTrim == "Http" && selector == "getBytes:" && kotlinArgs.Count == 1)
@@ -3851,6 +3898,10 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssJsonField({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "includesSubstring:" && kotlinArgs.Count == 1)
                 return $"ssIncludesSubstring({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "beginsWith:" && kotlinArgs.Count == 1)
+                return $"ssBeginsWith({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "endsWith:" && kotlinArgs.Count == 1)
+                return $"ssEndsWith({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "copyFrom:to:" && kotlinArgs.Count == 2)
                 return $"ssCopyFromTo({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
             if (selector == "or:" && kotlinArgs.Count == 1)

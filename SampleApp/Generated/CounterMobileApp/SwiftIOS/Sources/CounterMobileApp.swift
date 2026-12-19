@@ -10,6 +10,9 @@ import UIKit
 #if canImport(WebKit)
 import WebKit
 #endif
+#if canImport(AVKit)
+import AVKit
+#endif
 #if canImport(SwiftCryptoKitWrapper)
 import SwiftCryptoKitWrapper
 #endif
@@ -1968,6 +1971,187 @@ private struct SsWebView: UIViewRepresentable {
 }
 #endif
 
+#if canImport(AVKit) && canImport(UIKit)
+// HOST_PARITY: VideoPlayback — MAUI Video on iOS hosts AVPlayerViewController.
+private struct SsVideoPlayer: UIViewControllerRepresentable {
+    let source: String
+    let autoPlay: Bool
+    let controls: Bool
+    let looping: Bool
+    let playState: String
+    var seekTo: Double = -1
+    // HOST_PARITY: VideoTransport — status (notReady / playing / paused), position and duration seconds.
+    var onStatus: Any? = nil
+    var onPosition: Any? = nil
+    var onDuration: Any? = nil
+
+    final class Coordinator {
+        var lastSource: String?
+        var lastPlayState = ""
+        var lastSeek: Double = -1
+        var endObserver: NSObjectProtocol?
+        var timeObserver: Any?
+        var rateObservation: NSKeyValueObservation?
+        var lastStatus = ""
+        var lastSecond = -1
+        var lastDuration = -1
+        var onStatus: Any?
+        var onPosition: Any?
+        var onDuration: Any?
+        deinit { if let endObserver { NotificationCenter.default.removeObserver(endObserver) } }
+
+        func report(_ player: AVPlayer?) {
+            var status = "notReady"
+            if let item = player?.currentItem, item.status == .readyToPlay {
+                status = (player?.rate ?? 0) > 0 ? "playing" : "paused"
+                let d = item.duration.seconds
+                if d.isFinite && Int(d) != lastDuration {
+                    lastDuration = Int(d)
+                    if onDuration != nil { _ = ssCallBlock(onDuration, Double(lastDuration)) }
+                }
+                let sec = Int(max(0, player?.currentTime().seconds ?? 0))
+                if sec != lastSecond {
+                    lastSecond = sec
+                    if onPosition != nil { _ = ssCallBlock(onPosition, Double(sec)) }
+                }
+            }
+            if status != lastStatus {
+                lastStatus = status
+                if onStatus != nil { _ = ssCallBlock(onStatus, TalkDSLSymbol(status)) }
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let vc = AVPlayerViewController()
+        vc.player = AVPlayer()
+        vc.videoGravity = .resizeAspect
+        let c = context.coordinator
+        c.timeObserver = vc.player?.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main
+        ) { [weak vc, weak c] _ in c?.report(vc?.player) }
+        c.rateObservation = vc.player?.observe(\.rate, options: [.new]) { [weak vc, weak c] _, _ in
+            DispatchQueue.main.async { c?.report(vc?.player) }
+        }
+        apply(vc, c)
+        return vc
+    }
+
+    func updateUIViewController(_ vc: AVPlayerViewController, context: Context) {
+        apply(vc, context.coordinator)
+    }
+
+    static func dismantleUIViewController(_ vc: AVPlayerViewController, coordinator: Coordinator) {
+        if let t = coordinator.timeObserver { vc.player?.removeTimeObserver(t) }
+        coordinator.timeObserver = nil
+        coordinator.rateObservation = nil
+        vc.player?.pause()
+    }
+
+    private func apply(_ vc: AVPlayerViewController, _ c: Coordinator) {
+        c.onStatus = onStatus
+        c.onPosition = onPosition
+        c.onDuration = onDuration
+        if seekTo >= 0 && seekTo != c.lastSeek {
+            c.lastSeek = seekTo
+            vc.player?.seek(to: CMTime(seconds: seekTo, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        vc.showsPlaybackControls = controls
+        let held = ["pause", "paused", "stop", "stopped"].contains(playState)
+        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        if c.lastSource != trimmed {
+            c.lastSource = trimmed
+            if let endObserver = c.endObserver { NotificationCenter.default.removeObserver(endObserver) }
+            c.endObserver = nil
+            if let url = resolve(trimmed) {
+                let item = AVPlayerItem(url: url)
+                vc.player?.replaceCurrentItem(with: item)
+                if looping {
+                    c.endObserver = NotificationCenter.default.addObserver(
+                        forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+                    ) { [weak vc] _ in
+                        vc?.player?.seek(to: .zero)
+                        vc?.player?.play()
+                    }
+                }
+                if autoPlay && !held { vc.player?.play() }
+            } else {
+                vc.player?.replaceCurrentItem(with: nil)
+            }
+        }
+        if !playState.isEmpty && playState != c.lastPlayState {
+            c.lastPlayState = playState
+            switch playState {
+            case "play", "playing": vc.player?.play()
+            case "pause", "paused": vc.player?.pause()
+            case "stop", "stopped":
+                vc.player?.pause()
+                vc.player?.seek(to: .zero)
+            default: break
+            }
+        }
+    }
+
+    private func resolve(_ s: String) -> URL? {
+        if s.isEmpty { return nil }
+        if s.contains("://") { return URL(string: s) }
+        if s.hasPrefix("/") { return URL(fileURLWithPath: s) }
+        let ns = s as NSString
+        return Bundle.main.url(forResource: ns.deletingPathExtension, withExtension: ns.pathExtension)
+    }
+}
+
+// HOST_PARITY: MediaPick — MAUI MediaPicker.PickVideosAsync → UIImagePickerController (photo library).
+private struct SsMediaPickTrigger: View {
+    let kind: String
+    let onPicked: Any?
+    let content: AnyView
+    @State private var showing = false
+
+    var body: some View {
+        content
+            .simultaneousGesture(TapGesture().onEnded { showing = true })
+            .sheet(isPresented: $showing) {
+                SsMediaPicker(kind: kind) { url in
+                    showing = false
+                    if let url, onPicked != nil { _ = ssCallBlock(onPicked, url.path) }
+                }
+            }
+    }
+}
+
+private struct SsMediaPicker: UIViewControllerRepresentable {
+    let kind: String
+    let done: (URL?) -> Void
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let done: (URL?) -> Void
+        init(done: @escaping (URL?) -> Void) { self.done = done }
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            done((info[.mediaURL] ?? info[.imageURL]) as? URL)
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .photoLibrary
+        picker.mediaTypes = [kind == "image" ? "public.image" : "public.movie"]
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIImagePickerController, context: Context) {}
+}
+#endif
+
 /// HOST_PARITY: GraphicsViewAnalogClock — ControlGallery GraphicsDrawable (live time).
 private struct SsAnalogClock: View {
     var body: some View {
@@ -3202,6 +3386,23 @@ public struct TalkDSLWidgetView: View {
                     .frame(width: plW, height: plH)
                 )
             }
+        case "Video":
+            let videoSrc = ssAsString(node.props["source"] ?? "")
+            #if canImport(AVKit) && canImport(UIKit)
+            base = AnyView(SsVideoPlayer(
+                source: videoSrc,
+                autoPlay: node.props["autoPlay"] == nil || ssBool(node.props["autoPlay"] ?? nil),
+                controls: node.props["transportControls"] == nil || ssBool(node.props["transportControls"] ?? nil),
+                looping: ssBool(node.props["isLooping"] ?? nil),
+                playState: ssAsString(node.props["playState"] ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "#")).lowercased(),
+                seekTo: node.props["seekTo"] == nil ? -1 : ssDouble(node.props["seekTo"] ?? nil),
+                onStatus: node.props["onStatusChanged"] ?? nil,
+                onPosition: node.props["onPositionChanged"] ?? nil,
+                onDuration: node.props["onDurationChanged"] ?? nil
+            ).frame(minHeight: 200).background(Color.black))
+            #else
+            base = AnyView(Text(videoSrc).frame(minHeight: 200))
+            #endif
         case "WebView":
             // HOST_PARITY: WebViewSource — MAUI WebView source: via WKWebView.
             let webSrc = ssAsString(node.props["source"] ?? "about:blank")
@@ -3428,6 +3629,12 @@ public struct TalkDSLWidgetView: View {
                     .disabled(!buttonEnabled)
                 )
             }
+            #if canImport(AVKit) && canImport(UIKit)
+            let pickMedia = ssAsString(node.props["pickMedia"] ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "#")).lowercased()
+            if !pickMedia.isEmpty {
+                base = AnyView(SsMediaPickTrigger(kind: pickMedia, onPicked: node.props["onMediaPicked"] ?? nil, content: base))
+            }
+            #endif
         case "TextField":
             let currentText = ssAsString(node.props["text"] ?? "")
             let placeholder = ssAsString(node.props["placeholder"] ?? "")
@@ -3924,7 +4131,7 @@ public enum TalkDSLPrimitives {
         "io.talkdsl.ui.ScreenHeight",
         "io.talkdsl.ui.ScreenOrientation",
         "io.talkdsl.ui.ScreenSizeClass",
-        "io.talkdsl.screen.ScreenPlatform",
+        "io.talkdsl.ui.ScreenPlatform",
         "io.talkdsl.pricing.CalculateTax",
         "io.talkdsl.crypto.SealSecret",
         "io.talkdsl.sync.EnqueueRecord",

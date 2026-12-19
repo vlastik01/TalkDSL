@@ -1555,9 +1555,11 @@ public static class MauiBehaviorRemigrateContracts
         new(
             "LocalizedResxStrings",
             [
-                "text: 'Notes'",
-                "placeholder: 'e.g. Get Milk'",
-                "text: 'Add Note'",
+                "text: (LocalizedStrings localized: #NotesTitle)",
+                "placeholder: (LocalizedStrings localized: #NotesPlaceholder)",
+                "text: (LocalizedStrings localized: #AddButton)",
+                "#AddButton -> 'Add Note'",
+                "#NotesPlaceholder -> 'e.g. Get Milk'",
                 "currentUiCultureNativeName",
                 "source: 'flag.png'",
                 "#pushPage",

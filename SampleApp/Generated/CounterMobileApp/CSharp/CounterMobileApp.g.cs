@@ -2236,7 +2236,7 @@ public static class TalkDSLPrimitives
         "io.talkdsl.ui.ScreenHeight",
         "io.talkdsl.ui.ScreenOrientation",
         "io.talkdsl.ui.ScreenSizeClass",
-        "io.talkdsl.screen.ScreenPlatform",
+        "io.talkdsl.ui.ScreenPlatform",
         "io.talkdsl.pricing.CalculateTax",
         "io.talkdsl.crypto.SealSecret",
         "io.talkdsl.sync.EnqueueRecord",

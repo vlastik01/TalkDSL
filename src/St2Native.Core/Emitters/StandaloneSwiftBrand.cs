@@ -22,6 +22,7 @@ internal static class StandaloneSwiftBrand
         ("TalkDSLTask", "AppTask"),
         ("TalkDSLTransition", "ModelTransition"),
         ("TalkDSLHttp", "HttpBridge"),
+        ("TalkDSLLauncher", "UrlLauncher"),
         ("TalkDSLOption", "Opt"),
         ("TalkDSLResult", "Res"),
         ("TalkDSLObject", "AppObject"),

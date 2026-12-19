@@ -820,7 +820,9 @@ public partial class MainWindow : Window
 
     private void LaunchLiveApp(SystemBrowserViewModel vm)
     {
-        var projectEntryName = vm.Workspace.LastResolvedSpec?.Definition.EntryClass;
+        var projectEntryName = Environment.GetEnvironmentVariable("TALKDSL_LIVE_APP") is { Length: > 0 } liveAppOverride
+            ? liveAppOverride
+            : vm.Workspace.LastResolvedSpec?.Definition.EntryClass;
 
         // Prefer Projects.st #entryClass over the class list selection. Modal / login shells
         // define DetailPageApp / LoginPageApp first in Shared; selecting those must not Live
@@ -1095,6 +1097,7 @@ public class LiveDesktopAppWindow : Window
         {
             SyncScreenMetrics();
             EnqueueMvuWork(RenderCurrentModel);
+            ScheduleSnapshotAndExit();
         };
         // MAUI OnSizeAllocated / AdaptiveTrigger re-evaluate on every resize: views that read
         // Screen width (Window width: N) must follow the window, not only the 800 crossing.
@@ -1627,6 +1630,32 @@ public class LiveDesktopAppWindow : Window
             if (_isClosed || _workspace.Interpreter.Debugger.IsPaused) return;
             _stateBar.Text = text;
         });
+    }
+
+    /// <summary>
+    /// <c>TALKDSL_LIVE_SNAPSHOT=/path.png</c>: save the first settled Live render and quit,
+    /// so layout can be compared without screen-recording permission.
+    /// </summary>
+    private void ScheduleSnapshotAndExit()
+    {
+        var path = Environment.GetEnvironmentVariable("TALKDSL_LIVE_SNAPSHOT");
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+        DispatcherTimer.RunOnce(() =>
+        {
+            try
+            {
+                var w = Math.Max(1, (int)Math.Ceiling(Bounds.Width));
+                var h = Math.Max(1, (int)Math.Ceiling(Bounds.Height));
+                using var bitmap = new RenderTargetBitmap(new PixelSize(w, h), new Vector(96, 96));
+                bitmap.Render(this);
+                bitmap.Save(path);
+            }
+            finally
+            {
+                Environment.Exit(0);
+            }
+        }, TimeSpan.FromSeconds(3));
     }
 
     private void SyncScreenMetrics()
@@ -2574,7 +2603,8 @@ public class LiveDesktopAppWindow : Window
                     foreach (var c in node.Children)
                     {
                         var child = BuildControl(c);
-                        child.HorizontalAlignment = HorizontalAlignment.Stretch;
+                        if (GetProp(c, "alignment") is null)
+                            child.HorizontalAlignment = HorizontalAlignment.Stretch;
                         // Auto rows size to content (MAUI Auto); star rows fill (MAUI *).
                         child.VerticalAlignment = rowIsAuto[childIdx]
                             ? VerticalAlignment.Top
@@ -2676,6 +2706,8 @@ public class LiveDesktopAppWindow : Window
                 };
                 if (TryGetDoubleProp(node, "width", out ow)) grid.Width = ow;
                 if (TryGetDoubleProp(node, "height", out oh)) grid.Height = oh;
+                if (ParseBrush(GetProp(node, "backgroundColor")) is { } overlayBg)
+                    grid.Background = overlayBg;
                 foreach (var c in node.Children)
                 {
                     var layer = BuildControl(c);

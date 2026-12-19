@@ -49,6 +49,38 @@ public static class OnIdiomResolver
         return true;
     }
 
+    /// <summary>
+    /// Numeric OnIdiom as a TalkDSL expression on <c>'' currentIdiom</c>, so AOT targets pick the
+    /// idiom at runtime. A side without a value takes the other side's value.
+    /// </summary>
+    public static bool TryNumericIntentExpression(string? raw, out string expr)
+    {
+        expr = string.Empty;
+        if (!TryResolve(raw, isPhone: true, out var phone) || !TryResolve(raw, isPhone: false, out var desktop))
+            return false;
+        if (!double.TryParse(phone, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) ||
+            !double.TryParse(desktop, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
+            return false;
+        var phoneText = p.ToString(CultureInfo.InvariantCulture);
+        var desktopText = d.ToString(CultureInfo.InvariantCulture);
+        expr = phoneText == desktopText
+            ? desktopText
+            : $"((('' currentIdiom) = 'phone') ifTrue: [ {phoneText} ] ifFalse: [ {desktopText} ])";
+        return true;
+    }
+
+    /// <summary>String-valued OnIdiom (Thickness, etc.) as a <c>'' currentIdiom</c> expression.</summary>
+    public static bool TryStringIntentExpression(string? raw, out string expr)
+    {
+        expr = string.Empty;
+        if (!TryResolve(raw, isPhone: true, out var phone) || !TryResolve(raw, isPhone: false, out var desktop))
+            return false;
+        expr = phone == desktop
+            ? MauiNaming.EscapeSmalltalkString(desktop)
+            : $"((('' currentIdiom) = 'phone') ifTrue: [ {MauiNaming.EscapeSmalltalkString(phone)} ] ifFalse: [ {MauiNaming.EscapeSmalltalkString(desktop)} ])";
+        return true;
+    }
+
     /// <summary>Booleans and bare numbers become bool/double. Tracks like <c>*,500</c> stay strings.</summary>
     public static object? ResolveValue(object? raw, bool isPhone)
     {

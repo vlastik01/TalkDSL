@@ -619,6 +619,16 @@ public static partial class TalkDSLMvuEmitter
                 ctx.EditableKeys.Add(prop.Key);
             }
         }
+        else if (el is "DateRangePicker")
+        {
+            var (startName, endName) = DateRangePropertyNames(ctx);
+            foreach (var name in new[] { startName, endName })
+            {
+                var prop = ctx.EnsureProperty(name);
+                prop.TalkDSLDefault = "'' todayDateString";
+                ctx.EditableKeys.Add(prop.Key);
+            }
+        }
         else if (el is "TimePicker")
         {
             if (node.Bindings.TryGetValue("Time", out var timeBind) && timeBind.Path != ".")
@@ -4431,7 +4441,15 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             "Image" => "Image",
             "WebView" or "BlazorWebView" => "WebView",
             "Video" => "Video",
+            // Custom star-rating ContentView (Rating + ImageFullStar/ImageEmptyStar bindables).
+            "StarRating" => "Label",
+            // Range calendar (SelectedDates + SelectRange) → check-in / check-out DatePicker pair.
+            "DateRangePicker" => "HorizontalStack",
+            // Xamarin.Forms.Maps / MAUI Maps Map (and subclasses) → OpenStreetMap embed centered on the pins.
+            "Map" => "WebView",
             "SfCircularChart" => "DoughnutChart",
+            // Microcharts.Forms ChartView (Chart="{Binding X}" built in the view model).
+            "ChartView" => "DoughnutChart",
             // Colored BoxView fills a Grid cell (ControlGallery) → Card, not Spacer.
             // HeightRequest=0 placeholders (Sky strip) stay Spacer so Auto rows stay tight.
             "BoxView" when HasSolidBoxFill(node) && !IsZeroSizeBox(node) => "Card",
@@ -4478,6 +4496,91 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
 
         switch (widgetClass)
         {
+            case "HorizontalStack" when el == "DateRangePicker":
+            {
+                var (startName, endName) = DateRangePropertyNames(ctx);
+                cascades.Insert(0, "spacing: 12");
+                foreach (var name in new[] { startName, endName })
+                {
+                    var key = ctx.EnsureProperty(name).Key;
+                    var setter = "set" + char.ToUpperInvariant(key[0]) + key[1..];
+                    var caption = Regex.Replace(name, "(?<=[a-z])(?=[A-Z])", " ");
+                    cascades.Add(
+                        "add: (VerticalStack new spacing: 4; " +
+                        $"add: (Label new text: {MauiNaming.EscapeSmalltalkString(caption)}; fontSize: 13; color: '#6B6B6B'; yourself); " +
+                        $"add: (DatePicker new value: (model at: #{key}) asString; " +
+                        $"onChange: [ :val | dispatch value: #{{ #type -> #{setter}. #value -> val }} ]; yourself); yourself)");
+                }
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    "DateRangePicker",
+                    $"Range calendar rendered as {startName} / {endName} DatePickers (two-way)."));
+                break;
+            }
+
+            case "WebView" when el == "Map":
+            {
+                var pinsBinding = new[] { "CustomPins", "Pins", "ItemsSource" }
+                    .Select(n => node.Bindings.TryGetValue(n, out var b) ? b : null)
+                    .FirstOrDefault(b => b is not null && !string.IsNullOrWhiteSpace(b.Path) && b.Path != ".");
+                var pinsExpr = pinsBinding is null
+                    ? "#( )"
+                    : $"(model at: #{ctx.EnsureProperty(pinsBinding.Path, isCollection: true).Key})";
+                cascades.Insert(0, $"source: (self mapUrlFor: {pinsExpr})");
+                var helper =
+                    $"{ctx.ClassName} >> mapUrlFor: pins [\n" +
+                    "    <protocol: 'ui-views'>\n" +
+                    "    | pin lat lon |\n" +
+                    "    ((pins == nil) or: [ pins isEmpty ]) ifTrue: [ ^ 'https://www.openstreetmap.org/export/embed.html?bbox=-180,-60,180,80&layer=mapnik' ].\n" +
+                    "    pin := pins at: 1.\n" +
+                    "    lat := pin at: #latitude.\n" +
+                    "    lon := pin at: #longitude.\n" +
+                    "    (lat == nil) ifTrue: [ lat := (pin at: #position) at: #latitude. lon := (pin at: #position) at: #longitude ].\n" +
+                    "    ^ 'https://www.openstreetmap.org/export/embed.html?bbox=' , (lon - 0.05) asString , ',' , (lat - 0.05) asString , ',' , (lon + 0.05) asString , ',' , (lat + 0.05) asString , '&layer=mapnik&marker=' , lat asString , ',' , lon asString\n" +
+                    "]";
+                if (!ctx.ExtraMethods.Contains(helper))
+                    ctx.ExtraMethods.Add(helper);
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    "Map",
+                    $"Map rendered as an OpenStreetMap WebView centered on the first pin of {pinsExpr}."));
+                break;
+            }
+
+            case "Label" when el == "StarRating":
+            {
+                var ratingExpr = node.Attributes.TryGetValue("Rating", out var fixedRating)
+                    ? fixedRating
+                    : "0";
+                if (node.Bindings.TryGetValue("Rating", out var ratingBinding) &&
+                    !string.IsNullOrWhiteSpace(ratingBinding.Path) && ratingBinding.Path != ".")
+                    ratingExpr = $"(model at: #{ctx.EnsureProperty(ratingBinding.Path).Key})";
+                cascades.Insert(0, $"text: (self starRating: {ratingExpr})");
+                if (!cascades.Any(c => c.StartsWith("color:", StringComparison.Ordinal)))
+                    cascades.Add("color: '#F5A623'");
+                var helper =
+                    $"{ctx.ClassName} >> starRating: value [\n" +
+                    "    <protocol: 'ui-views'>\n" +
+                    "    | r |\n" +
+                    "    r := (value == nil) ifTrue: [ 0 ] ifFalse: [ value asNumber rounded ].\n" +
+                    "    r := (r < 0) ifTrue: [ 0 ] ifFalse: [ (r > 5) ifTrue: [ 5 ] ifFalse: [ r ] ].\n" +
+                    "    ^ '★★★★★☆☆☆☆☆' copyFrom: 6 - r to: 10 - r\n" +
+                    "]";
+                if (!ctx.ExtraMethods.Contains(helper))
+                    ctx.ExtraMethods.Add(helper);
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    "StarRating",
+                    $"Star-rating control rendered as a ★☆ Label from {ratingExpr} (0–5, rounded)."));
+                break;
+            }
+
             case "Label":
             {
                 var textExpr = ResolveTextExpression(node, ctx, fallback: "");
@@ -5163,6 +5266,21 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             case "Stepper":
             {
                 EmitNumericRangeControl(node, ctx, cascades, includeIncrement: true);
+                break;
+            }
+
+            case "DoughnutChart" when node.Bindings.TryGetValue("Chart", out var chartBinding) &&
+                                      !string.IsNullOrWhiteSpace(chartBinding.Path) && chartBinding.Path != ".":
+            {
+                var chartProp = ctx.EnsureProperty(chartBinding.Path, isCollection: true);
+                cascades.Insert(0, $"slices: (model at: #{chartProp.Key})");
+                diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    "ChartView",
+                    $"Microcharts ChartView mapped to DoughnutChart; slices: bound to #{chartProp.Key}.",
+                    $"Fill #{chartProp.Key} in update:model: with #{{ #title -> … . #value -> … . #color -> … }} entries (Microcharts ChartEntry Label/Value/Color)."));
                 break;
             }
 
@@ -6063,7 +6181,9 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         {
             var visKey = MauiNaming.ToCamelCase(visBind.Path);
             if (!cascades.Any(c => c.StartsWith("visible:", StringComparison.Ordinal)))
-                cascades.Add($"visible: ((model at: #{visKey}) == true)");
+                cascades.Add(IsInverseBoolBinding(visBind)
+                    ? $"visible: (((model at: #{visKey}) == true) not)"
+                    : $"visible: ((model at: #{visKey}) == true)");
         }
         else if (node.Attributes.TryGetValue("ssVisibleKey", out var stampedVis) &&
                  !cascades.Any(c => c.StartsWith("visible:", StringComparison.Ordinal)))
@@ -6166,6 +6286,12 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         var lines = string.Join("", place.Select(p => $"{pad}{p};\n"));
         return widgetExpr[..nl] + "\n" + lines + widgetExpr[(nl + 1)..];
     }
+
+    private static bool IsGridPlacementCascade(string cascade) =>
+        cascade.StartsWith("row:", StringComparison.Ordinal) ||
+        cascade.StartsWith("column:", StringComparison.Ordinal) ||
+        cascade.StartsWith("rowSpan:", StringComparison.Ordinal) ||
+        cascade.StartsWith("columnSpan:", StringComparison.Ordinal);
 
     private static void AppendGridCellPlacement(MauiXamlNode node, List<string> cascades)
     {
@@ -6416,6 +6542,21 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             cascades.Add($"characterSpacing: {tracking}");
     }
 
+    private static (string Start, string End) DateRangePropertyNames(PageEmitContext ctx)
+    {
+        foreach (var (start, end) in new[]
+                 {
+                     ("From", "Until"), ("From", "To"), ("CheckIn", "CheckOut"),
+                     ("StartDate", "EndDate"), ("Start", "End"),
+                 })
+        {
+            if (ctx.PropsByKey.ContainsKey(MauiNaming.ToCamelCase(start)) &&
+                ctx.PropsByKey.ContainsKey(MauiNaming.ToCamelCase(end)))
+                return (start, end);
+        }
+        return ("RangeStart", "RangeEnd");
+    }
+
     private static void AppendHoistedEvents(
         MauiXamlNode node,
         List<string> cascades,
@@ -6439,6 +6580,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 ? $"{evt}: [ :item | dispatch value: #{{ #type -> #{msg}. #value -> item asString }} ]"
                 : evt is "onChange"
                     ? $"{evt}: [ :val | dispatch value: #{{ #type -> #{msg}. #value -> val }} ]"
+                    : evt is "onTap" or "onLongPress" &&
+                      node.Bindings.TryGetValue("CommandParameter", out var tapParam) &&
+                      tapParam.Path is "." or ""
+                        ? $"{evt}: [ dispatch value: #{{ #type -> #{msg}. #value -> item }} ]"
                     : evt is "onSubmit" or "onFocus" or "onTap" or "onLongPress"
                         ? $"{evt}: [ dispatch value: #{msg} ]"
                         : $"{evt}: [ dispatch value: #{msg} ]");
@@ -6875,6 +7020,23 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         List<MauiMigrationDiagnostic> diagnostics,
         int indentLevel)
     {
+        var expr = EmitFlexLayoutChildren(node, ctx, diagnostics, indentLevel);
+        if (node.Attributes.TryGetValue("Margin", out var margin) && !string.IsNullOrWhiteSpace(margin))
+        {
+            if (!OnIdiomResolver.IsOnIdiom(margin))
+                expr = InjectCascadeAfterNew(expr, $"margin: {MauiNaming.EscapeSmalltalkString(margin)}");
+            else if (OnIdiomResolver.TryStringIntentExpression(margin, out var idiomMargin))
+                expr = InjectCascadeAfterNew(expr, $"margin: {idiomMargin}");
+        }
+        return expr;
+    }
+
+    private static string EmitFlexLayoutChildren(
+        MauiXamlNode node,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
         ctx.WidgetsMapped++;
         var wrap = node.Attributes.TryGetValue("Wrap", out var wrapAttr) &&
                    wrapAttr.Equals("Wrap", StringComparison.OrdinalIgnoreCase);
@@ -6919,9 +7081,23 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (segments.Count <= 1 && segments.All(s => s.Break is null))
         {
             var items = segments.Count == 1 ? segments[0].Items : visibleChildren;
+            if (isColumn && items.Any(c => FlexGrow(c) > 0 && !IsFlexGrowSpacer(c)))
+                return EmitFlexColumnWithGrowWeights(items, ctx, diagnostics, indentLevel);
             if (isColumn)
                 return EmitFlexColumnWithOrderAndGrow(items, ctx, diagnostics, indentLevel);
-            return EmitStackWithChildren(stackKind, items, ctx, diagnostics, indentLevel, spacing: 8);
+            var rowExpr = EmitStackWithChildren(stackKind, items, ctx, diagnostics, indentLevel, spacing: 8);
+            if (!wrap && node.Attributes.TryGetValue("JustifyContent", out var justify))
+            {
+                var justifyAlign = justify.Trim().ToLowerInvariant() switch
+                {
+                    "center" => "center",
+                    "end" or "flex-end" => "end",
+                    _ => null
+                };
+                if (justifyAlign is not null)
+                    rowExpr = InjectCascadeAfterNew(rowExpr, $"alignment: #{justifyAlign}");
+            }
+            return rowExpr;
         }
 
         // Section breaks → VerticalStack of headers + wrap rows.
@@ -7030,6 +7206,51 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         }
 
         return 0;
+    }
+
+    /// <summary>Boolean-negating converters (InverseBoolConverter, InvertedBoolConverter, NegateBooleanConverter).</summary>
+    private static bool IsInverseBoolBinding(MauiBinding binding) =>
+        Regex.IsMatch(binding.RawExpression ?? "", @"Converter\s*=\s*\{\s*StaticResource\s+\w*(Invers|Invert|Negat|Not)\w*\}",
+            RegexOptions.IgnoreCase);
+
+    private static double FlexGrow(MauiXamlNode node)
+    {
+        foreach (var key in new[] { "FlexLayout.Grow", "Grow", "Flex.Grow" })
+        {
+            if (node.Attributes.TryGetValue(key, out var raw) &&
+                double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var g))
+                return g;
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// Column FlexLayout whose children use <c>FlexLayout.Grow</c>: grown children share the
+    /// leftover height (star rows), the rest stay content-sized.
+    /// </summary>
+    private static string EmitFlexColumnWithGrowWeights(
+        List<MauiXamlNode> children,
+        PageEmitContext ctx,
+        List<MauiMigrationDiagnostic> diagnostics,
+        int indentLevel)
+    {
+        var pad = new string(' ', indentLevel * 4);
+        var sb = new StringBuilder();
+        sb.AppendLine("VerticalStack new");
+        sb.AppendLine($"{pad}equalChildren: true;");
+        sb.AppendLine($"{pad}spacing: 0;");
+        foreach (var child in children.OrderBy(GetFlexOrder))
+        {
+            var childExpr = EmitWidgetExpression(child, ctx, diagnostics, indentLevel + 1);
+            var weight = Math.Max(0, FlexGrow(child));
+            // match:/ifTrue: children pick a widget per state; weight the row, not one branch.
+            if (!Regex.IsMatch(childExpr, @"^[A-Z]\w*\s+new\b"))
+                childExpr = $"VerticalStack new spacing: 0; add: ({childExpr}); yourself";
+            childExpr = InjectRowWeight(childExpr, weight);
+            sb.AppendLine($"{pad}add: ({childExpr});");
+        }
+        sb.Append($"{pad}yourself");
+        return sb.ToString();
     }
 
     private static bool IsFlexGrowSpacer(MauiXamlNode node)
@@ -8149,7 +8370,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             if (cascade.StartsWith("enabled:", StringComparison.Ordinal) ||
                 cascade.StartsWith("visible:", StringComparison.Ordinal) ||
                 cascade.StartsWith("onTap:", StringComparison.Ordinal) ||
-                cascade.StartsWith("onLongPress:", StringComparison.Ordinal))
+                cascade.StartsWith("onLongPress:", StringComparison.Ordinal) ||
+                IsGridPlacementCascade(cascade))
                 sb.AppendLine($"{pad}{cascade};");
         }
 
@@ -8224,6 +8446,46 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             .OrderBy(g => g.Key)
             .ToList();
 
+        // Single-cell layering Grid (content + busy overlay): a VerticalStack wrapper would give the
+        // layers unbounded height, so star rows inside them collapse.
+        if (rows.Count == 1 &&
+            rows[0].Count() > 1 &&
+            rows[0].Select(c => c.GridColumn).Distinct().Count() == 1 &&
+            rows[0].Count(c => !IsDecorativeOverlayShape(c)) > 1 &&
+            !grid.Attributes.Keys.Any(k => k is "Padding" or "BackgroundColor" or "Background" or "Margin"
+                or "IsVisible" or "HorizontalOptions" or "VerticalOptions" or "ssBackgroundExpr") &&
+            !rows[0].Any(c => c.ElementName.Equals("Board", StringComparison.OrdinalIgnoreCase) || TreeContainsElement(c, "Board")))
+            return InjectGridCellPlacement(EmitStackedGridCell(rows[0].ToList(), ctx, diagnostics, indentLevel), grid, indentLevel);
+
+        // One child centered/bottomed in a plain Grid (caption bar): a stack would pin it to the top.
+        if (grid.Children.Count == 1 &&
+            !grid.Attributes.ContainsKey("RowDefinitions") &&
+            !grid.Attributes.ContainsKey("ColumnDefinitions") &&
+            grid.Children[0].Attributes.TryGetValue("VerticalOptions", out var onlyVOpt) &&
+            (onlyVOpt.StartsWith("Center", StringComparison.OrdinalIgnoreCase) ||
+             onlyVOpt.StartsWith("End", StringComparison.OrdinalIgnoreCase)))
+        {
+            var overlayPad = new string(' ', (indentLevel + 1) * 4);
+            var ov = new StringBuilder();
+            ov.AppendLine("Overlay new");
+            var ovPadding = new List<string>();
+            if (TryEmitThicknessProp(grid, "Padding", "padding", ovPadding))
+                ov.AppendLine($"{overlayPad}{ovPadding[0]};");
+            if (TryExtractColor(grid, "BackgroundColor", out var ovBg) || TryExtractColor(grid, "Background", out ovBg))
+                ov.AppendLine($"{overlayPad}backgroundColor: {ovBg};");
+            var ovCascades = new List<string>();
+            AppendCommonVisualProps(grid, ovCascades, diagnostics, ctx);
+            AppendHoistedEvents(grid, ovCascades, ctx, prefer: "onTap");
+            foreach (var cascade in ovCascades.Where(c =>
+                         c.StartsWith("visible:", StringComparison.Ordinal) ||
+                         c.StartsWith("onTap:", StringComparison.Ordinal) ||
+                         IsGridPlacementCascade(c)))
+                ov.AppendLine($"{overlayPad}{cascade};");
+            ov.AppendLine($"{overlayPad}add: ({EmitWidgetExpression(grid.Children[0], ctx, diagnostics, indentLevel + 1)});");
+            ov.Append($"{overlayPad}yourself");
+            return ov.ToString();
+        }
+
         // Auto,*,Auto,Auto (Game of Life) and *,*,* (Calculator) both need equalChildren star/Auto rows.
         var rowWeights = ParseGridRowWeights(grid);
         var useStarRows = rowWeights.Count > 0 && rowWeights.Any(w => w > 0);
@@ -8256,7 +8518,8 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
             if (cascade.StartsWith("enabled:", StringComparison.Ordinal) ||
                 cascade.StartsWith("visible:", StringComparison.Ordinal) ||
                 cascade.StartsWith("onTap:", StringComparison.Ordinal) ||
-                cascade.StartsWith("onLongPress:", StringComparison.Ordinal))
+                cascade.StartsWith("onLongPress:", StringComparison.Ordinal) ||
+                IsGridPlacementCascade(cascade))
                 sb.AppendLine($"{pad}{cascade};");
         }
 
@@ -10314,6 +10577,11 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
         if (!node.Attributes.TryGetValue(attrName, out var raw) || string.IsNullOrWhiteSpace(raw))
             return false;
         raw = raw.Trim();
+        if (MauiNaming.HasIntent(raw))
+        {
+            cascades.Add($"{talkProp}: {MauiNaming.EscapeSmalltalkString(raw)}");
+            return true;
+        }
         if (raw.StartsWith('{', StringComparison.Ordinal))
             return false;
         var parts = raw.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -10360,6 +10628,10 @@ __BACK__        add: (Label new text: 'Animation · Easing editor'; fontSize: 12
                 return true;
             }
         }
+
+        if (OnIdiomResolver.IsOnIdiom(raw))
+            return attrName is "HeightRequest" or "WidthRequest" or "MaximumWidthRequest" or "MinimumHeightRequest"
+                   && OnIdiomResolver.TryNumericIntentExpression(raw, out numText);
 
         var firstToken = raw.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
         if (firstToken is not null &&

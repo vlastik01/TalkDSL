@@ -37,9 +37,11 @@ public static class MauiMigrator
         // New projects: apply Implemented Smalltalk from bundled/user catalog onto hollow stubs.
         appSource = MauiResolvedGapStore.ApplyCatalogImplementations(appSource, catalogResolved);
 
+        var copiedAssets = CopyMauiImageAssets(project.RootDirectory, fullOut);
+        appSource = AddImageSourceExtensions(appSource, copiedAssets);
+        appSource += LocalizedStringsSource(project);
         File.WriteAllText(appStPath, appSource);
 
-        var copiedAssets = CopyMauiImageAssets(project.RootDirectory, fullOut);
         copiedAssets = MergeAssetLists(copiedAssets, CopyMauiFontAssets(project.RootDirectory, fullOut));
         var blazorDiagnostics = new List<MauiMigrationDiagnostic>();
         var publishedBlazorWasm = MauiBlazorWasmPublisher.HasBlazorWebView(project)
@@ -47,6 +49,8 @@ public static class MauiMigrator
         var projectsSource = emitted.ProjectsStSource;
         if (copiedAssets.Count > 0)
             projectsSource = PatchProjectAssetsList(projectsSource, copiedAssets);
+        if (File.Exists(projectsStPath))
+            projectsSource = PreserveProjectTargets(File.ReadAllText(projectsStPath), projectsSource);
         File.WriteAllText(projectsStPath, projectsSource);
 
         var result = new MauiMigrationResult
@@ -126,6 +130,17 @@ public static class MauiMigrator
         result.GeneratedFiles.Add(reportPath);
 
         return result;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ProjectTargetsLineRegex = new(
+        @"^\s*#targets -> #\([^)]*\)\.\s*$", System.Text.RegularExpressions.RegexOptions.Multiline);
+
+    /// <summary>Keeps a hand-edited <c>#targets</c> (e.g. AOT-only: no <c>#csharpDesktop</c>) across re-migration.</summary>
+    internal static string PreserveProjectTargets(string previous, string emitted)
+    {
+        var kept = ProjectTargetsLineRegex.Match(previous);
+        if (!kept.Success) return emitted;
+        return ProjectTargetsLineRegex.Replace(emitted, kept.Value.TrimEnd('\r', '\n'), 1);
     }
 
     private static List<string> MergeAssetLists(List<string> primary, List<string> extra)
@@ -304,6 +319,111 @@ public static class MauiMigrator
          ext.Equals(".mov", StringComparison.OrdinalIgnoreCase)) &&
         file.Contains($"{Path.DirectorySeparatorChar}Raw{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The resx strings the views reference, as data: one table per culture plus
+    /// <c>localized:</c>, which picks the table for the device language and falls back to neutral.
+    /// </summary>
+    internal static string LocalizedStringsSource(MauiProjectInfo project)
+    {
+        if (project.LocalizedStrings.Count == 0) return "";
+        var cls = MauiNaming.LocalizedStringsClass;
+        string TableSelector(string culture) => culture.Length == 0
+            ? "neutral"
+            : "culture" + string.Concat(culture.Split('-', '_').Select(p => p.Length == 0 ? p : char.ToUpperInvariant(p[0]) + p[1..]));
+
+        var sb = new StringBuilder();
+        sb.AppendLine();
+        sb.AppendLine($"SmalltalkObject subclass: #{cls}");
+        sb.AppendLine("    instanceVariableNames: ''");
+        sb.AppendLine("    classVariableNames: ''.");
+        sb.AppendLine();
+        sb.AppendLine($"{cls} class >> localized: key [");
+        sb.AppendLine("    <protocol: 'localization'>");
+        sb.AppendLine("    | lang found |");
+        sb.AppendLine("    lang := '' currentUiLanguage.");
+        var seenLanguages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var culture in project.LocalizedStrings.Keys.Where(c => c.Length > 0))
+        {
+            var language = culture.Split('-', '_')[0].ToLowerInvariant();
+            if (!seenLanguages.Add(language)) continue;
+            sb.AppendLine($"    (found isNil and: [ lang = '{language}' ]) ifTrue: [ found := self {TableSelector(culture)} at: key ].");
+        }
+        sb.AppendLine("    found isNil ifTrue: [ found := self neutral at: key ].");
+        sb.AppendLine("    ^ found isNil ifTrue: [ key asString ] ifFalse: [ found ]");
+        sb.AppendLine("]");
+        if (!project.LocalizedStrings.ContainsKey(""))
+            project.LocalizedStrings[""] = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (culture, table) in project.LocalizedStrings)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"{cls} class >> {TableSelector(culture)} [");
+            sb.AppendLine("    <protocol: 'localization'>");
+            sb.AppendLine("    ^ #{");
+            var rows = table.Select(kv => $"        #{kv.Key} -> {MauiNaming.EscapeSmalltalkString(kv.Value)}").ToList();
+            sb.AppendLine(string.Join(".\n", rows));
+            sb.AppendLine("    }");
+            sb.AppendLine("]");
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Xamarin.Forms platform images are referenced by bare name (<c>Source="logo_splash"</c>);
+    /// point <c>source: 'logo_splash'</c> at the copied asset file so every host finds it.
+    /// </summary>
+    internal static string AddImageSourceExtensions(string appSource, IReadOnlyList<string> assets)
+    {
+        var byStem = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var leaf in assets)
+            byStem.TryAdd(Path.GetFileNameWithoutExtension(leaf), leaf);
+        if (byStem.Count == 0) return appSource;
+        var lines = appSource.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (!lines[i].Contains("source: ", StringComparison.Ordinal)) continue;
+            lines[i] = Regex.Replace(lines[i], @"'(?<name>[A-Za-z0-9_\-]+)'", m =>
+                byStem.TryGetValue(m.Groups["name"].Value, out var leaf) ? $"'{leaf}'" : m.Value);
+        }
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>
+    /// Xamarin.Forms keeps images in the platform heads next to the shared project:
+    /// <c>*.Android/Resources/drawable-*</c>, <c>*.iOS/Resources</c>, <c>*.UWP/Assets</c>.
+    /// Yields Android first (densest common bucket first), then iOS, then UWP.
+    /// </summary>
+    private static IEnumerable<string> XamarinHeadImages(string sharedRoot)
+    {
+        string[] imageExts = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"];
+        string[] densities = ["drawable-xxhdpi", "drawable-xhdpi", "drawable", "drawable-hdpi", "drawable-xxxhdpi", "drawable-mdpi"];
+        var heads = new List<string> { sharedRoot };
+        var parent = Path.GetDirectoryName(Path.GetFullPath(sharedRoot).TrimEnd(Path.DirectorySeparatorChar));
+        if (parent is not null && Directory.Exists(parent))
+            heads.AddRange(Directory.EnumerateDirectories(parent).Where(d => !d.Equals(sharedRoot, StringComparison.OrdinalIgnoreCase)));
+
+        IEnumerable<string> Images(string dir) => Directory.Exists(dir)
+            ? Directory.EnumerateFiles(dir).Where(f => imageExts.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
+            : [];
+
+        foreach (var head in heads)
+            foreach (var density in densities)
+                foreach (var f in Images(Path.Combine(head, "Resources", density)))
+                    yield return f;
+        foreach (var head in heads.Where(h => h.EndsWith(".iOS", StringComparison.OrdinalIgnoreCase)))
+            foreach (var f in Images(Path.Combine(head, "Resources")))
+                if (!Path.GetFileNameWithoutExtension(f).Contains('@'))
+                    yield return f;
+        foreach (var head in heads.Where(h => h.EndsWith(".UWP", StringComparison.OrdinalIgnoreCase)))
+            foreach (var f in Images(Path.Combine(head, "Assets")))
+                if (!IsUwpTileAsset(Path.GetFileName(f)))
+                    yield return f;
+    }
+
+    private static bool IsUwpTileAsset(string leaf) =>
+        leaf.Contains(".scale-", StringComparison.OrdinalIgnoreCase) ||
+        leaf.Contains(".targetsize-", StringComparison.OrdinalIgnoreCase) ||
+        leaf.StartsWith("StoreLogo", StringComparison.OrdinalIgnoreCase);
+
     internal static List<string> CopyMauiImageAssets(string mauiRoot, string outputDir)
     {
         var copied = new List<string>();
@@ -362,6 +482,21 @@ public static class MauiMigrator
                 {
                     // best-effort — missing assets still leave a Live placeholder
                 }
+            }
+        }
+
+        foreach (var file in XamarinHeadImages(mauiRoot))
+        {
+            var leaf = Path.GetFileName(file);
+            if (copied.Contains(leaf, StringComparer.OrdinalIgnoreCase)) continue;
+            try
+            {
+                File.Copy(file, Path.Combine(assetsDir, leaf), overwrite: true);
+                copied.Add(leaf);
+            }
+            catch
+            {
+                // best-effort — missing assets still leave a Live placeholder
             }
         }
 

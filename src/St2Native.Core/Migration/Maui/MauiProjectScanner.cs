@@ -34,18 +34,31 @@ public static class MauiProjectScanner
 
     public static MauiProjectInfo Scan(string mauiProjectDir)
     {
-        var fullRoot = Path.GetFullPath(mauiProjectDir);
-        if (!Directory.Exists(fullRoot))
-            throw new DirectoryNotFoundException($"MAUI project directory not found: {fullRoot}");
+        var requestedRoot = Path.GetFullPath(mauiProjectDir);
+        if (!Directory.Exists(requestedRoot))
+            throw new DirectoryNotFoundException($"MAUI project directory not found: {requestedRoot}");
+
+        // Xamarin.Forms platform heads (Foo.Android / Foo.iOS) hold no pages; the XAML lives in the
+        // shared project they reference, so migrate that instead.
+        var fullRoot = ResolveSharedPagesProject(requestedRoot) ?? requestedRoot;
 
         var project = new MauiProjectInfo
         {
             RootDirectory = fullRoot
         };
 
+        if (!string.Equals(fullRoot, requestedRoot, StringComparison.Ordinal))
+        {
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                Path.GetFileName(requestedRoot),
+                null,
+                "SharedProject",
+                $"'{Path.GetFileName(requestedRoot)}' has no XAML pages; migrating the referenced shared project '{Path.GetFileName(fullRoot)}' instead."));
+        }
+
         var csproj = Directory.GetFiles(fullRoot, "*.csproj", SearchOption.TopDirectoryOnly).FirstOrDefault()
-            ?? Directory.GetFiles(fullRoot, "*.csproj", SearchOption.AllDirectories)
-                .FirstOrDefault(f => !IsIgnoredPath(fullRoot, f));
+            ?? PickNestedCsproj(fullRoot);
 
         project.CsprojPath = csproj;
         project.ProjectName = csproj is not null
@@ -164,6 +177,8 @@ public static class MauiProjectScanner
             project.Pages.Add(parsed);
         }
 
+        NormalizeCustomControls(project, csFiles, xamlFiles);
+
         // Pair each page with its ViewModel.
         var vmByName = project.ViewModels
             .GroupBy(v => v.ClassName, StringComparer.OrdinalIgnoreCase)
@@ -189,8 +204,13 @@ public static class MauiProjectScanner
                     ? page.PageName[..^4]
                     : page.PageName;
 
+                var viewStem = page.PageName.EndsWith("View", StringComparison.Ordinal) && page.PageName.Length > 4
+                    ? page.PageName[..^4]
+                    : null;
+
                 if (vmByName.TryGetValue(stem + "ViewModel", out var convVm) ||
                     vmByName.TryGetValue(page.PageName + "ViewModel", out convVm) ||
+                    (viewStem is not null && vmByName.TryGetValue(viewStem + "ViewModel", out convVm)) ||
                     (project.Pages.Count == 1 && project.ViewModels.Count == 1 && (convVm = project.ViewModels[0]) is not null))
                 {
                     matched = convVm;
@@ -226,6 +246,8 @@ public static class MauiProjectScanner
         HarvestSharedDemoCatalog(project);
 
         // Resolve entry: prefer AppShell routes that have migrated XAML (code-only WelcomePage is skipped).
+        DetectEntryFromNavigationService(project, csFiles);
+        DetectMasterMenuPage(project, xamlFiles);
         ResolveEntryPage(project);
 
         // Visual style catalog + apply Style/StaticResource, then hoist Behaviors/Effects/VSM/Triggers to VM.
@@ -258,6 +280,7 @@ public static class MauiProjectScanner
                 $"Resource '{key}' was referenced but not found in App/Resources dictionaries."));
         }
 
+        MauiCssStyleSheetHoister.Apply(project);
         MauiControlTemplateHoister.Apply(project);
         MauiDataBindingHoister.Apply(project);
         foreach (var page in project.Pages)
@@ -275,6 +298,7 @@ public static class MauiProjectScanner
 
         MauiDataBindingHoister.ApplyAfterStyles(project);
         MauiLocalizationHoister.Apply(project);
+        ResolvePageNavigationOps(project);
         MauiInteractionHoister.Hoist(project);
         MauiTriggerParityHoister.Apply(project);
         MauiVideoHoister.Apply(project);
@@ -1155,7 +1179,553 @@ public static class MauiProjectScanner
             s.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
             s.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
             s.Equals(".vs", StringComparison.OrdinalIgnoreCase) ||
-            s.Equals("Generated", StringComparison.OrdinalIgnoreCase));
+            s.Equals("Generated", StringComparison.OrdinalIgnoreCase) ||
+            s.EndsWith("-TalkDSL", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Third-party Xamarin.Forms controls whose XAML surface matches a built-in control.
+    /// </summary>
+    private static readonly Dictionary<string, string> KnownControlAliases = new(StringComparer.Ordinal)
+    {
+        ["CachedImage"] = "Image",                // Xamarin.FFImageLoading.Forms
+        ["CarouselViewControl"] = "CarouselView", // CarouselView.FormsPlugin
+        ["ViewCell"] = "ContentView",             // Xamarin.Forms ListView cell wrapper
+    };
+
+    /// <summary>
+    /// Leaf controls an app subclass can be migrated as. Composite bases (ContentView, Grid,
+    /// StackLayout) are excluded: those subclasses build their UI in C#, so the base would render empty.
+    /// </summary>
+    private static readonly HashSet<string> LeafControlBases = new(StringComparer.Ordinal)
+    {
+        "Entry", "Editor", "SearchBar", "Label", "Button", "ImageButton", "Image", "Frame", "Border",
+        "ScrollView", "Slider", "Stepper", "Switch", "CheckBox", "DatePicker", "TimePicker", "Picker",
+        "ProgressBar", "ActivityIndicator", "WebView", "CollectionView", "ListView", "CarouselView", "BoxView",
+        "Map",
+    };
+
+    private static readonly Regex ClassBaseRegex = new(
+        @"\bclass\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>{]*>)?\s*:\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*(?<base>[A-Za-z_][A-Za-z0-9_]*)",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// Renames XAML nodes for third-party controls and app subclasses of leaf controls
+    /// (<c>ExtendedEntry : Entry</c>) to the control they wrap, so the emitter maps them to a widget
+    /// instead of a placeholder Label. Custom-only properties are kept and ignored like any unknown attribute.
+    /// </summary>
+    /// <summary>
+    /// Lower <see cref="PushPageOp"/> / <see cref="PopPageOp"/> to <c>#stack</c> writes when a
+    /// NavigationPage stack shell (<see cref="TalkDSLNavStackEmitter"/> /
+    /// <see cref="TalkDSLPushPopNavEmitter"/>) will be emitted; otherwise keep them as gaps.
+    /// </summary>
+    private static void ResolvePageNavigationOps(MauiProjectInfo project)
+    {
+        var hasStackShell = (project.UsesInsertPageNavigation || project.UsesPushPopNavigation) &&
+                            project.Pages.Count >= 2;
+        var lowered = 0;
+        foreach (var vm in project.ViewModels)
+        {
+            foreach (var cmd in vm.Commands)
+                lowered += ResolvePageNavigationOps(cmd.Operations, cmd, project, hasStackShell);
+        }
+
+        if (lowered > 0)
+        {
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                project.RootDirectory,
+                null,
+                "PageNavigation",
+                $"Lowered {lowered} NavigationService NavigateToAsync<TViewModel>/NavigateBackAsync call(s) to #stack push/pop.",
+                "Navigation parameters (NavigateToAsync<T>(arg)) are not passed; seed the target page's model keys in update:model: if it needs them."));
+        }
+    }
+
+    private static int ResolvePageNavigationOps(
+        List<MauiActionOp> ops,
+        MauiCommandInfo cmd,
+        MauiProjectInfo project,
+        bool hasStackShell)
+    {
+        var lowered = 0;
+        for (var i = 0; i < ops.Count; i++)
+        {
+            switch (ops[i])
+            {
+                case ConditionalMutationOp cond:
+                    lowered += ResolvePageNavigationOps(cond.ThenOps, cmd, project, hasStackShell);
+                    break;
+                case DelayCmdOp delay:
+                    lowered += ResolvePageNavigationOps(delay.FollowUpOps, cmd, project, hasStackShell);
+                    break;
+                case PushPageOp push:
+                {
+                    var page = hasStackShell ? FindPageForNavigationTarget(project, push.TargetType) : null;
+                    if (page is null)
+                    {
+                        ops[i] = UnsupportedNavigation(cmd, project, push.RawCSharp, push.Line,
+                            hasStackShell
+                                ? $"No migrated page for navigation target {push.TargetType}"
+                                : "Unsupported await expression");
+                        break;
+                    }
+                    var key = TalkDSLNavStackEmitter.PageKey(page.PageName);
+                    ops[i] = new SetPropertyOp("stack", $"((model at: #stack) addImmutable: #{key})");
+                    lowered++;
+                    break;
+                }
+                case PopPageOp pop:
+                {
+                    if (!hasStackShell)
+                    {
+                        ops[i] = UnsupportedNavigation(cmd, project, pop.RawCSharp, pop.Line, "Unsupported await expression");
+                        break;
+                    }
+                    ops[i] = new SetPropertyOp(
+                        "stack",
+                        "(((model at: #stack) size > 1) ifTrue: [ (model at: #stack) removeAtImmutable: ((model at: #stack) size) ] ifFalse: [ model at: #stack ])");
+                    lowered++;
+                    break;
+                }
+            }
+        }
+        return lowered;
+    }
+
+    private static UnsupportedStatementOp UnsupportedNavigation(
+        MauiCommandInfo cmd,
+        MauiProjectInfo project,
+        string raw,
+        int line,
+        string reason)
+    {
+        project.Diagnostics.Add(new MauiMigrationDiagnostic(
+            MauiDiagnosticSeverity.Gap,
+            cmd.SourceFile,
+            line,
+            cmd.MethodName,
+            $"{reason}: `{raw}`",
+            "Implement this transition manually in update:model: or wire a native service via talkdsl.interop.json."));
+        return new UnsupportedStatementOp(raw, reason, line);
+    }
+
+    /// <summary>
+    /// <c>BookingViewModel</c> → page whose BindingContext is that VM, else <c>BookingView</c> /
+    /// <c>BookingPage</c> / <c>Booking</c> (ViewModelLocator naming convention).
+    /// </summary>
+    private static MauiPageInfo? FindPageForNavigationTarget(MauiProjectInfo project, string targetType)
+    {
+        var byVm = project.Pages.FirstOrDefault(p =>
+            p.ViewModel is not null &&
+            p.ViewModel.ClassName.Equals(targetType, StringComparison.Ordinal));
+        if (byVm is not null) return byVm;
+
+        var stem = targetType.EndsWith("ViewModel", StringComparison.Ordinal)
+            ? targetType[..^"ViewModel".Length]
+            : targetType;
+        foreach (var candidate in new[] { stem + "View", stem + "Page", stem })
+        {
+            var page = project.Pages.FirstOrDefault(p =>
+                p.PageName.Equals(candidate, StringComparison.Ordinal));
+            if (page is not null) return page;
+        }
+        return null;
+    }
+
+    private static readonly Regex NavigationInitializeRegex = new(
+        @"Task\s+InitializeAsync\s*\(\s*\)\s*\{(?<body>(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// MVVM apps without App.MainPage pick their first page in
+    /// <c>NavigationService.InitializeAsync()</c> (eShop/SmartHotel); prefer the Login target,
+    /// which is what a fresh install shows.
+    /// </summary>
+    private static void DetectEntryFromNavigationService(MauiProjectInfo project, IReadOnlyList<string> csFiles)
+    {
+        if (project.ShellRoutePageNames.Count > 0 ||
+            (!string.IsNullOrWhiteSpace(project.EntryPageName) &&
+             project.Pages.Any(p => p.PageName.Equals(project.EntryPageName, StringComparison.OrdinalIgnoreCase))))
+            return;
+
+        foreach (var file in csFiles.Where(f => Path.GetFileNameWithoutExtension(f)
+                     .EndsWith("NavigationService", StringComparison.Ordinal)))
+        {
+            string text;
+            try { text = File.ReadAllText(file); }
+            catch { continue; }
+            var init = NavigationInitializeRegex.Match(text);
+            if (!init.Success) continue;
+            var pages = Regex.Matches(init.Groups["body"].Value, @"NavigateToAsync<(?<vm>\w+)>")
+                .Select(m => FindPageForNavigationTarget(project, m.Groups["vm"].Value))
+                .Where(p => p is not null)
+                .ToList();
+            var entry = pages.FirstOrDefault(p => p!.PageName.Contains("Login", StringComparison.Ordinal)) ??
+                        pages.FirstOrDefault();
+            if (entry is null) continue;
+            project.EntryPageName = entry.PageName;
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                Path.GetRelativePath(project.RootDirectory, file),
+                null,
+                "EntryPage",
+                $"Entry page {entry.PageName} taken from {Path.GetFileNameWithoutExtension(file)}.InitializeAsync()."));
+            return;
+        }
+    }
+
+    /// <summary>
+    /// Xamarin <c>MasterDetailPage.Master</c> / MAUI <c>FlyoutPage.Flyout</c> that is another
+    /// migrated page (e.g. <c>&lt;views:MenuView/&gt;</c>) → the stack shell's ☰ menu page.
+    /// </summary>
+    private static void DetectMasterMenuPage(MauiProjectInfo project, IReadOnlyList<string> xamlFiles)
+    {
+        foreach (var file in xamlFiles)
+        {
+            XDocument doc;
+            try { doc = XDocument.Load(file); }
+            catch { continue; }
+            var root = doc.Root;
+            if (root is null || root.Name.LocalName is not ("MasterDetailPage" or "FlyoutPage")) continue;
+            var slot = root.Elements().FirstOrDefault(e =>
+                e.Name.LocalName is "MasterDetailPage.Master" or "FlyoutPage.Flyout");
+            var menu = slot?.Elements().FirstOrDefault()?.Name.LocalName;
+            if (menu is null) continue;
+            var page = project.Pages.FirstOrDefault(p => p.PageName.Equals(menu, StringComparison.Ordinal));
+            if (page is null) continue;
+            project.MenuPageName = page.PageName;
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                Path.GetRelativePath(project.RootDirectory, file),
+                null,
+                "MasterDetailPage",
+                $"{root.Name.LocalName} menu {page.PageName} is reachable from a ☰ button on root stack pages."));
+            return;
+        }
+    }
+
+    private static void NormalizeCustomControls(
+        MauiProjectInfo project, IReadOnlyList<string> csFiles, IReadOnlyList<string> xamlFiles)
+    {
+        var xamlControls = new Dictionary<string, (string Path, string Rel)>(StringComparer.Ordinal);
+        foreach (var xamlFile in xamlFiles)
+        {
+            var rel = Path.GetRelativePath(project.RootDirectory, xamlFile);
+            var control = MauiXamlParser.ParseControl(xamlFile, rel, new List<MauiMigrationDiagnostic>());
+            if (control is not null)
+                xamlControls.TryAdd(control.Value.ClassName, (xamlFile, rel));
+        }
+
+        var bases = new Dictionary<string, string>(StringComparer.Ordinal);
+        var classFiles = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var bindables = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var file in csFiles)
+        {
+            string text;
+            try { text = File.ReadAllText(file); }
+            catch { continue; }
+            var fileProps = BindablePropertyRegex.Matches(text)
+                .Select(m => m.Groups["p"].Value)
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (Match m in ClassBaseRegex.Matches(text))
+            {
+                bases.TryAdd(m.Groups["name"].Value, m.Groups["base"].Value);
+                if (!classFiles.TryGetValue(m.Groups["name"].Value, out var files))
+                    classFiles[m.Groups["name"].Value] = files = new List<string>();
+                files.Add(file);
+                // Partial classes (Calendar.Selected.cs, Calendar.Weekdays.cs, …) spread bindables over files.
+                if (fileProps.Count == 0) continue;
+                if (bindables.TryGetValue(m.Groups["name"].Value, out var known))
+                    known.UnionWith(fileProps);
+                else
+                    bindables[m.Groups["name"].Value] = new HashSet<string>(fileProps, StringComparer.Ordinal);
+            }
+        }
+
+        string? Resolve(string element)
+        {
+            if (KnownControlAliases.TryGetValue(element, out var alias)) return alias;
+            var current = element;
+            for (var depth = 0; depth < 8 && bases.TryGetValue(current, out var baseName); depth++)
+            {
+                if (LeafControlBases.Contains(baseName)) return baseName;
+                if (KnownControlAliases.TryGetValue(baseName, out var baseAlias)) return baseAlias;
+                current = baseName;
+            }
+            return null;
+        }
+
+        var renamed = new Dictionary<string, (string Target, string File)>(StringComparer.Ordinal);
+        var byShape = new Dictionary<string, (string Target, string File)>(StringComparer.Ordinal);
+        var inlined = new Dictionary<string, string>(StringComparer.Ordinal);
+        var inlining = new Stack<string>();
+        void Visit(MauiXamlNode? node)
+        {
+            if (node is null) return;
+            var target = Resolve(node.ElementName);
+            if (target is not null)
+            {
+                renamed.TryAdd(node.ElementName, (target, node.SourceFile));
+                node.Attributes.TryAdd(MauiStyleCatalog.CustomTypeAttribute, node.ElementName);
+                node.ElementName = target;
+            }
+            else if (!xamlControls.ContainsKey(node.ElementName) &&
+                     bindables.TryGetValue(node.ElementName, out var props) &&
+                     ApplyControlShape(node, props) is { } shaped)
+            {
+                byShape.TryAdd(shaped.From, (shaped.To, node.SourceFile));
+            }
+            else if (classFiles.TryGetValue(node.ElementName, out var reflectedFiles) &&
+                     bindables.TryGetValue(node.ElementName, out var reflectedProps) &&
+                     TryReflectionInspectorBinding(reflectedFiles, node, reflectedProps) is { } inspected)
+            {
+                // Code-behind builds its UI from GetType().GetProperties() (not AOT-safe) → show the value.
+                project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                    MauiDiagnosticSeverity.Info,
+                    node.SourceFile,
+                    node.Line,
+                    node.ElementName,
+                    $"<{node.ElementName}> renders {inspected} through reflection (GetType().GetProperties()); migrated as a Label showing the bound value (Native AOT, no reflection)."));
+                var binding = node.Bindings[inspected];
+                node.ElementName = "Label";
+                node.Children.Clear();
+                node.Bindings.Clear();
+                node.Bindings["Text"] = binding;
+            }
+            else if (xamlControls.TryGetValue(node.ElementName, out var control) &&
+                     !inlining.Contains(node.ElementName))
+            {
+                // Re-parse per use so every instance owns its tree.
+                var parsed = MauiXamlParser.ParseControl(control.Path, control.Rel, project.Diagnostics);
+                if (parsed is not null)
+                {
+                    var name = node.ElementName;
+                    inlined.TryAdd(name, control.Rel);
+                    WireCodeBehindTapCommands(node, parsed.Value.Content, control.Path + ".cs");
+                    node.ElementName = "ContentView";
+                    node.Children.Clear();
+                    node.Children.Add(parsed.Value.Content);
+                    inlining.Push(name);
+                    Visit(parsed.Value.Content);
+                    inlining.Pop();
+                    return;
+                }
+            }
+            foreach (var child in node.Children) Visit(child);
+            Visit(node.ItemTemplate);
+            Visit(node.InvalidItemTemplate);
+            Visit(node.Header);
+            Visit(node.Footer);
+        }
+
+        foreach (var page in project.Pages)
+        {
+            Visit(page.RootContent);
+            Visit(page.FlyoutContent);
+            Visit(page.DetailContent);
+        }
+
+        foreach (var (name, (target, file)) in renamed)
+        {
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                file,
+                null,
+                "CustomControl",
+                $"Migrated <{name}> as <{target}> (its base control); properties specific to {name} are not carried over."));
+        }
+
+        foreach (var (name, (target, file)) in byShape)
+        {
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                file,
+                null,
+                "CustomControl",
+                $"Migrated <{name}> as <{target}> from its bindable properties; custom drawing and images of {name} are not carried over."));
+        }
+
+        foreach (var (name, rel) in inlined)
+        {
+            project.Diagnostics.Add(new MauiMigrationDiagnostic(
+                MauiDiagnosticSeverity.Info,
+                rel,
+                null,
+                "XamlControl",
+                $"Inlined the XAML of custom control <{name}> at each use; its code-behind logic is not carried over."));
+        }
+    }
+
+    private static readonly Regex BindablePropertyRegex = new(
+        @"BindableProperty\.Create\(\s*(?:propertyName:\s*)?(?:""(?<p>\w+)""|nameof\((?<p>\w+)\))",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// C# custom control with no leaf base: map by its BindableProperty surface
+    /// (ItemsSource → CollectionView, Minimum/Maximum/Value → Slider, bool Checked → Switch).
+    /// </summary>
+    private static string? TryReflectionInspectorBinding(
+        IEnumerable<string> classFiles, MauiXamlNode useSite, HashSet<string> bindableProps)
+    {
+        var usesReflection = classFiles.Any(f =>
+        {
+            try { return File.ReadAllText(f).Contains(".GetProperties(", StringComparison.Ordinal); }
+            catch { return false; }
+        });
+        if (!usesReflection) return null;
+        var bound = useSite.Bindings.Keys.Where(bindableProps.Contains).ToList();
+        return bound.Count == 1 ? bound[0] : null;
+    }
+
+    private static readonly Regex CodeBehindGestureTargetRegex = new(
+        @"(?<el>\w+)\.GestureRecognizers\.Add\(", RegexOptions.Compiled);
+
+    private static readonly Regex CodeBehindCommandExecuteRegex = new(
+        @"(?<cmd>\w+)\??\.Execute\(\s*BindingContext\s*\)", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Inlined XAML control whose code-behind adds a tap gesture to an <c>x:Name</c> element and
+    /// runs a bindable command with <c>BindingContext</c> (SmartHotel
+    /// <c>DeleteImage</c> → <c>DeleteCommand?.Execute(BindingContext)</c>): synthesize a
+    /// <c>TapGestureRecognizer</c> on that element bound to the use-site command, with the row
+    /// item as parameter.
+    /// </summary>
+    private static void WireCodeBehindTapCommands(MauiXamlNode useSite, MauiXamlNode content, string codeBehindPath)
+    {
+        if (useSite.Bindings.Count == 0 || !File.Exists(codeBehindPath)) return;
+        string text;
+        try { text = File.ReadAllText(codeBehindPath); }
+        catch { return; }
+        var targets = CodeBehindGestureTargetRegex.Matches(text).Select(m => m.Groups["el"].Value).Distinct().ToList();
+        var commands = CodeBehindCommandExecuteRegex.Matches(text).Select(m => m.Groups["cmd"].Value).Distinct().ToList();
+        if (targets.Count != 1 || commands.Count != 1 ||
+            !useSite.Bindings.TryGetValue(commands[0], out var commandBinding) ||
+            string.IsNullOrWhiteSpace(commandBinding.Path))
+            return;
+
+        static MauiXamlNode? FindNamed(MauiXamlNode node, string name)
+        {
+            if (node.Attributes.TryGetValue("Name", out var n) && n == name) return node;
+            foreach (var child in node.Children)
+                if (FindNamed(child, name) is { } hit) return hit;
+            return null;
+        }
+
+        var target = FindNamed(content, targets[0]);
+        if (target is null) return;
+        var commandPath = commandBinding.Path.StartsWith("BindingContext.", StringComparison.Ordinal)
+            ? commandBinding.Path["BindingContext.".Length..]
+            : commandBinding.Path;
+        var tap = new MauiXamlNode
+        {
+            ElementName = "TapGestureRecognizer",
+            SourceFile = target.SourceFile,
+            Line = target.Line
+        };
+        tap.Bindings["Command"] = new MauiBinding(commandPath, null, null, $"{{Binding {commandPath}}}");
+        tap.Bindings["CommandParameter"] = new MauiBinding(".", null, null, "{Binding .}");
+        var recognizers = new MauiXamlNode
+        {
+            ElementName = target.ElementName + ".GestureRecognizers",
+            SourceFile = target.SourceFile,
+            Line = target.Line
+        };
+        recognizers.Children.Add(tap);
+        target.Children.Add(recognizers);
+    }
+
+    private static (string From, string To)? ApplyControlShape(MauiXamlNode node, HashSet<string> props)
+    {
+        var from = node.ElementName;
+        if (props.Contains("SelectedDates") &&
+            (props.Contains("SelectRange") || props.Contains("MultiSelectDates")))
+        {
+            // Range calendar → check-in / check-out DatePicker pair; drop image/property-element children.
+            node.ElementName = "DateRangePicker";
+            node.Children.Clear();
+            return (from, "DateRangePicker");
+        }
+        if (props.Contains("Rating") &&
+            (props.Contains("ImageFullStar") || props.Contains("ImageEmptyStar") || props.Contains("MaxRating")))
+        {
+            node.ElementName = "StarRating";
+            return (from, "StarRating");
+        }
+        if (props.Contains("ItemsSource"))
+        {
+            node.ElementName = "CollectionView";
+            var orientation = node.Attributes.GetValueOrDefault("ListOrientation")
+                              ?? node.Attributes.GetValueOrDefault("Orientation");
+            if (string.Equals(orientation, "Horizontal", StringComparison.OrdinalIgnoreCase))
+                node.Attributes["ItemsLayoutOrientation"] = "Horizontal";
+            return (from, "CollectionView");
+        }
+        if (props.Contains("Minimum") && props.Contains("Maximum") && props.Contains("Value"))
+        {
+            node.ElementName = "Slider";
+            return (from, "Slider");
+        }
+        if (props.Contains("Checked") && !props.Contains("IsToggled"))
+        {
+            node.ElementName = "Switch";
+            if (node.Bindings.Remove("Checked", out var checkedBinding))
+                node.Bindings["IsToggled"] = checkedBinding;
+            if (node.Attributes.Remove("Checked", out var checkedValue))
+                node.Attributes["IsToggled"] = checkedValue;
+            return (from, "Switch");
+        }
+        return null;
+    }
+
+    private static int CountPageXaml(string dir)
+    {
+        if (!Directory.Exists(dir)) return 0;
+        return Directory.GetFiles(dir, "*.xaml", SearchOption.AllDirectories)
+            .Count(f => !IsIgnoredPath(dir, f) &&
+                        !Path.GetFileName(f).Equals("App.xaml", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// When <paramref name="root"/> has no XAML pages, returns the directory of a referenced
+    /// project (ProjectReference) that does, preferring the one with the most pages.
+    /// </summary>
+    internal static string? ResolveSharedPagesProject(string root)
+    {
+        if (CountPageXaml(root) > 0) return null;
+
+        var best = (Dir: (string?)null, Count: 0);
+        foreach (var csproj in Directory.GetFiles(root, "*.csproj", SearchOption.TopDirectoryOnly))
+        {
+            XDocument doc;
+            try { doc = XDocument.Load(csproj); }
+            catch { continue; }
+
+            foreach (var reference in doc.Descendants().Where(e => e.Name.LocalName == "ProjectReference"))
+            {
+                var include = reference.Attribute("Include")?.Value;
+                if (string.IsNullOrWhiteSpace(include)) continue;
+                var refPath = Path.GetFullPath(Path.Combine(root, include.Replace('\\', Path.DirectorySeparatorChar)));
+                var refDir = Path.GetDirectoryName(refPath);
+                if (refDir is null) continue;
+                var count = CountPageXaml(refDir);
+                if (count > best.Count)
+                    best = (refDir, count);
+            }
+        }
+        return best.Dir;
+    }
+
+    /// <summary>Among nested projects, prefer the one holding the XAML pages (the shared Forms project).</summary>
+    private static string? PickNestedCsproj(string root)
+    {
+        var candidates = Directory.GetFiles(root, "*.csproj", SearchOption.AllDirectories)
+            .Where(f => !IsIgnoredPath(root, f))
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return candidates
+            .OrderByDescending(f => CountPageXaml(Path.GetDirectoryName(f)!))
+            .FirstOrDefault();
     }
 
     private static bool IsInPlatformsDir(string root, string filePath)

@@ -215,8 +215,7 @@ public sealed class MauiStyleCatalog
             {
                 if (!ResolvedKeys.Contains(styleKey, StringComparer.OrdinalIgnoreCase))
                     ResolvedKeys.Add(styleKey);
-                var implicitTarget = NormalizeTargetType(node.ElementName);
-                if (TryGetImplicitStyle(implicitTarget, out var implicitBeforeKeyed))
+                if (TryGetImplicitStyleFor(node, out var implicitBeforeKeyed))
                     ApplyStyleSetters(node, implicitBeforeKeyed, diagnostics, inlineKeys);
                 ApplyStyleSetters(node, style, diagnostics, inlineKeys);
                 // Keep Style through the second catalog pass. Removing it here made that
@@ -235,7 +234,7 @@ public sealed class MauiStyleCatalog
                     $"Style '{styleRef}' was not found in ResourceDictionaries; visual setters omitted."));
             }
         }
-        else if (TryGetImplicitStyle(NormalizeTargetType(node.ElementName), out var implicitStyle))
+        else if (TryGetImplicitStyleFor(node, out var implicitStyle))
         {
             ApplyStyleSetters(node, implicitStyle, diagnostics);
         }
@@ -636,6 +635,10 @@ public sealed class MauiStyleCatalog
             value = (el.Value ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(value))
                 value = el.Attribute("Default")?.Value?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(value) &&
+                local.Equals("OnPlatform", StringComparison.Ordinal) &&
+                OnPlatformResolver.TryResolveElementIntent(el, out var platformValue))
+                value = platformValue;
             return !string.IsNullOrWhiteSpace(value);
         }
 
@@ -776,11 +779,25 @@ public sealed class MauiStyleCatalog
         }
         var lastDot = t.LastIndexOf('.');
         if (lastDot >= 0) t = t[(lastDot + 1)..];
+        var colon = t.LastIndexOf(':');
+        if (colon >= 0) t = t[(colon + 1)..];
         return NormalizeTargetType(t);
     }
 
     private static string NormalizeTargetType(string name)
         => name.Trim();
+
+    /// <summary>Original custom control type, kept when the scanner renames it to its base control.</summary>
+    public const string CustomTypeAttribute = "ssCustomType";
+
+    /// <summary>XAML implicit styles match the exact type, so a custom control's own style wins over its base's.</summary>
+    private bool TryGetImplicitStyleFor(MauiXamlNode node, out MauiStyleInfo style)
+    {
+        if (node.Attributes.TryGetValue(CustomTypeAttribute, out var customType) &&
+            TryGetImplicitStyle(NormalizeTargetType(customType), out style))
+            return true;
+        return TryGetImplicitStyle(NormalizeTargetType(node.ElementName), out style);
+    }
 
     private static bool IsIgnoredPath(string root, string filePath)
     {

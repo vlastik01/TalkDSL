@@ -352,11 +352,16 @@ public class SmalltalkWorkspace
         var kotlinDir = Path.Combine(baseOut, "Kotlin");
         var csharpDir = Path.Combine(baseOut, "CSharp");
         var desktopDir = Path.Combine(baseOut, "CSharpDesktop");
+        // Projects.st #targets without #csharpDesktop = Native AOT / native only (no JIT .NET runtime host).
+        var emitDesktop = resolved?.Definition.Targets.Contains("csharpDesktop", StringComparer.Ordinal) ?? true;
 
         Directory.CreateDirectory(swiftDir);
         Directory.CreateDirectory(kotlinDir);
         Directory.CreateDirectory(csharpDir);
-        Directory.CreateDirectory(desktopDir);
+        if (emitDesktop)
+            Directory.CreateDirectory(desktopDir);
+        else if (Directory.Exists(desktopDir))
+            Directory.Delete(desktopDir, recursive: true);
 
         var swiftEmitter = new SwiftEmitter(Mapper, EmissionMode, StandaloneArchitecture);
         var kotlinEmitter = new KotlinEmitter(Mapper, EmissionMode, StandaloneArchitecture);
@@ -364,7 +369,8 @@ public class SmalltalkWorkspace
         var desktopEmitter = new CSharpDesktopEmitter(Mapper, EmissionMode);
         var iosSwiftBridges = CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "iOS"), "*.swift", swiftDir);
         CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "Windows"), "*.cs", csharpDir);
-        CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "Windows"), "*.cs", desktopDir);
+        if (emitDesktop)
+            CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "Windows"), "*.cs", desktopDir);
 
         var swiftFiles = EmissionModeHelpers.IsStandalone(EmissionMode)
             ? swiftEmitter.EmitFiles(targetClasses, targetMethods, resolved)
@@ -481,9 +487,12 @@ public class SmalltalkWorkspace
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.csproj"), csharpEmitter.EmitCsproj(resolved));
         File.WriteAllText(Path.Combine(csharpDir, "Program.cs"), csharpEmitter.EmitProgramCs(targetClasses, resolved));
 
-        File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.g.cs"), desktopEmitter.Emit(targetClasses, targetMethods, resolved));
-        File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.csproj"), desktopEmitter.EmitCsproj(resolved));
-        File.WriteAllText(Path.Combine(desktopDir, "TalkDSLDesktopRuntime.cs"), desktopEmitter.EmitDesktopRuntime(targetClasses, resolved));
+        if (emitDesktop)
+        {
+            File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.g.cs"), desktopEmitter.Emit(targetClasses, targetMethods, resolved));
+            File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.csproj"), desktopEmitter.EmitCsproj(resolved));
+            File.WriteAllText(Path.Combine(desktopDir, "TalkDSLDesktopRuntime.cs"), desktopEmitter.EmitDesktopRuntime(targetClasses, resolved));
+        }
 
         if (resolved is not null && resolved.ResolvedAssets.Count > 0)
         {
@@ -496,7 +505,8 @@ public class SmalltalkWorkspace
             Directory.CreateDirectory(fontDir);
             foreach (var stale in Directory.GetFiles(drawableDir))
             {
-                if (!IsAndroidDrawableExtension(Path.GetExtension(stale)))
+                if (!IsAndroidDrawableExtension(Path.GetExtension(stale)) ||
+                    !IsValidAndroidResourceName(Path.GetFileNameWithoutExtension(stale)))
                     File.Delete(stale);
             }
             foreach (var asset in resolved.ResolvedAssets)
@@ -514,7 +524,8 @@ public class SmalltalkWorkspace
                         leaf.ToLowerInvariant()
                             .Select(ch => char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_'))
                         + ext.ToLowerInvariant();
-                    File.Copy(srcFile, Path.Combine(drawableDir, drawableName), overwrite: true);
+                    if (IsValidAndroidResourceName(Path.GetFileNameWithoutExtension(drawableName)))
+                        File.Copy(srcFile, Path.Combine(drawableDir, drawableName), overwrite: true);
                 }
                 else if (ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase)
                          || ext.Equals(".otf", StringComparison.OrdinalIgnoreCase))
@@ -551,7 +562,8 @@ public class SmalltalkWorkspace
             {
                 var bucket = Path.GetFileName(subDir);
                 CopyAssetDirectoryClean(subDir, Path.Combine(androidAssetsRoot, bucket));
-                CopyAssetDirectoryClean(subDir, Path.Combine(desktopAssetsRoot, bucket));
+                if (emitDesktop)
+                    CopyAssetDirectoryClean(subDir, Path.Combine(desktopAssetsRoot, bucket));
                 CopyAssetDirectoryClean(subDir, Path.Combine(resourcesRoot, bucket));
             }
         }
@@ -625,6 +637,20 @@ public class SmalltalkWorkspace
             File.Copy(src, Path.Combine(fontDir, destName + ext.ToLowerInvariant()), overwrite: true);
         }
     }
+
+    private static readonly HashSet<string> JavaKeywords = new(StringComparer.Ordinal)
+    {
+        "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",
+        "continue", "default", "do", "double", "else", "enum", "extends", "final", "finally", "float",
+        "for", "goto", "if", "implements", "import", "instanceof", "int", "interface", "long", "native",
+        "new", "package", "private", "protected", "public", "return", "short", "static", "strictfp",
+        "super", "switch", "synchronized", "this", "throw", "throws", "transient", "try", "void",
+        "volatile", "while", "true", "false", "null"
+    };
+
+    /// <summary>aapt rejects resource names that are Java keywords or don't start with a letter.</summary>
+    private static bool IsValidAndroidResourceName(string name) =>
+        name.Length > 0 && char.IsAsciiLetterLower(name[0]) && !JavaKeywords.Contains(name);
 
     private static bool IsAndroidDrawableExtension(string ext) =>
         ext.Equals(".png", StringComparison.OrdinalIgnoreCase)

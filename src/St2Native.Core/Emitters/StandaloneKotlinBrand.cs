@@ -29,6 +29,7 @@ internal static class StandaloneKotlinBrand
         ("TalkDSLTask", "AppTask"),
         ("TalkDSLTransition", "ModelTransition"),
         ("TalkDSLHttp", "HttpBridge"),
+        ("TalkDSLLauncher", "UrlLauncher"),
         ("TalkDSLAsyncPools", "AsyncPools"),
         ("TalkDSLOption", "Opt"),
         ("TalkDSLResult", "Res"),

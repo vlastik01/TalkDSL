@@ -116,7 +116,10 @@ public class CSharpEmitter
                     m.Parameters.ToHashSet(StringComparer.Ordinal),
                     m.Temporaries.ToHashSet(StringComparer.Ordinal),
                     _mode,
-                    _releaseMessages);
+                    _releaseMessages)
+                {
+                    ClassSideOwner = m.IsClassSide ? cls.Name : null
+                };
 
                 var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
                 if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
@@ -148,6 +151,7 @@ public class CSharpEmitter
         sb.AppendLine("    <Nullable>enable</Nullable>");
         sb.AppendLine("    <ImplicitUsings>enable</ImplicitUsings>");
         sb.AppendLine("    <IsAotCompatible>true</IsAotCompatible>");
+        sb.AppendLine("    <PublishAot>true</PublishAot>");
         sb.AppendLine("  </PropertyGroup>");
         sb.AppendLine("</Project>");
         return sb.ToString();

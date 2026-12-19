@@ -26,20 +26,59 @@ public class StBlock
     public string Body { get; }
     public Dictionary<string, object?> CapturedEnv { get; }
     private readonly SmalltalkInterpreter _interpreter;
+    /// <summary>Defining scope; outer temps are shared with it so <c>x := …</c> inside the block is visible after it.</summary>
+    private readonly Dictionary<string, object?>? _outerEnv;
 
     public StBlock(List<string> parameters, string body, Dictionary<string, object?> capturedEnv, SmalltalkInterpreter interpreter)
     {
         Parameters = parameters;
         Body = body;
         CapturedEnv = new Dictionary<string, object?>(capturedEnv);
+        _outerEnv = capturedEnv;
         _interpreter = interpreter;
     }
 
     public virtual object? Value(params object?[] args)
     {
         var env = new Dictionary<string, object?>(CapturedEnv);
+        if (_outerEnv is not null)
+        {
+            foreach (var key in CapturedEnv.Keys)
+            {
+                if (_outerEnv.TryGetValue(key, out var current))
+                    env[key] = current;
+            }
+        }
+        var entryValues = new Dictionary<string, object?>(env);
         for (int i = 0; i < Parameters.Count && i < args.Length; i++)
             env[Parameters[i]] = args[i];
+        try
+        {
+            return EvalWithFrame(env);
+        }
+        finally
+        {
+            WriteBackOuterTemps(env, entryValues);
+        }
+    }
+
+    private void WriteBackOuterTemps(Dictionary<string, object?> env, Dictionary<string, object?> entryValues)
+    {
+        if (_outerEnv is null)
+            return;
+        foreach (var (key, before) in entryValues)
+        {
+            if (key == "self" || Parameters.Contains(key))
+                continue;
+            if (!env.TryGetValue(key, out var after) || ReferenceEquals(before, after) || Equals(before, after))
+                continue;
+            _outerEnv[key] = after;
+            CapturedEnv[key] = after;
+        }
+    }
+
+    private object? EvalWithFrame(Dictionary<string, object?> env)
+    {
         var paramSig = Parameters.Count > 0
             ? $"[{string.Join(" ", Parameters.Select(p => ":" + p))} | ...]"
             : "[ ... ]";
@@ -731,6 +770,13 @@ public class SmalltalkInterpreter
                 return MauiNamedColorSupport.CatalogAsList();
             if (selector == "currentUiCultureNativeName")
                 return System.Globalization.CultureInfo.CurrentUICulture.NativeName;
+            if (selector == "currentUiLanguage")
+                return System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            if (selector == "currentPlatform")
+                return OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsWindows() ? "windows" : "linux";
+            // Live is the desktop idiom (MAUI Mac Catalyst); matches OnIdiomResolver in the browser.
+            if (selector == "currentIdiom")
+                return "desktop";
             if (selector == "nowDateTimeDisplay")
                 return DateTime.Now.ToString(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
             if (selector == "nowDateTimeTicks")
@@ -1640,6 +1686,15 @@ public class SmalltalkInterpreter
                     args.ElementAtOrDefault(1),
                     args.ElementAtOrDefault(2)?.ToString() ?? string.Empty,
                     Debugger.CaptureOriginSummary()),
+                _ => null
+            };
+        }
+
+        if (name == "Launcher")
+        {
+            return selector switch
+            {
+                "openUrl:" => StTask.OpenUrl(args.ElementAtOrDefault(0)?.ToString() ?? string.Empty),
                 _ => null
             };
         }

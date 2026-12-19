@@ -156,6 +156,22 @@ public static class KotlinAndroidEmitter
             @"val httpClient: HttpClient = HttpClient\.newBuilder\(\)[\s\S]*?\.build\(\)\n",
             "");
 
+        // Launcher: Intent.ACTION_VIEW from the host context instead of a desktop `open` process.
+        if (System.Text.RegularExpressions.Regex.IsMatch(
+                s, @"object TalkDSLLauncher \{[\s\S]*?\n\}\n\nobject TalkDSLHttp"))
+        {
+            s = RegexReplace(s,
+                @"object TalkDSLLauncher \{[\s\S]*?\n\}\n\nobject TalkDSLHttp",
+                AndroidLauncherObject + "\n\nobject TalkDSLHttp");
+        }
+        else if (System.Text.RegularExpressions.Regex.IsMatch(
+                     s, @"object UrlLauncher \{[\s\S]*?\n\}\n\nobject HttpBridge"))
+        {
+            s = RegexReplace(s,
+                @"object UrlLauncher \{[\s\S]*?\n\}\n\nobject HttpBridge",
+                StandaloneKotlinBrand.Scrub(AndroidLauncherObject, projectName) + "\n\nobject HttpBridge");
+        }
+
         // Replace HTTP object (TalkDSL or Standalone-scrubbed names).
         if (System.Text.RegularExpressions.Regex.IsMatch(
                 s, @"object TalkDSLHttp \{[\s\S]*?\n\}\n\nsealed class TalkDSLCmd"))
@@ -233,6 +249,22 @@ public static class KotlinAndroidEmitter
     private static string RegexReplace(string input, string pattern, string replacement)
         => System.Text.RegularExpressions.Regex.Replace(input, pattern, replacement,
             System.Text.RegularExpressions.RegexOptions.Multiline);
+
+    private const string AndroidLauncherObject =
+@"object TalkDSLLauncher {
+    fun openUrl(urlObj: Any?): TalkDSLTask {
+        val url = ssAsString(urlObj)
+        val ctx = TalkDSLAndroid.hostContext ?: return TalkDSLTask.rejected(""No Android host context"")
+        return try {
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(intent)
+            TalkDSLTask.resolved(true)
+        } catch (ex: Throwable) {
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
+        }
+    }
+}";
 
     private const string AndroidHttpObject =
 @"object TalkDSLHttp {

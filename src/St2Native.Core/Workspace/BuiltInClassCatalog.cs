@@ -363,6 +363,20 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "Launcher",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "Hands a URL to the OS (browser, skype:, mailto:, tel:) — MAUI Launcher.OpenAsync / Xamarin Device.OpenUri. Returns a Task resolving to true.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("Launcher", "openUrl:", "launching", isClassSide: true,
+                    "\"Open urlString with the platform handler (Intent.ACTION_VIEW / UIApplication.open / NSWorkspace / shell). Returns a Task resolving to true.\"\n    <primitive: #openUrl>\n    ^ self",
+                    "urlString")
+            }),
+
+        new(
             Name: "FolderPicker",
             SuperclassName: "SmalltalkObject",
             PackageName: AsyncPackage,

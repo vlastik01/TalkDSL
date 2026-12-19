@@ -100,6 +100,23 @@ public sealed class StTask
         return new StTask(task, cts, "Task run:", origin);
     }
 
+    /// <summary>Hands <paramref name="url"/> to the OS (browser, skype:, mailto:, …); resolves true once launched.</summary>
+    public static StTask OpenUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out _))
+            return Rejected($"Invalid URL: {url}");
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            return Resolved(true);
+        }
+        catch (Exception ex)
+        {
+            return Rejected(ex.Message);
+        }
+    }
+
     public static StTask HttpGet(string url, string? originSummary = null, CancellationToken externalToken = default)
     {
         var cts = externalToken.CanBeCanceled

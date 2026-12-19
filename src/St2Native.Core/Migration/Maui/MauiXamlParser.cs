@@ -219,6 +219,45 @@ public static class MauiXamlParser
         return localName.EndsWith("Page", StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Parses a XAML-defined reusable control (x:Class root that is not a page, e.g. a ContentView,
+    /// ViewCell or Grid item template). Returns the control's class name and its visual tree:
+    /// the root's content for ContentView / ViewCell, otherwise the root element itself.
+    /// </summary>
+    public static (string ClassName, MauiXamlNode Content)? ParseControl(
+        string xamlPath,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        XDocument doc;
+        try { doc = XDocument.Load(xamlPath, LoadOptions.SetLineInfo); }
+        catch { return null; }
+
+        var root = doc.Root;
+        if (root is null) return null;
+        var rootName = root.Name.LocalName;
+        if (IsMigratablePageRoot(rootName) ||
+            rootName is "FlyoutPage" or "Shell" or "ResourceDictionary" or "Application")
+            return null;
+
+        var xClass = root.Attributes().FirstOrDefault(a => a.Name.LocalName == "Class")?.Value;
+        if (string.IsNullOrWhiteSpace(xClass)) return null;
+        var className = xClass.Split('.').Last();
+
+        if (rootName is "ContentView" or "ViewCell")
+        {
+            var content = root.Elements().FirstOrDefault(e =>
+                              e.Name.LocalName.EndsWith(".Content", StringComparison.Ordinal) ||
+                              e.Name.LocalName.EndsWith(".View", StringComparison.Ordinal))
+                          ?.Elements().FirstOrDefault()
+                          ?? root.Elements().FirstOrDefault(e => !e.Name.LocalName.Contains('.'));
+            if (content is null) return null;
+            return (className, ParseElement(content, relativePath, diagnostics));
+        }
+
+        return (className, ParseElement(root, relativePath, diagnostics));
+    }
+
     private static MauiPageInfo ParseFlyoutPage(
         XElement root,
         string xamlPath,
@@ -509,6 +548,14 @@ public static class MauiXamlParser
             if (childName.Contains('.'))
             {
                 var propName = childName[(childName.IndexOf('.') + 1)..];
+                // <Image.Source><OnPlatform x:TypeArguments="ImageSource"><On Platform="Android, iOS" Value="…"/>
+                if (child.Elements().Count() == 1 &&
+                    child.Elements().First().Name.LocalName == "OnPlatform" &&
+                    OnPlatformResolver.TryResolveElementIntent(child.Elements().First(), out var platformValue))
+                {
+                    node.Attributes[propName] = platformValue;
+                    continue;
+                }
                 if (propName.Equals("ItemTemplate", StringComparison.OrdinalIgnoreCase))
                 {
                     node.HasItemTemplate = true;

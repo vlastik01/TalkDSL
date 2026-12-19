@@ -258,6 +258,15 @@ public sealed record UnsupportedStatementOp(string RawCSharp, string Reason, int
 
 public sealed record NativeChromeOp(string RouteExpr) : MauiActionOp;
 
+/// <summary>
+/// MVVM <c>NavigationService.NavigateToAsync&lt;TViewModel&gt;()</c> (eShop/SmartHotel style).
+/// <see cref="MauiProjectScanner"/> resolves it to a <c>#stack</c> push once pages are known.
+/// </summary>
+public sealed record PushPageOp(string TargetType, string RawCSharp, int Line) : MauiActionOp;
+
+/// <summary>MVVM <c>NavigationService.NavigateBackAsync()</c> / <c>Navigation.PopAsync()</c> inside a command.</summary>
+public sealed record PopPageOp(string RawCSharp, int Line) : MauiActionOp;
+
 /// <summary>Host plays the widget registered under <see cref="AnimationKey"/> via <c>Cmd animate:</c>.</summary>
 public sealed record AnimateCmdOp(string AnimationKey) : MauiActionOp;
 
@@ -443,6 +452,12 @@ public sealed class MauiProjectInfo
     /// <summary>MAUI <c>Navigation.PushAsync</c> / <c>PopAsync</c> hierarchical stack (not InsertPageBefore).</summary>
     public bool UsesPushPopNavigation { get; set; }
 
+    /// <summary>Page in a <c>MasterDetailPage.Master</c> / <c>FlyoutPage.Flyout</c> slot (e.g. MenuView).</summary>
+    public string? MenuPageName { get; set; }
+
+    /// <summary>Resx strings referenced by migrated views, by culture ("" is neutral) then key.</summary>
+    public SortedDictionary<string, SortedDictionary<string, string>> LocalizedStrings { get; } = new(StringComparer.Ordinal);
+
     /// <summary>MAUI <c>PushModalAsync</c> full-page modal (not a centered popup).</summary>
     public bool UsesModalNavigation { get; set; }
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
@@ -589,6 +604,90 @@ internal static class MauiNaming
         return baseName;
     }
 
+    /// <summary>
+    /// Intent markers let hoisters keep meaning in attribute strings until emission:
+    /// a localized resx key or a per-platform value. <see cref="EscapeSmalltalkString"/>
+    /// expands them into TalkDSL expressions, so every <c>text:</c> / <c>fontFamily:</c> /
+    /// <c>margin:</c> path emits the intent without knowing about it.
+    /// </summary>
+    public const char IntentOpen = '\uE000';
+    public const char IntentClose = '\uE001';
+    private const char IntentSep = '\u001F';
+
+    public const string LocalizedStringsClass = "LocalizedStrings";
+
+    public static string LocalizedMarker(string key, string? format) =>
+        $"{IntentOpen}l{IntentSep}{key}{IntentSep}{format}{IntentClose}";
+
+    /// <summary>Platforms are <c>android</c>, <c>ios</c>, <c>windows</c>, and <c>default</c>.</summary>
+    public static string PlatformMarker(IEnumerable<(string Platform, string Value)> values) =>
+        $"{IntentOpen}p{IntentSep}{string.Join(IntentSep, values.SelectMany(v => new[] { v.Platform, v.Value }))}{IntentClose}";
+
+    public static bool HasIntent(string? value) => value is not null && value.Contains(IntentOpen);
+
     public static string EscapeSmalltalkString(string value)
-        => "'" + value.Replace("'", "''") + "'";
+    {
+        if (!HasIntent(value))
+            return Quote(value);
+
+        var parts = new List<string>();
+        var i = 0;
+        while (i < value.Length)
+        {
+            var open = value.IndexOf(IntentOpen, i);
+            var close = open < 0 ? -1 : value.IndexOf(IntentClose, open);
+            if (open < 0 || close < 0)
+            {
+                parts.Add(Quote(value[i..]));
+                break;
+            }
+            if (open > i)
+                parts.Add(Quote(value[i..open]));
+            parts.Add(IntentExpression(value[(open + 1)..close]));
+            i = close + 1;
+        }
+        return parts.Count == 1 ? parts[0] : "(" + string.Join(" , ", parts) + ")";
+    }
+
+    private static string Quote(string value) => "'" + value.Replace("'", "''") + "'";
+
+    private static string IntentExpression(string body)
+    {
+        var fields = body.Split(IntentSep);
+        if (fields[0] == "l" && fields.Length >= 2)
+        {
+            var lookup = $"({LocalizedStringsClass} localized: #{fields[1]})";
+            var format = fields.Length > 2 ? fields[2] : "";
+            if (format.Length == 0 || !format.Contains("{0}", StringComparison.Ordinal))
+                return lookup;
+            var pieces = format.Split("{0}");
+            var exprs = new List<string>();
+            for (var p = 0; p < pieces.Length; p++)
+            {
+                if (pieces[p].Length > 0) exprs.Add(Quote(pieces[p]));
+                if (p < pieces.Length - 1) exprs.Add(lookup);
+            }
+            return "(" + string.Join(" , ", exprs) + ")";
+        }
+
+        if (fields[0] == "p")
+        {
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var f = 1; f + 1 < fields.Length; f += 2)
+                values.TryAdd(fields[f], fields[f + 1]);
+            var fallback = values.GetValueOrDefault("default")
+                           ?? values.GetValueOrDefault("android")
+                           ?? values.GetValueOrDefault("ios")
+                           ?? values.Values.FirstOrDefault() ?? "";
+            var expr = EscapeSmalltalkString(fallback);
+            foreach (var platform in new[] { "windows", "android", "ios" })
+            {
+                if (!values.TryGetValue(platform, out var v) || v == fallback) continue;
+                expr = $"((('' currentPlatform) = '{platform}') ifTrue: [ {EscapeSmalltalkString(v)} ] ifFalse: [ {expr} ])";
+            }
+            return expr;
+        }
+
+        return Quote(body);
+    }
 }

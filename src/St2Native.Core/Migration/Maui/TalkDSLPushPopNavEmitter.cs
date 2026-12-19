@@ -156,7 +156,10 @@ internal static class TalkDSLPushPopNavEmitter
         appSb.AppendLine("        yourself");
         appSb.AppendLine("]");
         appSb.AppendLine();
-        EmitNavBar(appSb, shellName, pages);
+        var menuKey = string.IsNullOrWhiteSpace(project.MenuPageName)
+            ? null
+            : TalkDSLNavStackEmitter.PageKey(project.MenuPageName);
+        EmitNavBar(appSb, shellName, pages, menuKey, entryKey);
         EmitForwardPage(appSb, shellName, pages);
 
         entryClassName = shellName;
@@ -182,7 +185,9 @@ internal static class TalkDSLPushPopNavEmitter
     private static void EmitNavBar(
         StringBuilder appSb,
         string shellName,
-        List<(MauiPageInfo Page, string Key, string Title, bool HideBar)> pages)
+        List<(MauiPageInfo Page, string Key, string Title, bool HideBar)> pages,
+        string? menuKey,
+        string entryKey)
     {
         appSb.AppendLine($"{shellName} >> navBar: model dispatch: dispatch [");
         appSb.AppendLine("    <protocol: 'ui-views'>");
@@ -222,7 +227,25 @@ internal static class TalkDSLPushPopNavEmitter
         appSb.AppendLine("                horizontalSpacing: 0;");
         appSb.AppendLine("                verticalSpacing: 0;");
         appSb.AppendLine("                backgroundColor: '#F6F5FA';");
-        appSb.AppendLine("                add: (Card new width: 16; height: 44; padding: 0; borderThickness: 0; backgroundColor: '#F6F5FA'; dock: #left; yourself);");
+        if (menuKey is null)
+        {
+            appSb.AppendLine("                add: (Card new width: 16; height: 44; padding: 0; borderThickness: 0; backgroundColor: '#F6F5FA'; dock: #left; yourself);");
+        }
+        else
+        {
+            // MasterDetailPage.Master / FlyoutPage.Flyout page opens from ☰ on root pages.
+            appSb.AppendLine($"                add: ((((page asString) = '{menuKey}') or: [ (page asString) = '{entryKey}' ])");
+            appSb.AppendLine("                    ifTrue: [ Card new width: 44; height: 44; padding: 0; borderThickness: 0; backgroundColor: '#F6F5FA'; dock: #left; yourself ]");
+            appSb.AppendLine("                    ifFalse: [ Label new");
+            appSb.AppendLine("                        text: '☰';");
+            appSb.AppendLine("                        fontSize: 22;");
+            appSb.AppendLine("                        color: '#17151F';");
+            appSb.AppendLine("                        width: 44;");
+            appSb.AppendLine("                        alignment: #center;");
+            appSb.AppendLine("                        dock: #left;");
+            appSb.AppendLine($"                        onTap: [ dispatch value: #{{ #type -> #pushPage. #value -> #{menuKey} }} ];");
+            appSb.AppendLine("                        yourself ]);");
+        }
         appSb.AppendLine("                add: (Card new width: 16; height: 44; padding: 0; borderThickness: 0; backgroundColor: '#F6F5FA'; dock: #right; yourself);");
         appSb.AppendLine("                add: title;");
         appSb.AppendLine("                yourself");
@@ -360,6 +383,10 @@ internal static class TalkDSLPushPopNavEmitter
 
     private static string PageTitle(string pageName)
     {
+        // Xamarin MVVM "XView" pages (HomeView, BookingCalendarView) → "Home", "Booking Calendar".
+        if (pageName.EndsWith("View", StringComparison.Ordinal) && pageName.Length > 4)
+            return Regex.Replace(pageName[..^4], "(?<=[a-z])(?=[A-Z])", " ");
+
         var raw = pageName.EndsWith("Page", StringComparison.OrdinalIgnoreCase) && pageName.Length > 4
             ? pageName[..^4]
             : pageName;

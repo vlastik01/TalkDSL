@@ -32,7 +32,10 @@ public static class ViewTreeParser
         // Find the returned expression (usually starts with `^`).
         var returnExpr = ExtractReturnExpression(cleaned);
         if (string.IsNullOrWhiteSpace(returnExpr))
-            return new ViewTreeParseResult(false, null, "No widget return expression (^ ...) found in view:dispatch:.");
+            return new ViewTreeParseResult(false, null,
+                cleaned.Contains('^')
+                    ? "This widget is chosen in code (returned inside a block); edit its method in the browser."
+                    : "No widget return expression (^ ...) found in view:dispatch:.");
 
         var unwrapped = StripOuterParens(returnExpr.Trim().TrimEnd('.').Trim());
         if (unwrapped.StartsWith("super ", StringComparison.Ordinal) ||
@@ -318,6 +321,9 @@ public static class ViewTreeParser
             }
         }
 
+        // Returns only inside blocks (ifTrue: [ ^ … ]) — the widget is chosen in code.
+        if (body.Contains('^'))
+            return string.Empty;
         // Fallback: treat entire body as expression if no explicit caret.
         return body.Trim();
     }

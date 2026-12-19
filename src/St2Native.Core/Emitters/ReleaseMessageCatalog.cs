@@ -82,7 +82,7 @@ internal static class ReleaseMessageCatalog
     public static void EmitCSharp(StringBuilder sb, IReadOnlyList<string> names)
     {
         if (names.Count == 0) return;
-        sb.AppendLine("public sealed class Msg");
+        sb.AppendLine("public sealed class Msg : ITalkDSLSymbolName");
         sb.AppendLine("{");
         sb.AppendLine("    private Msg(string name) { Name = name; }");
         sb.AppendLine("    public string Name { get; }");

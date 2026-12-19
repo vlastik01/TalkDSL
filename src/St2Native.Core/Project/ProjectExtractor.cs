@@ -15,7 +15,7 @@ public class ProjectExtractor
         "View", "Layout",
         "VerticalStack", "HorizontalStack", "ResponsiveStack", "Card", "ScrollView", "Flyout",
         "ListView", "TextField", "Switch", "Label", "Button", "Image", "Spacer",
-        "Theme", "Screen", "Asset", "File", "Http", "Json", "Transcript",
+        "Theme", "Screen", "Asset", "File", "Http", "Launcher", "Json", "Transcript",
         "DateTime", "Console", "Math", "OperatingSystem", "Convert", "Encoding", "SHA256"
     };
 
