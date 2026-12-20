@@ -52,6 +52,22 @@
     }
     .top a { color: var(--ink-soft); text-decoration: none; font-weight: 500; white-space: nowrap; }
     .top-links { display: flex; gap: 1.25rem; align-items: center; flex-wrap: wrap; }
+    .top-links a.sponsor-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      background: #f5c518;
+      color: #1a1a1a;
+      padding: 0.4rem 0.75rem;
+      border-radius: 6px;
+      font-weight: 600;
+      box-shadow: 0 1px 0 #c9a012;
+    }
+    .top-links a.sponsor-link:hover {
+      background: #ffd54a;
+      color: #1a1a1a;
+    }
+    .top-links a.sponsor-link .heart { color: #e11d48; }
     .hero-body {
       flex: 1;
       display: flex;
@@ -114,7 +130,7 @@
       <a href="./">TalkDSL</a>
       <span class="top-links">
         <a href="https://github.com/vlastik01/TalkDSL">GitHub</a>
-        <a href="donate.html">Sponsor</a>
+        <a class="sponsor-link" href="donate.html"><span class="heart" aria-hidden="true">♥</span> Sponsor</a>
       </span>
     </div>
     <div class="hero-body">
