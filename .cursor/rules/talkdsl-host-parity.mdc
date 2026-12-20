@@ -1,0 +1,60 @@
+---
+description: TalkDSL is intent; Live/Android/iOS hosts must share testable semantics — fix parity in emitter+contracts, not one host only.
+globs: src/SmalltalkBrowser/MainWindow.axaml.cs,src/St2Native.Core/Emitters/**,src/St2Native.Core/Migration/Maui/HostParityReport.cs,src/St2Native.Core/Migration/Maui/MauiBehaviorRemigrateContracts.cs,tests/St2Native.Core.Tests/HostParityReportTests.cs,tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs
+alwaysApply: false
+---
+
+# TalkDSL multi-host parity
+
+TalkDSL `.st` is the source of truth for **intent** (widget tree, messages, `Cmd animate:`).  
+**Live** (Avalonia), **Android** (Compose / `KotlinAndroidEmitter`), and other emitters are separate **hosts**. Same DSL can still diverge when a host only half-implements a prop or anim.
+
+## Reuse the host control first
+
+Follow `.cursor/rules/talkdsl-host-reuse.mdc`: reuse the platform control, then its properties, then the closest subclass or style.
+
+## Improve parity (required posture)
+
+1. **Host behavior is part of the contract** — not “whatever Avalonia/Compose do.”
+2. **One remigrate contract per diverging behavior** — Overlay fit width, AnimChrome enter/fit, Button margin-outside-size, etc. Extend `MauiBehaviorRemigrateContracts` + `MauiBehaviorRemigrateContractTests`; assert emitter output / golden snippets for Android (and Live where applicable), not “looks OK on one device.”
+3. **Shared semantics → tests** — For layout/anim props (`animationKey:`, `animate:`, Overlay `alignment: #center`), write the MAUI rule in `BundledResolvedGaps/` and lock it in CI (e.g. fit = `0.9 * baseWidth / contentWidth`, margin outside height, no mid-anim fit snap).
+4. **Dual-host smoke on the critical path** — Samples like BugSweeper end-game: lose → wait → assert ribbon/play bounds on Live *and* `installDebug` when touching that chrome.
+5. **Declarative props over host-only hacks** — When Live gets a special case, land emitter + catalog + contract in the same change. Shared `.st` hand-tunes alone do not remigrate.
+6. **Keep a lightweight parity matrix** — widget × prop × Live / Android / iOS = Supported / Partial / Missing; gaps become contracts, not tribal knowledge.
+
+## Do not
+
+- Fix Android-only (or Live-only) and leave the other host / emitter stale.
+- Key AnimChrome enter effects on fit `targetScale` (cancels mid-`snapTo(0)`).
+- Snap late fit **during** Linear/SpringOut enter — apply only after enter finishes.
+- `fillMaxWidth` Overlay when MAUI fit uses **board/base** width (Play again overhang).
+- Rely on agent luck; remigrate contracts are the distribution channel.
+
+## Checklist before done (host chrome / anim / overlay)
+
+- [ ] Semantics written (BundledResolvedGaps or contract comment)
+- [ ] Live host + desktop emitter (if applicable)
+- [ ] KotlinAndroidEmitter (and other emitters touched by the prop)
+- [ ] Remigrate contract + CI assert
+- [ ] Critical path smoke on a second host when the bug was host-specific
+
+## Host parity report
+
+`MigrationGaps/` is only the MAUI → Smalltalk migrate. It does not compare Live with the native emitters.
+
+The Smalltalk browser shows the same list on the **Host Gaps** tab, next to Migration Gaps. `dotnet run --project src/St2Native.Cli -- host-parity` also writes `HostParityGaps.md` at the repo root. Each check in `HostParityReport.Checks` looks for a marker in:
+
+- `src/SmalltalkBrowser/MainWindow.axaml.cs` (Live)
+- `src/St2Native.Core/Emitters/SwiftEmitter.cs` (iOS)
+- `src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs` (Android)
+
+A **missing** marker is a gap: the device build will not do what Live does. Exit code 2 while any gap is open. Close a row by adding that host's marker, then run the command again. `HostParityReportTests` locks the Flyout slide on Live, Swift, and Kotlin.
+
+## Related
+
+- Generic remigrate layers: `.cursor/rules/maui-migration.mdc`
+- Contracts: `src/St2Native.Core/Migration/Maui/MauiBehaviorRemigrateContracts.cs`
+- Tests: `tests/St2Native.Core.Tests/MauiBehaviorRemigrateContractTests.cs`
+- Live vs native emitters: `src/St2Native.Core/Migration/Maui/HostParityReport.cs`, `HostParityGaps.md`
+- Catalog: `BundledResolvedGaps/README.md`
+- Host control reuse: `.cursor/rules/talkdsl-host-reuse.mdc`

@@ -102,6 +102,12 @@ public sealed class StEffectRunner : IDisposable
     /// </summary>
     public Action<string>? AnimateKeyHandler { get; set; }
 
+    /// <summary>
+    /// Optional host hook for <see cref="StCmdKind.Swipe"/> — (animationKey, position).
+    /// Live scrubs the keyed carousel Offset like a finger swipe.
+    /// </summary>
+    public Action<string, int>? SwipeHandler { get; set; }
+
     public StEffectRunner(
         SmalltalkInterpreter interpreter,
         Action<object?> dispatch,
@@ -145,6 +151,21 @@ public sealed class StEffectRunner : IDisposable
             case StCmdKind.Animate:
                 if (!string.IsNullOrEmpty(cmd.Key))
                     AnimateKeyHandler?.Invoke(cmd.Key);
+                break;
+
+            case StCmdKind.Swipe:
+                if (!string.IsNullOrEmpty(cmd.Key) && SwipeHandler is not null)
+                {
+                    var pos = cmd.Message switch
+                    {
+                        int i => i,
+                        long l => (int)l,
+                        double d => (int)Math.Round(d),
+                        float f => (int)Math.Round(f),
+                        _ => Convert.ToInt32(cmd.Message ?? 0)
+                    };
+                    SwipeHandler.Invoke(cmd.Key, pos);
+                }
                 break;
 
             case StCmdKind.Cancel:

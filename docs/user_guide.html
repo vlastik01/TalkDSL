@@ -144,7 +144,10 @@
 
   <nav>
     <div class="container">
+      <a href="authoring-a-mobile-app.html">Author a mobile app</a>
+      <a href="figma-mcp-views.html">Figma MCP Views</a>
       <a href="architecture.html">Architecture</a>
+      <a href="primitives.html">Primitives</a>
       <a href="user_guide.html">User Guide</a>
       <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
       <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
@@ -156,10 +159,15 @@
       <a href="#async-mvu">5. Async MVU &amp; Multitasking</a>
       <a href="#monads">6. Computation Expressions</a>
       <a href="#projects">7. Projects &amp; Platforms</a>
+      <a href="#platform-methods">Platform methods</a>
       <a href="#desktop-nuget">8. Desktop &amp; NuGet</a>
       <a href="#maui-migration">9. Migrating MAUI Apps</a>
       <a href="#maui-gaps-catalog">9b. Gaps, Catalog &amp; Remigrate</a>
+      <a href="#sibling-repos">9c. Sibling App Repositories</a>
+      <a href="#two-phase-migration">9d. Two-Phase Migration &amp; Mock APIs</a>
+      <a href="#xamarin-migration">9e. Xamarin &rarr; MAUI &amp; Dashboard</a>
       <a href="#cli">10. CLI &amp; Native Runners</a>
+      <a href="#appir">11. AppIr</a>
     </div>
   </nav>
 
@@ -253,6 +261,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
       <h3>Devices</h3>
       <p>
         Deploy emits the project, builds it, and installs that build (Android via Gradle/<code>adb</code>, iOS via the generated Xcode host, plus Mac and Windows desktop targets). The installed app is Swift, Kotlin, or C#. It does not run <code>SmalltalkInterpreter</code>, and a <code>.st</code> save does not update it. Deploy again after the sources change.
+        When the same selector exists in <code>Shared/</code> and in a platform file, Live keeps the shared method and the native build keeps the platform method. See <a href="#platform-methods">Platform methods</a>.
         The installed app can still connect to the browser inspector on <code>127.0.0.1:5199</code> (Android emulator loopback <code>10.0.2.2:5199</code>). <code>self halt</code> pauses there, <strong>Resume Device</strong> continues it, and MVU messages show in the inspector status. That is a debug hook, not a live reload.
       </p>
       <h3>Widgets you can compose, and widgets you cannot add</h3>
@@ -290,6 +299,7 @@ dotnet run --project src/St2Native.Cli -- migrate-maui MauiSamples/FlyoutShellMa
         <li><strong>Call Stack, Source &amp; Variables:</strong> When paused, the <strong>Debugger</strong> tab activates automatically, highlights the next statement with <code>&#9654;</code>, lists call frames (including <code>--- Async boundary: ... ---</code> origin markers across worker threads), and displays parameters, temporaries, and <code>self.&lt;ivar&gt;</code> fields.</li>
         <li><strong>Evaluate in Paused Frame:</strong> Use the <strong>Evaluate in Paused Frame</strong> input box below the Variables list to inspect expressions (for example <code>model at: #count</code>) without mutating or re-breaking the live session.</li>
         <li><strong>Transcript &amp; Trace:</strong> Write diagnostic output from any method using <code>Transcript show:</code>, <code>Transcript showCr:</code>, <code>Transcript cr</code>, <code>Transcript clear</code>, or <code>value inspect</code>. Toggle <strong>Trace</strong> in the toolbar (or <strong>Enable Execution Trace</strong> in the <strong>Transcript &amp; Trace</strong> tab) to log every method call, return value, and statement.</li>
+        <li><strong>Primitives:</strong> A method marked <code>&lt;primitive: #...&gt;</code> runs in the C# interpreter, and native emits call a runtime helper such as <code>ssWidgetProp</code>. A debug source map covers the Smalltalk line that sends the message. It does not step into the primitive body. Release emit has no source maps. The names and the file that implements each one are listed in <a href="primitives.html">Primitives</a>.</li>
       </ul>
       <pre>CounterApp &gt;&gt; update: msg model: model [
     &lt;protocol: 'mvu-lifecycle'&gt;
@@ -519,9 +529,53 @@ MyDesktopProject class &gt;&gt; spec [
           </tr>
         </tbody>
       </table>
-      <h3>Platform-Specific Files &amp; Pharo Import</h3>
+      <h3 id="platform-methods">Platform methods</h3>
+      <p>
+        A class may define the same selector twice: once in <code>Shared/*.st</code> and once in a platform file.
+        The parser marks the platform from the file name or folder
+        (<code>.ios.st</code>, <code>.android.st</code>, <code>.macos.st</code>, <code>.win.st</code> / <code>.windows.st</code>,
+        <code>.desktop.st</code>, <code>.cs.st</code>, or <code>Platforms/iOS/</code>, <code>Platforms/Android/</code>, and the matching Windows, macOS, and desktop folders).
+        Live and each emitter then keep one body for that selector.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Host</th>
+            <th>Method it runs</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Live (<code>SmalltalkInterpreter</code>)</td>
+            <td>The shared method. A platform file is used only when that selector has no shared method. Saving <code>Shared/*.st</code> reloads the open Live window and leaves the platform file unused.</td>
+          </tr>
+          <tr>
+            <td>Android (Kotlin)</td>
+            <td><code>Platforms/Android/*.android.st</code> when that selector is defined there, otherwise the shared method.</td>
+          </tr>
+          <tr>
+            <td>Swift (iOS / macOS)</td>
+            <td><code>.ios.st</code>, otherwise <code>.macos.st</code>, otherwise the shared method.</td>
+          </tr>
+          <tr>
+            <td>C#</td>
+            <td><code>.cs.st</code>, otherwise the shared method.</td>
+          </tr>
+          <tr>
+            <td>C# Desktop</td>
+            <td>The shared method (or <code>.desktop.st</code>). A <code>.win.st</code> body is emitted under <code>OperatingSystem.IsWindows()</code>, and a <code>.macos.st</code> body under <code>OperatingSystem.IsMacOS()</code>, ahead of the shared body.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        Put the Live page in <code>Shared/</code>. Copy a method into <code>Platforms/Android/</code> only when the phone must keep a different body.
+        Later edits to the shared method reload Live. The next Android deploy still compiles the Android file’s method.
+        Xaminals does this for <code>listHeader:model:dispatch:</code> and <code>bottomChrome:model:dispatch:</code>:
+        the shared methods draw the desktop header and footer, and
+        <code>Xaminals-TalkDSL/Platforms/Android/Xaminals.android.st</code> keeps the phone header and tab bar.
+      </p>
+      <h3>Pharo Import</h3>
       <ul>
-        <li><strong>Platform Overrides:</strong> Place platform-specific methods in files ending with <code>.ios.st</code>, <code>.android.st</code>, <code>.macos.st</code>, <code>.win.st</code> / <code>.windows.st</code>, <code>.desktop.st</code>, or <code>.cs.st</code> (or under matching folders such as <code>Platforms/iOS/</code> and <code>Platforms/Android/</code>).</li>
         <li><strong>Pharo Source Conversion:</strong> <code>PharoImporter</code> supports converting Pharo <strong>Tonel</strong> (<code>.class.st</code>) and <strong>Chunk</strong> (<code>!</code>-delimited) files into TalkDSL syntax (see examples in <code>PharoSamples/</code>).</li>
       </ul>
     </section>
@@ -618,7 +672,12 @@ dotnet run --project src/SmalltalkBrowser -- MauiSamples/SimpleFlyoutMaui/Simple
             <td>Emits a <code>Warning</code> (Grid) or escalates Flyout routing when rich <code>ItemTemplate</code>s are present.</td>
           </tr>
           <tr>
-            <td>Unsupported controls (e.g. <code>Picker</code>), handlers, <code>DependencyService</code>, OS APIs</td>
+            <td><code>BlazorWebView</code> + <code>*.razor</code> + <code>wwwroot/</code></td>
+            <td><code>WebView new source: 'asset://blazor/index.html'</code> + offline Blazor WebAssembly bundle in <code>Assets/blazor/</code></td>
+            <td><code>MauiBlazorWasmPublisher</code> compiles Razor components, CSS isolation, <code>wwwroot/</code>, and portable .NET services into standalone WASM so native Android, iOS, and Live hosts run unmodified Razor apps offline without a native .NET runtime in the host process.</td>
+          </tr>
+          <tr>
+            <td>Unsupported controls, handlers, <code>DependencyService</code>, OS APIs</td>
             <td>Placeholder <code>Label</code> / safe comment; Flyout pages may escalate to <code>FlyoutAgent</code></td>
             <td>Logged in <code>MIGRATION_REPORT.md</code> / <code>FLYOUT_ROUTE.md</code>; port native services via <code>Platforms/*</code> and static <code>talkdsl.interop.json</code> templates.</td>
           </tr>
@@ -631,8 +690,26 @@ dotnet run --project src/SmalltalkBrowser -- MauiSamples/SimpleFlyoutMaui/Simple
         <li><code>MIGRATION_REPORT.md</code> &mdash; full summary of migrated pages/properties/commands/widgets plus categorized diagnostics.</li>
         <li><code>MigrationGaps/*.md</code> &mdash; per-gap notes; set <code>- **Status:** Resolved …</code> when you implement Suggested Smalltalk.</li>
         <li><code>FLYOUT_ROUTE.md</code> (Flyout pages) &mdash; classified vs final mode, promotion status, verification gate results, and human-readable reasons.</li>
+        <li><code>Assets/blazor/</code> (when <code>&lt;BlazorWebView&gt;</code> is present) &mdash; standalone Blazor WebAssembly bundle (<code>index.html</code>, CSS, and <code>_framework/*.wasm</code>) packaged into Android <code>app/src/main/assets/blazor/</code>, iOS <code>WebAssets/blazor/</code>, and Desktop <code>Assets/blazor/</code>.</li>
         <li>Every migration runs <code>SmalltalkParser</code> and smoke-evaluates <code>init</code> / <code>view:dispatch:</code>. Flyout pages also require emission markers and <code>dotnet build</code> of generated C# / C# Desktop before promotion.</li>
       </ul>
+      <h3>Migrating Blazor (<code>BlazorWebView</code>) to Native Apps via WebAssembly</h3>
+      <p>
+        Generated TalkDSL iOS and Android apps are pure native Swift/SwiftUI and Kotlin/Compose with no native .NET
+        runtime in the host process. When a MAUI project embeds <code>&lt;BlazorWebView HostPage="wwwroot/index.html"&gt;</code>,
+        <code>migrate-maui</code> automatically compiles its Razor components (<code>*.razor</code>, <code>*.razor.css</code>),
+        <code>wwwroot/</code> assets, and Razor-referenced portable C# services into a standalone
+        <strong>Blazor WebAssembly</strong> bundle under <code>Assets/blazor/</code> and emits
+        <code>WebView new source: 'asset://blazor/index.html'; yourself</code>.
+      </p>
+      <ul>
+        <li><strong>Android:</strong> <code>KotlinAndroidEmitter</code> preserves <code>_framework/</code> in APK assets (<code>androidResources.ignoreAssetsPattern</code>) and intercepts <code>https://&lt;bucket&gt;.appassets.talkdsl.local/</code> in <code>WebViewClient.shouldInterceptRequest</code> with <code>application/wasm</code> MIME types and SPA fallback to <code>index.html</code>.</li>
+        <li><strong>iOS:</strong> <code>SwiftIosEmitter</code> bundles <code>WebAssets/</code> as a folder resource and <code>SsAssetSchemeHandler</code> (<code>WKURLSchemeHandler</code>) serves <code>talkdsl-asset://&lt;bucket&gt;/</code> with <code>application/wasm</code> and SPA fallback.</li>
+        <li><strong>Live (macOS / Desktop):</strong> <code>LocalWebAssetServer</code> serves <code>Assets/&lt;bucket&gt;/</code> over loopback HTTP (<code>http://127.0.0.1:&lt;port&gt;/</code>) so <code>WKWebView</code> boots WASM offline.</li>
+        <li><strong>Opt-in cost:</strong> Apps without <code>&lt;BlazorWebView&gt;</code> ship zero WASM or .NET runtime overhead. Apps with <code>&lt;BlazorWebView&gt;</code> load the trimmed WASM runtime lazily inside the WebView sandbox (~3 MB compressed).</li>
+      </ul>
+      <pre># Refresh Assets/blazor/ without overwriting hand-tuned Shared/*.st
+dotnet run --project src/St2Native.Cli -- publish-blazor-wasm /path/to/MauiApp ./Out-TalkDSL</pre>
       <div class="tip">
         <strong>Try the samples:</strong> <code>MauiSamples/TaskCounterMaui/</code> (ContentPage MVVM),
         <code>MauiSamples/SimpleFlyoutMaui/</code> (deterministic Flyout),
@@ -735,6 +812,170 @@ dotnet run --project src/SmalltalkBrowser -- MauiSamples/SimpleFlyoutMaui/Simple
       </div>
     </section>
 
+    <section id="sibling-repos">
+      <h2>9c. Sibling App Repositories</h2>
+      <p>
+        An application repository is its own Git checkout. Clone it as a <strong>sibling of the TalkDSL folder</strong>,
+        not inside TalkDSL and not in an arbitrary directory.
+      </p>
+      <pre>FabulousProjects/
+  TalkDSL-complete/          TalkDSL repository
+  maui-samples/              application repository
+  AcmeApp/                   another application repository</pre>
+      <p>
+        Migration output stays in the application repository, next to the original MAUI project when that project
+        lives in a samples tree:
+      </p>
+      <pre>maui-samples/11.0/Apps/WordPuzzle/WordPuzzle-TalkDSL/
+  Shared/WordPuzzle.st
+  Tests/WordPuzzleLogicTests.cs
+  Projects/
+  Assets/
+
+AcmeApp/AcmeApp-TalkDSL/
+  Shared/
+  Tests/AcmeAppLogicTests.cs</pre>
+      <p>
+        <code>Tests</code> is a sibling of <code>Shared</code>. Those C# files belong to the application repository.
+        They are not stored under <code>tests/St2Native.Core.Tests</code>.
+      </p>
+      <p>
+        When TalkDSL runs <code>dotnet test</code>, <code>St2Native.Core.Tests.csproj</code> looks at every
+        sibling Git repository and compiles <code>**/{App}-TalkDSL/Tests/**/*.cs</code> into the TalkDSL test
+        assembly. A checkout that is not a sibling is ignored. A TalkDSL clone with no sibling app repositories
+        still builds; those app tests are simply absent.
+      </p>
+      <p>
+        Mark an app test with <code>[OptionalSiblingAppFact("WordPuzzle")]</code> and open the workspace with
+        <code>SiblingAppCheckout.App("WordPuzzle")</code>. Commit the TalkDSL repository and the application
+        repository separately. A commit in one does not record files in the other.
+      </p>
+    </section>
+
+    <section id="two-phase-migration">
+      <h2>9d. Two-Phase Migration: Intent &amp; Contract-First Mock APIs</h2>
+      <p>
+        When migrating a real MAUI app, trying to port layout, styling, navigation, and live REST/auth backends in a
+        single pass slows both tracks down: broken endpoints block UI review, and UI churn forces data-plumbing rewrites.
+        Instead, split migration into two phases &mdash; <strong>Phase 1 (Intent, Look &amp; Feel, and Workflow Sign-off)</strong>
+        followed by <strong>Phase 2 (Real Backend Switch-Over)</strong> &mdash; using <strong>contract-first fake data</strong>.
+      </p>
+      <h3>Contract-First Mock vs. Static Shortcut</h3>
+      <p>
+        A <em>static shortcut</em> hardcodes toy strings into <code>init</code> and leaves actions synchronous. When you
+        later wire a real REST endpoint, you have to rewrite <code>init</code>, <code>update:model:</code>, and
+        <code>view:dispatch:</code> because the signed-off UI never handled real DTO shapes, loading states, empty results,
+        or HTTP errors.
+      </p>
+      <p>
+        <strong>Contract-first fake data</strong> fakes only the <em>transport</em>, never the <em>architecture</em>:
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Layer</th>
+            <th>Phase 1 (Mock Sign-off)</th>
+            <th>Phase 2 (Real REST API)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Model &amp; MVU states</strong></td>
+            <td>Real async lifecycle from day 1: <code>#status</code> (<code>#idle</code>, <code>#loading</code>, <code>#loaded</code>, <code>#error</code>), <code>#errorMessage</code>, and real DTO field shapes.</td>
+            <td>Unchanged.</td>
+          </tr>
+          <tr>
+            <td><strong>Messages in <code>update:model:</code></strong></td>
+            <td>Real trigger + completion pairs (<code>#fetchWeather</code> &rarr; <code>#weatherLoaded</code> / <code>#weatherFailed</code>) returning <code>Cmd</code>.</td>
+            <td>Unchanged.</td>
+          </tr>
+          <tr>
+            <td><strong><code>view:dispatch:</code> &amp; Figma</strong></td>
+            <td>Renders and gets signed off on all states (Empty, Loading, Loaded, Error) &mdash; optionally iterated via <a href="figma-mcp-views.html">Figma MCP</a>.</td>
+            <td>Unchanged.</td>
+          </tr>
+          <tr>
+            <td><strong>API boundary (<code>Shared/&lt;App&gt;Api.st</code>)</strong></td>
+            <td>Returns <code>Cmd key:delay:dispatch:</code> with realistic fixtures seeded from real backend DTOs/JSON (including edge cases and an error trigger).</td>
+            <td>Swaps mock fixtures for real <code>Http get:</code> / <code>Http post:headers:body:</code> via <code>toCmdKey:onSuccess:onError:</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>Example API Boundary (<code>Shared/WeatherApi.st</code>)</h3>
+      <pre>"Isolate endpoint URLs, DTO shapes, and mock/live switching in one module"
+WeatherApi &gt;&gt; fetchByCity: city onSuccess: okBlock onError: errBlock [
+    "Phase 1: fake transport, REAL response shape + REAL async Cmd lifecycle"
+    (self useMock) ifTrue: [
+        | fakeResponse |
+        (city = 'error') ifTrue: [
+            ^ Cmd key: #fetchWeather delay: 300 dispatch: (errBlock value: 'HTTP 404: City not found')
+        ].
+        fakeResponse := #{
+            #name -&gt; city.
+            #main -&gt; #{ #temp -&gt; 68.4. #humidity -&gt; 62 }.
+            #wind -&gt; #{ #speed -&gt; 5.2 }.
+            #weather -&gt; #( #{ #description -&gt; 'few clouds'. #icon -&gt; '02d' } )
+        }.
+        ^ Cmd key: #fetchWeather delay: 300 dispatch: (okBlock value: fakeResponse)
+    ].
+
+    "Phase 2: flip useMock -&gt; false to hit the live REST endpoint"
+    ^ (Http get: ('https://api.example.com/weather?q=' , city))
+        toCmdKey: #fetchWeather
+        onSuccess: okBlock
+        onError: errBlock
+]</pre>
+      <div class="tip">
+        <strong>End-to-end migration loop:</strong> (1) Run <code>migrate-maui</code> and isolate endpoints behind
+        <code>Shared/&lt;App&gt;Api.st</code> with contract-shaped fixtures, (2) push screens &amp; states
+        (<code>Empty</code>, <code>Loading</code>, <code>Loaded</code>, <code>Error</code>) to Figma via
+        <a href="figma-mcp-views.html#talkdsl-to-figma">Figma MCP Workflow B</a> for look-and-feel refinement and
+        stakeholder sign-off, (3) pull approved Figma edits back into <code>view:dispatch:</code>, and (4) switch
+        <code>&lt;App&gt;Api.st</code> from mock fixtures to real REST endpoints with zero UI rework.
+      </div>
+    </section>
+
+    <section id="xamarin-migration">
+      <h2>9e. Xamarin.Forms &rarr; MAUI &amp; the Migration Dashboard</h2>
+      <p>
+        <code>migrate-xamarin</code> converts a Xamarin.Forms solution into a .NET MAUI app. The Xamarin folder is never
+        modified; the MAUI app is written to <code>&lt;output&gt;/&lt;App&gt;.Maui</code>. Re-running replaces only a
+        folder the tool created.
+      </p>
+      <pre># Single project (Platforms/Android, Platforms/iOS) — the default
+dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./out
+
+# Shared library + one project per platform
+dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./out --layout multi</pre>
+      <ul>
+        <li><strong>What it converts:</strong> project files (SDK-style, <code>net11.0</code> MAUI targets), XAML namespaces and obsolete controls (for example <code>Frame</code> &rarr; <code>Border</code>), obsolete C# APIs (<code>Device.*</code>, <code>MainPage</code>, platform switches), and known packages (Xamarin.CommunityToolkit &rarr; CommunityToolkit.Maui, Prism, FFImageLoading).</li>
+        <li><strong>What it reports:</strong> <code>MIGRATION_REPORT.md</code> lists every file as converted, copied, added, excluded from build, or skipped. Anything that needs a person goes to <code>MigrationGaps/*.md</code>, one file per gap, each with what to do and a ready-made agent prompt. Set <code>Status: Resolved</code> in a gap file when it is done.</li>
+      </ul>
+      <h3>Migration Dashboard</h3>
+      <p>
+        The dashboard is a desktop front end for the whole pipeline: Xamarin &rarr; MAUI, then MAUI or TalkDSL &rarr; AppIr
+        &rarr; TalkDSL and native code. Source and output folders can be passed on the command line.
+      </p>
+      <pre>dotnet run --project src/MigrationDashboard [-- &lt;xamarinDir&gt; &lt;outputDir&gt;]</pre>
+      <table>
+        <thead>
+          <tr>
+            <th>Tab</th>
+            <th>What it does</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Source &amp; options</td><td>Choose the Xamarin solution, the output folder and the layout, then <strong>Migrate</strong>. <strong>Continue in AppIr &rarr;</strong> takes the migrated MAUI app (the project containing <code>App.xaml</code>) to the AppIr tab.</td></tr>
+          <tr><td>Manifest</td><td>Every file and what happened to it.</td></tr>
+          <tr><td>Diff</td><td>Unified diff between the Xamarin source and the MAUI output for the selected file.</td></tr>
+          <tr><td>Migration Gaps</td><td>Open or resolved gaps, with <strong>Copy what to do</strong> and <strong>Copy agent prompt</strong>.</td></tr>
+          <tr><td>Build &amp; Deploy</td><td>Pick Android or iOS and a device, then <strong>Build &amp; run</strong> (<code>dotnet build -t:Run</code>).</td></tr>
+          <tr><td>AppIr</td><td>The <code>appir-*</code> commands: create a document from a TalkDSL or MAUI project, load, validate, write TalkDSL, and emit native code. See <a href="#appir">11. AppIr</a>.</td></tr>
+          <tr><td>Log</td><td>Output of every step, including builds and native emission.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
     <section id="cli">
       <h2>10. CLI (<code>st2native</code>) &amp; Running Generated Native Targets</h2>
       <table>
@@ -755,7 +996,59 @@ dotnet run --project src/SmalltalkBrowser -- MauiSamples/SimpleFlyoutMaui/Simple
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- migrate-maui &lt;mauiDir&gt; [outDir] [--build]</code></td>
-            <td>Migrates a .NET MAUI (XAML + MVVM / <code>FlyoutPage</code>) project into TalkDSL MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
+            <td>Migrates a .NET MAUI (XAML + MVVM / <code>FlyoutPage</code> / <code>BlazorWebView</code>) project into TalkDSL MVU <code>.st</code> source, <code>Projects/Projects.st</code>, <code>Assets/blazor/</code> (when Razor/<code>BlazorWebView</code> is present), <code>MIGRATION_REPORT.md</code>, and (for Flyout pages) <code>FLYOUT_ROUTE.md</code>. Exit <code>0</code> = promoted, <code>3</code> = escalated to Flyout agent, <code>2</code> = validation failure. <code>--build</code> also rebuilds native targets for non-Flyout projects.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- migrate-xamarin &lt;xamarinDir&gt; &lt;outDir&gt; [--layout single|multi]</code></td>
+            <td>Migrates a Xamarin.Forms solution to .NET MAUI in <code>&lt;outDir&gt;/&lt;App&gt;.Maui</code>, with <code>MIGRATION_REPORT.md</code> and <code>MigrationGaps/</code>. See <a href="#xamarin-migration">9e</a>.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-from-st &lt;talkdslDir&gt; [out.appir.json]</code></td>
+            <td>Creates an AppIr document from a TalkDSL project (default <code>&lt;talkdslDir&gt;/&lt;Name&gt;.appir.json</code>) and writes <code>appir.schema.json</code> next to it. See <a href="#appir">11</a>.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-from-maui &lt;mauiDir&gt; [outDir] [--build]</code></td>
+            <td>Runs <code>migrate-maui</code>, lifts the result into AppIr, and adds the MVVM structure: view models, their properties and commands, <code>CanExecute</code> guards, and field types.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-to-st &lt;doc.appir.json&gt; &lt;outDir&gt;</code></td>
+            <td>Writes the document back to <code>.st</code> files, plus the source project's support files (interop config, assets, platform files).</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-validate &lt;doc.appir.json&gt;</code></td>
+            <td>Structural checks (<code>APPIR0xx</code>), primitive-contract checks, and a dry-run print. Exit <code>2</code> on errors.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-emit &lt;doc.appir.json&gt; &lt;outDir&gt; [--standalone|--pure-native|--release|--arch mvu|viewmodel|udf]</code></td>
+            <td>Writes TalkDSL to <code>&lt;outDir&gt;</code> and runs the native emitters there (same flags as the default build).</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- appir-schema [out.schema.json]</code></td>
+            <td>Prints or writes the AppIr JSON Schema.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- publish-blazor-wasm &lt;mauiDir&gt; &lt;talkdslDir&gt;</code></td>
+            <td>Publishes a MAUI app's <code>BlazorWebView</code> Razor components, <code>wwwroot/</code>, and portable C# services as a standalone Blazor WebAssembly bundle into <code>&lt;talkdslDir&gt;/Assets/blazor/</code>.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- --debug &lt;projectDir&gt; [Project]</code></td>
+            <td>Debug emit (also <code>--existing</code>, and the default). Keeps source maps: Kotlin <code>// Source:</code>, Swift <code>#sourceLocation</code>, C# <code>#line</code>. Message symbols stay <code>TalkDSLSymbol</code>. The browser calls this <strong>Existing (source maps)</strong>.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- --release &lt;projectDir&gt; [Project]</code></td>
+            <td>Release emit. Strips source maps, banners, and the dev inspector. Literal MVU message symbols become <code>Msg</code> objects (<code>Msg.Increment</code> in Kotlin and C#, <code>Msg.increment</code> in Swift). Model keys such as <code>#count</code> stay symbols. The browser calls this <strong>Release (Msg objects)</strong>. TalkDSL <code>.st</code> stays the source; emit again after a change.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- --pure-native &lt;projectDir&gt; [Project]</code></td>
+            <td>Strips source maps and the inspector, and still emits message symbols. The browser calls this <strong>Pure Native (Clean)</strong>.</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- --standalone &lt;projectDir&gt; [Project]</code></td>
+            <td>Disconnectable, brand-free multi-file handoff package under <code>com.&lt;project&gt;.app</code> with typed <code>&lt;App&gt;Model</code> data classes and payload <code>Msg</code> types. Defaults to MVU architecture (<strong>Standalone &mdash; MVU</strong>).</td>
+          </tr>
+          <tr>
+            <td><code>dotnet run --project src/St2Native.Cli -- --arch viewmodel|udf|mvu &lt;projectDir&gt; [Project]</code></td>
+            <td>Implies <code>--standalone</code> and selects the handoff architecture: <strong>Standalone &mdash; ViewModel / StateFlow</strong> (<code>viewmodel</code>, hides <code>Msg</code> in <code>internal/Msg.kt</code> and exposes <code>on&lt;Event&gt;()</code> methods), <strong>Standalone &mdash; UDF</strong> (<code>udf</code>, emits pure <code>&lt;app&gt;Reduce</code> + <code>ViewModel.dispatch</code>), or <strong>Standalone &mdash; MVU</strong> (<code>mvu</code>).</td>
           </tr>
           <tr>
             <td><code>dotnet run --project src/St2Native.Cli -- eval &lt;projectDir&gt; "&lt;expr&gt;"</code></td>
@@ -782,7 +1075,100 @@ cd SampleApp/Generated/CounterMobileApp/Kotlin &amp;&amp; gradle run --args="--s
 dotnet run --project SampleApp/Generated/CounterMobileApp/CSharpDesktop -- --smoke-test
 
 # C# NativeAOT console runner
-dotnet run --project SampleApp/Generated/CounterMobileApp/CSharp -- --smoke-test</pre>
+dotnet run --project SampleApp/Generated/CounterMobileApp/CSharp -- --smoke-test
+
+# Native AOT release publish (verify zero AOT warnings and zero TDSL001–TDSL004 diagnostics)
+dotnet publish interop/CSharpNativeAotLib/TalkDSL.NativeAotLib.csproj -c Release -r osx-arm64</pre>
+      <h3>Deploying Android as Standalone <code>ViewModel</code> / <code>StateFlow</code> (or UDF)</h3>
+      <p>
+        Android teams often prefer standard Jetpack <code>ViewModel</code> + <code>StateFlow</code> (or a UDF reducer)
+        over an explicit MVU store API. Selecting <strong>Standalone &mdash; ViewModel / StateFlow</strong> in
+        <code>SmalltalkBrowser</code> or passing <code>--arch viewmodel</code> (or <code>--arch udf</code>) generates
+        a brand-free, multi-file Gradle Jetpack Compose app under <code>Generated/&lt;Project&gt;/KotlinAndroid/</code>:
+      </p>
+      <pre># Emit Standalone ViewModel / StateFlow Android project
+dotnet run --project src/St2Native.Cli -- --arch viewmodel &lt;AppDir&gt;
+
+# Compile &amp; install on a connected Android device or emulator
+cd &lt;AppDir&gt;/Generated/&lt;Project&gt;/KotlinAndroid
+gradle :app:installDebug --rerun-tasks</pre>
+      <ul>
+        <li><strong>Full async <code>Cmd</code> &amp; <code>Sub</code> runtime inside <code>ViewModel</code>:</strong> <code>&lt;App&gt;ViewModel</code> delegates to an internal <code>MvuStore</code> and pushes every state change into <code>val uiState: StateFlow&lt;&lt;App&gt;Model&gt;</code>. Background <code>Cmd delay:</code>, <code>Http get:</code> / <code>post:</code>, <code>Cmd animate:</code>, <code>Cmd swipe:to:</code>, <code>init</code> <code>withCmd:</code> transitions, and recurring <code>Sub every:</code> timers all run automatically and cancel cleanly in <code>onCleared()</code> via <code>store.dispose()</code>. <em>Why:</em> earlier ViewModel emission called <code>updateModel</code> synchronously and dropped <code>ModelTransition</code> commands, blocking real async apps from deploying in ViewModel mode.</li>
+        <li><strong>Full widget rendering parity via <code>ViewModelWidgetHost</code>:</strong> Simple stacks emit direct idiomatic Compose (<code>Column</code> / <code>Row</code> / <code>Text</code> / <code>Button</code>) inside <code>&lt;App&gt;Screen()</code>. Screens using rich widgets (<code>Card</code>, <code>Grid</code>, <code>ScrollView</code>, <code>Flyout</code>, <code>TextField</code>, <code>Image</code>, <code>NavigationPage</code>, <code>TabBar</code>, <code>WebView</code>, etc.) automatically render through <code>ViewModelWidgetHost</code> in <code>MainActivity.kt</code> (wiring <code>Idiom.isPhone</code>, navigation/status insets, <code>AnimateHook</code>, <code>SwipeHook</code>, and <code>NavPageHost</code>) instead of a placeholder fallback. <em>Why:</em> any migrated MAUI app can deploy immediately as a ViewModel app without waiting for every widget to gain direct Compose-code lowering.</li>
+        <li><strong>Reflection-free payload <code>Msg</code> matching &amp; clean Android Gradle builds:</strong> Payload <code>data class</code> messages implement <code>MvuMsg</code> (<code>msgTag</code>) so <code>ssMatch</code> matches them without reflection or invalid Kotlin classifier references; <code>init</code> preserves non-empty nested initial lists/maps without polluting <code>&lt;App&gt;Model</code> fields; JVM-only <code>java.net.http.*</code> imports stay isolated to <code>Runtime.kt</code>; and <code>app/build.gradle.kts</code> emits properly separated <code>androidx.lifecycle:lifecycle-viewmodel-*</code> dependencies.</li>
+      </ul>
+      <h3>Guardrails &amp; Roslyn Analyzers (<code>TDSL001</code>–<code>TDSL004</code>)</h3>
+      <p>
+        Before emitting Swift, Kotlin, or C#, <code>PrimitiveContractValidator</code> checks canonical
+        <code>AppIr</code> primitive contracts (selector registration, arity, parameter types, and render purity).
+        For lowered C#, <code>src/TalkDSL.Analyzers/</code> (<code>TalkDslGuardrailAnalyzer</code>) enforces
+        closed-world Native AOT safety (<code>TDSL001</code>), direct and transitive <code>render:</code> /
+        <code>view:dispatch:</code> purity (<code>TDSL002</code>), no external mutation in render (<code>TDSL003</code>),
+        and deterministic rendering (<code>TDSL004</code>), mapping every diagnostic back to the original
+        <code>.st</code> line via <code>#line</code> directives (emitted in the default <code>Existing</code> mode). Run
+        <code>dotnet test</code> after editing any compiler pass, emitter, or analyzer.
+      </p>
+    </section>
+
+    <section id="appir">
+      <h2>11. AppIr: One Source of Truth for the App</h2>
+      <p>
+        An AppIr document (<code>*.appir.json</code>) describes an app without committing to MVU or MVVM, or to a
+        language: its state, its actions, its views, and (for apps that came from MVVM) which view model owns which
+        properties and commands. TalkDSL is one way to edit it; the JSON file itself, the dashboard, and AI agents are
+        others. Native code is emitted from it through the existing TalkDSL emitters.
+      </p>
+      <pre>                 ┌───────────────────┐
+  MAUI ── migrate ──▶│                   │── appir-to-st ──▶ TalkDSL (.st) ── SmalltalkBrowser / emit
+  (MVVM)  + lift     │   AppIr document  │
+  TalkDSL ── lift ──▶│  (*.appir.json)   │── appir-emit ───▶ C# AOT · Swift · Kotlin (MVU / ViewModel / UDF)
+                     └───────────────────┘</pre>
+      <h3>Typical loops</h3>
+      <pre># MAUI → AppIr (writes the TalkDSL project and the document into the output folder)
+dotnet run --project src/St2Native.Cli -- appir-from-maui MauiSamples/TaskCounterMaui ./TaskCounter-TalkDSL
+
+# TalkDSL → AppIr, edit the JSON, check it, and emit
+dotnet run --project src/St2Native.Cli -- appir-from-st tutorials/Errands
+dotnet run --project src/St2Native.Cli -- appir-validate tutorials/Errands/Errands.appir.json
+dotnet run --project src/St2Native.Cli -- appir-emit tutorials/Errands/Errands.appir.json ./errands-native --arch viewmodel
+
+# Changes made in TalkDSL go back into AppIr by lifting again
+dotnet run --project src/St2Native.Cli -- appir-from-st ./errands-native</pre>
+      <h3>What is in a document</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Section</th>
+            <th>Contents</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>app.state</code></td><td>Fields with an initial value and a canonical AppIr type (<code>String</code>, <code>Int64</code>, <code>List&lt;String&gt;</code>, …).</td></tr>
+          <tr><td><code>app.update.actions</code></td><td>Named actions made of ops: <code>set</code>, <code>toggle</code>, <code>add</code>, <code>removeAt</code>, <code>when</code> (condition), <code>effect</code> (a command such as an HTTP request, linked to its primitive contract), and <code>raw</code>. An optional <code>enabledWhen</code> records an MVVM <code>CanExecute</code> guard.</td></tr>
+          <tr><td><code>app.views</code></td><td>Widget trees: properties, flags and children in order, <code>dispatch</code> events, <code>match</code> screen switches, and references to helper views.</td></tr>
+          <tr><td><code>app.viewModels</code></td><td>MVVM grouping: view model name, page, properties, and commands mapped to actions.</td></tr>
+          <tr><td><code>files</code></td><td>Every <code>.st</code> file: verbatim text, class definitions, and methods. App methods point to the sections above; everything else is kept as TalkDSL text.</td></tr>
+        </tbody>
+      </table>
+      <h3>Lossless round trip</h3>
+      <p>
+        Lifting is <em>verify-or-raw</em>: a method or expression becomes structured only when printing it back gives the
+        identical syntax tree. Anything else, including methods with comments, stays as TalkDSL text inside the document,
+        so <code>.st</code> &rarr; AppIr &rarr; <code>.st</code> never loses code. Unchanged methods keep their original
+        formatting, so emitting from AppIr produces the same native code as emitting from the original project. An edited
+        method is printed from its structure.
+      </p>
+      <p>
+        Lifting a TalkDSL project again picks up changes made in TalkDSL. The MVVM grouping
+        (<code>viewModels</code>, <code>enabledWhen</code>) comes from the MAUI source, so it is only present in documents
+        created with <code>appir-from-maui</code>.
+      </p>
+      <div class="tip">
+        <strong>Editing:</strong> <code>appir-from-st</code> and <code>appir-from-maui</code> write
+        <code>appir.schema.json</code> next to the document and reference it through <code>$schema</code>, so Cursor and
+        VS Code validate and complete the JSON as you type. Run <code>appir-validate</code> before emitting: it reports
+        unknown fields and actions, invalid types, and impure primitives reachable from a view (<code>APPIR070</code>).
+      </div>
     </section>
   </main>
 

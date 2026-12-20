@@ -21,6 +21,21 @@ public sealed class DesignerWidgetNode
     public HashSet<string> Flags { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<DesignerWidgetNode> Children { get; } = new();
 
+    /// <summary><c>self menu: model dispatch: dispatch</c> kept verbatim when this node is a helper call.</summary>
+    public string? LinkedCall { get; set; }
+    /// <summary>Compact selector of <see cref="LinkedCall"/>, such as <c>menu:model:dispatch:</c>.</summary>
+    public string? LinkedSelector { get; set; }
+    /// <summary>Receiver of a <c>match:</c> screen switch, such as <c>(model at: #screen)</c>.</summary>
+    public string? MatchReceiver { get; set; }
+    /// <summary>Branch key when this node is one arm of a screen match (<c>#detail</c>, <c>#_</c>).</summary>
+    public string? MatchKey { get; set; }
+    /// <summary>Method whose source owns this widget. Helper calls keep their own selector.</summary>
+    public string? OwnerSelector { get; set; }
+    /// <summary>Depth-first <c>Widget new</c> index inside <see cref="OwnerSelector"/>. Matches the Live window stamp.</summary>
+    public int OriginIndex { get; set; } = -1;
+
+    public bool IsMethodLink => !string.IsNullOrEmpty(LinkedCall);
+    public bool IsScreenMatch => !string.IsNullOrEmpty(MatchReceiver);
     public bool IsContainer => DesignerWidgetCatalog.IsContainerKind(Kind);
 
     public string? GetProp(string key)
@@ -47,7 +62,13 @@ public sealed class DesignerWidgetNode
         var copy = new DesignerWidgetNode
         {
             Id = preserveIds ? Id : Guid.NewGuid().ToString("N")[..8],
-            Kind = Kind
+            Kind = Kind,
+            LinkedCall = LinkedCall,
+            LinkedSelector = LinkedSelector,
+            MatchReceiver = MatchReceiver,
+            MatchKey = MatchKey,
+            OwnerSelector = OwnerSelector,
+            OriginIndex = OriginIndex
         };
         foreach (var kv in Properties)
             copy.Properties[kv.Key] = kv.Value;
@@ -82,13 +103,18 @@ public sealed class DesignerWidgetNode
 
     public string GetOutlineSummary()
     {
+        if (IsMethodLink)
+            return LinkedSelector ?? LinkedCall ?? "self";
+        if (IsScreenMatch)
+            return "match: " + MatchReceiver;
         var label = GetProp("text") ?? GetProp("isOn") ?? GetProp("placeholder") ?? GetProp("items") ?? GetProp("source");
+        var prefix = string.IsNullOrEmpty(MatchKey) ? "" : MatchKey + " ";
         if (string.IsNullOrWhiteSpace(label))
-            return IsContainer ? $"{Kind} ({Children.Count})" : Kind;
+            return prefix + (IsContainer ? $"{Kind} ({Children.Count})" : Kind);
 
         var trimmed = label.Trim();
         if (trimmed.Length > 28) trimmed = trimmed[..25] + "...";
-        return $"{Kind}: {trimmed}";
+        return $"{prefix}{Kind}: {trimmed}";
     }
 }
 
@@ -101,7 +127,8 @@ public static class DesignerWidgetCatalog
         "ResponsiveStack",
         "Card",
         "ScrollView",
-        "Flyout"
+        "Flyout",
+        "Grid"
     };
 
     public static IReadOnlyList<DesignerPaletteItem> Palette { get; } = new[]
@@ -118,7 +145,15 @@ public static class DesignerWidgetCatalog
         new DesignerPaletteItem("Switch", "Controls", "Interactive boolean toggle switch", false),
         new DesignerPaletteItem("ListView", "Controls", "Collection-bound vertical list", false),
         new DesignerPaletteItem("Image", "Controls", "Asset or remote image", false),
-        new DesignerPaletteItem("Spacer", "Controls", "Flexible layout gap", false)
+        new DesignerPaletteItem("Spacer", "Controls", "Flexible layout gap", false),
+        new DesignerPaletteItem("Grid", "Layouts", "Star rows and columns", true),
+        new DesignerPaletteItem("BoxView", "Controls", "Filled rectangle", false),
+        new DesignerPaletteItem("CheckBox", "Controls", "Boolean checkbox", false),
+        new DesignerPaletteItem("Slider", "Controls", "Numeric slider", false),
+        new DesignerPaletteItem("Picker", "Controls", "Single-choice picker", false),
+        new DesignerPaletteItem("SearchBar", "Controls", "Search field", false),
+        new DesignerPaletteItem("ActivityIndicator", "Controls", "Busy spinner", false),
+        new DesignerPaletteItem("WebView", "Controls", "Embedded web content", false)
     };
 
     public static bool IsContainerKind(string kind) => ContainerKinds.Contains(kind);
@@ -182,6 +217,38 @@ public static class DesignerWidgetCatalog
                 break;
             case "Spacer":
                 node.Properties["minLength"] = "12";
+                break;
+            case "Grid":
+                node.Properties["columns"] = "2";
+                node.Properties["spacing"] = "8";
+                break;
+            case "BoxView":
+                node.Properties["backgroundColor"] = "'#00897B'";
+                node.Properties["height"] = "8";
+                break;
+            case "CheckBox":
+                node.Properties["text"] = "'Done'";
+                node.Properties["isOn"] = "false";
+                node.Properties["onChange"] = "[ :val | dispatch value: #{ #type -> #setDone. #value -> val } ]";
+                break;
+            case "Slider":
+                node.Properties["value"] = "0";
+                node.Properties["onChange"] = "[ :val | dispatch value: #{ #type -> #setValue. #value -> val } ]";
+                break;
+            case "Picker":
+                node.Properties["items"] = "#( 'One' 'Two' )";
+                node.Properties["onSelect"] = "[ :item | dispatch value: #{ #type -> #pick. #value -> item asString } ]";
+                break;
+            case "SearchBar":
+                node.Properties["text"] = "''";
+                node.Properties["placeholder"] = "'Search'";
+                node.Properties["onChange"] = "[ :val | dispatch value: #{ #type -> #setQuery. #value -> val } ]";
+                break;
+            case "ActivityIndicator":
+                node.Properties["isRunning"] = "true";
+                break;
+            case "WebView":
+                node.Properties["source"] = "'https://example.com'";
                 break;
         }
         return node;

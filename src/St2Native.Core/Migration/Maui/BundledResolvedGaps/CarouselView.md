@@ -2,16 +2,19 @@
 
 - **Category:** `Other`
 - **Source:** MAUI `CarouselView` / ItemsSource pages
-- **Message:** No first-class carousel pager in MVP; was a placeholder Label.
-- **Status:** Resolved (bundled TalkDSL catalog + `TalkDSLMvuEmitter` ListView mapping). Sibling `CarouselView_*` gaps share subject.
+- **Message:** Empty `#animals` / ListView stand-in left ControlGallery carousel unhooked.
+- **Status:** Resolved (bundled TalkDSL catalog + `TalkDSLMvuEmitter` horizontal card ScrollView).
 
 ## Implemented Smalltalk
 
-MAUI `CarouselView` → `ListView` with `#itemSource` / `#selectedItem` and `#selectCarouselItem`. Peek/snap approximated; rich ItemTemplates become string rows.
+MAUI `CarouselView` with an `ItemTemplate` → horizontal `ScrollView` of cards via `animalCards:` / `animalCard:`. ControlGallery seeds with `'' mauiAnimals` (`AnimalData.All`).
 
 ```smalltalk
+"In init"
+#animals -> ('' mauiAnimals).
+#selectedItem -> ''.
+
 "In update:model:"
-#todoGap -> [ model ].
 #selectCarouselItem -> [
     | next |
     next := model at: #selectedItem putImmutable: (msg at: #value) asString.
@@ -19,15 +22,17 @@ MAUI `CarouselView` → `ListView` with `#itemSource` / `#selectedItem` and `#se
 ].
 
 "In view:dispatch:"
-add: (ListView new
-    items: (model at: #itemSource);
-    selectedItem: (model at: #selectedItem);
-    spacing: 8;
-    onSelect: [ :item | dispatch value: #{ #type -> #selectCarouselItem. #value -> item asString } ];
-    yourself);
+add: (ScrollView new
+    orientation: #horizontal;
+    margin: '-20,0';
+    add: (self animalCards: (model at: #animals) dispatch: dispatch);
+    yourself).
 ```
+
+Pages without an ItemTemplate still map to `ListView` string rows.
 
 ## Host / emitter notes
 
-- Prefer `ListView` over a custom carousel / Platforms/*.st.
-- Optional later: horizontal pager host; keep selection in MVU.
+- `TalkDSLMvuEmitter.EmitTemplatedCollection` includes `CarouselView` (horizontal stack + `#selectCarouselItem` on tap).
+- Interpreter / C# / Swift / Kotlin: `mauiAnimals` returns name/location/image/details dicts.
+- Assets: `CopyMauiImageAssets` flattens `Resources/Images/Animals/*.png` into `Assets/`.

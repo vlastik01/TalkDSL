@@ -14,7 +14,7 @@
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">17.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
-    <DefaultItemExcludes>$(DefaultItemExcludes);BehaviorsEffectsMaui-TalkDSL/**;**/BehaviorsEffectsMaui-TalkDSL/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);BehaviorsEffectsMaui-TalkDSL/**;**/BehaviorsEffectsMaui-TalkDSL/**;Behaviors/Behaviors-TalkDSL/**;**/Behaviors-TalkDSL/**;Generated/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,5 +28,11 @@
     <None Remove="BehaviorsEffectsMaui-TalkDSL/**" />
     <EmbeddedResource Remove="BehaviorsEffectsMaui-TalkDSL/**" />
     <MauiXaml Remove="BehaviorsEffectsMaui-TalkDSL/**" />
+    <Compile Remove="Behaviors/Behaviors-TalkDSL/**" />
+    <None Remove="Behaviors/Behaviors-TalkDSL/**" />
+    <EmbeddedResource Remove="Behaviors/Behaviors-TalkDSL/**" />
+    <MauiXaml Remove="Behaviors/Behaviors-TalkDSL/**" />
+    <Compile Remove="Generated/**" />
+    <None Remove="Generated/**" />
   </ItemGroup>
 </Project>

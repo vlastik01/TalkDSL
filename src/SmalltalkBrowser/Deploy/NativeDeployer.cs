@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
+using St2Native.Core.Emitters;
 using St2Native.Core.Workspace;
 
 namespace SmalltalkBrowser.Deploy;
@@ -24,12 +26,12 @@ public static class NativeDeployer
         try
         {
             progress?.Report("Emitting native targets…");
-            await Task.Run(() => workspace.RebuildAllTargets(), ct).ConfigureAwait(false);
+            var emitLog = await EmitTargetsFreshAsync(workspace, progress, ct).ConfigureAwait(false);
 
             var projectName = workspace.LastResolvedSpec?.Definition.Name ?? "Default";
             var baseOut = Path.Combine(workspace.ProjectRoot, "Generated", projectName);
 
-            return os switch
+            var result = os switch
             {
                 DeployTargetOs.Android => await DeployAndroidAsync(baseOut, projectName, device, progress, ct).ConfigureAwait(false),
                 DeployTargetOs.Mac => await DeployMacAsync(baseOut, projectName, progress, ct).ConfigureAwait(false),
@@ -37,6 +39,17 @@ public static class NativeDeployer
                 DeployTargetOs.iOS => await DeployIosAsync(baseOut, projectName, device, progress, ct).ConfigureAwait(false),
                 _ => Fail($"Unsupported OS: {os}")
             };
+
+            if (!string.IsNullOrWhiteSpace(emitLog))
+            {
+                return new NativeDeployResult
+                {
+                    Succeeded = result.Succeeded,
+                    Message = result.Message,
+                    Log = emitLog + "\n" + result.Log
+                };
+            }
+            return result;
         }
         catch (OperationCanceledException)
         {
@@ -46,6 +59,100 @@ public static class NativeDeployer
         {
             return Fail(ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Emits native targets. If <c>St2Native.Core.dll</c> or <c>St2Native.Cli.dll</c> on disk was
+    /// rebuilt after this Browser process started, delegates to the fresh <c>St2Native.Cli</c>
+    /// subprocess so Deploy never overwrites generated Kotlin/Swift with a stale in-memory emitter.
+    /// </summary>
+    private static async Task<string> EmitTargetsFreshAsync(
+        SmalltalkWorkspace workspace,
+        IProgress<string>? progress,
+        CancellationToken ct)
+    {
+            var freshCli = FindOnDiskSt2NativeCliDll();
+        if (freshCli is not null)
+        {
+            var args = BuildCliEmitArgs(workspace, freshCli);
+            progress?.Report("Emitting with on-disk St2Native.Cli so Deploy never uses a stale in-memory emitter…");
+            var (ok, cliLog) = await RunAsync("dotnet", args, workspace.ProjectRoot, null, ct, progress)
+                .ConfigureAwait(false);
+            if (ok)
+            {
+                // Refresh workspace metadata so LastResolvedSpec matches the emitted project name.
+                await Task.Run(() => workspace.RefreshResolvedProject(), ct).ConfigureAwait(false);
+                return cliLog;
+            }
+            // Fall back to in-process emit if CLI invocation failed unexpectedly.
+            await Task.Run(() => workspace.RebuildAllTargets(), ct).ConfigureAwait(false);
+            return cliLog;
+        }
+
+        await Task.Run(() => workspace.RebuildAllTargets(), ct).ConfigureAwait(false);
+        return string.Empty;
+    }
+
+    private static string BuildCliEmitArgs(SmalltalkWorkspace workspace, string cliDll)
+    {
+        var sb = new StringBuilder();
+        sb.Append('"').Append(cliDll).Append("\" \"").Append(workspace.ProjectRoot).Append('"');
+        switch (workspace.EmissionMode)
+        {
+            case NativeEmissionMode.Standalone:
+                sb.Append(" --standalone --arch ");
+                sb.Append(workspace.StandaloneArchitecture switch
+                {
+                    StandaloneArchitecture.ViewModel => "viewmodel",
+                    StandaloneArchitecture.UdfReducer => "udf",
+                    _ => "mvu"
+                });
+                break;
+            case NativeEmissionMode.PureNative:
+                sb.Append(" --pure-native");
+                break;
+            case NativeEmissionMode.Release:
+                sb.Append(" --release");
+                break;
+            default:
+                sb.Append(" --existing");
+                break;
+        }
+        return sb.ToString();
+    }
+
+    private static string? FindOnDiskSt2NativeCliDll()
+    {
+        try
+        {
+            var coreAsmPath = typeof(SmalltalkWorkspace).Assembly.Location;
+            if (string.IsNullOrWhiteSpace(coreAsmPath))
+                return null;
+
+            var coreDir = Path.GetDirectoryName(coreAsmPath);
+            if (string.IsNullOrWhiteSpace(coreDir))
+                return null;
+
+            // Search up for src/St2Native.Cli/bin/Debug|Release/<tfm>/St2Native.Cli.dll
+            var dir = new DirectoryInfo(coreDir);
+            for (var depth = 0; depth < 6 && dir is not null; depth++, dir = dir.Parent)
+            {
+                var cliBin = Path.Combine(dir.FullName, "src", "St2Native.Cli", "bin");
+                if (!Directory.Exists(cliBin))
+                    continue;
+                var newest = Directory.EnumerateFiles(cliBin, "St2Native.Cli.dll", SearchOption.AllDirectories)
+                    .Select(p => new FileInfo(p))
+                    .OrderByDescending(f => f.LastWriteTimeUtc)
+                    .FirstOrDefault();
+                if (newest is not null)
+                    return newest.FullName;
+            }
+        }
+        catch
+        {
+            // Best-effort CLI lookup; fall back to in-process emit.
+        }
+        return null;
     }
 
     private static async Task<NativeDeployResult> DeployAndroidAsync(
@@ -62,45 +169,234 @@ public static class NativeDeployer
         if (!Directory.Exists(androidDir) || !File.Exists(Path.Combine(androidDir, "settings.gradle.kts")))
             return Fail($"KotlinAndroid target missing at {androidDir}. Extract & Build first.");
 
-        var appId = $"com.talkdsl.{SanitizeAppId(projectName)}";
+        var (appId, mainActivityFqcn) = ResolveAndroidIdentity(androidDir, projectName);
         var javaHome = ResolveJavaHomePrefer21();
         var adb = DeviceDiscovery.ResolveAdbPath();
         if (adb is null)
             return Fail("adb not found.");
 
-        // Clear signature mismatches from prior debug/MAUI installs of the same applicationId.
+        var prepLog = new StringBuilder();
         progress?.Report($"Preparing device {device.DisplayName}…");
-        var (_, uninstallLog) = await RunAsync(adb, $"-s {device.Id} uninstall {appId}", androidDir, null, ct, progress)
+        var (_, waitLog) = await RunAsync(adb, $"-s {device.Id} wait-for-device", androidDir, null, ct, progress)
             .ConfigureAwait(false);
+        prepLog.AppendLine(waitLog);
+
+        // Only uninstall when the package is already on the phone (avoids noisy DELETE_FAILED_INTERNAL_ERROR on first deploy).
+        var (pmOk, pmOut) = await RunAsync(adb, $"-s {device.Id} shell pm path {appId}", androidDir, null, ct, progress)
+            .ConfigureAwait(false);
+        if (pmOk && pmOut.Contains("package:", StringComparison.OrdinalIgnoreCase))
+        {
+            var (_, uninstallLog) = await RunAsync(adb, $"-s {device.Id} uninstall {appId}", androidDir, null, ct, progress)
+                .ConfigureAwait(false);
+            prepLog.AppendLine(uninstallLog);
+        }
 
         progress?.Report($"Building & installing on {device.DisplayName}…");
+        var androidHome = ResolveAndroidHome();
+        if (androidHome is null)
+            return Fail(
+                "Android SDK not found. Set ANDROID_HOME or install the SDK under ~/Library/Android/sdk.");
+
+        EnsureAndroidLocalProperties(androidDir, androidHome);
+
+        var gradle = ResolveGradle(androidDir);
+        if (gradle is null)
+            return Fail(
+                "gradle not found. Install Gradle (e.g. brew install gradle) or ensure gradlew can resolve it.");
+
         var env = new Dictionary<string, string?>
         {
             ["ANDROID_SERIAL"] = device.Id,
-            ["JAVA_HOME"] = javaHome
+            ["JAVA_HOME"] = javaHome,
+            ["ANDROID_HOME"] = androidHome,
+            // GUI-launched Browser has a minimal PATH; keep Homebrew visible to Gradle plugins/tooling.
+            ["PATH"] = PrependCommonBinPaths(Environment.GetEnvironmentVariable("PATH"))
         };
-        var androidHome = ResolveAndroidHome();
-        if (androidHome is not null)
-            env["ANDROID_HOME"] = androidHome;
 
         var (ok, log) = await RunAsync(
-            ResolveGradle(androidDir),
+            gradle,
             ":app:installDebug",
             androidDir,
             env,
             ct,
             progress).ConfigureAwait(false);
+
+        // Auto-recover once from transient first-run Gradle/ADB/transform-cache failures (never retry Kotlin compile errors).
+        if (!ok && IsTransientAndroidInstallFailure(log))
+        {
+            progress?.Report("Transient Gradle/ADB error detected — retrying installDebug once…");
+            await RunAsync(adb, $"-s {device.Id} wait-for-device", androidDir, null, ct, progress)
+                .ConfigureAwait(false);
+            var (retryOk, retryLog) = await RunAsync(
+                gradle,
+                ":app:installDebug --rerun-tasks",
+                androidDir,
+                env,
+                ct,
+                progress).ConfigureAwait(false);
+            ok = retryOk;
+            log = log + "\n--- Retry (:app:installDebug --rerun-tasks) ---\n" + retryLog;
+        }
+
         if (!ok)
-            return new NativeDeployResult { Succeeded = false, Message = "Android installDebug failed.", Log = uninstallLog + "\n" + log };
+            return new NativeDeployResult { Succeeded = false, Message = "Android installDebug failed.", Log = prepLog + "\n" + log };
 
         progress?.Report("Launching app…");
-        var activity = $"{appId}/com.talkdsl.generated.MainActivity";
-        var (launchOk, launchLog) = await RunAsync(adb, $"-s {device.Id} shell am start -n {activity}", androidDir, null, ct, progress)
+        // Clean cold launch: avoids Samsung/Android 14+ PackageUpdateActivity stealing the very first start.
+        await RunAsync(adb, $"-s {device.Id} shell am force-stop {appId}", androidDir, null, ct, progress)
             .ConfigureAwait(false);
-        var combined = uninstallLog + "\n" + log + "\n" + launchLog;
-        return launchOk
+        await Task.Delay(300, ct).ConfigureAwait(false);
+
+        // The installed launcher component is the source of truth. Namespace and
+        // MainActivity.kt can disagree on a stale emit; start whatever the APK actually registered.
+        var activity = await ResolveInstalledLauncherComponentAsync(adb, device.Id, appId, mainActivityFqcn, androidDir, ct, progress)
+            .ConfigureAwait(false);
+        var (launchOk, launchLog) = await RunAsync(adb, $"-s {device.Id} shell am start -W -n {activity}", androidDir, null, ct, progress)
+            .ConfigureAwait(false);
+        launchOk = launchOk && LaunchLogLooksSuccessful(launchLog);
+
+        await Task.Delay(400, ct).ConfigureAwait(false);
+        var (_, pidLog) = await RunAsync(adb, $"-s {device.Id} shell pidof {appId}", androidDir, null, ct, progress)
+            .ConfigureAwait(false);
+        var processAlive = AndroidProcessIsAlive(pidLog);
+
+        if (!processAlive)
+        {
+            // One retry: first install can race Package Manager / Samsung update chrome.
+            await Task.Delay(500, ct).ConfigureAwait(false);
+            var retryStart = await RunAsync(adb, $"-s {device.Id} shell am start -W -n {activity}", androidDir, null, ct, progress)
+                .ConfigureAwait(false);
+            launchLog += "\n--- Retry launch ---\n" + retryStart.Log;
+            launchOk = retryStart.Ok && LaunchLogLooksSuccessful(retryStart.Log);
+            await Task.Delay(400, ct).ConfigureAwait(false);
+            (_, pidLog) = await RunAsync(adb, $"-s {device.Id} shell pidof {appId}", androidDir, null, ct, progress)
+                .ConfigureAwait(false);
+            processAlive = AndroidProcessIsAlive(pidLog);
+        }
+
+        var combined = prepLog + "\n" + log + "\n" + launchLog + "\n" + pidLog;
+        return launchOk && processAlive
             ? new NativeDeployResult { Succeeded = true, Message = $"Deployed to {device.DisplayName}.", Log = combined }
             : new NativeDeployResult { Succeeded = false, Message = "Install succeeded but launch failed.", Log = combined };
+    }
+
+    private static bool AndroidProcessIsAlive(string pidLog) =>
+        pidLog.Split(['\n', '\r', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
+            .Any(token => token.Length > 0 && token.All(char.IsDigit));
+
+    private static bool LaunchLogLooksSuccessful(string launchLog)
+    {
+        if (string.IsNullOrWhiteSpace(launchLog))
+            return false;
+        if (launchLog.Contains("Error type", StringComparison.OrdinalIgnoreCase)
+            || launchLog.Contains("does not exist", StringComparison.OrdinalIgnoreCase)
+            || launchLog.Contains("Unable to resolve", StringComparison.OrdinalIgnoreCase)
+            || launchLog.Contains("Activity class", StringComparison.OrdinalIgnoreCase)
+               && launchLog.Contains("does not exist", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return launchLog.Contains("Status: ok", StringComparison.OrdinalIgnoreCase)
+               || launchLog.Contains("Starting: Intent", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<string> ResolveInstalledLauncherComponentAsync(
+        string adb,
+        string deviceId,
+        string appId,
+        string fallbackFqcn,
+        string androidDir,
+        CancellationToken ct,
+        IProgress<string>? progress)
+    {
+        var fallback = $"{appId}/{fallbackFqcn}";
+        var (_, resolveLog) = await RunAsync(
+                adb,
+                $"-s {deviceId} shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER {appId}",
+                androidDir,
+                null,
+                ct,
+                progress)
+            .ConfigureAwait(false);
+        foreach (var raw in resolveLog.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith(appId + "/", StringComparison.Ordinal) && line.Contains('.'))
+                return line;
+        }
+        return fallback;
+    }
+
+    private static (string AppId, string MainActivityFqcn) ResolveAndroidIdentity(string androidDir, string projectName)
+    {
+        var defaultAppId = $"com.talkdsl.{SanitizeAppId(projectName)}";
+        var defaultActivity = "com.talkdsl.generated.MainActivity";
+        try
+        {
+            var appBuildPath = Path.Combine(androidDir, "app", "build.gradle.kts");
+            var appId = defaultAppId;
+            var namespacePkg = "com.talkdsl.generated";
+            var kotlinPkg = namespacePkg;
+            var hasNamespace = false;
+            var hasKotlinPackage = false;
+            if (File.Exists(appBuildPath))
+            {
+                var text = File.ReadAllText(appBuildPath);
+                var appIdMatch = Regex.Match(text, @"applicationId\s*=\s*""([^""]+)""");
+                if (appIdMatch.Success)
+                    appId = appIdMatch.Groups[1].Value;
+                var nsMatch = Regex.Match(text, @"namespace\s*=\s*""([^""]+)""");
+                if (nsMatch.Success)
+                {
+                    namespacePkg = nsMatch.Groups[1].Value;
+                    hasNamespace = true;
+                }
+            }
+
+            var javaDir = Path.Combine(androidDir, "app", "src", "main", "java");
+            if (Directory.Exists(javaDir))
+            {
+                var mainActivityPath = Directory.EnumerateFiles(javaDir, "MainActivity.kt", SearchOption.AllDirectories)
+                    .FirstOrDefault();
+                if (mainActivityPath is not null)
+                {
+                    var pkgMatch = Regex.Match(File.ReadAllText(mainActivityPath), @"^\s*package\s+([A-Za-z0-9_.]+)", RegexOptions.Multiline);
+                    if (pkgMatch.Success)
+                    {
+                        kotlinPkg = pkgMatch.Groups[1].Value;
+                        hasKotlinPackage = true;
+                    }
+                }
+            }
+
+            // Manifest android:name=".MainActivity" binds to Gradle namespace. Prefer
+            // that component. If Standalone sources were scrubbed and namespace lagged,
+            // the Kotlin package is the class that was actually compiled.
+            var activityPkg = hasNamespace ? namespacePkg : kotlinPkg;
+            if (hasNamespace && hasKotlinPackage
+                && !string.Equals(namespacePkg, kotlinPkg, StringComparison.Ordinal))
+                activityPkg = kotlinPkg;
+
+            return (appId, $"{activityPkg}.MainActivity");
+        }
+        catch
+        {
+            return (defaultAppId, defaultActivity);
+        }
+    }
+
+    private static bool IsTransientAndroidInstallFailure(string log)
+    {
+        if (string.IsNullOrWhiteSpace(log))
+            return false;
+        // Do not retry real Kotlin/Java compilation errors.
+        if (log.Contains(":app:compileDebugKotlin FAILED", StringComparison.Ordinal))
+            return false;
+        return log.Contains("No connected devices", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("device offline", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("aar-metadata.properties", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("last-build.bin", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("Could not update", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("INSTALL_FAILED_ABORTED", StringComparison.OrdinalIgnoreCase)
+               || log.Contains("Broken pipe", StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<NativeDeployResult> DeployMacAsync(
@@ -177,17 +473,26 @@ public static class NativeDeployer
                 "Physical-device install needs a generated Xcode iOS host.");
 
         progress?.Report($"Building iOS app for {device.DisplayName}…");
-        var derived = Path.Combine(iosDir, "build");
+        // Derived data stays out of the repo. Xcode writes the local environment into it.
+        var derived = Path.Combine(Path.GetTempPath(), "talkdsl-ios-" + SanitizeAppId(projectName));
         var (buildOk, buildLog) = await RunAsync(
             "xcodebuild",
             $"-project \"{projectName}.xcodeproj\" -scheme \"{projectName}\" -configuration Debug " +
-            $"-destination \"id={device.Id}\" -derivedDataPath \"{derived}\" build",
+            $"-destination \"id={device.Id}\" -derivedDataPath \"{derived}\" -allowProvisioningUpdates build",
             iosDir,
             null,
             ct,
             progress).ConfigureAwait(false);
         if (!buildOk)
-            return new NativeDeployResult { Succeeded = false, Message = "xcodebuild failed.", Log = buildLog };
+        {
+            var message = "xcodebuild failed.";
+            if (buildLog.Contains("No Accounts", StringComparison.OrdinalIgnoreCase))
+                message = "Xcode has no Apple ID. Open Xcode, choose Settings, then Accounts, sign in, and Deploy again.";
+            else if (buildLog.Contains("No profiles", StringComparison.OrdinalIgnoreCase)
+                     || buildLog.Contains("requires a development team", StringComparison.OrdinalIgnoreCase))
+                message = "This Mac has no iOS development certificate for the app. Sign in to Xcode with your Apple ID, then Deploy again.";
+            return new NativeDeployResult { Succeeded = false, Message = message, Log = buildLog };
+        }
 
         var appPath = Directory.GetDirectories(derived, "*.app", SearchOption.AllDirectories)
             .FirstOrDefault(p => p.Contains("/Debug-iphoneos/", StringComparison.OrdinalIgnoreCase)
@@ -237,12 +542,93 @@ public static class NativeDeployer
         return sb.Length == 0 ? "app" : sb.ToString();
     }
 
-    private static string ResolveGradle(string androidDir)
+    /// <summary>
+    /// Prefer an absolute Gradle binary so Deploy works when Browser PATH lacks Homebrew.
+    /// Fall back to the project gradlew (which also searches common install locations).
+    /// </summary>
+    private static string? ResolveGradle(string androidDir)
     {
-        var wrapper = Path.Combine(androidDir, "gradlew");
+        foreach (var candidate in GradleBinaryCandidates())
+        {
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
+        var fromPath = FindExecutableOnPath(OperatingSystem.IsWindows() ? "gradle.bat" : "gradle");
+        if (fromPath is not null)
+            return fromPath;
+
+        var wrapper = Path.Combine(androidDir, OperatingSystem.IsWindows() ? "gradlew.bat" : "gradlew");
         if (File.Exists(wrapper))
             return wrapper;
-        return "gradle";
+
+        return null;
+    }
+
+    private static IEnumerable<string> GradleBinaryCandidates()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (OperatingSystem.IsWindows())
+        {
+            yield return Path.Combine(home, "scoop", "apps", "gradle", "current", "bin", "gradle.bat");
+            yield return Path.Combine(home, ".sdkman", "candidates", "gradle", "current", "bin", "gradle.bat");
+            yield break;
+        }
+
+        yield return "/opt/homebrew/bin/gradle";
+        yield return "/usr/local/bin/gradle";
+        yield return Path.Combine(home, ".sdkman", "candidates", "gradle", "current", "bin", "gradle");
+        yield return Path.Combine(home, "gradle", "bin", "gradle");
+    }
+
+    private static string? FindExecutableOnPath(string exe)
+    {
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                var candidate = Path.Combine(dir, exe);
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+            catch
+            {
+                // ignore invalid PATH entries
+            }
+        }
+        return null;
+    }
+
+    private static void EnsureAndroidLocalProperties(string androidDir, string androidHome)
+    {
+        var sdkDir = androidHome.Replace("\\", "/", StringComparison.Ordinal)
+            .Replace(":", "\\:", StringComparison.Ordinal);
+        File.WriteAllText(
+            Path.Combine(androidDir, "local.properties"),
+            $"## Written by TalkDSL Deploy\nsdk.dir={sdkDir}\n");
+    }
+
+    private static string PrependCommonBinPaths(string? existing)
+    {
+        var extras = OperatingSystem.IsWindows()
+            ? Array.Empty<string>()
+            : new[] { "/opt/homebrew/bin", "/usr/local/bin" };
+        var parts = new List<string>();
+        foreach (var e in extras)
+        {
+            if (Directory.Exists(e) && !parts.Contains(e, StringComparer.Ordinal))
+                parts.Add(e);
+        }
+        if (!string.IsNullOrWhiteSpace(existing))
+        {
+            foreach (var p in existing.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!parts.Contains(p, StringComparer.Ordinal))
+                    parts.Add(p);
+            }
+        }
+        return string.Join(Path.PathSeparator, parts);
     }
 
     private static string? ResolveJavaHomePrefer21()

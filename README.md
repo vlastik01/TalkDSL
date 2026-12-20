@@ -9,9 +9,12 @@ Write declarative UI and deterministic `update:model:` logic in `.st` sources. T
 ## What you get
 
 - **MVU core** — `init`, `update:model:`, `view:dispatch:`, plus `Cmd` / `Sub` for effects
+- **Canonical `AppIr` primitives & Roslyn guardrails** — language-neutral primitive contracts (`AppIrType`, `AppIrPrimitiveContract`) validated before emission, reflection-free Native AOT C# / Swift / Kotlin lowering, and Roslyn `IOperation` analyzers (`TDSL001`–`TDSL004`) enforcing closed-world dispatch and `render:` purity with `#line` source mapping
 - **Live host** — Avalonia desktop preview with instant feedback
 - **Native emitters** — Swift (iOS), Kotlin (Android), C# desktop
-- **MAUI migration** — import CommunityToolkit / MAUI samples into TalkDSL MVU apps
+- **AppIr app model** — one architecture-neutral source of truth (`*.appir.json`) for state, actions, views and MVVM view models; lifted losslessly from TalkDSL or MAUI, edited as JSON (with a JSON Schema) or as TalkDSL, and emitted through the native emitters
+- **Xamarin.Forms → MAUI migration** — `migrate-xamarin` plus a Migration Dashboard (manifest, diffs, gaps, build & deploy, AppIr)
+- **MAUI migration** — import CommunityToolkit / MAUI samples into TalkDSL MVU apps, including **Blazor / `BlazorWebView`** Razor components compiled to offline WebAssembly (`Assets/blazor/`) and hosted natively inside `WebView` on Android, iOS, and Live desktop
 
 ```smalltalk
 CounterApp >> update: msg model: model [
@@ -37,10 +40,13 @@ Static site sources live in [`docs/`](docs/) (landing page: [`docs/index.html`](
 | Doc | Description |
 |-----|-------------|
 | [Landing page](docs/index.html) | TalkDSL overview and quick links |
-| [User guide](docs/user_guide.html) | Language, widgets, Live workflow |
-| [Architecture](docs/architecture.html) | Interpreter, emitters, MVU runtime |
-| [Smalltalk on C#](docs/smalltalk_on_csharp.html) | How the hosted Smalltalk model maps onto .NET |
-| [Roslyn source generator](docs/roslyn_source_generator.html) | Codegen / generator notes |
+| [User guide](docs/user_guide.html) | Language, widgets, Live workflow, migrations, CLI, [AppIr](docs/user_guide.html#appir) |
+| [Author a mobile app](docs/authoring-a-mobile-app.html) | End-to-end tutorial: the Errands app, Live, iOS, and Android |
+| [Editing views with Figma MCP](docs/figma-mcp-views.html) | Pull Figma frames/tokens into `view:dispatch:`, push TalkDSL views to Figma, and widget mapping |
+| [Architecture](docs/architecture.html) | Interpreter, emitters, MVU runtime, `AppIr` (app model + primitive contracts), and `TDSL001`–`TDSL004` analyzers |
+| [Primitives](docs/primitives.html) | `<primitive: #…>` tags, canonical `AppIr` contracts, purity rules, and Live/Kotlin/Swift/C# lowering |
+| [Smalltalk on C#](docs/smalltalk_on_csharp.html) | How the hosted Smalltalk model maps onto .NET and Native AOT guardrails |
+| [Roslyn & guardrail analyzers](docs/roslyn_source_generator.html) | Static reflection-free codegen and `TDSL001`–`TDSL004` Roslyn analyzers |
 
 To publish as **GitHub Pages** at `https://vlastik01.github.io/TalkDSL/`, the repository must be **public** (or on a plan that includes Pages for private repos). Then enable **Settings → Pages → Deploy from branch** with branch `main` (or `develop`) and folder `/docs`.
 
@@ -48,12 +54,16 @@ To publish as **GitHub Pages** at `https://vlastik01.github.io/TalkDSL/`, the re
 
 | Path | Role |
 |------|------|
-| `src/St2Native.Core` | Parser, interpreter, emitters, MAUI migrator |
-| `src/St2Native.Cli` | CLI (`migrate-maui`, emit, project tools) |
+| `src/St2Native.Core` | Parser, interpreter, `AppIr` app model and primitive contracts, emitters, MAUI and Xamarin migrators |
+| `src/St2Native.Core/AppIrBridge` | TalkDSL ↔ AppIr lifter and printer, MAUI → AppIr, AppIr → MAUI, primitive linker |
+| `src/TalkDSL.Analyzers` | Roslyn `IOperation` guardrail analyzers (`TDSL001`–`TDSL004`) |
+| `src/St2Native.Cli` | CLI (`migrate-maui`, `migrate-xamarin`, `appir-*`, `host-parity`, emit, project tools) |
 | `src/SmalltalkBrowser` | Live Avalonia host / browser |
+| `src/MigrationDashboard` | Avalonia dashboard for Xamarin → MAUI → AppIr → TalkDSL / MAUI / native |
 | `docs/` | HTML documentation and GitHub Pages site |
 | `MauiSamples/` | Sample MAUI → TalkDSL migrations (incl. `SampleMAUI/` Community Toolkit golden sample) |
 | `SampleApp/` | Example TalkDSL apps |
+| `tutorials/Errands/` | Errands app from the [mobile tutorial](docs/authoring-a-mobile-app.html) |
 
 ## Quick start
 
@@ -68,9 +78,45 @@ dotnet build TalkDSL.sln
 # Live preview (Smalltalk Browser)
 dotnet run --project src/SmalltalkBrowser
 
-# Migrate a MAUI sample into TalkDSL
+# Migrate a MAUI sample into TalkDSL (publishes BlazorWebView Razor apps as offline WASM when present)
 dotnet run --project src/St2Native.Cli -- migrate-maui /path/to/MauiApp ./Out-TalkDSL
+
+# Migrate a Xamarin.Forms solution to .NET MAUI (or use the dashboard)
+dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./out --layout single
+dotnet run --project src/MigrationDashboard
+
+# AppIr: MAUI or TalkDSL → AppIr document → validate → native code
+dotnet run --project src/St2Native.Cli -- appir-from-maui /path/to/MauiApp ./Out-TalkDSL
+dotnet run --project src/St2Native.Cli -- appir-from-st tutorials/Errands
+dotnet run --project src/St2Native.Cli -- appir-validate tutorials/Errands/Errands.appir.json
+dotnet run --project src/St2Native.Cli -- appir-to-maui tutorials/Errands/Errands.appir.json ./errands-maui
+dotnet run --project src/St2Native.Cli -- appir-emit tutorials/Errands/Errands.appir.json ./errands-native --arch viewmodel
+
+# Refresh only the Blazor WebAssembly bundle (Assets/blazor/) for an existing TalkDSL workspace
+dotnet run --project src/St2Native.Cli -- publish-blazor-wasm /path/to/MauiApp ./Out-TalkDSL
+
+# Debug emit (source maps, message symbols). --existing is the same, and is the default.
+dotnet run --project src/St2Native.Cli -- --debug SampleApp
+
+# Release emit (no source maps; literal MVU messages become Msg objects)
+dotnet run --project src/St2Native.Cli -- --release SampleApp
+
+# Standalone Android / Swift handoff as ViewModel + StateFlow (or --arch udf | mvu)
+dotnet run --project src/St2Native.Cli -- --arch viewmodel SampleApp
+
+# Live vs Swift/Kotlin host gaps (writes HostParityGaps.md, exit 2 while any gap is open)
+dotnet run --project src/St2Native.Cli -- host-parity
 ```
+
+## Two gap reports
+
+| Report | Command | What it lists |
+|--------|---------|----------------|
+| `MigrationGaps/` | `migrate-maui` | MAUI that did not become Smalltalk |
+| `MigrationGaps/` | `migrate-xamarin` | Xamarin.Forms code that needs a person to finish the MAUI port |
+| `HostParityGaps.md` | `host-parity` | Live behavior the SwiftUI or Compose emitter does not implement yet |
+
+Smalltalk says what the screen does. Live, Swift, and Kotlin each do it themselves. A working Live window does not mean the phone build does the same thing. `host-parity` is the list of those differences. Checks are markers in `HostParityReport.Checks`. A row closes when the missing emitter contains its marker and you run the command again.
 
 ## Links
 

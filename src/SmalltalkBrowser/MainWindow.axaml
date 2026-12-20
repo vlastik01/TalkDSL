@@ -17,10 +17,10 @@
                 Background="#89B4FA" Foreground="#11111B" FontWeight="Bold"/>
         <TextBlock Text="Emit:" VerticalAlignment="Center" Foreground="#A6ADC8" FontSize="12"/>
         <ComboBox x:Name="EmissionModeSelector"
-                  Width="190"
+                  Width="250"
                   ItemsSource="{Binding EmissionModeOptions}"
                   SelectedItem="{Binding SelectedEmissionModeOption}"
-                  ToolTip.Tip="Existing keeps #sourceLocation / #line / // Source: maps back to .st; Pure Native emits clean native sources"/>
+                  ToolTip.Tip="Existing / Pure Native / Release for debug &amp; shipping. Standalone is disconnectable Kotlin — pick MVU, ViewModel/StateFlow, or UDF reducer."/>
         <Button Content="Save (Ctrl+S)"
                 Command="{Binding SaveMethodCommand}"/>
         <Button Name="RunDesktopAppButton"
@@ -30,6 +30,10 @@
                 Content="Import MAUI..."
                 Background="#CBA6F7" Foreground="#11111B" FontWeight="SemiBold"
                 ToolTip.Tip="Migrate a .NET MAUI (XAML + MVVM) project folder into TalkDSL MVU DSL and open it"/>
+        <Button Name="CreateProjectButton"
+                Content="Create Project..."
+                Background="#89B4FA" Foreground="#11111B" FontWeight="SemiBold"
+                ToolTip.Tip="Pick an empty folder outside this repo and write a small TalkDSL app there"/>
         <Border Width="1" Background="#45475A" Margin="4,2"/>
         <TextBlock Text="Deploy:" VerticalAlignment="Center" Foreground="#A6ADC8" FontSize="12"/>
         <ComboBox Width="100"
@@ -208,7 +212,8 @@
             <avaloniaEdit:TextEditor Name="SmalltalkEditor"
                                      FontFamily="Consolas, Menlo, monospace"
                                      FontSize="14"
-                                     ShowLineNumbers="True"/>
+                                     ShowLineNumbers="True"
+                                     ToolTip.Tip="Ctrl+Space completes classes, messages, and names in scope. The list also opens after two letters."/>
           </DockPanel>
         </TabItem>
 
@@ -770,9 +775,11 @@
             <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
               <TextBlock Text="{Binding MigrationGapsStatus}" Foreground="#A6ADC8" TextWrapping="Wrap"/>
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="↻ Refresh"
+                <Button Name="RefreshMigrationGapsButton"
+                        Content="↻ Refresh"
                         Command="{Binding RefreshMigrationGapsCommand}"
-                        FontSize="12" Padding="8,4"/>
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Reload MigrationGaps/*.md from disk"/>
                 <CheckBox Content="Show resolved"
                           IsChecked="{Binding ShowResolvedMigrationGaps}"
                           VerticalAlignment="Center"
@@ -806,6 +813,44 @@
               </ListBox>
               <TextBox Grid.Column="2"
                        Text="{Binding SelectedMigrationGap.FullMarkdown}"
+                       IsReadOnly="True"
+                       AcceptsReturn="True"
+                       TextWrapping="Wrap"
+                       FontFamily="Consolas, Menlo, monospace"
+                       FontSize="12"/>
+            </Grid>
+          </DockPanel>
+        </TabItem>
+
+        <TabItem Header="{Binding HostParityTabHeader}">
+          <DockPanel Margin="8">
+            <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,8">
+              <TextBlock Text="{Binding HostParityGapsStatus}" Foreground="#A6ADC8" TextWrapping="Wrap"/>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Name="RefreshHostParityGapsButton"
+                        Content="↻ Refresh"
+                        Command="{Binding RefreshHostParityGapsCommand}"
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Re-check Live against the Swift and Kotlin emitters"/>
+                <Button Content="Copy what to fix"
+                        Command="{Binding CopyHostParityFixCommand}"
+                        Background="#A6E3A1" Foreground="#11111B" FontWeight="SemiBold"
+                        FontSize="12" Padding="8,4"
+                        ToolTip.Tip="Copy the fix notes for the selected host gap"/>
+              </StackPanel>
+            </StackPanel>
+            <Grid ColumnDefinitions="220, 8, *">
+              <ListBox Grid.Column="0"
+                       ItemsSource="{Binding HostParityGaps}"
+                       SelectedItem="{Binding SelectedHostParityGap}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Title}" FontFamily="Consolas, Menlo, monospace" FontSize="12" TextWrapping="Wrap"/>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBox Grid.Column="2"
+                       Text="{Binding SelectedHostParityGap.Detail}"
                        IsReadOnly="True"
                        AcceptsReturn="True"
                        TextWrapping="Wrap"

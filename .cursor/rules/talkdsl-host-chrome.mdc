@@ -1,12 +1,16 @@
 ---
-description: TalkDSL Live/desktop host chrome — Overlay flyouts, declared colors only, no Fluent hover/focus recolors or Nesting() styles that break MVU.
-alwaysApply: true
+description: TalkDSL Live/desktop host chrome — declared colors only, no Fluent hover/focus recolors or Nesting() styles that break MVU.
+globs: src/SmalltalkBrowser/**,src/St2Native.Core/Emitters/CSharpDesktopEmitter.cs,**/TalkDSLDesktopRuntime.cs
+alwaysApply: false
 ---
 
 # TalkDSL host chrome (reusable)
 
 ## Flyout
-- Host `Flyout` as Overlay + light-dismiss shade. Never flip to Inline/CompactInline on width — that pushes the page.
+- See `talkdsl-flyout.mdc` (Overlay-only, host owns the slide).
+
+## Reuse host controls
+- Follow `talkdsl-host-reuse.mdc`: reuse the platform control, then its properties, then the closest subclass or style.
 
 ## Colors
 - Do **not** invent hover, press, or focus fill colors unless the user asks.

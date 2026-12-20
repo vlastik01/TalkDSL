@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit: handoff-xamarin-migrator.md compared with the current code, rules and skills</title>
+<style>
+:root {
+  --bg: #f7f8fa; --panel: #ffffff; --text: #1d2330; --muted: #5d6676; --border: #e2e6ec;
+  --accent: #175ddc; --code-bg: #f1f3f6; --pre-bg: #0f1724; --pre-text: #e6edf3;
+  --ok-bg: #e5f6ea; --ok-text: #1a7f37; --warn-bg: #fff4d6; --warn-text: #8a5a00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --panel: #151b23; --text: #e6edf3; --muted: #9198a1; --border: #2a313c;
+    --accent: #4c8dff; --code-bg: #1f2630; --pre-bg: #0a0e14; --ok-bg: #12301c; --ok-text: #56d364;
+    --warn-bg: #3a2c05; --warn-text: #e3b341;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+.layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); max-width: 1440px; margin: 0 auto; }
+nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 28px 18px;
+  border-right: 1px solid var(--border); }
+nav .title { font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--muted); margin: 0 8px 12px; }
+nav a { display: block; padding: 5px 8px; border-radius: 6px; color: var(--text); text-decoration: none; font-size: 13.5px; }
+nav a.l3 { padding-left: 22px; color: var(--muted); font-size: 13px; }
+nav a:hover { background: var(--code-bg); }
+nav a.active { background: var(--code-bg); color: var(--accent); font-weight: 600; }
+main { padding: 36px 48px 80px; min-width: 0; }
+h1 { font-size: 28px; line-height: 1.3; margin: 0 0 20px; }
+h2 { font-size: 22px; margin: 44px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+h3 { font-size: 17px; margin: 30px 0 10px; }
+h2, h3 { position: relative; }
+.anchor { position: absolute; left: -20px; color: var(--muted); opacity: 0; text-decoration: none; }
+h2:hover .anchor, h3:hover .anchor { opacity: 1; }
+p.summary { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--accent);
+  padding: 16px 20px; border-radius: 8px; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 36px 0; }
+code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg);
+  padding: 1px 5px; border-radius: 4px; word-break: break-word; }
+.table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; margin: 14px 0 22px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+th { background: var(--code-bg); font-weight: 600; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: color-mix(in srgb, var(--code-bg) 55%, transparent); }
+.badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.badge.ok { background: var(--ok-bg); color: var(--ok-text); }
+.badge.warn { background: var(--warn-bg); color: var(--warn-text); }
+.tag { font-weight: 700; color: var(--accent); }
+.code { margin: 12px 0 20px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+.code-bar { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px;
+  background: #1b2431; color: #9fb0c4; font-size: 12px; }
+.code-bar button { background: transparent; color: #c9d4e0; border: 1px solid #3a4758; border-radius: 5px;
+  padding: 2px 10px; font-size: 12px; cursor: pointer; }
+.code-bar button:hover { background: #2a3646; }
+pre { margin: 0; padding: 14px 16px; background: var(--pre-bg); overflow-x: auto; }
+pre code { background: none; color: var(--pre-text); padding: 0; white-space: pre; word-break: normal; }
+ul, ol { padding-left: 22px; }
+li { margin: 6px 0; }
+a { color: var(--accent); }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  main { padding: 24px 18px 60px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav><div class="title">Contents</div><a class="l2" href="#1-collisions-and-stale-names">1. Collisions and stale names</a><a class="l3" href="#talkdsl-names-no-drift">TalkDSL names: no drift</a><a class="l3" href="#handoff-statements-that-no-longer-match-the-code">Handoff statements that no longer match the code</a><a class="l2" href="#2-path-and-glob-mismatches">2. Path and glob mismatches</a><a class="l3" href="#talkdsl-appir-primitivesmdc"><code>talkdsl-appir-primitives.mdc</code></a><a class="l3" href="#paths-named-in-the-handoff">Paths named in the handoff</a><a class="l3" href="#rules-from-other-areas-that-load-on-xamarin-work">Rules from other areas that load on Xamarin work</a><a class="l2" href="#3-overlaps-and-context-bloat-in-the-always-applied-rules">3. Overlaps and context bloat in the always-applied rules</a><a class="l2" href="#4-proposed-fixes">4. Proposed fixes</a><a class="l3" href="#41-handoff-xamarin-migratormd-rule-globs-lines-2122">4.1 <code>handoff-xamarin-migrator.md</code>: rule globs (lines 21–22)</a><a class="l3" href="#42-entry-point-and-rewrite-technique-lines-3334-and-3941">4.2 Entry point and rewrite technique (lines 33–34 and 39–41)</a><a class="l3" href="#43-conversion-table-lines-76-80-81-and-85">4.3 Conversion table (lines 76, 80, 81 and 85)</a><a class="l3" href="#44-dashboard-reuse-lines-48-and-6164">4.4 Dashboard reuse (lines 48 and 61–64)</a><a class="l3" href="#45-step-2-test-8-and-step-4-lines-113-116-and-121122">4.5 Step 2 test 8 and Step 4 (lines 113, 116 and 121–122)</a><a class="l3" href="#46-cursorrulestalkdsl-appir-primitivesmdc-globs-line-3">4.6 <code>.cursor/rules/talkdsl-appir-primitives.mdc</code>: globs (line 3)</a><a class="l3" href="#47-cursorrulesmaui-migrationmdc-stop-loading-on-xamarin-gaps-line-3">4.7 <code>.cursor/rules/maui-migration.mdc</code>: stop loading on Xamarin gaps (line 3)</a><a class="l3" href="#48-cursorrulestalkdsl-coremdc-trim-the-always-loaded-context">4.8 <code>.cursor/rules/talkdsl-core.mdc</code>: trim the always-loaded context</a><a class="l3" href="#49-optional-cursorrulessibling-app-repositoriesmdc-line-3">4.9 Optional: <code>.cursor/rules/sibling-app-repositories.mdc</code> (line 3)</a></nav>
+<main>
+<h1>Audit: <code>handoff-xamarin-migrator.md</code> compared with the current code, rules and skills</h1>
+<p class="summary"><strong>Summary.</strong> The migrator, CLI, dashboard and tests all exist and cover every step in the handoff. There are no stale TalkDSL names: no <code>SmallSharp</code>, and the <code>TDSL</code> diagnostic IDs and attribute names are consistent. The drift is in the handoff itself. It still describes a <code>.sln</code>, a <code>CSharpSyntaxRewriter</code>, an XML-DOM XAML rewrite, and a <code>TalkDSL.Dashboard.Shared</code> library. The code and <code>xamarin-migration.mdc</code> have moved past all four. The handoff has no <code>- [x]</code> checkboxes, so I treated Steps 1–4 and the Done Criteria as the checked-off tasks. Shell commands were blocked, so I could not run <code>dotnet test</code> or <code>git diff</code>; everything below comes from reading files.</p>
+<hr>
+<h2 id="1-collisions-and-stale-names"><a class="anchor" href="#1-collisions-and-stale-names">#</a>1. Collisions and stale names</h2>
+<h3 id="talkdsl-names-no-drift"><a class="anchor" href="#talkdsl-names-no-drift">#</a>TalkDSL names: no drift</h3>
+<div class="table-wrap"><table><thead><tr><th>Item</th><th>Rule / skill says</th><th>Code</th><th>Status</th></tr></thead><tbody><tr><td><code>SmallSharp</code></td><td>—</td><td>Not found anywhere in <code>src/</code></td><td><span class="badge ok">OK</span></td></tr><tr><td>Roslyn IDs</td><td><code>TDSL001</code>–<code>TDSL004</code></td><td><code>TalkDslDiagnostics.cs</code>: <code>ClosedWorldId</code>, <code>RenderPurityId</code>, <code>NoExternalMutationId</code>, <code>RenderDeterminismId</code></td><td><span class="badge ok">OK</span></td></tr><tr><td>Validator IDs</td><td><code>TDSL_PRIM_CONTRACT/ARITY/TYPE/UNREGISTERED/PURITY</code></td><td><code>PrimitiveContractValidator.cs</code>, all five present</td><td><span class="badge ok">OK</span></td></tr><tr><td>Attribute names</td><td><code>TalkDslRender/Update/Pure/PrimitiveAttribute</code> (<code>Dsl</code>, not <code>DSL</code>)</td><td>Analyzer constants (lines 22–25) match the emitted classes in <code>AppIrPrimitiveLoweringEmitter.cs</code> (lines 78–87)</td><td><span class="badge ok">OK</span></td></tr><tr><td><code>TrustedRuntimeClassNames</code>, <code>AppIrTypeNormalizer</code>, <code>QualifiedNamePattern</code>, <code>DefaultInteropQualifiedName</code>, <code>FromInteropConfig</code></td><td>Named in the rule and skill</td><td>All exist where the rule says. <code>FromInteropConfig</code> is called from the workspace and the C#, Swift and Kotlin emitters</td><td><span class="badge ok">OK</span></td></tr><tr><td><code>AppIrErrorKind</code>, kept in four places</td><td>Rule and skill</td><td>Defined in <code>AppIr/AppIrPrimitiveContract.cs</code> and in the emitter's C#, Swift and Kotlin enums</td><td><span class="badge ok">OK</span></td></tr><tr><td><code>AppIrPrimitiveContract.Create(...)</code> parameter order and <code>{None}</code> fallback</td><td>Rule</td><td>Matches</td><td><span class="badge ok">OK</span></td></tr></tbody></table></div>
+<h3 id="handoff-statements-that-no-longer-match-the-code"><a class="anchor" href="#handoff-statements-that-no-longer-match-the-code">#</a>Handoff statements that no longer match the code</h3>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Handoff line</th><th>Code now</th></tr></thead><tbody><tr><td><span class="tag">H1</span></td><td>Line 76: "<code>.sln</code> updated". Line 113: "<code>.sln</code> entries"</td><td><code>XamarinMigrator</code> writes <code>&lt;AppName&gt;.slnx</code> (<code>SolutionPath</code>, <code>WriteSolution</code>), and the tests check <code>.slnx</code></td></tr><tr><td><span class="tag">H2</span></td><td>Line 39: "rewrite C# with Roslyn <code>CSharpSyntaxRewriter</code>"</td><td><code>XamarinCSharpRewriter</code> parses with Roslyn and applies <code>TextChange</code> spans. It does not use <code>CSharpSyntaxRewriter</code></td></tr><tr><td><span class="tag">H3</span></td><td>Line 40: "XAML with <code>System.Xml.Linq</code> (<code>LoadOptions.PreserveWhitespace</code>)"</td><td><code>XamarinXamlRewriter</code> uses plain ordinal text replacements and a regex scan, with no XML DOM</td></tr><tr><td><span class="tag">H4</span></td><td>Line 33: <code>Migrate(string, string, XamarinMigrationOptions options)</code></td><td><code>XamarinMigrationOptions? options = null</code> (the default is <code>SingleProject</code>)</td></tr><tr><td><span class="tag">H5</span></td><td>Line 81: "<code>[assembly: Dependency]</code> &rarr; <code>AddSingleton</code> in <code>MauiProgram.cs</code>"</td><td>The attributes are kept. Registrations go into <code>MauiProgram.cs</code> only for the single-project layout. For the multi-project layout they go into each head's <code>CreateMauiApp(builder =&gt; …)</code> (Android <code>MainApplication</code>, iOS <code>AppDelegate</code>). The gap file is <code>Modernize_DependencyService</code></td></tr><tr><td><span class="tag">H6</span></td><td>Line 85 lists only <code>Device.*</code> and <code>MessagingCenter</code> as obsolete. Line 88 lists <code>Frame</code>/<code>ListView</code> as "out of scope (gap only)"</td><td><code>Modernize_ObsoleteApis</code> also lists <code>ListView</code>, <code>TableView</code>, the <code>*Cell</code> types, <code>Frame</code>, <code>*AndExpand</code>, non-<code>Async</code> <code>DisplayAlert</code>/animations, <code>Application.MainPage</code> and <code>[XamlCompilation]</code>. A gap is also written for the Xamarin Community Toolkit xmlns (<code>Xaml_*</code>)</td></tr><tr><td><span class="tag">H7</span></td><td>Line 80: "<code>clr-namespace</code> / <code>assembly</code> references renamed to match the new projects"</td><td>Only <code>Xamarin.Forms.Core</code> and <code>Xamarin.Forms.Xaml</code> are renamed. App project and assembly names are kept, so app <code>clr-namespace</code> references need no rename</td></tr><tr><td><span class="tag">H8</span></td><td>Line 116, test 8: "skipped when the MAUI workload is missing"</td><td><code>[XamarinBuildFact]</code> is opt-in through <code>TALKDSL_XAMARIN_BUILD=1</code> and builds Android only (both layouts)</td></tr><tr><td><span class="tag">H9</span></td><td>Lines 61–64 and 121–122: move code into <code>src/TalkDSL.Dashboard.Shared/</code>, and change <code>SmalltalkBrowser</code> to reference it</td><td>That folder does not exist. <code>xamarin-migration.mdc</code> now says to link UI-free files with <code>&lt;Compile Include … Link&gt;</code> and not to change SmalltalkBrowser. <code>MigrationDashboard.ViewModels.csproj</code> links <code>Deploy/DeployTargetOs.cs</code> and <code>Deploy/DeviceDiscovery.cs</code>. The handoff and the rule contradict each other</td></tr><tr><td><span class="tag">H10</span></td><td>Line 48: the dashboard "referencing <code>St2Native.Core</code>"</td><td><code>MigrationDashboard.csproj</code> references only <code>MigrationDashboard.ViewModels</code>, which references <code>St2Native.Core</code>. Line 123 already describes this split</td></tr><tr><td><span class="tag">H11</span></td><td>Lines 21–22: the rule globs are 3 entries</td><td><code>xamarin-migration.mdc</code> has 6. It adds <code>src/MigrationDashboard.ViewModels/**</code>, <code>tests/…/XamarinFixture.cs</code> and <code>tests/…/MigrationDashboard*.cs</code></td></tr><tr><td><span class="tag">H12</span></td><td>Line 56: "command lines from <code>MauiDeployCommand</code>", shown as if it already existed</td><td><code>MauiDeployCommand</code> is new code in <code>src/MigrationDashboard.ViewModels/</code></td></tr><tr><td><span class="tag">H13</span></td><td>Not mentioned in the handoff</td><td><code>MIGRATION_REPORT.md</code> is written, and the migrator refuses to write into an existing output folder it did not create. Worth adding to the summary</td></tr></tbody></table></div>
+<p>Handoff names that do match the code: <code>MauiProjectScanner</code>, <code>MauiResolvedGapStore.IsResolvedMarkdown</code> and <code>LoadCatalog</code>, <code>MauiGapSuggestionBuilder</code>, <code>MauiMigrationModels.cs</code>, <code>TalkDSLMvuEmitter</code>, <code>NativeDeployer</code>, <code>DeviceDiscovery</code>, <code>DeployTargetOs</code>, <code>SystemBrowserViewModel.LoadMigrationGaps</code>, <code>NativeEmissionModeTests.TempProject</code> and <code>MauiBehaviorRemigrateContractTests</code>. <code>MainWindow.axaml.cs</code> is about 10,986 lines ("about 11,000" is correct). All six dashboard tabs exist, <code>migrate-xamarin</code> and <code>--layout single|multi</code> are in the CLI, and every named test exists. <code>TempProject</code> is declared in both <code>NativeEmissionModeTests</code> and <code>AndroidDeployEmissionTests</code>, but both are private nested classes, so the duplicate name is harmless.</p>
+<hr>
+<h2 id="2-path-and-glob-mismatches"><a class="anchor" href="#2-path-and-glob-mismatches">#</a>2. Path and glob mismatches</h2>
+<h3 id="talkdsl-appir-primitivesmdc"><a class="anchor" href="#talkdsl-appir-primitivesmdc">#</a><code>talkdsl-appir-primitives.mdc</code></h3>
+<div class="table-wrap"><table><thead><tr><th>Glob</th><th>Matches</th><th>Status</th></tr></thead><tbody><tr><td><code>src/St2Native.Core/AppIr/**</code></td><td><code>AppIrPrimitiveContract.cs</code>, <code>AppIrType.cs</code></td><td><span class="badge ok">OK</span></td></tr><tr><td><code>src/St2Native.Core/Primitives/**</code></td><td><code>CanonicalPrimitiveCatalog.cs</code>, <code>PrimitiveContractValidator.cs</code></td><td><span class="badge ok">OK</span></td></tr><tr><td><code>src/St2Native.Core/Analyzers/**</code></td><td><code>TalkDslAnalyzerRunner.cs</code></td><td><span class="badge ok">OK</span></td></tr><tr><td><code>src/TalkDSL.Analyzers/*.cs</code>, <code>*.md</code>, <code>*.csproj</code></td><td>Analyzer, diagnostics, <code>AnalyzerReleases.*.md</code>, csproj (<code>bin/</code> and <code>obj/</code> are excluded)</td><td><span class="badge ok">OK</span></td></tr><tr><td>The 8 named <code>Emitters/*.cs</code> files and <code>Workspace/SmalltalkWorkspace.cs</code></td><td>All exist</td><td><span class="badge ok">OK</span></td></tr><tr><td>The two named test files</td><td>Both exist</td><td><span class="badge ok">OK</span></td></tr><tr><td><code>**/talkdsl.interop.json</code></td><td>5 files (<code>SampleApp</code>, 4 under <code>MauiSamples</code>)</td><td><span class="badge ok">OK</span></td></tr><tr><td><strong>Missing:</strong> <code>src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs</code></td><td>The rule body says <code>KotlinAndroidEmitter</code> reuses the Kotlin primitive output, but the globs leave it out</td><td><span class="badge warn">Minor gap</span></td></tr></tbody></table></div>
+<h3 id="paths-named-in-the-handoff"><a class="anchor" href="#paths-named-in-the-handoff">#</a>Paths named in the handoff</h3>
+<ul><li>Missing: <code>src/TalkDSL.Dashboard.Shared/</code>. This is H9 and is intentional under the current rule, so the handoff should stop requiring it.</li><li>The handoff's test glob <code>tests/St2Native.Core.Tests/XamarinMigrator*.cs</code> does not match <code>XamarinFixture.cs</code>. The rule already fixes this (H11).</li><li>Step 1 item 6 still holds: <code>talkdsl-no-reflection-emit.mdc</code> (<code>src/St2Native.Core/Emitters/**</code>, <code>**/Generated/**</code>) does not cover the <code>Migration/Xamarin</code> folder, the <code>MigrationDashboard*</code> folders or <code>&lt;out&gt;/&lt;App&gt;.Maui/</code>. The tests also assert that no <code>Generated</code> folder is written.</li><li><code>talkdsl-flyout.mdc</code> (<code>**/MainWindow.axaml.cs</code>) is avoided as intended by <code>MigrationDashboardWindow</code>.</li></ul>
+<h3 id="rules-from-other-areas-that-load-on-xamarin-work"><a class="anchor" href="#rules-from-other-areas-that-load-on-xamarin-work">#</a>Rules from other areas that load on Xamarin work</h3>
+<div class="table-wrap"><table><thead><tr><th>Rule</th><th>Glob</th><th>Effect</th></tr></thead><tbody><tr><td><code>maui-migration.mdc</code></td><td><code>**/MigrationGaps/**</code></td><td>Matches the Xamarin output's <code>*.Maui/MigrationGaps/</code>. It loads an 80-line MAUI&rarr;TalkDSL rule whose first paragraph says to ignore it there. <code>**/*-TalkDSL/**</code> already covers the real MAUI&rarr;TalkDSL gap folders</td></tr><tr><td><code>sibling-app-repositories.mdc</code></td><td><code>tests/**</code></td><td>Loads on <code>XamarinMigratorTests.cs</code> with the instruction "do not add app-specific tests here". The Xamarin fixture is synthetic, so this is noise rather than a violation</td></tr><tr><td><code>talkdsl-host-reuse</code>, <code>talkdsl-host-chrome</code>, <code>talkdsl-mvu-animation</code></td><td><code>src/SmalltalkBrowser/**</code></td><td>Load if anyone edits the linked <code>Deploy/*.cs</code> files. Low impact</td></tr></tbody></table></div>
+<hr>
+<h2 id="3-overlaps-and-context-bloat-in-the-always-applied-rules"><a class="anchor" href="#3-overlaps-and-context-bloat-in-the-always-applied-rules">#</a>3. Overlaps and context bloat in the always-applied rules</h2>
+<p>Two rules are always applied: <code>talkdsl-core.mdc</code> and <code>no-create-pr.mdc</code>.</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Overlap</th><th>Recommendation</th></tr></thead><tbody><tr><td><span class="tag">A1</span></td><td>The <code>talkdsl-core.mdc</code> Git bullet "PR policy: see <code>no-create-pr.mdc</code>" points to a rule that is already always loaded</td><td>Keep only "work on <code>develop</code>, no <code>feat/*</code>"</td></tr><tr><td><span class="tag">A2</span></td><td>The <code>talkdsl-core.mdc</code> scope sentence names the Xamarin migrator. That exception is already stated in <code>xamarin-migration.mdc</code> (Output policy) and in the scope note of <code>maui-migration.mdc</code></td><td>Make the scope generic ("tools whose output is not emitted from <code>.st</code> follow their own glob rule") and drop the tool name</td></tr><tr><td><span class="tag">A3</span></td><td>The <code>TDSL002</code>/<code>TDSL003</code>/<code>TDSL004</code> enforcement details in <code>talkdsl-core.mdc</code> duplicate the Diagnostics section of <code>talkdsl-appir-primitives.mdc</code></td><td>Keep the purity principle in core and point to the primitives rule for which diagnostic checks what</td></tr><tr><td><span class="tag">A4</span></td><td>The <code>CSharpDesktopEmitter … SmalltalkDynamicObject</code> detail is about one emitter but sits in an always-loaded rule</td><td>Acceptable, since it prevents a real misread. Optionally move it to a desktop-emitter glob rule</td></tr><tr><td><span class="tag">A5</span></td><td>The <code>talkdsl-core.mdc</code> verification loop lists <code>src/TalkDSL.Analyzers</code> but not <code>src/St2Native.Core/Analyzers/</code> (<code>TalkDslAnalyzerRunner</code>), which the primitives rule covers</td><td>Add the missing path</td></tr><tr><td><span class="tag">A6</span></td><td><code>talkdsl-git-pr-workflow.mdc</code> restates the no-PR policy</td><td>Not always applied; no change needed</td></tr></tbody></table></div>
+<hr>
+<h2 id="4-proposed-fixes"><a class="anchor" href="#4-proposed-fixes">#</a>4. Proposed fixes</h2>
+<p>No files were changed. Apply these if you want the handoff and rules to match the code.</p>
+<h3 id="41-handoff-xamarin-migratormd-rule-globs-lines-2122"><a class="anchor" href="#41-handoff-xamarin-migratormd-rule-globs-lines-2122">#</a>4.1 <code>handoff-xamarin-migrator.md</code>: rule globs (lines 21–22)</h3>
+<p>Replace:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>- Add a glob-scoped rule `.cursor/rules/xamarin-migration.mdc` (globs: `src/St2Native.Core/Migration/Xamarin/**`,
+  `src/MigrationDashboard/**`, `tests/St2Native.Core.Tests/XamarinMigrator*.cs`) stating this policy and the minimal-change goal.</code></pre></div>
+<p>with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>- Add a glob-scoped rule `.cursor/rules/xamarin-migration.mdc` (globs: `src/St2Native.Core/Migration/Xamarin/**`,
+  `src/MigrationDashboard/**`, `src/MigrationDashboard.ViewModels/**`, `tests/St2Native.Core.Tests/XamarinMigrator*.cs`,
+  `tests/St2Native.Core.Tests/XamarinFixture.cs`, `tests/St2Native.Core.Tests/MigrationDashboard*.cs`) stating this policy and the minimal-change goal.</code></pre></div>
+<h3 id="42-entry-point-and-rewrite-technique-lines-3334-and-3941"><a class="anchor" href="#42-entry-point-and-rewrite-technique-lines-3334-and-3941">#</a>4.2 Entry point and rewrite technique (lines 33–34 and 39–41)</h3>
+<p>Replace:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>  next to `Migration/Maui/`. Entry point: `XamarinMigrator.Migrate(string xamarinSolutionDir, string outputDir, XamarinMigrationOptions options)`
+  returning a `XamarinMigrationResult` (files written, gaps written, warnings).</code></pre></div>
+<p>with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>  next to `Migration/Maui/`. Entry point: `XamarinMigrator.Migrate(string xamarinSolutionDir, string outputDir, XamarinMigrationOptions? options = null)`
+  returning a `XamarinMigrationResult` (files, gaps, gap files, warnings, `MIGRATION_REPORT.md` path). The output folder must be outside the
+  source, and an existing `&lt;AppName&gt;.Maui/` is replaced only if it contains `MIGRATION_REPORT.md`.</code></pre></div>
+<p>Replace:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>- **Minimal diffs:** rewrite C# with Roslyn `CSharpSyntaxRewriter` (preserve trivia: comments, blank lines,
+  indentation) and XAML with `System.Xml.Linq` (`LoadOptions.PreserveWhitespace`). Only touch nodes that must change.
+  A file with nothing to change is copied byte-for-byte.</code></pre></div>
+<p>with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>- **Minimal diffs:** parse C# with Roslyn and apply `TextChange` spans only where MAUI requires an edit (comments, blank lines,
+  indentation untouched); rewrite XAML with ordinal text replacements (xmlns, `Xamarin.Forms.Core` / `.Xaml` assembly names) so
+  attribute order and whitespace stay exact. A file with nothing to change is copied byte-for-byte (BOM preserved).</code></pre></div>
+<h3 id="43-conversion-table-lines-76-80-81-and-85"><a class="anchor" href="#43-conversion-table-lines-76-80-81-and-85">#</a>4.3 Conversion table (lines 76, 80, 81 and 85)</h3>
+<p>Replace the <code>Layout MultiProject</code> row's ending <code>.sln</code> updated |` with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>mirroring the Xamarin solution structure; `&lt;AppName&gt;.slnx` lists the library and heads |</code></pre></div>
+<p>Replace the XAML row with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>| XAML | Default `xmlns` → `http://schemas.microsoft.com/dotnet/2021/maui`; `clr-namespace:Xamarin.Forms` and `assembly=Xamarin.Forms.Core` / `.Xaml` → MAUI equivalents. App assembly names are unchanged, so app `clr-namespace` references are kept. `RelativeLayout` and the Xamarin Community Toolkit xmlns → `Xaml_*` gap |</code></pre></div>
+<p>Replace the <code>DependencyService</code> row with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>| `DependencyService` | `[assembly: Dependency(typeof(X))]` kept, and the type is also registered with `AddSingleton&lt;IX, X&gt;()`: in `MauiProgram.cs` (`#if ANDROID` / `#if IOS`) for the single layout, or in each head&#x27;s `CreateMauiApp(builder =&gt; …)` (Android `MainApplication`, iOS `AppDelegate`) for the multi layout. `DependencyService.Get&lt;IX&gt;()` call sites are left working and listed in `Modernize_DependencyService` |</code></pre></div>
+<p>Replace the <code>Known renamed APIs</code> row with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>| Known renamed APIs | `Color.&lt;Name&gt;` → `Colors.&lt;Name&gt;`. APIs that still compile but are obsolete (`Device.*`, `MessagingCenter`, `ListView` / `TableView` / `*Cell`, `Frame`, `*AndExpand`, non-`Async` `DisplayAlert` / animations, `Application.MainPage`, `[XamlCompilation]`) are left unchanged and listed in `Modernize_ObsoleteApis`; removed members (`Color.Default`, `Color.Accent`, `Application.Properties`) → `Api_*` gap |</code></pre></div>
+<h3 id="44-dashboard-reuse-lines-48-and-6164"><a class="anchor" href="#44-dashboard-reuse-lines-48-and-6164">#</a>4.4 Dashboard reuse (lines 48 and 61–64)</h3>
+<p>Replace:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>A separate Avalonia desktop app, `src/MigrationDashboard/` (added to `TalkDSL.sln`), referencing `St2Native.Core`.</code></pre></div>
+<p>with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>A separate Avalonia desktop app, `src/MigrationDashboard/` (added to `TalkDSL.sln`), referencing the UI-free
+`src/MigrationDashboard.ViewModels/` (which references `St2Native.Core`).</code></pre></div>
+<p>Replace:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>- Move reusable, non-Smalltalk code into a shared library `src/TalkDSL.Dashboard.Shared/` (Avalonia class library) only when it
+  can move **without behavior change** to `SmalltalkBrowser` (for example `DeviceDiscovery`, `DeployTargetOs`, a gap-list view
+  and its view model). `SmalltalkBrowser` then references the shared library.</code></pre></div>
+<p>with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>- Reuse UI-free `SmalltalkBrowser` files only by `&lt;Compile Include=&quot;..\SmalltalkBrowser\…&quot; Link=&quot;…&quot; /&gt;` in
+  `MigrationDashboard.ViewModels.csproj` (currently `Deploy/DeployTargetOs.cs`, `Deploy/DeviceDiscovery.cs`). Do not change
+  `SmalltalkBrowser` and do not create a shared library (see `xamarin-migration.mdc`).</code></pre></div>
+<h3 id="45-step-2-test-8-and-step-4-lines-113-116-and-121122"><a class="anchor" href="#45-step-2-test-8-and-step-4-lines-113-116-and-121122">#</a>4.5 Step 2 test 8 and Step 4 (lines 113, 116 and 121–122)</h3>
+<p>In test 6, replace <code>.sln</code> entries with <code>.slnx</code> entries.</p>
+<p>Replace test 8 with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>8. Opt-in (`TALKDSL_XAMARIN_BUILD=1`, needs the MAUI Android workload): `dotnet build -f net11.0-android` of the output succeeds for both layouts.</code></pre></div>
+<p>Replace the first two Step 4 bullets with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>- Show the Step 1 item 5 table. Shared code is linked only (no `TalkDSL.Dashboard.Shared`, no `SmalltalkBrowser` changes).
+- Build `src/MigrationDashboard/` with the screens above.</code></pre></div>
+<h3 id="46-cursorrulestalkdsl-appir-primitivesmdc-globs-line-3"><a class="anchor" href="#46-cursorrulestalkdsl-appir-primitivesmdc-globs-line-3">#</a>4.6 <code>.cursor/rules/talkdsl-appir-primitives.mdc</code>: globs (line 3)</h3>
+<p>Insert <code>src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs,</code> after <code>src/St2Native.Core/Emitters/KotlinEmitter.cs,</code>:</p>
+<div class="code"><div class="code-bar"><span>yaml</span><button type="button" class="copy">Copy</button></div><pre><code>globs: src/St2Native.Core/AppIr/**,src/St2Native.Core/Primitives/**,src/St2Native.Core/Analyzers/**,src/TalkDSL.Analyzers/*.cs,src/TalkDSL.Analyzers/*.md,src/TalkDSL.Analyzers/*.csproj,src/St2Native.Core/Emitters/AppIrPrimitiveLoweringEmitter.cs,src/St2Native.Core/Emitters/SelectorMapper.cs,src/St2Native.Core/Emitters/CSharpEmitter.cs,src/St2Native.Core/Emitters/CSharpTranspiler.cs,src/St2Native.Core/Emitters/SwiftEmitter.cs,src/St2Native.Core/Emitters/KotlinEmitter.cs,src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs,src/St2Native.Core/Emitters/StandaloneKotlinBrand.cs,src/St2Native.Core/Emitters/StandaloneSwiftBrand.cs,src/St2Native.Core/Workspace/SmalltalkWorkspace.cs,tests/St2Native.Core.Tests/AppIrPrimitiveContractTests.cs,tests/St2Native.Core.Tests/TalkDslGuardrailAnalyzerTests.cs,**/talkdsl.interop.json</code></pre></div>
+<h3 id="47-cursorrulesmaui-migrationmdc-stop-loading-on-xamarin-gaps-line-3"><a class="anchor" href="#47-cursorrulesmaui-migrationmdc-stop-loading-on-xamarin-gaps-line-3">#</a>4.7 <code>.cursor/rules/maui-migration.mdc</code>: stop loading on Xamarin gaps (line 3)</h3>
+<div class="code"><div class="code-bar"><span>yaml</span><button type="button" class="copy">Copy</button></div><pre><code>globs: src/St2Native.Core/Migration/Maui/**,MauiSamples/**,**/*-TalkDSL/**,tests/St2Native.Core.Tests/Maui*.cs</code></pre></div>
+<p><code>**/*-TalkDSL/**</code> already covers the MAUI&rarr;TalkDSL <code>MigrationGaps/</code>. Before applying, check that no MAUI&rarr;TalkDSL output folder lives outside <code>*-TalkDSL/</code>.</p>
+<h3 id="48-cursorrulestalkdsl-coremdc-trim-the-always-loaded-context"><a class="anchor" href="#48-cursorrulestalkdsl-coremdc-trim-the-always-loaded-context">#</a>4.8 <code>.cursor/rules/talkdsl-core.mdc</code>: trim the always-loaded context</h3>
+<p>Replace line 8:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>Scope: `.st` sources, the TalkDSL compiler and interpreter, AppIr, analyzers, and emitters. Tools whose output is not emitted from `.st` (the Xamarin→MAUI migrator) follow their own rule (`xamarin-migration.mdc`).</code></pre></div>
+<p>with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>Scope: `.st` sources, the TalkDSL compiler and interpreter, AppIr, analyzers, and emitters. Tools whose output is not emitted from `.st` follow their own glob-scoped rule.</code></pre></div>
+<p>Replace line 17:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>- `view:dispatch:` / `render:` and helpers reachable from them must be pure and deterministic (no impure primitives, no field/global mutation, no `DateTime.Now` / `Guid.NewGuid()` / `Random`). Enforcement: `TDSL002` is transitive; `TDSL003` / `TDSL004` check only the render body, so keep helpers pure by hand.</code></pre></div>
+<p>with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>- `view:dispatch:` / `render:` and helpers reachable from them must be pure and deterministic (no impure primitives, no field/global mutation, no `DateTime.Now` / `Guid.NewGuid()` / `Random`). Only part of this is enforced (see Diagnostics in `talkdsl-appir-primitives.mdc`), so keep helpers pure by hand.</code></pre></div>
+<p>Replace the Git section:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>## Git
+- Work directly on `develop`; no `feat/*` branches. PR policy: see `no-create-pr.mdc`.</code></pre></div>
+<p>with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>## Git
+- Work directly on `develop`; no `feat/*` branches.</code></pre></div>
+<p>Replace the verification bullet:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>- After modifying any `.st` file, compiler pass, emitter, `AppIr` / `Primitives`, or `src/TalkDSL.Analyzers`, run `dotnet test` and fix any Roslyn `TDSL001`–`TDSL004` or validator `TDSL_PRIM_*` diagnostics before completing the task.</code></pre></div>
+<p>with:</p>
+<div class="code"><div class="code-bar"><span>markdown</span><button type="button" class="copy">Copy</button></div><pre><code>- After modifying any `.st` file, compiler pass, emitter, `AppIr` / `Primitives`, `src/St2Native.Core/Analyzers`, or `src/TalkDSL.Analyzers`, run `dotnet test` and fix any Roslyn `TDSL001`–`TDSL004` or validator `TDSL_PRIM_*` diagnostics before completing the task.</code></pre></div>
+<h3 id="49-optional-cursorrulessibling-app-repositoriesmdc-line-3"><a class="anchor" href="#49-optional-cursorrulessibling-app-repositoriesmdc-line-3">#</a>4.9 Optional: <code>.cursor/rules/sibling-app-repositories.mdc</code> (line 3)</h3>
+<div class="code"><div class="code-bar"><span>yaml</span><button type="button" class="copy">Copy</button></div><pre><code>globs: tests/St2Native.Core.Tests/*LogicTests.cs,tests/St2Native.Core.Tests/SiblingApp*.cs,**/*-TalkDSL/Tests/**</code></pre></div>
+<p>Only apply this if <code>*LogicTests.cs</code> and <code>SiblingApp*.cs</code> are where app-test mistakes actually land. Otherwise keep <code>tests/**</code> and accept the noise.</p>
+</main>
+</div>
+<script>
+document.querySelectorAll('button.copy').forEach(b => b.addEventListener('click', () => {
+  const text = b.closest('.code').querySelector('pre').innerText;
+  navigator.clipboard.writeText(text).then(() => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500); });
+}));
+const links = [...document.querySelectorAll('nav a')];
+const targets = links.map(a => document.querySelector(a.getAttribute('href')));
+const spy = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + e.target.id));
+    }
+  });
+}, { rootMargin: '0px 0px -75% 0px' });
+targets.forEach(t => t && spy.observe(t));
+</script>
+</body>
+</html>

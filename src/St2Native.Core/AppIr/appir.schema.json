@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "talkdsl.appir/1",
+  "title": "TalkDSL AppIr document",
+  "description": "Architecture-neutral app model (state, actions, views, view models). Files keep everything else verbatim so .st -> AppIr -> .st is lossless.",
+  "type": "object",
+  "required": ["schema", "name", "pattern", "files"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema": { "const": "talkdsl.appir/1" },
+    "name": { "type": "string" },
+    "pattern": { "enum": ["mvu", "mvvm"], "description": "Pattern of the source the document was ingested from." },
+    "origin": {
+      "type": "object",
+      "properties": {
+        "kind": { "enum": ["talkdsl", "maui", "xamarin", "manual"] },
+        "path": { "type": "string" }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "app": { "$ref": "#/$defs/app" },
+    "files": { "type": "array", "items": { "$ref": "#/$defs/file" } }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "identifier": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+    "appIrType": {
+      "type": ["string", "null"],
+      "description": "Canonical AppIr type: Unit, Bool, Int64, Float64, String, Bytes, Optional<T>, List<T>, Map<String, T>, or a record/union name."
+    },
+    "app": {
+      "type": "object",
+      "required": ["className"],
+      "properties": {
+        "className": { "$ref": "#/$defs/identifier" },
+        "superclass": { "type": "string" },
+        "state": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+        "update": { "$ref": "#/$defs/update" },
+        "views": { "type": "array", "items": { "$ref": "#/$defs/view" } },
+        "viewModels": { "type": "array", "items": { "$ref": "#/$defs/viewModel" } }
+      },
+      "additionalProperties": false
+    },
+    "field": {
+      "type": "object",
+      "required": ["name", "initial"],
+      "properties": {
+        "name": { "$ref": "#/$defs/identifier" },
+        "type": { "$ref": "#/$defs/appIrType" },
+        "initial": { "$ref": "#/$defs/expr" }
+      },
+      "additionalProperties": false
+    },
+    "update": {
+      "type": "object",
+      "properties": {
+        "messageParameter": { "$ref": "#/$defs/identifier" },
+        "modelParameter": { "$ref": "#/$defs/identifier" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "default": { "$ref": "#/$defs/opBlock" }
+      },
+      "additionalProperties": false
+    },
+    "action": {
+      "type": "object",
+      "required": ["name", "body"],
+      "properties": {
+        "name": { "type": "string" },
+        "enabledWhen": { "$ref": "#/$defs/expr", "description": "Guard (MVVM CanExecute). Metadata; not printed into update." },
+        "body": { "$ref": "#/$defs/opBlock" }
+      },
+      "additionalProperties": false
+    },
+    "opBlock": {
+      "type": "object",
+      "properties": {
+        "style": { "enum": ["chain", "sequence", "raw"], "description": "chain reads fields from the state before the action; sequence threads 'temp' so field reads with at=current see earlier ops; raw keeps TalkDSL in 'code'." },
+        "temp": { "$ref": "#/$defs/identifier" },
+        "ops": { "type": "array", "items": { "$ref": "#/$defs/op" } },
+        "code": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "op": {
+      "type": "object",
+      "required": ["op"],
+      "oneOf": [
+        { "properties": { "op": { "const": "set" }, "field": { "type": "string" }, "value": { "$ref": "#/$defs/expr" } }, "required": ["field", "value"], "additionalProperties": false },
+        { "properties": { "op": { "const": "toggle" }, "field": { "type": "string" } }, "required": ["field"], "additionalProperties": false },
+        { "properties": { "op": { "const": "add" }, "field": { "type": "string" }, "value": { "$ref": "#/$defs/expr" } }, "required": ["field", "value"], "additionalProperties": false },
+        { "properties": { "op": { "const": "removeAt" }, "field": { "type": "string" }, "index": { "$ref": "#/$defs/expr" } }, "required": ["field", "index"], "additionalProperties": false },
+        { "properties": { "op": { "const": "when" }, "condition": { "$ref": "#/$defs/expr" }, "then": { "$ref": "#/$defs/opBlock" }, "else": { "$ref": "#/$defs/opBlock" } }, "required": ["condition", "then", "else"], "additionalProperties": false },
+        { "properties": { "op": { "const": "effect" }, "command": { "$ref": "#/$defs/expr" }, "primitives": { "type": "array", "items": { "type": "string" }, "description": "Qualified names of the primitive contracts the command calls (derived)." } }, "required": ["command"], "additionalProperties": false },
+        { "properties": { "op": { "const": "raw" }, "code": { "type": "string" } }, "required": ["code"], "additionalProperties": false }
+      ]
+    },
+    "namedExpr": {
+      "type": "object",
+      "required": ["name", "value"],
+      "properties": { "name": { "type": "string" }, "value": { "$ref": "#/$defs/expr" } },
+      "additionalProperties": false
+    },
+    "widgetMember": {
+      "type": "object",
+      "oneOf": [
+        { "properties": { "prop": { "type": "string" }, "value": { "$ref": "#/$defs/expr" } }, "required": ["prop", "value"], "additionalProperties": false },
+        { "properties": { "flag": { "type": "string" } }, "required": ["flag"], "additionalProperties": false },
+        { "properties": { "child": { "$ref": "#/$defs/expr" } }, "required": ["child"], "additionalProperties": false }
+      ]
+    },
+    "expr": {
+      "type": "object",
+      "required": ["kind"],
+      "oneOf": [
+        { "properties": { "kind": { "const": "literal" }, "type": { "enum": ["string", "symbol", "int", "float", "char", "bool", "nil"] }, "value": { "type": "string" } }, "required": ["type"], "additionalProperties": false },
+        { "properties": { "kind": { "const": "list" }, "items": { "type": "array", "items": { "$ref": "#/$defs/expr" } } }, "additionalProperties": false },
+        { "properties": { "kind": { "const": "record" }, "fields": { "type": "array", "items": { "$ref": "#/$defs/namedExpr" } } }, "additionalProperties": false },
+        { "properties": { "kind": { "const": "field" }, "name": { "type": "string" }, "at": { "enum": ["before", "current"] } }, "required": ["name"], "additionalProperties": false },
+        { "properties": { "kind": { "const": "payload" }, "key": { "type": "string" } }, "additionalProperties": false },
+        { "properties": { "kind": { "const": "var" }, "name": { "type": "string" } }, "required": ["name"], "additionalProperties": false },
+        { "properties": { "kind": { "const": "unary" }, "op": { "type": "string" }, "operand": { "$ref": "#/$defs/expr" } }, "required": ["op", "operand"], "additionalProperties": false },
+        { "properties": { "kind": { "const": "binary" }, "op": { "type": "string" }, "left": { "$ref": "#/$defs/expr" }, "right": { "$ref": "#/$defs/expr" } }, "required": ["op", "left", "right"], "additionalProperties": false },
+        { "properties": { "kind": { "const": "if" }, "condition": { "$ref": "#/$defs/expr" }, "then": { "$ref": "#/$defs/expr" }, "else": { "$ref": "#/$defs/expr" }, "elseFirst": { "type": "boolean" } }, "required": ["condition"], "additionalProperties": false },
+        { "properties": { "kind": { "const": "widget" }, "widget": { "type": "string" }, "members": { "type": "array", "items": { "$ref": "#/$defs/widgetMember" } } }, "required": ["widget"], "additionalProperties": false },
+        { "properties": { "kind": { "const": "dispatch" }, "action": { "type": "string" }, "param": { "type": "string" }, "payload": { "type": "array", "items": { "$ref": "#/$defs/namedExpr" } } }, "required": ["action"], "additionalProperties": false },
+        { "properties": { "kind": { "const": "viewRef" }, "selector": { "type": "string" }, "args": { "type": "array", "items": { "$ref": "#/$defs/expr" } } }, "required": ["selector"], "additionalProperties": false },
+        { "properties": { "kind": { "const": "match" }, "on": { "$ref": "#/$defs/expr" }, "cases": { "type": "array", "items": { "type": "object", "required": ["value", "body"], "properties": { "value": { "type": "string" }, "body": { "$ref": "#/$defs/expr" } }, "additionalProperties": false } } }, "required": ["on"], "additionalProperties": false },
+        { "properties": { "kind": { "const": "raw" }, "lang": { "type": "string" }, "code": { "type": "string" } }, "required": ["code"], "additionalProperties": false }
+      ]
+    },
+    "view": {
+      "type": "object",
+      "required": ["name", "root"],
+      "properties": {
+        "name": { "type": "string", "description": "Method selector, e.g. view:dispatch:" },
+        "parameters": { "type": "array", "items": { "$ref": "#/$defs/identifier" } },
+        "root": { "$ref": "#/$defs/expr" }
+      },
+      "additionalProperties": false
+    },
+    "viewModel": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "page": { "type": "string" },
+        "properties": { "type": "array", "items": { "type": "string" } },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "action"],
+            "properties": { "name": { "type": "string" }, "action": { "type": "string" }, "parameter": { "type": "string" } },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "required": ["path", "items"],
+      "properties": {
+        "path": { "type": "string" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/fileItem" } }
+      },
+      "additionalProperties": false
+    },
+    "fileItem": {
+      "type": "object",
+      "required": ["item"],
+      "oneOf": [
+        { "properties": { "item": { "const": "text" }, "text": { "type": "string" } }, "required": ["text"], "additionalProperties": false },
+        {
+          "properties": {
+            "item": { "const": "class" },
+            "name": { "type": "string" },
+            "superclass": { "type": "string" },
+            "instanceVariables": { "type": "array", "items": { "type": "string" } },
+            "classVariables": { "type": "array", "items": { "type": "string" } },
+            "source": { "type": "string" }
+          },
+          "required": ["name", "superclass"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "item": { "const": "method" },
+            "class": { "type": "string" },
+            "classSide": { "type": "boolean" },
+            "selector": { "type": "string" },
+            "parameters": { "type": "array", "items": { "type": "string" } },
+            "protocol": { "type": "string" },
+            "role": { "enum": ["raw", "init", "update", "view"] },
+            "source": { "type": "string" }
+          },
+          "required": ["class", "selector", "role"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

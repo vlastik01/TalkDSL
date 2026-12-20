@@ -1,0 +1,47 @@
+---
+description: Ban reflection in emitted native code (Kotlin + Swift Standalone MVU/UDF/ViewModel runtimes).
+globs: src/St2Native.Core/Emitters/**,**/Generated/**
+alwaysApply: false
+---
+
+# No reflection in emitted native code
+
+Emitted Kotlin **and** Swift (Standalone handoff of any architecture — MVU, UDF, ViewModel) must not use platform reflection.
+
+## Forbidden — Kotlin (`.kt`)
+
+- `javaClass`, `getDeclaredField`, `getMethod`, `isAccessible`
+- `java.lang.reflect.*`
+- `Method.invoke` / reflective Companion lookup
+
+## Forbidden — Swift (`.swift`)
+
+- `Mirror(…)` for method dispatch
+- `objc_msgSend` / `perform(Selector…)` / `#selector` dynamic dispatch for app logic
+- Dynamic `ssSend` that resolves arbitrary app methods by string name
+
+## Required lowering
+
+- `self` / `super` → `this.foo(…)` / `self.foo(…)` / `super.foo(…)`
+- Class-side (`Anim slideInFromRight`, `TeaserMockData demoAuthCode`) → `Foo.bar(…)`
+- Untyped MVU page temps for lifecycle → cast to `TalkDSLMVUApp` / `MvuApp`, not reflective `ssSend`
+- Widget props/flags → `ssWidgetProp` / `ssWidgetFlag` (or props-bag write)
+- Known unary helpers (`isEmpty`, `size`, …) → typed `ss*` helpers
+
+## `ssSend` policy
+
+- May remain only for builtins (`not`, `to`, `isEmpty`, …) and widget prop-bag writes
+- Must `error` / `preconditionFailure` if asked to dispatch an arbitrary app method by name
+- Never reintroduce Companion / `javaClass.methods` / Mirror lookup
+
+## Tests
+
+- Kotlin: no `javaClass`, `getDeclaredField`, `isAccessible`, `java.lang.reflect`
+- Swift: no `Mirror(`, `objc_msgSend` for Standalone emit
+- Do not treat Kotlin function-type `.invoke(` as reflection
+
+## Related
+
+- C# Native AOT: zero `System.Reflection` — see `talkdsl-core.mdc`
+- Swift Standalone layout / arch — see `talkdsl-standalone-swift.mdc`
+- Standalone architectures: `StandaloneArchitecture` (MVU / ViewModel / UDF)

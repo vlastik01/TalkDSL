@@ -1,6 +1,7 @@
 ---
 description: TalkDSL widget animations — finish chrome pulse before MVU rebuild; animateOnTap labels have no gray hover; TextField taps use handled pointer events.
-alwaysApply: true
+globs: **/*.st,src/SmalltalkBrowser/**,src/St2Native.Core/Emitters/CSharpDesktopEmitter.cs,src/St2Native.Core/Emitters/KotlinAndroidEmitter.cs,src/St2Native.Core/Emitters/SwiftEmitter.cs
+alwaysApply: false
 ---
 
 # TalkDSL MVU + chrome animation (reusable)
@@ -23,4 +24,5 @@ animateOnTap: Anim scalePulse
 animateOnFocus: (Anim scaleTo: 1.05 ms: 100)
 ```
 Equivalent dict: `#{ #kind -> #scalePulse. #to -> 1.2. #ms -> 100 }`.
-Kinds: `#scalePulse` `#scaleTo` `#fadePulse` `#slideUp` `#slideDown`. New kinds need a host change, not only `.st`.
+Kinds: `#scalePulse` `#scaleTo` `#fadePulse` `#slideUp` `#slideDown` `#slideInFromRight` `#slideInFromLeft`. New kinds need a host change, not only `.st`.
+MAUI NavigationPage: push → `#slideInFromRight`, pop → `#slideInFromLeft` via `Cmd animate:` + `animationKey:`.

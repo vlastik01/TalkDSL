@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Workspace;
 
@@ -32,12 +33,35 @@ public partial class SmalltalkParser
     /// Nested parentheses, brackets, braces, blocks, comments, and string literals
     /// are not treated as cascade separators. <c>; yourself</c> ends the cascade.
     /// </summary>
-    public static UiWidgetParseResult ParseWidgetExpression(string expr, Func<string, bool>? isKnownWidgetKind = null)
+    /// <summary>
+    /// A view return: a widget cascade, a <c>self helper: model dispatch: dispatch</c> call,
+    /// or a <c>match:</c> screen switch whose arms are either.
+    /// </summary>
+    public static UiWidgetParseResult ParseViewExpression(string expr, Func<string, bool>? isKnownWidgetKind = null)
+    {
+        isKnownWidgetKind ??= IsUiWidgetClass;
+        var trimmed = StripOuterParens(StripLeadingCommentsAndPragmas(expr).Trim()).TrimEnd('.').Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+            return new UiWidgetParseResult(false, null, "Empty widget expression.");
+        if (TrySplitTopLevelMatch(trimmed, out var receiver, out var dictBody))
+            return ParseScreenMatch(receiver, dictBody, isKnownWidgetKind);
+        return ParseWidgetExpression(trimmed, isKnownWidgetKind, allowViewCalls: true);
+    }
+
+    public static UiWidgetParseResult ParseWidgetExpression(string expr, Func<string, bool>? isKnownWidgetKind = null, bool allowViewCalls = false)
     {
         isKnownWidgetKind ??= IsUiWidgetClass;
         var trimmed = StripOuterParens(StripLeadingCommentsAndPragmas(expr).Trim());
         if (string.IsNullOrWhiteSpace(trimmed))
             return new UiWidgetParseResult(false, null, "Empty widget expression.");
+
+        if (allowViewCalls && TryParseSelfCall(trimmed, out var call, out var selector))
+        {
+            var link = new UiWidgetNode { Kind = "MethodLink" };
+            link.Properties["call"] = call;
+            link.Properties["selector"] = selector;
+            return new UiWidgetParseResult(true, link, null);
+        }
 
         var m = WidgetNewPrefixRegex.Match(trimmed);
         if (!m.Success)
@@ -92,14 +116,14 @@ public partial class SmalltalkParser
 
             if (key.Equals("add", StringComparison.Ordinal))
             {
-                var childRes = ParseWidgetExpression(val, isKnownWidgetKind);
+                var childRes = ParseWidgetExpression(val, isKnownWidgetKind, allowViewCalls);
                 if (!childRes.Success || childRes.Root is null)
                     return new UiWidgetParseResult(false, null, $"Invalid child widget in 'add:': {childRes.Error}");
                 node.Children.Add(childRes.Root);
             }
             else if (TryChildSlot(key, out var slot))
             {
-                var childRes = ParseWidgetExpression(val, isKnownWidgetKind);
+                var childRes = ParseWidgetExpression(val, isKnownWidgetKind, allowViewCalls);
                 if (!childRes.Success || childRes.Root is null)
                     return new UiWidgetParseResult(false, null, $"Invalid child widget in '{key}:': {childRes.Error}");
                 SetChildSlot(node, slot, childRes.Root);
@@ -115,6 +139,167 @@ public partial class SmalltalkParser
         }
 
         return new UiWidgetParseResult(true, node, null);
+    }
+
+    private static bool TrySplitTopLevelMatch(string text, out string receiver, out string dictBody)
+    {
+        receiver = "";
+        dictBody = "";
+        bool inString = false, inComment = false;
+        int paren = 0, bracket = 0, brace = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (!AdvanceLexical(text, ref i, ref inString, ref inComment, c))
+                continue;
+            if (inString || inComment) continue;
+            if (c == '(') paren++;
+            else if (c == ')') paren--;
+            else if (c == '[') bracket++;
+            else if (c == ']') bracket--;
+            else if (c == '{') brace++;
+            else if (c == '}') brace--;
+            else if (paren == 0 && bracket == 0 && brace == 0 &&
+                     i + 7 <= text.Length && text.AsSpan(i, 7).SequenceEqual(" match:"))
+            {
+                receiver = text[..i].Trim();
+                dictBody = text[(i + 7)..].Trim();
+                return receiver.Length > 0 && dictBody.StartsWith("#{", StringComparison.Ordinal);
+            }
+        }
+        return false;
+    }
+
+    private static UiWidgetParseResult ParseScreenMatch(string receiver, string dictBody, Func<string, bool> isKnownWidgetKind)
+    {
+        var inner = dictBody.Trim();
+        if (inner.StartsWith("#{", StringComparison.Ordinal))
+            inner = inner[2..];
+        if (inner.EndsWith('}'))
+            inner = inner[..^1];
+
+        var node = new UiWidgetNode { Kind = "ScreenMatch" };
+        node.Properties["receiver"] = receiver.Trim();
+        foreach (var part in SplitTopLevel(inner, '.'))
+        {
+            var seg = part.Trim();
+            if (seg.Length == 0) continue;
+            if (!TryParseMatchBranch(seg, out var key, out var blockBody))
+            {
+                return new UiWidgetParseResult(false, null, $"Could not parse match arm: {Truncate(seg, 80)}");
+            }
+
+            var child = ParseViewExpression(blockBody, isKnownWidgetKind);
+            if (!child.Success || child.Root is null)
+                return new UiWidgetParseResult(false, null, child.Error ?? "Invalid match arm.");
+            child.Root.Properties["matchKey"] = key;
+            node.Children.Add(child.Root);
+        }
+
+        if (node.Children.Count == 0)
+            return new UiWidgetParseResult(false, null, "match: dictionary has no arms.");
+        return new UiWidgetParseResult(true, node, null);
+    }
+
+    private static bool TryParseMatchBranch(string seg, out string key, out string blockBody)
+    {
+        key = "";
+        blockBody = "";
+        var arrow = seg.IndexOf("->", StringComparison.Ordinal);
+        if (arrow <= 0) return false;
+        key = seg[..arrow].Trim();
+        if (!key.StartsWith('#')) return false;
+        var rest = seg[(arrow + 2)..].Trim();
+        if (rest.Length < 2 || rest[0] != '[') return false;
+        int depth = 0;
+        bool inString = false, inComment = false;
+        int close = -1;
+        for (int i = 0; i < rest.Length; i++)
+        {
+            char c = rest[i];
+            if (!AdvanceLexical(rest, ref i, ref inString, ref inComment, c))
+                continue;
+            if (inString || inComment) continue;
+            if (c == '[') depth++;
+            else if (c == ']')
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    close = i;
+                    break;
+                }
+            }
+        }
+        if (close < 1) return false;
+        blockBody = rest[1..close].Trim();
+        return blockBody.Length > 0;
+    }
+
+    private static bool TryParseSelfCall(string expr, out string call, out string selector)
+    {
+        call = "";
+        selector = "";
+        var s = expr.Trim();
+        if (!s.StartsWith("self", StringComparison.Ordinal)) return false;
+        if (s.Length > 4 && !char.IsWhiteSpace(s[4])) return false;
+        if (SplitTopLevel(s, ';').Count(part => !string.IsNullOrWhiteSpace(part)) > 1) return false;
+
+        var message = s[4..].Trim();
+        if (message.Length == 0) return false;
+        var sb = new StringBuilder();
+        bool inString = false, inComment = false;
+        int paren = 0, bracket = 0, brace = 0;
+        for (int i = 0; i < message.Length; i++)
+        {
+            char c = message[i];
+            if (!AdvanceLexical(message, ref i, ref inString, ref inComment, c))
+                continue;
+            if (inString || inComment) continue;
+            if (c == '(') paren++;
+            else if (c == ')') paren--;
+            else if (c == '[') bracket++;
+            else if (c == ']') bracket--;
+            else if (c == '{') brace++;
+            else if (c == '}') brace--;
+            else if (c == ':' && paren == 0 && bracket == 0 && brace == 0)
+            {
+                int k = i - 1;
+                while (k >= 0 && (char.IsLetterOrDigit(message[k]) || message[k] == '_'))
+                    k--;
+                if (k < 0 || char.IsWhiteSpace(message[k]))
+                {
+                    var kw = message[(k + 1)..(i + 1)];
+                    if (kw.Length > 1)
+                        sb.Append(kw);
+                }
+            }
+        }
+
+        if (sb.Length == 0) return false;
+        call = s;
+        selector = sb.ToString();
+        return true;
+    }
+
+    private static bool AdvanceLexical(string text, ref int i, ref bool inString, ref bool inComment, char c)
+    {
+        if (!inComment && c == '\'')
+        {
+            if (inString && i + 1 < text.Length && text[i + 1] == '\'')
+            {
+                i++;
+                return false;
+            }
+            inString = !inString;
+            return false;
+        }
+        if (!inString && c == '"')
+        {
+            inComment = !inComment;
+            return false;
+        }
+        return true;
     }
 
     private static bool TryChildSlot(string key, out int slot)

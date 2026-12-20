@@ -158,10 +158,13 @@
     <div class="container">
       <a href="architecture.html">Architecture</a>
       <a href="user_guide.html">User Guide</a>
+      <a href="figma-mcp-views.html">Figma MCP Views</a>
+      <a href="primitives.html">Primitives</a>
       <a href="smalltalk_on_csharp.html">Smalltalk on C#</a>
       <a href="roslyn_source_generator.html">Roslyn Source Generator</a>
       <a href="#overview">1. Execution Model</a>
       <a href="#host-parity">Host chrome vs emitters</a>
+      <a href="user_guide.html#platform-methods">Platform methods</a>
       <a href="#workspace-ast">2. Workspace, AST &amp; Built-Ins</a>
       <a href="#multitasking">3. MVU Multitasking &amp; Effects</a>
       <a href="#monads">4. Computation Expressions</a>
@@ -169,8 +172,10 @@
       <a href="#flyout">6. Flyout Widget</a>
       <a href="#extractor">7. Project Extractor</a>
       <a href="#emitters">8. Emitters &amp; Interop</a>
+      <a href="#appir-guardrails">8b. AppIr &amp; Analyzers</a>
       <a href="#maui-migrator">9. MAUI Migrator &amp; Routing</a>
       <a href="#maui-catalog">9b. Resolved Catalog &amp; Remigrate</a>
+      <a href="#sibling-repos">9c. Sibling App Repositories</a>
       <a href="#visual-designer">10. Visual Designer</a>
       <a href="#browser">11. SmalltalkBrowser &amp; CLI</a>
     </div>
@@ -218,6 +223,16 @@
         (<code>MainWindow.axaml.cs</code>), the emitted desktop runtime (<code>CSharpDesktopEmitter</code>),
         <code>SwiftEmitter</code> (SwiftUI), <code>KotlinEmitter</code> (Swing), and <code>KotlinAndroidEmitter</code>
         (<code>ComposeWidgets.kt</code>) each have their own widget switch.
+        The same selector may also have two bodies. Live resolves it to the shared method
+        (<code>SmalltalkInterpreter.FindMethod</code> keeps <code>TargetPlatform.Shared</code>).
+        Each emitter resolves it to that host’s platform file when one exists:
+        Android keeps <code>.android.st</code>, Swift keeps <code>.ios.st</code> then <code>.macos.st</code>,
+        and C# keeps <code>.cs.st</code>. C# Desktop emits a <code>.win.st</code> or <code>.macos.st</code> body
+        inside an <code>OperatingSystem</code> check and then the shared body.
+        A Live edit to <code>Shared/*.st</code> therefore leaves an Android override in place until that
+        <code>.android.st</code> method is edited and the app is deployed again.
+        The user guide records the file names and the Xaminals header/footer split under
+        <a href="user_guide.html#platform-methods">Platform methods</a>.
         Animation playback (<code>scalePulse</code> and the other kinds) is implemented in the Live host.
         The emitted desktop runtime calls <code>PlayWidgetAnimation</code> for a label and a text field tap.
         Swift and Kotlin do not. A fix in the Live host stays there until the matching emitter is updated.
@@ -434,6 +449,34 @@ AsyncTimerProject class &gt;&gt; spec [
         Both C# emitters share <code>CSharpTranspiler.cs</code> (<code>CSharpMethodBodyTranspiler</code> and
         <code>CSharpCodegenHelpers</code>).
       </p>
+      <p>
+        <code>NativeEmissionMode</code> selects what those emitters write.
+        <strong>Existing</strong> (<code>--debug</code> or <code>--existing</code>, the default) keeps source maps
+        and emits message symbols as <code>TalkDSLSymbol</code>.
+        <strong>PureNative</strong> (<code>--pure-native</code>) drops source maps, banners, and
+        <code>TalkDSLDevInspector</code>, and still emits symbols.
+        <strong>Release</strong> (<code>--release</code>) strips the same debug hooks and rewrites literal MVU
+        message symbols into a <code>Msg</code> type: <code>sealed class Msg</code> with <code>data object</code>
+        cases in Kotlin, an <code>enum Msg</code> in Swift, and a <code>Msg</code> class in C#.
+        <code>ReleaseMessageCatalog</code> collects those names from <code>match:</code> keys,
+        <code>dispatch value:</code>, <code>msg ==</code>, <code>Cmd</code> <code>msg:</code>, and
+        <code>#type -&gt;</code>. The <code>#_</code> wildcard and model keys stay symbols.
+        A <code>&lt;primitive&gt;</code> is not a Smalltalk body, so a source map never enters it.
+        <strong>Standalone</strong> (<code>--standalone</code> or <code>--arch mvu|viewmodel|udf</code>) emits a
+        brand-free, multi-file handoff package under <code>com.&lt;project&gt;.app</code> with typed
+        <code>&lt;App&gt;Model</code> data classes and payload <code>Msg</code> types (implementing <code>MvuMsg</code>
+        with a reflection-free <code>msgTag</code>). In <code>ViewModel</code> and <code>UdfReducer</code> modes
+        (<code>StandaloneKotlinArchEmit</code> + <code>KotlinAndroidEmitter</code>), <code>&lt;App&gt;ViewModel</code>
+        wraps <code>MvuStore</code> to expose <code>StateFlow&lt;&lt;App&gt;Model&gt;</code> and
+        <code>StateFlow&lt;Widget?&gt;</code> with full <code>Cmd</code>/<code>Sub</code> execution and
+        <code>onCleared()</code> cleanup, preserves <code>init</code> <code>withCmd:</code> and nested initial collections
+        via top-level dict analysis (<code>StandaloneMvuAnalyzer</code>), and renders rich widget-IR screens through
+        <code>ViewModelWidgetHost</code> (wiring <code>NavPageHost</code>, insets, <code>AnimateHook</code>, and
+        <code>SwipeHook</code>) so Android teams get idiomatic <code>ViewModel</code>/<code>StateFlow</code> apps
+        without losing async effects or widget parity.
+        The tag names and the Live, Kotlin, Swift, and C# helpers are listed in
+        <a href="primitives.html">Primitives</a>.
+      </p>
       <table>
         <thead>
           <tr>
@@ -456,12 +499,156 @@ AsyncTimerProject class &gt;&gt; spec [
           <tr>
             <td><code>CSharpEmitter</code></td>
             <td><code>CSharp/&lt;Name&gt;.g.cs</code>, <code>&lt;Name&gt;.csproj</code>, <code>Program.cs</code></td>
-            <td>Targets .NET 11 with <code>&lt;IsAotCompatible&gt;true&lt;/IsAotCompatible&gt;</code>, <code>#line</code> directives, console MVU runner + <code>--smoke-test</code>, and NativeAOT-safe <code>Task</code>/<code>Cmd</code>/<code>Sub</code> runtime.</td>
+            <td>Targets .NET 11 with <code>&lt;IsAotCompatible&gt;true&lt;/IsAotCompatible&gt;</code>, <code>#line</code> source-map directives, compiler marker attributes (<code>[TalkDslRender]</code>, <code>[TalkDslUpdate]</code>, <code>[TalkDslPure]</code>, <code>[TalkDslPrimitive]</code>), reflection-free <code>TalkDSLPrimitives</code> / <code>AppIrResult&lt;T&gt;</code> lowering, console MVU runner + <code>--smoke-test</code>, and NativeAOT-safe <code>Task</code>/<code>Cmd</code>/<code>Sub</code> runtime.</td>
           </tr>
           <tr>
             <td><code>CSharpDesktopEmitter</code></td>
             <td><code>CSharpDesktop/&lt;Name&gt;.g.cs</code>, <code>&lt;Name&gt;.csproj</code>, <code>TalkDSLDesktopRuntime.cs</code></td>
             <td>Targets non-AOT .NET 11 CLR/JIT (<code>&lt;PublishAot&gt;false&lt;/PublishAot&gt;</code>, tiered compilation &amp; PGO), Avalonia 11.2.3 desktop UI host, platform guards (<code>OperatingSystem.IsWindows()</code> / <code>IsMacOS()</code>), dynamic CLR dispatch, NuGet <code>&lt;PackageReference&gt;</code> injection, and <code>--smoke-test</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="appir-guardrails">
+      <h2>8b. Canonical <code>AppIr</code> Primitive Contracts &amp; Roslyn Guardrails (<code>TDSL001</code>–<code>TDSL004</code>)</h2>
+      <p>
+        TalkDSL keeps the DSL thin (declarative UI trees, immutable MVU models, action dispatch, pure transitions)
+        and isolates all I/O, HTTP, OS APIs, and heavy compute behind typed, reflection-free <strong>primitives</strong>.
+        Primitives are defined as language-neutral <code>AppIr</code> contracts and enforced at compile time before
+        target emission and again in Roslyn over lowered C#.
+      </p>
+      <div class="grid-2">
+        <div class="card">
+          <span class="badge">Language-Neutral IR</span>
+          <h3>Canonical <code>AppIr</code> Schema (<code>src/St2Native.Core/AppIr/</code>)</h3>
+          <p>
+            <code>AppIrType.cs</code> defines a closed type universe: <code>Unit</code>, <code>Bool</code>,
+            <code>Int64</code>, <code>Float64</code>, <code>String</code>, <code>Bytes</code>,
+            <code>Optional&lt;T&gt;</code>, <code>List&lt;T&gt;</code>, <code>Map&lt;String, T&gt;</code>,
+            closed <code>Record</code>/<code>Union</code>, and <code>Result&lt;T, ErrorKind&gt;</code>.
+            <code>AppIrTypeNormalizer</code> rejects leaky platform types (<code>Task&lt;T&gt;</code>,
+            <code>HttpResponseMessage</code>, <code>ReadOnlySpan&lt;char&gt;</code>, raw <code>Exception</code>/<code>Throwable</code>,
+            <code>URLSession</code>, <code>OkHttpClient</code>, <code>dynamic</code>, <code>object</code>).
+          </p>
+        </div>
+        <div class="card">
+          <span class="badge">Pre-Emission Gate</span>
+          <h3>Contracts &amp; Validation (<code>src/St2Native.Core/Primitives/</code>)</h3>
+          <p>
+            Every <code>AppIrPrimitiveContract</code> declares <code>QualifiedName</code>, <code>IsPure</code>,
+            <code>ExecutionMode</code> (<code>Sync</code> | <code>Async</code> | <code>EventStream</code>),
+            <code>InputSchema</code>, <code>OutputSchema</code>, and a closed <code>AppIrErrorKind</code> enum.
+            <code>CanonicalPrimitiveCatalog</code> merges built-ins with <code>talkdsl.interop.json</code>, and
+            <code>PrimitiveContractValidator</code> verifies selector registration, arity, parameter types, and
+            direct + transitive render purity before emitters run.
+          </p>
+        </div>
+      </div>
+      <div class="card">
+        <span class="badge">App Layer</span>
+        <h3>AppIr App Model (<code>AppIrDocument</code>, <code>*.appir.json</code>)</h3>
+        <p>
+          AppIr has two layers. The <strong>app layer</strong> (<code>AppIr/AppIrDocument.cs</code>) is an
+          architecture-neutral description of the app: state fields (typed with the same <code>AppIrType</code>
+          universe), actions made of ops (<code>set</code>, <code>toggle</code>, <code>add</code>, <code>removeAt</code>,
+          <code>when</code>, <code>effect</code>), views as widget trees with <code>dispatch</code> events, and an MVVM
+          view-model grouping overlay. The <strong>primitive layer</strong> is the contract schema above; each
+          <code>effect</code> op records the <code>QualifiedName</code>s of the contracts it calls
+          (<code>AppIrBridge/AppIrPrimitiveLinker</code>), and an impure contract reachable from a view is reported as
+          <code>APPIR070</code>.
+        </p>
+        <p>
+          <code>AppIrBridge/</code> converts between <code>.st</code> and AppIr. Lifting is verify-or-raw: a method or
+          expression becomes structured only when printing it back yields the identical syntax tree; otherwise it is kept
+          as TalkDSL text, so <code>.st</code> &rarr; AppIr &rarr; <code>.st</code> is lossless. Native code is still
+          emitted from <code>.st</code>, so AppIr reaches every existing emitter by printing to TalkDSL first; unchanged
+          methods keep their original text, so the native output matches the original project exactly.
+        </p>
+        <p>
+          CLI: <code>appir-from-st</code>, <code>appir-from-maui</code> (adds view models, commands and
+          <code>CanExecute</code> guards), <code>appir-to-st</code>, <code>appir-validate</code>, <code>appir-emit</code>
+          (same <code>--standalone</code> / <code>--arch</code> flags as the default build) and <code>appir-schema</code>.
+          Documents reference <code>appir.schema.json</code> through <code>$schema</code> for editor validation.
+        </p>
+      </div>
+      <h3>Cross-Target Value-Type Lowering (<code>AppIrPrimitiveLoweringEmitter</code>)</h3>
+      <ul>
+        <li><strong>C# Native AOT:</strong> Emits static <code>TalkDSLPrimitives</code> methods annotated with <code>[TalkDslPrimitive(IsPure = true|false)]</code>, readonly <code>AppIrResult&lt;T&gt;</code>, and <code>AppIrErrorKind</code> — zero <code>System.Reflection</code>, <code>dynamic</code>, or <code>Activator.CreateInstance</code>.</li>
+        <li><strong>Swift:</strong> Emits <code>enum AppIrErrorKind: Error, Equatable</code>, idiomatic <code>Optional</code>, and <code>Result&lt;T, AppIrErrorKind&gt;</code>.</li>
+        <li><strong>Kotlin:</strong> Emits <code>enum class AppIrErrorKind</code>, nullable types, and <code>sealed class AppIrResult&lt;out T&gt;</code> (<code>Ok</code> / <code>Err</code>).</li>
+      </ul>
+      <h3>Roslyn <code>IOperation</code> Guardrail Analyzer (<code>src/TalkDSL.Analyzers/</code>)</h3>
+      <p>
+        <code>CSharpEmitter</code> annotates lowered methods with internal marker attributes
+        (<code>[TalkDslRender]</code>, <code>[TalkDslUpdate]</code>, <code>[TalkDslPure]</code>) alongside
+        <code>#line</code> directives pointing back to the original <code>.st</code> file and line (emitted in the default <code>Existing</code> mode only).
+        <code>TalkDslGuardrailAnalyzer</code> (a <code>netstandard2.0</code> Roslyn analyzer assembly) enforces four rules:
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Diagnostic</th>
+            <th>Rule</th>
+            <th>Enforcement Scope</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>TDSL001</code></td>
+            <td><strong>Closed-World</strong></td>
+            <td>Flags <code>System.Reflection</code>, <code>dynamic</code>, <code>Activator.CreateInstance</code>, and unregistered external calls across all lowered TalkDSL methods.</td>
+          </tr>
+          <tr>
+            <td><code>TDSL002</code></td>
+            <td><strong>Render Purity (Direct &amp; Transitive)</strong></td>
+            <td>Flags invocations of any primitive with <code>IsPure == false</code> inside <code>[TalkDslRender]</code>, and runs compilation-end call-graph analysis (<code>RegisterCompilationEndAction</code>) to report impure helper chains on both the helper and the <code>render:</code> call site.</td>
+          </tr>
+          <tr>
+            <td><code>TDSL003</code></td>
+            <td><strong>No External Mutation in Render</strong></td>
+            <td>Flags <code>SimpleAssignment</code>, <code>CompoundAssignment</code>, <code>Increment</code>, and <code>Decrement</code> inside <code>[TalkDslRender]</code> targeting fields, static state, parameters, or escaping/captured locals. Permits discards (<code>_ = ...</code>), non-escaping locals, immediately-invoked cascade lambdas, and fresh local builder mutations.</td>
+          </tr>
+          <tr>
+            <td><code>TDSL004</code></td>
+            <td><strong>Determinism in Render</strong></td>
+            <td>Flags ambient nondeterministic reads (<code>DateTime.Now</code>/<code>UtcNow</code>/<code>Today</code>, <code>DateTimeOffset.Now</code>/<code>UtcNow</code>, <code>Guid.NewGuid()</code>, <code>Random</code>/<code>Random.Shared</code>, <code>Environment.*</code>) and <code>Task.Run</code> inside <code>[TalkDslRender]</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Architecture Compliance Tests</h3>
+      <p>
+        <code>tests/St2Native.Core.Tests/ArchitectureComplianceTests.cs</code> locks the current architecture in CI.
+        The pipeline is <code>.st</code> &rarr; <code>SmalltalkParser</code> &rarr; <code>ClassNode</code> /
+        <code>MethodNode</code> &rarr; emitters. <code>AppIr</code> has two layers: the app model
+        (<code>AppIrDocument</code>) and the primitive-contract schema it refers to.
+        Run them on their own with <code>dotnet test --filter "FullyQualifiedName~ArchitectureComplianceTests"</code>.
+      </p>
+      <table>
+        <thead>
+          <tr><th>Test</th><th>Guarantee</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>Emitters_do_not_use_Roslyn_or_Tonel</code></td>
+            <td>No file in <code>src/St2Native.Core/Emitters/</code> references <code>Microsoft.CodeAnalysis</code>, <code>PharoImporter</code>, or Tonel.</td>
+          </tr>
+          <tr>
+            <td><code>AppIr_and_primitive_lowering_have_closed_dependencies</code></td>
+            <td><code>AppIr/*.cs</code> imports only <code>System*</code>; <code>AppIrPrimitiveLoweringEmitter</code> imports only <code>System*</code>, <code>St2Native.Core.AppIr</code>, and <code>St2Native.Core.Primitives</code>.</td>
+          </tr>
+          <tr>
+            <td><code>Catalog_contracts_registered_in_all_targets</code></td>
+            <td>Every <code>CanonicalPrimitiveCatalog.BuiltIn</code> qualified name appears in the emitted C#, Swift, and Kotlin registries.</td>
+          </tr>
+          <tr>
+            <td><code>Emit_is_deterministic</code></td>
+            <td>Two fresh workspaces produce byte-identical Swift, Kotlin, and C# output in every <code>NativeEmissionMode</code>.</td>
+          </tr>
+          <tr>
+            <td><code>Native_aot_csharp_is_closed_world</code></td>
+            <td><code>Release</code> C# compiles with zero errors and no <code>TDSL001</code>.</td>
           </tr>
         </tbody>
       </table>
@@ -525,7 +712,8 @@ AsyncTimerProject class &gt;&gt; spec [
   --&gt; MauiXamlParser (ContentPage + FlyoutPage.Flyout / FlyoutPage.Detail)
   --&gt; MauiViewModelAnalyzer (Roslyn AST: [ObservableProperty], [RelayCommand], NativeChromeOp, ...)
   --&gt; FlyoutMigrationRouter.Classify (Deterministic vs FlyoutAgent + human-readable reasons)
-  --&gt; TalkDSLMvuEmitter (Shared/&lt;Name&gt;.st + Projects/Projects.st; MigratedFlyoutApp when applicable)
+  --&gt; TalkDSLMvuEmitter (Shared/&lt;Name&gt;.st + Projects/Projects.st; MigratedFlyoutApp when applicable; BlazorWebView -&gt; WebView asset://blazor/index.html)
+  --&gt; MauiBlazorWasmPublisher (when &lt;BlazorWebView&gt; + *.razor exist: compiles standalone Blazor WASM bundle into Assets/blazor/)
   --&gt; MauiResolvedGapStore (MergePreservedUpdateBranches + ApplyCatalogImplementations from BundledResolvedGaps ∪ ~/.talkdsl)
   --&gt; Verification gate (SmalltalkParser + init/view, St2Native.Cli emission markers, dotnet build)
   --&gt; MIGRATION_REPORT.md + MigrationGaps/*.md + FLYOUT_ROUTE.md (when a FlyoutPage is present)</pre>
@@ -583,6 +771,11 @@ AsyncTimerProject class &gt;&gt; spec [
             <td>Writes generated <code>.st</code> files (and Flyout platform extensions / <code>talkdsl.interop.json</code> when chrome is present), applies resolved-gap catalog fills, validates with <code>SmalltalkParser</code> + live <code>init</code>/<code>view:dispatch:</code>, runs emission + <code>dotnet build</code> gates for Flyout pages, and writes <code>MIGRATION_REPORT.md</code> / <code>MigrationGaps/*.md</code> / <code>FLYOUT_ROUTE.md</code>.</td>
           </tr>
           <tr>
+            <td><code>MauiBlazorWasmPublisher.cs</code></td>
+            <td>Blazor Hybrid &rarr; Offline WebAssembly</td>
+            <td>When a MAUI project contains <code>&lt;BlazorWebView&gt;</code>, copies <code>wwwroot/</code>, <code>*.razor*</code>, and Razor-referenced portable <code>.cs</code> services, rewrites <code>blazor.webview.js</code> &rarr; <code>blazor.webassembly.js</code>, publishes via <code>Microsoft.NET.Sdk.BlazorWebAssembly</code> into <code>Assets/blazor/</code>, and wires Android (<code>shouldInterceptRequest</code> + <code>application/wasm</code>), iOS (<code>WKURLSchemeHandler</code>), and Live (loopback HTTP) to serve <code>asset://blazor/index.html</code> offline with SPA routing.</td>
+          </tr>
+          <tr>
             <td><code>MauiResolvedGapStore.cs</code></td>
             <td>Cross-project resolved-gap memory</td>
             <td>Loads Status: Resolved markdown from output <code>MigrationGaps/</code>, embedded <code>BundledResolvedGaps/</code>, and <code>~/.talkdsl/maui-resolved-gaps/</code> (override / isolate with <code>TALKDSL_MAUI_RESOLVED_GAPS</code>). <code>ApplyCatalogImplementations</code> pastes non-hollow <code>#msg -&gt; [ … ]</code> branches onto hollow migrate stubs; user catalog wins over bundled for the same subject.</td>
@@ -638,6 +831,30 @@ AsyncTimerProject class &gt;&gt; spec [
       </p>
     </section>
 
+    <section id="sibling-repos">
+      <h2>9c. Sibling Application Repositories</h2>
+      <p>
+        Application checkouts sit next to the TalkDSL folder. TalkDSL does not vendor those repositories.
+        Each one is committed on its own.
+      </p>
+      <pre>FabulousProjects/
+  TalkDSL-complete/
+  maui-samples/
+  AcmeApp/</pre>
+      <p>
+        App-specific interpreter tests live in the application repository at
+        <code>{AppRepo}/**/{App}-TalkDSL/Tests/*.cs</code>, beside <code>Shared/</code>.
+        <code>tests/St2Native.Core.Tests/include-sibling-app-tests.py</code> runs before
+        <code>CoreCompile</code> and adds those files from every sibling that has a <code>.git</code> directory.
+        <code>SiblingAppCheckout</code> resolves <code>{App}-TalkDSL</code> the same way at runtime.
+        <code>OptionalSiblingAppFact</code> skips a test when that sibling folder is missing.
+      </p>
+      <p>
+        Host, interpreter, catalog, and remigrate changes stay in the TalkDSL repository.
+        <code>Shared/*.st</code> and <code>Tests/*.cs</code> for a migrated app stay in the application repository.
+      </p>
+    </section>
+
     <section id="visual-designer">
       <h2>10. Two-Way Visual Designer (<code>St2Native.Core/Designer</code> &amp; <code>SmalltalkBrowser</code>)</h2>
       <p>
@@ -682,7 +899,7 @@ AsyncTimerProject class &gt;&gt; spec [
       <h2>11. SmalltalkBrowser &amp; CLI (<code>st2native</code>)</h2>
       <ul>
         <li><strong><code>SmalltalkBrowser</code> (Avalonia UI):</strong> Dark workbench theme (<code>#121215</code> canvas, <code>#1B1B20</code> panels, <code>#0A0A0D</code> chrome). Four-pane browser (<strong>Packages</strong>, <strong>Classes (Inheritance)</strong> with <strong>Built-ins</strong> / <strong>Class Side</strong> / <strong>Class Def</strong> controls and <strong>+ Class</strong>, <strong>Protocols</strong> with <strong>+ Protocol</strong>, and <strong>Methods</strong> with <strong>+ Method</strong>), surgical <code>Ctrl+S</code> / <code>Cmd+S</code> saving, Visual Designer + lower workspace tabs (<strong>Smalltalk Source (.st)</strong>, extraction manifest, four extracted target previews, <strong>Workspace (Print It: Ctrl+P)</strong>, <strong>Debugger</strong>, and <strong>Transcript &amp; Trace</strong>), <strong>&#9654; Run Desktop App</strong> launching the live SplitView-capable host, <strong>Import MAUI...</strong> for folder migration, and <strong>&#9654; Resume Device</strong> plus inspector status for Android WebSocket halts on <code>:5199/inspector</code>.</li>
-        <li><strong><code>St2Native.Cli</code> (<code>st2native</code>):</strong> Supports one-shot expression evaluation with optional execution tracing (<code>st2native eval [--trace] &lt;projectDir&gt; "&lt;expr&gt;"</code>), automated MAUI migration with Flyout routing (<code>st2native migrate-maui &lt;mauiProjectDir&gt; [outputDir] [--build]</code>; exit <code>0</code> promoted, <code>3</code> escalated to Flyout agent, <code>2</code> validation failure), and declarative project extraction + multi-target code generation into <code>Generated/&lt;ProjectName&gt;/</code>.</li>
+        <li><strong><code>St2Native.Cli</code> (<code>st2native</code>):</strong> Supports one-shot expression evaluation with optional execution tracing (<code>st2native eval [--trace] &lt;projectDir&gt; "&lt;expr&gt;"</code>), automated MAUI migration with Flyout routing and Blazor WASM bundling (<code>st2native migrate-maui &lt;mauiProjectDir&gt; [outputDir] [--build]</code>; exit <code>0</code> promoted, <code>3</code> escalated to Flyout agent, <code>2</code> validation failure), standalone Blazor WASM bundle refresh (<code>st2native publish-blazor-wasm &lt;mauiProjectDir&gt; &lt;talkdslDir&gt;</code>), and declarative project extraction + multi-target code generation into <code>Generated/&lt;ProjectName&gt;/</code>. Emission flags are <code>--debug</code> / <code>--existing</code> (source maps, symbols), <code>--pure-native</code> (no maps, symbols), <code>--release</code> (no maps, <code>Msg</code> objects), and <code>--standalone</code> / <code>--arch mvu|viewmodel|udf</code> (brand-free multi-file handoff with <code>ViewModel</code>/<code>StateFlow</code> or UDF reducer hosting full <code>MvuStore</code> effects and <code>ViewModelWidgetHost</code> on Android). The browser emission dropdown matches all of these modes.</li>
       </ul>
       <div class="callout">
         <strong>Parity Guarantee:</strong> All computation expression desugaring, selector normalization, widget

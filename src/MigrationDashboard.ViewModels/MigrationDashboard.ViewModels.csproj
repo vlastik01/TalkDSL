@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\St2Native.Core\St2Native.Core.csproj" />
+  </ItemGroup>
+  <!-- Shared with SmalltalkBrowser by link (no Avalonia dependency); SmalltalkBrowser owns these files. -->
+  <ItemGroup>
+    <Compile Include="..\SmalltalkBrowser\Deploy\DeployTargetOs.cs" Link="Deploy\DeployTargetOs.cs" />
+    <Compile Include="..\SmalltalkBrowser\Deploy\DeviceDiscovery.cs" Link="Deploy\DeviceDiscovery.cs" />
+  </ItemGroup>
+</Project>

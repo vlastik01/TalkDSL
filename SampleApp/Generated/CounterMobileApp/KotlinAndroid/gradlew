@@ -1,7 +1,25 @@
 #!/bin/sh
 DIR="$(cd "$(dirname "$0")" && pwd)"
-if command -v gradle >/dev/null 2>&1; then
-  exec gradle -p "$DIR" "$@"
-fi
-echo "gradle not found on PATH" >&2
-exit 1
+resolve_gradle() {
+  if command -v gradle >/dev/null 2>&1; then
+    command -v gradle
+    return
+  fi
+  for c in \
+    "/opt/homebrew/bin/gradle" \
+    "/usr/local/bin/gradle" \
+    "$HOME/.sdkman/candidates/gradle/current/bin/gradle" \
+    "$HOME/gradle/bin/gradle"
+  do
+    if [ -x "$c" ]; then
+      echo "$c"
+      return
+    fi
+  done
+  return 1
+}
+GRADLE_BIN="$(resolve_gradle)" || {
+  echo "gradle not found (PATH + Homebrew/sdkman candidates). Install Gradle or add it to PATH." >&2
+  exit 1
+}
+exec "$GRADLE_BIN" -p "$DIR" "$@"

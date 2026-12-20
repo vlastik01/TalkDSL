@@ -82,9 +82,11 @@ public static class MauiXamlParser
             .FirstOrDefault(e =>
                 e.Name.LocalName.Equals("ContentPage.BindingContext", StringComparison.Ordinal) ||
                 e.Name.LocalName.EndsWith(".BindingContext", StringComparison.Ordinal));
+        XElement? bindingContextObject = null;
         if (bcElement is not null)
         {
-            bindingContextType = bcElement.Elements().FirstOrDefault()?.Name.LocalName;
+            bindingContextObject = bcElement.Elements().FirstOrDefault();
+            bindingContextType = bindingContextObject?.Name.LocalName;
         }
 
         // Locate visual content child (ignoring *.Resources, *.BindingContext, TitleView, ToolbarItems, etc.).
@@ -119,8 +121,43 @@ public static class MauiXamlParser
             PageName = pageName,
             XamlFilePath = xamlPath,
             ExplicitDataType = dataType,
-            ExplicitBindingContextType = bindingContextType
+            ExplicitBindingContextType = bindingContextType,
+            RootElementName = root.Name.LocalName,
+            Title = root.Attributes()
+                .FirstOrDefault(a => a.Name.LocalName.Equals("Title", StringComparison.OrdinalIgnoreCase))
+                ?.Value?.Trim(),
+            HeaderText = root.Attributes()
+                .FirstOrDefault(a => a.Name.LocalName.Equals("HeaderText", StringComparison.OrdinalIgnoreCase))
+                ?.Value?.Trim(),
+            ControlTemplateKey = MauiStyleCatalog.ExtractResourceKey(
+                root.Attributes()
+                    .FirstOrDefault(a => a.Name.LocalName.Equals("ControlTemplate", StringComparison.OrdinalIgnoreCase))
+                    ?.Value ?? ""),
+            HideNavigationBar = root.Attributes().Any(a =>
+                (a.Name.LocalName.Equals("HasNavigationBar", StringComparison.OrdinalIgnoreCase) ||
+                 a.Name.LocalName.EndsWith(".HasNavigationBar", StringComparison.OrdinalIgnoreCase)) &&
+                a.Value.Equals("False", StringComparison.OrdinalIgnoreCase))
         };
+
+        if (root.Name.LocalName.Equals("NavigationPage", StringComparison.Ordinal))
+        {
+            page.NavBarBackground = AndroidPropertyValue(root, "BarBackgroundColor");
+            page.NavBarTextColor = AndroidPropertyValue(root, "BarTextColor");
+        }
+        ReadToolbarItems(root, page);
+
+        if (bindingContextObject is not null)
+        {
+            foreach (var attr in bindingContextObject.Attributes())
+            {
+                if (attr.IsNamespaceDeclaration) continue;
+                var name = attr.Name.LocalName;
+                if (name is "Class" or "FactoryMethod" or "Key" or "Name" or "Type")
+                    continue;
+                if (!string.IsNullOrWhiteSpace(attr.Value))
+                    page.BindingContextAttributes[name] = attr.Value.Trim();
+            }
+        }
 
         MauiXamlNode? body = null;
         if (contentElement is not null)
@@ -187,6 +224,45 @@ public static class MauiXamlParser
         if (localName.Equals("Application", StringComparison.Ordinal)) return false;
         // CommunityToolkit and app-specific page bases: BasePage, GalleryPage, etc.
         return localName.EndsWith("Page", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Parses a XAML-defined reusable control (x:Class root that is not a page, e.g. a ContentView,
+    /// ViewCell or Grid item template). Returns the control's class name and its visual tree:
+    /// the root's content for ContentView / ViewCell, otherwise the root element itself.
+    /// </summary>
+    public static (string ClassName, MauiXamlNode Content)? ParseControl(
+        string xamlPath,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        XDocument doc;
+        try { doc = XDocument.Load(xamlPath, LoadOptions.SetLineInfo); }
+        catch { return null; }
+
+        var root = doc.Root;
+        if (root is null) return null;
+        var rootName = root.Name.LocalName;
+        if (IsMigratablePageRoot(rootName) ||
+            rootName is "FlyoutPage" or "Shell" or "ResourceDictionary" or "Application")
+            return null;
+
+        var xClass = root.Attributes().FirstOrDefault(a => a.Name.LocalName == "Class")?.Value;
+        if (string.IsNullOrWhiteSpace(xClass)) return null;
+        var className = xClass.Split('.').Last();
+
+        if (rootName is "ContentView" or "ViewCell")
+        {
+            var content = root.Elements().FirstOrDefault(e =>
+                              e.Name.LocalName.EndsWith(".Content", StringComparison.Ordinal) ||
+                              e.Name.LocalName.EndsWith(".View", StringComparison.Ordinal))
+                          ?.Elements().FirstOrDefault()
+                          ?? root.Elements().FirstOrDefault(e => !e.Name.LocalName.Contains('.'));
+            if (content is null) return null;
+            return (className, ParseElement(content, relativePath, diagnostics));
+        }
+
+        return (className, ParseElement(root, relativePath, diagnostics));
     }
 
     private static MauiPageInfo ParseFlyoutPage(
@@ -315,6 +391,31 @@ public static class MauiXamlParser
     private static bool IsXamlDirectiveElement(string localName)
         => localName is "Arguments" or "NameScope" or "Shared" or "Key" or "FactoryMethod";
 
+    /// <summary>
+    /// First visual inside a property element. Unwraps <c>DataTemplate</c>.
+    /// </summary>
+    internal static MauiXamlNode? FirstPropertyVisual(
+        System.Xml.Linq.XElement propertyElement,
+        string relativePath,
+        List<MauiMigrationDiagnostic> diagnostics)
+    {
+        foreach (var grand in propertyElement.Elements())
+        {
+            var name = grand.Name.LocalName;
+            if (name.Equals("DataTemplate", StringComparison.OrdinalIgnoreCase))
+            {
+                var inner = grand.Elements().FirstOrDefault(e => !IsXamlDirectiveElement(e.Name.LocalName));
+                if (inner is not null)
+                    return ParseElement(inner, relativePath, diagnostics);
+                continue;
+            }
+            if (IsXamlDirectiveElement(name))
+                continue;
+            return ParseElement(grand, relativePath, diagnostics);
+        }
+        return null;
+    }
+
     private static MauiXamlNode UnwrapShell(MauiXamlNode node)
     {
         // x:Arguments was sometimes parsed as a fake child named Arguments — drop it.
@@ -358,11 +459,19 @@ public static class MauiXamlParser
                     stack.Children.Add(UnwrapShell(child));
                 return stack;
             }
+            // Empty flyout Detail placeholders (`<ContentPage BackgroundColor="Transparent" />`)
+            // are shells, not unsupported ContentPage widgets.
+            return new MauiXamlNode
+            {
+                ElementName = "VerticalStackLayout",
+                SourceFile = node.SourceFile,
+                Line = node.Line
+            };
         }
         return node;
     }
 
-    private static MauiXamlNode ParseElement(
+    internal static MauiXamlNode ParseElement(
         XElement el,
         string relativePath,
         List<MauiMigrationDiagnostic> diagnostics)
@@ -391,10 +500,28 @@ public static class MauiXamlParser
                 node.GridColumn = col;
                 continue;
             }
+            if (localName == "Grid.RowSpan" && int.TryParse(val, out var rowSpan) && rowSpan > 0)
+            {
+                node.GridRowSpan = rowSpan;
+                continue;
+            }
+            if (localName == "Grid.ColumnSpan" && int.TryParse(val, out var colSpan) && colSpan > 0)
+            {
+                node.GridColumnSpan = colSpan;
+                continue;
+            }
 
             if (TryParseBinding(val, out var binding))
             {
                 node.Bindings[localName] = binding;
+                // BindableLayout.ItemsSource / similar → leaf alias for emitters.
+                var bindDot = localName.LastIndexOf('.');
+                if (bindDot >= 0 && bindDot < localName.Length - 1)
+                {
+                    var bindLeaf = localName[(bindDot + 1)..];
+                    if (!node.Bindings.ContainsKey(bindLeaf))
+                        node.Bindings[bindLeaf] = binding;
+                }
             }
             else if (val.StartsWith("{StaticResource", StringComparison.OrdinalIgnoreCase) ||
                      val.StartsWith("{DynamicResource", StringComparison.OrdinalIgnoreCase))
@@ -408,6 +535,15 @@ public static class MauiXamlParser
             {
                 node.Attributes[localName] = val;
                 StoreAttachedLeafAlias(node, localName, val);
+                // StrokeShape="RoundRectangle 28" → CornerRadius for Card emission.
+                if (localName.Equals("StrokeShape", StringComparison.OrdinalIgnoreCase) &&
+                    val.StartsWith("RoundRectangle", StringComparison.OrdinalIgnoreCase) &&
+                    !node.Attributes.ContainsKey("CornerRadius"))
+                {
+                    var parts = val.Split(' ', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]))
+                        node.Attributes["CornerRadius"] = parts[1];
+                }
             }
         }
 
@@ -427,9 +563,55 @@ public static class MauiXamlParser
             if (childName.Contains('.'))
             {
                 var propName = childName[(childName.IndexOf('.') + 1)..];
+                // <Image.Source><OnPlatform x:TypeArguments="ImageSource"><On Platform="Android, iOS" Value="…"/>
+                if (child.Elements().Count() == 1 &&
+                    child.Elements().First().Name.LocalName == "OnPlatform" &&
+                    OnPlatformResolver.TryResolveElementIntent(child.Elements().First(), out var platformValue))
+                {
+                    node.Attributes[propName] = platformValue;
+                    continue;
+                }
                 if (propName.Equals("ItemTemplate", StringComparison.OrdinalIgnoreCase))
                 {
                     node.HasItemTemplate = true;
+                    node.ItemTemplate = FirstPropertyVisual(child, relativePath, diagnostics);
+                }
+                else if (propName.Equals("ItemsLayout", StringComparison.OrdinalIgnoreCase))
+                {
+                    // MAUI <GridItemsLayout Span="2" VerticalItemSpacing="12" …/>
+                    var gridLayout = child.Elements()
+                        .FirstOrDefault(e => e.Name.LocalName.Equals("GridItemsLayout", StringComparison.OrdinalIgnoreCase));
+                    if (gridLayout is not null)
+                    {
+                        var spanAttr = gridLayout.Attribute("Span")?.Value?.Trim();
+                        if (int.TryParse(spanAttr, out var span) && span > 0)
+                            node.Attributes["ItemsLayoutSpan"] = span.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        var vSpace = gridLayout.Attribute("VerticalItemSpacing")?.Value?.Trim();
+                        if (!string.IsNullOrWhiteSpace(vSpace))
+                            node.Attributes["ItemsLayoutVerticalSpacing"] = vSpace;
+                        var hSpace = gridLayout.Attribute("HorizontalItemSpacing")?.Value?.Trim();
+                        if (!string.IsNullOrWhiteSpace(hSpace))
+                            node.Attributes["ItemsLayoutHorizontalSpacing"] = hSpace;
+                    }
+                    var linear = child.Elements()
+                        .FirstOrDefault(e => e.Name.LocalName.Equals("LinearItemsLayout", StringComparison.OrdinalIgnoreCase));
+                    if (linear is not null)
+                    {
+                        var orient = linear.Attribute("Orientation")?.Value?.Trim();
+                        if (!string.IsNullOrWhiteSpace(orient))
+                            node.Attributes["ItemsLayoutOrientation"] = orient;
+                        var itemSpace = linear.Attribute("ItemSpacing")?.Value?.Trim();
+                        if (!string.IsNullOrWhiteSpace(itemSpace))
+                            node.Attributes["ItemsLayoutItemSpacing"] = itemSpace;
+                    }
+                }
+                else if (propName.Equals("Header", StringComparison.OrdinalIgnoreCase))
+                {
+                    node.Header = FirstPropertyVisual(child, relativePath, diagnostics);
+                }
+                else if (propName.Equals("Footer", StringComparison.OrdinalIgnoreCase))
+                {
+                    node.Footer = FirstPropertyVisual(child, relativePath, diagnostics);
                 }
                 else if (propName.Equals("Content", StringComparison.OrdinalIgnoreCase) ||
                          propName.Equals("Children", StringComparison.OrdinalIgnoreCase))
@@ -444,6 +626,23 @@ public static class MauiXamlParser
                         else
                             node.Children.Add(ParseElement(grand, relativePath, diagnostics));
                     }
+                }
+                else if (propName.Equals("RowDefinitions", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("ColumnDefinitions", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Nested <RowDefinition Height="Auto"/> / <ColumnDefinition Width="*"/> →
+                    // shorthand attribute so emitters can read RowDefinitions / ColumnDefinitions.
+                    var tracks = new List<string>();
+                    foreach (var def in child.Elements())
+                    {
+                        var defName = def.Name.LocalName;
+                        if (defName.Equals("RowDefinition", StringComparison.OrdinalIgnoreCase))
+                            tracks.Add(AndroidPropertyValue(def, "Height") ?? "*");
+                        else if (defName.Equals("ColumnDefinition", StringComparison.OrdinalIgnoreCase))
+                            tracks.Add(AndroidPropertyValue(def, "Width") ?? "*");
+                    }
+                    if (tracks.Count > 0)
+                        node.Attributes[propName] = string.Join(",", tracks);
                 }
                 else if (propName.Equals("StrokeShape", StringComparison.OrdinalIgnoreCase))
                 {
@@ -486,20 +685,57 @@ public static class MauiXamlParser
                     // Keep Behaviors/Effects/VSM/Triggers/gestures/AnimationType so the hoister can lower them.
                     node.Children.Add(ParseElement(child, relativePath, diagnostics));
                 }
+                else if (propName.Equals("ItemsSource", StringComparison.OrdinalIgnoreCase))
+                {
+                    // <CollectionView.ItemsSource><x:Array>…</x:Array> seeds TalkDSL list rows.
+                    ParseStaticItemsSource(node, child);
+                }
+                else if (propName.Equals("Items", StringComparison.OrdinalIgnoreCase))
+                {
+                    // <Picker.Items><x:String>Aqua</x:String>… → Items attribute (newline-separated).
+                    var entries = new List<string>();
+                    foreach (var grand in child.Elements())
+                    {
+                        var local = grand.Name.LocalName;
+                        if (local.Equals("String", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var text = grand.Value?.Trim();
+                            if (!string.IsNullOrEmpty(text))
+                                entries.Add(text);
+                        }
+                    }
+                    if (entries.Count > 0)
+                        node.Attributes["Items"] = string.Join("\n", entries);
+                }
                 else if (propName.Equals("FormattedText", StringComparison.OrdinalIgnoreCase))
                 {
                     ApplyFormattedText(node, child);
                 }
+                else if (propName.Equals("EmptyView", StringComparison.OrdinalIgnoreCase))
+                {
+                    var empty = FirstPropertyVisual(child, relativePath, diagnostics);
+                    var emptyText = empty?.Attributes.GetValueOrDefault("Text");
+                    if (string.IsNullOrWhiteSpace(emptyText))
+                        emptyText = empty?.Children.Select(c => c.Attributes.GetValueOrDefault("Text")).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
+                    if (!string.IsNullOrWhiteSpace(emptyText))
+                        node.Attributes["ssEmptyViewText"] = emptyText;
+                }
                 else if (propName.Equals("Text", StringComparison.OrdinalIgnoreCase) ||
-                         propName.Equals("Binding", StringComparison.OrdinalIgnoreCase))
+                         propName.Equals("Binding", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("Value", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("Color", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("TextColor", StringComparison.OrdinalIgnoreCase) ||
+                         propName.Equals("Style", StringComparison.OrdinalIgnoreCase))
                 {
                     TryApplyMultiMathBinding(node, child);
                     TryApplyVariableMultiBinding(node, child);
+                    TryApplyPropertyBinding(node, propName, child);
                 }
                 else if (propName.Equals("Source", StringComparison.OrdinalIgnoreCase) ||
                          propName.Equals("ImageSource", StringComparison.OrdinalIgnoreCase))
                 {
                     TryApplyGravatarImageSource(node, child);
+                    TryApplyFontImageSource(node, child);
                 }
                 else if (propName.Equals("Stroke", StringComparison.OrdinalIgnoreCase))
                 {
@@ -516,6 +752,72 @@ public static class MauiXamlParser
         }
 
         return node;
+    }
+
+    /// <summary>
+    /// Harvest <c>&lt;Label.Text&gt;&lt;Binding …/&gt;&lt;/Label.Text&gt;</c> (and Value/Color)
+    /// including Converter / ConverterParameter children.
+    /// </summary>
+    public static bool TryApplyPropertyBinding(MauiXamlNode node, string propName, XElement propertyElement)
+    {
+        var bindEl = propertyElement.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("Binding", StringComparison.OrdinalIgnoreCase));
+        if (bindEl is null)
+            return false;
+
+        var parts = new List<string>();
+        foreach (var attr in bindEl.Attributes())
+        {
+            if (attr.IsNamespaceDeclaration) continue;
+            var name = attr.Name.LocalName;
+            if (string.IsNullOrWhiteSpace(attr.Value)) continue;
+            parts.Add($"{name}={attr.Value.Trim()}");
+        }
+
+        var converterParam = bindEl.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("Binding.ConverterParameter", StringComparison.OrdinalIgnoreCase));
+        if (converterParam is not null)
+        {
+            var literal = converterParam.Elements().FirstOrDefault()?.Value?.Trim()
+                          ?? converterParam.Value?.Trim();
+            if (!string.IsNullOrWhiteSpace(literal) &&
+                !parts.Any(p => p.StartsWith("ConverterParameter=", StringComparison.OrdinalIgnoreCase)))
+                parts.Add("ConverterParameter=" + literal);
+        }
+
+        var converter = bindEl.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("Binding.Converter", StringComparison.OrdinalIgnoreCase));
+        if (converter is not null)
+        {
+            foreach (var converterEl in converter.DescendantsAndSelf())
+            {
+                if (!converterEl.Name.LocalName.Equals("Binding", StringComparison.OrdinalIgnoreCase) &&
+                    !converterEl.Name.LocalName.Equals("Binding.Converter", StringComparison.OrdinalIgnoreCase))
+                    parts.Add("Converter=" + converterEl.Name.LocalName);
+            }
+            foreach (var attr in converter.DescendantsAndSelf().SelectMany(e => e.Attributes()))
+            {
+                if (attr.IsNamespaceDeclaration || string.IsNullOrWhiteSpace(attr.Value))
+                    continue;
+                var key = attr.Name.LocalName;
+                if (key is "TrueObject" or "FalseObject" or "ConverterParameter")
+                    parts.Add(key + "=" + attr.Value.Trim());
+            }
+            foreach (var setter in converter.Descendants().Where(e => e.Name.LocalName.Equals("Setter", StringComparison.OrdinalIgnoreCase)))
+            {
+                var prop = setter.Attribute("Property")?.Value?.Trim();
+                var val = setter.Attribute("Value")?.Value?.Trim();
+                if (string.IsNullOrWhiteSpace(prop) || string.IsNullOrWhiteSpace(val))
+                    continue;
+                parts.Add("StyleSetter." + prop + "=" + val);
+            }
+        }
+
+        var raw = parts.Count == 0 ? "{Binding}" : "{Binding " + string.Join(", ", parts) + "}";
+        if (!TryParseBinding(raw, out var binding))
+            return false;
+        node.Bindings[propName] = binding;
+        return true;
     }
 
     public static bool TryParseBinding(string rawValue, out MauiBinding binding)
@@ -564,13 +866,26 @@ public static class MauiXamlParser
         var current = new System.Text.StringBuilder();
         bool inSingle = false;
         bool inDouble = false;
+        int depth = 0;
 
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
             if (c == '\'' && !inDouble) { inSingle = !inSingle; current.Append(c); continue; }
             if (c == '"' && !inSingle) { inDouble = !inDouble; current.Append(c); continue; }
-            if (c == ',' && !inSingle && !inDouble)
+            if (c == '{' && !inSingle && !inDouble)
+            {
+                depth++;
+                current.Append(c);
+                continue;
+            }
+            if (c == '}' && !inSingle && !inDouble)
+            {
+                if (depth > 0) depth--;
+                current.Append(c);
+                continue;
+            }
+            if (c == ',' && !inSingle && !inDouble && depth == 0)
             {
                 parts.Add(current.ToString());
                 current.Clear();
@@ -684,6 +999,31 @@ public static class MauiXamlParser
     /// <summary>
     /// Capture nested <c>GravatarImageSource</c> under Image/Button/AvatarView Source.
     /// </summary>
+    /// <summary>Button.ImageSource FontImageSource → <c>fonticon:glyph|color</c>.</summary>
+    private static void TryApplyFontImageSource(MauiXamlNode node, XElement propertyElement)
+    {
+        var font = propertyElement.DescendantsAndSelf()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("FontImageSource", StringComparison.OrdinalIgnoreCase));
+        if (font is null)
+            return;
+        var glyph = font.Attribute("Glyph")?.Value?.Trim()
+                    ?? font.Attributes().FirstOrDefault(a => a.Name.LocalName == "Glyph")?.Value?.Trim()
+                    ?? "";
+        if (string.IsNullOrWhiteSpace(glyph))
+            return;
+        var color = font.Attribute("Color")?.Value?.Trim()
+                    ?? font.Attributes().FirstOrDefault(a => a.Name.LocalName == "Color")?.Value?.Trim()
+                    ?? "White";
+        node.Attributes["ImageSource"] = "fonticon:" + glyph + "|" + color;
+        var size = font.Attribute("Size")?.Value?.Trim()
+                   ?? font.Attributes().FirstOrDefault(a => a.Name.LocalName == "Size")?.Value?.Trim();
+        if (!string.IsNullOrWhiteSpace(size))
+        {
+            node.Attributes["ImageWidth"] = size;
+            node.Attributes["ImageHeight"] = size;
+        }
+    }
+
     public static bool TryApplyGravatarImageSource(MauiXamlNode node, XElement propertyElement)
     {
         var gravatar = propertyElement.Elements()
@@ -753,6 +1093,8 @@ public static class MauiXamlParser
                 else
                 {
                     node.Attributes["ssFillStart"] = stops[0];
+                    if (stops.Count >= 3)
+                        node.Attributes["ssFillMid"] = stops[stops.Count / 2];
                     node.Attributes["ssFillEnd"] = stops[^1];
                 }
                 return true;
@@ -811,20 +1153,57 @@ public static class MauiXamlParser
         foreach (var span in formattedTextProp.Descendants().Where(e => e.Name.LocalName == "Span"))
         {
             var textAttr = span.Attribute("Text") ?? span.Attributes().FirstOrDefault(a => a.Name.LocalName == "Text");
-            var val = textAttr?.Value?.Trim() ?? "";
+            // Keep leading/trailing spaces between Spans ("Tap" + " to flag…" ≠ "Tapto").
+            var val = textAttr?.Value ?? "";
             if (string.IsNullOrEmpty(val)) continue;
-            if (val.Contains("NewLine", StringComparison.OrdinalIgnoreCase) ||
-                val.Contains("{x:Static", StringComparison.OrdinalIgnoreCase) &&
-                val.Contains("Environment", StringComparison.OrdinalIgnoreCase))
+            var trimmedCheck = val.Trim();
+            if (trimmedCheck.Length == 0)
+            {
+                sb.Append(val);
+                continue;
+            }
+            if (trimmedCheck.Contains("NewLine", StringComparison.OrdinalIgnoreCase) ||
+                trimmedCheck.Contains("{x:Static", StringComparison.OrdinalIgnoreCase) &&
+                trimmedCheck.Contains("Environment", StringComparison.OrdinalIgnoreCase))
             {
                 sb.Append('\n');
                 continue;
             }
 
-            if (val.StartsWith('{', StringComparison.Ordinal))
+            if (trimmedCheck.StartsWith('{', StringComparison.Ordinal))
             {
-                if (val.Contains("MathExpressionConverter", StringComparison.OrdinalIgnoreCase))
+                if (trimmedCheck.Contains("MathExpressionConverter", StringComparison.OrdinalIgnoreCase))
                     mathBindRaw = val;
+                // Board FlaggedTileCount / BugCount FormattedString bindings — stamp for emitter.
+                else if (trimmedCheck.Contains("Binding", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (trimmedCheck.Contains("FlaggedTileCount", StringComparison.OrdinalIgnoreCase) ||
+                        trimmedCheck.Contains("BugCount", StringComparison.OrdinalIgnoreCase))
+                        node.Attributes["ssBugCountLabel"] = "true";
+                    else if (TryParseBinding(val, out var spanBind))
+                    {
+                        var path = MauiNaming.ToCamelCase(spanBind.Path);
+                        var piece = string.IsNullOrEmpty(spanBind.StringFormat)
+                            ? $"(model at: #{path}) asString"
+                            : BuildSpanFormat(spanBind.StringFormat, $"(model at: #{path}) asString");
+                        var rawSpan = spanBind.RawExpression ?? "";
+                        var token = ReadMarkupToken(rawSpan, "TargetNullValue");
+                        if (!string.IsNullOrWhiteSpace(token))
+                        {
+                            piece =
+                                $"((((model at: #{path}) == nil) or: [ (((model at: #{path}) asString) size) = 0 ]) ifTrue: [ {MauiNaming.EscapeSmalltalkString(token)} ] ifFalse: [ {piece} ])";
+                        }
+                        var prior = node.Attributes.GetValueOrDefault("ssFormattedText");
+                        node.Attributes["ssFormattedText"] = string.IsNullOrEmpty(prior)
+                            ? piece
+                            : prior + " , " + piece;
+                    }
+                }
+                else if (trimmedCheck.Contains("MaterialIcons.", StringComparison.OrdinalIgnoreCase) ||
+                         trimmedCheck.Contains("Constants.", StringComparison.OrdinalIgnoreCase))
+                {
+                    sb.Append(val);
+                }
                 continue;
             }
 
@@ -832,7 +1211,7 @@ public static class MauiXamlParser
         }
 
         if (sb.Length > 0 && !node.Attributes.ContainsKey("Text"))
-            node.Attributes["Text"] = sb.ToString();
+            node.Attributes["Text"] = sb.ToString().TrimEnd();
 
         if (mathBindRaw is not null &&
             !node.Bindings.ContainsKey("Text") &&
@@ -840,6 +1219,84 @@ public static class MauiXamlParser
         {
             node.Bindings["Text"] = mathBind;
         }
+    }
+
+    private static string ReadMarkupToken(string raw, string key)
+    {
+        var at = raw.IndexOf(key + "=", StringComparison.OrdinalIgnoreCase);
+        if (at < 0)
+            return "";
+        var i = at + key.Length + 1;
+        while (i < raw.Length && char.IsWhiteSpace(raw[i]))
+            i++;
+        if (i >= raw.Length)
+            return "";
+        if (raw[i] == '{')
+        {
+            var depth = 0;
+            var start = i;
+            for (; i < raw.Length; i++)
+            {
+                if (raw[i] == '{') depth++;
+                else if (raw[i] == '}')
+                {
+                    depth--;
+                    if (depth == 0)
+                        return raw[start..(i + 1)];
+                }
+            }
+            return raw[start..];
+        }
+        var end = raw.IndexOfAny([',', '}'], i);
+        var token = end < 0 ? raw[i..] : raw[i..end];
+        return token.Trim().Trim('\'', '"');
+    }
+
+    private static string BuildSpanFormat(string format, string argExpr)
+    {
+        var idx = format.IndexOf("{0}", StringComparison.Ordinal);
+        if (idx < 0)
+            return argExpr;
+        var prefix = format[..idx];
+        var suffix = format[(idx + 3)..];
+        var parts = new List<string>();
+        if (prefix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(prefix));
+        parts.Add(argExpr);
+        if (suffix.Length > 0) parts.Add(MauiNaming.EscapeSmalltalkString(suffix));
+        return parts.Count == 1 ? parts[0] : "(" + string.Join(" , ", parts) + ")";
+    }
+
+    /// <summary>
+    /// Harvest <c>x:Array</c> object rows from <c>CollectionView.ItemsSource</c>.
+    /// </summary>
+    private static void ParseStaticItemsSource(MauiXamlNode node, XElement itemsSource)
+    {
+        var array = itemsSource.Elements()
+            .FirstOrDefault(e => e.Name.LocalName.Equals("Array", StringComparison.OrdinalIgnoreCase));
+        if (array is null)
+            return;
+
+        foreach (var item in array.Elements())
+        {
+            if (IsXamlDirectiveElement(item.Name.LocalName))
+                continue;
+            var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var attr in item.Attributes())
+            {
+                var name = attr.Name.LocalName;
+                if (name.Contains('.') || name is "Key" or "Type" or "DataType")
+                    continue;
+                row[MauiNaming.ToCamelCase(name)] = attr.Value;
+            }
+            if (row.Count > 0)
+                node.StaticItems.Add(row);
+        }
+
+        if (node.StaticItems.Count == 0)
+            return;
+
+        if (!node.Bindings.ContainsKey("ItemsSource"))
+            node.Bindings["ItemsSource"] = new MauiBinding("Items", null, null, "{Binding Items}");
     }
 
     /// <summary>
@@ -885,6 +1342,46 @@ public static class MauiXamlParser
         var offset = Attr("Offset");
         if (!string.IsNullOrWhiteSpace(offset))
             node.Attributes["ssShadowOffset"] = offset.Trim();
+    }
+
+    /// <summary>
+    /// Attribute value, or the Android <c>On</c> of an <c>OnPlatform</c> property element
+    /// (the migrated head is Android).
+    /// </summary>
+    private static string? AndroidPropertyValue(XElement root, string property)
+    {
+        var attr = root.Attributes().FirstOrDefault(a => a.Name.LocalName == property)?.Value?.Trim();
+        if (!string.IsNullOrEmpty(attr))
+            return attr;
+        var element = root.Elements().FirstOrDefault(e => e.Name.LocalName.EndsWith("." + property, StringComparison.Ordinal));
+        var onPlatform = element?.Elements().FirstOrDefault(e => e.Name.LocalName == "OnPlatform");
+        if (onPlatform is null)
+            return null;
+        foreach (var on in onPlatform.Elements().Where(e => e.Name.LocalName == "On"))
+        {
+            var platforms = on.Attribute("Platform")?.Value ?? "";
+            if (platforms.Split(',').Any(p => p.Trim().Equals("Android", StringComparison.OrdinalIgnoreCase)))
+                return on.Attribute("Value")?.Value?.Trim();
+        }
+        return onPlatform.Attribute("Android")?.Value?.Trim() ?? onPlatform.Attribute("Default")?.Value?.Trim();
+    }
+
+    private static readonly Regex ToolbarCommandRegex = new(@"\{\s*Binding\s+(?:Path\s*=\s*)?(?<path>[\w.]+)", RegexOptions.CultureInvariant);
+
+    private static void ReadToolbarItems(XElement root, MauiPageInfo page)
+    {
+        var items = root.Elements().FirstOrDefault(e => e.Name.LocalName.EndsWith(".ToolbarItems", StringComparison.Ordinal));
+        if (items is null)
+            return;
+        foreach (var item in items.Elements().Where(e => e.Name.LocalName == "ToolbarItem"))
+        {
+            var command = item.Attribute("Command")?.Value ?? "";
+            var match = ToolbarCommandRegex.Match(command);
+            page.ToolbarItems.Add(new MauiToolbarItem(
+                item.Attribute("Text")?.Value?.Trim() ?? "",
+                AndroidPropertyValue(item, "IconImageSource") ?? AndroidPropertyValue(item, "Icon"),
+                match.Success ? match.Groups["path"].Value : null));
+        }
     }
 
     private static int GetLine(XObject obj)

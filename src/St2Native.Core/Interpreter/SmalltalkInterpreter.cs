@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
 using St2Native.Core.Parsing;
+using St2Native.Core.Workspace;
 
 namespace St2Native.Core.Interpreter;
 
@@ -25,20 +26,59 @@ public class StBlock
     public string Body { get; }
     public Dictionary<string, object?> CapturedEnv { get; }
     private readonly SmalltalkInterpreter _interpreter;
+    /// <summary>Defining scope; outer temps are shared with it so <c>x := …</c> inside the block is visible after it.</summary>
+    private readonly Dictionary<string, object?>? _outerEnv;
 
     public StBlock(List<string> parameters, string body, Dictionary<string, object?> capturedEnv, SmalltalkInterpreter interpreter)
     {
         Parameters = parameters;
         Body = body;
         CapturedEnv = new Dictionary<string, object?>(capturedEnv);
+        _outerEnv = capturedEnv;
         _interpreter = interpreter;
     }
 
     public virtual object? Value(params object?[] args)
     {
         var env = new Dictionary<string, object?>(CapturedEnv);
+        if (_outerEnv is not null)
+        {
+            foreach (var key in CapturedEnv.Keys)
+            {
+                if (_outerEnv.TryGetValue(key, out var current))
+                    env[key] = current;
+            }
+        }
+        var entryValues = new Dictionary<string, object?>(env);
         for (int i = 0; i < Parameters.Count && i < args.Length; i++)
             env[Parameters[i]] = args[i];
+        try
+        {
+            return EvalWithFrame(env);
+        }
+        finally
+        {
+            WriteBackOuterTemps(env, entryValues);
+        }
+    }
+
+    private void WriteBackOuterTemps(Dictionary<string, object?> env, Dictionary<string, object?> entryValues)
+    {
+        if (_outerEnv is null)
+            return;
+        foreach (var (key, before) in entryValues)
+        {
+            if (key == "self" || Parameters.Contains(key))
+                continue;
+            if (!env.TryGetValue(key, out var after) || ReferenceEquals(before, after) || Equals(before, after))
+                continue;
+            _outerEnv[key] = after;
+            CapturedEnv[key] = after;
+        }
+    }
+
+    private object? EvalWithFrame(Dictionary<string, object?> env)
+    {
         var paramSig = Parameters.Count > 0
             ? $"[{string.Join(" ", Parameters.Select(p => ":" + p))} | ...]"
             : "[ ... ]";
@@ -76,6 +116,12 @@ public class StWidgetNode
     public List<StWidgetNode> Children { get; } = new();
     public StBlock? OnTap { get; set; }
     public StBlock? OnDismiss { get; set; }
+    /// <summary>Class that ran the method which evaluated <c>Widget new</c>.</summary>
+    public string? OriginClass { get; set; }
+    /// <summary>Selector of that method (<c>listScreen:model:dispatch:</c>).</summary>
+    public string? OriginSelector { get; set; }
+    /// <summary>Depth-first creation index inside <see cref="OriginSelector"/>.</summary>
+    public int OriginIndex { get; set; } = -1;
 }
 
 public class SmalltalkInterpreter
@@ -125,6 +171,14 @@ public class SmalltalkInterpreter
 
     private readonly AsyncLocal<int> _blockDepth = new();
     private readonly AsyncLocal<string?> _activeMvuPhase = new();
+    private readonly Stack<WidgetOriginScope> _widgetOrigins = new();
+
+    private sealed class WidgetOriginScope
+    {
+        public string ClassName = "";
+        public string Selector = "";
+        public int Next;
+    }
 
     internal sealed class NonLocalReturn(object? value) : Exception
     {
@@ -314,11 +368,25 @@ public class SmalltalkInterpreter
             if (selector == "notNil") return false;
             if (selector is "isNullOrEmpty" or "isNullOrWhiteSpace") return true;
             if (selector is "notNullOrEmpty" or "notNullOrWhiteSpace") return false;
+            // Standard Smalltalk nil guards used throughout Shared MVU apps.
+            if (selector == "ifNil:" && args.Length > 0)
+                return args[0] is StBlock nb ? nb.Value() : args[0];
+            if (selector == "ifNotNil:" && args.Length > 0)
+                return null;
+            if (selector == "ifNil:ifNotNil:" && args.Length > 1)
+                return args[0] is StBlock nb2 ? nb2.Value() : args[0];
+            if (selector == "asString") return "";
             return null;
         }
 
         if (selector == "isNil") return false;
         if (selector == "notNil") return true;
+        if (selector == "ifNil:" && args.Length > 0)
+            return receiver;
+        if (selector == "ifNotNil:" && args.Length > 0)
+            return args[0] is StBlock nnb ? nnb.Value(receiver) : args[0];
+        if (selector == "ifNil:ifNotNil:" && args.Length > 1)
+            return args[1] is StBlock nnb2 ? nnb2.Value(receiver) : args[1];
 
         if (receiver is SuperRef sref)
         {
@@ -453,7 +521,8 @@ public class SmalltalkInterpreter
                     widget.OnDismiss = dismissBlock;
                 return widget;
             }
-            if (selector is "bold" or "italic" or "aspectFit")
+            if (selector is "bold" or "italic" or "aspectFit" or "searchBar" ||
+                BuiltInClassCatalog.IsWidgetFlag(selector))
             {
                 widget.Props[selector] = true;
                 return widget;
@@ -554,6 +623,30 @@ public class SmalltalkInterpreter
                     return dn;
                 return 0.0;
             }
+            if (selector == "asFixed1")
+                return MauiColorSelectorSupport.ToDouble(str).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+            if (selector == "asFixed2")
+                return MauiColorSelectorSupport.ToDouble(str).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+            if (selector == "asHex2")
+                return MauiColorSelectorSupport.AsHex2(str);
+            if (selector == "hslHue")
+                return MauiColorSelectorSupport.HslHue(str);
+            if (selector == "hslSaturation")
+                return MauiColorSelectorSupport.HslSaturation(str);
+            if (selector == "hslLuminosity")
+                return MauiColorSelectorSupport.HslLuminosity(str);
+            if (selector == "rgbRed")
+                return MauiColorSelectorSupport.RgbRed(str);
+            if (selector == "rgbGreen")
+                return MauiColorSelectorSupport.RgbGreen(str);
+            if (selector == "rgbBlue")
+                return MauiColorSelectorSupport.RgbBlue(str);
+            if (selector == "nearestColorName")
+                return MauiColorSelectorSupport.NearestColorName(str);
+            if (selector == "hexFromHsl:saturation:luminosity:" && args.Length == 3)
+                return MauiColorSelectorSupport.HexFromHsl(args[0], args[1], args[2]);
+            if (selector == "hexFromRgb:green:blue:" && args.Length == 3)
+                return MauiColorSelectorSupport.HexFromRgb(args[0], args[1], args[2]);
             // MAUI DoubleToIntConverter — (int)Math.Round(value * ratio).
             if (selector == "doubleToIntRatio:" && args.Length == 1)
             {
@@ -569,6 +662,12 @@ public class SmalltalkInterpreter
             // MAUI DatePicker / DateTimeOffsetConverter — today's yyyy-MM-dd (any receiver).
             if (selector == "todayDateString")
                 return DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            // MAUI shell title: DateTime.Now.ToString("dddd, MMM d") in en-US ("Friday, Dec 11").
+            if (selector == "headingDateString")
+                return DateTime.Now.ToString("dddd, MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            // MAUI DateTime.Now.ToString("u") — universal sortable with Z (PassingData constructor).
+            if (selector == "nowUniversalSortableString")
+                return DateTime.Now.ToString("u", System.Globalization.CultureInfo.InvariantCulture);
             // DateTimeOffset.ToString() stand-in: "M/d/yyyy h:mm:ss tt +00:00" (en-US, UTC midnight).
             if (selector == "asDateTimeOffsetDisplay")
                 return FormatDateTimeOffsetDisplay(str);
@@ -624,12 +723,36 @@ public class SmalltalkInterpreter
                     return false;
                 }
             }
-            if (selector == "trimmed")
+            // MAUI IsNullOrWhiteSpace / migrator emit `trim`; catalog samples also use `trimmed`.
+            if (selector is "trim" or "trimmed")
                 return str.Trim();
+            if (selector == "jsonEscape")
+                return JsonEscape(str);
+            if (selector == "localShortTime")
+                return DateTime.Now.ToString("t");
+            if (selector == "jsonField:" && args.Length > 0)
+                return JsonStringField(str, args[0]?.ToString() ?? "");
+            if (selector == "indexOfSubstring:" && args.Length > 0)
+            {
+                var at = str.IndexOf(args[0]?.ToString() ?? "", StringComparison.Ordinal);
+                return at < 0 ? 0 : at + 1;
+            }
             if (selector == "includesSubstring:" && args.Length > 0)
             {
                 var needle = args[0]?.ToString() ?? "";
                 return str.Contains(needle, StringComparison.CurrentCulture);
+            }
+            // Smalltalk 1-based inclusive copy (RPN entry / backspace).
+            if (selector == "beginsWith:" && args.Length > 0)
+                return str.StartsWith(args[0]?.ToString() ?? "", StringComparison.Ordinal);
+            if (selector == "copyFrom:to:" && args.Length > 1)
+            {
+                var start = Convert.ToInt32(args[0] ?? 1) - 1;
+                var end = Convert.ToInt32(args[1] ?? 0);
+                if (start < 0) start = 0;
+                if (end > str.Length) end = str.Length;
+                if (end <= start || start >= str.Length) return "";
+                return str[start..end];
             }
             // StatusBar / Color preview — build '#AARRGGBB' from 0..1 channel floats.
             if (selector == "rgbaHexR:g:b:a:" && args.Length == 4)
@@ -637,6 +760,47 @@ public class SmalltalkInterpreter
             // MAUI ColorsConverter — typeof(Colors) field names (Picker ItemsSource).
             if (selector == "mauiColorNames")
                 return MauiColorConverterSupport.ColorNamesAsList();
+            // ControlGallery AnimalData.All — CarouselView / CollectionView / IndicatorView.
+            if (selector == "mauiAnimals")
+                return MauiAnimalDataSupport.AnimalsAsList();
+            // ControlGallery NamedColor list — FlyoutPageDemo color picker.
+            if (selector == "mauiNamedColors")
+                return MauiNamedColorSupport.ColorsAsList();
+            if (selector == "mauiNamedColorCatalog")
+                return MauiNamedColorSupport.CatalogAsList();
+            if (selector == "currentUiCultureNativeName")
+                return System.Globalization.CultureInfo.CurrentUICulture.NativeName;
+            if (selector == "currentUiLanguage")
+                return System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            if (selector == "currentPlatform")
+                return OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsWindows() ? "windows" : "linux";
+            if (selector == "currentIdiom")
+                return ScreenMetrics.IsPhone ? "phone" : "desktop";
+            if (selector == "nowDateTimeDisplay")
+                return DateTime.Now.ToString(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "nowDateTimeTicks")
+                return DateTime.Now.Ticks;
+            if (selector == "nowMonthName")
+                return DateTime.Now.ToString("MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "nowLongDate")
+                return DateTime.Now.ToString("D", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "asTimeSpanC")
+                return FormatTimeSpanC(str);
+            // MAUI CheckInTimeConverter — DateTime.Parse then HH:mm tt.
+            if (selector == "asCheckInTime")
+                return FormatCheckInTime(str);
+            // MAUI ServiceNameToIconConverter — service name → ic_*.png.
+            if (selector == "asServiceIcon")
+                return ToServiceIcon(str);
+            if (selector == "asFixed4")
+                return MauiColorSelectorSupport.ToDouble(str).ToString("F4", System.Globalization.CultureInfo.InvariantCulture);
+            if (selector == "asScientific7")
+                return MauiColorSelectorSupport.ToDouble(str).ToString("E7", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "asGrouped0")
+                return MauiColorSelectorSupport.ToDouble(str).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            // ControlGallery TabbedPageDemo ItemsSource (Red/Green/Blue/Yellow).
+            if (selector == "mauiTabbedNamedColors")
+                return MauiNamedColorSupport.TabbedColorsAsList();
             // MAUI EnumToBoolConverter sample — MyDevicePlatform names.
             if (selector == "mauiDevicePlatformNames")
                 return new List<object?> { "Android", "iOS", "MacCatalyst", "WinUI" };
@@ -686,6 +850,21 @@ public class SmalltalkInterpreter
             // MAUI ColorTo* converters → metrics dictionary (hex/rgb/cmyk/hsl/…).
             if (selector == "colorConverterMetrics")
                 return MauiColorConverterSupport.MetricsFor(str);
+            // ControlGallery SearchBarDemoPage — curated .NET MAUI property name search.
+            if (selector == "searchMauiProperties")
+                return MauiSearchBarSupport.SearchProperties(str);
+            // BugSweeper timer label "m:ss" → next second (capped display).
+            if (selector == "bugTimerNextSecond")
+            {
+                var parts = str.Split(':');
+                var total = 0;
+                if (parts.Length == 2 &&
+                    int.TryParse(parts[0], out var m) &&
+                    int.TryParse(parts[1], out var s))
+                    total = m * 60 + s;
+                total = Math.Min(total + 1, 99 * 60 + 59);
+                return $"{total / 60}:{total % 60:D2}";
+            }
             // MAUI MaskedBehavior: insert literal mask chars; unmasked slots default to 'X'.
             if (selector == "applyInputMask:" && args.Length > 0)
             {
@@ -706,6 +885,65 @@ public class SmalltalkInterpreter
             if (selector == "asInteger") return Convert.ToInt32(receiver);
             if (selector == "asNumber") return Convert.ToDouble(receiver);
             if (selector == "asString") return Convert.ToString(receiver, System.Globalization.CultureInfo.InvariantCulture);
+            // MAUI RpnCalculator Math.* on the X register (radians, same as System.Math).
+            if (selector == "sin") return Math.Sin(Convert.ToDouble(receiver));
+            if (selector == "cos") return Math.Cos(Convert.ToDouble(receiver));
+            if (selector == "tan") return Math.Tan(Convert.ToDouble(receiver));
+            if (selector == "asin") return Math.Asin(Convert.ToDouble(receiver));
+            if (selector == "acos") return Math.Acos(Convert.ToDouble(receiver));
+            if (selector == "atan") return Math.Atan(Convert.ToDouble(receiver));
+            if (selector == "ln") return Math.Log(Convert.ToDouble(receiver));
+            if (selector == "log10") return Math.Log10(Convert.ToDouble(receiver));
+            if (selector == "exp") return Math.Exp(Convert.ToDouble(receiver));
+            if (selector == "sqrt") return Math.Sqrt(Convert.ToDouble(receiver));
+            if (selector == "negated") return -Convert.ToDouble(receiver);
+            if (selector == "abs") return Math.Abs(Convert.ToDouble(receiver));
+            if (selector == "floor") return Math.Floor(Convert.ToDouble(receiver));
+            if (selector == "ceiling") return Math.Ceiling(Convert.ToDouble(receiver));
+            if (selector == "rounded") return Math.Round(Convert.ToDouble(receiver));
+            if (selector == "truncated") return receiver is int or long ? receiver : (int)Math.Truncate(Convert.ToDouble(receiver));
+            if (selector == "to:" && args.Length > 0)
+            {
+                int from = Convert.ToInt32(receiver);
+                int to = Convert.ToInt32(args[0] ?? 0);
+                var range = new List<object?>();
+                if (to >= from)
+                    for (int i = from; i <= to; i++) range.Add(i);
+                else
+                    for (int i = from; i >= to; i--) range.Add(i);
+                return range;
+            }
+            if (selector == "raisedTo:" && args.Length > 0)
+                return Math.Pow(Convert.ToDouble(receiver), Convert.ToDouble(args[0] ?? 0));
+            // MAUI StringFormat='{0:C}' / currency labels (TipCalc TipAmount / Total).
+            if (selector == "asCurrency")
+                return Convert.ToDouble(receiver).ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            // MAUI StringFormat='{0:F1}' / ControlGallery Slider value label.
+            if (selector == "asFixed1")
+                return MauiColorSelectorSupport.ToDouble(receiver).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+            // MAUI StringFormat='{0:F2}' / ControlGallery FlyoutPage RGB/HSL labels.
+            if (selector == "asFixed2")
+                return MauiColorSelectorSupport.ToDouble(receiver).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+            if (selector == "asFixed4")
+                return MauiColorSelectorSupport.ToDouble(receiver).ToString("F4", System.Globalization.CultureInfo.InvariantCulture);
+            if (selector == "asScientific7")
+                return MauiColorSelectorSupport.ToDouble(receiver).ToString("E7", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "asGrouped0")
+                return MauiColorSelectorSupport.ToDouble(receiver).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            if (selector == "asTimeSpanC")
+                return FormatTimeSpanC(Convert.ToString(receiver, System.Globalization.CultureInfo.InvariantCulture) ?? "");
+            if (selector == "asCheckInTime")
+                return FormatCheckInTime(Convert.ToString(receiver, System.Globalization.CultureInfo.InvariantCulture) ?? "");
+            if (selector == "asServiceIcon")
+                return ToServiceIcon(Convert.ToString(receiver, System.Globalization.CultureInfo.InvariantCulture) ?? "");
+            if (selector == "asHex2")
+                return MauiColorSelectorSupport.AsHex2(receiver);
+            // MAUI StringFormat='{0:P0}' / ControlGallery ProgressBar label ("50%").
+            if (selector == "asPercent0")
+            {
+                var pct = (int)Math.Round(Convert.ToDouble(receiver) * 100.0, MidpointRounding.AwayFromZero);
+                return pct.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+            }
             // MAUI DoubleToIntConverter — (int)Math.Round(value * ratio).
             if (selector == "doubleToIntRatio:" && args.Length == 1)
                 return EvalDoubleToInt(Convert.ToDouble(receiver), args[0]);
@@ -788,6 +1026,34 @@ public class SmalltalkInterpreter
                 int idx = Convert.ToInt32(args[0]) - 1;
                 if (idx >= 0 && idx < copy.Count) copy.RemoveAt(idx);
                 return copy;
+            }
+            if (selector == "at:putImmutable:" && args.Length > 1)
+            {
+                var copy = new List<object?>(list);
+                int idx = Convert.ToInt32(args[0]) - 1;
+                if (idx >= 0 && idx < copy.Count) copy[idx] = args[1];
+                return copy;
+            }
+            // MAUI GridItemsLayout Span — chunk a flat list into row groups (1-based Smalltalk lists).
+            if (selector == "inGroupsOf:" && args.Length == 1)
+            {
+                var n = Math.Max(1, Convert.ToInt32(args[0] ?? 1));
+                var groups = new List<object?>();
+                for (var i = 0; i < list.Count; i += n)
+                {
+                    var group = new List<object?>();
+                    for (var j = i; j < list.Count && j < i + n; j++)
+                        group.Add(list[j]);
+                    groups.Add(group);
+                }
+                return groups;
+            }
+            if (selector == "inject:into:" && args.Length > 1 && args[1] is StBlock injectBlock)
+            {
+                var acc = args[0];
+                foreach (var item in list)
+                    acc = injectBlock.Value(acc, item);
+                return acc;
             }
             if (selector == "collect:" && args[0] is StBlock cb)
                 return list.Select(item => cb.Value(item)).ToList();
@@ -921,10 +1187,14 @@ public class SmalltalkInterpreter
         var current = className;
         while (!string.IsNullOrEmpty(current) && visited.Add(current))
         {
-            var m = methodsSnapshot.FirstOrDefault(x =>
+            var matches = methodsSnapshot.Where(x =>
                 x.ClassName == current &&
                 x.IsClassSide == isClassSide &&
-                x.Selector == selector);
+                x.Selector == selector).ToList();
+            // Live is the desktop host. Platform files (.ios.st / .android.st / .win.st)
+            // are for emitters; the shared method is the Live implementation.
+            var m = matches.FirstOrDefault(x => x.Platform == TargetPlatform.Shared)
+                    ?? matches.FirstOrDefault();
             if (m is not null) return m;
             current = classesSnapshot.FirstOrDefault(c => c.Name == current)?.SuperclassName ?? "";
         }
@@ -960,6 +1230,12 @@ public class SmalltalkInterpreter
             ? EnterMvuPhase($"{method.ClassName}>>{method.Selector}")
             : null;
 
+        _widgetOrigins.Push(new WidgetOriginScope
+        {
+            ClassName = method.ClassName,
+            Selector = method.Selector
+        });
+
         object? result = null;
         try
         {
@@ -971,6 +1247,8 @@ public class SmalltalkInterpreter
         }
         finally
         {
+            if (_widgetOrigins.Count > 0)
+                _widgetOrigins.Pop();
             mvuPhaseScope?.Dispose();
             Debugger.PopFrame(result);
         }
@@ -981,7 +1259,8 @@ public class SmalltalkInterpreter
     internal object? EvalBlockBody(string body, Dictionary<string, object?> env)
     {
         var desugared = ComputationExpressionDesugarer.Desugar(body);
-        var clean = Regex.Replace(desugared, "\"[^\"]*\"", " ").Trim();
+        // Strip Smalltalk "comments" without touching "…" characters inside 'string' literals.
+        var clean = StripSmalltalkComments(desugared).Trim();
         if (string.IsNullOrWhiteSpace(clean)) return null;
 
         var tempMatch = Regex.Match(clean, @"^\|\s*([A-Za-z_][A-Za-z0-9_\s]*)\|\s*", RegexOptions.Singleline);
@@ -1118,8 +1397,9 @@ public class SmalltalkInterpreter
             return new StBlock(parameters, body, env, this);
         }
 
-        if (expr.StartsWith('\'') && expr.Length >= 2 && expr.IndexOf('\'', 1) == expr.Length - 1)
-            return expr[1..^1];
+        if (expr.StartsWith('\'') && TryParseSmalltalkString(expr, out var strLit, out var strLen) &&
+            strLen == expr.Length)
+            return strLit;
 
         if (expr.StartsWith('#') && !expr.Contains(' '))
             return new StSymbol(expr[1..]);
@@ -1153,10 +1433,22 @@ public class SmalltalkInterpreter
             var receiver = EvalExpression(receiverExpr, env);
             firstMsg = firstMsg.Trim();
 
-            // `HorizontalStack new spacing: 12; yourself` — leading unaries (new)
-            // produce the object that receives the keyword and the rest of the cascade.
+            // `HorizontalStack new spacing: 12; yourself` and
+            // `TextField new searchBar; text: …; yourself` — every unary but the
+            // last builds the cascade receiver. The last unary, or the keyword
+            // message, is the first cascaded send.
             var firstKeywords = FindTopLevelKeywords(firstMsg);
-            if (firstKeywords.Count > 0 && firstKeywords[0].Start > 0)
+            if (firstKeywords.Count == 0)
+            {
+                var unaries = SplitTopLevelWhitespace(firstMsg);
+                if (unaries.Count > 1)
+                {
+                    for (var u = 0; u < unaries.Count - 1; u++)
+                        receiver = SendMessage(receiver, unaries[u].Trim());
+                    firstMsg = unaries[^1].Trim();
+                }
+            }
+            else if (firstKeywords[0].Start > 0)
             {
                 var leadingUnary = firstMsg[..firstKeywords[0].Start].Trim();
                 foreach (var tok in SplitTopLevelWhitespace(leadingUnary))
@@ -1181,8 +1473,9 @@ public class SmalltalkInterpreter
             return EvalSingleMessageChain(recVal, expr[topKeywords[0].Start..].Trim(), env);
         }
 
+        // Longer ops before shorter ("//" before "/", Smalltalk "\\" modulo = two backslashes).
         // "=" after "==" / "~=" / "!=" so those are matched first (same as emitters).
-        foreach (var op in new[] { "==", "~=", "!=", ">=", "<=", "=", ">", "<", "+", "-", "*", "/", "," })
+        foreach (var op in new[] { "==", "~=", "!=", ">=", "<=", "//", "\\\\", "=", ">", "<", "+", "-", "*", "/", "," })
         {
             var opIdx = FindTopLevelBinaryOp(expr, op);
             if (opIdx > 0)
@@ -1254,8 +1547,8 @@ public class SmalltalkInterpreter
         left = UnwrapSuper(left);
         right = UnwrapSuper(right);
         if (op == ",") return $"{left}{right}";
-        if (op is "==" or "=") return Equals(left, right);
-        if (op is "~=" or "!=") return !Equals(left, right);
+        if (op is "==" or "=") return SameValue(left, right);
+        if (op is "~=" or "!=") return !SameValue(left, right);
         double l = Convert.ToDouble(left ?? 0);
         double r = Convert.ToDouble(right ?? 0);
         return op switch
@@ -1264,6 +1557,13 @@ public class SmalltalkInterpreter
             "-" => (left is int && right is int) ? (int)(l - r) : l - r,
             "*" => (left is int && right is int) ? (int)(l * r) : l * r,
             "/" => r == 0 ? 0 : l / r,
+            // Smalltalk integer division / modulo (ControlGallery AbsoluteLayout bounce).
+            "//" => r == 0 ? 0 : (left is int && right is int)
+                ? Math.DivRem(Convert.ToInt32(left), Convert.ToInt32(right), out _)
+                : Math.Floor(l / r),
+            "\\\\" => r == 0 ? 0 : (left is int && right is int)
+                ? Convert.ToInt32(left) % Convert.ToInt32(right)
+                : l % r,
             ">" => l > r,
             "<" => l < r,
             ">=" => l >= r,
@@ -1272,10 +1572,44 @@ public class SmalltalkInterpreter
         };
     }
 
+    private static bool SameValue(object? left, object? right)
+    {
+        if (left is int or long or double or float or decimal &&
+            right is int or long or double or float or decimal)
+            return Convert.ToDouble(left) == Convert.ToDouble(right);
+        if (left is Dictionary<object, object?> leftDict && right is Dictionary<object, object?> rightDict)
+        {
+            if (leftDict.Count != rightDict.Count) return false;
+            foreach (var pair in leftDict)
+            {
+                if (!rightDict.TryGetValue(pair.Key, out var other) &&
+                    !rightDict.Keys.Any(k => string.Equals(k?.ToString(), pair.Key?.ToString(), StringComparison.Ordinal)))
+                    return false;
+                var matchKey = rightDict.ContainsKey(pair.Key)
+                    ? pair.Key
+                    : rightDict.Keys.First(k => string.Equals(k?.ToString(), pair.Key?.ToString(), StringComparison.Ordinal));
+                if (!SameValue(pair.Value, rightDict[matchKey]))
+                    return false;
+            }
+            return true;
+        }
+        return Equals(left, right);
+    }
+
     private object? EvalPrimitive(string name, string selector, object?[] args)
     {
         if (selector == "new" && SmalltalkParser.IsUiWidgetClass(name))
-            return new StWidgetNode { Kind = name };
+        {
+            var widget = new StWidgetNode { Kind = name };
+            if (_widgetOrigins.Count > 0)
+            {
+                var scope = _widgetOrigins.Peek();
+                widget.OriginClass = scope.ClassName;
+                widget.OriginSelector = scope.Selector;
+                widget.OriginIndex = scope.Next++;
+            }
+            return widget;
+        }
 
         if (name == "Transcript")
         {
@@ -1295,6 +1629,10 @@ public class SmalltalkInterpreter
                     return new GlobalPrimitive("Transcript");
             }
         }
+
+        // MAUI CustomAnimationPage GetRandomColour → Color.FromRgb(rand.Next(256), …).
+        if (name == "Random" && selector is "rgbHex" or "randomRgbHex")
+            return $"#{Random.Shared.Next(256):X2}{Random.Shared.Next(256):X2}{Random.Shared.Next(256):X2}";
 
         if (name == "PricingEngine" && selector == "calculateTotalFor:taxRate:")
             return Math.Round(Convert.ToDouble(args[0]) * (1.0 + Convert.ToDouble(args[1])), 2);
@@ -1333,6 +1671,15 @@ public class SmalltalkInterpreter
             };
         }
 
+        if (name == "Os")
+        {
+            return selector switch
+            {
+                "env:" => Environment.GetEnvironmentVariable(args.ElementAtOrDefault(0)?.ToString() ?? "") ?? "",
+                _ => null
+            };
+        }
+
         if (name == "Http")
         {
             return selector switch
@@ -1343,6 +1690,20 @@ public class SmalltalkInterpreter
                 "getBytes:" => StTask.HttpGetBytes(
                     args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
                     Debugger.CaptureOriginSummary()),
+                "post:headers:body:" => StTask.HttpPost(
+                    args.ElementAtOrDefault(0)?.ToString() ?? string.Empty,
+                    args.ElementAtOrDefault(1),
+                    args.ElementAtOrDefault(2)?.ToString() ?? string.Empty,
+                    Debugger.CaptureOriginSummary()),
+                _ => null
+            };
+        }
+
+        if (name == "Launcher")
+        {
+            return selector switch
+            {
+                "openUrl:" => StTask.OpenUrl(args.ElementAtOrDefault(0)?.ToString() ?? string.Empty),
                 _ => null
             };
         }
@@ -1425,6 +1786,9 @@ public class SmalltalkInterpreter
                 "batch:" when args.ElementAtOrDefault(0) is IEnumerable<object?> seq => StCmd.Batch(seq),
                 "cancel:" => StCmd.Cancel(ToKeyString(args.ElementAtOrDefault(0)) ?? string.Empty),
                 "animate:" => StCmd.Animate(ToKeyString(args.ElementAtOrDefault(0)) ?? string.Empty),
+                "swipe:to:" => StCmd.Swipe(
+                    ToKeyString(args.ElementAtOrDefault(0)) ?? string.Empty,
+                    args.ElementAtOrDefault(1)),
                 _ => null
             };
         }
@@ -1452,10 +1816,11 @@ public class SmalltalkInterpreter
         {
             return selector switch
             {
-                "width" => 1024,
-                "height" => 768,
-                "orientation" => new StSymbol("landscape"),
-                "sizeClass" => new StSymbol("expanded"),
+                "width" => ScreenMetrics.Width,
+                "height" => ScreenMetrics.Height,
+                "orientation" => new StSymbol(ScreenMetrics.IsLandscape ? "landscape" : "portrait"),
+                "sizeClass" => new StSymbol(ScreenMetrics.SizeClass),
+                "platform" => ScreenMetrics.Platform,
                 _ => null
             };
         }
@@ -1598,6 +1963,66 @@ public class SmalltalkInterpreter
     /// Formats a date string as MAUI <c>DateTimeOffset.ToString()</c> for en-US with UTC offset
     /// (e.g. <c>12/31/2026 12:00:00 AM +00:00</c>).
     /// </summary>
+    /// <summary>MAUI TimeSpan ToString("c"): [-][d.]hh:mm:ss[.fffffff].</summary>
+    private static string FormatTimeSpanC(string raw)
+    {
+        TimeSpan span;
+        if (TimeSpan.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, out span) ||
+            TimeSpan.TryParse(raw, System.Globalization.CultureInfo.GetCultureInfo("en-US"), out span))
+            return span.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+        if (DateTime.TryParse(raw, System.Globalization.CultureInfo.GetCultureInfo("en-US"),
+                System.Globalization.DateTimeStyles.None, out var clock))
+            return clock.TimeOfDay.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+        return TimeSpan.Zero.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>MAUI CheckInTimeConverter: DateTime.Parse then ToString("HH:mm tt").</summary>
+    internal static string FormatCheckInTime(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return raw ?? "";
+        try
+        {
+            var date = DateTime.Parse(raw, System.Globalization.CultureInfo.CurrentCulture);
+            return date.ToString("HH:mm tt", System.Globalization.CultureInfo.CurrentCulture);
+        }
+        catch
+        {
+            return raw;
+        }
+    }
+
+    /// <summary>
+    /// MAUI ServiceNameToIconConverter, plus the fake-hotel names the phone list actually uses
+    /// (Free Wi-Fi, Pool, Jacuzzi).
+    /// </summary>
+    internal static string ToServiceIcon(string raw)
+    {
+        var name = (raw ?? "").Trim();
+        var icon = name switch
+        {
+            "Airport shuttle" => "ic_airport_shutle",
+            "Bath" or "Shared bath" => "ic_bath",
+            "Breakfast" => "ic_breakfast",
+            "Elevator" => "ic_elevator",
+            "Free Wi-fi" or "Free Wi-Fi" => "ic_wifi",
+            "Green" => "ic_green",
+            "Air conditioning" => "ic_air_conditioning",
+            "Fitness centre" => "ic_fitness_centre",
+            "Dryer" => "ic_dryer",
+            "Indoor fireplace" => "ic_indoor_fireplace",
+            "Gym" => "ic_gym",
+            "Hot tub" or "Jacuzzi" => "ic_hot_tub",
+            "Laptop workspace" or "Work Table" => "ic_table",
+            "Parking" => "ic_parking",
+            "Swimming pool" or "Pool" => "ic_pool",
+            "TV" => "ic_tv",
+            "Wheelchair accessible" => "ic_wheelchair_accessible",
+            _ => "ic_green"
+        };
+        return icon + ".png";
+    }
+
     private static string FormatDateTimeOffsetDisplay(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
@@ -1873,6 +2298,55 @@ public class SmalltalkInterpreter
     /// Mirrors CommunityToolkit.Maui <c>EmailValidationBehavior</c> primary regex
     /// (<c>^[^@\s]+@[^@\s]+\.[^@\s]+$</c>, IgnoreCase) after trim — sample uses DecorationsFlags.Trim.
     /// </summary>
+    private static string JsonEscape(string text)
+    {
+        var sb = new StringBuilder(text.Length + 8);
+        foreach (var c in text)
+        {
+            switch (c)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '"': sb.Append("\\\""); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default: sb.Append(c); break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>First JSON string value of <paramref name="field"/>, with simple escapes undone.</summary>
+    private static string JsonStringField(string json, string field)
+    {
+        var marker = "\"" + field + "\":\"";
+        var i = json.IndexOf(marker, StringComparison.Ordinal);
+        if (i < 0) return "";
+        i += marker.Length;
+        var sb = new StringBuilder();
+        while (i < json.Length)
+        {
+            var c = json[i++];
+            if (c == '\\' && i < json.Length)
+            {
+                var n = json[i++];
+                sb.Append(n switch
+                {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    '"' => '"',
+                    '\\' => '\\',
+                    _ => n
+                });
+                continue;
+            }
+            if (c == '"') break;
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
     private static bool IsValidEmailAddress(string text)
     {
         var trimmed = text.Trim();
@@ -1987,7 +2461,7 @@ public class SmalltalkInterpreter
         else if (expr.StartsWith("#(")) idx = FindClosingDelimiter(expr, 1, '(', ')') + 1;
         else if (expr.StartsWith('\''))
         {
-            idx = expr.IndexOf('\'', 1) + 1;
+            idx = TryParseSmalltalkString(expr, out _, out var strLen) ? strLen : expr.IndexOf('\'', 1) + 1;
         }
         else
         {
@@ -1996,6 +2470,84 @@ public class SmalltalkInterpreter
 
         if (idx <= 0 || idx >= expr.Length) return (expr, "");
         return (expr[..idx].Trim(), expr[idx..].Trim());
+    }
+
+    /// <summary>
+    /// Parse a Smalltalk <c>'…'</c> string with <c>''</c> → apostrophe. Returns the decoded
+    /// value and the number of source characters consumed (including quotes).
+    /// </summary>
+    private static bool TryParseSmalltalkString(string expr, out string value, out int length)
+    {
+        value = "";
+        length = 0;
+        if (string.IsNullOrEmpty(expr) || expr[0] != '\'') return false;
+        var sb = new System.Text.StringBuilder();
+        for (var i = 1; i < expr.Length; i++)
+        {
+            if (expr[i] == '\'')
+            {
+                if (i + 1 < expr.Length && expr[i + 1] == '\'')
+                {
+                    sb.Append('\'');
+                    i++;
+                    continue;
+                }
+
+                value = sb.ToString();
+                length = i + 1;
+                return true;
+            }
+
+            sb.Append(expr[i]);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Remove <c>"…"</c> comments while leaving double quotes inside <c>'string'</c> literals alone.
+    /// </summary>
+    private static string StripSmalltalkComments(string source)
+    {
+        if (string.IsNullOrEmpty(source)) return source;
+        var sb = new System.Text.StringBuilder(source.Length);
+        var inStr = false;
+        for (var i = 0; i < source.Length; i++)
+        {
+            var c = source[i];
+            if (c == '\'')
+            {
+                sb.Append(c);
+                if (inStr && i + 1 < source.Length && source[i + 1] == '\'')
+                {
+                    sb.Append('\'');
+                    i++;
+                    continue;
+                }
+
+                inStr = !inStr;
+                continue;
+            }
+
+            if (inStr)
+            {
+                sb.Append(c);
+                continue;
+            }
+
+            if (c == '"')
+            {
+                i++;
+                while (i < source.Length && source[i] != '"')
+                    i++;
+                sb.Append(' ');
+                continue;
+            }
+
+            sb.Append(c);
+        }
+
+        return sb.ToString();
     }
 
     private static List<string> SplitTopLevel(string text, char separator)
@@ -2008,7 +2560,16 @@ public class SmalltalkInterpreter
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (c == '\'') { inStr = !inStr; continue; }
+            if (c == '\'')
+            {
+                if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    i++;
+                    continue;
+                }
+                inStr = !inStr;
+                continue;
+            }
             if (inStr) continue;
             if (c == '(') paren++;
             else if (c == ')') paren--;
@@ -2041,7 +2602,15 @@ public class SmalltalkInterpreter
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (c == '\'') inStr = !inStr;
+            if (c == '\'')
+            {
+                if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    i++;
+                    continue;
+                }
+                inStr = !inStr;
+            }
             if (!inStr)
             {
                 if (c == '(') paren++;
@@ -2071,7 +2640,16 @@ public class SmalltalkInterpreter
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            if (c == '\'') { inStr = !inStr; continue; }
+            if (c == '\'')
+            {
+                if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    i++;
+                    continue;
+                }
+                inStr = !inStr;
+                continue;
+            }
             if (inStr) continue;
             if (c == '(') paren++;
             else if (c == ')') paren--;
@@ -2101,7 +2679,16 @@ public class SmalltalkInterpreter
         for (int i = 0; i <= text.Length - token.Length; i++)
         {
             char c = text[i];
-            if (c == '\'') { inStr = !inStr; continue; }
+            if (c == '\'')
+            {
+                if (inStr && i + 1 < text.Length && text[i + 1] == '\'')
+                {
+                    i++;
+                    continue;
+                }
+                inStr = !inStr;
+                continue;
+            }
             if (inStr) continue;
             if (c == '(') paren++;
             else if (c == ')') paren--;

@@ -1,129 +1,155 @@
 import SwiftUI
 
+// CounterMobileApp
 @main
 struct TalkDSLIOSApp: App {
     var body: some Scene {
         WindowGroup {
-            TalkDSLIOSRoot(entryApp: "CounterApp")
+            TalkDSLLivePhone(entryClass: "CounterApp")
         }
     }
 }
 
-struct TalkDSLIOSRoot: View {
-    let entryApp: String
-    @State private var refreshTick = 0
+func ssCreateMvuApp(_ name: String) -> TalkDSLMVUApp? {
+    switch name {
+    case "CounterApp": return CounterApp()
+    default: return nil
+    }
+}
+
+/// Draws the interpreter's current widget tree. Taps go back to the desktop over the inspector socket.
+struct TalkDSLLivePhone: View {
+    let entryClass: String
+    @StateObject private var session = TalkDSLLiveSession()
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let app = ssCreateMvuApp(entryApp) {
-                let store = IOSMvuBox(app: app)
-                let _ = refreshTick
-                let tree = store.render()
-                ScrollView {
-                    if let tree {
-                        IOSRenderWidget(node: tree) {
-                            refreshTick += 1
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                Text("State: \\(ssAsString(store.model))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
-                    .background(Color(red: 0.95, green: 0.95, blue: 0.97))
+        Group {
+            if let root = session.root {
+                TalkDSLLiveNodeView(node: root, session: session)
+            } else if let app = ssCreateMvuApp(entryClass) {
+                TalkDSLMVUHostView(app: app)
             } else {
-                Text("No MVU app named '\\(entryApp)'")
+                Text("No MVU app named '\(entryClass)'")
+            }
+        }
+        .onAppear { session.connect() }
+    }
+}
+
+final class TalkDSLLiveSession: ObservableObject {
+    @Published var root: [String: Any]?
+    private var task: URLSessionWebSocketTask?
+
+    func connect() {
+        let host = ProcessInfo.processInfo.environment["TALKDSL_INSPECTOR_HOST"] ?? "127.0.0.1"
+        guard let url = URL(string: "ws://\(host):5199/inspector/") else { return }
+        task = URLSession.shared.webSocketTask(with: url)
+        task?.resume()
+        let hello = "{\"event\":\"hello\"}"
+        task?.send(.string(hello)) { _ in }
+        receive()
+    }
+
+    private func receive() {
+        task?.receive { [weak self] result in
+            guard let self else { return }
+            if case .success(let message) = result, case .string(let text) = message {
+                self.absorb(text)
+            }
+            self.receive()
+        }
+    }
+
+    private func absorb(_ text: String) {
+        guard let data = text.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let command = obj["command"] as? String else { return }
+        DispatchQueue.main.async {
+            if command == "scene" {
+                self.root = obj["root"] as? [String: Any]
+            } else if command == "release" {
+                self.root = nil
             }
         }
     }
-}
 
-final class IOSMvuBox {
-    let app: TalkDSLMVUApp
-    private(set) var model: Any?
-    init(app: TalkDSLMVUApp) {
-        self.app = app
-        let (m, _) = TalkDSLTransition.unwrap(app.initModel())
-        self.model = m
-    }
-    func dispatch(_ msg: Any?) {
-        let (next, _) = TalkDSLTransition.unwrap(app.update(msg, model: model))
-        model = next
-    }
-    func render() -> TalkDSLWidget? {
-        let d: (Any?) -> Any? = { msg in
-            self.dispatch(msg)
-            return nil
+    func sendDispatch(msg: String?, type: String?, value: String?) {
+        var payload: [String: String] = ["event": "dispatch"]
+        if let type {
+            payload["type"] = type
+            payload["value"] = value ?? ""
+        } else if let msg {
+            payload["msg"] = msg
         }
-        return app.view(model, dispatch: d) as? TalkDSLWidget
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let text = String(data: data, encoding: .utf8) else { return }
+        task?.send(.string(text)) { _ in }
     }
 }
 
-struct IOSRenderWidget: View {
-    let node: TalkDSLWidget
-    let onChanged: () -> Void
+struct TalkDSLLiveNodeView: View {
+    let node: [String: Any]
+    let session: TalkDSLLiveSession
 
     var body: some View {
-        switch node.kind {
-        case "VerticalStack", "Card":
-            VStack(alignment: .leading, spacing: CGFloat(node.doubleProp("spacing", 8))) {
-                ForEach(Array(node.children.enumerated()), id: \\.offset) { _, child in
-                    IOSRenderWidget(node: child, onChanged: onChanged)
-                }
-            }
-            .padding(CGFloat(node.doubleProp("padding", 0)))
+        let kind = node["kind"] as? String ?? ""
+        let children = node["children"] as? [[String: Any]] ?? []
+        switch kind {
         case "HorizontalStack":
-            HStack(alignment: .center, spacing: CGFloat(node.doubleProp("spacing", 8))) {
-                ForEach(Array(node.children.enumerated()), id: \\.offset) { _, child in
-                    IOSRenderWidget(node: child, onChanged: onChanged)
-                }
-            }
-            .padding(CGFloat(node.doubleProp("padding", 0)))
-        case "Label":
-            Text(node.stringProp("text", ""))
-                .font(.system(size: CGFloat(node.doubleProp("fontSize", 16)),
-                              weight: node.boolProp("bold") ? .bold : .regular))
-                .padding(CGFloat(node.doubleProp("padding", 0)))
+            HStack { nodes(children) }
         case "Button":
-            Button(node.stringProp("text", "Button")) {
-                _ = ssCallBlock(node.prop("onTap"))
-                onChanged()
+            Button(node["text"] as? String ?? "") {
+                if let msg = node["onTap"] as? String { session.sendDispatch(msg: msg, type: nil, value: nil) }
             }
-            .padding(CGFloat(node.doubleProp("padding", 8)))
+        case "TextField", "SearchBar":
+            TalkDSLLiveField(node: node, session: session)
+        case "Label":
+            Text(node["text"] as? String ?? "")
         case "ListView":
-            let items = (node.prop("items") as? [Any?]) ?? []
-            let selected = ssAsString(node.prop("selectedItem"))
-            VStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \\.offset) { idx, item in
-                    let label = ssAsString(item)
-                    Button {
-                        _ = ssCallBlock(node.prop("onSelect") ?? node.prop("onTap"), item)
-                        onChanged()
-                    } label: {
-                        Text(label)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .background(label == selected ? Color(white: 0.85) : Color.white)
-                    }
-                    if idx != items.count - 1 {
-                        Divider()
+            TalkDSLLiveList(node: node, session: session)
+        default:
+            VStack(alignment: .leading, spacing: 8) { nodes(children) }
+        }
+    }
+
+    @ViewBuilder
+    private func nodes(_ children: [[String: Any]]) -> some View {
+        ForEach(Array(children.enumerated()), id: \.offset) { _, child in
+            TalkDSLLiveNodeView(node: child, session: session)
+        }
+    }
+}
+
+private struct TalkDSLLiveList: View {
+    let node: [String: Any]
+    let session: TalkDSLLiveSession
+
+    var body: some View {
+        let items = node["items"] as? [String] ?? []
+        VStack(alignment: .leading) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                Button(item) {
+                    if let type = node["onSelect"] as? String {
+                        session.sendDispatch(msg: nil, type: type, value: item)
                     }
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 0).stroke(Color.gray.opacity(0.4)))
-        case "Flyout":
-            // Compact phone: show detail; flyout content available via Open menu toggles in the tree.
-            if node.children.count > 1 {
-                IOSRenderWidget(node: node.children[1], onChanged: onChanged)
-            } else {
-                Text("Flyout")
-            }
-        default:
-            Text("[\\(node.kind)]")
-                .foregroundStyle(.secondary)
         }
+    }
+}
+
+private struct TalkDSLLiveField: View {
+    let node: [String: Any]
+    let session: TalkDSLLiveSession
+    @State private var text: String = ""
+
+    var body: some View {
+        TextField(node["placeholder"] as? String ?? "", text: $text)
+            .onAppear { text = node["text"] as? String ?? "" }
+            .onChange(of: text) { value in
+                if let type = node["onChange"] as? String {
+                    session.sendDispatch(msg: nil, type: type, value: value)
+                }
+            }
     }
 }

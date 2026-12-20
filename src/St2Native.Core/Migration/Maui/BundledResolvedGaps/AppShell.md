@@ -55,6 +55,10 @@ MAUI `Shell` / `FlyoutItem` → root `*App` with `#isFlyoutOpen`, `#route`, `#me
 ## Host / emitter notes
 
 - Prefer declarative `Flyout` over MAUI `Shell` handlers / `DependencyService`.
+- Live Flyout stays Overlay + light-dismiss (`talkdsl-flyout.mdc`).
+- Shell toolbar chrome: `Hamburger new` (not a filled Material glyph disc) + centered title.
+- Material Icons Round flyout glyphs (`LooksOne`..`Looks4`, `Menu`, `Tab`, `WebAsset`) resolve in `TalkDSLMvuEmitter.ResolveMaterialIconLiteral`.
+- Reference ports: `ShellFlyoutSample-TalkDSL` (FlyoutItems), `ShellMixedSample-TalkDSL` (Flyout + Tabs), `ShellTabBarSample-TalkDSL` (TabBar only, flyout disabled).
 - Deep pages stay separate `*PageApp` classes — switch `#entryClass` to drill in.
 - Menu titles ≈ `FlyoutItem Title`; keep MAUI `Route` strings in a helper or model if needed.
 - When an inner sample/gallery page has buttons that drill into sibling `*PageApp` pages, store `#navigateTo` on the sample model and let the root shell consume it after `update:model:`:

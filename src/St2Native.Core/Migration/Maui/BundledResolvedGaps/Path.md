@@ -7,21 +7,20 @@
 
 ## Implemented Smalltalk
 
-MAUI `Path` icon chrome → small rounded `Card` + glyph `Label` until vector paths exist.
+MAUI `Path` is a TalkDSL `Path`. A fill with no width stretches (torn check edge). A stroke with a width draws a curve.
 
 ```smalltalk
-"In view:dispatch: (replaces [Unsupported MAUI control: Path])"
-add: (Card new
-    width: 24;
-    height: 24;
-    cornerRadius: 12;
-    backgroundColor: '#E3F2FD';
-    padding: 4;
-    add: (Label new text: '◎'; alignment: #center; fontSize: 12; color: '#1565C0'; yourself);
+add: (Path new
+    data: 'M0,0 L240,0 L235,10 L230,0 Z';
+    fill: '{AppThemeBinding Light=#FFFDF6, Dark=#2E2B26}';
+    strokeThickness: 0;
+    height: 10;
+    alignment: #stretch;
     yourself).
 ```
 
 ## Host / emitter notes
 
-- Prefer declarative `Card` chrome over Skia/shape interop for sample pages.
-- Pair with bundled `AvatarView.md` when Path decorates avatars.
+- Live and the desktop emitter paint `fill:` with Stretch Fill when width is unset.
+- Android draws the same markup with Compose `PathParser`, scaled to the row.
+- A stroked curve still uses `stroke:` and an explicit `width:`.

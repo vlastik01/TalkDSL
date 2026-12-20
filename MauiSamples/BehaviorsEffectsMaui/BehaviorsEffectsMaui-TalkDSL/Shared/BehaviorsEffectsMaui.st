@@ -34,7 +34,12 @@ BehaviorsEffectsMauiApp >> update: msg model: model [
             next
         ].
         #submitEmail -> [
-            model at: #status putImmutable: ((((model at: #email)) asString trim isEmpty) ifTrue: [ 'Email Entry Completed — empty.' ] ifFalse: [ ('Email Entry Completed — ''', ((model at: #email)) asString, '''') ])
+            | email |
+            "MAUI Entry.Completed → EventToCommandBehavior → Status label under the title."
+            email := (model at: #email) asString.
+            (email trim isEmpty)
+                ifTrue: [ model at: #status putImmutable: 'Email Entry Completed — empty.' ]
+                ifFalse: [ model at: #status putImmutable: ('Email Entry Completed — ''' , email , '''') ]
         ].
         #toggleHighlight -> [
             | next |
@@ -78,6 +83,7 @@ BehaviorsEffectsMauiApp >> view: model dispatch: dispatch [
                 foregroundColor: '#007AFF';
                 cornerRadius: 0;
                 padding: 8;
+                alignment: #stretch;
                 onTap: [ dispatch value: #incrementTap ];
                 yourself);
             add: (Label new
@@ -130,6 +136,7 @@ BehaviorsEffectsMauiApp >> view: model dispatch: dispatch [
                 foregroundColor: '#007AFF';
                 cornerRadius: 0;
                 padding: 8;
+                alignment: #stretch;
                 onTap: [ dispatch value: #toggleHighlight ];
                 yourself);
             add: (Label new text: ('HighlightOn: ', (model at: #highlightOn) asString); fontSize: 14; color: '#1C1C1E'; yourself);
@@ -139,6 +146,7 @@ BehaviorsEffectsMauiApp >> view: model dispatch: dispatch [
                 foregroundColor: #white;
                 cornerRadius: 0;
                 padding: 8;
+                alignment: #stretch;
                 onTap: [ dispatch value: #clearStatus ];
                 yourself);
             yourself);

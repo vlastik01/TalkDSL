@@ -63,7 +63,30 @@ public sealed class MauiXamlNode
     public List<MauiXamlNode> Children { get; } = new();
     public int GridRow { get; set; }
     public int GridColumn { get; set; }
+    public int GridRowSpan { get; set; } = 1;
+    public int GridColumnSpan { get; set; } = 1;
     public bool HasItemTemplate { get; set; }
+
+    /// <summary>CollectionView/ListView item template root (DataTemplate unwrapped).</summary>
+    public MauiXamlNode? ItemTemplate { get; set; }
+
+    /// <summary>DataTemplateSelector InvalidTemplate visual. Valid template stays on <see cref="ItemTemplate"/>.</summary>
+    public MauiXamlNode? InvalidItemTemplate { get; set; }
+
+    /// <summary>Year threshold from <c>DateOfBirth.Year &gt;= N</c> in the selector.</summary>
+    public int? TemplateSelectorMinYear { get; set; }
+
+    /// <summary>Item key holding the birth year, typically <c>dateOfBirthYear</c>.</summary>
+    public string? TemplateSelectorYearKey { get; set; }
+
+    /// <summary>Literal <c>x:Array</c> rows from <c>CollectionView.ItemsSource</c>.</summary>
+    public List<Dictionary<string, string>> StaticItems { get; } = new();
+
+    /// <summary>CollectionView.Header visual root.</summary>
+    public MauiXamlNode? Header { get; set; }
+
+    /// <summary>CollectionView.Footer visual root.</summary>
+    public MauiXamlNode? Footer { get; set; }
 
     /// <summary>Visual-state key on the MVU model when VSM was hoisted for this control.</summary>
     public string? VisualStateModelKey { get; set; }
@@ -100,6 +123,18 @@ public sealed class MauiXamlNode
     /// <summary>True when the DataTrigger used <c>IsNotEqualConverter</c> (invert equality).</summary>
     public bool IsEqualNegated { get; set; }
 
+    /// <summary>Model key for a boolean DataTrigger (Value="True" / "False") without a converter.</summary>
+    public string? DataTriggerBoolModelKey { get; set; }
+
+    /// <summary>Expected boolean value for <see cref="DataTriggerBoolModelKey"/>.</summary>
+    public bool DataTriggerBoolExpected { get; set; } = true;
+
+    /// <summary>
+    /// DataTriggers whose Value is an enum member (<c>{x:Static controls:VideoStatus.Playing}</c>):
+    /// each applies its setters while <c>(model at: #ModelKey) == #member</c>. Several may share a node.
+    /// </summary>
+    public List<MauiEnumDataTrigger> EnumDataTriggers { get; } = new();
+
     /// <summary>
     /// <c>MultiMathExpressionConverter</c> formula (e.g. <c>x0 + x1 + x2</c>) from MultiBinding.
     /// </summary>
@@ -123,11 +158,13 @@ public sealed class MauiXamlNode
 /// <summary>Declarative Live/host animation for migrated AnimationBehavior AnimationType.</summary>
 public sealed class MauiAnimationSpec
 {
-    public string Kind { get; set; } = "scalePulse"; // scalePulse | scaleTo | fadePulse
+    public string Kind { get; set; } = "scalePulse"; // scalePulse | scaleTo | fadePulse | slideUp | slideDown | colorTo
     public double To { get; set; } = 1.2;
     public int Ms { get; set; } = 100;
     /// <summary>Optional MAUI TouchBehavior <c>PressedOpacity</c> held with scale.</summary>
     public double? Opacity { get; set; }
+    /// <summary>Optional MAUI <c>Easing</c> name (Linear, BounceIn, CubicOut, …) for host <c>ApplyEasing</c>.</summary>
+    public string? Easing { get; set; }
 
     public string ToSmalltalkDict()
     {
@@ -135,7 +172,10 @@ public sealed class MauiAnimationSpec
         var opacityPart = Opacity is double o
             ? $". #opacity -> {o.ToString(inv)}"
             : "";
-        return $"#{{ #kind -> #{Kind}. #to -> {To.ToString(inv)}. #ms -> {Ms}{opacityPart} }}";
+        var easingPart = !string.IsNullOrWhiteSpace(Easing)
+            ? $". #easing -> #{Easing.Trim().TrimStart('#')}"
+            : "";
+        return $"#{{ #kind -> #{Kind}. #to -> {To.ToString(inv)}. #ms -> {Ms}{opacityPart}{easingPart} }}";
     }
 }
 
@@ -177,6 +217,20 @@ public sealed record CollectionAddOp(string TargetKey, string ItemExpr) : MauiAc
 
 public sealed record CollectionRemoveAtOp(string TargetKey, string IndexExpr, bool IsLast) : MauiActionOp;
 
+/// <summary>
+/// <c>People.Remove(People.FirstOrDefault(p =&gt; p.Name.Equals(name)))</c> —
+/// drop the first item whose field equals the command parameter.
+/// </summary>
+public sealed record CollectionRemoveMatchingOp(string TargetKey, string FieldKey, string ValueExpr) : MauiActionOp;
+
+/// <summary>
+/// <c>Employees.Remove(employee as Person)</c> — drop the row equal to the command parameter.
+/// </summary>
+public sealed record CollectionRemoveItemOp(string TargetKey, string ValueExpr) : MauiActionOp;
+
+/// <summary>MAUI <c>if (cond) { mutations }</c> that does not return early.</summary>
+public sealed record ConditionalMutationOp(string ConditionExpr, List<MauiActionOp> ThenOps) : MauiActionOp;
+
 public sealed record CollectionClearOp(string TargetKey) : MauiActionOp;
 
 public sealed record GuardReturnIfEmptyOp(string PropertyKey) : MauiActionOp;
@@ -204,6 +258,15 @@ public sealed record UnsupportedStatementOp(string RawCSharp, string Reason, int
 
 public sealed record NativeChromeOp(string RouteExpr) : MauiActionOp;
 
+/// <summary>
+/// MVVM <c>NavigationService.NavigateToAsync&lt;TViewModel&gt;()</c> (eShop/SmartHotel style).
+/// <see cref="MauiProjectScanner"/> resolves it to a <c>#stack</c> push once pages are known.
+/// </summary>
+public sealed record PushPageOp(string TargetType, string RawCSharp, int Line) : MauiActionOp;
+
+/// <summary>MVVM <c>NavigationService.NavigateBackAsync()</c> / <c>Navigation.PopAsync()</c> inside a command.</summary>
+public sealed record PopPageOp(string RawCSharp, int Line) : MauiActionOp;
+
 /// <summary>Host plays the widget registered under <see cref="AnimationKey"/> via <c>Cmd animate:</c>.</summary>
 public sealed record AnimateCmdOp(string AnimationKey) : MauiActionOp;
 
@@ -215,6 +278,8 @@ public sealed class MauiCommandInfo
     public bool IsAsync { get; set; }
     public string? ParameterName { get; set; }
     public List<MauiActionOp> Operations { get; } = new();
+    /// <summary>TalkDSL boolean for MAUI <c>Command</c> <c>canExecute</c>. Null when the command always runs.</summary>
+    public string? CanExecuteExpr { get; set; }
     public string SourceFile { get; set; } = string.Empty;
     public int Line { get; set; }
 }
@@ -228,14 +293,27 @@ public sealed class MauiViewModelInfo
     public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
 }
 
+public sealed record MauiEnumDataTrigger(string ModelKey, string Member, Dictionary<string, string> Setters);
+
+/// <summary>A <c>ToolbarItem</c>: icon (or text) bound to a view-model command path.</summary>
+public sealed record MauiToolbarItem(string Text, string? Icon, string? CommandPath);
+
 public sealed class MauiPageInfo
 {
     public string PageName { get; set; } = string.Empty;
     public string AppClassName { get; set; } = string.Empty;
     public string XamlFilePath { get; set; } = string.Empty;
     public string? CodeBehindFilePath { get; set; }
+    /// <summary>Shell.SearchHandler Placeholder, when the page declares one.</summary>
+    public string? SearchPlaceholder { get; set; }
+    public bool SearchShowsResults { get; set; }
     public string? ExplicitDataType { get; set; }
     public string? ExplicitBindingContextType { get; set; }
+    /// <summary>
+    /// Literal attributes on the XAML BindingContext object
+    /// (e.g. <c>&lt;local:HslColorViewModel Color="Sienna" /&gt;</c>).
+    /// </summary>
+    public Dictionary<string, string> BindingContextAttributes { get; } = new(StringComparer.OrdinalIgnoreCase);
     public MauiXamlNode? RootContent { get; set; }
     public MauiXamlNode? FlyoutContent { get; set; }
     public MauiXamlNode? DetailContent { get; set; }
@@ -243,15 +321,134 @@ public sealed class MauiPageInfo
     public string? FlyoutTitle { get; set; }
     /// <summary>ContentPage.Title from FlyoutPage.Detail (typically "Detail"); drives NavigationPage chrome.</summary>
     public string? DetailTitle { get; set; }
+    /// <summary>ContentPage.Title from the page XAML. Drives NavigationPage chrome.</summary>
+    public string? Title { get; set; }
+    /// <summary>False when <c>NavigationPage.HasNavigationBar</c> is False.</summary>
+    public bool HideNavigationBar { get; set; }
+    /// <summary>XAML root local name, e.g. HeaderFooterPage.</summary>
+    public string? RootElementName { get; set; }
+    /// <summary>StaticResource key of the page ControlTemplate, if any.</summary>
+    public string? ControlTemplateKey { get; set; }
+    /// <summary>HeaderFooterPage.HeaderText baked into the page template.</summary>
+    public string? HeaderText { get; set; }
+    /// <summary><c>NavigationPage</c> subclass <c>BarBackgroundColor</c> (Android value), e.g. Transparent.</summary>
+    public string? NavBarBackground { get; set; }
+    /// <summary><c>NavigationPage</c> subclass <c>BarTextColor</c>.</summary>
+    public string? NavBarTextColor { get; set; }
+    /// <summary><c>ContentPage.ToolbarItems</c>: shown at the right of the navigation bar.</summary>
+    public List<MauiToolbarItem> ToolbarItems { get; } = new();
+    /// <summary>Page is a HeaderFooterPage whose template swaps on Change Theme.</summary>
+    public bool UsesHeaderFooterChrome { get; set; }
+    /// <summary>AccessTemplateElementPage rewrites the footer label after OnApplyTemplate.</summary>
+    public bool RewritesThemeLabel { get; set; }
     public bool IsFlyoutPage { get; set; }
     public string? IsPresentedExpression { get; set; }
+    /// <summary>Migrated page hosted in <c>FlyoutPage.Flyout</c> (e.g. MenuView).</summary>
+    public string? FlyoutHostPageName { get; set; }
+    /// <summary>Migrated page hosted in <c>FlyoutPage.Detail</c>, including the page MainViewModel opens after login.</summary>
+    public string? DetailHostPageName { get; set; }
     public MauiViewModelInfo? ViewModel { get; set; }
 
     /// <summary>
     /// Code-behind toggles <c>Application.Current.UserAppTheme</c> (CommunityToolkit AppTheme sample).
     /// </summary>
     public bool UsesUserAppTheme { get; set; }
+
+    /// <summary>
+    /// Home-gallery demos from code-behind <c>DemoInfo</c> / BindableLayout lists
+    /// (e.g. Animations MainPage).
+    /// </summary>
+    public List<MauiDemoEntry> DemoEntries { get; } = new();
+
+    /// <summary>
+    /// Final MVU init defaults from the page emitter. Push/pop shells copy these
+    /// so Live reads the same keys the page view binds.
+    /// </summary>
+    public Dictionary<string, string> ShellSeedDefaults { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Model keys the ViewModel fills from <c>navigationData</c> in <c>InitializeAsync</c>; a push
+    /// must keep the caller's value instead of reseeding the page default.
+    /// </summary>
+    public HashSet<string> NavigationDataKeys { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Code-behind uses <c>FadeToAsync</c> on an image (Animations FadePage).
+    /// </summary>
+    public bool HasFadeToAsyncDemo { get; set; }
+
+    /// <summary>
+    /// Bot-image / page demo animation from code-behind:
+    /// <c>fade</c>, <c>rotate</c>, <c>scale</c>, <c>translate</c>, or <c>colorPage</c> (ColorTo on page BackgroundColor).
+    /// </summary>
+    public string? BotAnimDemo { get; set; }
+
+    /// <summary>
+    /// Code-behind <c>OnButtonClicked</c> increments a click counter label
+    /// (<c>N button click(s)</c>) — ControlGallery Button demo.
+    /// </summary>
+    public bool HasButtonClickCounter { get; set; }
+
+    /// <summary>
+    /// Code-behind <c>OnImageButtonClicked</c> increments
+    /// (<c>N ImageButton click(s)</c>) — ControlGallery ImageButton demo.
+    /// </summary>
+    public bool HasImageButtonClickCounter { get; set; }
+
+    /// <summary>
+    /// Code-behind <c>OnColorsRadioButtonCheckedChanged</c> /
+    /// <c>OnFruitsRadioButtonCheckedChanged</c> updates "You have chosen:" labels.
+    /// </summary>
+    public bool HasRadioButtonChoiceLabels { get; set; }
+
+    /// <summary>
+    /// ControlGallery SearchBarDemoPage: <c>SearchButtonPressed</c> reflects MAUI
+    /// property names into <c>resultsLabel</c>.
+    /// </summary>
+    public bool HasSearchBarPropertySearch { get; set; }
+
+    /// <summary>
+    /// ControlGallery SliderDemoPage: Label binds <c>Source={x:Reference slider}, Path=Value</c>.
+    /// </summary>
+    public bool HasSliderValueLabel { get; set; }
+
+    /// <summary>
+    /// ControlGallery StepperDemoPage: Label binds <c>Source={x:Reference stepper}, Path=Value</c>.
+    /// </summary>
+    public bool HasStepperValueLabel { get; set; }
+
+    /// <summary>
+    /// ControlGallery SwitchDemoPage: Label DataTrigger on Switch <c>IsToggled</c>
+    /// ("Switch is now True/False").
+    /// </summary>
+    public bool HasSwitchIsToggledLabel { get; set; }
+
+    /// <summary>
+    /// ControlGallery ActivityIndicatorDemoPage: ActivityIndicator
+    /// <c>IsRunning</c> bound to <c>runningSwitch.IsToggled</c>.
+    /// </summary>
+    public bool HasActivityIndicatorRunningSwitch { get; set; }
+
+    /// <summary>
+    /// ControlGallery ProgressBarDemoPage: timer advances Progress;
+    /// Label binds <c>Path=Progress, StringFormat='{0:P0} complete'</c>.
+    /// </summary>
+    public bool HasProgressBarTimerDemo { get; set; }
+
+    /// <summary>
+    /// ControlGallery IndicatorViewDemoPage: CarouselView + IndicatorView Position dots.
+    /// </summary>
+    public bool HasIndicatorCarouselDemo { get; set; }
 }
+
+/// <summary>One BindableLayout demo row (title, subtitle, destination page type).</summary>
+public sealed record MauiDemoEntry(
+    string Title,
+    string Description,
+    string PageType,
+    string? Glyph = null,
+    string? Accent = null,
+    string? ListName = null);
 
 public sealed class MauiProjectInfo
 {
@@ -261,14 +458,65 @@ public sealed class MauiProjectInfo
     public string? EntryPageName { get; set; }
     /// <summary>Ordered ShellContent / FlyoutItem page names from AppShell (first existing XAML page wins).</summary>
     public List<string> ShellRoutePageNames { get; } = new();
+    public MauiShellChrome? ShellChrome { get; set; }
+    public bool UsesShellChromeHub { get; set; }
     public List<MauiPageInfo> Pages { get; } = new();
     public List<MauiViewModelInfo> ViewModels { get; } = new();
     public List<string> PlatformFiles { get; } = new();
     public List<string> RemovedMauiHandlers { get; } = new();
     public bool UsesFlyoutChrome { get; set; }
+    /// <summary>MAUI <c>InsertPageBefore</c> / <c>PopToRootAsync</c> login-style NavigationPage stack.</summary>
+    public bool UsesInsertPageNavigation { get; set; }
+
+    /// <summary>MAUI <c>Navigation.PushAsync</c> / <c>PopAsync</c> hierarchical stack (not InsertPageBefore).</summary>
+    public bool UsesPushPopNavigation { get; set; }
+
+    /// <summary>Page in a <c>MasterDetailPage.Master</c> / <c>FlyoutPage.Flyout</c> slot (e.g. MenuView).</summary>
+    public string? MenuPageName { get; set; }
+
+    /// <summary>Resx strings referenced by migrated views, by culture ("" is neutral) then key.</summary>
+    public SortedDictionary<string, SortedDictionary<string, string>> LocalizedStrings { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>MAUI <c>PushModalAsync</c> full-page modal (not a centered popup).</summary>
+    public bool UsesModalNavigation { get; set; }
     public List<MauiMigrationDiagnostic> Diagnostics { get; } = new();
     public MauiStyleCatalog? StyleCatalog { get; set; }
+
+    /// <summary>XAML files of reusable controls inlined into pages; their keyed resources style the inlined trees.</summary>
+    public HashSet<string> InlinedControlXamlFiles { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<MauiHoistedInteraction> HoistedInteractions { get; } = new();
+    /// <summary>Code-only C# reflection ContentPage (e.g. MAUI ClassHierarchy) when no XAML page exists.</summary>
+    public MauiCodeOnlyClassHierarchyInfo? CodeOnlyClassHierarchy { get; set; }
+}
+
+/// <summary>Parsed AppShell flyout, tabs, and menu items for the Shell chrome hub.</summary>
+public sealed class MauiShellChrome
+{
+    public bool FlyoutEnabled { get; set; } = true;
+    public string? FlyoutBackgroundImage { get; set; }
+    public string? FlyoutHeaderClass { get; set; }
+    public string? FlyoutFooterClass { get; set; }
+    public List<MauiShellRoute> Routes { get; } = new();
+    public List<MauiShellMenuItem> MenuItems { get; } = new();
+}
+
+public sealed class MauiShellRoute
+{
+    public string PageName { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Route { get; set; } = string.Empty;
+    public string? Icon { get; set; }
+    public string? FlyoutIcon { get; set; }
+    public string? FlyoutTitle { get; set; }
+    public string? TabGroup { get; set; }
+    public string? TabTitle { get; set; }
+}
+
+public sealed class MauiShellMenuItem
+{
+    public string Text { get; set; } = string.Empty;
+    public string? Icon { get; set; }
+    public string? Url { get; set; }
 }
 
 public sealed class MauiMigrationResult
@@ -378,6 +626,90 @@ internal static class MauiNaming
         return baseName;
     }
 
+    /// <summary>
+    /// Intent markers let hoisters keep meaning in attribute strings until emission:
+    /// a localized resx key or a per-platform value. <see cref="EscapeSmalltalkString"/>
+    /// expands them into TalkDSL expressions, so every <c>text:</c> / <c>fontFamily:</c> /
+    /// <c>margin:</c> path emits the intent without knowing about it.
+    /// </summary>
+    public const char IntentOpen = '\uE000';
+    public const char IntentClose = '\uE001';
+    private const char IntentSep = '\u001F';
+
+    public const string LocalizedStringsClass = "LocalizedStrings";
+
+    public static string LocalizedMarker(string key, string? format) =>
+        $"{IntentOpen}l{IntentSep}{key}{IntentSep}{format}{IntentClose}";
+
+    /// <summary>Platforms are <c>android</c>, <c>ios</c>, <c>windows</c>, and <c>default</c>.</summary>
+    public static string PlatformMarker(IEnumerable<(string Platform, string Value)> values) =>
+        $"{IntentOpen}p{IntentSep}{string.Join(IntentSep, values.SelectMany(v => new[] { v.Platform, v.Value }))}{IntentClose}";
+
+    public static bool HasIntent(string? value) => value is not null && value.Contains(IntentOpen);
+
     public static string EscapeSmalltalkString(string value)
-        => "'" + value.Replace("'", "''") + "'";
+    {
+        if (!HasIntent(value))
+            return Quote(value);
+
+        var parts = new List<string>();
+        var i = 0;
+        while (i < value.Length)
+        {
+            var open = value.IndexOf(IntentOpen, i);
+            var close = open < 0 ? -1 : value.IndexOf(IntentClose, open);
+            if (open < 0 || close < 0)
+            {
+                parts.Add(Quote(value[i..]));
+                break;
+            }
+            if (open > i)
+                parts.Add(Quote(value[i..open]));
+            parts.Add(IntentExpression(value[(open + 1)..close]));
+            i = close + 1;
+        }
+        return parts.Count == 1 ? parts[0] : "(" + string.Join(" , ", parts) + ")";
+    }
+
+    private static string Quote(string value) => "'" + value.Replace("'", "''") + "'";
+
+    private static string IntentExpression(string body)
+    {
+        var fields = body.Split(IntentSep);
+        if (fields[0] == "l" && fields.Length >= 2)
+        {
+            var lookup = $"({LocalizedStringsClass} localized: #{fields[1]})";
+            var format = fields.Length > 2 ? fields[2] : "";
+            if (format.Length == 0 || !format.Contains("{0}", StringComparison.Ordinal))
+                return lookup;
+            var pieces = format.Split("{0}");
+            var exprs = new List<string>();
+            for (var p = 0; p < pieces.Length; p++)
+            {
+                if (pieces[p].Length > 0) exprs.Add(Quote(pieces[p]));
+                if (p < pieces.Length - 1) exprs.Add(lookup);
+            }
+            return "(" + string.Join(" , ", exprs) + ")";
+        }
+
+        if (fields[0] == "p")
+        {
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var f = 1; f + 1 < fields.Length; f += 2)
+                values.TryAdd(fields[f], fields[f + 1]);
+            var fallback = values.GetValueOrDefault("default")
+                           ?? values.GetValueOrDefault("android")
+                           ?? values.GetValueOrDefault("ios")
+                           ?? values.Values.FirstOrDefault() ?? "";
+            var expr = EscapeSmalltalkString(fallback);
+            foreach (var platform in new[] { "windows", "android", "ios" })
+            {
+                if (!values.TryGetValue(platform, out var v) || v == fallback) continue;
+                expr = $"((('' currentPlatform) = '{platform}') ifTrue: [ {EscapeSmalltalkString(v)} ] ifFalse: [ {expr} ])";
+            }
+            return expr;
+        }
+
+        return Quote(body);
+    }
 }

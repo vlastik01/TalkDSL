@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TalkDSL — Editing Views with Figma MCP</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #162032;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #34d399;
+      --accent-2: #38bdf8;
+      --warn: #fbbf24;
+      --border: #334155;
+      --code-bg: #0b1120;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 2.5rem 2rem;
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 1.25rem; }
+    h1 { margin: 0 0 0.5rem; font-size: 2.1rem; color: #f8fafc; }
+    .subtitle { color: var(--muted); font-size: 1.05rem; max-width: 860px; margin: 0; }
+    nav {
+      background: var(--panel-alt);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    nav .container {
+      display: flex;
+      gap: 1.25rem;
+      overflow-x: auto;
+      padding-top: 0.75rem;
+      padding-bottom: 0.75rem;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    nav a:hover { color: var(--accent); }
+    main { padding: 2rem 0 4rem; }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.75rem;
+      margin-bottom: 1.75rem;
+    }
+    h2 {
+      margin-top: 0;
+      font-size: 1.45rem;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.5rem;
+    }
+    h3 { color: #f1f5f9; margin-top: 1.35rem; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: var(--code-bg);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+      color: #6ee7b7;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      line-height: 1.5;
+      color: #e2e8f0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+      font-size: 0.92rem;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 0.65rem 0.8rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: var(--panel-alt); color: #f8fafc; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    .card {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.15rem;
+    }
+    .badge {
+      display: inline-block;
+      background: rgba(52, 211, 153, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      border-radius: 999px;
+      padding: 0.15rem 0.6rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-bottom: 0.4rem;
+    }
+    .tip {
+      background: var(--panel-alt);
+      border-left: 4px solid var(--accent-2);
+      padding: 0.85rem 1rem;
+      border-radius: 0 6px 6px 0;
+      margin-top: 1rem;
+    }
+    .warn {
+      background: var(--panel-alt);
+      border-left: 4px solid var(--warn);
+      padding: 0.85rem 1rem;
+      border-radius: 0 6px 6px 0;
+      margin-top: 1rem;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      padding: 2rem 0;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <span class="badge">Design &amp; UI Workflow</span>
+      <h1>Editing TalkDSL Views with Figma MCP</h1>
+      <p class="subtitle">
+        Use the official Figma MCP server to inspect Figma frames, tokens, assets, and motion — or push existing
+        TalkDSL screens into Figma for visual iteration — while keeping <code>Shared/*.st</code>
+        <code>view:dispatch:</code> methods pure, declarative, and ready for Live preview, iOS, Android, and desktop.
+      </p>
+    </div>
+  </header>
+
+  <nav>
+    <div class="container">
+      <a href="index.html">Home</a>
+      <a href="user_guide.html">User Guide</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="primitives.html">Primitives</a>
+      <a href="figma-mcp-views.html">Figma MCP Views</a>
+      <a href="#overview">1. Overview</a>
+      <a href="#setup">2. Setup &amp; URLs</a>
+      <a href="#figma-to-talkdsl">3. Figma &rarr; TalkDSL</a>
+      <a href="#talkdsl-to-figma">4. TalkDSL &rarr; Figma</a>
+      <a href="#mapping">5. Widget Mapping</a>
+      <a href="#example">6. Example</a>
+      <a href="#guardrails">7. Guardrails &amp; Parity</a>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section id="overview">
+      <h2>1. How Figma MCP Fits TalkDSL</h2>
+      <p>
+        In TalkDSL, every screen is a pure MVU projection: <code>view: model dispatch: dispatch</code> returns a
+        declarative widget tree built from <code>TalkDSL-UI</code> classes, and all state changes happen in
+        <code>update: model:</code>. Because layout, typography, colors, spacing, and interactions are expressed
+        cleanly in one Smalltalk method per screen, an AI coding assistant connected to the <strong>Figma MCP server</strong>
+        can edit TalkDSL views directly from a Figma link — and push existing TalkDSL views into Figma for design review.
+      </p>
+      <div class="grid-2">
+        <div class="card">
+          <span class="badge">Design &rarr; Code</span>
+          <h3>Pull Figma edits into <code>Shared/*.st</code></h3>
+          <p>
+            Give the assistant a Figma frame URL. It reads the layer tree, Auto Layout, variables/tokens, fonts,
+            and assets via Figma MCP, then updates <code>view:dispatch:</code> while preserving your existing
+            <code>model at: #...</code> bindings and <code>dispatch value: #...</code> actions.
+          </p>
+        </div>
+        <div class="card">
+          <span class="badge">Code &rarr; Design</span>
+          <h3>Push a TalkDSL view to Figma</h3>
+          <p>
+            Point the assistant at a <code>Shared/*.st</code> screen and a target Figma file. It searches your
+            Figma design system, constructs editable Auto Layout frames with <code>use_figma</code>, and lets you
+            refine spacing, hierarchy, and colors visually before pulling the changes back into TalkDSL.
+          </p>
+        </div>
+      </div>
+      <div class="tip">
+        <strong>Single source of truth:</strong> Always apply UI edits to <code>Shared/*.st</code> (never to
+        <code>Generated/**</code>). While <code>SmalltalkBrowser</code> is open, <code>StSourceWatcher</code>
+        hot-reloads the Live Avalonia window within ~200ms without resetting your <code>init</code> model, so you
+        see every Figma-driven change immediately.
+      </div>
+    </section>
+
+    <section id="setup">
+      <h2>2. Prerequisites, Authentication &amp; URL Anatomy</h2>
+      <ol>
+        <li><strong>Enable the official Figma MCP server</strong> in your IDE/agent configuration (for example, the official Figma plugin/MCP namespace exposing <code>create_session</code>, <code>get_design_context</code>, <code>get_variable_defs</code>, <code>download_assets</code>, and <code>use_figma</code>).</li>
+        <li><strong>Verify authentication:</strong> Ask the assistant to check Figma connectivity (<code>whoami</code>). If prompted, complete OAuth sign-in for the Figma account that has access to your target files.</li>
+        <li><strong>Open your TalkDSL workspace</strong> (and launch Live preview with <code>dotnet run --project src/SmalltalkBrowser -- &lt;AppDir&gt;</code> so edits hot-reload live).</li>
+        <li><strong>Copy a node-specific Figma URL:</strong> Select the exact screen frame or component in Figma and press <code>Cmd+L</code> / <code>Ctrl+L</code> (<em>Copy link to selection</em>) rather than linking an entire multi-page file.</li>
+      </ol>
+      <h3>How Figma URLs Map to MCP Parameters</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Figma URL Pattern</th>
+            <th><code>fileKey</code></th>
+            <th><code>nodeId</code></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>https://www.figma.com/design/AbCdEf123/MyApp?node-id=42-108</code></td>
+            <td><code>AbCdEf123</code></td>
+            <td><code>42:108</code> (replace <code>-</code> with <code>:</code>)</td>
+          </tr>
+          <tr>
+            <td><code>https://www.figma.com/design/AbCdEf123/branch/XyZ987/MyApp?node-id=42-108</code></td>
+            <td><code>XyZ987</code> (use branch key)</td>
+            <td><code>42:108</code></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="tip">
+        <strong>Session workflow:</strong> Once <code>fileKey</code> is known, the assistant starts a file session with
+        <code>create_session</code> and reuses the returned <code>sessionId</code> across subsequent Figma MCP calls
+        (<code>get_design_context</code>, <code>get_variable_defs</code>, <code>get_motion_context</code>,
+        <code>search_design_system</code>, and <code>use_figma</code>).
+      </div>
+      <div class="warn">
+        <strong>Existing Figma files &amp; permissions:</strong> You do <em>not</em> need to install any plugin inside
+        your Figma document &mdash; just share the file or selection URL. <strong>Reading</strong> a Figma design into
+        TalkDSL (Workflow A) works with <strong>View</strong> access, while <strong>pushing</strong> or updating frames
+        in Figma via <code>use_figma</code> (Workflow B) requires <strong>Can edit</strong> access on that file (for
+        example, a file in your <em>Drafts</em> or a team file where you hold an edit seat).
+      </div>
+    </section>
+
+    <section id="figma-to-talkdsl">
+      <h2>3. Workflow A: Editing a TalkDSL View from Figma (Design &rarr; Code)</h2>
+      <p>Use this workflow when a designer updates a screen or component in Figma and you want to apply those visual changes to a TalkDSL <code>view:dispatch:</code> method.</p>
+      <ol>
+        <li>
+          <strong>Share the Figma selection URL + target TalkDSL class/file</strong> in chat:
+          <pre>Update `CounterApp &gt;&gt; view:dispatch:` in `SampleApp/Shared/CounterApp.st` to match this Figma frame:
+https://www.figma.com/design/AbCdEf123/Counter?node-id=12-340
+Keep all existing `#increment`, `#decrement`, and `#reset` dispatches and model keys intact.</pre>
+        </li>
+        <li>
+          <strong>Inspect the design via Figma MCP:</strong>
+          <ul>
+            <li><code>create_session</code> opens a tracked session on <code>fileKey</code>.</li>
+            <li><code>get_design_context</code> fetches the node's layout structure, Auto Layout spacing/padding, colors, typography, borders, and visual reference. (For very large frames, <code>get_metadata</code> identifies child sub-frames first.)</li>
+            <li><code>get_variable_defs</code> reads Figma color/spacing/radius variables so hex values and light/dark tokens match exactly.</li>
+            <li><code>get_motion_context</code> reads interaction/transition specs when the frame includes tap/focus animations.</li>
+          </ul>
+        </li>
+        <li>
+          <strong>Sync images &amp; custom fonts:</strong>
+          <ul>
+            <li>Export raster/vector assets with <code>download_assets</code> into <code>{App}-TalkDSL/Assets/</code> and reference them with <code>Image new source: 'icon.png'</code> or <code>Button new imageSource: 'icon.png'</code>.</li>
+            <li>Place custom font files in <code>{App}-TalkDSL/Assets/*.ttf</code> and reference the font alias via <code>fontFamily: 'InterRegular'</code>.</li>
+          </ul>
+        </li>
+        <li>
+          <strong>Translate into TalkDSL <code>view:dispatch:</code>:</strong>
+          Map Figma Auto Layout frames, cards, typography, and controls to built-in <code>TalkDSL-UI</code> widgets (see <a href="#mapping">Section 5</a>), keeping every cascade terminated with <code>; yourself</code> and preserving every MVU binding and dispatch block.
+        </li>
+        <li>
+          <strong>Verify Live preview &amp; native targets:</strong>
+          Check the hot-reloaded Live window in <code>SmalltalkBrowser</code>, run <code>dotnet test</code> to confirm zero <code>TDSL001</code>–<code>TDSL004</code> diagnostics, and re-emit native targets when ready to test on iOS or Android.
+        </li>
+      </ol>
+      <h3>Helpful Prompt Patterns</h3>
+      <ul>
+        <li><strong>Restyle an existing screen without changing logic:</strong> <em>"Match the colors, typography, card radii, and spacing of <code>&lt;Figma URL&gt;</code> in <code>ErrandsApp &gt;&gt; view:dispatch:</code>. Do not rename any model keys or message symbols."</em></li>
+        <li><strong>Update only one section/component:</strong> <em>"Replace the header bar in <code>ProfilePage.st</code> with the header component at <code>&lt;Figma URL&gt;</code>, wiring the menu icon to <code>#toggleFlyout</code>."</em></li>
+        <li><strong>Sync design tokens across pages:</strong> <em>"Read the color and spacing variables from <code>&lt;Figma URL&gt;</code> via <code>get_variable_defs</code> and update the page wash, card fill, and primary button colors in <code>Shared/*.st</code>."</em></li>
+      </ul>
+    </section>
+
+    <section id="talkdsl-to-figma">
+      <h2>4. Workflow B: Pushing a TalkDSL View to Figma (Code &rarr; Design &amp; Round-Trip)</h2>
+      <p>
+        When you already have a working TalkDSL screen (for example, right after running <code>migrate-maui</code>)
+        and want to polish its visual design in Figma before updating code:
+      </p>
+      <ol>
+        <li>
+          <strong>Point the assistant at the TalkDSL screen and a Figma file:</strong>
+          <pre>Push `ErrandsApp &gt;&gt; view:dispatch:` from `tutorials/Errands/Shared/ErrandsApp.st` into Figma file
+https://www.figma.com/design/AbCdEf123/Errands-Design on a new frame called "Errands Home".</pre>
+          If no Figma file exists yet, ask the assistant to create one first (it calls <code>create_new_file</code>, then <code>create_session</code>).
+        </li>
+        <li>
+          <strong>Reuse existing Figma components &amp; tokens:</strong> The assistant calls <code>search_design_system</code> and <code>get_libraries</code> first so buttons, inputs, icons, and color variables reuse your Figma library instead of recreating raw rectangles.
+        </li>
+        <li>
+          <strong>Build the frame incrementally with <code>use_figma</code>:</strong> TalkDSL containers (<code>VerticalStack</code>, <code>HorizontalStack</code>, <code>Card</code>, <code>Grid</code>, <code>Flyout</code>) map naturally onto Figma Auto Layout frames, making the generated Figma screen genuinely editable. Because Live (Avalonia) and native mobile apps do not have a browser DOM, frames are constructed from <code>view:dispatch:</code> plus visual verification against a screenshot of the running app (not browser DOM capture).
+        </li>
+        <li>
+          <strong>Push all MVU states, not just the happy path:</strong> Alongside Light/Dark variants, generate frames for <code>Empty</code>, <code>Loading</code>, <code>Loaded</code>, and <code>Error</code> states so visual sign-off covers the full <a href="user_guide.html#two-phase-migration">two-phase contract-first workflow</a> before switching APIs from mock data to live REST endpoints.
+        </li>
+        <li>
+          <strong>Iterate visually in Figma:</strong> Adjust spacing, alignment, color hierarchy, typography scale, or card elevation directly on the Figma canvas.
+        </li>
+        <li>
+          <strong>Pull edits back into TalkDSL:</strong> Copy the updated frame link and run <a href="#figma-to-talkdsl">Workflow A</a> to sync the new visual structure back into <code>Shared/*.st</code> without disturbing your <code>update:model:</code> state machine or <code>Shared/*Api.st</code> endpoint contract.
+        </li>
+      </ol>
+    </section>
+
+    <section id="mapping">
+      <h2>5. Figma &harr; TalkDSL Widget &amp; Property Mapping</h2>
+      <p>
+        TalkDSL's parser (<code>SmalltalkParser.IsUiWidgetClass</code>) only accepts built-in classes from
+        <code>src/St2Native.Core/Workspace/BuiltInClassCatalog.cs</code>. Use this table when translating Figma
+        nodes into TalkDSL cascades (and vice versa):
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Figma Concept / Layer</th>
+            <th>TalkDSL Widget</th>
+            <th>Key TalkDSL Selectors</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Auto Layout (Vertical)</td>
+            <td><code>VerticalStack</code></td>
+            <td><code>spacing:</code>, <code>padding:</code>, <code>margin:</code>, <code>alignment:</code>, <code>backgroundColor:</code>, <code>backgroundBrushStart:</code> / <code>backgroundBrushEnd:</code>, <code>add:</code></td>
+          </tr>
+          <tr>
+            <td>Auto Layout (Horizontal)</td>
+            <td><code>HorizontalStack</code></td>
+            <td><code>spacing:</code>, <code>padding:</code>, <code>alignment:</code>, <code>verticalAlignment:</code> (<code>#center</code>, <code>#top</code>, <code>#bottom</code>, <code>#stretch</code>), <code>add:</code></td>
+          </tr>
+          <tr>
+            <td>Auto Layout (Wrap)</td>
+            <td><code>WrapStack</code></td>
+            <td><code>spacing:</code>, <code>padding:</code>, <code>add:</code></td>
+          </tr>
+          <tr>
+            <td>Multi-column / Table Grid</td>
+            <td><code>Grid</code></td>
+            <td><code>rowDefinitions:</code>, <code>columnDefinitions:</code>, child <code>row:</code>, <code>column:</code>, <code>rowSpan:</code>, <code>columnSpan:</code></td>
+          </tr>
+          <tr>
+            <td>Card / Surface Frame (fill, radius, stroke, gradient, drop shadow)</td>
+            <td><code>Card</code></td>
+            <td><code>padding:</code>, <code>cornerRadius:</code>, <code>backgroundColor:</code>, <code>backgroundBrushStart:</code> / <code>backgroundBrushMid:</code> / <code>backgroundBrushEnd:</code>, <code>fillKind: #radial</code>, <code>borderThickness:</code>, <code>strokeDashArray: '5,4'</code>, <code>elevation:</code>, <code>shadowColor:</code>, <code>shadowOpacity:</code>, <code>shadowRadius:</code>, <code>shadowOffset: '0,4'</code></td>
+          </tr>
+          <tr>
+            <td>Stacked / Z-layered Frame or Badge Overlay</td>
+            <td><code>Overlay</code> / <code>AbsoluteLayout</code></td>
+            <td><code>alignment:</code> (on <code>Overlay</code>); <code>layoutBounds: 'x,y,w,h'</code>, <code>layoutFlags: #positionProportional</code> (on <code>AbsoluteLayout</code>)</td>
+          </tr>
+          <tr>
+            <td>Scrollable Frame / Horizontal Carousel</td>
+            <td><code>ScrollView</code></td>
+            <td><code>orientation: #horizontal</code> (required for horizontal carousels; never nest vertical inside vertical), <code>padding:</code>, <code>add:</code></td>
+          </tr>
+          <tr>
+            <td>Top/Bottom Pinned Chrome + Body</td>
+            <td><code>DockPanel</code></td>
+            <td>Child <code>dock: #top</code>, <code>#bottom</code>, <code>#left</code>, <code>#right</code>, or omit for fill child</td>
+          </tr>
+          <tr>
+            <td>Slide-over Drawer / Navigation Menu</td>
+            <td><code>Flyout</code></td>
+            <td><code>isOpen:</code>, <code>paneWidth:</code>, <code>onDismiss:</code>, <code>flyout:</code>, <code>detail:</code> (host chrome stays Overlay + light-dismiss shade)</td>
+          </tr>
+          <tr>
+            <td>Modal / Dialog Layer</td>
+            <td><code>ModalLayer</code></td>
+            <td>Overlaying dialog content over base screen</td>
+          </tr>
+          <tr>
+            <td>Text Layer</td>
+            <td><code>Label</code></td>
+            <td><code>text:</code>, <code>fontSize:</code>, <code>fontFamily:</code>, <code>characterSpacing:</code>, <code>bold</code>, <code>italic</code>, <code>color:</code>, <code>maxLines:</code>, <code>wrap:</code></td>
+          </tr>
+          <tr>
+            <td>Button / Icon Button</td>
+            <td><code>Button</code> / <code>ImageButton</code></td>
+            <td><code>text:</code>, <code>imageSource:</code>, <code>imageWidth:</code>, <code>imageHeight:</code>, <code>contentLayout:</code>, <code>contentSpacing:</code>, <code>tintColor:</code>, <code>backgroundColor:</code>, <code>foregroundColor:</code>, <code>cornerRadius:</code>, <code>minimumWidth:</code>, <code>onTap:</code></td>
+          </tr>
+          <tr>
+            <td>Text Input / Multiline Field</td>
+            <td><code>TextField</code></td>
+            <td><code>text:</code>, <code>placeholder:</code>, <code>placeholderColor:</code>, <code>isPassword:</code>, <code>multiline:</code>, <code>borderColor:</code>, <code>borderThickness:</code>, <code>focusBorderColor:</code>, <code>focusKey:</code>, <code>nextFocusKey:</code>, <code>onChange:</code>, <code>onSubmit:</code></td>
+          </tr>
+          <tr>
+            <td>Form Controls &amp; Progress</td>
+            <td><code>Switch</code>, <code>CheckBox</code>, <code>RadioButton</code>, <code>Slider</code>, <code>Stepper</code>, <code>Picker</code>, <code>DatePicker</code>, <code>TimePicker</code>, <code>ProgressBar</code>, <code>Spinner</code></td>
+            <td>Value props + change/toggle dispatch blocks (inspect exact selectors in <code>BuiltInClassCatalog.cs</code>)</td>
+          </tr>
+          <tr>
+            <td>Image / Avatar / Vector Shapes</td>
+            <td><code>Image</code>, <code>AvatarView</code>, <code>Ellipse</code>, <code>Line</code>, <code>Polygon</code>, <code>Polyline</code>, <code>Path</code>, <code>Spacer</code></td>
+            <td><code>source:</code>, <code>width:</code>, <code>height:</code>, <code>aspectFit</code>, <code>opacity:</code>, <code>rotation:</code></td>
+          </tr>
+          <tr>
+            <td>Figma Prototype Motion / Tap Pulse</td>
+            <td><code>Anim</code> + View animation props</td>
+            <td><code>animateOnTap: Anim scalePulse</code>, <code>animateOnFocus:</code>, <code>animateOnBlur:</code>, <code>animate:</code>, <code>animationKey:</code> + <code>Cmd animate:</code></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="tip">
+        <strong>Thickness strings:</strong> Both <code>padding:</code> and <code>margin:</code> accept either a single
+        number (uniform) or MAUI-style strings: <code>'20,12'</code> (horizontal, vertical) or
+        <code>'16,12,16,24'</code> (left, top, right, bottom).
+      </div>
+    </section>
+
+    <section id="example">
+      <h2>6. Concrete Example: Applying a Figma Card Redesign</h2>
+      <p>
+        Suppose a designer updates the counter screen in Figma with a warm page wash (<code>#F6F3EC</code>),
+        an elevated white card (<code>cornerRadius: 18</code>, <code>padding: '24,20'</code>), a bundled display font
+        (<code>InterBold</code>), and pill action buttons. Only <code>view:dispatch:</code> changes; <code>init</code>
+        and <code>update:model:</code> stay untouched:
+      </p>
+      <div class="grid-2">
+        <div class="card">
+          <span class="badge">Before (Plain Form)</span>
+          <pre>CounterApp &gt;&gt; view: model dispatch: dispatch [
+    ^ VerticalStack new
+        spacing: 12;
+        padding: 16;
+        add: (Label new
+            text: ((model at: #count) asString);
+            fontSize: 28;
+            bold;
+            yourself);
+        add: (HorizontalStack new
+            spacing: 12;
+            add: (Button new
+                text: '-';
+                onTap: [ dispatch value: #decrement ];
+                yourself);
+            add: (Button new
+                text: '+';
+                onTap: [ dispatch value: #increment ];
+                yourself);
+            yourself);
+        yourself
+]</pre>
+        </div>
+        <div class="card">
+          <span class="badge">After (Synced from Figma MCP)</span>
+          <pre>CounterApp &gt;&gt; view: model dispatch: dispatch [
+    ^ VerticalStack new
+        backgroundColor: '#F6F3EC';
+        padding: '20,32';
+        spacing: 20;
+        add: (Card new
+            backgroundColor: '#FFFFFF';
+            cornerRadius: 18;
+            padding: '24,20';
+            shadowColor: '#0C2E2A';
+            shadowOpacity: 0.12;
+            shadowRadius: 14;
+            shadowOffset: '0,6';
+            add: (VerticalStack new
+                spacing: 16;
+                alignment: #center;
+                add: (Label new
+                    text: 'DAILY COUNT';
+                    fontSize: 12;
+                    characterSpacing: 2;
+                    color: '#5C6F6B';
+                    yourself);
+                add: (Label new
+                    text: ((model at: #count) asString);
+                    fontSize: 44;
+                    fontFamily: 'InterBold';
+                    bold;
+                    color: '#0C2E2A';
+                    yourself);
+                add: (HorizontalStack new
+                    spacing: 12;
+                    add: (Button new
+                        text: '−';
+                        width: 56;
+                        height: 44;
+                        cornerRadius: 22;
+                        backgroundColor: '#E8F2EF';
+                        foregroundColor: '#0C2E2A';
+                        animateOnTap: Anim scalePulse;
+                        onTap: [ dispatch value: #decrement ];
+                        yourself);
+                    add: (Button new
+                        text: '+';
+                        width: 56;
+                        height: 44;
+                        cornerRadius: 22;
+                        backgroundColor: '#0D9488';
+                        foregroundColor: '#FFFFFF';
+                        animateOnTap: Anim scalePulse;
+                        onTap: [ dispatch value: #increment ];
+                        yourself);
+                    yourself);
+                yourself);
+            yourself);
+        yourself
+]</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="guardrails">
+      <h2>7. Guardrails, Host Parity &amp; Common Pitfalls</h2>
+      <ul>
+        <li>
+          <strong>Keep <code>view:dispatch:</code> 100% pure (<code>TDSL001</code>–<code>TDSL004</code>):</strong>
+          Never call impure primitives, read <code>DateTime.Now</code> / <code>Random</code> / <code>Guid.NewGuid()</code>,
+          or mutate external state inside a view method. Every state change belongs in <code>update:model:</code>.
+        </li>
+        <li>
+          <strong>Always terminate cascades with <code>; yourself</code>:</strong>
+          Omitting <code>; yourself</code> returns the last property result instead of the widget node.
+        </li>
+        <li>
+          <strong>Do not invent colors for hover/focus/press states:</strong>
+          Only emit <code>hoveredBackgroundColor:</code> or <code>pressedBackgroundColor:</code> when Figma explicitly
+          defines those interactive variants; otherwise keep the widget's declared <code>backgroundColor:</code>.
+        </li>
+        <li>
+          <strong>Never edit <code>Generated/**</code>:</strong>
+          Figma MCP edits belong in <code>Shared/*.st</code> (and <code>Assets/</code>). Re-run
+          <code>dotnet run --project src/St2Native.Cli -- &lt;AppDir&gt;</code> to refresh Swift, Kotlin, C# Native AOT,
+          and C# Desktop targets.
+        </li>
+        <li>
+          <strong>Check multi-host parity:</strong>
+          Live (Avalonia), iOS (SwiftUI), and Android (Compose) have separate widget renderers. If a Figma design
+          needs a widget property that isn't in <code>BuiltInClassCatalog.cs</code> yet, add it in the catalog and
+          across Live + native emitters — and check <code>dotnet run --project src/St2Native.Cli -- host-parity</code>
+          (<code>HostParityGaps.md</code>).
+        </li>
+        <li>
+          <strong>Keep app files in the app's sibling repository:</strong>
+          Edited <code>Shared/*.st</code>, exported <code>Assets/*</code>, and app logic tests belong in
+          <code>{AppRepo}/{App}-TalkDSL/</code>, not inside the core TalkDSL repository.
+        </li>
+      </ul>
+      <div class="warn">
+        <strong>Verification checklist after a Figma MCP view edit:</strong>
+        (1) Inspect the Live window in <code>SmalltalkBrowser</code> (light/dark, narrow/wide resize, tap flows),
+        (2) run <code>dotnet test</code> to verify zero <code>TDSL001</code>–<code>TDSL004</code> diagnostics and passing
+        app logic tests, and (3) re-emit + smoke-test target builds (<code>--smoke-test</code> or device install) when
+        shipping to iOS/Android.
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    TalkDSL — Editing Views with Figma MCP · Widget catalog in <code>src/St2Native.Core/Workspace/BuiltInClassCatalog.cs</code>
+  </footer>
+</body>
+</html>

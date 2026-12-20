@@ -1,0 +1,281 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:avaloniaEdit="https://github.com/avaloniaui/avaloniaedit"
+        x:Class="MigrationDashboard.MigrationDashboardWindow"
+        Title="Migration Dashboard: Xamarin → MAUI → AppIr"
+        Width="1200" Height="800"
+        Background="{StaticResource DashboardCanvas}">
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" Background="{StaticResource DashboardPanel}" Padding="10,6">
+      <TextBlock Text="{Binding Summary}" Foreground="{StaticResource DashboardMuted}" TextTrimming="CharacterEllipsis"/>
+    </Border>
+
+    <TabControl Margin="8" SelectedIndex="{Binding SelectedTabIndex}">
+      <TabItem Header="Source &amp; options">
+        <StackPanel Spacing="12" Margin="12" MaxWidth="900" HorizontalAlignment="Left">
+          <TextBlock Text="Xamarin.Forms solution folder"/>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBox Text="{Binding SourceDirectory}" Watermark="Folder containing the shared project and platform heads"/>
+            <Button Grid.Column="1" Content="Browse…" Click="OnBrowseSource"/>
+          </Grid>
+          <TextBlock Text="Output folder (the MAUI app is written to &lt;output&gt;/&lt;App&gt;.Maui)"/>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBox Text="{Binding OutputDirectory}" Watermark="Must be outside the Xamarin folder"/>
+            <Button Grid.Column="1" Content="Browse…" Click="OnBrowseOutput"/>
+          </Grid>
+          <TextBlock Text="Project layout"/>
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <RadioButton Content="Single project (Platforms/Android, Platforms/iOS)" IsChecked="{Binding !IsMultiProject}"/>
+            <RadioButton Content="Shared library + one project per platform" IsChecked="{Binding IsMultiProject}"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Content="Migrate" Command="{Binding MigrateCommand}" Padding="24,6"/>
+            <Button Content="Continue in AppIr →" Command="{Binding ContinueInAppIrCommand}" Padding="16,6"
+                    ToolTip.Tip="Take the migrated MAUI app into AppIr (MAUI → TalkDSL → AppIr with view models)"/>
+          </StackPanel>
+          <TextBlock Text="The Xamarin folder is never modified. Re-running replaces only a folder this tool created."
+                     Foreground="{StaticResource DashboardMuted}" TextWrapping="Wrap"/>
+        </StackPanel>
+      </TabItem>
+
+      <TabItem Header="Manifest">
+        <DockPanel Margin="4">
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="140,*,*,2*" Margin="12,0,12,6">
+            <TextBlock Text="Action" FontWeight="SemiBold"/>
+            <TextBlock Grid.Column="1" Text="Xamarin source" FontWeight="SemiBold"/>
+            <TextBlock Grid.Column="2" Text="MAUI output" FontWeight="SemiBold"/>
+            <TextBlock Grid.Column="3" Text="Note" FontWeight="SemiBold"/>
+          </Grid>
+          <ListBox ItemsSource="{Binding ManifestRows}" SelectedItem="{Binding SelectedRow}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="140,*,*,2*">
+                  <TextBlock Text="{Binding ActionText}"/>
+                  <TextBlock Grid.Column="1" Text="{Binding SourcePath}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                  <TextBlock Grid.Column="2" Text="{Binding OutputPath}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                  <TextBlock Grid.Column="3" Text="{Binding Note}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource DashboardMuted}"/>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </TabItem>
+
+      <TabItem Header="Diff">
+        <Grid ColumnDefinitions="2*,5,3*">
+          <ListBox ItemsSource="{Binding ManifestRows}" SelectedItem="{Binding SelectedRow}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <TextBlock Text="{Binding OutputPath}" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding ActionText}" FontSize="11" Foreground="{StaticResource DashboardMuted}"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+          <avaloniaEdit:TextEditor x:Name="DiffEditor" Grid.Column="2" IsReadOnly="True"
+                                   FontFamily="Menlo,Consolas,monospace" FontSize="12" ShowLineNumbers="False"
+                                   HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"/>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="Migration Gaps">
+        <Grid ColumnDefinitions="2*,5,3*" RowDefinitions="Auto,*">
+          <StackPanel Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="10" Margin="4,4,4,8">
+            <CheckBox Content="Show resolved" IsChecked="{Binding ShowResolved}"/>
+            <Button Content="Reload" Command="{Binding ReloadGapsCommand}"/>
+            <Button Content="Open gap file" Command="{Binding OpenGapFileCommand}"/>
+            <Button Content="Copy what to do" Command="{Binding CopyWhatToDoCommand}"/>
+            <Button Content="Copy agent prompt" Command="{Binding CopyAgentPromptCommand}"/>
+            <TextBlock Text="{Binding GapSummary}" VerticalAlignment="Center" Foreground="{StaticResource DashboardMuted}"/>
+          </StackPanel>
+          <ListBox Grid.Row="1" ItemsSource="{Binding Gaps}" SelectedItem="{Binding SelectedGap}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                  <TextBlock FontSize="11" Foreground="{StaticResource DashboardMuted}">
+                    <Run Text="{Binding Category}"/>
+                    <Run Text=" · "/>
+                    <Run Text="{Binding StatusText}"/>
+                    <Run Text=" · "/>
+                    <Run Text="{Binding Source}"/>
+                  </TextBlock>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <GridSplitter Grid.Row="1" Grid.Column="1" ResizeDirection="Columns"/>
+          <ScrollViewer Grid.Row="1" Grid.Column="2">
+            <SelectableTextBlock Text="{Binding SelectedGap.Markdown}" TextWrapping="Wrap" Margin="8"
+                                 FontFamily="Menlo,Consolas,monospace" FontSize="12"/>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="Build &amp; Deploy">
+        <StackPanel Spacing="12" Margin="12" MaxWidth="900" HorizontalAlignment="Left">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Target" VerticalAlignment="Center" Width="60"/>
+            <ComboBox ItemsSource="{Binding DeployTargets}" SelectedItem="{Binding SelectedTarget}" Width="160"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Device" VerticalAlignment="Center" Width="60"/>
+            <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" Width="420"/>
+            <Button Content="Refresh" Command="{Binding RefreshDevicesCommand}"/>
+          </StackPanel>
+          <TextBlock Text="Command" Foreground="{StaticResource DashboardMuted}"/>
+          <SelectableTextBlock Text="{Binding DeployCommandLine}" FontFamily="Menlo,Consolas,monospace" FontSize="12" TextWrapping="Wrap"/>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Content="Build &amp; run" Command="{Binding DeployCommand}" Padding="24,6"/>
+            <Button Content="Cancel" Command="{Binding CancelDeployCommand}"/>
+          </StackPanel>
+          <TextBlock Text="Android: devices and emulators from adb. iOS: physical devices only. Output appears in the Log tab."
+                     Foreground="{StaticResource DashboardMuted}" TextWrapping="Wrap"/>
+        </StackPanel>
+      </TabItem>
+
+      <TabItem Header="AppIr">
+        <Grid ColumnDefinitions="440,5,*" DataContext="{Binding AppIr}">
+          <ScrollViewer>
+            <StackPanel Spacing="8" Margin="12">
+              <TextBlock Text="1. Source" FontWeight="SemiBold"/>
+              <StackPanel Orientation="Horizontal" Spacing="16">
+                <RadioButton Content="TalkDSL project" IsChecked="{Binding IsTalkDslSource}"/>
+                <RadioButton Content="MAUI project" IsChecked="{Binding IsMauiSource}"/>
+              </StackPanel>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Text="{Binding SourceDirectory}" Watermark="Project folder"/>
+                <Button Grid.Column="1" Content="Browse…" Click="OnBrowseAppIrSource"/>
+              </Grid>
+              <StackPanel Spacing="4" IsVisible="{Binding IsMauiSource}">
+                <TextBlock Text="TalkDSL output folder (intermediate project + document)" Foreground="{StaticResource DashboardMuted}"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBox Text="{Binding MauiTalkDslDirectory}"/>
+                  <Button Grid.Column="1" Content="Browse…" Click="OnBrowseAppIrMauiOut"/>
+                </Grid>
+              </StackPanel>
+              <Button Content="Create AppIr document" Command="{Binding LiftCommand}" Padding="16,6"/>
+
+              <TextBlock Text="2. Document" FontWeight="SemiBold" Margin="0,8,0,0"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Text="{Binding DocumentPath}" Watermark="*.appir.json"/>
+                <Button Grid.Column="1" Content="Browse…" Click="OnBrowseAppIrDocument"/>
+              </Grid>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Load / reload" Command="{Binding LoadDocumentCommand}"/>
+                <Button Content="Open in editor" Command="{Binding OpenDocumentCommand}"/>
+                <Button Content="Export schema" Command="{Binding ExportSchemaCommand}"/>
+              </StackPanel>
+              <TextBlock Text="{Binding DocumentSummary}" TextWrapping="Wrap" Foreground="{StaticResource DashboardMuted}"/>
+
+              <TextBlock Text="3. Validate" FontWeight="SemiBold" Margin="0,8,0,0"/>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Validate" Command="{Binding ValidateCommand}"/>
+                <TextBlock Text="{Binding ValidationSummary}" VerticalAlignment="Center" Foreground="{StaticResource DashboardMuted}"/>
+              </StackPanel>
+
+              <TextBlock Text="4. TalkDSL" FontWeight="SemiBold" Margin="0,8,0,0"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Text="{Binding TalkDslOutputDirectory}" Watermark="Folder for the .st project"/>
+                <Button Grid.Column="1" Content="Browse…" Click="OnBrowseAppIrTalkDslOut"/>
+              </Grid>
+              <Button Content="Write TalkDSL" Command="{Binding WriteTalkDslCommand}"/>
+
+              <TextBlock Text="5. MAUI" FontWeight="SemiBold" Margin="0,8,0,0"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Text="{Binding MauiOutputDirectory}" Watermark="Folder for the MAUI project"/>
+                <Button Grid.Column="1" Content="Browse…" Click="OnBrowseAppIrMauiProjectOut"/>
+              </Grid>
+              <Button Content="Write MAUI" Command="{Binding WriteMauiCommand}" Padding="16,6"/>
+              <SelectableTextBlock Text="{Binding MauiProjectFile}" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource DashboardMuted}"/>
+
+              <TextBlock Text="6. Native code" FontWeight="SemiBold" Margin="0,8,0,0"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Text="{Binding EmitOutputDirectory}" Watermark="Folder for the project and Generated/"/>
+                <Button Grid.Column="1" Content="Browse…" Click="OnBrowseAppIrEmitOut"/>
+              </Grid>
+              <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="8">
+                <TextBlock Text="Mode" VerticalAlignment="Center"/>
+                <ComboBox Grid.Column="1" ItemsSource="{Binding EmissionModes}" SelectedItem="{Binding SelectedEmissionMode}" HorizontalAlignment="Stretch"/>
+                <TextBlock Grid.Column="2" Text="Architecture" VerticalAlignment="Center"/>
+                <ComboBox Grid.Column="3" ItemsSource="{Binding Architectures}" SelectedItem="{Binding SelectedArchitecture}" HorizontalAlignment="Stretch"/>
+              </Grid>
+              <Button Content="Emit native code" Command="{Binding EmitCommand}" Padding="16,6"/>
+              <SelectableTextBlock Text="{Binding GeneratedDirectory}" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource DashboardMuted}"/>
+              <TextBlock Text="Architecture applies to Standalone output. Progress and the build summary appear in the Log tab."
+                         TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource DashboardMuted}"/>
+            </StackPanel>
+          </ScrollViewer>
+          <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+          <TabControl Grid.Column="2">
+            <TabItem Header="Overview">
+              <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,*,Auto,*" Margin="4">
+                <TextBlock Text="State" FontWeight="SemiBold"/>
+                <TextBlock Grid.Column="1" Text="Actions" FontWeight="SemiBold"/>
+                <ListBox Grid.Row="1" ItemsSource="{Binding StateRows}" Margin="0,4,4,8">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Name}"/>
+                        <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{StaticResource DashboardMuted}"/>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <ListBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding ActionRows}" Margin="4,4,0,8">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Name}"/>
+                        <TextBlock Text="{Binding Detail}" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource DashboardMuted}"/>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Grid.Row="2" Text="Views" FontWeight="SemiBold"/>
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="View models (MVVM)" FontWeight="SemiBold"/>
+                <ListBox Grid.Row="3" ItemsSource="{Binding ViewRows}" Margin="0,4,4,0">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Name}"/>
+                        <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{StaticResource DashboardMuted}"/>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <ListBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding ViewModelRows}" Margin="4,4,0,0">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Name}"/>
+                        <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{StaticResource DashboardMuted}"/>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Grid>
+            </TabItem>
+            <TabItem Header="Diagnostics">
+              <ListBox ItemsSource="{Binding Diagnostics}" FontFamily="Menlo,Consolas,monospace" FontSize="12"/>
+            </TabItem>
+            <TabItem Header="JSON">
+              <avaloniaEdit:TextEditor x:Name="AppIrJsonEditor" IsReadOnly="True"
+                                       FontFamily="Menlo,Consolas,monospace" FontSize="12" ShowLineNumbers="True"
+                                       HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"/>
+            </TabItem>
+            <TabItem Header="Lift notes">
+              <ListBox ItemsSource="{Binding LiftNotes}" FontFamily="Menlo,Consolas,monospace" FontSize="12"/>
+            </TabItem>
+          </TabControl>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="Log">
+        <ListBox x:Name="LogList" ItemsSource="{Binding LogLines}" FontFamily="Menlo,Consolas,monospace" FontSize="12"/>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

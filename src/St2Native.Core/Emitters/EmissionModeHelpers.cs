@@ -9,7 +9,20 @@ internal static class EmissionModeHelpers
         RegexOptions.Compiled);
 
     public static bool IsPureNative(NativeEmissionMode mode)
-        => mode == NativeEmissionMode.PureNative;
+        => mode is NativeEmissionMode.PureNative or NativeEmissionMode.Release
+            or NativeEmissionMode.Standalone;
+
+    public static bool IsStandalone(NativeEmissionMode mode)
+        => mode == NativeEmissionMode.Standalone;
+
+    public static bool ShouldEmitReleaseMessages(NativeEmissionMode mode)
+        => mode is NativeEmissionMode.Release or NativeEmissionMode.Standalone;
+
+    public static bool ShouldEmitTypedMvu(NativeEmissionMode mode)
+        => mode == NativeEmissionMode.Standalone;
+
+    public static bool ShouldEmitComposeViews(NativeEmissionMode mode)
+        => mode == NativeEmissionMode.Standalone;
 
     public static bool ShouldEmitSourceMaps(NativeEmissionMode mode)
         => mode == NativeEmissionMode.Existing;

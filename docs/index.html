@@ -322,31 +322,71 @@
         <a href="user_guide.html">
           <strong>User guide</strong>
           <em>Start here</em>
-          <span>Language, widgets, Live reload, MAUI migrate, gaps &amp; remigrate contracts</span>
+          <span>Language, widgets, Live reload, MAUI &amp; Blazor WASM migrate, gaps &amp; remigrate contracts</span>
+        </a>
+      </li>
+      <li>
+        <a href="authoring-a-mobile-app.html">
+          <strong>Author a mobile app</strong>
+          <em>Tutorial</em>
+          <span>Build Errands: model, screens, Live window, then iPhone and Android</span>
+        </a>
+      </li>
+      <li>
+        <a href="figma-mcp-views.html">
+          <strong>Editing views with Figma MCP</strong>
+          <em>Design workflow</em>
+          <span>Pull Figma frames/tokens into Shared/*.st, push TalkDSL screens to Figma, and map widgets</span>
+        </a>
+      </li>
+      <li>
+        <a href="user_guide.html#appir">
+          <strong>AppIr</strong>
+          <em>Source of truth</em>
+          <span>One app model for MAUI/MVVM and TalkDSL/MVU: lift, validate, edit as JSON or TalkDSL, emit native code</span>
+        </a>
+      </li>
+      <li>
+        <a href="user_guide.html#xamarin-migration">
+          <strong>Xamarin.Forms &rarr; MAUI</strong>
+          <em>Migration</em>
+          <span>migrate-xamarin and the Migration Dashboard: manifest, diffs, gaps, build &amp; deploy, AppIr</span>
         </a>
       </li>
       <li>
         <a href="architecture.html">
           <strong>Architecture</strong>
           <em>Internals</em>
-          <span>Interpreter, emitters, Cmd/Sub effects, MAUI catalog &amp; remigrate</span>
+          <span>Interpreter, emitters, Cmd/Sub effects, AppIr app model &amp; contracts, TDSL001–TDSL004 analyzers, MAUI catalog</span>
+        </a>
+      </li>
+      <li>
+        <a href="primitives.html">
+          <strong>Primitives</strong>
+          <em>Host operations</em>
+          <span>&lt;primitive: #…&gt; tags, canonical AppIr contracts, purity rules, and Live/Kotlin/Swift/C# lowering</span>
         </a>
       </li>
       <li>
         <a href="smalltalk_on_csharp.html">
           <strong>Smalltalk on C#</strong>
           <em>Hosting</em>
-          <span>How TalkDSL maps onto the .NET runtime</span>
+          <span>How TalkDSL maps onto the .NET runtime and Native AOT guardrails</span>
         </a>
       </li>
       <li>
         <a href="roslyn_source_generator.html">
-          <strong>Roslyn source generator</strong>
-          <em>Codegen</em>
-          <span>Generator and emit pipeline notes</span>
+          <strong>Roslyn &amp; guardrail analyzers</strong>
+          <em>Codegen &amp; checks</em>
+          <span>Static reflection-free emission and TDSL001–TDSL004 IOperation analyzers</span>
         </a>
       </li>
       <li>
+        <a href="user_guide.html#sibling-repos">
+          <strong>Sibling app repositories</strong>
+          <em>Layout</em>
+          <span>Clone each app next to TalkDSL. Tests and commits stay in that app.</span>
+        </a>
         <a href="https://github.com/vlastik01/TalkDSL/blob/main/README.md">
           <strong>README on GitHub</strong>
           <em>Repo</em>
@@ -358,7 +398,12 @@
 
   <section class="section" id="example">
     <h2>Shape of an app</h2>
-    <p>State changes stay in <code>update:model:</code>. The view only declares widgets and dispatches messages.</p>
+    <p>
+      Clone each application repository next to the TalkDSL folder. The migrated workspace and its tests
+      stay in that repository, under <code>{App}-TalkDSL/Shared</code> and <code>{App}-TalkDSL/Tests</code>.
+      Commit TalkDSL and the application separately.
+      State changes stay in <code>update:model:</code>. The view only declares widgets and dispatches messages.
+    </p>
     <pre class="code-block"><code><span class="c">CounterApp >> update: msg model: model [</span>
     ^ msg match: #{
         <span class="k">#increment</span> -> [ model at: #count putImmutable: ((model at: #count) + 1) ].

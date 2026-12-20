@@ -55,6 +55,30 @@ public static class BuiltInClassCatalog
 
     public static bool IsWidgetClass(string name) => WidgetClassNames.Contains(name);
 
+    /// <summary>Selectors whose body is <c>&lt;primitive: #widgetProp&gt;</c>. Emitters must write these as props, not method calls.</summary>
+    public static bool IsWidgetProp(string selector) => WidgetPropSelectors.Contains(selector);
+
+    /// <summary>Selectors whose body is <c>&lt;primitive: #widgetFlag&gt;</c>.</summary>
+    public static bool IsWidgetFlag(string selector) => WidgetFlagSelectors.Contains(selector);
+
+    private static readonly HashSet<string> WidgetPropSelectors = CollectPrimitiveSelectors("widgetProp");
+    private static readonly HashSet<string> WidgetFlagSelectors = CollectPrimitiveSelectors("widgetFlag");
+
+    private static HashSet<string> CollectPrimitiveSelectors(string primitiveName)
+    {
+        var marker = $"<primitive: #{primitiveName}>";
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var spec in All)
+        {
+            foreach (var method in spec.Methods)
+            {
+                if ((method.BodySource ?? "").Contains(marker, StringComparison.Ordinal))
+                    set.Add(method.Selector);
+            }
+        }
+        return set;
+    }
+
     public static string? GetSuperclassName(string name)
         => ByName.TryGetValue(name, out var spec) ? spec.SuperclassName : null;
 
@@ -218,7 +242,10 @@ public static class BuiltInClassCatalog
                     "key"),
                 M("Cmd", "animate:", "chrome", isClassSide: true,
                     "\"Ask the host to play the widget animation registered under animationKey (AnimationBehavior AnimateCommand).\"\n    <primitive: #cmdAnimate>\n    ^ self",
-                    "animationKey")
+                    "animationKey"),
+                M("Cmd", "swipe:to:", "chrome", isClassSide: true,
+                    "\"Ask the host to swipe the ScrollView registered under animationKey to Position (same Offset path as a finger swipe).\"\n    <primitive: #cmdSwipeTo>\n    ^ self",
+                    "animationKey", "position")
             }),
 
         new(
@@ -256,6 +283,66 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "NavStackChrome",
+            SuperclassName: "SmalltalkObject",
+            PackageName: "Navigation",
+            InstanceVariableNames: "",
+            Comment:
+                "Reusable MVU helpers for NavigationPage-style stacks: #navTransition, Cmd animate: #navPage, Anim slide on scroll body (320ms Flyout chrome). Copy Shared/NavStackChrome.st + Anim.st.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("NavStackChrome", "navTransitionKey", "navigation-stack", isClassSide: true,
+                    "\"Model key for #push / #pop / #none before Cmd animate:.\"\n    ^ #navTransition"),
+                M("NavStackChrome", "navAnimationKey", "navigation-stack", isClassSide: true,
+                    "\"animationKey: target for scroll body chrome.\"\n    ^ #navPage"),
+                M("NavStackChrome", "initFields", "navigation-stack", isClassSide: true,
+                    "\"Merge into app init.\"\n    ^ #{ #navTransition -> #none }"),
+                M("NavStackChrome", "withNav:model:", "navigation-stack", isClassSide: true,
+                    "\"After stack putImmutable:, set navTransition and return withCmd: (Cmd animate:).\"\n    ^ self",
+                    "kind", "next"),
+                M("NavStackChrome", "navAnimFor:", "navigation-stack", isClassSide: true,
+                    "\"Anim slideInFromRight / slideInFromLeft for current transition.\"\n    ^ self",
+                    "model"),
+                M("NavStackChrome", "applyToScroll:model:", "navigation-stack", isClassSide: true,
+                    "\"Wrap ScrollView (nav bar stays outside).\"\n    ^ self",
+                    "scroll", "model")
+            }),
+
+        new(
+            Name: "ModalPageChrome",
+            SuperclassName: "SmalltalkObject",
+            PackageName: "Navigation",
+            InstanceVariableNames: "",
+            Comment:
+                "Reusable MVU helpers for PushModalAsync / PopModalAsync: #modalTransition, Cmd animate: #modalPage, Anim modalSlideUp / modalSlideDown (320ms). Copy Shared/ModalPageChrome.st + Anim.st.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("ModalPageChrome", "modalTransitionKey", "modal-navigation", isClassSide: true,
+                    "\"Model key for #push / #pop / #none before Cmd animate:.\"\n    ^ #modalTransition"),
+                M("ModalPageChrome", "modalAnimationKey", "modal-navigation", isClassSide: true,
+                    "\"animationKey: target for the modal page root.\"\n    ^ #modalPage"),
+                M("ModalPageChrome", "initFields", "modal-navigation", isClassSide: true,
+                    "\"Merge into app init.\"\n    ^ #{ #modalTransition -> #none }"),
+                M("ModalPageChrome", "withModal:model:", "modal-navigation", isClassSide: true,
+                    "\"After #page putImmutable: to the modal, set modalTransition and Cmd animate:.\"\n    ^ self",
+                    "kind", "next"),
+                M("ModalPageChrome", "withModalPop:", "modal-navigation", isClassSide: true,
+                    "\"Slide down then Cmd delay → #modalPopFinished (keep #page on the modal until then).\"\n    ^ self",
+                    "next"),
+                M("ModalPageChrome", "modalAnimFor:", "modal-navigation", isClassSide: true,
+                    "\"Anim modalSlideUp / modalSlideDown for current transition.\"\n    ^ self",
+                    "model"),
+                M("ModalPageChrome", "applyToPage:model:", "modal-navigation", isClassSide: true,
+                    "\"Wrap the modal page root with animationKey: / animate:.\"\n    ^ self",
+                    "page", "model"),
+                M("ModalPageChrome", "stackBase:modal:model:", "modal-navigation", isClassSide: true,
+                    "\"MAUI PushModalAsync: Overlay with base page under the sliding modal (opaque, no scrim).\"\n    ^ self",
+                    "basePage", "modalPage", "model")
+            }),
+
+        new(
             Name: "Http",
             SuperclassName: "SmalltalkObject",
             PackageName: AsyncPackage,
@@ -269,6 +356,23 @@ public static class BuiltInClassCatalog
                     "urlString"),
                 M("Http", "getBytes:", "requests", isClassSide: true,
                     "\"Perform an asynchronous HTTP GET and return a Task resolving to a Base64 string of the response body (MAUI GetByteArrayAsync).\"\n    <primitive: #httpGetBytes>\n    ^ self",
+                    "urlString"),
+                M("Http", "post:headers:body:", "requests", isClassSide: true,
+                    "\"POST a string body. headers is a dictionary of request headers. Content-Type is application/json. Returns a Task of the response body.\"\n    <primitive: #httpPost>\n    ^ self",
+                    "urlString", "headers", "bodyString")
+            }),
+
+        new(
+            Name: "Launcher",
+            SuperclassName: "SmalltalkObject",
+            PackageName: AsyncPackage,
+            InstanceVariableNames: "",
+            Comment: "Hands a URL to the OS (browser, skype:, mailto:, tel:) — MAUI Launcher.OpenAsync / Xamarin Device.OpenUri. Returns a Task resolving to true.",
+            IsWidget: false,
+            Methods: new[]
+            {
+                M("Launcher", "openUrl:", "launching", isClassSide: true,
+                    "\"Open urlString with the platform handler (Intent.ACTION_VIEW / UIApplication.open / NSWorkspace / shell). Returns a Task resolving to true.\"\n    <primitive: #openUrl>\n    ^ self",
                     "urlString")
             }),
 
@@ -531,6 +635,15 @@ public static class BuiltInClassCatalog
                 M("View", "width:", "sizing", false,
                     "\"Set preferred width in logical pixels and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "pixels"),
+                M("View", "maxWidth:", "sizing", false,
+                    "\"MAUI MaximumWidthRequest. Caps layout width and wraps Label text.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("View", "onFocus:", "events", false,
+                    "\"Zero-arg block when the control receives focus. MAUI Focused / Entry IsFocused trigger.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
+                M("View", "onBlur:", "events", false,
+                    "\"Zero-arg block when the control loses focus. MAUI Unfocused.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
                 M("View", "height:", "sizing", false,
                     "\"Set preferred height in logical pixels and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "pixels"),
@@ -540,14 +653,23 @@ public static class BuiltInClassCatalog
                 M("View", "opacity:", "styling", false,
                     "\"Set view opacity between 0.0 and 1.0 and return the receiver.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "alpha"),
+                M("View", "rotation:", "styling", false,
+                    "\"MAUI Rotation in degrees, clockwise, about the view center.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "degrees"),
+                M("View", "scale:", "styling", false,
+                    "\"MAUI Scale. 1 is identity. Negative values flip the view.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "factor"),
                 M("View", "visible:", "layout", false,
                     "\"MAUI IsVisible — false collapses the control (no layout space).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aBoolean"),
                 M("View", "enabled:", "layout", false,
                     "\"MAUI IsEnabled — false blocks input while state animations run.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aBoolean"),
+                M("View", "flowDirection:", "layout", false,
+                    "\"MAUI FlowDirection (#ltr or #rtl). Hosts mirror the widget when the page is RightToLeft.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "directionSymbol"),
                 M("View", "animateOnTap:", "animation", false,
-                    "\"Host chrome: play Anim spec (or dict) on tap. Prefer Anim scalePulse / scaleTo:ms: / fadePulse.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "\"Host chrome: play Anim spec (or dict) on tap. Prefer Anim scalePulse / slideUpTo:ms:easing: / fadePulse.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "specDict"),
                 M("View", "onLongPress:", "events", false,
                     "\"Zero-arg block after a sustained press (~500ms). MAUI TouchBehavior LongPressCommand.\"\n    <primitive: #widgetProp>\n    ^ self",
@@ -559,8 +681,11 @@ public static class BuiltInClassCatalog
                     "\"Scale factor while pointer is over / pressed (MAUI TouchBehavior HoveredScale). Default 1.0.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "factor"),
                 M("View", "pressedBackgroundColor:", "styling", false,
-                    "\"Fill while pressed (MAUI TouchBehavior PressedBackgroundColor). Held until release.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "\"Fill while pressed (MAUI TouchBehavior PressedBackgroundColor or Button Pressed VisualState Background). Held until release.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color"),
+                M("View", "pressedOpacity:", "styling", false,
+                    "\"Opacity while pressed (MAUI Button Pressed VisualState Opacity, TonalButton 0.7). Held until release.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "opacity"),
                 M("View", "pressedRotation:", "animation", false,
                     "\"Degrees of rotation while pressed (MAUI TouchBehavior PressedRotation). Held until release.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "degrees"),
@@ -579,12 +704,48 @@ public static class BuiltInClassCatalog
                 M("View", "animationKey:", "animation", false,
                     "\"Register this widget under a key so Cmd animate: key can trigger its animate: spec.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "keySymbol"),
+                M("View", "pageKey:", "navigation", false,
+                    "\"Identity of a NavigationPage stack screen. Live rebuilds (does not patch) when this changes so login/main handlers are not leftover.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "keySymbol"),
                 M("View", "dock:", "layout", false,
                     "\"When inside a DockPanel, dock to #top, #bottom, #left, or #right. Omit or use #fill/#center for the fill child.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "edgeSymbol"),
+                M("View", "rowWeight:", "layout", false,
+                    "\"Inside VerticalStack equalChildren: 0 = MAUI Auto row; N>0 = N* star row (default 1).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "n"),
+                M("View", "rowAuto:", "layout", false,
+                    "\"Inside VerticalStack equalChildren: true → size this row to content (MAUI Auto).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("View", "row:", "layout", false,
+                    "\"0-based row inside Grid (MAUI Grid.Row).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "index"),
+                M("View", "column:", "layout", false,
+                    "\"0-based column inside Grid (MAUI Grid.Column).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "index"),
+                M("View", "rowSpan:", "layout", false,
+                    "\"How many Grid rows this child occupies (MAUI Grid.RowSpan).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "count"),
+                M("View", "columnSpan:", "layout", false,
+                    "\"How many Grid columns this child occupies (MAUI Grid.ColumnSpan).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "count"),
                 M("View", "userAppTheme:", "appearance", false,
                     "\"Set TalkDSL app theme for AppThemeBinding resolution (#light / #dark). Does not flip Avalonia Fluent chrome.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "themeSymbol")
+                    "themeSymbol"),
+                M("View", "backgroundBrushStart:", "styling", false,
+                    "\"Vertical page wash start color (with backgroundBrushEnd:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("View", "backgroundBrushEnd:", "styling", false,
+                    "\"Vertical page wash end color (with backgroundBrushStart:).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("View", "verticalAlignment:", "layout", false,
+                    "\"Cross-axis alignment inside HorizontalStack (#center, #top, #bottom, #stretch).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol"),
+                M("View", "layoutBounds:", "layout", false,
+                    "\"MAUI AbsoluteLayout.LayoutBounds as 'x,y' or 'x,y,w,h' (proportional when layoutFlags: #positionProportional).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "boundsString"),
+                M("View", "layoutFlags:", "layout", false,
+                    "\"MAUI AbsoluteLayout.LayoutFlags (#positionProportional / PositionProportional).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "flagsSymbol")
             }),
 
         new(
@@ -629,6 +790,35 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "Grid",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "columns rows",
+            Comment: "MAUI Grid: star rows and columns. Children set row:, column:, rowSpan:, and columnSpan: (0-based).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Grid", "columns:", "layout", false,
+                    "\"Number of star columns.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "count"),
+                M("Grid", "columnWidths:", "layout", false,
+                    "\"Column tracks: 4*,3*,30,auto (star, pixel, or auto).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "trackList"),
+                M("Grid", "rows:", "layout", false,
+                    "\"Number of star rows.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "count"),
+                M("Grid", "rowHeights:", "layout", false,
+                    "\"Row tracks: auto,*,100 (star, pixel, or auto).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "trackList"),
+                M("Grid", "spacing:", "layout", false,
+                    "\"Gap in px between rows and columns (MAUI RowSpacing / ColumnSpacing).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("Grid", "add:", "children", false,
+                    "\"Place a child. Set row: and column: on the child.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView")
+            }),
+
+        new(
             Name: "HorizontalStack",
             SuperclassName: "Layout",
             PackageName: UiPackage,
@@ -646,6 +836,79 @@ public static class BuiltInClassCatalog
                 M("HorizontalStack", "alignment:", "layout", false,
                     "\"Set vertical alignment of children (#top, #center, #bottom, #stretch).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "alignSymbol")
+            }),
+
+        new(
+            Name: "WrapStack",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "",
+            Comment: "MAUI FlexLayout Wrap — flows children left-to-right and wraps to new rows (Avalonia WrapPanel).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("WrapStack", "spacing:", "layout", false,
+                    "\"Gap between wrapped children (horizontal and vertical).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("WrapStack", "add:", "children", false,
+                    "\"Append a child; wraps to the next row when the current row is full.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView")
+            }),
+
+        new(
+            Name: "BugBoard",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "rows cols bugs boardKey boardGeneration",
+            Comment: "BugSweeper / minesweeper board — tap flags, double-tap exposes (Live Avalonia host). Remigrate: BundledResolvedGaps/BugBoard.md.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("BugBoard", "rows:", "layout", false,
+                    "\"Number of rows (default 9).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("BugBoard", "cols:", "layout", false,
+                    "\"Number of columns (default 9).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("BugBoard", "bugs:", "layout", false,
+                    "\"Bug count (default 10).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("BugBoard", "boardKey:", "layout", false,
+                    "\"Stable key so the board survives MVU rebuilds.\"\n    <primitive: #widgetProp>\n    ^ self", "key"),
+                M("BugBoard", "boardGeneration:", "layout", false,
+                    "\"Bump to reset the board (Play again).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("BugBoard", "height:", "sizing", false,
+                    "\"Preferred board height in pixels (square-ish garden bed).\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("BugBoard", "onFlagged:", "events", false,
+                    "\"Block [:count] when flagged tile count changes.\"\n    <primitive: #widgetProp>\n    ^ self", "block"),
+                M("BugBoard", "onStarted:", "events", false,
+                    "\"Block [] when the first tile is interacted with.\"\n    <primitive: #widgetProp>\n    ^ self", "block"),
+                M("BugBoard", "onEnded:", "events", false,
+                    "\"Block [:won] when the game ends.\"\n    <primitive: #widgetProp>\n    ^ self", "block")
+            }),
+
+        new(
+            Name: "LifeBoard",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "boardKey boardGeneration isRunning",
+            Comment: "Conway Game of Life plate — AbsoluteLayout + GameCell (Live Avalonia host). Remigrate: BundledResolvedGaps/LifeBoard.md.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("LifeBoard", "boardKey:", "layout", false,
+                    "\"Stable key so the culture plate survives MVU rebuilds.\"\n    <primitive: #widgetProp>\n    ^ self", "key"),
+                M("LifeBoard", "boardGeneration:", "layout", false,
+                    "\"Bump to clear the plate (Clear).\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("LifeBoard", "isRunning:", "layout", false,
+                    "\"When true, host advances generations every tickMs (default 250).\"\n    <primitive: #widgetProp>\n    ^ self", "aBoolean"),
+                M("LifeBoard", "tickMs:", "layout", false,
+                    "\"Milliseconds between generations while running (default 250).\"\n    <primitive: #widgetProp>\n    ^ self", "ms"),
+                M("LifeBoard", "height:", "sizing", false,
+                    "\"Preferred plate height in pixels.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("LifeBoard", "liveColor:", "appearance", false,
+                    "\"Alive cell fill (MAUI LiveCell).\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("LifeBoard", "deadColor:", "appearance", false,
+                    "\"Dead cell fill (MAUI DeadCell).\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("LifeBoard", "onStopped:", "events", false,
+                    "\"Block [] when a run extinguishes (no life left).\"\n    <primitive: #widgetProp>\n    ^ self", "block")
             }),
 
         new(
@@ -667,14 +930,17 @@ public static class BuiltInClassCatalog
                     "\"When true (default), the last child without a dock: edge fills the remaining space.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aBoolean"),
                 M("DockPanel", "spacing:", "layout", false,
-                    "\"Uniform gap between docked regions (sets both horizontal and vertical when host supports it).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "\"Uniform gap between docked regions. 0 stays 0. Unset keeps MAUI DockLayout defaults 15 / 10.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "pixels"),
                 M("DockPanel", "horizontalSpacing:", "layout", false,
                     "\"Gap between left/right docked children and the fill region (MAUI HorizontalSpacing).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "pixels"),
                 M("DockPanel", "verticalSpacing:", "layout", false,
                     "\"Gap between top/bottom docked children and the fill region (MAUI VerticalSpacing).\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "pixels")
+                    "pixels"),
+                M("DockPanel", "fillHeight:", "layout", false,
+                    "\"When true, the dock fills the parent height so the last child gets the remaining space.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean")
             }),
 
         new(
@@ -701,8 +967,8 @@ public static class BuiltInClassCatalog
             Name: "Card",
             SuperclassName: "Layout",
             PackageName: UiPackage,
-            InstanceVariableNames: "elevation",
-            Comment: "Framed container surface with padding, rounded corners, and optional elevation.",
+            InstanceVariableNames: "elevation backgroundBrushStart backgroundBrushMid backgroundBrushEnd fillKind borderThickness",
+            Comment: "Framed container surface with padding, rounded corners, optional elevation, and gradient fills.",
             IsWidget: true,
             Methods: new[]
             {
@@ -712,6 +978,24 @@ public static class BuiltInClassCatalog
                 M("Card", "elevation:", "styling", false,
                     "\"Set visual drop-shadow elevation depth.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "depth"),
+                M("Card", "backgroundBrushStart:", "styling", false,
+                    "\"MAUI LinearGradientBrush / RadialGradientBrush start (center) color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Card", "backgroundBrushMid:", "styling", false,
+                    "\"Optional middle GradientStop color for 3-stop MAUI LinearGradientBrush fills.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Card", "backgroundBrushEnd:", "styling", false,
+                    "\"MAUI LinearGradientBrush / RadialGradientBrush end (edge) color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Card", "fillKind:", "styling", false,
+                    "\"#radial for StageGlow-style RadialGradientBrush; otherwise linear diagonal.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "kind"),
+                M("Card", "borderThickness:", "styling", false,
+                    "\"Border stroke thickness (0 hides hairline).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("Card", "strokeDashArray:", "styling", false,
+                    "\"MAUI StrokeDashArray as '5,4' (device units). Draws a dashed tape stroke.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "dashGap"),
                 M("Card", "shadowColor:", "styling", false,
                     "\"MAUI Shadow.Brush color.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color"),
@@ -747,6 +1031,30 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "AbsoluteLayout",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "minHeight width height",
+            Comment:
+                "MAUI AbsoluteLayout: children use layoutBounds: 'x,y' or 'x,y,w,h' and optional layoutFlags: #positionProportional. Live Avalonia Canvas host.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("AbsoluteLayout", "add:", "children", false,
+                    "\"Append a child positioned by layoutBounds: / layoutFlags:.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView"),
+                M("AbsoluteLayout", "minHeight:", "sizing", false,
+                    "\"Minimum host height so DemoSurface AbsoluteLayout demos fill remaining space.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("AbsoluteLayout", "width:", "sizing", false,
+                    "\"Fixed width (optional).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("AbsoluteLayout", "height:", "sizing", false,
+                    "\"Fixed height (optional).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels")
+            }),
+
+        new(
             Name: "ModalLayer",
             SuperclassName: "Layout",
             PackageName: UiPackage,
@@ -770,10 +1078,47 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "RefreshView",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isRefreshing",
+            Comment: "MAUI RefreshView — pointer pull-to-refresh around a ScrollView (HOST_PARITY: RefreshViewPointerPull).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("RefreshView", "add:", "children", false,
+                    "\"Install scrollable content (usually a ScrollView).\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView"),
+                M("RefreshView", "isRefreshing:", "state", false,
+                    "\"True while the host shows the refresh spinner (MAUI IsRefreshing).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("RefreshView", "onRefresh:", "events", false,
+                    "\"Block fired when the user pulls to refresh (MAUI RefreshView.Command).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "refreshBlock")
+            }),
+
+        new(
+            Name: "SwipeView",
+            SuperclassName: "Layout",
+            PackageName: UiPackage,
+            InstanceVariableNames: "rightItems",
+            Comment: "MAUI SwipeView — swipe content left to reveal rightItems: actions (HOST_PARITY: SwipeViewReveal).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("SwipeView", "add:", "children", false,
+                    "\"Install the row content revealed by default.\"\n    <primitive: #widgetAddChild>\n    ^ self",
+                    "childView"),
+                M("SwipeView", "rightItems:", "children", false,
+                    "\"Action chrome revealed by swiping left (MAUI SwipeView.RightItems).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionView")
+            }),
+
+        new(
             Name: "ScrollView",
             SuperclassName: "Layout",
             PackageName: UiPackage,
-            InstanceVariableNames: "orientation",
+            InstanceVariableNames: "orientation horizontalScrollBarVisibility verticalScrollBarVisibility",
             Comment: "Scrollable viewport container for content larger than its bounds.",
             IsWidget: true,
             Methods: new[]
@@ -783,7 +1128,22 @@ public static class BuiltInClassCatalog
                     "childView"),
                 M("ScrollView", "orientation:", "layout", false,
                     "\"Set scroll direction (#vertical or #horizontal).\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "axisSymbol")
+                    "axisSymbol"),
+                M("ScrollView", "horizontalScrollBarVisibility:", "styling", false,
+                    "\"MAUI HorizontalScrollBarVisibility (#default, #always, #never).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "visibilitySymbol"),
+                M("ScrollView", "verticalScrollBarVisibility:", "styling", false,
+                    "\"MAUI VerticalScrollBarVisibility (#default, #always, #never).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "visibilitySymbol"),
+                M("ScrollView", "carouselPosition:", "state", false,
+                    "\"0-based IndicatorView position (dot index when carouselDotCount: < page count).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "zeroBasedIndex"),
+                M("ScrollView", "carouselDotCount:", "state", false,
+                    "\"Visible IndicatorView dots (MAUI MaximumVisible). Scroll progress maps proportionally onto 0..dotCount-1.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "dotCount"),
+                M("ScrollView", "onCarouselPosition:", "events", false,
+                    "\"Block [:idx | …] when scroll progress crosses a proportional indicator dot.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "indexBlock")
             }),
 
         new(
@@ -840,8 +1200,8 @@ public static class BuiltInClassCatalog
             Name: "Picker",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "items selectedItem",
-            Comment: "MAUI Picker — compact dropdown (Avalonia ComboBox). items:/selectedItem:/onSelect:.",
+            InstanceVariableNames: "items selectedItem title",
+            Comment: "MAUI Picker — compact dropdown (Avalonia ComboBox). items:/selectedItem:/title:/onSelect:.",
             IsWidget: true,
             Methods: new[]
             {
@@ -851,6 +1211,9 @@ public static class BuiltInClassCatalog
                 M("Picker", "selectedItem:", "data", false,
                     "\"Currently selected value (must be in items:).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "value"),
+                M("Picker", "title:", "content", false,
+                    "\"MAUI Picker.Title — placeholder until an item is selected.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aString"),
                 M("Picker", "onSelect:", "actions", false,
                     "\"One-arg block invoked with the newly selected item.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "actionBlock")
@@ -860,7 +1223,7 @@ public static class BuiltInClassCatalog
             Name: "Label",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text fontSize bold italic color",
+            InstanceVariableNames: "text fontSize bold italic color fontFamily",
             Comment: "Displays static or model-bound text (SwiftUI Text / Compose Text / Avalonia TextBlock).",
             IsWidget: true,
             Methods: new[]
@@ -871,23 +1234,46 @@ public static class BuiltInClassCatalog
                 M("Label", "fontSize:", "typography", false,
                     "\"Set text font size in points.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "points"),
+                M("Label", "fontFamily:", "typography", false,
+                    "\"MAUI FontFamily alias (e.g. Lobster, SpecialElite) resolved from project Assets/*.ttf.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "familyName"),
+                M("Label", "characterSpacing:", "typography", false,
+                    "\"MAUI CharacterSpacing in 1/100 em (2 tracks a typewriter overline).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "hundredthsOfEm"),
+                M("Label", "maxLines:", "typography", false,
+                    "\"MAUI MaxLines. 1 keeps a dashed rule on one line.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "count"),
                 M("Label", "bold", "typography", false,
                     "\"Render label text in bold font weight.\"\n    <primitive: #widgetFlag>\n    ^ self"),
+                M("Label", "bold:", "typography", false,
+                    "\"Render label text in bold when the boolean is true. Style converters switch this with the model.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
                 M("Label", "italic", "typography", false,
                     "\"Render label text in italic style.\"\n    <primitive: #widgetFlag>\n    ^ self"),
+                M("Label", "italic:", "typography", false,
+                    "\"Render label text in italic when the boolean is true. Style converters switch this with the model.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
                 M("Label", "color:", "styling", false,
                     "\"Set text color symbol or hex string.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "colorValue"),
+                M("Label", "alignment:", "layout", false,
+                    "\"MAUI HorizontalTextAlignment (#start, #center, #end). Icon chevrons use #center.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol"),
                 M("Label", "wrap:", "typography", false,
                     "\"When false, keep the text on one line so the host can shrink-wrap it (MAUI Popup label).\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "aBoolean")
+                    "aBoolean"),
+                M("Label", "underline", "typography", false,
+                    "\"MAUI TextDecorations=Underline. Hosts draw a line under the label.\"\n    <primitive: #widgetFlag>\n    ^ self"),
+                M("Label", "onTap:", "events", false,
+                    "\"Tap block. HyperlinkLabel dispatches #{ #type -> #openUrl. #value -> url }.\"\n    <primitive: #widgetOnTap>\n    ^ self",
+                    "aBlock")
             }),
 
         new(
             Name: "Button",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text onTap imageSource imageWidth imageHeight tintColor",
+            InstanceVariableNames: "text onTap imageSource imageWidth imageHeight tintColor pickMedia onMediaPicked",
             Comment: "Interactive button that invokes an MVU dispatch block on tap/click.",
             IsWidget: true,
             Methods: new[]
@@ -904,19 +1290,40 @@ public static class BuiltInClassCatalog
                 M("Button", "imageHeight:", "layout", false,
                     "\"Optional ImageSource height (default 48 when imageSource: is set).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "height"),
+                M("Button", "contentLayout:", "layout", false,
+                    "\"MAUI Button.ContentLayout position: #top stacks ImageSource above the caption.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "position"),
+                M("Button", "contentSpacing:", "layout", false,
+                    "\"Gap between Button image and caption (MAUI ContentLayout spacing).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
+                M("Button", "minimumWidth:", "sizing", false,
+                    "\"MAUI MinimumWidthRequest. The button may grow wider than this.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pixels"),
                 M("Button", "tintColor:", "styling", false,
                     "\"Optional image tint (MAUI IconTintColorBehavior on ImageButton).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color"),
+                M("Button", "disabledBackgroundColor:", "styling", false,
+                    "\"MAUI Button Disabled VisualState Background. Hosts paint this fill when enabled: is false.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Button", "disabledForegroundColor:", "styling", false,
+                    "\"MAUI Button Disabled VisualState TextColor. Hosts paint this caption when enabled: is false.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
                 M("Button", "onTap:", "events", false,
                     "\"Attach a zero-argument block invoked when clicked (e.g. [ dispatch value: #increment ]).\"\n    <primitive: #widgetOnTap>\n    ^ self",
-                    "actionBlock")
+                    "actionBlock"),
+                M("Button", "pickMedia:", "behavior", false,
+                    "\"#video or #image. A tap opens the platform media picker (MAUI MediaPicker.PickVideosAsync).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aSymbol"),
+                M("Button", "onMediaPicked:", "events", false,
+                    "\"One-arg block with the picked file path or content URI; not called when the picker is cancelled.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pickedBlock")
             }),
 
         new(
             Name: "TextField",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "text placeholder onChange isPassword selectAllOnFocus multiline focusKey nextFocusKey onSubmit",
+            InstanceVariableNames: "text placeholder onChange isPassword selectAllOnFocus multiline focusKey nextFocusKey onSubmit borderColor borderThickness focusBorderColor focusBackgroundColor focusForegroundColor focusPlaceholderColor",
             Comment: "Single-line editable text input view (multiline: for MAUI Editor).",
             IsWidget: true,
             Methods: new[]
@@ -947,7 +1354,45 @@ public static class BuiltInClassCatalog
                     "actionBlock"),
                 M("TextField", "onChange:", "events", false,
                     "\"Attach a one-argument block called when the text changes.\"\n    <primitive: #widgetProp>\n    ^ self",
-                    "changeBlock")
+                    "changeBlock"),
+                M("TextField", "onFocus:", "events", false,
+                    "\"Zero-arg block when the Entry receives focus. MAUI Focused / IsFocused property trigger.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
+                M("TextField", "onBlur:", "events", false,
+                    "\"Zero-arg block when the Entry loses focus. MAUI Unfocused.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
+                M("TextField", "borderColor:", "styling", false,
+                    "\"Idle/unfocused stroke. Transparent or omitted → MAUI Entry borderless until focus.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "colorOrTransparent"),
+                M("TextField", "borderThickness:", "styling", false,
+                    "\"Idle stroke width. Defaults to 0 when borderColor: is transparent/omitted.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aNumber"),
+                M("TextField", "focusBorderColor:", "styling", false,
+                    "\"Focused stroke (FocusBorderEffect). Default #1C1C1E when idle is borderless.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aColor"),
+                M("TextField", "focusBackgroundColor:", "styling", false,
+                    "\"MAUI Trigger Property=IsFocused BackgroundColor setter. Host paints this fill while focused.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aColor"),
+                M("TextField", "focusForegroundColor:", "styling", false,
+                    "\"MAUI Trigger Property=IsFocused TextColor setter. Host paints this ink while focused.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aColor"),
+                M("TextField", "focusPlaceholderColor:", "styling", false,
+                    "\"MAUI Trigger Property=IsFocused PlaceholderColor setter. Host paints this hint while focused.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aColor"),
+                M("TextField", "fontFamily:", "typography", false,
+                    "\"MAUI FontFamily alias resolved from project Assets/*.ttf.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "familyName"),
+                M("TextField", "fontSize:", "typography", false,
+                    "\"Text size in points.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("TextField", "characterSpacing:", "typography", false,
+                    "\"MAUI CharacterSpacing in 1/100 em.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "hundredthsOfEm"),
+                M("TextField", "placeholderColor:", "styling", false,
+                    "\"MAUI PlaceholderColor for the empty hint.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aColor"),
+                M("TextField", "searchBar", "content", false,
+                    "\"MAUI SearchBar chrome: rounded field, leading magnifier, and trailing Clear (×) when text is present.\"\n    <primitive: #widgetFlag>\n    ^ self")
             }),
 
         new(
@@ -971,6 +1416,29 @@ public static class BuiltInClassCatalog
                 M("Switch", "enabled:", "layout", false,
                     "\"MAUI IsEnabled — false greys out the toggle (no user interaction).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aBoolean")
+            }),
+
+        new(
+            Name: "Hamburger",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "color onTap",
+            Comment: "MAUI Shell flyout icon — three equal bars, no disc. color: is the bar color. onTap: opens the menu.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Hamburger", "color:", "styling", false,
+                    "\"Bar color. AppThemeBinding Light/Dark follows the page theme.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Hamburger", "onTap:", "events", false,
+                    "\"Block invoked when the icon is tapped.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
+                M("Hamburger", "alignment:", "layout", false,
+                    "\"Horizontal placement in an Overlay (start is the shell leading edge).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignment"),
+                M("Hamburger", "verticalAlignment:", "layout", false,
+                    "\"Vertical placement in an Overlay.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignment")
             }),
 
         new(
@@ -1023,7 +1491,7 @@ public static class BuiltInClassCatalog
             Name: "Image",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "source pressedSource aspectFit tintColor onTap",
+            InstanceVariableNames: "source pressedSource aspect aspectFit tintColor onTap",
             Comment: "Displays a local asset or remote image. tintColor: mirrors MAUI IconTintColorBehavior; pressedSource: mirrors ImageTouchBehavior.",
             IsWidget: true,
             Methods: new[]
@@ -1040,8 +1508,101 @@ public static class BuiltInClassCatalog
                 M("Image", "onTap:", "events", false,
                     "\"Optional tap handler (ImageButton parity).\"\n    <primitive: #widgetOnTap>\n    ^ self",
                     "actionBlock"),
+                M("Image", "aspect:", "layout", false,
+                    "\"MAUI Aspect. #fill crops to the bounds (AspectFill). #fit letterboxes (AspectFit).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "fitOrFill"),
                 M("Image", "aspectFit", "layout", false,
-                    "\"Scale the image uniformly to fit within its bounds.\"\n    <primitive: #widgetFlag>\n    ^ self")
+                    "\"Scale the image uniformly to fit within its bounds.\"\n    <primitive: #widgetFlag>\n    ^ self"),
+                M("Image", "rotation:", "styling", false,
+                    "\"MAUI Rotation in degrees (clockwise).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "degrees"),
+                M("Image", "rotateCycle:", "animation", false,
+                    "\"Host-local headings in degrees. The control steps through them without an MVU rebuild.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "degrees"),
+                M("Image", "rotateEvery:", "animation", false,
+                    "\"Milliseconds between rotateCycle: steps. Default 300.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "milliseconds")
+            }),
+
+        new(
+            Name: "WebView",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "source",
+            Comment: "MAUI WebView. Live (macOS WKWebView), Swift, and Android load source: as URL or HTML.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("WebView", "source:", "content", false,
+                    "\"URL or HTML source loaded by the host web view.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "urlOrHtml")
+            }),
+
+        new(
+            Name: "Video",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "source autoPlay transportControls isLooping playState seekTo videoKey onStatusChanged onPositionChanged onDurationChanged",
+            Comment: "MAUI Video (CreateHandlerDemo). Hosts reuse the platform player: AVPlayerView (Live macOS), AVPlayerViewController (iOS), VideoView + MediaController (Android).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Video", "source:", "content", false,
+                    "\"URL, absolute file path, or a bundled asset name (Assets/AppleVideo.mp4).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "urlOrPath"),
+                M("Video", "autoPlay:", "behavior", false,
+                    "\"MAUI AutoPlay. Default true: start as soon as the source is ready.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Video", "transportControls:", "behavior", false,
+                    "\"MAUI AreTransportControlsEnabled. Default true: the platform player shows its own controls.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Video", "isLooping:", "behavior", false,
+                    "\"MAUI IsLooping. Rewind and play again at the end.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Video", "playState:", "behavior", false,
+                    "\"#play, #pause, or #stop. MAUI Video.Play / Pause / Stop as model state for custom transport buttons.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aSymbol"),
+                M("Video", "seekTo:", "behavior", false,
+                    "\"Seconds. The host seeks when the value changes; negative is ignored (MAUI PositionSlider sets Position).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "seconds"),
+                M("Video", "videoKey:", "behavior", false,
+                    "\"Keeps the same platform player across re-renders when the source alone is not unique.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aSymbol"),
+                M("Video", "onStatusChanged:", "events", false,
+                    "\"One-arg block with MAUI VideoStatus: #notReady, #playing, or #paused.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "statusBlock"),
+                M("Video", "onPositionChanged:", "events", false,
+                    "\"One-arg block with the playback position in whole seconds (MAUI Video.Position).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "positionBlock"),
+                M("Video", "onDurationChanged:", "events", false,
+                    "\"One-arg block with the clip duration in whole seconds once it is known (MAUI Video.Duration).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "durationBlock")
+            }),
+
+        new(
+            Name: "TabBar",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "items selectedItem onSelect selectedColor unselectedColor",
+            Comment: "MAUI TabbedPage tab bar — bottom dock; host slides the selection pill (HOST_PARITY: TabBarSelectionSlide).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("TabBar", "items:", "content", false,
+                    "\"List of tab dicts (#name) or strings.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "tabItems"),
+                M("TabBar", "selectedItem:", "content", false,
+                    "\"Selected tab name (string) or index.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "nameOrIndex"),
+                M("TabBar", "onSelect:", "events", false,
+                    "\"Block [ :item | … ] when a tab is tapped.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "actionBlock"),
+                M("TabBar", "selectedColor:", "appearance", false,
+                    "\"Selected icon/label color (MAUI SelectedTabColor).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("TabBar", "unselectedColor:", "appearance", false,
+                    "\"Unselected icon/label color (MAUI UnselectedTabColor).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color")
             }),
 
         new(
@@ -1130,6 +1691,283 @@ public static class BuiltInClassCatalog
             }),
 
         new(
+            Name: "GraphicsView",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "width height drawable",
+            Comment: "MAUI GraphicsView — canvas drawable (HOST_PARITY: GraphicsViewAnalogClock for #clock).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("GraphicsView", "width:", "sizing", false,
+                    "\"Canvas width.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("GraphicsView", "height:", "sizing", false,
+                    "\"Canvas height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("GraphicsView", "drawable:", "content", false,
+                    "\"#clock draws the ControlGallery GraphicsDrawable analog clock (live time).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "drawableKind"),
+                M("GraphicsView", "alignment:", "layout", false,
+                    "\"#center / #leading / #trailing.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
+            }),
+
+        new(
+            Name: "Ellipse",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "width height fill stroke strokeThickness",
+            Comment: "MAUI Ellipse — oval/circle with fill: and/or stroke: (HOST_PARITY: EllipseShape).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Ellipse", "width:", "sizing", false,
+                    "\"Bounds width.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("Ellipse", "height:", "sizing", false,
+                    "\"Bounds height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("Ellipse", "fill:", "styling", false,
+                    "\"Interior brush (MAUI Ellipse.Fill). Omit for stroke-only.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Ellipse", "stroke:", "styling", false,
+                    "\"Outline color (MAUI Ellipse.Stroke).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Ellipse", "strokeThickness:", "styling", false,
+                    "\"Outline width (MAUI StrokeThickness).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("Ellipse", "alignment:", "layout", false,
+                    "\"#center / #leading / #trailing.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
+            }),
+
+        new(
+            Name: "Line",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "x1 y1 x2 y2 stroke strokeThickness strokeLineCap",
+            Comment: "MAUI Shapes Line — segment between (x1,y1) and (x2,y2) (HOST_PARITY: LineShape).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Line", "x1:", "geometry", false,
+                    "\"Start X (MAUI Line.X1).\"\n    <primitive: #widgetProp>\n    ^ self", "points"),
+                M("Line", "y1:", "geometry", false,
+                    "\"Start Y (MAUI Line.Y1).\"\n    <primitive: #widgetProp>\n    ^ self", "points"),
+                M("Line", "x2:", "geometry", false,
+                    "\"End X (MAUI Line.X2).\"\n    <primitive: #widgetProp>\n    ^ self", "points"),
+                M("Line", "y2:", "geometry", false,
+                    "\"End Y (MAUI Line.Y2).\"\n    <primitive: #widgetProp>\n    ^ self", "points"),
+                M("Line", "stroke:", "styling", false,
+                    "\"Stroke color (MAUI Line.Stroke).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Line", "strokeThickness:", "styling", false,
+                    "\"Stroke width (MAUI StrokeThickness).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("Line", "strokeLineCap:", "styling", false,
+                    "\"#round / #flat / #square (MAUI StrokeLineCap).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "capSymbol"),
+                M("Line", "alignment:", "layout", false,
+                    "\"#center / #leading / #trailing.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol"),
+                M("Line", "verticalAlignment:", "layout", false,
+                    "\"#center / #top / #bottom.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
+            }),
+
+        new(
+            Name: "Polygon",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "points fill stroke strokeThickness",
+            Comment: "MAUI Shapes Polygon — closed fill from point list (HOST_PARITY: PolygonShape).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Polygon", "points:", "geometry", false,
+                    "\"MAUI PointCollection string (e.g. '0 48, 0 144, 96 150, …').\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pointList"),
+                M("Polygon", "fill:", "styling", false,
+                    "\"Interior brush (MAUI Polygon.Fill).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Polygon", "stroke:", "styling", false,
+                    "\"Outline color (MAUI Polygon.Stroke).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Polygon", "strokeThickness:", "styling", false,
+                    "\"Outline width (MAUI StrokeThickness).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("Polygon", "alignment:", "layout", false,
+                    "\"#center / #leading / #trailing.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol"),
+                M("Polygon", "verticalAlignment:", "layout", false,
+                    "\"#center / #top / #bottom.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
+            }),
+
+        new(
+            Name: "Polyline",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "points stroke strokeThickness strokeLineJoin aspect",
+            Comment: "MAUI Shapes Polyline — open stroke from point list (HOST_PARITY: PolylineShape).",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Polyline", "points:", "geometry", false,
+                    "\"MAUI PointCollection string (e.g. '0,0 10,30 15,0 …').\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "pointList"),
+                M("Polyline", "stroke:", "styling", false,
+                    "\"Stroke color (MAUI Polyline.Stroke).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Polyline", "strokeThickness:", "styling", false,
+                    "\"Stroke width (MAUI StrokeThickness).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "points"),
+                M("Polyline", "strokeLineJoin:", "styling", false,
+                    "\"#round / #bevel / #miter (MAUI StrokeLineJoin).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "joinSymbol"),
+                M("Polyline", "aspect:", "geometry", false,
+                    "\"#uniform / #fill / #none (MAUI Aspect).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aspectSymbol"),
+                M("Polyline", "alignment:", "layout", false,
+                    "\"#center / #leading / #trailing.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol"),
+                M("Polyline", "verticalAlignment:", "layout", false,
+                    "\"#center / #top / #bottom.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "alignSymbol")
+            }),
+
+        new(
+            Name: "Path",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "data fill stroke strokeThickness width height",
+            Comment: "MAUI Shapes Path — SVG-ish path data. fill: paints a torn edge; stroke: paints a curve.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Path", "data:", "content", false,
+                    "\"Path markup (M/L/C…).\"\n    <primitive: #widgetProp>\n    ^ self", "pathData"),
+                M("Path", "fill:", "styling", false,
+                    "\"Fill color. A filled path with no width stretches across the parent (torn check edge).\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("Path", "stroke:", "styling", false,
+                    "\"Stroke color.\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("Path", "strokeThickness:", "styling", false,
+                    "\"Stroke width.\"\n    <primitive: #widgetProp>\n    ^ self", "points"),
+                M("Path", "width:", "sizing", false,
+                    "\"Preferred width.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("Path", "height:", "sizing", false,
+                    "\"Preferred height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels")
+            }),
+
+        new(
+            Name: "DoughnutChart",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "slices width height",
+            Comment: "MAUI SfCircularChart doughnut. slices: is a list of #{ #title #value #color }. Arcs start at 3 o'clock and run clockwise; labels sit outside the ring.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("DoughnutChart", "slices:", "content", false,
+                    "\"Slice dicts: #title, #value (or #count), #color.\"\n    <primitive: #widgetProp>\n    ^ self", "sliceList"),
+                M("DoughnutChart", "width:", "sizing", false,
+                    "\"Chart width, including outside labels.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("DoughnutChart", "height:", "sizing", false,
+                    "\"Chart height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels")
+            }),
+
+        new(
+            Name: "RadialGaugeChart",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "minimum maximum current desired unit",
+            Comment: "Microcharts TemperatureChart semicircle. Upper arc from minimum to maximum, with current and desired captions.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("RadialGaugeChart", "minimum:", "content", false,
+                    "\"Gauge minimum (left caption).\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("RadialGaugeChart", "maximum:", "content", false,
+                    "\"Gauge maximum (right caption).\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("RadialGaugeChart", "current:", "content", false,
+                    "\"Current sensor value.\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("RadialGaugeChart", "desired:", "content", false,
+                    "\"Desired sensor value.\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("RadialGaugeChart", "unit:", "content", false,
+                    "\"Caption suffix, typically °.\"\n    <primitive: #widgetProp>\n    ^ self", "text")
+            }),
+
+        new(
+            Name: "BarGaugeChart",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "minimum maximum current unit",
+            Comment: "Microcharts LightChart horizontal bar. Track plus current fill and a percent caption.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("BarGaugeChart", "minimum:", "content", false,
+                    "\"Bar minimum.\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("BarGaugeChart", "maximum:", "content", false,
+                    "\"Bar maximum.\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("BarGaugeChart", "current:", "content", false,
+                    "\"Current sensor value.\"\n    <primitive: #widgetProp>\n    ^ self", "aNumber"),
+                M("BarGaugeChart", "unit:", "content", false,
+                    "\"Caption suffix, typically %.\"\n    <primitive: #widgetProp>\n    ^ self", "text")
+            }),
+
+        new(
+            Name: "EasingCard",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "title easing pathData pathStroke width height cornerRadius backgroundColor borderColor strokeThickness onDoubleTap",
+            Comment: "MAUI Animations sample EasingCard — curve Path, tap axis/box preview with easing, double-tap opens editor.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("EasingCard", "title:", "content", false,
+                    "\"Card title (easing name).\"\n    <primitive: #widgetProp>\n    ^ self", "text"),
+                M("EasingCard", "easing:", "animation", false,
+                    "\"Easing key for box TranslateTo (BounceIn, CubicOut, …).\"\n    <primitive: #widgetProp>\n    ^ self", "name"),
+                M("EasingCard", "pathData:", "content", false,
+                    "\"Curve Path.Data.\"\n    <primitive: #widgetProp>\n    ^ self", "pathData"),
+                M("EasingCard", "pathStroke:", "styling", false,
+                    "\"Curve stroke color.\"\n    <primitive: #widgetProp>\n    ^ self", "color"),
+                M("EasingCard", "onDoubleTap:", "events", false,
+                    "\"Open easing editor (MAUI Navigation.PushAsync).\"\n    <primitive: #widgetProp>\n    ^ self", "actionBlock"),
+                M("EasingCard", "width:", "sizing", false,
+                    "\"Card width.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels"),
+                M("EasingCard", "height:", "sizing", false,
+                    "\"Card height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels")
+            }),
+
+        new(
+            Name: "EasingTrack",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "easing durationMs rateMs isPlaying isLooping playEpoch resetEpoch onDone height",
+            Comment: "MAUI EasingEditorPage AnimationTrack — pink tile translates with easing; playEpoch/resetEpoch drive host chrome.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("EasingTrack", "easing:", "animation", false,
+                    "\"Easing name.\"\n    <primitive: #widgetProp>\n    ^ self", "name"),
+                M("EasingTrack", "durationMs:", "animation", false,
+                    "\"Tween duration.\"\n    <primitive: #widgetProp>\n    ^ self", "ms"),
+                M("EasingTrack", "rateMs:", "animation", false,
+                    "\"Frame rate (ms).\"\n    <primitive: #widgetProp>\n    ^ self", "ms"),
+                M("EasingTrack", "isPlaying:", "animation", false,
+                    "\"True while tweening.\"\n    <primitive: #widgetProp>\n    ^ self", "flag"),
+                M("EasingTrack", "isLooping:", "animation", false,
+                    "\"Repeat when done.\"\n    <primitive: #widgetProp>\n    ^ self", "flag"),
+                M("EasingTrack", "playEpoch:", "animation", false,
+                    "\"Bump to start tween.\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("EasingTrack", "resetEpoch:", "animation", false,
+                    "\"Bump to reset tile/pacer.\"\n    <primitive: #widgetProp>\n    ^ self", "n"),
+                M("EasingTrack", "onDone:", "events", false,
+                    "\"Fired when a non-looping tween finishes.\"\n    <primitive: #widgetProp>\n    ^ self", "actionBlock"),
+                M("EasingTrack", "height:", "sizing", false,
+                    "\"Track height.\"\n    <primitive: #widgetProp>\n    ^ self", "pixels")
+            }),
+
+        new(
             Name: "AvatarView",
             SuperclassName: "View",
             PackageName: UiPackage,
@@ -1213,16 +2051,39 @@ public static class BuiltInClassCatalog
             Name: "DatePicker",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "value onChange",
-            Comment: "Calendar date picker (MAUI DatePicker). value: is yyyy-MM-dd; onChange: receives the same string.",
+            InstanceVariableNames: "value format onChange",
+            Comment: "Calendar date picker (MAUI DatePicker). value: is yyyy-MM-dd; format: is e.g. 'D' or 'd'; onChange: receives yyyy-MM-dd.",
             IsWidget: true,
             Methods: new[]
             {
                 M("DatePicker", "value:", "content", false,
                     "\"Selected date as yyyy-MM-dd (or empty).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "dateString"),
+                M("DatePicker", "format:", "style", false,
+                    "\"Display date format (e.g. 'D' for long date, 'd' for short date).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "formatString"),
                 M("DatePicker", "onChange:", "events", false,
                     "\"One-arg block invoked with the selected yyyy-MM-dd string.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "changeBlock")
+            }),
+
+        new(
+            Name: "TimePicker",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "value format onChange",
+            Comment: "Native time picker (MAUI TimePicker). value: is a time string (e.g. '9:00:00 AM' or '09:00'); format: is e.g. 'T' or 't'; onChange: receives the updated time string.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("TimePicker", "value:", "content", false,
+                    "\"Selected time string (e.g. '9:00:00 AM' or '09:00').\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "timeString"),
+                M("TimePicker", "format:", "style", false,
+                    "\"Display time format (e.g. 'T' for long time, 't' for short time).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "formatString"),
+                M("TimePicker", "onChange:", "events", false,
+                    "\"One-arg block invoked with the selected time string.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "changeBlock")
             }),
 
@@ -1230,7 +2091,7 @@ public static class BuiltInClassCatalog
             Name: "Slider",
             SuperclassName: "View",
             PackageName: UiPackage,
-            InstanceVariableNames: "value min max onChange foregroundColor",
+            InstanceVariableNames: "value min max onChange foregroundColor backgroundColor sliderKey",
             Comment: "Continuous value picker (MAUI Slider). value:/min:/max: with onChange:.",
             IsWidget: true,
             Methods: new[]
@@ -1244,11 +2105,17 @@ public static class BuiltInClassCatalog
                 M("Slider", "max:", "content", false,
                     "\"Maximum value (MAUI Slider.Maximum).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "aNumber"),
+                M("Slider", "sliderKey:", "content", false,
+                    "\"Stable key so Live keeps the same Avalonia Slider across MVU rebuilds while dragging.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aSymbol"),
                 M("Slider", "onChange:", "events", false,
                     "\"One-arg block invoked with the new numeric value while dragging.\"\n    <primitive: #widgetProp>\n    ^ self",
                     "changeBlock"),
                 M("Slider", "foregroundColor:", "styling", false,
                     "\"Track/thumb accent (MAUI MinimumTrackColor / ThumbColor).\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Slider", "backgroundColor:", "styling", false,
+                    "\"Unfilled track (MAUI MaximumTrackColor).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color")
             }),
 
@@ -1332,6 +2199,35 @@ public static class BuiltInClassCatalog
                     "\"Fill color (MAUI ProgressColor).\"\n    <primitive: #widgetProp>\n    ^ self",
                     "color")
             }),
+
+        new(
+            Name: "Spinner",
+            SuperclassName: "View",
+            PackageName: UiPackage,
+            InstanceVariableNames: "isRunning foregroundColor color",
+            Comment: "Indeterminate busy spinner. isRunning: shows/hides the animation.",
+            IsWidget: true,
+            Methods: new[]
+            {
+                M("Spinner", "isRunning:", "content", false,
+                    "\"When true, show the indeterminate busy animation.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "aBoolean"),
+                M("Spinner", "foregroundColor:", "styling", false,
+                    "\"Spinner accent color.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color"),
+                M("Spinner", "color:", "styling", false,
+                    "\"Alias for foregroundColor:.\"\n    <primitive: #widgetProp>\n    ^ self",
+                    "color")
+            }),
+
+        new(
+            Name: "ActivityIndicator",
+            SuperclassName: "Spinner",
+            PackageName: UiPackage,
+            InstanceVariableNames: "",
+            Comment: "MAUI ActivityIndicator — TalkDSL kind of Spinner (same isRunning:/foregroundColor:).",
+            IsWidget: true,
+            Methods: Array.Empty<MethodNode>()),
 
         new(
             Name: "Spacer",

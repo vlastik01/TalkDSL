@@ -57,9 +57,20 @@ Anim class >> slideUp [
     ^ #{ #kind -> #slideUp. #to -> 120. #ms -> 220 }
 ]
 
+Anim class >> slideUpTo: to ms: ms easing: easing [
+    <protocol: 'animation'>
+    "MAUI EasingCard / TranslateTo with Easing — host ApplyEasing on #slideUp."
+    ^ #{ #kind -> #slideUp. #to -> to. #ms -> ms. #easing -> easing }
+]
+
 Anim class >> slideDown [
     <protocol: 'animation'>
     ^ #{ #kind -> #slideDown. #to -> 120. #ms -> 220 }
+]
+
+Anim class >> slideDownTo: to ms: ms easing: easing [
+    <protocol: 'animation'>
+    ^ #{ #kind -> #slideDown. #to -> to. #ms -> ms. #easing -> easing }
 ]
 
 Anim class >> backgroundColorTo: bg textColor: fg ms: ms easing: easing rate: rate [
@@ -72,4 +83,50 @@ Anim class >> textColorTo: fg ms: ms easing: easing rate: rate [
     <protocol: 'animation'>
     "MAUI TextColorTo on ITextStyle (Label)."
     ^ #{ #kind -> #colorTo. #foreground -> fg. #ms -> ms. #easing -> easing. #rate -> rate }
+]
+
+Anim class >> rotateTo: to ms: ms easing: easing [
+    <protocol: 'animation'>
+    "MAUI RotateToAsync — degrees, host ApplyEasing."
+    ^ #{ #kind -> #rotateTo. #to -> to. #ms -> ms. #easing -> easing }
+]
+
+Anim class >> translateToX: x y: y ms: ms easing: easing [
+    <protocol: 'animation'>
+    "MAUI TranslateToAsync."
+    ^ #{ #kind -> #translateTo. #x -> x. #y -> y. #ms -> ms. #easing -> easing }
+]
+
+Anim class >> parallel: anims [
+    <protocol: 'animation'>
+    ^ #{ #kind -> #parallel. #anims -> anims }
+]
+
+Anim class >> sequence: anims [
+    <protocol: 'animation'>
+    ^ #{ #kind -> #sequence. #anims -> anims }
+]
+
+Anim class >> slideInFromRight [
+    <protocol: 'animation'>
+    "NavigationPage push — 320ms CubicEaseOut (Flyout host chrome)."
+    ^ #{ #kind -> #slideInFromRight. #ms -> 320. #easing -> #CubicOut }
+]
+
+Anim class >> slideInFromLeft [
+    <protocol: 'animation'>
+    "NavigationPage pop — leading-edge enter."
+    ^ #{ #kind -> #slideInFromLeft. #ms -> 320. #easing -> #CubicOut }
+]
+
+Anim class >> modalSlideUp [
+    <protocol: 'animation'>
+    "PushModalAsync — opaque full-height slide up (#to 0 → host Bounds.Height; no fade)."
+    ^ #{ #kind -> #slideUp. #to -> 0. #ms -> 320. #easing -> #CubicOut }
+]
+
+Anim class >> modalSlideDown [
+    <protocol: 'animation'>
+    "PopModalAsync — opaque full-height slide down (list stays under via stackBase:)."
+    ^ #{ #kind -> #slideDown. #to -> 0. #ms -> 320. #easing -> #CubicOut }
 ]

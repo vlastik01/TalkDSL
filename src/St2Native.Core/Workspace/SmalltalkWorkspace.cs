@@ -4,6 +4,7 @@ using St2Native.Core.Ast;
 using St2Native.Core.Emitters;
 using St2Native.Core.Interpreter;
 using St2Native.Core.Parsing;
+using St2Native.Core.Primitives;
 using St2Native.Core.Project;
 // NativeEmissionMode lives in Emitters.
 
@@ -19,8 +20,21 @@ public class SmalltalkWorkspace
     public ResolvedProjectSpec? LastResolvedSpec { get; private set; }
     public SelectorMapper Mapper { get; }
     public SmalltalkInterpreter Interpreter { get; }
+    public CanonicalPrimitiveCatalog PrimitiveCatalog => CanonicalPrimitiveCatalog.FromInteropConfig(Mapper.Config);
     public NativeEmissionMode EmissionMode { get; set; } = NativeEmissionMode.Existing;
+
+    /// <summary>
+    /// When <see cref="EmissionMode"/> is <see cref="NativeEmissionMode.Standalone"/>,
+    /// which Kotlin handoff shape to emit (MVU, ViewModel, or UDF reducer).
+    /// </summary>
+    public StandaloneArchitecture StandaloneArchitecture { get; set; } = StandaloneArchitecture.Mvu;
+
+    public IReadOnlyList<PrimitiveValidationDiagnostic> ValidatePrimitives()
+        => PrimitiveContractValidator.ValidateMethods(AllMethods, PrimitiveCatalog);
     private string _loadedSourceStamp = "";
+
+    /// <summary>A method was written and the interpreter reloaded. Live windows redraw from this.</summary>
+    public event Action? MethodsSaved;
 
     public SmalltalkWorkspace(string projectRoot)
     {
@@ -147,6 +161,9 @@ public class SmalltalkWorkspace
     }
 
     public void SaveMethodSource(MethodNode method, string newMethodSource)
+        => SaveMethodSource(method, newMethodSource, rebuildTargets: true);
+
+    public void SaveMethodSource(MethodNode method, string newMethodSource, bool rebuildTargets)
     {
         if (string.IsNullOrEmpty(method.FilePath) || !File.Exists(method.FilePath))
             return;
@@ -158,7 +175,36 @@ public class SmalltalkWorkspace
 
         File.WriteAllText(method.FilePath, updatedFileText);
         Reload();
-        RebuildAllTargets();
+        if (rebuildTargets)
+            RebuildAllTargets();
+        MethodsSaved?.Invoke();
+    }
+
+    /// <summary>
+    /// Write several methods, then reload once. Later offsets in a file are applied first
+    /// so earlier spans stay valid.
+    /// </summary>
+    public void SaveMethodSources(IReadOnlyList<(MethodNode Method, string Source)> updates, bool rebuildTargets = true)
+    {
+        foreach (var group in updates.GroupBy(u => u.Method.FilePath))
+        {
+            if (string.IsNullOrEmpty(group.Key) || !File.Exists(group.Key))
+                continue;
+            var text = File.ReadAllText(group.Key);
+            foreach (var update in group.OrderByDescending(u => u.Method.StartOffset))
+            {
+                if (update.Method.StartOffset < 0 || update.Method.EndOffset > text.Length ||
+                    update.Method.EndOffset < update.Method.StartOffset)
+                    continue;
+                text = text[..update.Method.StartOffset] + update.Source + text[update.Method.EndOffset..];
+            }
+            File.WriteAllText(group.Key, text);
+        }
+
+        Reload();
+        if (rebuildTargets)
+            RebuildAllTargets();
+        MethodsSaved?.Invoke();
     }
 
     public (bool Success, string? SavedClassName, string? Error) SaveClassDefinition(ClassNode cls, string newClassSource)
@@ -306,25 +352,91 @@ public class SmalltalkWorkspace
         var kotlinDir = Path.Combine(baseOut, "Kotlin");
         var csharpDir = Path.Combine(baseOut, "CSharp");
         var desktopDir = Path.Combine(baseOut, "CSharpDesktop");
+        // Projects.st #targets without #csharpDesktop = Native AOT / native only (no JIT .NET runtime host).
+        var emitDesktop = resolved?.Definition.Targets.Contains("csharpDesktop", StringComparer.Ordinal) ?? true;
 
         Directory.CreateDirectory(swiftDir);
         Directory.CreateDirectory(kotlinDir);
         Directory.CreateDirectory(csharpDir);
-        Directory.CreateDirectory(desktopDir);
+        if (emitDesktop)
+            Directory.CreateDirectory(desktopDir);
+        else if (Directory.Exists(desktopDir))
+            Directory.Delete(desktopDir, recursive: true);
 
-        var swiftEmitter = new SwiftEmitter(Mapper, EmissionMode);
-        var kotlinEmitter = new KotlinEmitter(Mapper, EmissionMode);
+        var swiftEmitter = new SwiftEmitter(Mapper, EmissionMode, StandaloneArchitecture);
+        var kotlinEmitter = new KotlinEmitter(Mapper, EmissionMode, StandaloneArchitecture);
         var csharpEmitter = new CSharpEmitter(Mapper, EmissionMode);
         var desktopEmitter = new CSharpDesktopEmitter(Mapper, EmissionMode);
+        var iosSwiftBridges = CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "iOS"), "*.swift", swiftDir);
+        CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "Windows"), "*.cs", csharpDir);
+        if (emitDesktop)
+            CopyPlatformSources(Path.Combine(ProjectRoot, "Platforms", "Windows"), "*.cs", desktopDir);
 
-        File.WriteAllText(Path.Combine(swiftDir, $"{outFolderName}.swift"), swiftEmitter.Emit(targetClasses, targetMethods, resolved));
-        File.WriteAllText(Path.Combine(swiftDir, "main.swift"), swiftEmitter.EmitMainSwift(targetClasses, resolved));
+        var swiftFiles = EmissionModeHelpers.IsStandalone(EmissionMode)
+            ? swiftEmitter.EmitFiles(targetClasses, targetMethods, resolved)
+            : Array.Empty<SwiftEmitFile>();
+        if (swiftFiles.Count > 0)
+        {
+            foreach (var stale in Directory.EnumerateFiles(swiftDir, "*.swift", SearchOption.AllDirectories))
+            {
+                try { File.Delete(stale); } catch { /* best-effort */ }
+            }
+            foreach (var file in swiftFiles)
+            {
+                var path = Path.Combine(swiftDir, file.RelativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, file.Contents);
+            }
+        }
+        else
+        {
+            File.WriteAllText(Path.Combine(swiftDir, $"{outFolderName}.swift"),
+                swiftEmitter.Emit(targetClasses, targetMethods, resolved));
+        }
+
+        var mainSwift = swiftEmitter.EmitMainSwift(targetClasses, resolved);
+        if (EmissionModeHelpers.IsStandalone(EmissionMode))
+            mainSwift = StandaloneSwiftBrand.Scrub(mainSwift, resolved?.Definition.Name);
+        File.WriteAllText(Path.Combine(swiftDir, "main.swift"), mainSwift);
         if (resolved is not null)
-            File.WriteAllText(Path.Combine(swiftDir, "Package.swift"), swiftEmitter.EmitPackageSwift(resolved, ProjectRoot, swiftDir));
+        {
+            File.WriteAllText(
+                Path.Combine(swiftDir, "Package.swift"),
+                swiftEmitter.EmitPackageSwift(
+                    resolved, ProjectRoot, swiftDir, iosSwiftBridges,
+                    standaloneMultiFile: swiftFiles.Count > 0));
+        }
 
-        var kotlinAppSource = kotlinEmitter.Emit(targetClasses, targetMethods, resolved);
-        File.WriteAllText(Path.Combine(kotlinDir, $"{outFolderName}.kt"), kotlinAppSource);
-        File.WriteAllText(Path.Combine(kotlinDir, "Main.kt"), kotlinEmitter.EmitMainKt(targetClasses, resolved));
+        var kotlinFiles = EmissionModeHelpers.IsStandalone(EmissionMode)
+            ? kotlinEmitter.EmitFiles(targetClasses, targetMethods, resolved)
+            : Array.Empty<KotlinEmitFile>();
+        var kotlinAppSource = kotlinFiles.Count > 0
+            ? StandaloneKotlinFileBundle.JoinForPreview(kotlinFiles)
+            : kotlinEmitter.Emit(targetClasses, targetMethods, resolved);
+
+        if (kotlinFiles.Count > 0)
+        {
+            // Clear prior monolith / stale splits so the package matches this emit.
+            foreach (var stale in Directory.EnumerateFiles(kotlinDir, "*.kt", SearchOption.AllDirectories))
+            {
+                try { File.Delete(stale); } catch { /* best-effort */ }
+            }
+            foreach (var file in kotlinFiles)
+            {
+                var path = Path.Combine(kotlinDir, file.RelativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, file.Contents);
+            }
+        }
+        else
+        {
+            File.WriteAllText(Path.Combine(kotlinDir, $"{outFolderName}.kt"), kotlinAppSource);
+        }
+
+        var mainKt = kotlinEmitter.EmitMainKt(targetClasses, resolved);
+        if (EmissionModeHelpers.IsStandalone(EmissionMode))
+            mainKt = StandaloneKotlinBrand.Scrub(mainKt, resolved?.Definition.Name);
+        File.WriteAllText(Path.Combine(kotlinDir, "Main.kt"), mainKt);
         if (resolved is not null)
         {
             File.WriteAllText(Path.Combine(kotlinDir, "build.gradle.kts"), kotlinEmitter.EmitBuildGradleKts(resolved, ProjectRoot, kotlinDir));
@@ -333,37 +445,263 @@ public class SmalltalkWorkspace
 
         var kotlinAndroidDir = Path.Combine(baseOut, "KotlinAndroid");
         Directory.CreateDirectory(kotlinAndroidDir);
-        KotlinAndroidEmitter.WriteProject(kotlinAndroidDir, kotlinAppSource, targetClasses, resolved);
+        KotlinAndroidEmitter.WriteProject(
+            kotlinAndroidDir,
+            kotlinAppSource,
+            targetClasses,
+            resolved,
+            EmissionMode,
+            StandaloneArchitecture,
+            kotlinFiles);
+        CopyAndroidPlatformArtifacts(kotlinAndroidDir);
 
         // iOS device host scaffold (Xcode project generated next to shared Swift sources).
         var swiftIosDir = Path.Combine(baseOut, "SwiftIOS");
         Directory.CreateDirectory(swiftIosDir);
+        var assetsRootDir = Path.Combine(ProjectRoot, "Assets");
+        var webAssetSubdirs = Directory.Exists(assetsRootDir)
+            ? Directory.GetDirectories(assetsRootDir)
+                .Where(d => !Path.GetFileName(d).StartsWith(".", StringComparison.Ordinal))
+                .ToList()
+            : new List<string>();
+        var iosFonts = resolved?.ResolvedAssets
+            .Where(asset => asset.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase)
+                            || asset.EndsWith(".otf", StringComparison.OrdinalIgnoreCase))
+            .Select(asset => Path.Combine(ProjectRoot, "Assets", asset))
+            .Where(File.Exists)
+            .ToList();
         SwiftIosEmitter.WriteProject(
             swiftIosDir,
             Path.Combine(swiftDir, $"{outFolderName}.swift"),
             Path.Combine(swiftDir, "main.swift"),
             outFolderName,
-            resolved);
+            resolved,
+            iosSwiftBridges.Select(name => Path.Combine(swiftDir, name)).ToList(),
+            iosFonts,
+            webAssetSubdirs,
+            Directory.Exists(assetsRootDir)
+                ? Directory.GetFiles(assetsRootDir).Where(IsVideoAsset).ToList()
+                : null);
 
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.g.cs"), csharpEmitter.Emit(targetClasses, targetMethods, resolved));
         File.WriteAllText(Path.Combine(csharpDir, $"{outFolderName}.csproj"), csharpEmitter.EmitCsproj(resolved));
         File.WriteAllText(Path.Combine(csharpDir, "Program.cs"), csharpEmitter.EmitProgramCs(targetClasses, resolved));
 
-        File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.g.cs"), desktopEmitter.Emit(targetClasses, targetMethods, resolved));
-        File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.csproj"), desktopEmitter.EmitCsproj(resolved));
-        File.WriteAllText(Path.Combine(desktopDir, "TalkDSLDesktopRuntime.cs"), desktopEmitter.EmitDesktopRuntime(targetClasses, resolved));
+        if (emitDesktop)
+        {
+            File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.g.cs"), desktopEmitter.Emit(targetClasses, targetMethods, resolved));
+            File.WriteAllText(Path.Combine(desktopDir, $"{outFolderName}.csproj"), desktopEmitter.EmitCsproj(resolved));
+            File.WriteAllText(Path.Combine(desktopDir, "TalkDSLDesktopRuntime.cs"), desktopEmitter.EmitDesktopRuntime(targetClasses, resolved));
+        }
 
         if (resolved is not null && resolved.ResolvedAssets.Count > 0)
         {
             var assetsSrcDir = Path.Combine(ProjectRoot, "Assets");
             var assetsDestDir = Path.Combine(baseOut, "Resources");
             Directory.CreateDirectory(assetsDestDir);
+            var drawableDir = Path.Combine(kotlinAndroidDir, "app", "src", "main", "res", "drawable");
+            var fontDir = Path.Combine(kotlinAndroidDir, "app", "src", "main", "res", "font");
+            Directory.CreateDirectory(drawableDir);
+            Directory.CreateDirectory(fontDir);
+            foreach (var stale in Directory.GetFiles(drawableDir))
+            {
+                if (!IsAndroidDrawableExtension(Path.GetExtension(stale)) ||
+                    !IsValidAndroidResourceName(Path.GetFileNameWithoutExtension(stale)))
+                    File.Delete(stale);
+            }
             foreach (var asset in resolved.ResolvedAssets)
             {
                 var srcFile = Path.Combine(assetsSrcDir, asset);
-                if (File.Exists(srcFile))
-                    File.Copy(srcFile, Path.Combine(assetsDestDir, asset), overwrite: true);
+                if (!File.Exists(srcFile))
+                    continue;
+                File.Copy(srcFile, Path.Combine(assetsDestDir, asset), overwrite: true);
+                var leaf = Path.GetFileNameWithoutExtension(asset) ?? "asset";
+                var ext = Path.GetExtension(asset);
+                if (IsAndroidDrawableExtension(ext))
+                {
+                    // Android drawable names: lowercase [a-z0-9_].
+                    var drawableName = string.Concat(
+                        leaf.ToLowerInvariant()
+                            .Select(ch => char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_'))
+                        + ext.ToLowerInvariant();
+                    if (IsValidAndroidResourceName(Path.GetFileNameWithoutExtension(drawableName)))
+                        File.Copy(srcFile, Path.Combine(drawableDir, drawableName), overwrite: true);
+                }
+                else if (ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase)
+                         || ext.Equals(".otf", StringComparison.OrdinalIgnoreCase))
+                {
+                    // res/font names are lowercase letters and digits. Hyphens are stripped so
+                    // Nunito-SemiBold and NunitoSemiBold resolve to the same file.
+                    var fontName = new string(leaf.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+                    if (fontName.Length == 0 || !char.IsLetter(fontName[0]))
+                        fontName = "font" + fontName;
+                    File.Copy(srcFile, Path.Combine(fontDir, fontName + ext.ToLowerInvariant()), overwrite: true);
+                    // CourierPrime-Regular is requested as CourierPrime, not courierprimeregular.
+                    if (fontName.EndsWith("regular", StringComparison.Ordinal) && fontName.Length > "regular".Length)
+                    {
+                        var alias = fontName[..^"regular".Length];
+                        if (alias.Length > 0 && char.IsLetter(alias[0]))
+                            File.Copy(srcFile, Path.Combine(fontDir, alias + ext.ToLowerInvariant()), overwrite: true);
+                    }
+                }
             }
+
+            // MAUI AddFont("MaterialIconsRound-Regular.otf", "MaterialIcons") → res/font/materialicons.otf
+            // so Compose talkdslFontFamily("MaterialIcons") does not fall back to Default (blank PUA glyphs).
+            ApplyAndroidFontAliases(assetsSrcDir, fontDir);
+        }
+
+        // Copy subdirectory web/WASM asset bundles (e.g. Assets/blazor/**) to Android assets/,
+        // Desktop Assets/, and Resources/ so `WebView source: 'asset://blazor/index.html'` runs offline.
+        if (webAssetSubdirs.Count > 0)
+        {
+            var androidAssetsRoot = Path.Combine(kotlinAndroidDir, "app", "src", "main", "assets");
+            var desktopAssetsRoot = Path.Combine(desktopDir, "Assets");
+            var resourcesRoot = Path.Combine(baseOut, "Resources");
+            foreach (var subDir in webAssetSubdirs)
+            {
+                var bucket = Path.GetFileName(subDir);
+                CopyAssetDirectoryClean(subDir, Path.Combine(androidAssetsRoot, bucket));
+                if (emitDesktop)
+                    CopyAssetDirectoryClean(subDir, Path.Combine(desktopAssetsRoot, bucket));
+                CopyAssetDirectoryClean(subDir, Path.Combine(resourcesRoot, bucket));
+            }
+        }
+
+        // HOST_PARITY: VideoPlayback — Video source: 'AppleVideo.mp4' plays from Android assets/.
+        if (Directory.Exists(assetsRootDir))
+        {
+            var androidAssetsRoot = Path.Combine(kotlinAndroidDir, "app", "src", "main", "assets");
+            foreach (var clip in Directory.GetFiles(assetsRootDir).Where(IsVideoAsset))
+            {
+                Directory.CreateDirectory(androidAssetsRoot);
+                File.Copy(clip, Path.Combine(androidAssetsRoot, Path.GetFileName(clip)), overwrite: true);
+            }
+        }
+    }
+
+    private static bool IsVideoAsset(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".mp4" or ".m4v" or ".mov";
+
+    private static void CopyAssetDirectoryClean(string sourceDir, string destDir)
+    {
+        if (Directory.Exists(destDir))
+            Directory.Delete(destDir, recursive: true);
+        CopyAssetDirectoryRecursive(sourceDir, destDir);
+    }
+
+    private static void CopyAssetDirectoryRecursive(string sourceDir, string destDir)
+    {
+        Directory.CreateDirectory(destDir);
+        foreach (var file in Directory.GetFiles(sourceDir))
+            File.Copy(file, Path.Combine(destDir, Path.GetFileName(file)), overwrite: true);
+        foreach (var sub in Directory.GetDirectories(sourceDir))
+            CopyAssetDirectoryRecursive(sub, Path.Combine(destDir, Path.GetFileName(sub)));
+    }
+
+    private static void ApplyAndroidFontAliases(string assetsSrcDir, string fontDir)
+    {
+        var aliasPath = Path.Combine(assetsSrcDir, "font-aliases.txt");
+        if (!File.Exists(aliasPath) || !Directory.Exists(fontDir))
+            return;
+        foreach (var raw in File.ReadAllLines(aliasPath))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#') || line.StartsWith("//", StringComparison.Ordinal))
+                continue;
+            var eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+            var alias = line[..eq].Trim();
+            var leaf = Path.GetFileNameWithoutExtension(line[(eq + 1)..].Trim());
+            if (string.IsNullOrWhiteSpace(alias) || string.IsNullOrWhiteSpace(leaf))
+                continue;
+            var destName = new string(alias.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+            if (destName.Length == 0 || !char.IsLetter(destName[0]))
+                continue;
+            string? src = Directory.EnumerateFiles(assetsSrcDir)
+                .FirstOrDefault(f =>
+                    Path.GetFileNameWithoutExtension(f).Equals(leaf, StringComparison.OrdinalIgnoreCase));
+            if (src is null)
+            {
+                src = Directory.EnumerateFiles(fontDir)
+                    .FirstOrDefault(f =>
+                    {
+                        var n = Path.GetFileNameWithoutExtension(f);
+                        var compactLeaf = new string(leaf.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+                        return n.Equals(compactLeaf, StringComparison.OrdinalIgnoreCase);
+                    });
+            }
+            if (src is null) continue;
+            var ext = Path.GetExtension(src);
+            if (string.IsNullOrWhiteSpace(ext)) ext = ".ttf";
+            File.Copy(src, Path.Combine(fontDir, destName + ext.ToLowerInvariant()), overwrite: true);
+        }
+    }
+
+    private static readonly HashSet<string> JavaKeywords = new(StringComparer.Ordinal)
+    {
+        "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",
+        "continue", "default", "do", "double", "else", "enum", "extends", "final", "finally", "float",
+        "for", "goto", "if", "implements", "import", "instanceof", "int", "interface", "long", "native",
+        "new", "package", "private", "protected", "public", "return", "short", "static", "strictfp",
+        "super", "switch", "synchronized", "this", "throw", "throws", "transient", "try", "void",
+        "volatile", "while", "true", "false", "null"
+    };
+
+    /// <summary>aapt rejects resource names that are Java keywords or don't start with a letter.</summary>
+    private static bool IsValidAndroidResourceName(string name) =>
+        name.Length > 0 && char.IsAsciiLetterLower(name[0]) && !JavaKeywords.Contains(name);
+
+    private static bool IsAndroidDrawableExtension(string ext) =>
+        ext.Equals(".png", StringComparison.OrdinalIgnoreCase)
+        || ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)
+        || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase)
+        || ext.Equals(".webp", StringComparison.OrdinalIgnoreCase)
+        || ext.Equals(".gif", StringComparison.OrdinalIgnoreCase)
+        || ext.Equals(".xml", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Copies platform bridge sources (Swift / C#) into a generated target directory.
+    /// Returns the copied file names.
+    /// </summary>
+    private static List<string> CopyPlatformSources(string platformDir, string pattern, string destDir)
+    {
+        var names = new List<string>();
+        if (!Directory.Exists(platformDir))
+            return names;
+        Directory.CreateDirectory(destDir);
+        foreach (var src in Directory.EnumerateFiles(platformDir, pattern, SearchOption.TopDirectoryOnly))
+        {
+            var name = Path.GetFileName(src);
+            File.Copy(src, Path.Combine(destDir, name), overwrite: true);
+            names.Add(name);
+        }
+        return names;
+    }
+
+    /// <summary>
+    /// Copies Platforms/Android libs (*.aar/*.jar) and extra *.kt bridges into KotlinAndroid.
+    /// </summary>
+    private void CopyAndroidPlatformArtifacts(string kotlinAndroidDir)
+    {
+        var androidPlatformDir = Path.Combine(ProjectRoot, "Platforms", "Android");
+        if (!Directory.Exists(androidPlatformDir))
+            return;
+
+        var libsDest = Path.Combine(kotlinAndroidDir, "app", "libs");
+        Directory.CreateDirectory(libsDest);
+        foreach (var lib in Directory.EnumerateFiles(androidPlatformDir, "*.*", SearchOption.AllDirectories)
+                     .Where(f => f.EndsWith(".aar", StringComparison.OrdinalIgnoreCase)
+                                 || f.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)))
+        {
+            File.Copy(lib, Path.Combine(libsDest, Path.GetFileName(lib)), overwrite: true);
+        }
+
+        var srcDest = Path.Combine(kotlinAndroidDir, "app", "src", "main", "java", "com", "talkdsl", "generated");
+        Directory.CreateDirectory(srcDest);
+        foreach (var kt in Directory.EnumerateFiles(androidPlatformDir, "*.kt", SearchOption.TopDirectoryOnly))
+        {
+            File.Copy(kt, Path.Combine(srcDest, Path.GetFileName(kt)), overwrite: true);
         }
     }
 
@@ -372,7 +710,7 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
-        return new SwiftEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
+        return new SwiftEmitter(Mapper, EmissionMode, StandaloneArchitecture).Emit(cls, mth, resolved);
     }
 
     public string EmitKotlin()
@@ -380,7 +718,7 @@ public class SmalltalkWorkspace
         var resolved = RefreshResolvedProject();
         var cls = resolved?.Classes ?? Classes.Where(c => c.SuperclassName != "TalkDSLProject").ToList();
         var mth = resolved?.Methods ?? AllMethods;
-        return new KotlinEmitter(Mapper, EmissionMode).Emit(cls, mth, resolved);
+        return new KotlinEmitter(Mapper, EmissionMode, StandaloneArchitecture).Emit(cls, mth, resolved);
     }
 
     public string EmitCSharp()

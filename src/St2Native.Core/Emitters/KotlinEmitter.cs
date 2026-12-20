@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using St2Native.Core.Ast;
 using St2Native.Core.Parsing;
+using St2Native.Core.Primitives;
 using St2Native.Core.Project;
 using St2Native.Core.Workspace;
 
@@ -12,22 +13,35 @@ public class KotlinEmitter
 {
     private readonly SelectorMapper _mapper;
     private readonly NativeEmissionMode _mode;
+    private readonly StandaloneArchitecture _standaloneArch;
+    private IReadOnlyList<string>? _releaseMessages;
+    private HashSet<string>? _payloadMessageNames;
+    private Dictionary<string, StandaloneMvuAnalyzer.AppShape>? _standaloneShapes;
 
     private static readonly HashSet<string> WidgetPropSelectors = new(StringComparer.Ordinal)
     {
         "spacing:", "padding:", "margin:", "backgroundColor:", "foregroundColor:", "color:",
-        "cornerRadius:", "width:", "height:", "opacity:", "alignment:",
-        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "focusBorderColor:",
+        "cornerRadius:", "width:", "height:", "opacity:", "alignment:", "visible:",
+        "text:", "fontSize:", "onTap:", "onSelect:", "items:", "selectedItem:", "placeholder:", "isOn:", "onChange:", "onSubmit:", "selectAllOnFocus:", "borderColor:", "borderThickness:", "focusBorderColor:", "focusBackgroundColor:", "focusForegroundColor:", "focusPlaceholderColor:",
+        "stroke:", "strokeThickness:",
         "source:", "minLength:", "elevation:", "orientation:", "breakpoint:",
         "isOpen:", "paneWidth:", "onDismiss:",
         "dock:", "lastChildFill:", "horizontalSpacing:", "verticalSpacing:",
+        "equalChildren:", "userAppTheme:",
+        "fontFamily:", "verticalAlignment:", "placeholderColor:", "rowWeight:", "tintColor:",
+        "column:", "columns:", "columnWidths:", "aspect:", "characterSpacing:", "progress:",
         "animateOnTap:", "animateOnFocus:", "animateOnBlur:", "animate:", "animationKey:",
-        "wrap:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:"
+        "wrap:", "maxWidth:", "onFocus:", "onBlur:", "shadowColor:", "shadowOpacity:", "shadowRadius:", "shadowOffset:",
+        // DockPanel stretch — was falling through to reflective ssSend.
+        "fillHeight:", "fillWidth:",
+        // BugBoard (BugSweeper) — remigrate: BuiltInClassCatalog + BundledResolvedGaps/BugBoard.md
+        "rows:", "cols:", "bugs:", "boardKey:", "boardGeneration:",
+        "onFlagged:", "onStarted:", "onEnded:"
     };
 
     private static readonly HashSet<string> WidgetFlagSelectors = new(StringComparer.Ordinal)
     {
-        "bold", "italic", "aspectFit"
+        "bold", "italic", "aspectFit", "searchBar", "fillHeight", "fillWidth"
     };
 
     private static readonly HashSet<string> KotlinKeywords = new(StringComparer.Ordinal)
@@ -38,14 +52,181 @@ public class KotlinEmitter
         "var", "when", "while"
     };
 
-    public KotlinEmitter(SelectorMapper mapper, NativeEmissionMode mode = NativeEmissionMode.Existing)
+    public KotlinEmitter(
+        SelectorMapper mapper,
+        NativeEmissionMode mode = NativeEmissionMode.Existing,
+        StandaloneArchitecture standaloneArch = StandaloneArchitecture.Mvu)
     {
         _mapper = mapper;
         _mode = mode;
+        _standaloneArch = standaloneArch;
     }
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
     {
+        if (EmissionModeHelpers.IsStandalone(_mode))
+            return StandaloneKotlinFileBundle.JoinForPreview(EmitFiles(classes, methods, spec));
+        return EmitMonolith(classes, methods, spec);
+    }
+
+    /// <summary>
+    /// Standalone multi-file package. Empty when not in <see cref="NativeEmissionMode.Standalone"/>.
+    /// </summary>
+    public IReadOnlyList<KotlinEmitFile> EmitFiles(
+        IReadOnlyList<ClassNode> classes,
+        IReadOnlyList<MethodNode> methods,
+        ResolvedProjectSpec? spec = null)
+    {
+        if (!EmissionModeHelpers.IsStandalone(_mode))
+            return Array.Empty<KotlinEmitFile>();
+
+        var primitiveCatalog = CanonicalPrimitiveCatalog.FromInteropConfig(_mapper.Config);
+        PrimitiveContractValidator.ValidateOrThrow(methods, primitiveCatalog);
+        _standaloneShapes = StandaloneMvuAnalyzer.AnalyzeAll(classes, methods);
+        _releaseMessages = ReleaseMessageCatalog.Collect(methods);
+
+        var libs = spec?.RequiredLibraries ?? _mapper.Config.Libraries;
+        var libImports = libs.Where(l => l.Kind == "kmp-gradle").SelectMany(l => l.Imports)
+            .Distinct(StringComparer.Ordinal).ToList();
+        var hasOfflineSyncImport = libImports.Any(i =>
+            i.Equals("com.talkdsl.sync.OfflineSyncEngine", StringComparison.Ordinal) ||
+            i.EndsWith(".OfflineSyncEngine", StringComparison.Ordinal));
+        var projectName = spec?.Definition.Name;
+        var files = new List<KotlinEmitFile>();
+
+        // Runtime.kt
+        {
+            var sb = new StringBuilder();
+            AppendPackageAndImports(sb, compose: true, viewModel: false, libImports, hasOfflineSyncImport, runtimeImports: true);
+            EmitKotlinRuntime(sb, includeFallbackOfflineSyncEngine: !hasOfflineSyncImport, standaloneCompose: true);
+            AppIrPrimitiveLoweringEmitter.EmitKotlin(sb, primitiveCatalog);
+            files.Add(ScrubFile("Runtime.kt", sb, projectName));
+        }
+
+        // Msg — public for MVU/UDF; internal-only bridge for ViewModel (not a handoff type).
+        var hasMsg = false;
+        _payloadMessageNames = new HashSet<string>(StringComparer.Ordinal);
+        if (_standaloneShapes.Count > 0)
+        {
+            var merged = StandaloneKotlinEmit.MergedMessages(_standaloneShapes.Values);
+            hasMsg = merged.Count > 0;
+            foreach (var msg in merged.Where(m => m.PayloadFields.Count > 0))
+                _payloadMessageNames.Add(msg.Name);
+            if (merged.Count > 0)
+            {
+                var viewModelHidesMsg = _standaloneArch == StandaloneArchitecture.ViewModel;
+                var sb = new StringBuilder();
+                AppendPackageAndImports(sb, compose: false, viewModel: false, libImports: null, hasOfflineSyncImport: false);
+                StandaloneKotlinEmit.EmitMsg(sb, merged, internalApi: viewModelHidesMsg);
+                var msgPath = viewModelHidesMsg ? "internal/Msg.kt" : "Msg.kt";
+                files.Add(ScrubFile(msgPath, sb, projectName));
+            }
+        }
+
+        // model/<App>Model.kt
+        foreach (var shape in _standaloneShapes.Values.OrderBy(s => s.ClassName, StringComparer.Ordinal))
+        {
+            var sb = new StringBuilder();
+            AppendPackageAndImports(sb, compose: false, viewModel: false, libImports: null, hasOfflineSyncImport: false);
+            StandaloneKotlinEmit.EmitModel(sb, shape);
+            files.Add(ScrubFile(
+                $"model/{StandaloneMvuAnalyzer.ModelTypeName(shape.ClassName)}.kt", sb, projectName));
+        }
+
+        var workspaceClassNames = classes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var filteredClasses = classes
+            .Where(c => c.Platform is not (TargetPlatform.iOS or TargetPlatform.macOS or TargetPlatform.Windows))
+            .ToList();
+
+        foreach (var cls in filteredClasses)
+        {
+            var needsCompose = cls.SuperclassName == "SmalltalkMVUApp";
+            var sb = new StringBuilder();
+            AppendPackageAndImports(sb, compose: needsCompose, viewModel: false, libImports, hasOfflineSyncImport);
+            EmitOneClass(sb, classes, methods, cls, workspaceClassNames);
+            files.Add(ScrubFile($"{cls.Name}.kt", sb, projectName));
+        }
+
+        if (StandaloneArchitectureHelpers.UsesViewModelHost(_standaloneArch))
+        {
+            foreach (var shape in _standaloneShapes.Values.OrderBy(s => s.ClassName, StringComparer.Ordinal))
+            {
+                var sb = new StringBuilder();
+                AppendPackageAndImports(sb, compose: true, viewModel: true, libImports: null, hasOfflineSyncImport: false);
+                sb.AppendLine(_standaloneArch == StandaloneArchitecture.ViewModel
+                    ? "// Architecture: ViewModel + StateFlow (team choice)"
+                    : "// Architecture: UDF reducer + ViewModel.dispatch (team choice)");
+                sb.AppendLine();
+                StandaloneKotlinArchEmit.EmitOneApp(sb, shape, methods, _standaloneArch, hasMsg);
+                files.Add(ScrubFile($"{shape.ClassName}ViewModel.kt", sb, projectName));
+            }
+        }
+
+        return files;
+    }
+
+    private static KotlinEmitFile ScrubFile(string relativePath, StringBuilder sb, string? projectName)
+        => new(relativePath.Replace('\\', '/'), StandaloneKotlinBrand.Scrub(sb.ToString(), projectName));
+
+    private void AppendPackageAndImports(
+        StringBuilder sb,
+        bool compose,
+        bool viewModel,
+        IReadOnlyList<string>? libImports,
+        bool hasOfflineSyncImport,
+        bool runtimeImports = false)
+    {
+        sb.AppendLine("package com.talkdsl.generated");
+        sb.AppendLine();
+        if (runtimeImports)
+        {
+            sb.AppendLine("import java.net.URI");
+            sb.AppendLine("import java.net.http.HttpClient");
+            sb.AppendLine("import java.net.http.HttpRequest");
+            sb.AppendLine("import java.net.http.HttpResponse");
+            sb.AppendLine("import java.time.Duration");
+            sb.AppendLine("import java.util.UUID");
+            sb.AppendLine("import java.util.concurrent.CancellationException");
+            sb.AppendLine("import java.util.concurrent.CompletableFuture");
+            sb.AppendLine("import java.util.concurrent.CompletionException");
+            sb.AppendLine("import java.util.concurrent.ConcurrentHashMap");
+            sb.AppendLine("import java.util.concurrent.Executors");
+            sb.AppendLine("import java.util.concurrent.ScheduledExecutorService");
+            sb.AppendLine("import java.util.concurrent.TimeUnit");
+            sb.AppendLine("import java.util.concurrent.atomic.AtomicBoolean");
+        }
+        if (compose)
+        {
+            sb.AppendLine("import androidx.compose.foundation.clickable");
+            sb.AppendLine("import androidx.compose.foundation.layout.Arrangement");
+            sb.AppendLine("import androidx.compose.foundation.layout.Column");
+            sb.AppendLine("import androidx.compose.foundation.layout.Row");
+            sb.AppendLine("import androidx.compose.foundation.layout.padding");
+            sb.AppendLine("import androidx.compose.material3.Button");
+            sb.AppendLine("import androidx.compose.material3.Text");
+            sb.AppendLine("import androidx.compose.runtime.Composable");
+            sb.AppendLine("import androidx.compose.ui.Modifier");
+            sb.AppendLine("import androidx.compose.ui.text.font.FontWeight");
+            sb.AppendLine("import androidx.compose.ui.unit.dp");
+            sb.AppendLine("import androidx.compose.ui.unit.sp");
+        }
+        if (viewModel)
+            StandaloneKotlinArchEmit.EmitImports(sb, _standaloneArch);
+        if (libImports is not null)
+        {
+            foreach (var imp in libImports)
+                sb.AppendLine($"import {imp}");
+        }
+        else if (hasOfflineSyncImport)
+            sb.AppendLine("import com.talkdsl.sync.OfflineSyncEngine");
+        sb.AppendLine();
+    }
+
+    private string EmitMonolith(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec)
+    {
+        var primitiveCatalog = CanonicalPrimitiveCatalog.FromInteropConfig(_mapper.Config);
+        PrimitiveContractValidator.ValidateOrThrow(methods, primitiveCatalog);
+
         var sb = new StringBuilder();
         if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
         {
@@ -69,6 +250,21 @@ public class KotlinEmitter
         sb.AppendLine("import java.util.concurrent.ScheduledExecutorService");
         sb.AppendLine("import java.util.concurrent.TimeUnit");
         sb.AppendLine("import java.util.concurrent.atomic.AtomicBoolean");
+        if (EmissionModeHelpers.ShouldEmitComposeViews(_mode))
+        {
+            sb.AppendLine("import androidx.compose.foundation.clickable");
+            sb.AppendLine("import androidx.compose.foundation.layout.Arrangement");
+            sb.AppendLine("import androidx.compose.foundation.layout.Column");
+            sb.AppendLine("import androidx.compose.foundation.layout.Row");
+            sb.AppendLine("import androidx.compose.foundation.layout.padding");
+            sb.AppendLine("import androidx.compose.material3.Button");
+            sb.AppendLine("import androidx.compose.material3.Text");
+            sb.AppendLine("import androidx.compose.runtime.Composable");
+            sb.AppendLine("import androidx.compose.ui.Modifier");
+            sb.AppendLine("import androidx.compose.ui.text.font.FontWeight");
+            sb.AppendLine("import androidx.compose.ui.unit.dp");
+            sb.AppendLine("import androidx.compose.ui.unit.sp");
+        }
         sb.AppendLine();
 
         var libs = spec?.RequiredLibraries ?? _mapper.Config.Libraries;
@@ -87,7 +283,27 @@ public class KotlinEmitter
             i.Equals("com.talkdsl.sync.OfflineSyncEngine", StringComparison.Ordinal) ||
             i.EndsWith(".OfflineSyncEngine", StringComparison.Ordinal));
 
-        EmitKotlinRuntime(sb, includeFallbackOfflineSyncEngine: !hasOfflineSyncImport);
+        EmitKotlinRuntime(
+            sb,
+            includeFallbackOfflineSyncEngine: !hasOfflineSyncImport,
+            standaloneCompose: EmissionModeHelpers.ShouldEmitComposeViews(_mode));
+        AppIrPrimitiveLoweringEmitter.EmitKotlin(sb, primitiveCatalog);
+        _standaloneShapes = EmissionModeHelpers.ShouldEmitTypedMvu(_mode)
+            ? StandaloneMvuAnalyzer.AnalyzeAll(classes, methods)
+            : null;
+        _payloadMessageNames = _standaloneShapes is { Count: > 0 }
+            ? StandaloneKotlinEmit.MergedMessages(_standaloneShapes.Values)
+                .Where(m => m.PayloadFields.Count > 0)
+                .Select(m => m.Name)
+                .ToHashSet(StringComparer.Ordinal)
+            : null;
+        _releaseMessages = EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
+            ? ReleaseMessageCatalog.Collect(methods)
+            : null;
+        if (_standaloneShapes is not null && _standaloneShapes.Count > 0)
+            StandaloneKotlinEmit.EmitModelsAndMessages(sb, _standaloneShapes);
+        else if (_releaseMessages is not null)
+            ReleaseMessageCatalog.EmitKotlin(sb, _releaseMessages);
 
         var workspaceClassNames = classes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var filteredClasses = classes
@@ -95,52 +311,7 @@ public class KotlinEmitter
             .ToList();
 
         foreach (var cls in filteredClasses)
-        {
-            var baseType = cls.SuperclassName switch
-            {
-                "SmalltalkMVUApp" => "TalkDSLMVUApp",
-                "SmalltalkObject" or "" => "TalkDSLObject",
-                _ => cls.SuperclassName
-            };
-
-            if (EmissionModeHelpers.ShouldEmitSourceMaps(_mode))
-                sb.AppendLine($"// Source: {Path.GetFileName(cls.FilePath)}:{Math.Max(1, cls.StartLine)}");
-            sb.AppendLine($"open class {cls.Name} : {baseType}() {{");
-
-            var ivars = CollectAllInstanceVariables(classes, cls);
-            foreach (var ivar in cls.InstanceVariables)
-                sb.AppendLine($"    var {EscapeKotlinIdent(ivar)}: Any? = null");
-
-            var clsMethods = methods
-                .Where(m => m.ClassName == cls.Name &&
-                            m.Platform is TargetPlatform.Shared or TargetPlatform.Android)
-                .GroupBy(m => (m.Selector, m.IsClassSide))
-                .Select(g => g.FirstOrDefault(m => m.Platform == TargetPlatform.Android)
-                          ?? g.First())
-                .ToList();
-
-            var instanceMethods = clsMethods.Where(m => !m.IsClassSide).ToList();
-            var classSideMethods = clsMethods.Where(m => m.IsClassSide).ToList();
-
-            foreach (var m in instanceMethods)
-            {
-                EmitMethod(sb, classes, methods, cls, m, workspaceClassNames, ivars, indent: "    ", isCompanion: false);
-            }
-
-            if (classSideMethods.Count > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine("    companion object {");
-                foreach (var m in classSideMethods)
-                {
-                    EmitMethod(sb, classes, methods, cls, m, workspaceClassNames, ivars, indent: "        ", isCompanion: true);
-                }
-                sb.AppendLine("    }");
-            }
-
-            sb.AppendLine("}");
-            sb.AppendLine();
-        }
+            EmitOneClass(sb, classes, methods, cls, workspaceClassNames);
 
         if (EmissionModeHelpers.ShouldEmitInspectorHooks(_mode))
         {
@@ -189,6 +360,55 @@ object TalkDSLDevInspector {
         return sb.ToString();
     }
 
+    private void EmitOneClass(
+        StringBuilder sb,
+        IReadOnlyList<ClassNode> classes,
+        IReadOnlyList<MethodNode> methods,
+        ClassNode cls,
+        HashSet<string> workspaceClassNames)
+    {
+        var baseType = cls.SuperclassName switch
+        {
+            "SmalltalkMVUApp" => "TalkDSLMVUApp",
+            "SmalltalkObject" or "" => "TalkDSLObject",
+            _ => cls.SuperclassName
+        };
+
+        if (EmissionModeHelpers.ShouldEmitSourceMaps(_mode))
+            sb.AppendLine($"// Source: {Path.GetFileName(cls.FilePath)}:{Math.Max(1, cls.StartLine)}");
+        sb.AppendLine($"open class {cls.Name} : {baseType}() {{");
+
+        var ivars = CollectAllInstanceVariables(classes, cls);
+        foreach (var ivar in cls.InstanceVariables)
+            sb.AppendLine($"    var {EscapeKotlinIdent(ivar)}: Any? = null");
+
+        var clsMethods = methods
+            .Where(m => m.ClassName == cls.Name &&
+                        m.Platform is TargetPlatform.Shared or TargetPlatform.Android)
+            .GroupBy(m => (m.Selector, m.IsClassSide))
+            .Select(g => g.FirstOrDefault(m => m.Platform == TargetPlatform.Android)
+                      ?? g.First())
+            .ToList();
+
+        var instanceMethods = clsMethods.Where(m => !m.IsClassSide).ToList();
+        var classSideMethods = clsMethods.Where(m => m.IsClassSide).ToList();
+
+        foreach (var m in instanceMethods)
+            EmitMethod(sb, classes, methods, cls, m, workspaceClassNames, ivars, indent: "    ", isCompanion: false);
+
+        if (classSideMethods.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("    companion object {");
+            foreach (var m in classSideMethods)
+                EmitMethod(sb, classes, methods, cls, m, workspaceClassNames, ivars, indent: "        ", isCompanion: true);
+            sb.AppendLine("    }");
+        }
+
+        sb.AppendLine("}");
+        sb.AppendLine();
+    }
+
     private void EmitMethod(
         StringBuilder sb,
         IReadOnlyList<ClassNode> classes,
@@ -219,6 +439,43 @@ object TalkDSLDevInspector {
             return;
         }
 
+        StandaloneMvuAnalyzer.AppShape? shape = null;
+        _standaloneShapes?.TryGetValue(cls.Name, out shape);
+
+        // Standalone init → typed Model constructor (no map literal) when init is a pure literal dict.
+        if (EmissionModeHelpers.ShouldEmitTypedMvu(_mode)
+            && !isCompanion
+            && m.Selector == "init"
+            && shape is not null
+            && StandaloneMvuAnalyzer.HasSimpleLiteralInit(m.BodySource ?? ""))
+        {
+            sb.AppendLine($"{indent}{funMod} {methodName}(): Any? = {StandaloneKotlinEmit.EmitModelConstructor(shape)}");
+            return;
+        }
+
+        // Standalone view → @Composable when the cascade is supported.
+        if (EmissionModeHelpers.ShouldEmitComposeViews(_mode)
+            && !isCompanion
+            && m.Selector == "view:dispatch:"
+            && shape is not null)
+        {
+            var composeBody = StandaloneKotlinEmit.TryEmitComposeViewBody(m, shape);
+            if (composeBody is not null)
+            {
+                sb.AppendLine($"{indent}override fun usesComposeView(): Boolean = true");
+                sb.AppendLine();
+                sb.AppendLine($"{indent}@Composable");
+                sb.AppendLine($"{indent}override fun ComposeView(model: Any?, dispatch: Any?) {{");
+                foreach (var line in composeBody)
+                    sb.AppendLine($"{indent}    {line}");
+                sb.AppendLine($"{indent}}}");
+                sb.AppendLine();
+                // Keep a stub viewDispatch for the MVU store / non-Compose hosts.
+                sb.AppendLine($"{indent}{funMod} {methodName}({paramList}): Any? = TalkDSLWidget(\"VerticalStack\")");
+                return;
+            }
+        }
+
         sb.AppendLine($"{indent}{funMod} {methodName}({paramList}): Any? {{");
 
         var sourceName = string.IsNullOrEmpty(m.FilePath) ? "unknown.st" : Path.GetFileName(m.FilePath);
@@ -246,7 +503,10 @@ object TalkDSLDevInspector {
             sourceName,
             m.StartLine,
             m.BodySource,
-            _mode);
+            _mode,
+            _releaseMessages,
+            shape,
+            _payloadMessageNames);
 
         var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
         if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
@@ -652,10 +912,13 @@ object TalkDSLDevInspector {
         sb.AppendLine($"    val selectedApp = args.firstOrNull {{ !it.startsWith(\"--\") }} ?: \"{entryClass}\"");
         sb.AppendLine("    val smokeTest = args.contains(\"--smoke-test\") || args.contains(\"--headless\")");
         sb.AppendLine("    val inspectorHost = args.firstOrNull { it.startsWith(\"--inspector-host=\") }?.substringAfter(\"=\")");
-        sb.AppendLine("    if (!smokeTest) {");
-        sb.AppendLine("        // Emulator loopback to host is 10.0.2.2; override with --inspector-host= for device/LAN.");
-        sb.AppendLine("        TalkDSLDevInspector.connect(hostIp = inspectorHost ?: \"10.0.2.2\")");
-        sb.AppendLine("    }");
+        if (EmissionModeHelpers.ShouldEmitInspectorHooks(_mode))
+        {
+            sb.AppendLine("    if (!smokeTest) {");
+            sb.AppendLine("        // Emulator loopback to host is 10.0.2.2; override with --inspector-host= for device/LAN.");
+            sb.AppendLine("        TalkDSLDevInspector.connect(hostIp = inspectorHost ?: \"10.0.2.2\")");
+            sb.AppendLine("    }");
+        }
         sb.AppendLine("    if (smokeTest || GraphicsEnvironment.isHeadless() || ssCreateMvuApp(selectedApp) == null) {");
         sb.AppendLine("        ssRunSmokeTest(selectedApp)");
         sb.AppendLine("        return");
@@ -810,7 +1073,10 @@ object TalkDSLDevInspector {
     private static string EscapeKotlinIdent(string name)
         => KotlinKeywords.Contains(name) ? $"`{name}`" : name;
 
-    private static void EmitKotlinRuntime(StringBuilder sb, bool includeFallbackOfflineSyncEngine)
+    private static void EmitKotlinRuntime(
+        StringBuilder sb,
+        bool includeFallbackOfflineSyncEngine,
+        bool standaloneCompose = false)
     {
         sb.AppendLine("""
 // =========================================================================
@@ -821,37 +1087,144 @@ data class TalkDSLSymbol(val name: String) {
     override fun toString(): String = "#$name"
 }
 
+/** A Smalltalk class used as a value, so `page new` can construct it. */
+class TalkDSLClassRef(val name: String, val create: () -> Any?)
+
+interface TalkDSLMvuMsg {
+    val msgTag: String
+}
+
 open class TalkDSLObject {
     open fun yourself(): Any? = this
 }
-
+""");
+        if (standaloneCompose)
+        {
+            sb.AppendLine("""
 open class TalkDSLMVUApp : TalkDSLObject() {
     open fun init(): Any? = ssDict(emptyList())
     open fun updateModel(msg: Any?, model: Any?): Any? = model
     open fun viewDispatch(model: Any?, dispatch: Any?): Any? = TalkDSLWidget("VerticalStack")
     open fun subscriptions(model: Any?): Any? = TalkDSLSub.None
+    open fun usesComposeView(): Boolean = false
+    @Composable
+    open fun ComposeView(model: Any?, dispatch: Any?) {
+    }
 }
+""");
+        }
+        else
+        {
+            sb.AppendLine("""
+open class TalkDSLMVUApp : TalkDSLObject() {
+    open fun init(): Any? = ssDict(emptyList())
+    open fun updateModel(msg: Any?, model: Any?): Any? = model
+    open fun viewDispatch(model: Any?, dispatch: Any?): Any? = TalkDSLWidget("VerticalStack")
+    open fun subscriptions(model: Any?): Any? = TalkDSLSub.None
+    open fun usesComposeView(): Boolean = false
+    open fun ComposeView(model: Any?, dispatch: Any?) {
+    }
+}
+""");
+        }
 
+        sb.AppendLine("""
 class TalkDSLWidget(val kind: String) {
     val props: MutableMap<String, Any?> = linkedMapOf()
     val children: MutableList<TalkDSLWidget> = mutableListOf()
 
-    fun prop(key: String): Any? = props[key]
+    fun prop(key: String): Any? = ssResolveIdiomValue(props[key])
     fun stringProp(key: String, default: String = ""): String =
-        props[key]?.let { ssAsString(it) } ?: default
+        prop(key)?.let { ssAsString(it) } ?: default
     fun doubleProp(key: String, default: Double = 0.0): Double =
-        props[key]?.let { ssDouble(it) } ?: default
-    fun boolProp(key: String): Boolean = ssBool(props[key])
-    fun colorProp(key: String): TalkDSLColor? = ssColor(props[key])
+        prop(key)?.let { ssDouble(it) } ?: default
+    fun boolProp(key: String): Boolean = ssBool(prop(key))
+    fun colorProp(key: String): TalkDSLColor? = ssColor(prop(key))
 
     override fun toString(): String = "a $kind(children: ${children.size})"
 }
 
 data class TalkDSLColor(val argb: Long)
 
+/**
+ * Live Avalonia resolves `{AppThemeBinding Light=…, Dark=…}` via userAppTheme.
+ * Compose/Android set [isDark] from the root `userAppTheme:` prop so ssColor matches Live.
+ */
+object TalkDSLTheme {
+    @Volatile
+    var isDark: Boolean = false
+}
+
+/** MAUI DeviceIdiom.Phone is smallest width under 600dp. Android sets this before the tree is built. */
+object TalkDSLIdiom {
+    @Volatile
+    var isPhone: Boolean = false
+}
+
+/** HOST_PARITY: ScreenMetrics — Android TalkDSLRoot writes configuration size before view. */
+object TalkDSLScreen {
+    @Volatile var width: Int = 1024
+    @Volatile var height: Int = 768
+    @Volatile var orientation: String = "landscape"
+    @Volatile var sizeClass: String = "expanded"
+    @Volatile var platform: String = "Android"
+}
+
+fun ssResolveIdiomValue(value: Any?): Any? {
+    if (value !is String || !value.contains("OnIdiom", ignoreCase = true)) return value
+    val body = Regex("(?i)\\{\\s*OnIdiom\\s*(.*)\\}").find(value.trim().trim('\'', '"'))?.groupValues?.get(1)
+        ?: return value
+    val args = linkedMapOf<String, String>()
+    val named = Regex("(?i)(Phone|Tablet|Desktop|Default|TV|Watch)\\s*=\\s*('[^']*'|\"[^\"]*\"|\\{[^{}]*\\}|[^,\\s]+)")
+    for (match in named.findAll(body)) {
+        var picked = match.groupValues[2].trim()
+        if (picked.length >= 2 && ((picked.startsWith("'") && picked.endsWith("'")) || (picked.startsWith("\"") && picked.endsWith("\""))))
+            picked = picked.substring(1, picked.length - 1)
+        args[match.groupValues[1].lowercase()] = picked
+    }
+    val chosen = (if (TalkDSLIdiom.isPhone)
+        args["phone"] ?: args["default"] ?: args["desktop"]
+    else
+        args["desktop"] ?: args["default"] ?: args["tablet"] ?: args["phone"])
+        ?: return value
+    return when {
+        chosen.equals("true", ignoreCase = true) -> true
+        chosen.equals("false", ignoreCase = true) -> false
+        !chosen.contains(',') && !chosen.contains('*') && !chosen.contains(' ') ->
+            chosen.toDoubleOrNull() ?: chosen
+        else -> chosen
+    }
+}
+
+/** Pick Light/Dark/Default from MAUI AppThemeBinding markup (parity with AppThemeBindingResolver). */
+fun ssResolveAppThemeBinding(raw: String, isDark: Boolean = TalkDSLTheme.isDark): String {
+    val trimmed = raw.trim().trim('\'', '"')
+    // Use escaped Regex strings (not Kotlin raw strings) — this block is inside a C# raw string.
+    val marker = Regex("(?i)\\{\\s*(?:mct:)?AppThemeBinding\\s*(.*)\\}\\s*")
+    val m = marker.matchEntire(trimmed) ?: return trimmed
+    val body = m.groupValues.getOrNull(1) ?: return trimmed
+    val argRe = Regex("(?i)(Light|Dark|Default)\\s*=\\s*(\\{[^{}]*\\}|[^\\{\\},]+)")
+    var light: String? = null
+    var dark: String? = null
+    var def: String? = null
+    for (arg in argRe.findAll(body)) {
+        val name = arg.groupValues[1]
+        val value = arg.groupValues[2].trim()
+        when (name.lowercase()) {
+            "light" -> light = value
+            "dark" -> dark = value
+            "default" -> def = value
+        }
+    }
+    val picked = if (isDark) (dark ?: def ?: light) else (light ?: def ?: dark)
+    return picked?.trim()?.takeIf { it.isNotEmpty() } ?: trimmed
+}
+
 fun ssColor(value: Any?): TalkDSLColor? {
     if (value == null) return null
-    val raw = ((value as? TalkDSLSymbol)?.name ?: ssAsString(value)).trim()
+    var raw = ((value as? TalkDSLSymbol)?.name ?: ssAsString(value)).trim()
+    if (raw.contains("AppThemeBinding", ignoreCase = true))
+        raw = ssResolveAppThemeBinding(raw)
     return when (raw.lowercase()) {
         "blue" -> TalkDSLColor(0xFF007AFF)
         "red" -> TalkDSLColor(0xFFFF3B30)
@@ -1014,6 +1387,25 @@ class TalkDSLTask(val future: CompletableFuture<Any?>) {
     }
 }
 
+object TalkDSLLauncher {
+    fun openUrl(urlObj: Any?): TalkDSLTask {
+        val url = ssAsString(urlObj)
+        if (!Regex("^[A-Za-z][A-Za-z0-9+.-]*:.+").matches(url)) return TalkDSLTask.rejected("Invalid URL: $url")
+        return try {
+            val os = System.getProperty("os.name").orEmpty().lowercase()
+            val cmd = when {
+                os.contains("mac") -> listOf("open", url)
+                os.contains("win") -> listOf("rundll32", "url.dll,FileProtocolHandler", url)
+                else -> listOf("xdg-open", url)
+            }
+            ProcessBuilder(cmd).start()
+            TalkDSLTask.resolved(true)
+        } catch (ex: Throwable) {
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
+        }
+    }
+}
+
 object TalkDSLHttp {
     fun get(urlObj: Any?): TalkDSLTask {
         val url = ssAsString(urlObj)
@@ -1058,6 +1450,36 @@ object TalkDSLHttp {
             TalkDSLTask.rejected(ex.message ?: ex.toString())
         }
     }
+
+    fun post(urlObj: Any?, headersObj: Any?, bodyObj: Any?): TalkDSLTask {
+        val url = ssAsString(urlObj)
+        val body = ssAsString(bodyObj)
+        return try {
+            val builder = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(90))
+                .header("Content-Type", "application/json")
+            if (headersObj is Map<*, *>) {
+                for ((k, v) in headersObj) {
+                    val name = ssAsString(k)
+                    if (name.equals("Content-Type", ignoreCase = true)) continue
+                    builder.header(name, ssAsString(v))
+                }
+            }
+            val req = builder.POST(HttpRequest.BodyPublishers.ofString(body)).build()
+            val fut = TalkDSLAsyncPools.httpClient
+                .sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .thenApply<Any?> { resp ->
+                    if (resp.statusCode() >= 400) {
+                        throw TalkDSLTaskException("HTTP ${resp.statusCode()} ${resp.body()}")
+                    }
+                    resp.body()
+                }
+            TalkDSLTask(fut)
+        } catch (ex: Throwable) {
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
+        }
+    }
 }
 
 sealed class TalkDSLCmd {
@@ -1067,6 +1489,7 @@ sealed class TalkDSLCmd {
     data class Batch(val cmds: List<TalkDSLCmd>) : TalkDSLCmd()
     data class Cancel(val key: String) : TalkDSLCmd()
     data class Animate(val key: String) : TalkDSLCmd()
+    data class Swipe(val key: String, val position: Int) : TalkDSLCmd()
     data class RunTask(val task: TalkDSLTask, val key: String?, val onSuccess: Any?, val onError: Any?) : TalkDSLCmd()
     data class RunBlock(val work: Any?, val key: String?, val onSuccess: Any?, val onError: Any?) : TalkDSLCmd()
 
@@ -1082,6 +1505,33 @@ sealed class TalkDSLCmd {
         }
         fun cancel(key: Any?): TalkDSLCmd = Cancel(ssKeyString(key))
         fun animate(key: Any?): TalkDSLCmd = Animate(ssKeyString(key))
+        fun swipe(key: Any?, position: Any?): TalkDSLCmd = Swipe(ssKeyString(key), ssInt(position))
+    }
+}
+
+/**
+ * Host chrome for `Cmd animate:` — Compose/Live set [handler] to play `animationKey:` targets.
+ * Placed after TalkDSLCmd so Android HTTP rewrite (TalkDSLHttp → sealed class TalkDSLCmd) keeps it.
+ * Default is a no-op so JVM Swing targets stay quiet.
+ */
+object TalkDSLAnimateHook {
+    @Volatile
+    var handler: ((String) -> Unit)? = null
+
+    fun request(key: String) {
+        if (key.isBlank()) return
+        handler?.invoke(key)
+    }
+}
+
+/** Host chrome for `Cmd swipe:to:` — scrub keyed carousel like a finger swipe. */
+object TalkDSLSwipeHook {
+    @Volatile
+    var handler: ((String, Int) -> Unit)? = null
+
+    fun request(key: String, position: Int) {
+        if (key.isBlank()) return
+        handler?.invoke(key, position)
     }
 }
 
@@ -1191,10 +1641,19 @@ class TalkDSLMVUStore(private val app: TalkDSLMVUApp) {
             snapshotListeners = listeners.toList()
         }
         reconcileSubscriptions(nextSub)
-        for (listener in snapshotListeners) {
-            listener(snapshotModel, tree)
+        // Queue Cmd animate: before listeners flush the tree so AnimChrome can consume
+        // the pending key on the same frame (NavigationPage slide).
+        if (nextCmd is TalkDSLCmd.Animate) {
+            execute(nextCmd)
+            for (listener in snapshotListeners) {
+                listener(snapshotModel, tree)
+            }
+        } else {
+            for (listener in snapshotListeners) {
+                listener(snapshotModel, tree)
+            }
+            execute(nextCmd)
         }
-        execute(nextCmd)
     }
 
     fun reconcileSubscriptions(rawSub: Any?) {
@@ -1236,7 +1695,8 @@ class TalkDSLMVUStore(private val app: TalkDSLMVUApp) {
             is TalkDSLCmd.OfMsg -> TalkDSLAsyncPools.workers.submit { dispatch(cmd.msg) }
             is TalkDSLCmd.Batch -> cmd.cmds.forEach { execute(it) }
             is TalkDSLCmd.Cancel -> activeCmds.remove(cmd.key)?.invoke()
-            is TalkDSLCmd.Animate -> { /* host chrome; no-op unless platform wires animationKey */ }
+            is TalkDSLCmd.Animate -> TalkDSLAnimateHook.request(cmd.key)
+            is TalkDSLCmd.Swipe -> TalkDSLSwipeHook.request(cmd.key, cmd.position)
             is TalkDSLCmd.Delay -> {
                 val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
                 val cancelled = AtomicBoolean(false)
@@ -1394,6 +1854,57 @@ fun ssAt(collection: Any?, key: Any?): Any? {
     return null
 }
 
+fun ssAtPut(target: Any?, key: Any?, value: Any?): Any? {
+    val map = target as? MutableMap<Any?, Any?> ?: return value
+    map[ssKeyString(key)] = value
+    return value
+}
+
+fun ssNot(value: Any?): Boolean = !ssBool(value)
+
+fun ssIsEmpty(value: Any?): Boolean = when (value) {
+    null -> true
+    is String -> value.isEmpty()
+    is List<*> -> value.isEmpty()
+    is Map<*, *> -> value.isEmpty()
+    else -> false
+}
+
+fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
+    // No reflection. Emitters must lower app/class sends to direct Kotlin calls.
+    // ssSend remains only for builtins and TalkDSLWidget prop bags.
+    if (name == "not" && args.isEmpty()) return ssNot(target)
+    if (name == "isEmpty" && args.isEmpty()) return ssIsEmpty(target)
+    if (name == "to" && args.size == 1 && target is Number) {
+        val lo = ssInt(target)
+        val hi = ssInt(args[0])
+        return if (lo <= hi) (lo..hi).toList() else emptyList<Any?>()
+    }
+    if (name == "atRandom" && args.isEmpty() && target is List<*>) {
+        return if (target.isEmpty()) null else target[kotlin.random.Random.nextInt(target.size)]
+    }
+    if (name == "inGroupsOf" && args.size == 1 && target is List<*>) {
+        return ssInGroupsOf(target, args[0])
+    }
+    if (name == "new" && args.isEmpty() && target is TalkDSLClassRef) return target.create()
+    if (target is TalkDSLClassRef) {
+        // Class-side messages must emit as `Foo.bar()` — never reflect Companion.
+        return null
+    }
+    if (target == null) return null
+    // Widget cascades: `fillHeight: true` / bare `fillHeight` may still land here when not
+    // catalogued as widgetProp. Write the props map directly (no reflective dispatch).
+    if (target is TalkDSLWidget) {
+        when (args.size) {
+            0 -> target.props[name] = true
+            1 -> target.props[name] = args[0]
+            else -> return target
+        }
+        return target
+    }
+    error("ssSend(\"$name\") requires a direct call — reflection is not allowed")
+}
+
 fun ssAtPutImmutable(collection: Any?, key: Any?, value: Any?): Map<String, Any?> {
     val copy = linkedMapOf<String, Any?>()
     if (collection is Map<*, *>) {
@@ -1452,14 +1963,678 @@ fun ssBool(value: Any?): Boolean = value as? Boolean ?: false
 fun ssAsString(value: Any?): String = when (value) {
     null -> "nil"
     is String -> value
-    is TalkDSLSymbol -> value.toString()
+    // Live `StSymbol asString` returns the bare name — not `#name` (toString).
+    // Page ids like #page1 must compare equal to 'page1' in NavigationPage samples.
+    is TalkDSLSymbol -> value.name
     is Int -> value.toString()
-    is Double -> value.toString()
+    is Double -> if (value % 1.0 == 0.0 && value.isFinite()) value.toLong().toString() else value.toString()
     is Boolean -> if (value) "true" else "false"
     else -> value.toString()
 }
 
+/** BugSweeper timer label "m:ss" → next second (capped at 99:59). */
+fun ssBugTimerNextSecond(value: Any?): String {
+    val raw = ssAsString(value)
+    val parts = raw.split(':')
+    var total = 0
+    if (parts.size == 2) {
+        val m = parts[0].toIntOrNull() ?: 0
+        val s = parts[1].toIntOrNull() ?: 0
+        total = m * 60 + s
+    }
+    total = minOf(total + 1, 99 * 60 + 59)
+    return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
+}
+
 fun ssConcat(lhs: Any?, rhs: Any?): String = ssAsString(lhs) + ssAsString(rhs)
+
+fun ssAsLowercase(value: Any?): String = ssAsString(value).lowercase()
+
+/** Interpreter parity: Math.Round (half to even) / Floor / Ceiling / Abs / Sqrt on doubles. */
+fun ssNumRounded(value: Any?): Double = kotlin.math.round(ssDouble(value))
+fun ssNumTruncated(value: Any?): Double = kotlin.math.truncate(ssDouble(value))
+fun ssNumFloor(value: Any?): Double = kotlin.math.floor(ssDouble(value))
+fun ssNumCeiling(value: Any?): Double = kotlin.math.ceil(ssDouble(value))
+fun ssNumAbs(value: Any?): Double = kotlin.math.abs(ssDouble(value))
+fun ssNumNegated(value: Any?): Double = -ssDouble(value)
+fun ssNumSqrt(value: Any?): Double = kotlin.math.sqrt(ssDouble(value))
+
+/** MAUI NumericValidationBehavior / Double.TryParse. nil when the text is not a number. */
+fun ssTryParseFloat(value: Any?): Double? =
+    ssAsString(value).trim().toDoubleOrNull()
+
+/** MAUI StringFormat '{0:F1}'. */
+fun ssAsFixed1(value: Any?): String =
+    String.format(java.util.Locale.US, "%.1f", ssDouble(value))
+
+/** MAUI StringFormat '{0:F2}'. */
+fun ssAsFixed2(value: Any?): String =
+    String.format(java.util.Locale.US, "%.2f", ssDouble(value))
+
+fun ssAsFixed4(value: Any?): String =
+    String.format(java.util.Locale.US, "%.4f", ssDouble(value))
+
+fun ssAsScientific7(value: Any?): String =
+    String.format(java.util.Locale.US, "%.7E", ssDouble(value))
+
+fun ssAsGrouped0(value: Any?): String =
+    String.format(java.util.Locale.US, "%,.0f", ssDouble(value))
+
+fun ssAsCheckInTime(value: Any?): String {
+    val raw = ssAsString(value).trim()
+    if (raw.isEmpty()) return raw
+    val patterns = listOf("HH:mm:ss", "HH:mm", "H:mm:ss", "h:mm:ss a", "h:mm a")
+    for (pattern in patterns) {
+        val parsed = runCatching {
+            java.time.LocalTime.parse(raw, java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.US))
+        }.getOrNull()
+        if (parsed != null) {
+            val hour = parsed.hour
+            val minute = parsed.minute
+            val ampm = if (hour < 12) "AM" else "PM"
+            return String.format(java.util.Locale.US, "%02d:%02d %s", hour, minute, ampm)
+        }
+    }
+    return raw
+}
+
+fun ssAsServiceIcon(value: Any?): String = when (ssAsString(value).trim()) {
+    "Airport shuttle" -> "ic_airport_shutle.png"
+    "Bath", "Shared bath" -> "ic_bath.png"
+    "Breakfast" -> "ic_breakfast.png"
+    "Elevator" -> "ic_elevator.png"
+    "Free Wi-fi", "Free Wi-Fi" -> "ic_wifi.png"
+    "Green" -> "ic_green.png"
+    "Air conditioning" -> "ic_air_conditioning.png"
+    "Fitness centre" -> "ic_fitness_centre.png"
+    "Dryer" -> "ic_dryer.png"
+    "Indoor fireplace" -> "ic_indoor_fireplace.png"
+    "Gym" -> "ic_gym.png"
+    "Hot tub", "Jacuzzi" -> "ic_hot_tub.png"
+    "Laptop workspace", "Work Table" -> "ic_table.png"
+    "Parking" -> "ic_parking.png"
+    "Swimming pool", "Pool" -> "ic_pool.png"
+    "TV" -> "ic_tv.png"
+    "Wheelchair accessible" -> "ic_wheelchair_accessible.png"
+    else -> "ic_green.png"
+}
+
+fun ssAsTimeSpanC(value: Any?): String {
+    val raw = ssAsString(value).trim()
+    val clock = runCatching {
+        java.time.LocalTime.parse(raw, java.time.format.DateTimeFormatter.ofPattern("h:mm:ss a", java.util.Locale.US))
+    }.getOrNull()
+    val seconds = clock?.toSecondOfDay() ?: runCatching { java.time.Duration.parse(raw).seconds.toInt() }.getOrDefault(0)
+    val sign = if (seconds < 0) "-" else ""
+    val abs = kotlin.math.abs(seconds)
+    return sign + String.format(java.util.Locale.US, "%02d:%02d:%02d", abs / 3600, (abs % 3600) / 60, abs % 60)
+}
+
+fun ssAsIntToBool(value: Any?): Boolean = ssInt(value) != 0
+
+fun ssCurrentUiCultureNativeName(value: Any?): String =
+    java.util.Locale.getDefault().getDisplayName(java.util.Locale.getDefault())
+
+fun ssCurrentUiLanguage(value: Any?): String = java.util.Locale.getDefault().language
+
+fun ssCurrentPlatform(value: Any?): String {
+    if (System.getProperty("java.vm.name").orEmpty().contains("Dalvik")) return "android"
+    val os = System.getProperty("os.name").orEmpty().lowercase()
+    return when {
+        os.contains("mac") -> "macos"
+        os.contains("win") -> "windows"
+        else -> "linux"
+    }
+}
+
+fun ssCurrentIdiom(value: Any?): String = if (TalkDSLIdiom.isPhone) "phone" else "desktop"
+
+fun ssNowDateTimeDisplay(value: Any?): String =
+    java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M/d/yyyy h:mm:ss a", java.util.Locale.US))
+
+fun ssNowDateTimeTicks(value: Any?): Long {
+    val instant = java.time.Instant.now()
+    return instant.epochSecond * 10_000_000L + instant.nano / 100L + 621_355_968_000_000_000L
+}
+
+fun ssNowMonthName(value: Any?): String =
+    java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.US))
+
+fun ssNowLongDate(value: Any?): String =
+    java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", java.util.Locale.US))
+
+/** MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%"). */
+fun ssAsPercent0(value: Any?): String {
+    val pct = kotlin.math.round(ssDouble(value) * 100.0).toInt()
+    return "$pct%"
+}
+
+/** ControlGallery NamedColor — FlyoutPageDemo seed. */
+fun ssMauiNamedColors(): List<Any?> {
+    fun color(name: String, hex: String, r: Double, g: Double, b: Double, h: Double, s: Double, l: Double): Any? =
+        ssDict(listOf(
+            TalkDSLSymbol("name") to name,
+            TalkDSLSymbol("hex") to hex,
+            TalkDSLSymbol("color") to hex,
+            TalkDSLSymbol("red") to r,
+            TalkDSLSymbol("green") to g,
+            TalkDSLSymbol("blue") to b,
+            TalkDSLSymbol("hue") to h,
+            TalkDSLSymbol("saturation") to s,
+            TalkDSLSymbol("luminosity") to l,
+        ))
+    return listOf(
+        color("Aqua", "#00FFFF", 0.0, 1.0, 1.0, 0.5, 1.0, 0.5),
+        color("Black", "#000000", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        color("Blue", "#0000FF", 0.0, 0.0, 1.0, 2.0 / 3.0, 1.0, 0.5),
+        color("Fuchsia", "#FF00FF", 1.0, 0.0, 1.0, 5.0 / 6.0, 1.0, 0.5),
+        color("Gray", "#808080", 0.5, 0.5, 0.5, 0.0, 0.0, 0.5),
+        color("Green", "#008000", 0.0, 0.5, 0.0, 1.0 / 3.0, 1.0, 0.25),
+        color("Lime", "#00FF00", 0.0, 1.0, 0.0, 1.0 / 3.0, 1.0, 0.5),
+        color("Maroon", "#800000", 0.5, 0.0, 0.0, 0.0, 1.0, 0.25),
+        color("Navy", "#000080", 0.0, 0.0, 0.5, 2.0 / 3.0, 1.0, 0.25),
+        color("Olive", "#808000", 0.5, 0.5, 0.0, 1.0 / 6.0, 1.0, 0.25),
+        color("Purple", "#800080", 0.5, 0.0, 0.5, 5.0 / 6.0, 1.0, 0.25),
+        color("Red", "#FF0000", 1.0, 0.0, 0.0, 0.0, 1.0, 0.5),
+        color("Silver", "#C0C0C0", 0.75, 0.75, 0.75, 0.0, 0.0, 0.75),
+        color("Teal", "#008080", 0.0, 0.5, 0.5, 0.5, 1.0, 0.25),
+        color("White", "#FFFFFF", 1.0, 1.0, 1.0, 0.0, 0.0, 1.0),
+        color("Yellow", "#FFFF00", 1.0, 1.0, 0.0, 1.0 / 6.0, 1.0, 0.5),
+    )
+}
+
+/** ControlGallery TabbedPageDemo ItemsSource (Red/Green/Blue/Yellow). */
+fun ssMauiTabbedNamedColors(): List<Any?> {
+    fun color(name: String, hex: String, r: Double, g: Double, b: Double, h: Double, s: Double, l: Double): Any? =
+        ssDict(listOf(
+            TalkDSLSymbol("name") to name,
+            TalkDSLSymbol("hex") to hex,
+            TalkDSLSymbol("color") to hex,
+            TalkDSLSymbol("red") to r,
+            TalkDSLSymbol("green") to g,
+            TalkDSLSymbol("blue") to b,
+            TalkDSLSymbol("hue") to h,
+            TalkDSLSymbol("saturation") to s,
+            TalkDSLSymbol("luminosity") to l,
+        ))
+    return listOf(
+        color("Red", "#FF0000", 1.0, 0.0, 0.0, 0.0, 1.0, 0.5),
+        color("Green", "#008000", 0.0, 0.5, 0.0, 1.0 / 3.0, 1.0, 0.25),
+        color("Blue", "#0000FF", 0.0, 0.0, 1.0, 2.0 / 3.0, 1.0, 0.5),
+        color("Yellow", "#FFFF00", 1.0, 1.0, 0.0, 1.0 / 6.0, 1.0, 0.5),
+    )
+}
+
+/** DataBindingDemos NamedColor.All — MAUI Colors fields, friendly names. */
+fun ssMauiNamedColorCatalog(): List<Any?> {
+    return ssMauiNamedColorPalette.map { (name, rgb) ->
+        val r = rgb[0] / 255.0
+        val g = rgb[1] / 255.0
+        val b = rgb[2] / 255.0
+        val hsl = ssRgbToHsl(r, g, b)
+        val hex = String.format(java.util.Locale.US, "#%02X%02X%02X", rgb[0], rgb[1], rgb[2])
+        val friendly = buildString {
+            name.forEachIndexed { i, ch ->
+                if (i != 0 && ch.isUpperCase()) append(' ')
+                append(ch)
+            }
+        }
+        ssDict(listOf(
+            TalkDSLSymbol("name") to name,
+            TalkDSLSymbol("friendlyName") to friendly,
+            TalkDSLSymbol("hex") to hex,
+            TalkDSLSymbol("color") to hex,
+            TalkDSLSymbol("red") to r,
+            TalkDSLSymbol("green") to g,
+            TalkDSLSymbol("blue") to b,
+            TalkDSLSymbol("hue") to hsl.first,
+            TalkDSLSymbol("saturation") to hsl.second,
+            TalkDSLSymbol("luminosity") to hsl.third,
+        ))
+    }
+}
+
+/** ControlGallery AnimalData.All — CarouselView / CollectionView seed. */
+fun ssMauiAnimals(): List<Any?> = listOf(
+    ssDict(listOf(TalkDSLSymbol("name") to "Monkey", TalkDSLSymbol("location") to "Africa, Asia & the Americas", TalkDSLSymbol("image") to "monkey.png", TalkDSLSymbol("details") to "There are more than 260 species of monkeys. Old World monkeys live in Africa and Asia, and New World monkeys from southern Mexico to South America.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Gorilla", TalkDSLSymbol("location") to "Central Africa", TalkDSLSymbol("image") to "gorilla.png", TalkDSLSymbol("details") to "Gorillas are the largest living primates. They live in family groups led by a dominant adult male, known as a silverback.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Orangutan", TalkDSLSymbol("location") to "Borneo & Sumatra", TalkDSLSymbol("image") to "orangutan.png", TalkDSLSymbol("details") to "Orangutans spend most of their lives in trees, more than any other great ape. Their name comes from Malay words meaning \"person of the forest\".")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Lion", TalkDSLSymbol("location") to "Africa & India", TalkDSLSymbol("image") to "lion.png", TalkDSLSymbol("details") to "Lions live in social groups called prides. A lion's roar can be heard up to 8 kilometers away.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Tiger", TalkDSLSymbol("location") to "Asia", TalkDSLSymbol("image") to "tiger.png", TalkDSLSymbol("details") to "Tigers are the largest living cat species. Like fingerprints, no two tigers have the same pattern of stripes.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Elephant", TalkDSLSymbol("location") to "Africa & Asia", TalkDSLSymbol("image") to "elephant.png", TalkDSLSymbol("details") to "Elephants are the largest living land animals. They use their trunks to breathe, smell, drink, and pick things up.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Giraffe", TalkDSLSymbol("location") to "Africa", TalkDSLSymbol("image") to "giraffe.png", TalkDSLSymbol("details") to "Giraffes are the tallest living land animals. Despite their long necks, they have seven neck vertebrae, the same number as humans.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Zebra", TalkDSLSymbol("location") to "Africa", TalkDSLSymbol("image") to "zebra.png", TalkDSLSymbol("details") to "Every zebra has its own pattern of black and white stripes. Zebras live in herds and often graze alongside wildebeest.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Giant panda", TalkDSLSymbol("location") to "China", TalkDSLSymbol("image") to "panda.png", TalkDSLSymbol("details") to "Giant pandas eat almost nothing but bamboo, and can spend more than 12 hours a day eating it.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Koala", TalkDSLSymbol("location") to "Australia", TalkDSLSymbol("image") to "koala.png", TalkDSLSymbol("details") to "Koalas feed almost entirely on eucalyptus leaves, and sleep for up to 20 hours a day.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Polar bear", TalkDSLSymbol("location") to "The Arctic", TalkDSLSymbol("image") to "polar_bear.png", TalkDSLSymbol("details") to "Polar bears have black skin under their thick, translucent fur. They mainly hunt seals from the sea ice.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Penguin", TalkDSLSymbol("location") to "Southern Hemisphere", TalkDSLSymbol("image") to "penguin.png", TalkDSLSymbol("details") to "Penguins can't fly, but their flippers make them excellent swimmers. Almost all species live in the Southern Hemisphere.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Kangaroo", TalkDSLSymbol("location") to "Australia", TalkDSLSymbol("image") to "kangaroo.png", TalkDSLSymbol("details") to "Kangaroos are marsupials that carry their young, called joeys, in a pouch. They move by hopping on their powerful hind legs.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Sloth", TalkDSLSymbol("location") to "Central & South America", TalkDSLSymbol("image") to "sloth.png", TalkDSLSymbol("details") to "Sloths spend most of their lives hanging upside down in trees. They move so slowly that algae can grow in their fur.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Flamingo", TalkDSLSymbol("location") to "Africa, Asia, Europe & the Americas", TalkDSLSymbol("image") to "flamingo.png", TalkDSLSymbol("details") to "Flamingos get their pink color from pigments in the algae and shrimp they eat. They often rest standing on one leg.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Red fox", TalkDSLSymbol("location") to "Northern Hemisphere & Australia", TalkDSLSymbol("image") to "fox.png", TalkDSLSymbol("details") to "The red fox has the widest range of any wild carnivore. It lives across Europe, Asia, North America, and North Africa, and was introduced to Australia."))
+)
+
+/** ControlGallery SearchBarDemoPage — curated MAUI property name search (Live parity). */
+fun ssSearchMauiProperties(value: Any?): String {
+    val q = ssAsString(value).trim()
+    if (q.isEmpty()) return "No .NET MAUI properties with the name of  were found"
+    val catalog = listOf(
+        "VisualElement" to ("Margin" to "Thickness"),
+        "View" to ("Margin" to "Thickness"),
+        "BoxView" to ("Color" to "Color"),
+        "CheckBox" to ("Color" to "Color"),
+        "Spinner" to ("Color" to "Color"),
+        "ActivityIndicator" to ("Color" to "Color"),
+        "Label" to ("TextColor" to "Color"),
+        "Button" to ("TextColor" to "Color"),
+        "Entry" to ("TextColor" to "Color"),
+        "Frame" to ("BorderColor" to "Color"),
+        "ProgressBar" to ("ProgressColor" to "Color")
+    )
+    val hits = catalog.filter { it.second.first == q }
+    if (hits.isEmpty()) return "No .NET MAUI properties with the name of $q were found"
+    return buildString {
+        append("The ")
+        hits.forEachIndexed { i, hit ->
+            append("${hit.first} type defines a property named $q of type ${hit.second.second}")
+            if (i < hits.lastIndex) append("; and the ")
+        }
+        append('.')
+    }
+}
+
+/** MAUI StringFormat='{0:C}' (en-US). */
+fun ssAsCurrency(value: Any?): String =
+    java.text.NumberFormat.getCurrencyInstance(java.util.Locale.US).format(ssDouble(value))
+
+/** MAUI DoubleToIntConverter — (int)Math.Round(value * ratio). */
+fun ssDoubleToIntRatio(value: Any?, ratio: Any?): Int =
+    kotlin.math.round(ssDouble(value) * ssDouble(ratio)).toInt()
+
+private val ssMauiNamedColorPalette: List<Pair<String, IntArray>> = listOf(
+    "AliceBlue" to intArrayOf(240, 248, 255),
+    "AntiqueWhite" to intArrayOf(250, 235, 215),
+    "Aqua" to intArrayOf(0, 255, 255),
+    "Aquamarine" to intArrayOf(127, 255, 212),
+    "Azure" to intArrayOf(240, 255, 255),
+    "Beige" to intArrayOf(245, 245, 220),
+    "Bisque" to intArrayOf(255, 228, 196),
+    "Black" to intArrayOf(0, 0, 0),
+    "BlanchedAlmond" to intArrayOf(255, 235, 205),
+    "Blue" to intArrayOf(0, 0, 255),
+    "BlueViolet" to intArrayOf(138, 43, 226),
+    "Brown" to intArrayOf(165, 42, 42),
+    "BurlyWood" to intArrayOf(222, 184, 135),
+    "CadetBlue" to intArrayOf(95, 158, 160),
+    "Chartreuse" to intArrayOf(127, 255, 0),
+    "Chocolate" to intArrayOf(210, 105, 30),
+    "Coral" to intArrayOf(255, 127, 80),
+    "CornflowerBlue" to intArrayOf(100, 149, 237),
+    "Cornsilk" to intArrayOf(255, 248, 220),
+    "Crimson" to intArrayOf(220, 20, 60),
+    "Cyan" to intArrayOf(0, 255, 255),
+    "DarkBlue" to intArrayOf(0, 0, 139),
+    "DarkCyan" to intArrayOf(0, 139, 139),
+    "DarkGoldenrod" to intArrayOf(184, 134, 11),
+    "DarkGray" to intArrayOf(169, 169, 169),
+    "DarkGreen" to intArrayOf(0, 100, 0),
+    "DarkGrey" to intArrayOf(169, 169, 169),
+    "DarkKhaki" to intArrayOf(189, 183, 107),
+    "DarkMagenta" to intArrayOf(139, 0, 139),
+    "DarkOliveGreen" to intArrayOf(85, 107, 47),
+    "DarkOrange" to intArrayOf(255, 140, 0),
+    "DarkOrchid" to intArrayOf(153, 50, 204),
+    "DarkRed" to intArrayOf(139, 0, 0),
+    "DarkSalmon" to intArrayOf(233, 150, 122),
+    "DarkSeaGreen" to intArrayOf(143, 188, 143),
+    "DarkSlateBlue" to intArrayOf(72, 61, 139),
+    "DarkSlateGray" to intArrayOf(47, 79, 79),
+    "DarkSlateGrey" to intArrayOf(47, 79, 79),
+    "DarkTurquoise" to intArrayOf(0, 206, 209),
+    "DarkViolet" to intArrayOf(148, 0, 211),
+    "DeepPink" to intArrayOf(255, 20, 147),
+    "DeepSkyBlue" to intArrayOf(0, 191, 255),
+    "DimGray" to intArrayOf(105, 105, 105),
+    "DimGrey" to intArrayOf(105, 105, 105),
+    "DodgerBlue" to intArrayOf(30, 144, 255),
+    "Firebrick" to intArrayOf(178, 34, 34),
+    "FloralWhite" to intArrayOf(255, 250, 240),
+    "ForestGreen" to intArrayOf(34, 139, 34),
+    "Fuchsia" to intArrayOf(255, 0, 255),
+    "Gainsboro" to intArrayOf(220, 220, 220),
+    "GhostWhite" to intArrayOf(248, 248, 255),
+    "Gold" to intArrayOf(255, 215, 0),
+    "Goldenrod" to intArrayOf(218, 165, 32),
+    "Gray" to intArrayOf(128, 128, 128),
+    "Green" to intArrayOf(0, 128, 0),
+    "GreenYellow" to intArrayOf(173, 255, 47),
+    "Grey" to intArrayOf(128, 128, 128),
+    "Honeydew" to intArrayOf(240, 255, 240),
+    "HotPink" to intArrayOf(255, 105, 180),
+    "IndianRed" to intArrayOf(205, 92, 92),
+    "Indigo" to intArrayOf(75, 0, 130),
+    "Ivory" to intArrayOf(255, 255, 240),
+    "Khaki" to intArrayOf(240, 230, 140),
+    "Lavender" to intArrayOf(230, 230, 250),
+    "LavenderBlush" to intArrayOf(255, 240, 245),
+    "LawnGreen" to intArrayOf(124, 252, 0),
+    "LemonChiffon" to intArrayOf(255, 250, 205),
+    "LightBlue" to intArrayOf(173, 216, 230),
+    "LightCoral" to intArrayOf(240, 128, 128),
+    "LightCyan" to intArrayOf(224, 255, 255),
+    "LightGoldenrodYellow" to intArrayOf(250, 250, 210),
+    "LightGray" to intArrayOf(211, 211, 211),
+    "LightGreen" to intArrayOf(144, 238, 144),
+    "LightGrey" to intArrayOf(211, 211, 211),
+    "LightPink" to intArrayOf(255, 182, 193),
+    "LightSalmon" to intArrayOf(255, 160, 122),
+    "LightSeaGreen" to intArrayOf(32, 178, 170),
+    "LightSkyBlue" to intArrayOf(135, 206, 250),
+    "LightSlateGray" to intArrayOf(119, 136, 153),
+    "LightSlateGrey" to intArrayOf(119, 136, 153),
+    "LightSteelBlue" to intArrayOf(176, 196, 222),
+    "LightYellow" to intArrayOf(255, 255, 224),
+    "Lime" to intArrayOf(0, 255, 0),
+    "LimeGreen" to intArrayOf(50, 205, 50),
+    "Linen" to intArrayOf(250, 240, 230),
+    "Magenta" to intArrayOf(255, 0, 255),
+    "Maroon" to intArrayOf(128, 0, 0),
+    "MediumAquamarine" to intArrayOf(102, 205, 170),
+    "MediumBlue" to intArrayOf(0, 0, 205),
+    "MediumOrchid" to intArrayOf(186, 85, 211),
+    "MediumPurple" to intArrayOf(147, 112, 216),
+    "MediumSeaGreen" to intArrayOf(60, 179, 113),
+    "MediumSlateBlue" to intArrayOf(123, 104, 238),
+    "MediumSpringGreen" to intArrayOf(0, 250, 154),
+    "MediumTurquoise" to intArrayOf(72, 209, 204),
+    "MediumVioletRed" to intArrayOf(199, 21, 133),
+    "MidnightBlue" to intArrayOf(25, 25, 112),
+    "MintCream" to intArrayOf(245, 255, 250),
+    "MistyRose" to intArrayOf(255, 228, 225),
+    "Moccasin" to intArrayOf(255, 228, 181),
+    "NavajoWhite" to intArrayOf(255, 222, 173),
+    "Navy" to intArrayOf(0, 0, 128),
+    "OldLace" to intArrayOf(253, 245, 230),
+    "Olive" to intArrayOf(128, 128, 0),
+    "OliveDrab" to intArrayOf(107, 142, 35),
+    "Orange" to intArrayOf(255, 165, 0),
+    "OrangeRed" to intArrayOf(255, 69, 0),
+    "Orchid" to intArrayOf(218, 112, 214),
+    "PaleGoldenrod" to intArrayOf(238, 232, 170),
+    "PaleGreen" to intArrayOf(152, 251, 152),
+    "PaleTurquoise" to intArrayOf(175, 238, 238),
+    "PaleVioletRed" to intArrayOf(216, 112, 147),
+    "PapayaWhip" to intArrayOf(255, 239, 213),
+    "PeachPuff" to intArrayOf(255, 218, 185),
+    "Peru" to intArrayOf(205, 133, 63),
+    "Pink" to intArrayOf(255, 192, 203),
+    "Plum" to intArrayOf(221, 160, 221),
+    "PowderBlue" to intArrayOf(176, 224, 230),
+    "Purple" to intArrayOf(128, 0, 128),
+    "Red" to intArrayOf(255, 0, 0),
+    "RosyBrown" to intArrayOf(188, 143, 143),
+    "RoyalBlue" to intArrayOf(65, 105, 225),
+    "SaddleBrown" to intArrayOf(139, 69, 19),
+    "Salmon" to intArrayOf(250, 128, 114),
+    "SandyBrown" to intArrayOf(244, 164, 96),
+    "SeaGreen" to intArrayOf(46, 139, 87),
+    "SeaShell" to intArrayOf(255, 245, 238),
+    "Sienna" to intArrayOf(160, 82, 45),
+    "Silver" to intArrayOf(192, 192, 192),
+    "SkyBlue" to intArrayOf(135, 206, 235),
+    "SlateBlue" to intArrayOf(106, 90, 205),
+    "SlateGray" to intArrayOf(112, 128, 144),
+    "SlateGrey" to intArrayOf(112, 128, 144),
+    "Snow" to intArrayOf(255, 250, 250),
+    "SpringGreen" to intArrayOf(0, 255, 127),
+    "SteelBlue" to intArrayOf(70, 130, 180),
+    "Tan" to intArrayOf(210, 180, 140),
+    "Teal" to intArrayOf(0, 128, 128),
+    "Thistle" to intArrayOf(216, 191, 216),
+    "Tomato" to intArrayOf(255, 99, 71),
+    "Transparent" to intArrayOf(0, 0, 0),
+    "Turquoise" to intArrayOf(64, 224, 208),
+    "Violet" to intArrayOf(238, 130, 238),
+    "Wheat" to intArrayOf(245, 222, 179),
+    "White" to intArrayOf(255, 255, 255),
+    "WhiteSmoke" to intArrayOf(245, 245, 245),
+    "Yellow" to intArrayOf(255, 255, 0),
+    "YellowGreen" to intArrayOf(154, 205, 50)
+)
+
+fun ssAsHex2(value: Any?): String {
+    val n = kotlin.math.round(ssDouble(value)).toInt().coerceIn(0, 255)
+    return n.toString(16).uppercase().padStart(2, '0')
+}
+
+fun ssHexFromHsl(hue: Any?, saturation: Any?, luminosity: Any?): String =
+    ssColorSeedFromRgb(ssHslToRgb(ssDouble(hue), ssDouble(saturation), ssDouble(luminosity))).first
+
+fun ssHexFromRgb(red: Any?, green: Any?, blue: Any?): String =
+    ssColorSeedFromRgb(Triple(ssDouble(red), ssDouble(green), ssDouble(blue))).first
+
+fun ssHslHue(hex: Any?): Double = ssColorSeedFromHex(hex).second[0]
+fun ssHslSaturation(hex: Any?): Double = ssColorSeedFromHex(hex).second[1]
+fun ssHslLuminosity(hex: Any?): Double = ssColorSeedFromHex(hex).second[2]
+fun ssRgbRed(hex: Any?): Double = ssColorSeedFromHex(hex).second[3]
+fun ssRgbGreen(hex: Any?): Double = ssColorSeedFromHex(hex).second[4]
+fun ssRgbBlue(hex: Any?): Double = ssColorSeedFromHex(hex).second[5]
+fun ssNearestColorName(hex: Any?): String = ssColorSeedFromHex(hex).third
+
+private fun ssColorSeedFromHex(hex: Any?): Triple<String, DoubleArray, String> {
+    val rgb = ssParseHexRgb(ssAsString(hex))
+    return ssColorSeedFromRgb(rgb)
+}
+
+private fun ssColorSeedFromRgb(rgb: Triple<Double, Double, Double>): Triple<String, DoubleArray, String> {
+    val r = rgb.first.coerceIn(0.0, 1.0)
+    val g = rgb.second.coerceIn(0.0, 1.0)
+    val b = rgb.third.coerceIn(0.0, 1.0)
+    val hsl = ssRgbToHsl(r, g, b)
+    val hex = "#" + ssByte(r).toString(16).uppercase().padStart(2, '0') +
+        ssByte(g).toString(16).uppercase().padStart(2, '0') +
+        ssByte(b).toString(16).uppercase().padStart(2, '0')
+    return Triple(hex, doubleArrayOf(hsl.first, hsl.second, hsl.third, r, g, b), ssNearestNamedColor(r, g, b))
+}
+
+private fun ssByte(channel: Double): Int = kotlin.math.round(channel.coerceIn(0.0, 1.0) * 255.0).toInt()
+
+private fun ssParseHexRgb(raw: String): Triple<Double, Double, Double> {
+    val key = raw.trim().trim('\'', '"')
+    for ((name, rgb) in ssMauiNamedColorPalette) {
+        if (name.equals(key, ignoreCase = true))
+            return Triple(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
+    }
+    val hex = if (key.startsWith("#")) key.substring(1) else key
+    if (hex.length >= 6) {
+        val ri = hex.substring(0, 2).toIntOrNull(16)
+        val gi = hex.substring(2, 4).toIntOrNull(16)
+        val bi = hex.substring(4, 6).toIntOrNull(16)
+        if (ri != null && gi != null && bi != null)
+            return Triple(ri / 255.0, gi / 255.0, bi / 255.0)
+    }
+    return Triple(0.0, 0.0, 0.0)
+}
+
+private fun ssNearestNamedColor(r: Double, g: Double, b: Double): String {
+    var shortest = Double.MAX_VALUE
+    var closest = "Black"
+    for ((name, rgb) in ssMauiNamedColorPalette) {
+        val dr = r - rgb[0] / 255.0
+        val dg = g - rgb[1] / 255.0
+        val db = b - rgb[2] / 255.0
+        val distance = kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+        if (distance < shortest) {
+            shortest = distance
+            closest = name
+        }
+    }
+    return closest
+}
+
+private fun ssRgbToHsl(r: Double, g: Double, b: Double): Triple<Double, Double, Double> {
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val l = (max + min) / 2.0
+    if (kotlin.math.abs(max - min) < 1e-12) return Triple(0.0, 0.0, l)
+    val delta = max - min
+    val s = if (l > 0.5) delta / (2.0 - max - min) else delta / (max + min)
+    var h = when {
+        kotlin.math.abs(r - max) < 1e-12 -> (g - b) / delta + if (g < b) 6.0 else 0.0
+        kotlin.math.abs(g - max) < 1e-12 -> (b - r) / delta + 2.0
+        else -> (r - g) / delta + 4.0
+    }
+    h /= 6.0
+    return Triple(h, s, l)
+}
+
+private fun ssHslToRgb(hIn: Double, s: Double, l: Double): Triple<Double, Double, Double> {
+    var h = hIn - kotlin.math.floor(hIn)
+    if (s <= 0.0) return Triple(l, l, l)
+    fun hue(p: Double, q: Double, tIn: Double): Double {
+        var t = tIn
+        if (t < 0) t += 1
+        if (t > 1) t -= 1
+        if (t < 1.0 / 6.0) return p + (q - p) * 6.0 * t
+        if (t < 1.0 / 2.0) return q
+        if (t < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        return p
+    }
+    val q = if (l < 0.5) l * (1 + s) else l + s - l * s
+    val p = 2 * l - q
+    return Triple(hue(p, q, h + 1.0 / 3.0), hue(p, q, h), hue(p, q, h - 1.0 / 3.0))
+}
+
+fun ssIncludesSubstring(haystack: Any?, needle: Any?): Boolean =
+    ssAsString(haystack).contains(ssAsString(needle))
+
+fun ssBeginsWith(value: Any?, prefix: Any?): Boolean = ssAsString(value).startsWith(ssAsString(prefix))
+
+fun ssEndsWith(value: Any?, suffix: Any?): Boolean = ssAsString(value).endsWith(ssAsString(suffix))
+
+/** 1-based collection index, or 0 when missing (Live `indexOf:`). Not Java List.indexOf (-1). */
+fun ssIndexOf(collection: Any?, needle: Any?): Int {
+    val list = ssCoerceList(collection)
+    val want = ssAsString(needle)
+    for (i in list.indices) {
+        val item = list[i]
+        if (item == needle || ssAsString(item) == want) return i + 1
+    }
+    return 0
+}
+
+fun ssIndexOfSubstring(haystack: Any?, needle: Any?): Int {
+    val at = ssAsString(haystack).indexOf(ssAsString(needle))
+    return if (at < 0) 0 else at + 1
+}
+
+fun ssTrim(value: Any?): String = ssAsString(value).trim()
+
+fun ssJsonEscape(value: Any?): String {
+    val sb = StringBuilder()
+    for (c in ssAsString(value)) {
+        when (c) {
+            '\\' -> sb.append("\\\\")
+            '"' -> sb.append("\\\"")
+            '\n' -> sb.append("\\n")
+            '\r' -> sb.append("\\r")
+            '\t' -> sb.append("\\t")
+            else -> sb.append(c)
+        }
+    }
+    return sb.toString()
+}
+
+fun ssJsonField(json: Any?, field: Any?): String {
+    val text = ssAsString(json)
+    val marker = "\"${ssAsString(field)}\":\""
+    val start = text.indexOf(marker)
+    if (start < 0) return ""
+    var i = start + marker.length
+    val sb = StringBuilder()
+    while (i < text.length) {
+        val c = text[i++]
+        if (c == '\\' && i < text.length) {
+            when (val n = text[i++]) {
+                'n' -> sb.append('\n')
+                'r' -> sb.append('\r')
+                't' -> sb.append('\t')
+                '"' -> sb.append('"')
+                '\\' -> sb.append('\\')
+                else -> sb.append(n)
+            }
+            continue
+        }
+        if (c == '"') break
+        sb.append(c)
+    }
+    return sb.toString()
+}
+
+fun ssLocalShortTime(value: Any?): String =
+    java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+
+fun ssOsEnv(name: Any?): String = System.getenv(ssAsString(name)) ?: ""
+
+fun ssMauiDefaultDevicePlatform(): String {
+    val os = (System.getProperty("os.name") ?: "").lowercase()
+    return when {
+        os.contains("win") -> "WinUI"
+        os.contains("mac") -> "MacCatalyst"
+        else -> "Android"
+    }
+}
+
+fun ssCopyFromTo(value: Any?, start: Any?, endInclusive: Any?): String {
+    val text = ssAsString(value)
+    var from = ssInt(start) - 1
+    var to = ssInt(endInclusive)
+    if (from < 0) from = 0
+    if (to > text.length) to = text.length
+    if (to <= from || from >= text.length) return ""
+    return text.substring(from, to)
+}
+
+fun ssTodayDateString(value: Any?): String = java.time.LocalDate.now().toString()
+
+fun ssHeadingDateString(value: Any?): String =
+    java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.US))
+
+fun ssNowUniversalSortableString(value: Any?): String =
+    java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)
+        .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss'Z'"))
+
+fun ssAsUppercase(value: Any?): String = ssAsString(value).uppercase()
+
+fun ssOr(lhs: Any?, rhs: Any?): Boolean = ssBool(lhs) || ssBool(ssCallBlock(rhs))
+
+fun ssAnd(lhs: Any?, rhs: Any?): Boolean = ssBool(lhs) && ssBool(ssCallBlock(rhs))
+
+fun ssInject(collection: Any?, initial: Any?, fn: Any?): Any? {
+    var acc = initial
+    for (item in ssCoerceList(collection))
+        acc = ssCallBlock(fn, acc, item)
+    return acc
+}
+
+/** MAUI GridItemsLayout Span — chunk a flat list into groups of N. */
+fun ssInGroupsOf(collection: Any?, groupSize: Any?): List<Any?> {
+    val n = maxOf(1, ssInt(groupSize))
+    val list = ssCoerceList(collection)
+    val groups = mutableListOf<Any?>()
+    var i = 0
+    while (i < list.size) {
+        val group = mutableListOf<Any?>()
+        var j = i
+        while (j < list.size && j < i + n) {
+            group.add(list[j])
+            j++
+        }
+        groups.add(group)
+        i += n
+    }
+    return groups
+}
 
 fun ssAdd(lhs: Any?, rhs: Any?): Any {
     if (lhs is Int && rhs is Int) return lhs + rhs
@@ -1482,6 +2657,29 @@ fun ssDiv(lhs: Any?, rhs: Any?): Any {
     return ssDouble(lhs) / r
 }
 
+fun ssIntDiv(lhs: Any?, rhs: Any?): Any {
+    val r = ssDouble(rhs)
+    if (r == 0.0) return 0
+    if (lhs is Int && rhs is Int) return lhs / rhs
+    return kotlin.math.floor(ssDouble(lhs) / r).toInt()
+}
+
+fun ssMod(lhs: Any?, rhs: Any?): Any {
+    val r = ssDouble(rhs)
+    if (r == 0.0) return 0
+    if (lhs is Int && rhs is Int) return lhs % rhs
+    return ssDouble(lhs) % r
+}
+
+fun ssIfNil(value: Any?, nilBlock: Any?): Any? =
+    if (value == null) ssCallBlock(nilBlock) else value
+
+fun ssIfNotNil(value: Any?, notNilBlock: Any?): Any? =
+    if (value == null) null else ssCallBlock(notNilBlock, value)
+
+fun ssIfNilIfNotNil(value: Any?, nilBlock: Any?, notNilBlock: Any?): Any? =
+    if (value == null) ssCallBlock(nilBlock) else ssCallBlock(notNilBlock, value)
+
 fun ssEq(lhs: Any?, rhs: Any?): Boolean {
     if (lhs == null && rhs == null) return true
     if (lhs == null || rhs == null) return false
@@ -1500,6 +2698,10 @@ fun ssEq(lhs: Any?, rhs: Any?): Boolean {
     if (lhs is Double && rhs is Double) return lhs == rhs
     if (lhs is Number && rhs is Number) return lhs.toDouble() == rhs.toDouble()
     if (lhs is Boolean && rhs is Boolean) return lhs == rhs
+    // Msg data objects / data classes (Standalone / Release)
+    if (lhs is TalkDSLMvuMsg && rhs is TalkDSLSymbol) return lhs.msgTag == rhs.name
+    if (lhs is TalkDSLSymbol && rhs is TalkDSLMvuMsg) return lhs.name == rhs.msgTag
+    if (lhs == rhs) return true
     return ssAsString(lhs) == ssAsString(rhs)
 }
 
@@ -1849,6 +3051,11 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
         private readonly int _startLine;
         private readonly string _body;
         private readonly NativeEmissionMode _mode;
+        private readonly IReadOnlyList<string>? _releaseMessages;
+        private readonly StandaloneMvuAnalyzer.AppShape? _standaloneShape;
+        private readonly HashSet<string>? _payloadMessageNames;
+        private readonly HashSet<string> _modelTypedLocals = new(StringComparer.Ordinal);
+        private int _initDictDepth;
         private int _tempCounter;
 
         public MethodBodyTranspiler(
@@ -1862,7 +3069,10 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             string sourceFile,
             int startLine,
             string body,
-            NativeEmissionMode mode = NativeEmissionMode.Existing)
+            NativeEmissionMode mode = NativeEmissionMode.Existing,
+            IReadOnlyList<string>? releaseMessages = null,
+            StandaloneMvuAnalyzer.AppShape? standaloneShape = null,
+            HashSet<string>? payloadMessageNames = null)
         {
             _mapper = mapper;
             _workspaceClasses = workspaceClasses;
@@ -1875,6 +3085,11 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             _startLine = startLine;
             _body = body;
             _mode = mode;
+            _releaseMessages = releaseMessages;
+            _standaloneShape = standaloneShape;
+            _payloadMessageNames = payloadMessageNames;
+            if (standaloneShape is not null && paramsSet.Contains("model"))
+                _modelTypedLocals.Add("model");
         }
 
         private int HaltSourceLine()
@@ -1922,12 +3137,12 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 if (isLast) endsWithReturn = returned;
             }
 
+            // Always keep an explicit fallthrough / `^ nil` return. PureNative used to strip a
+            // trailing `return null`, which deleted real `^ nil` and broke Kotlin ("Missing return").
             if (!endsWithReturn)
                 lines.Add("return null");
 
-            return EmissionModeHelpers.IsPureNative(_mode)
-                ? EmissionModeHelpers.StripTrailingPlaceholderReturn(lines, "return null")
-                : lines;
+            return lines;
         }
 
         private List<string> TranspileStatement(string stmt, bool isLast, out bool guaranteedReturn)
@@ -1943,8 +3158,12 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             // Conditional statements (`cond ifTrue: [ ... ]`, `ifFalse:`, `ifTrue:ifFalse:`)
             // Emit native Kotlin `if` so non-local `^` returns inside the block work cleanly!
-            if (TryTranspileConditionalStatement(stmt, out var condLines))
+            if (TryTranspileConditionalStatement(stmt, allowNonLocalReturn: !isLast, useReturnKeyword: true, out var condLines, out _))
+            {
+                if (isLast && condLines.Any(l => l.TrimStart().StartsWith("return ", StringComparison.Ordinal)))
+                    guaranteedReturn = true;
                 return condLines;
+            }
 
             // Assignment (`x := expr`)
             var assignIdx = FindTopLevelAssign(stmt);
@@ -1955,6 +3174,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 var rhsExpr = TranspileExpression(rhsRaw);
 
                 TrackInferredType(varName, rhsRaw);
+                TrackStandaloneModelLocal(varName, rhsExpr);
 
                 var target = IsInstanceVar(varName)
                     ? $"this.{EscapeKotlinIdent(varName)}"
@@ -1985,6 +3205,36 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 _varTypes[varName] = m.Groups[1].Value;
         }
 
+        private void TrackStandaloneModelLocal(string varName, string rhsKotlin)
+        {
+            if (_standaloneShape is null || string.IsNullOrWhiteSpace(varName))
+                return;
+            var modelType = StandaloneMvuAnalyzer.ModelTypeName(_className);
+            if (rhsKotlin.Contains(modelType, StringComparison.Ordinal)
+                || rhsKotlin.Contains(".copy(", StringComparison.Ordinal)
+                    && (_modelTypedLocals.Contains(ExtractCopyRoot(rhsKotlin))
+                        || rhsKotlin.Contains("model", StringComparison.Ordinal)))
+            {
+                _modelTypedLocals.Add(varName);
+            }
+        }
+
+        private static string ExtractCopyRoot(string kotlin)
+        {
+            var idx = kotlin.IndexOf(".copy(", StringComparison.Ordinal);
+            if (idx <= 0) return "";
+            var root = kotlin[..idx].Trim();
+            if (root.StartsWith('(') && root.EndsWith(')'))
+                root = root[1..^1].Trim();
+            // "(model as Foo)" → skip; bare "m" kept
+            if (root.StartsWith("model ", StringComparison.Ordinal) || root == "model")
+                return "model";
+            var asIdx = root.LastIndexOf(" as ", StringComparison.Ordinal);
+            if (asIdx > 0)
+                root = root[..asIdx].Trim().TrimStart('(');
+            return root;
+        }
+
         private bool IsBlockParam(string name)
             => _blockParamDepth.TryGetValue(name, out var d) && d > 0;
 
@@ -1994,9 +3244,68 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
         private bool IsLocallyBound(string name)
             => _locals.Contains(name) || _params.Contains(name) || _ivars.Contains(name) || IsBlockParam(name);
 
-        private bool TryTranspileConditionalStatement(string stmt, out List<string> lines)
+        private string StandaloneBoolCond(string condExpr)
+        {
+            if (!EmissionModeHelpers.IsStandalone(_mode))
+                return $"ssBool({condExpr})";
+            // msg == Msg.Foo is already Boolean — skip ssBool wrap.
+            if (condExpr.Contains(" == ", StringComparison.Ordinal)
+                || condExpr.Contains(" != ", StringComparison.Ordinal)
+                || condExpr is "true" or "false")
+                return condExpr;
+            return $"ssBool({condExpr})";
+        }
+
+        private static string? TryStandaloneFieldName(string kotlinArg)
+        {
+            var m = Regex.Match(kotlinArg, @"^TalkDSLSymbol\(""([A-Za-z_][A-Za-z0-9_]*)""\)$");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        private static string? TryStandaloneFieldNameFromRaw(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            var t = raw.Trim();
+            if (t.StartsWith('#') && Regex.IsMatch(t, @"^#[A-Za-z_][A-Za-z0-9_]*$"))
+                return t[1..];
+            return null;
+        }
+
+        private bool IsStandaloneModelReceiver(string recvTrim, string recvKotlin)
+        {
+            if (_standaloneShape is null) return false;
+            if (recvTrim == "model" || recvKotlin == "model") return true;
+            if (_modelTypedLocals.Contains(recvTrim) || _modelTypedLocals.Contains(recvKotlin))
+                return true;
+            var modelType = StandaloneMvuAnalyzer.ModelTypeName(_className);
+            if (recvKotlin.Contains(modelType, StringComparison.Ordinal)) return true;
+            if (recvKotlin.Contains(".copy(", StringComparison.Ordinal)
+                && (recvKotlin.Contains("model", StringComparison.Ordinal)
+                    || _modelTypedLocals.Any(l => recvKotlin.Contains(l, StringComparison.Ordinal))))
+                return true;
+            return false;
+        }
+
+        private string CastModel(string recvKotlin)
+        {
+            if (_standaloneShape is null) return recvKotlin;
+            var modelType = StandaloneMvuAnalyzer.ModelTypeName(_className);
+            if (recvKotlin == "model")
+                return $"(model as {modelType})";
+            if (_modelTypedLocals.Contains(recvKotlin))
+                return $"({recvKotlin} as {modelType})";
+            return recvKotlin;
+        }
+
+        private bool TryTranspileConditionalStatement(
+            string stmt,
+            bool allowNonLocalReturn,
+            bool useReturnKeyword,
+            out List<string> lines,
+            out bool nestedEarlyReturn)
         {
             lines = new List<string>();
+            nestedEarlyReturn = false;
             if (FindTopLevelAssign(stmt) > 0) return false;
             var kwParts = SplitKeywordMessage(stmt);
             if (kwParts is null) return false;
@@ -2009,30 +3318,42 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             if (selector == "ifTrue:" && IsBracketBlock(argRaws[0]))
             {
-                lines.Add($"if (ssBool({condExpr})) {{");
-                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                lines.Add($"if ({StandaloneBoolCond(condExpr)}) {{");
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn, useReturnKeyword, out var early))
+                {
+                    if (early) nestedEarlyReturn = true;
                     lines.Add("    " + inner);
+                }
                 lines.Add("}");
                 return true;
             }
 
             if (selector == "ifFalse:" && IsBracketBlock(argRaws[0]))
             {
-                lines.Add($"if (!ssBool({condExpr})) {{");
-                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                lines.Add($"if (!({StandaloneBoolCond(condExpr)})) {{");
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn, useReturnKeyword, out var early))
+                {
+                    if (early) nestedEarlyReturn = true;
                     lines.Add("    " + inner);
+                }
                 lines.Add("}");
                 return true;
             }
 
             if (selector == "ifTrue:ifFalse:" && IsBracketBlock(argRaws[0]) && IsBracketBlock(argRaws[1]))
             {
-                lines.Add($"if (ssBool({condExpr})) {{");
-                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                lines.Add($"if ({StandaloneBoolCond(condExpr)}) {{");
+                foreach (var inner in TranspileBlockStatements(argRaws[0], allowNonLocalReturn, useReturnKeyword, out var early))
+                {
+                    if (early) nestedEarlyReturn = true;
                     lines.Add("    " + inner);
+                }
                 lines.Add("} else {");
-                foreach (var inner in TranspileBlockStatements(argRaws[1], allowNonLocalReturn: true, useReturnKeyword: true, out _))
+                foreach (var inner in TranspileBlockStatements(argRaws[1], allowNonLocalReturn, useReturnKeyword, out var early))
+                {
+                    if (early) nestedEarlyReturn = true;
                     lines.Add("    " + inner);
+                }
                 lines.Add("}");
                 return true;
             }
@@ -2065,25 +3386,20 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
                 if (s.StartsWith('^'))
                 {
+                    // Even `ifFalse: [ ^ model ]` (caret is last in the inner block) is an early
+                    // return from the enclosing match: arm — lambdas cannot express that.
+                    hasEarlyReturn = true;
                     var expr = TranspileExpression(s[1..].Trim());
                     if (useReturnKeyword)
-                    {
                         result.Add($"return {expr}");
-                        if (!isLast) hasEarlyReturn = true;
-                    }
                     else if (isLast)
-                    {
                         result.Add(expr);
-                    }
                     else
-                    {
-                        hasEarlyReturn = true;
                         result.Add($"return {expr}");
-                    }
                 }
-                else if (TryTranspileConditionalStatement(s, out var nested))
+                else if (TryTranspileConditionalStatement(s, allowNonLocalReturn: !isLast, useReturnKeyword, out var nested, out var nestedEarly))
                 {
-                    if (nested.Any(l => l.TrimStart().StartsWith("return ", StringComparison.Ordinal)))
+                    if (nestedEarly || nested.Any(l => l.TrimStart().StartsWith("return ", StringComparison.Ordinal)))
                         hasEarlyReturn = true;
                     result.AddRange(nested);
                 }
@@ -2096,6 +3412,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                         var rhsRaw = s[(assignIdx + 2)..].Trim();
                         var r = TranspileExpression(rhsRaw);
                         TrackInferredType(v, rhsRaw);
+                        TrackStandaloneModelLocal(v, r);
                         var target = IsInstanceVar(v) ? $"this.{EscapeKotlinIdent(v)}" : EscapeKotlinIdent(v);
                         result.Add($"{target} = {r}");
                         if (!allowNonLocalReturn && isLast)
@@ -2134,7 +3451,31 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             // Dictionary literal `#{ ... }`
             if (expr.StartsWith("#{") && expr.EndsWith('}') && IsSingleBalancedGroup(expr[1..], '{', '}'))
-                return $"ssDict({TranspileAssociationList(expr[2..^1])})";
+            {
+                var inner = expr[2..^1];
+                if (EmissionModeHelpers.ShouldEmitTypedMvu(_mode))
+                {
+                    var payloadMsg = StandaloneKotlinEmit.TryEmitPayloadMsg(inner, TranspileExpression);
+                    if (payloadMsg is not null)
+                        return payloadMsg;
+
+                    if (_selector == "init" && _standaloneShape is not null && _initDictDepth == 0)
+                    {
+                        var modelCtor = TryTranspileInitModelDict(inner);
+                        if (modelCtor is not null)
+                            return modelCtor;
+                    }
+                }
+                _initDictDepth++;
+                try
+                {
+                    return $"ssDict({TranspileAssociationList(inner)})";
+                }
+                finally
+                {
+                    _initDictDepth--;
+                }
+            }
 
             // Array literal `#( ... )`
             if (expr.StartsWith("#(") && expr.EndsWith(')') && IsSingleBalancedGroup(expr[1..], '(', ')'))
@@ -2150,13 +3491,25 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
             // Symbol literal `#foo`
             if (expr.StartsWith('#') && Regex.IsMatch(expr, @"^#[A-Za-z0-9_]+$"))
-                return $"TalkDSLSymbol({EscapeKotlinString(expr[1..])})";
+            {
+                var symbol = expr[1..];
+                if (EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
+                    && ReleaseMessageCatalog.Contains(_releaseMessages, symbol)
+                    && !(_payloadMessageNames?.Contains(symbol) ?? false))
+                    return $"Msg.{ReleaseMessageCatalog.Pascal(symbol)}";
+                return $"TalkDSLSymbol({EscapeKotlinString(symbol)})";
+            }
 
             // Numeric literal
             if (int.TryParse(expr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intVal))
                 return intVal.ToString(CultureInfo.InvariantCulture);
             if (double.TryParse(expr, NumberStyles.Float, CultureInfo.InvariantCulture, out var dblVal))
-                return dblVal.ToString(CultureInfo.InvariantCulture);
+            {
+                var dblText = dblVal.ToString(CultureInfo.InvariantCulture);
+                if (expr.Contains('.') && !dblText.Contains('.') && !dblText.Contains('E') && !dblText.Contains('e'))
+                    dblText += ".0";
+                return dblText;
+            }
 
             // Primitive literals & identifiers
             if (expr == "nil") return "null";
@@ -2171,6 +3524,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                     if (expr == "result") return "ResultBuilder.shared";
                     if (expr is "list" or "seq") return "ListBuilder.shared";
                 }
+                if (!IsLocallyBound(expr) && _workspaceClasses.Contains(expr))
+                    return $"TalkDSLClassRef({EscapeKotlinString(expr)}) {{ {EscapeKotlinIdent(expr)}() }}";
                 return IsInstanceVar(expr) ? $"this.{EscapeKotlinIdent(expr)}" : EscapeKotlinIdent(expr);
             }
 
@@ -2189,12 +3544,25 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 var (leftRaw, op, rightRaw) = bin.Value;
                 var left = TranspileExpression(leftRaw);
                 var right = TranspileExpression(rightRaw);
+                if (EmissionModeHelpers.IsStandalone(_mode)
+                    && (left.StartsWith("Msg.", StringComparison.Ordinal)
+                        || right.StartsWith("Msg.", StringComparison.Ordinal)))
+                {
+                    return op switch
+                    {
+                        "==" or "=" => $"{left} == {right}",
+                        "~=" or "!=" => $"{left} != {right}",
+                        _ => $"ssEq({left}, {right})"
+                    };
+                }
                 return op switch
                 {
                     "," => $"ssConcat({left}, {right})",
                     "+" => $"ssAdd({left}, {right})",
                     "-" => $"ssSub({left}, {right})",
                     "*" => $"ssMul({left}, {right})",
+                    "//" => $"ssIntDiv({left}, {right})",
+                    "\\\\" or "%" => $"ssMod({left}, {right})",
                     "/" => $"ssDiv({left}, {right})",
                     "==" or "=" => $"ssEq({left}, {right})",
                     "~=" or "!=" => $"!ssEq({left}, {right})",
@@ -2228,6 +3596,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             var first = parts[0].Trim();
             var (recvRaw, firstMsg) = SplitCascadeReceiverAndFirstMessage(first);
             var recvKotlin = TranspileExpression(recvRaw);
+            var widgetCascade = IsWidgetNewReceiver(recvRaw);
             var tmp = $"_r{++_tempCounter}";
 
             var stmts = new List<string> { $"val {tmp}: Any? = {recvKotlin}" };
@@ -2245,7 +3614,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 var kw = SplitKeywordMessage($"{tmp} {m}");
                 if (kw is not null)
                 {
-                    call = TranspileKeywordSend(tmp, kw.Value.Selector, kw.Value.Args, receiverAlreadyTranspiled: true);
+                    call = TranspileKeywordSend(tmp, kw.Value.Selector, kw.Value.Args, receiverAlreadyTranspiled: true, forceWidgetProps: widgetCascade);
                 }
                 else
                 {
@@ -2310,7 +3679,59 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return "TalkDSLSub.None";
 
             if (selector == "size") return $"ssSize({kotlinReceiver})";
+            if (selector == "isEmpty") return $"ssIsEmpty({kotlinReceiver})";
+            if (selector == "isNil") return $"({kotlinReceiver} == null)";
+            if (selector == "notNil") return $"({kotlinReceiver} != null)";
             if (selector == "asString") return $"ssAsString({kotlinReceiver})";
+            if (selector == "asCurrency") return $"ssAsCurrency({kotlinReceiver})";
+            if (selector == "tryParseFloat") return $"ssTryParseFloat({kotlinReceiver})";
+            if (selector == "searchMauiProperties") return $"ssSearchMauiProperties({kotlinReceiver})";
+            if (selector == "asFixed1") return $"ssAsFixed1({kotlinReceiver})";
+            if (selector == "asFixed2") return $"ssAsFixed2({kotlinReceiver})";
+            if (selector == "asFixed4") return $"ssAsFixed4({kotlinReceiver})";
+            if (selector == "asScientific7") return $"ssAsScientific7({kotlinReceiver})";
+            if (selector == "asGrouped0") return $"ssAsGrouped0({kotlinReceiver})";
+            if (selector == "asTimeSpanC") return $"ssAsTimeSpanC({kotlinReceiver})";
+            if (selector == "asCheckInTime") return $"ssAsCheckInTime({kotlinReceiver})";
+            if (selector == "asServiceIcon") return $"ssAsServiceIcon({kotlinReceiver})";
+            if (selector == "asIntToBool") return $"ssAsIntToBool({kotlinReceiver})";
+            if (selector == "asHex2") return $"ssAsHex2({kotlinReceiver})";
+            if (selector == "hslHue") return $"ssHslHue({kotlinReceiver})";
+            if (selector == "hslSaturation") return $"ssHslSaturation({kotlinReceiver})";
+            if (selector == "hslLuminosity") return $"ssHslLuminosity({kotlinReceiver})";
+            if (selector == "rgbRed") return $"ssRgbRed({kotlinReceiver})";
+            if (selector == "rgbGreen") return $"ssRgbGreen({kotlinReceiver})";
+            if (selector == "rgbBlue") return $"ssRgbBlue({kotlinReceiver})";
+            if (selector == "nearestColorName") return $"ssNearestColorName({kotlinReceiver})";
+            if (selector == "asPercent0") return $"ssAsPercent0({kotlinReceiver})";
+            if (selector == "mauiAnimals") return "ssMauiAnimals()";
+            if (selector == "mauiNamedColors") return "ssMauiNamedColors()";
+            if (selector == "mauiNamedColorCatalog") return "ssMauiNamedColorCatalog()";
+            if (selector == "currentUiCultureNativeName") return $"ssCurrentUiCultureNativeName({kotlinReceiver})";
+            if (selector == "currentUiLanguage") return $"ssCurrentUiLanguage({kotlinReceiver})";
+            if (selector == "currentPlatform") return $"ssCurrentPlatform({kotlinReceiver})";
+            if (selector == "currentIdiom") return $"ssCurrentIdiom({kotlinReceiver})";
+            if (selector == "nowDateTimeDisplay") return $"ssNowDateTimeDisplay({kotlinReceiver})";
+            if (selector == "nowDateTimeTicks") return $"ssNowDateTimeTicks({kotlinReceiver})";
+            if (selector == "nowMonthName") return $"ssNowMonthName({kotlinReceiver})";
+            if (selector == "nowLongDate") return $"ssNowLongDate({kotlinReceiver})";
+            if (selector == "mauiTabbedNamedColors") return "ssMauiTabbedNamedColors()";
+            if (selector == "asLowercase") return $"ssAsLowercase({kotlinReceiver})";
+            // Numeric unaries the interpreter answers natively (Screen width rounded, …).
+            if (selector is "rounded" or "truncated" or "floor" or "ceiling" or "abs" or "negated" or "sqrt")
+                return $"ssNum{char.ToUpperInvariant(selector[0])}{selector[1..]}({kotlinReceiver})";
+            if (selector == "not") return $"ssNot({kotlinReceiver})";
+            if (selector == "asUppercase") return $"ssAsUppercase({kotlinReceiver})";
+            if (selector is "trim" or "trimmed") return $"ssTrim({kotlinReceiver})";
+            if (selector == "jsonEscape") return $"ssJsonEscape({kotlinReceiver})";
+            if (selector == "localShortTime") return $"ssLocalShortTime({kotlinReceiver})";
+            if (selector == "mauiDefaultDevicePlatform") return "ssMauiDefaultDevicePlatform()";
+            if (selector == "todayDateString") return $"ssTodayDateString({kotlinReceiver})";
+            if (selector == "headingDateString") return $"ssHeadingDateString({kotlinReceiver})";
+            if (selector == "nowUniversalSortableString") return $"ssNowUniversalSortableString({kotlinReceiver})";
+            if (selector == "asInteger") return $"ssInt({kotlinReceiver})";
+            if (selector == "asNumber") return $"ssDouble({kotlinReceiver})";
+            if (selector == "bugTimerNextSecond") return $"ssBugTimerNextSecond({kotlinReceiver})";
             if (selector == "value") return $"ssCallBlock({kotlinReceiver})";
             if (selector == "cancel") return $"ssTaskCancel({kotlinReceiver})";
             if (selector == "await") return $"ssTaskAwait({kotlinReceiver})";
@@ -2320,17 +3741,18 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "isError") return $"ssIsError({kotlinReceiver})";
             if (selector == "error") return $"ssErrorValue({kotlinReceiver})";
             if (selector == "zero" && rawReceiver != "super") return $"ssMonadZero({kotlinReceiver})";
-            if (WidgetFlagSelectors.Contains(selector))
+            if (WidgetFlagSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetFlag(selector))
                 return $"ssWidgetFlag({kotlinReceiver}, {EscapeKotlinString(selector)})";
 
             if (rawReceiver == "Screen")
             {
                 return selector switch
                 {
-                    "width" => "1024",
-                    "height" => "768",
-                    "orientation" => "TalkDSLSymbol(\"landscape\")",
-                    "sizeClass" => "TalkDSLSymbol(\"expanded\")",
+                    "width" => "TalkDSLScreen.width",
+                    "height" => "TalkDSLScreen.height",
+                    "orientation" => "TalkDSLSymbol(TalkDSLScreen.orientation)",
+                    "sizeClass" => "TalkDSLSymbol(TalkDSLScreen.sizeClass)",
+                    "platform" => "TalkDSLScreen.platform",
                     _ => "null"
                 };
             }
@@ -2349,14 +3771,18 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             }
 
             var mappedName = EscapeKotlinIdent(ToCamelCase(selector));
-            var target = _varTypes.TryGetValue(rawReceiver, out var knownType)
-                ? $"({kotlinReceiver} as {knownType})"
-                : kotlinReceiver;
-
-            return $"{target}.{mappedName}()";
+            return EmitDirectOrLegacySend(rawReceiver, kotlinReceiver, mappedName, Array.Empty<string>());
         }
 
-        private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false)
+        private static bool IsWidgetNewReceiver(string recvRaw)
+        {
+            var tokens = recvRaw.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return tokens.Length >= 2
+                && tokens[^1] == "new"
+                && BuiltInClassCatalog.IsWidgetClass(tokens[0]);
+        }
+
+        private string TranspileKeywordSend(string recvRaw, string selector, List<string> argRaws, bool receiverAlreadyTranspiled = false, bool forceWidgetProps = false)
         {
             var recvTrim = recvRaw.Trim();
             var recvKotlin = receiverAlreadyTranspiled ? recvTrim : TranspileExpression(recvTrim);
@@ -2370,6 +3796,14 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             }
 
             var kotlinArgs = argRaws.Select(TranspileExpression).ToList();
+
+            // Slider/Stepper/DatePicker value: is a widget prop. Block value: stays a call
+            // unless this cascade is `Widget new`.
+            if (forceWidgetProps
+                && kotlinArgs.Count == 1
+                && (WidgetPropSelectors.Contains(selector) || BuiltInClassCatalog.IsWidgetProp(selector))
+                && recvTrim is not "self" and not "super")
+                return $"ssWidgetProp({recvKotlin}, {EscapeKotlinString(selector.TrimEnd(':'))}, {kotlinArgs[0]})";
 
             // Built-in Option & Result constructors
             if (recvTrim == "Option" && selector == "some:" && kotlinArgs.Count == 1)
@@ -2392,10 +3826,16 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"TalkDSLTask.rejected({kotlinArgs[0]})";
             if (recvTrim == "Task" && selector == "all:" && kotlinArgs.Count == 1)
                 return $"TalkDSLTask.all({kotlinArgs[0]})";
+            if (recvTrim == "Launcher" && selector == "openUrl:" && kotlinArgs.Count == 1)
+                return $"TalkDSLLauncher.openUrl({kotlinArgs[0]})";
             if (recvTrim == "Http" && selector == "get:" && kotlinArgs.Count == 1)
                 return $"TalkDSLHttp.get({kotlinArgs[0]})";
             if (recvTrim == "Http" && selector == "getBytes:" && kotlinArgs.Count == 1)
                 return $"TalkDSLHttp.getBytes({kotlinArgs[0]})";
+            if (recvTrim == "Http" && selector == "post:headers:body:" && kotlinArgs.Count == 3)
+                return $"TalkDSLHttp.post({kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
+            if (recvTrim == "Os" && selector == "env:" && kotlinArgs.Count == 1)
+                return $"ssOsEnv({kotlinArgs[0]})";
             if (recvTrim == "Cmd" && selector is "ofMsg:" or "dispatch:" && kotlinArgs.Count == 1)
                 return $"TalkDSLCmd.ofMsg({kotlinArgs[0]})";
             if (recvTrim == "Cmd" && selector is "delay:msg:" or "delay:dispatch:" && kotlinArgs.Count == 2)
@@ -2414,6 +3854,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"TalkDSLCmd.cancel({kotlinArgs[0]})";
             if (recvTrim == "Cmd" && selector == "animate:" && kotlinArgs.Count == 1)
                 return $"TalkDSLCmd.animate({kotlinArgs[0]})";
+            if (recvTrim == "Cmd" && selector == "swipe:to:" && kotlinArgs.Count == 2)
+                return $"TalkDSLCmd.swipe({kotlinArgs[0]}, {kotlinArgs[1]})";
             if (recvTrim == "Sub" && selector == "batch:" && kotlinArgs.Count == 1)
                 return $"TalkDSLSub.batch({kotlinArgs[0]})";
             if (recvTrim == "Sub" && selector == "key:every:dispatch:" && kotlinArgs.Count == 3)
@@ -2431,9 +3873,40 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (selector == "toCmdKey:onSuccess:onError:" && kotlinArgs.Count == 3)
                 return $"ssTaskToCmd({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
 
+            // Standalone typed Model / Msg access
+            if (EmissionModeHelpers.ShouldEmitTypedMvu(_mode))
+            {
+                // Prefer raw Smalltalk symbol so payload keys (#value/#payload) are not
+                // rewritten to Msg.Value when that name is also a message.
+                if (selector == "at:" && argRaws.Count == 1
+                    && (recvTrim == "msg" || recvKotlin == "msg"))
+                {
+                    var rawKey = argRaws[0].Trim();
+                    if (rawKey.StartsWith('#') && Regex.IsMatch(rawKey, @"^#[A-Za-z_][A-Za-z0-9_]*$"))
+                        return $"ssMsgAt({recvKotlin}, TalkDSLSymbol({EscapeKotlinString(rawKey[1..])}))";
+                }
+
+                if (kotlinArgs.Count >= 1)
+                {
+                    var fieldSym = TryStandaloneFieldName(kotlinArgs[0])
+                        ?? TryStandaloneFieldNameFromRaw(argRaws.Count > 0 ? argRaws[0] : null);
+                    if (fieldSym is not null)
+                    {
+                        if (selector == "at:" && kotlinArgs.Count == 1
+                            && IsStandaloneModelReceiver(recvTrim, recvKotlin))
+                            return $"{CastModel(recvKotlin)}.{fieldSym}";
+                        if (selector == "at:putImmutable:" && kotlinArgs.Count == 2
+                            && IsStandaloneModelReceiver(recvTrim, recvKotlin))
+                            return $"{CastModel(recvKotlin)}.copy({fieldSym} = {kotlinArgs[1]})";
+                    }
+                }
+            }
+
             // Built-in collection & block messages
             if (selector == "at:" && kotlinArgs.Count == 1)
                 return $"ssAt({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "at:put:" && kotlinArgs.Count == 2)
+                return $"ssAtPut({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
             if (selector == "at:putImmutable:" && kotlinArgs.Count == 2)
                 return $"ssAtPutImmutable({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
             if (selector == "addImmutable:" && kotlinArgs.Count == 1)
@@ -2448,6 +3921,34 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssCollect({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "select:" && kotlinArgs.Count == 1)
                 return $"ssSelect({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "inject:into:" && kotlinArgs.Count == 2)
+                return $"ssInject({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+            if (selector == "inGroupsOf:" && kotlinArgs.Count == 1)
+                return $"ssInGroupsOf({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "doubleToIntRatio:" && kotlinArgs.Count == 1)
+                return $"ssDoubleToIntRatio({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "hexFromHsl:saturation:luminosity:" && kotlinArgs.Count == 3)
+                return $"ssHexFromHsl({kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
+            if (selector == "hexFromRgb:green:blue:" && kotlinArgs.Count == 3)
+                return $"ssHexFromRgb({kotlinArgs[0]}, {kotlinArgs[1]}, {kotlinArgs[2]})";
+            if (selector == "indexOf:" && kotlinArgs.Count == 1)
+                return $"ssIndexOf({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "indexOfSubstring:" && kotlinArgs.Count == 1)
+                return $"ssIndexOfSubstring({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "jsonField:" && kotlinArgs.Count == 1)
+                return $"ssJsonField({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "includesSubstring:" && kotlinArgs.Count == 1)
+                return $"ssIncludesSubstring({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "beginsWith:" && kotlinArgs.Count == 1)
+                return $"ssBeginsWith({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "endsWith:" && kotlinArgs.Count == 1)
+                return $"ssEndsWith({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "copyFrom:to:" && kotlinArgs.Count == 2)
+                return $"ssCopyFromTo({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
+            if (selector == "or:" && kotlinArgs.Count == 1)
+                return $"ssOr({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "and:" && kotlinArgs.Count == 1)
+                return $"ssAnd({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "flatMap:" && kotlinArgs.Count == 1)
                 return $"ssFlatMap({recvKotlin}, {kotlinArgs[0]})";
             if (selector == "concat:" && kotlinArgs.Count == 1)
@@ -2499,7 +4000,11 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"ssWidgetSetChild({recvKotlin}, 0, {kotlinArgs[0]})";
             if (selector == "detail:" && kotlinArgs.Count == 1)
                 return $"ssWidgetSetChild({recvKotlin}, 1, {kotlinArgs[0]})";
-            if (WidgetPropSelectors.Contains(selector) && kotlinArgs.Count == 1)
+            // visible: on a widget is a prop. visible: on self is an app method
+            // (FavoritesPageApp >> visible:). A self/super send must stay a method call.
+            if ((WidgetPropSelectors.Contains(selector) || St2Native.Core.Workspace.BuiltInClassCatalog.IsWidgetProp(selector))
+                && kotlinArgs.Count == 1
+                && recvTrim is not "self" and not "super")
                 return $"ssWidgetProp({recvKotlin}, {EscapeKotlinString(selector.TrimEnd(':'))}, {kotlinArgs[0]})";
 
             // Transcript
@@ -2513,6 +4018,14 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return $"(if (!ssBool({recvKotlin})) ssCallBlock({kotlinArgs[0]}) else null)";
             if (selector == "ifTrue:ifFalse:" && kotlinArgs.Count == 2)
                 return $"(if (ssBool({recvKotlin})) ssCallBlock({kotlinArgs[0]}) else ssCallBlock({kotlinArgs[1]}))";
+            if (selector == "ifFalse:ifTrue:" && kotlinArgs.Count == 2)
+                return $"(if (ssBool({recvKotlin})) ssCallBlock({kotlinArgs[1]}) else ssCallBlock({kotlinArgs[0]}))";
+            if (selector == "ifNil:" && kotlinArgs.Count == 1)
+                return $"ssIfNil({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "ifNotNil:" && kotlinArgs.Count == 1)
+                return $"ssIfNotNil({recvKotlin}, {kotlinArgs[0]})";
+            if (selector == "ifNil:ifNotNil:" && kotlinArgs.Count == 2)
+                return $"ssIfNilIfNotNil({recvKotlin}, {kotlinArgs[0]}, {kotlinArgs[1]})";
 
             // SelectorMapper interop rules (PricingEngine, BiometricVault, OfflineSyncEngine, etc.)
             var receiverTypeHint = _varTypes.TryGetValue(recvTrim, out var inferred) ? inferred : recvTrim;
@@ -2534,13 +4047,121 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 return rendered;
             }
 
-            // General Kotlin method call (this, super, workspace class instances)
+            // Typed / self / class-side → direct call. No reflective ssSend.
             var methodName = EscapeKotlinIdent(ToCamelCase(selector));
-            var target = _varTypes.TryGetValue(recvTrim, out var knownType)
-                ? $"({recvKotlin} as {knownType})"
-                : recvKotlin;
+            return EmitDirectOrLegacySend(recvTrim, recvKotlin, methodName, kotlinArgs);
+        }
 
-            return $"{target}.{methodName}({string.Join(", ", kotlinArgs)})";
+        /// <summary>
+        /// Prefer a compile-time Kotlin call. <c>ssSend</c> is only for widget prop bags /
+        /// builtins (no reflection). Class-side uses <c>Foo.bar()</c>, never Companion reflect.
+        /// </summary>
+        private string EmitDirectOrLegacySend(
+            string rawReceiver,
+            string kotlinReceiver,
+            string methodName,
+            IReadOnlyList<string> kotlinArgs)
+        {
+            var args = string.Join(", ", kotlinArgs);
+            var callArgs = kotlinArgs.Count == 0 ? "()" : $"({args})";
+
+            if (kotlinReceiver is "this" or "super"
+                || rawReceiver is "self" or "super" or "this")
+            {
+                var recv = rawReceiver is "self" or "this" || kotlinReceiver == "this" ? "this" : "super";
+                return $"{recv}.{methodName}{callArgs}";
+            }
+
+            if (TryResolveClassSideReceiver(rawReceiver, kotlinReceiver, out var className))
+                return $"{EscapeKotlinIdent(className)}.{methodName}{callArgs}";
+
+            if (!string.IsNullOrEmpty(rawReceiver) && _varTypes.TryGetValue(rawReceiver, out var knownType))
+                return $"({kotlinReceiver} as {knownType}).{methodName}{callArgs}";
+
+            // Untyped MVU page temps (`page := self pageFor: …`) — call through the app base
+            // type instead of reflecting the concrete subclass.
+            if (IsMvuAppLifecycleMethod(methodName, kotlinArgs.Count))
+                return $"({kotlinReceiver} as TalkDSLMVUApp).{methodName}{callArgs}";
+
+            // Remaining: widget prop bags / builtins only (ssSend has no Method.invoke).
+            var sendArgs = kotlinArgs.Count == 0 ? "" : ", " + string.Join(", ", kotlinArgs);
+            return $"ssSend({kotlinReceiver}, \"{methodName}\"{sendArgs})";
+        }
+
+        private static bool IsMvuAppLifecycleMethod(string methodName, int argCount)
+            => (methodName, argCount) switch
+            {
+                ("init", 0) => true,
+                ("updateModel", 2) => true,
+                ("viewDispatch", 2) => true,
+                ("subscriptions", 1) => true,
+                ("usesComposeView", 0) => true,
+                ("ComposeView", 2) => true,
+                _ => false
+            };
+
+        private bool TryResolveClassSideReceiver(
+            string rawReceiver, string kotlinReceiver, out string className)
+        {
+            className = "";
+            // Bare class name as receiver (`Anim slideInFromRight`, `TeaserMockData demoAuthCode`).
+            if (!string.IsNullOrEmpty(rawReceiver)
+                && Regex.IsMatch(rawReceiver, @"^[A-Z][A-Za-z0-9_]*$")
+                && (_workspaceClasses.Contains(rawReceiver)
+                    || BuiltInClassCatalog.GetSuperclassName(rawReceiver) is not null))
+            {
+                className = rawReceiver;
+                return true;
+            }
+
+            // Already lowered to ClassRef("Foo") { Foo() } — still a class-side send.
+            var m = Regex.Match(
+                kotlinReceiver,
+                @"^(?:TalkDSL)?ClassRef\(\s*""([A-Za-z_][A-Za-z0-9_]*)""");
+            if (m.Success)
+            {
+                className = m.Groups[1].Value;
+                return true;
+            }
+
+            return false;
+        }
+
+        private string? TryTranspileInitModelDict(string inner)
+        {
+            if (_standaloneShape is null || _standaloneShape.Fields.Count == 0)
+                return null;
+            var entries = SplitStatements(inner);
+            if (entries.Count == 0)
+                return null;
+
+            var allowedFields = _standaloneShape.Fields
+                .Select(f => f.Name)
+                .ToHashSet(StringComparer.Ordinal);
+            var args = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            _initDictDepth++;
+            try
+            {
+                foreach (var entry in entries)
+                {
+                    var arrow = FindTopLevelArrow(entry);
+                    if (arrow < 0) return null;
+                    var keyRaw = entry[..arrow].Trim();
+                    if (!keyRaw.StartsWith('#')) return null;
+                    var key = keyRaw[1..];
+                    if (!allowedFields.Contains(key) || !seen.Add(key)) return null;
+                    var valKotlin = TranspileExpression(entry[(arrow + 2)..].Trim());
+                    args.Add($"{key} = {valKotlin}");
+                }
+            }
+            finally
+            {
+                _initDictDepth--;
+            }
+
+            var modelType = StandaloneMvuAnalyzer.ModelTypeName(_className);
+            return $"{modelType}({string.Join(", ", args)})";
         }
 
         private string TranspileAssociationList(string inner)
@@ -2595,8 +4216,8 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
                 {
                     // Kotlin lambdas forbid bare `return`; use an anonymous function when early returns occur.
                     var fnBody = TranspileBlockStatements("[" + inner + "]", allowNonLocalReturn: false, useReturnKeyword: true, out _);
-                    var paramSig = string.Join(", ", parameters.Select(p => $"{EscapeKotlinIdent(p)}: Any?"));
-                    return $"fun({paramSig}): Any? {{ {string.Join("; ", fnBody)} }}";
+                    var paramSig = string.Join(", ", parameters.Select(p => BlockParamSig(p, inner)));
+                    return $"fun({paramSig}): Any? {{ {string.Join("; ", BlockParamCopies(parameters, inner).Concat(fnBody))} }}";
                 }
             }
             finally
@@ -2608,9 +4229,22 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
             if (parameters.Count == 0)
                 return $"{{ {string.Join("; ", bodyLines)} }}";
 
-            var lambdaParams = string.Join(", ", parameters.Select(p => $"{EscapeKotlinIdent(p)}: Any?"));
-            return $"{{ {lambdaParams} -> {string.Join("; ", bodyLines)} }}";
+            var lambdaParams = string.Join(", ", parameters.Select(p => BlockParamSig(p, inner)));
+            return $"{{ {lambdaParams} -> {string.Join("; ", BlockParamCopies(parameters, inner).Concat(bodyLines))} }}";
         }
+
+        // Kotlin lambda parameters are read-only; `[ :col :x | col := … ]` rebinds through a var copy.
+        private static bool BlockAssignsParam(string param, string body) =>
+            Regex.IsMatch(body, $@"(?<![A-Za-z0-9_:#]){Regex.Escape(param)}\s*:=");
+
+        private static string BlockParamSig(string param, string body) =>
+            BlockAssignsParam(param, body)
+                ? $"{EscapeKotlinIdent(param + "__arg")}: Any?"
+                : $"{EscapeKotlinIdent(param)}: Any?";
+
+        private static IEnumerable<string> BlockParamCopies(List<string> parameters, string body) =>
+            parameters.Where(p => BlockAssignsParam(p, body))
+                .Select(p => $"var {EscapeKotlinIdent(p)}: Any? = {EscapeKotlinIdent(p + "__arg")}");
 
         // ---------------------------------------------------------------------
         // Lexical Helpers
@@ -2870,7 +4504,7 @@ open class OfflineSyncEngine(val endpointUrl: String = "https://api.example.com"
 
         private static (string Left, string Op, string Right)? SplitTopLevelBinaryOp(string expr)
         {
-            var ops = new[] { "==", "~=", "!=", "<=", ">=", "+", "-", "*", "/", ",", "<", ">", "=" };
+            var ops = new[] { "==", "~=", "!=", "<=", ">=", "//", "\\\\", "+", "-", "*", "/", "%", ",", "<", ">", "=" };
             int paren = 0, bracket = 0, brace = 0;
             bool inStr = false;
 

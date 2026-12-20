@@ -46,12 +46,18 @@ public sealed record MigrationGapItem(
     string SuggestedSmalltalk,
     string AgentPrompt);
 
+public sealed record HostParityGapItem(
+    string Title,
+    string Detail,
+    string WhatToFix);
+
 public partial class SystemBrowserViewModel : ObservableObject
 {
     public const int VisualDesignerTabIndex = 1;
     public const int DebuggerTabIndex = 8;
     public const int MigrationGapsTabIndex = 9;
-    public const int TranscriptTabIndex = 10;
+    public const int HostParityTabIndex = 10;
+    public const int TranscriptTabIndex = 11;
     public const string AllProtocolsLabel = "-- all --";
     public const string AllPackagesLabel = "-- all --";
     private const int MaxTraceEntries = 500;
@@ -81,6 +87,7 @@ public partial class SystemBrowserViewModel : ObservableObject
     public ObservableCollection<string> ActiveBreakpoints { get; } = new();
     public ObservableCollection<string> TraceEntries { get; } = new();
     public ObservableCollection<MigrationGapItem> MigrationGaps { get; } = new();
+    public ObservableCollection<HostParityGapItem> HostParityGaps { get; } = new();
 
     /// <summary>Raised when the UI should copy text to the system clipboard.</summary>
     public event Action<string>? CopyToClipboardRequested;
@@ -147,12 +154,19 @@ public partial class SystemBrowserViewModel : ObservableObject
     [ObservableProperty] private MigrationGapItem? selectedMigrationGap;
     [ObservableProperty] private string migrationGapsStatus = "No MigrationGaps/ folder in this workspace.";
     [ObservableProperty] private bool showResolvedMigrationGaps;
+    [ObservableProperty] private HostParityGapItem? selectedHostParityGap;
+    [ObservableProperty] private string hostParityGapsStatus = "Host parity has not been checked.";
+    [ObservableProperty] private string hostParityTabHeader = "Host Gaps";
 
     public ObservableCollection<string> DeployOsOptions { get; } = new() { "Android", "iOS", "Mac", "Windows" };
     public ObservableCollection<string> EmissionModeOptions { get; } = new()
     {
         "Existing (source maps)",
-        "Pure Native (Clean)"
+        "Pure Native (Clean)",
+        "Release (Msg objects)",
+        "Standalone — MVU",
+        "Standalone — ViewModel / StateFlow",
+        "Standalone — UDF reducer"
     };
     public ObservableCollection<DeployDevice> DeployDevices { get; } = new();
     private readonly Dictionary<DeployTargetOs, string> _lastDeviceByOs = new();
@@ -182,10 +196,12 @@ public partial class SystemBrowserViewModel : ObservableObject
         Designer.SyncFromWorkspace();
         RefreshDeployDevices();
         LoadMigrationGaps();
+        LoadHostParityGaps();
     }
 
-    public void LoadMigrationGaps()
+    public void LoadMigrationGaps(bool announce = false)
     {
+        var keepPath = SelectedMigrationGap?.FilePath;
         MigrationGaps.Clear();
         SelectedMigrationGap = null;
         var root = Workspace.ProjectRoot;
@@ -193,6 +209,8 @@ public partial class SystemBrowserViewModel : ObservableObject
         if (!Directory.Exists(gapsDir))
         {
             MigrationGapsStatus = "No MigrationGaps/ folder — re-import MAUI or open a migrated workspace.";
+            if (announce)
+                StatusMessage = MigrationGapsStatus;
             return;
         }
 
@@ -238,14 +256,87 @@ public partial class SystemBrowserViewModel : ObservableObject
         else
             MigrationGapsStatus = $"{MigrationGaps.Count} gap suggestion(s) in {gapsDir}.";
 
-        if (MigrationGaps.Count > 0)
-            SelectedMigrationGap = MigrationGaps[0];
+        if (announce)
+            MigrationGapsStatus += $" Reloaded {DateTime.Now:HH:mm:ss}.";
+
+        SelectedMigrationGap = keepPath is null
+            ? MigrationGaps.FirstOrDefault()
+            : MigrationGaps.FirstOrDefault(g => string.Equals(g.FilePath, keepPath, StringComparison.OrdinalIgnoreCase))
+              ?? MigrationGaps.FirstOrDefault();
+
+        if (announce)
+            StatusMessage = $"Reloaded migration gaps: {MigrationGapsStatus}";
     }
 
     partial void OnShowResolvedMigrationGapsChanged(bool value) => LoadMigrationGaps();
 
+    public void RefreshMigrationGapsFromUi() => LoadMigrationGaps(announce: true);
+
     [RelayCommand]
-    private void RefreshMigrationGaps() => LoadMigrationGaps();
+    private void RefreshMigrationGaps() => RefreshMigrationGapsFromUi();
+
+    public void LoadHostParityGaps(bool announce = false)
+    {
+        var keepTitle = SelectedHostParityGap?.Title;
+        HostParityGaps.Clear();
+        SelectedHostParityGap = null;
+        var repo = HostParityReport.TryFindRepoRoot(AppContext.BaseDirectory)
+            ?? HostParityReport.TryFindRepoRoot(Workspace.ProjectRoot);
+        if (repo is null)
+        {
+            HostParityGapsStatus = "TalkDSL repo not found — cannot compare Live with the Swift and Kotlin emitters.";
+            HostParityTabHeader = "Host Gaps";
+            if (announce)
+                StatusMessage = HostParityGapsStatus;
+            return;
+        }
+
+        foreach (var row in HostParityReport.Evaluate(repo).Where(r => r.IsGap))
+        {
+            var missing = new List<string>();
+            if (!row.Swift)
+                missing.Add("Swift");
+            if (!row.Kotlin)
+                missing.Add("Kotlin");
+            HostParityGaps.Add(new HostParityGapItem(
+                $"{row.Subject} — {string.Join(", ", missing)}",
+                HostParityReport.Format([row]),
+                row.WhatToFix));
+        }
+
+        HostParityTabHeader = HostParityGaps.Count == 0
+            ? "Host Gaps"
+            : $"Host Gaps ({HostParityGaps.Count})";
+        HostParityGapsStatus = HostParityGaps.Count == 0
+            ? $"No host parity gaps. Live, Swift, and Kotlin match ({repo})."
+            : $"{HostParityGaps.Count} host gap(s). Live has these; the named emitters do not ({repo}).";
+        if (announce)
+            HostParityGapsStatus += $" Reloaded {DateTime.Now:HH:mm:ss}.";
+        SelectedHostParityGap = keepTitle is null
+            ? HostParityGaps.FirstOrDefault()
+            : HostParityGaps.FirstOrDefault(g => g.Title == keepTitle)
+              ?? HostParityGaps.FirstOrDefault();
+        if (announce)
+            StatusMessage = $"Reloaded host gaps: {HostParityGapsStatus}";
+    }
+
+    public void RefreshHostParityGapsFromUi() => LoadHostParityGaps(announce: true);
+
+    [RelayCommand]
+    private void RefreshHostParityGaps() => RefreshHostParityGapsFromUi();
+
+    [RelayCommand]
+    private void CopyHostParityFix()
+    {
+        if (SelectedHostParityGap is null || string.IsNullOrWhiteSpace(SelectedHostParityGap.WhatToFix))
+        {
+            StatusMessage = "No host gap selected.";
+            return;
+        }
+
+        CopyToClipboardRequested?.Invoke(SelectedHostParityGap.WhatToFix);
+        StatusMessage = $"Copied fix notes for '{SelectedHostParityGap.Title}'.";
+    }
 
     [RelayCommand]
     private void CopyMigrationGapSmalltalk()
@@ -340,17 +431,30 @@ public partial class SystemBrowserViewModel : ObservableObject
 
     partial void OnSelectedEmissionModeOptionChanged(string? value)
     {
-        Workspace.EmissionMode = value is not null && value.StartsWith("Pure Native", StringComparison.Ordinal)
-            ? NativeEmissionMode.PureNative
-            : NativeEmissionMode.Existing;
+        Workspace.EmissionMode = value switch
+        {
+            not null when value.StartsWith("Pure Native", StringComparison.Ordinal) => NativeEmissionMode.PureNative,
+            not null when value.StartsWith("Release", StringComparison.Ordinal) => NativeEmissionMode.Release,
+            not null when value.StartsWith("Standalone", StringComparison.Ordinal) => NativeEmissionMode.Standalone,
+            _ => NativeEmissionMode.Existing
+        };
+        Workspace.StandaloneArchitecture = value switch
+        {
+            not null when value.Contains("ViewModel", StringComparison.Ordinal) => StandaloneArchitecture.ViewModel,
+            not null when value.Contains("UDF", StringComparison.Ordinal) => StandaloneArchitecture.UdfReducer,
+            _ => StandaloneArchitecture.Mvu
+        };
         RefreshPreviews();
-        StatusMessage = $"Emission mode: {Workspace.EmissionMode}";
+        StatusMessage = Workspace.EmissionMode == NativeEmissionMode.Standalone
+            ? $"Emission mode: Standalone / {Workspace.StandaloneArchitecture}"
+            : $"Emission mode: {Workspace.EmissionMode}";
     }
 
     [RelayCommand]
     public void RefreshDeployDevices()
     {
         var os = DeployTargetOsExtensions.ParseDisplayName(SelectedDeployOs) ?? DeployTargetOs.Android;
+        var keepId = SelectedDeployDevice?.Id;
         DeployDevices.Clear();
         IReadOnlyList<DeployDevice> found;
         try
@@ -368,7 +472,9 @@ public partial class SystemBrowserViewModel : ObservableObject
             DeployDevices.Add(d);
 
         DeployDevice? pick = null;
-        if (_lastDeviceByOs.TryGetValue(os, out var lastId))
+        if (!string.IsNullOrEmpty(keepId))
+            pick = DeployDevices.FirstOrDefault(d => d.Id == keepId);
+        if (pick is null && _lastDeviceByOs.TryGetValue(os, out var lastId))
             pick = DeployDevices.FirstOrDefault(d => d.Id == lastId && d.IsOnline);
         pick ??= DeployDevices.Count == 1 && DeployDevices[0].IsOnline ? DeployDevices[0] : null;
         pick ??= DeployDevices.FirstOrDefault(d => d.IsOnline);
@@ -404,6 +510,13 @@ public partial class SystemBrowserViewModel : ObservableObject
             StatusMessage = DeployDevices.Count == 0
                 ? $"No online {os.Value.ToDisplayName()} device. Connect one and Refresh."
                 : "Pick a connected device, then Deploy.";
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(device.UnavailableReason))
+        {
+            StatusMessage = device.UnavailableReason;
+            DeployStatusText = "Deploy blocked.";
             return;
         }
 

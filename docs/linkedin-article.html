@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>TalkDSL — LinkedIn article</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      margin: 0;
+      background: #e9eef2;
+      color: #1d2226;
+      font-family: "Source Sans 3", "Segoe UI", sans-serif;
+      line-height: 1.55;
+    }
+    .howto {
+      max-width: 740px;
+      margin: 24px auto 0;
+      padding: 14px 18px;
+      background: #fff8e8;
+      border: 1px solid #e6d3a1;
+      border-radius: 8px;
+      font-size: 15px;
+    }
+    .howto strong { font-weight: 700; }
+    article {
+      max-width: 740px;
+      margin: 16px auto 48px;
+      padding: 40px 48px 56px;
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 1px 4px rgba(0,0,0,.08);
+    }
+    h1 {
+      font-family: "Source Serif 4", Georgia, serif;
+      font-size: 36px;
+      line-height: 1.2;
+      font-weight: 700;
+      margin: 0 0 8px;
+      letter-spacing: -0.02em;
+    }
+    .kicker {
+      font-size: 14px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #667;
+      font-weight: 700;
+      margin: 0 0 18px;
+    }
+    h2 {
+      font-family: "Source Serif 4", Georgia, serif;
+      font-size: 26px;
+      line-height: 1.25;
+      font-weight: 700;
+      margin: 32px 0 10px;
+    }
+    p { margin: 0 0 14px; font-size: 18px; }
+    ul, ol { margin: 0 0 16px; padding-left: 1.3em; font-size: 18px; }
+    li { margin: 0 0 8px; }
+    strong { font-weight: 700; }
+    em { font-style: italic; }
+    pre {
+      font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+      font-size: 14px;
+      line-height: 1.45;
+      background: #f3f6f8;
+      border-radius: 6px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      margin: 0 0 16px;
+    }
+    a { color: #0a66c2; }
+  </style>
+</head>
+<body>
+  <div class="howto">
+    <strong>How to publish.</strong>
+    Open <strong>docs/linkedin-article.rtf</strong> in TextEdit (double-click the file). Select all, copy, then in LinkedIn choose <strong>Write article</strong>.
+    Paste the title into the title field and the rest into the body. Helvetica and Georgia, bold headings, and the numbered steps come from the RTF.
+    LinkedIn still draws the article in its own font after publish. The RTF is what keeps structure and emphasis on the way in.
+  </div>
+
+  <article id="article">
+    <p class="kicker">TalkDSL</p>
+    <h1>Stay in the live loop, or cut the cord</h1>
+
+    <p>A migration that only hands you a second codebase has done half the job. The screen and the source drift apart the first week someone edits one of them by hand. TalkDSL can keep them together. It can also walk you across once and leave you in ordinary Swift or Kotlin, with the live loop behind you.</p>
+
+    <p>Those are different products. Both are honest. Mixing them is how teams get hurt.</p>
+
+    <h2>Why the live loop is worth staying for</h2>
+
+    <p>TalkDSL is a Model-View-Update language with a Smalltalk surface. An app is three methods. <strong>init</strong> builds the first model. <strong>update:model:</strong> is the only place state changes. <strong>view:dispatch:</strong> declares the widgets and sends messages. A tap dispatches a symbol. The update returns the next model. The view is built again from that model.</p>
+
+    <pre>CounterApp >> update: msg model: model [
+    ^ msg match: #{
+        #increment -> [ model at: #count putImmutable: ((model at: #count) + 1) ].
+        #_ -> [ model ]
+    }
+]
+
+CounterApp >> view: model dispatch: dispatch [
+    ^ VerticalStack new
+        spacing: 12;
+        add: (Label new text: (model at: #count) asString; yourself);
+        add: (Button new text: '+'; onTap: [ dispatch value: #increment ]; yourself);
+        yourself
+]</pre>
+
+    <p>The amazing part is what happens after you save. The Live window is the interpreter. Save in the browser, or save the <code>.st</code> file from another editor, and the open window keeps its model and runs the new update and the new view on the next tap. Change a label, a color, a list, a screen. The phone-shaped window you are looking at follows.</p>
+
+    <p>You can also point at the screen. Turn on <strong>Edit UI</strong>, click a control, change its text or padding, and the method that created that control is written back. Screens built from helper methods and <code>match:</code> branches stay editable, because the designer knows which method owns which widget. The same file is what Swift, Kotlin, and C# are generated from. A connected debug phone can mirror that screen without another install. The compiled app remains the release build. The loop you design in is the Live host.</p>
+
+    <p>A .NET MAUI app is one way in. The migrator reads the XAML and the view models, writes <code>Shared/*.st</code>, and leaves a report of what moved and what is still open. You fix the interaction while the loop is cheap: one file, one window, every host still downstream of that file.</p>
+
+    <h2>You can migrate and then stop using TalkDSL</h2>
+
+    <p>Some teams want the translation and then a normal mobile codebase. They will never open a Smalltalk file on a Tuesday. For them, TalkDSL is a bridge.</p>
+
+    <p>Standalone emit writes a brand-free, multi-file handoff. <code>--arch viewmodel</code> produces a Jetpack <strong>ViewModel</strong> and <strong>StateFlow</strong> app, with <code>onIncrement()</code> methods and the message types tucked out of the public API. <code>--arch udf</code> produces a reducer plus <code>dispatch</code>. <code>--arch mvu</code> keeps init, update, and view as ordinary Swift or Kotlin. The same shapes exist for SwiftUI. The generated project does not wear a TalkDSL banner. It is reflection-free code an iOS or Android team can open in Xcode or Android Studio and read.</p>
+
+    <pre>dotnet run --project src/St2Native.Cli -- migrate-maui /path/to/MauiApp ./Out-TalkDSL
+
+dotnet run --project src/St2Native.Cli -- --arch viewmodel ./Out-TalkDSL</pre>
+
+    <p>Cutting the cord is a decision you make after that emit. You take <code>Generated/</code> as the new repository. You stop running the emitter. The next change is a Swift change or a Kotlin change. Nothing will overwrite it, because nothing is generating it anymore.</p>
+
+    <h2>What you lose when you cut</h2>
+
+    <p>You lose the interactivity that makes the first path feel like one product.</p>
+
+    <ul>
+      <li>Saving a <code>.st</code> file no longer moves the screen. There is no Live window on that source.</li>
+      <li>A behavior change is an iOS edit and an Android edit. The two apps can diverge the same way the old MAUI app and its “port” diverged.</li>
+      <li>Click-to-edit, the visual designer, and the migration report stop being daily tools. They belonged to the file you left behind.</li>
+      <li>A later re-emit will replace the native project. Hand edits in <code>Generated/</code> survive only if you have already stopped emitting.</li>
+    </ul>
+
+    <p>That cost is real. It is also a legitimate product choice. A team that will maintain Swift and Kotlin should own Swift and Kotlin. Pretending the <code>.st</code> file is still the source, while people patch the generated folder, gives you the worst of both: the DSL is stale, and the native code is one command away from being deleted.</p>
+
+    <h2>When to stay, and when to leave</h2>
+
+    <p><strong>Stay</strong> when one description should drive Live, iPhone, and Android, and someone on the team will keep editing that description. Do the screen work in TalkDSL. Emit when you want a device build. Leave <code>Generated/</code> as output.</p>
+
+    <p><strong>Leave</strong> when the destination is a ViewModel app or a SwiftUI app, and the people who will maintain it do not want a DSL in the repo. Use the live loop to get the interaction right, while a mistake is still one edit. Then emit standalone, take the native project, and stop. Do the awkward screens before the cut. After the cut, a layout mistake is an afternoon in Xcode or Android Studio.</p>
+
+    <p>TalkDSL is at its best when the screen and the source move together. It is also a bridge you can walk across once. Pick one, and tell the team which one you picked.</p>
+
+    <p>TalkDSL is open source, Apache-2.0. The code emitted from your app is yours, including the day you decide that code is the product.</p>
+
+    <p>Repository: <a href="https://github.com/vlastik01/TalkDSL">github.com/vlastik01/TalkDSL</a></p>
+  </article>
+</body>
+</html>

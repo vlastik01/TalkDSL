@@ -35,5 +35,6 @@ add: (HorizontalStack new
 ## Host / emitter notes
 
 - Props: `isChecked:` `text:` `group:` (MAUI `GroupName`) `onChange:`.
-- Live + desktop hosts map to Avalonia `RadioButton`; `onChange` fires only when checked becomes true.
+- Live + desktop hosts map to Avalonia `RadioButton`; Android (`KotlinAndroidEmitter.cs`) renders Material3 `RadioButton` + full-row caption; iOS (`SwiftEmitter.cs`) renders a circular radio indicator + caption; `onChange:` fires only when checked becomes true.
 - Fresh migrate emits `RadioButton new` from MAUI `<RadioButton>`.
+- Host parity check: `RadioButtonControl` in `HostParityReport.Checks` (`HostParityReportTests`).

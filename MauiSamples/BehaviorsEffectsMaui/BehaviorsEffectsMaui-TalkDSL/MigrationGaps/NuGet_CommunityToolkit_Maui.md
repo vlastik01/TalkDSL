@@ -3,40 +3,25 @@
 - **Category:** `NuGet`
 - **Source:** `BehaviorsEffectsMaui.csproj`
 - **Message:** External NuGet package 'CommunityToolkit.Maui' is not automatically migrated.
-- **Summary:** Expose needed APIs via talkdsl.interop.json / CSharpNativeAotLib or port to TalkDSL.
+- **Status:** Resolved (declarative EventToCommand / SelectAll / Effects — no package interop).
 
-## Suggested Smalltalk
+## Implemented Smalltalk
+
+This sample only used CommunityToolkit for `EventToCommandBehavior` (Button.Clicked / Entry.Completed).
+Those are already hoisted to `onTap:` / `onSubmit:` in `BehaviorsEffectsMauiApp`. Custom
+`SelectAllOnFocusBehavior`, `TintBackgroundBehavior`, and `FocusBorderEffect` bake to
+`selectAllOnFocus:`, `backgroundColor:` / `opacity:`, and `focusBorderColor:`.
+
+No `#callMaui` / NuGet interop is required.
 
 ```smalltalk
-"External package CommunityToolkit.Maui — call via Cmd/Task after interop wiring."
+"In update:model: — optional status note if a hollow #callMaui stub appears on remigrate."
 #callMaui -> [
-    "TODO: dispatch after native/interop returns"
-    model at: #status putImmutable: 'CommunityToolkit.Maui not wired yet.'
+    model at: #status putImmutable: 'CommunityToolkit.Maui APIs used here are declarative (onTap / onSubmit / selectAllOnFocus / focusBorderColor) — no NuGet interop.'
 ].
 ```
 
 ## Host / emitter notes
 
-Package 'CommunityToolkit.Maui' is not migrated. Port needed APIs into talkdsl.interop.json / CSharpNativeAotLib, then call them from update: via Cmd/Task.
-
-## Interop / Platforms sketch
-
-```
-{
-  "nativeLibraries": [
-    {
-      "id": "CommunityToolkit.Maui",
-      "note": "Expose only the APIs this app needs via CSharpNativeAotLib or Platforms/*.st"
-    }
-  ]
-}
-```
-
-## Agent prompt (paste into Cursor)
-
-TalkDSL MAUI migration gap (NuGet).
-Source: BehaviorsEffectsMaui.csproj
-MAUI type: CommunityToolkit.Maui on <App>
-Suggested message: #callMaui
-Implement the suggested Smalltalk in Shared/*.st update:model: / view:dispatch:, and any host or Platforms/*.st notes in the MigrationGaps/*.md file. Prefer declarative widget props over custom native code when possible.
-
+- Prefer `MauiInteractionHoister` + declarative props over `talkdsl.interop.json` for Toolkit Behaviors.
+- Remigrate demotes this NuGet gap via `BundledResolvedGaps/NuGet_CommunityToolkit_Maui.md`.

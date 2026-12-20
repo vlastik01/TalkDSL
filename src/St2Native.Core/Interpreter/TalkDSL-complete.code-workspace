@@ -1,0 +1,11 @@
+{
+	"folders": [
+		{
+			"path": "../../.."
+		},
+		{
+			"path": "../../../../maui-samples"
+		}
+	],
+	"settings": {}
+}

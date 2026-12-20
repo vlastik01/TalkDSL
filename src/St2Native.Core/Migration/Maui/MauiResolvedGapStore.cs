@@ -150,6 +150,14 @@ public static class MauiResolvedGapStore
         return PublishToCatalog(local);
     }
 
+    /// <summary>
+    /// <c>- **Status:** Resolved (local) …</c> — app-specific fix (page keys, model keys) that must
+    /// not be published to the cross-project catalog, where subject-only matching would reuse it.
+    /// </summary>
+    public static bool IsLocalOnlyResolution(string markdown)
+        => Regex.IsMatch(markdown, @"^\s*-\s+\*\*Status:\*\*\s*Resolved\s*\(local\)",
+            RegexOptions.Multiline | RegexOptions.IgnoreCase);
+
     public static int PublishToCatalog(IEnumerable<ResolvedGap> gaps)
     {
         var dir = GetCatalogDirectory();
@@ -157,7 +165,8 @@ public static class MauiResolvedGapStore
         var n = 0;
         foreach (var r in gaps)
         {
-            if (string.IsNullOrWhiteSpace(r.Markdown) || !IsResolvedMarkdown(r.Markdown))
+            if (string.IsNullOrWhiteSpace(r.Markdown) || !IsResolvedMarkdown(r.Markdown) ||
+                IsLocalOnlyResolution(r.Markdown))
                 continue;
             var stem = SanitizeFileStem(r.Subject);
             var path = Path.Combine(dir, stem + ".md");
@@ -214,17 +223,53 @@ public static class MauiResolvedGapStore
             return newlyEmittedShared;
 
         var result = newlyEmittedShared;
+        var previousUpdates = UpdateMethodSpans(previousShared);
         foreach (var symbol in SymbolsFor(resolved))
         {
-            if (!TryExtractMatchBranch(previousShared, symbol, out var oldBranch))
+            if (previousUpdates.Count == 0)
+            {
+                if (TryExtractMatchBranch(previousShared, symbol, out var oldBranch) &&
+                    !IsHollowTodoBranch(oldBranch) &&
+                    TryExtractMatchBranch(result, symbol, out _))
+                    result = ReplaceMatchBranch(result, symbol, oldBranch);
                 continue;
-            if (IsHollowTodoBranch(oldBranch))
-                continue;
-            if (TryExtractMatchBranch(result, symbol, out _))
-                result = ReplaceMatchBranch(result, symbol, oldBranch);
+            }
+
+            // Pages often share message names (#next, #closePopup); merge per class update: method.
+            foreach (var (cls, start, length) in previousUpdates)
+            {
+                var previousSegment = previousShared.Substring(start, length);
+                if (!TryExtractMatchBranch(previousSegment, symbol, out var oldBranch) ||
+                    IsHollowTodoBranch(oldBranch))
+                    continue;
+                var target = UpdateMethodSpans(result).FirstOrDefault(u => u.Class == cls);
+                if (target.Class is null) continue;
+                var segment = result.Substring(target.Start, target.Length);
+                if (!TryExtractMatchBranch(segment, symbol, out _)) continue;
+                result = result[..target.Start] + ReplaceMatchBranch(segment, symbol, oldBranch) +
+                         result[(target.Start + target.Length)..];
+            }
         }
 
         return result;
+    }
+
+    private static readonly Regex MethodHeaderRegex = new(
+        @"^(?<cls>[A-Za-z_][A-Za-z0-9_]*) >> (?<sel>[^\[\r\n]+)\[", RegexOptions.Multiline | RegexOptions.Compiled);
+
+    private static List<(string Class, int Start, int Length)> UpdateMethodSpans(string source)
+    {
+        var spans = new List<(string, int, int)>();
+        var headers = MethodHeaderRegex.Matches(source);
+        for (var i = 0; i < headers.Count; i++)
+        {
+            if (!headers[i].Groups["sel"].Value.TrimStart().StartsWith("update:", StringComparison.Ordinal))
+                continue;
+            var start = headers[i].Index;
+            var end = i + 1 < headers.Count ? headers[i + 1].Index : source.Length;
+            spans.Add((headers[i].Groups["cls"].Value, start, end - start));
+        }
+        return spans;
     }
 
     /// <summary>
@@ -251,12 +296,8 @@ public static class MauiResolvedGapStore
                     continue;
                 if (IsHollowTodoBranch(catalogBranch))
                     continue;
-                if (!TryExtractMatchBranch(result, symbol, out var existing))
-                    continue;
-                // Only replace hollow/TODO stubs — do not clobber a richer local remigrate preserve.
-                if (!IsHollowTodoBranch(existing))
-                    continue;
-                result = ReplaceMatchBranch(result, symbol, catalogBranch);
+                // Replace every hollow occurrence. Shared pages reuse the same stub symbol.
+                result = ReplaceHollowMatchBranches(result, symbol, catalogBranch);
             }
         }
 
@@ -361,6 +402,48 @@ public static class MauiResolvedGapStore
         var idx = source.IndexOf(oldBranch, StringComparison.Ordinal);
         if (idx < 0) return source;
         return source[..idx] + newBranch + source[(idx + oldBranch.Length)..];
+    }
+
+    /// <summary>Replace every hollow <c>#symbol -&gt; [ … ]</c> with the catalog branch.</summary>
+    public static string ReplaceHollowMatchBranches(string source, string symbol, string catalogBranch)
+    {
+        var result = source;
+        var searchFrom = 0;
+        var guard = 0;
+        while (guard++ < 64 &&
+               TryExtractMatchBranchFrom(result, symbol, searchFrom, out var existing, out var at))
+        {
+            if (!IsHollowTodoBranch(existing))
+            {
+                searchFrom = at + existing.Length;
+                continue;
+            }
+            // Keep the stub's own dictionary separator (the catalog branch may have been last, without '.').
+            var replacement = catalogBranch.TrimEnd().TrimEnd('.');
+            if (existing.EndsWith('.'))
+                replacement += ".";
+            result = result[..at] + replacement + result[(at + existing.Length)..];
+            searchFrom = at + replacement.Length;
+        }
+        return result;
+    }
+
+    private static bool TryExtractMatchBranchFrom(
+        string source,
+        string symbol,
+        int start,
+        out string branchBodyWithBrackets,
+        out int at)
+    {
+        branchBodyWithBrackets = "";
+        at = -1;
+        if (start < 0 || start >= source.Length)
+            return false;
+        var slice = source[start..];
+        if (!TryExtractMatchBranch(slice, symbol, out branchBodyWithBrackets))
+            return false;
+        at = start + slice.IndexOf(branchBodyWithBrackets, StringComparison.Ordinal);
+        return at >= start;
     }
 
     /// <summary>Pull ```smalltalk fence under Implemented Smalltalk, else Suggested Smalltalk.</summary>

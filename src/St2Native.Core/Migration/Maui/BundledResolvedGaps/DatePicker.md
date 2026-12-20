@@ -33,6 +33,10 @@ add: (Label new
 
 ## Host / emitter notes
 
-- Live + desktop: composed date field (`M/d/yyyy`) + light-dismiss `Popup`/`Calendar` (not `CalendarDatePicker`, which collapses under StackPanel).
+- Live + desktop: composed date field (`format:` default `M/d/yyyy`, supports `'D'` long date and custom patterns) + light-dismiss `Popup`/`Calendar` (not `CalendarDatePicker`, which collapses under StackPanel).
+- Android (`KotlinAndroidEmitter.cs`): `TalkDSLDatePicker` backed by native `android.app.DatePickerDialog` (`value:`, `format:`, `onChange:`), with local fallback state when `onChange:` is omitted.
+- iOS (`SwiftEmitter.cs`): `SsDatePickerView` backed by `SwiftUI.DatePicker`.
+- Unbound `<DatePicker Format="D" />` wires `#selectedDate -> '' todayDateString`, `#setSelectedDate`, `format: 'D'`, and `onChange:` automatically.
 - Interpreter: `todayDateString`, `asDateTimeOffsetDisplay` (en-US `DateTimeOffset` midnight UTC).
 - `Date` binding with `DateTimeOffsetConverter` marks the model key for offset Label text.
+- Host parity check: `DatePickerNativeDialog` in `HostParityReport.Checks` (`HostParityReportTests`).

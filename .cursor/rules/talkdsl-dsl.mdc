@@ -1,13 +1,13 @@
 ---
-description: TalkDSL MVU DSL conventions and develop to main Git workflow (no feature branches)
-alwaysApply: true
+description: TalkDSL MVU DSL conventions (update/view boundaries, match:, immutable updates, cascades, interpreter/emitter parity).
+globs: **/*.st,src/St2Native.Core/Parsing/**,src/St2Native.Core/Interpreter/**,src/St2Native.Core/Emitters/**
+alwaysApply: false
 ---
 
-# TalkDSL DSL and Git workflow
+# TalkDSL DSL
 
 ## MVU boundaries
-- Put every state change in `update:model:`. It must be deterministic for the same message and model.
-- Keep `view:dispatch:` to the declarative widget tree. Dispatch messages; do not mutate the model there.
+- See `talkdsl-core.mdc` for purity rules; the examples below show the idioms.
 
 ```smalltalk
 CounterApp >> update: msg model: model [
@@ -40,7 +40,3 @@ CounterApp >> update: msg model: model [
 ## Interpreter and emitter parity
 - Selectors, blocks (`[ ... ]`), and platform files (`.ios.st`, `.android.st`, `.macos.st`, `.win.st`, `.desktop.st`, `.cs.st`) must stay valid for `SmalltalkInterpreter` and for `SwiftEmitter`, `KotlinEmitter`, `CSharpEmitter`, and `CSharpDesktopEmitter`.
 - Statement periods separate statements. Decimal points stay inside numeric literals (`0.08`).
-
-## Git pipeline
-- Do not create feature branches (`feat/*`); make changes directly on `develop` (or the active branch).
-- Promote a stable `develop` batch with a pull request into `main`.

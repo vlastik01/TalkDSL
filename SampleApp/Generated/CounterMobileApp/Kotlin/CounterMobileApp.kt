@@ -27,37 +27,121 @@ data class TalkDSLSymbol(val name: String) {
     override fun toString(): String = "#$name"
 }
 
+/** A Smalltalk class used as a value, so `page new` can construct it. */
+class TalkDSLClassRef(val name: String, val create: () -> Any?)
+
+interface TalkDSLMvuMsg {
+    val msgTag: String
+}
+
 open class TalkDSLObject {
     open fun yourself(): Any? = this
 }
-
 open class TalkDSLMVUApp : TalkDSLObject() {
     open fun init(): Any? = ssDict(emptyList())
     open fun updateModel(msg: Any?, model: Any?): Any? = model
     open fun viewDispatch(model: Any?, dispatch: Any?): Any? = TalkDSLWidget("VerticalStack")
     open fun subscriptions(model: Any?): Any? = TalkDSLSub.None
+    open fun usesComposeView(): Boolean = false
+    open fun ComposeView(model: Any?, dispatch: Any?) {
+    }
 }
-
 class TalkDSLWidget(val kind: String) {
     val props: MutableMap<String, Any?> = linkedMapOf()
     val children: MutableList<TalkDSLWidget> = mutableListOf()
 
-    fun prop(key: String): Any? = props[key]
+    fun prop(key: String): Any? = ssResolveIdiomValue(props[key])
     fun stringProp(key: String, default: String = ""): String =
-        props[key]?.let { ssAsString(it) } ?: default
+        prop(key)?.let { ssAsString(it) } ?: default
     fun doubleProp(key: String, default: Double = 0.0): Double =
-        props[key]?.let { ssDouble(it) } ?: default
-    fun boolProp(key: String): Boolean = ssBool(props[key])
-    fun colorProp(key: String): TalkDSLColor? = ssColor(props[key])
+        prop(key)?.let { ssDouble(it) } ?: default
+    fun boolProp(key: String): Boolean = ssBool(prop(key))
+    fun colorProp(key: String): TalkDSLColor? = ssColor(prop(key))
 
     override fun toString(): String = "a $kind(children: ${children.size})"
 }
 
 data class TalkDSLColor(val argb: Long)
 
+/**
+ * Live Avalonia resolves `{AppThemeBinding Light=…, Dark=…}` via userAppTheme.
+ * Compose/Android set [isDark] from the root `userAppTheme:` prop so ssColor matches Live.
+ */
+object TalkDSLTheme {
+    @Volatile
+    var isDark: Boolean = false
+}
+
+/** MAUI DeviceIdiom.Phone is smallest width under 600dp. Android sets this before the tree is built. */
+object TalkDSLIdiom {
+    @Volatile
+    var isPhone: Boolean = false
+}
+
+/** HOST_PARITY: ScreenMetrics — Android TalkDSLRoot writes configuration size before view. */
+object TalkDSLScreen {
+    @Volatile var width: Int = 1024
+    @Volatile var height: Int = 768
+    @Volatile var orientation: String = "landscape"
+    @Volatile var sizeClass: String = "expanded"
+    @Volatile var platform: String = "Android"
+}
+
+fun ssResolveIdiomValue(value: Any?): Any? {
+    if (value !is String || !value.contains("OnIdiom", ignoreCase = true)) return value
+    val body = Regex("(?i)\\{\\s*OnIdiom\\s*(.*)\\}").find(value.trim().trim('\'', '"'))?.groupValues?.get(1)
+        ?: return value
+    val args = linkedMapOf<String, String>()
+    val named = Regex("(?i)(Phone|Tablet|Desktop|Default|TV|Watch)\\s*=\\s*('[^']*'|\"[^\"]*\"|\\{[^{}]*\\}|[^,\\s]+)")
+    for (match in named.findAll(body)) {
+        var picked = match.groupValues[2].trim()
+        if (picked.length >= 2 && ((picked.startsWith("'") && picked.endsWith("'")) || (picked.startsWith("\"") && picked.endsWith("\""))))
+            picked = picked.substring(1, picked.length - 1)
+        args[match.groupValues[1].lowercase()] = picked
+    }
+    val chosen = (if (TalkDSLIdiom.isPhone)
+        args["phone"] ?: args["default"] ?: args["desktop"]
+    else
+        args["desktop"] ?: args["default"] ?: args["tablet"] ?: args["phone"])
+        ?: return value
+    return when {
+        chosen.equals("true", ignoreCase = true) -> true
+        chosen.equals("false", ignoreCase = true) -> false
+        !chosen.contains(',') && !chosen.contains('*') && !chosen.contains(' ') ->
+            chosen.toDoubleOrNull() ?: chosen
+        else -> chosen
+    }
+}
+
+/** Pick Light/Dark/Default from MAUI AppThemeBinding markup (parity with AppThemeBindingResolver). */
+fun ssResolveAppThemeBinding(raw: String, isDark: Boolean = TalkDSLTheme.isDark): String {
+    val trimmed = raw.trim().trim('\'', '"')
+    // Use escaped Regex strings (not Kotlin raw strings) — this block is inside a C# raw string.
+    val marker = Regex("(?i)\\{\\s*(?:mct:)?AppThemeBinding\\s*(.*)\\}\\s*")
+    val m = marker.matchEntire(trimmed) ?: return trimmed
+    val body = m.groupValues.getOrNull(1) ?: return trimmed
+    val argRe = Regex("(?i)(Light|Dark|Default)\\s*=\\s*(\\{[^{}]*\\}|[^\\{\\},]+)")
+    var light: String? = null
+    var dark: String? = null
+    var def: String? = null
+    for (arg in argRe.findAll(body)) {
+        val name = arg.groupValues[1]
+        val value = arg.groupValues[2].trim()
+        when (name.lowercase()) {
+            "light" -> light = value
+            "dark" -> dark = value
+            "default" -> def = value
+        }
+    }
+    val picked = if (isDark) (dark ?: def ?: light) else (light ?: def ?: dark)
+    return picked?.trim()?.takeIf { it.isNotEmpty() } ?: trimmed
+}
+
 fun ssColor(value: Any?): TalkDSLColor? {
     if (value == null) return null
-    val raw = ((value as? TalkDSLSymbol)?.name ?: ssAsString(value)).trim()
+    var raw = ((value as? TalkDSLSymbol)?.name ?: ssAsString(value)).trim()
+    if (raw.contains("AppThemeBinding", ignoreCase = true))
+        raw = ssResolveAppThemeBinding(raw)
     return when (raw.lowercase()) {
         "blue" -> TalkDSLColor(0xFF007AFF)
         "red" -> TalkDSLColor(0xFFFF3B30)
@@ -264,6 +348,36 @@ object TalkDSLHttp {
             TalkDSLTask.rejected(ex.message ?: ex.toString())
         }
     }
+
+    fun post(urlObj: Any?, headersObj: Any?, bodyObj: Any?): TalkDSLTask {
+        val url = ssAsString(urlObj)
+        val body = ssAsString(bodyObj)
+        return try {
+            val builder = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(90))
+                .header("Content-Type", "application/json")
+            if (headersObj is Map<*, *>) {
+                for ((k, v) in headersObj) {
+                    val name = ssAsString(k)
+                    if (name.equals("Content-Type", ignoreCase = true)) continue
+                    builder.header(name, ssAsString(v))
+                }
+            }
+            val req = builder.POST(HttpRequest.BodyPublishers.ofString(body)).build()
+            val fut = TalkDSLAsyncPools.httpClient
+                .sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                .thenApply<Any?> { resp ->
+                    if (resp.statusCode() >= 400) {
+                        throw TalkDSLTaskException("HTTP ${resp.statusCode()} ${resp.body()}")
+                    }
+                    resp.body()
+                }
+            TalkDSLTask(fut)
+        } catch (ex: Throwable) {
+            TalkDSLTask.rejected(ex.message ?: ex.toString())
+        }
+    }
 }
 
 sealed class TalkDSLCmd {
@@ -273,6 +387,7 @@ sealed class TalkDSLCmd {
     data class Batch(val cmds: List<TalkDSLCmd>) : TalkDSLCmd()
     data class Cancel(val key: String) : TalkDSLCmd()
     data class Animate(val key: String) : TalkDSLCmd()
+    data class Swipe(val key: String, val position: Int) : TalkDSLCmd()
     data class RunTask(val task: TalkDSLTask, val key: String?, val onSuccess: Any?, val onError: Any?) : TalkDSLCmd()
     data class RunBlock(val work: Any?, val key: String?, val onSuccess: Any?, val onError: Any?) : TalkDSLCmd()
 
@@ -288,6 +403,33 @@ sealed class TalkDSLCmd {
         }
         fun cancel(key: Any?): TalkDSLCmd = Cancel(ssKeyString(key))
         fun animate(key: Any?): TalkDSLCmd = Animate(ssKeyString(key))
+        fun swipe(key: Any?, position: Any?): TalkDSLCmd = Swipe(ssKeyString(key), ssInt(position))
+    }
+}
+
+/**
+ * Host chrome for `Cmd animate:` — Compose/Live set [handler] to play `animationKey:` targets.
+ * Placed after TalkDSLCmd so Android HTTP rewrite (TalkDSLHttp → sealed class TalkDSLCmd) keeps it.
+ * Default is a no-op so JVM Swing targets stay quiet.
+ */
+object TalkDSLAnimateHook {
+    @Volatile
+    var handler: ((String) -> Unit)? = null
+
+    fun request(key: String) {
+        if (key.isBlank()) return
+        handler?.invoke(key)
+    }
+}
+
+/** Host chrome for `Cmd swipe:to:` — scrub keyed carousel like a finger swipe. */
+object TalkDSLSwipeHook {
+    @Volatile
+    var handler: ((String, Int) -> Unit)? = null
+
+    fun request(key: String, position: Int) {
+        if (key.isBlank()) return
+        handler?.invoke(key, position)
     }
 }
 
@@ -397,10 +539,19 @@ class TalkDSLMVUStore(private val app: TalkDSLMVUApp) {
             snapshotListeners = listeners.toList()
         }
         reconcileSubscriptions(nextSub)
-        for (listener in snapshotListeners) {
-            listener(snapshotModel, tree)
+        // Queue Cmd animate: before listeners flush the tree so AnimChrome can consume
+        // the pending key on the same frame (NavigationPage slide).
+        if (nextCmd is TalkDSLCmd.Animate) {
+            execute(nextCmd)
+            for (listener in snapshotListeners) {
+                listener(snapshotModel, tree)
+            }
+        } else {
+            for (listener in snapshotListeners) {
+                listener(snapshotModel, tree)
+            }
+            execute(nextCmd)
         }
-        execute(nextCmd)
     }
 
     fun reconcileSubscriptions(rawSub: Any?) {
@@ -442,7 +593,8 @@ class TalkDSLMVUStore(private val app: TalkDSLMVUApp) {
             is TalkDSLCmd.OfMsg -> TalkDSLAsyncPools.workers.submit { dispatch(cmd.msg) }
             is TalkDSLCmd.Batch -> cmd.cmds.forEach { execute(it) }
             is TalkDSLCmd.Cancel -> activeCmds.remove(cmd.key)?.invoke()
-            is TalkDSLCmd.Animate -> { /* host chrome; no-op unless platform wires animationKey */ }
+            is TalkDSLCmd.Animate -> TalkDSLAnimateHook.request(cmd.key)
+            is TalkDSLCmd.Swipe -> TalkDSLSwipeHook.request(cmd.key, cmd.position)
             is TalkDSLCmd.Delay -> {
                 val trackKey = cmd.key ?: "__anon_${UUID.randomUUID()}"
                 val cancelled = AtomicBoolean(false)
@@ -600,6 +752,57 @@ fun ssAt(collection: Any?, key: Any?): Any? {
     return null
 }
 
+fun ssAtPut(target: Any?, key: Any?, value: Any?): Any? {
+    val map = target as? MutableMap<Any?, Any?> ?: return value
+    map[ssKeyString(key)] = value
+    return value
+}
+
+fun ssNot(value: Any?): Boolean = !ssBool(value)
+
+fun ssIsEmpty(value: Any?): Boolean = when (value) {
+    null -> true
+    is String -> value.isEmpty()
+    is List<*> -> value.isEmpty()
+    is Map<*, *> -> value.isEmpty()
+    else -> false
+}
+
+fun ssSend(target: Any?, name: String, vararg args: Any?): Any? {
+    // No reflection. Emitters must lower app/class sends to direct Kotlin calls.
+    // ssSend remains only for builtins and TalkDSLWidget prop bags.
+    if (name == "not" && args.isEmpty()) return ssNot(target)
+    if (name == "isEmpty" && args.isEmpty()) return ssIsEmpty(target)
+    if (name == "to" && args.size == 1 && target is Number) {
+        val lo = ssInt(target)
+        val hi = ssInt(args[0])
+        return if (lo <= hi) (lo..hi).toList() else emptyList<Any?>()
+    }
+    if (name == "atRandom" && args.isEmpty() && target is List<*>) {
+        return if (target.isEmpty()) null else target[kotlin.random.Random.nextInt(target.size)]
+    }
+    if (name == "inGroupsOf" && args.size == 1 && target is List<*>) {
+        return ssInGroupsOf(target, args[0])
+    }
+    if (name == "new" && args.isEmpty() && target is TalkDSLClassRef) return target.create()
+    if (target is TalkDSLClassRef) {
+        // Class-side messages must emit as `Foo.bar()` — never reflect Companion.
+        return null
+    }
+    if (target == null) return null
+    // Widget cascades: `fillHeight: true` / bare `fillHeight` may still land here when not
+    // catalogued as widgetProp. Write the props map directly (no reflective dispatch).
+    if (target is TalkDSLWidget) {
+        when (args.size) {
+            0 -> target.props[name] = true
+            1 -> target.props[name] = args[0]
+            else -> return target
+        }
+        return target
+    }
+    error("ssSend(\"$name\") requires a direct call — reflection is not allowed")
+}
+
 fun ssAtPutImmutable(collection: Any?, key: Any?, value: Any?): Map<String, Any?> {
     val copy = linkedMapOf<String, Any?>()
     if (collection is Map<*, *>) {
@@ -658,14 +861,621 @@ fun ssBool(value: Any?): Boolean = value as? Boolean ?: false
 fun ssAsString(value: Any?): String = when (value) {
     null -> "nil"
     is String -> value
-    is TalkDSLSymbol -> value.toString()
+    // Live `StSymbol asString` returns the bare name — not `#name` (toString).
+    // Page ids like #page1 must compare equal to 'page1' in NavigationPage samples.
+    is TalkDSLSymbol -> value.name
     is Int -> value.toString()
-    is Double -> value.toString()
+    is Double -> if (value % 1.0 == 0.0 && value.isFinite()) value.toLong().toString() else value.toString()
     is Boolean -> if (value) "true" else "false"
     else -> value.toString()
 }
 
+/** BugSweeper timer label "m:ss" → next second (capped at 99:59). */
+fun ssBugTimerNextSecond(value: Any?): String {
+    val raw = ssAsString(value)
+    val parts = raw.split(':')
+    var total = 0
+    if (parts.size == 2) {
+        val m = parts[0].toIntOrNull() ?: 0
+        val s = parts[1].toIntOrNull() ?: 0
+        total = m * 60 + s
+    }
+    total = minOf(total + 1, 99 * 60 + 59)
+    return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
+}
+
 fun ssConcat(lhs: Any?, rhs: Any?): String = ssAsString(lhs) + ssAsString(rhs)
+
+fun ssAsLowercase(value: Any?): String = ssAsString(value).lowercase()
+
+/** Interpreter parity: Math.Round (half to even) / Floor / Ceiling / Abs / Sqrt on doubles. */
+fun ssNumRounded(value: Any?): Double = kotlin.math.round(ssDouble(value))
+fun ssNumTruncated(value: Any?): Double = kotlin.math.truncate(ssDouble(value))
+fun ssNumFloor(value: Any?): Double = kotlin.math.floor(ssDouble(value))
+fun ssNumCeiling(value: Any?): Double = kotlin.math.ceil(ssDouble(value))
+fun ssNumAbs(value: Any?): Double = kotlin.math.abs(ssDouble(value))
+fun ssNumNegated(value: Any?): Double = -ssDouble(value)
+fun ssNumSqrt(value: Any?): Double = kotlin.math.sqrt(ssDouble(value))
+
+/** MAUI NumericValidationBehavior / Double.TryParse. nil when the text is not a number. */
+fun ssTryParseFloat(value: Any?): Double? =
+    ssAsString(value).trim().toDoubleOrNull()
+
+/** MAUI StringFormat '{0:F1}'. */
+fun ssAsFixed1(value: Any?): String =
+    String.format(java.util.Locale.US, "%.1f", ssDouble(value))
+
+/** MAUI StringFormat '{0:F2}'. */
+fun ssAsFixed2(value: Any?): String =
+    String.format(java.util.Locale.US, "%.2f", ssDouble(value))
+
+fun ssAsFixed4(value: Any?): String =
+    String.format(java.util.Locale.US, "%.4f", ssDouble(value))
+
+fun ssAsScientific7(value: Any?): String =
+    String.format(java.util.Locale.US, "%.7E", ssDouble(value))
+
+fun ssAsGrouped0(value: Any?): String =
+    String.format(java.util.Locale.US, "%,.0f", ssDouble(value))
+
+fun ssAsTimeSpanC(value: Any?): String {
+    val raw = ssAsString(value).trim()
+    val clock = runCatching {
+        java.time.LocalTime.parse(raw, java.time.format.DateTimeFormatter.ofPattern("h:mm:ss a", java.util.Locale.US))
+    }.getOrNull()
+    val seconds = clock?.toSecondOfDay() ?: runCatching { java.time.Duration.parse(raw).seconds.toInt() }.getOrDefault(0)
+    val sign = if (seconds < 0) "-" else ""
+    val abs = kotlin.math.abs(seconds)
+    return sign + String.format(java.util.Locale.US, "%02d:%02d:%02d", abs / 3600, (abs % 3600) / 60, abs % 60)
+}
+
+fun ssAsIntToBool(value: Any?): Boolean = ssInt(value) != 0
+
+fun ssCurrentUiCultureNativeName(value: Any?): String =
+    java.util.Locale.getDefault().getDisplayName(java.util.Locale.getDefault())
+
+fun ssNowDateTimeDisplay(value: Any?): String =
+    java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("M/d/yyyy h:mm:ss a", java.util.Locale.US))
+
+fun ssNowDateTimeTicks(value: Any?): Long {
+    val instant = java.time.Instant.now()
+    return instant.epochSecond * 10_000_000L + instant.nano / 100L + 621_355_968_000_000_000L
+}
+
+fun ssNowMonthName(value: Any?): String =
+    java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("MMMM", java.util.Locale.US))
+
+fun ssNowLongDate(value: Any?): String =
+    java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", java.util.Locale.US))
+
+/** MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%"). */
+fun ssAsPercent0(value: Any?): String {
+    val pct = kotlin.math.round(ssDouble(value) * 100.0).toInt()
+    return "$pct%"
+}
+
+/** ControlGallery NamedColor — FlyoutPageDemo seed. */
+fun ssMauiNamedColors(): List<Any?> {
+    fun color(name: String, hex: String, r: Double, g: Double, b: Double, h: Double, s: Double, l: Double): Any? =
+        ssDict(listOf(
+            TalkDSLSymbol("name") to name,
+            TalkDSLSymbol("hex") to hex,
+            TalkDSLSymbol("color") to hex,
+            TalkDSLSymbol("red") to r,
+            TalkDSLSymbol("green") to g,
+            TalkDSLSymbol("blue") to b,
+            TalkDSLSymbol("hue") to h,
+            TalkDSLSymbol("saturation") to s,
+            TalkDSLSymbol("luminosity") to l,
+        ))
+    return listOf(
+        color("Aqua", "#00FFFF", 0.0, 1.0, 1.0, 0.5, 1.0, 0.5),
+        color("Black", "#000000", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        color("Blue", "#0000FF", 0.0, 0.0, 1.0, 2.0 / 3.0, 1.0, 0.5),
+        color("Fuchsia", "#FF00FF", 1.0, 0.0, 1.0, 5.0 / 6.0, 1.0, 0.5),
+        color("Gray", "#808080", 0.5, 0.5, 0.5, 0.0, 0.0, 0.5),
+        color("Green", "#008000", 0.0, 0.5, 0.0, 1.0 / 3.0, 1.0, 0.25),
+        color("Lime", "#00FF00", 0.0, 1.0, 0.0, 1.0 / 3.0, 1.0, 0.5),
+        color("Maroon", "#800000", 0.5, 0.0, 0.0, 0.0, 1.0, 0.25),
+        color("Navy", "#000080", 0.0, 0.0, 0.5, 2.0 / 3.0, 1.0, 0.25),
+        color("Olive", "#808000", 0.5, 0.5, 0.0, 1.0 / 6.0, 1.0, 0.25),
+        color("Purple", "#800080", 0.5, 0.0, 0.5, 5.0 / 6.0, 1.0, 0.25),
+        color("Red", "#FF0000", 1.0, 0.0, 0.0, 0.0, 1.0, 0.5),
+        color("Silver", "#C0C0C0", 0.75, 0.75, 0.75, 0.0, 0.0, 0.75),
+        color("Teal", "#008080", 0.0, 0.5, 0.5, 0.5, 1.0, 0.25),
+        color("White", "#FFFFFF", 1.0, 1.0, 1.0, 0.0, 0.0, 1.0),
+        color("Yellow", "#FFFF00", 1.0, 1.0, 0.0, 1.0 / 6.0, 1.0, 0.5),
+    )
+}
+
+/** ControlGallery TabbedPageDemo ItemsSource (Red/Green/Blue/Yellow). */
+fun ssMauiTabbedNamedColors(): List<Any?> {
+    fun color(name: String, hex: String, r: Double, g: Double, b: Double, h: Double, s: Double, l: Double): Any? =
+        ssDict(listOf(
+            TalkDSLSymbol("name") to name,
+            TalkDSLSymbol("hex") to hex,
+            TalkDSLSymbol("color") to hex,
+            TalkDSLSymbol("red") to r,
+            TalkDSLSymbol("green") to g,
+            TalkDSLSymbol("blue") to b,
+            TalkDSLSymbol("hue") to h,
+            TalkDSLSymbol("saturation") to s,
+            TalkDSLSymbol("luminosity") to l,
+        ))
+    return listOf(
+        color("Red", "#FF0000", 1.0, 0.0, 0.0, 0.0, 1.0, 0.5),
+        color("Green", "#008000", 0.0, 0.5, 0.0, 1.0 / 3.0, 1.0, 0.25),
+        color("Blue", "#0000FF", 0.0, 0.0, 1.0, 2.0 / 3.0, 1.0, 0.5),
+        color("Yellow", "#FFFF00", 1.0, 1.0, 0.0, 1.0 / 6.0, 1.0, 0.5),
+    )
+}
+
+/** DataBindingDemos NamedColor.All — MAUI Colors fields, friendly names. */
+fun ssMauiNamedColorCatalog(): List<Any?> {
+    return ssMauiNamedColorPalette.map { (name, rgb) ->
+        val r = rgb[0] / 255.0
+        val g = rgb[1] / 255.0
+        val b = rgb[2] / 255.0
+        val hsl = ssRgbToHsl(r, g, b)
+        val hex = String.format(java.util.Locale.US, "#%02X%02X%02X", rgb[0], rgb[1], rgb[2])
+        val friendly = buildString {
+            name.forEachIndexed { i, ch ->
+                if (i != 0 && ch.isUpperCase()) append(' ')
+                append(ch)
+            }
+        }
+        ssDict(listOf(
+            TalkDSLSymbol("name") to name,
+            TalkDSLSymbol("friendlyName") to friendly,
+            TalkDSLSymbol("hex") to hex,
+            TalkDSLSymbol("color") to hex,
+            TalkDSLSymbol("red") to r,
+            TalkDSLSymbol("green") to g,
+            TalkDSLSymbol("blue") to b,
+            TalkDSLSymbol("hue") to hsl.first,
+            TalkDSLSymbol("saturation") to hsl.second,
+            TalkDSLSymbol("luminosity") to hsl.third,
+        ))
+    }
+}
+
+/** ControlGallery AnimalData.All — CarouselView / CollectionView seed. */
+fun ssMauiAnimals(): List<Any?> = listOf(
+    ssDict(listOf(TalkDSLSymbol("name") to "Monkey", TalkDSLSymbol("location") to "Africa, Asia & the Americas", TalkDSLSymbol("image") to "monkey.png", TalkDSLSymbol("details") to "There are more than 260 species of monkeys. Old World monkeys live in Africa and Asia, and New World monkeys from southern Mexico to South America.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Gorilla", TalkDSLSymbol("location") to "Central Africa", TalkDSLSymbol("image") to "gorilla.png", TalkDSLSymbol("details") to "Gorillas are the largest living primates. They live in family groups led by a dominant adult male, known as a silverback.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Orangutan", TalkDSLSymbol("location") to "Borneo & Sumatra", TalkDSLSymbol("image") to "orangutan.png", TalkDSLSymbol("details") to "Orangutans spend most of their lives in trees, more than any other great ape. Their name comes from Malay words meaning \"person of the forest\".")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Lion", TalkDSLSymbol("location") to "Africa & India", TalkDSLSymbol("image") to "lion.png", TalkDSLSymbol("details") to "Lions live in social groups called prides. A lion's roar can be heard up to 8 kilometers away.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Tiger", TalkDSLSymbol("location") to "Asia", TalkDSLSymbol("image") to "tiger.png", TalkDSLSymbol("details") to "Tigers are the largest living cat species. Like fingerprints, no two tigers have the same pattern of stripes.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Elephant", TalkDSLSymbol("location") to "Africa & Asia", TalkDSLSymbol("image") to "elephant.png", TalkDSLSymbol("details") to "Elephants are the largest living land animals. They use their trunks to breathe, smell, drink, and pick things up.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Giraffe", TalkDSLSymbol("location") to "Africa", TalkDSLSymbol("image") to "giraffe.png", TalkDSLSymbol("details") to "Giraffes are the tallest living land animals. Despite their long necks, they have seven neck vertebrae, the same number as humans.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Zebra", TalkDSLSymbol("location") to "Africa", TalkDSLSymbol("image") to "zebra.png", TalkDSLSymbol("details") to "Every zebra has its own pattern of black and white stripes. Zebras live in herds and often graze alongside wildebeest.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Giant panda", TalkDSLSymbol("location") to "China", TalkDSLSymbol("image") to "panda.png", TalkDSLSymbol("details") to "Giant pandas eat almost nothing but bamboo, and can spend more than 12 hours a day eating it.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Koala", TalkDSLSymbol("location") to "Australia", TalkDSLSymbol("image") to "koala.png", TalkDSLSymbol("details") to "Koalas feed almost entirely on eucalyptus leaves, and sleep for up to 20 hours a day.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Polar bear", TalkDSLSymbol("location") to "The Arctic", TalkDSLSymbol("image") to "polar_bear.png", TalkDSLSymbol("details") to "Polar bears have black skin under their thick, translucent fur. They mainly hunt seals from the sea ice.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Penguin", TalkDSLSymbol("location") to "Southern Hemisphere", TalkDSLSymbol("image") to "penguin.png", TalkDSLSymbol("details") to "Penguins can't fly, but their flippers make them excellent swimmers. Almost all species live in the Southern Hemisphere.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Kangaroo", TalkDSLSymbol("location") to "Australia", TalkDSLSymbol("image") to "kangaroo.png", TalkDSLSymbol("details") to "Kangaroos are marsupials that carry their young, called joeys, in a pouch. They move by hopping on their powerful hind legs.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Sloth", TalkDSLSymbol("location") to "Central & South America", TalkDSLSymbol("image") to "sloth.png", TalkDSLSymbol("details") to "Sloths spend most of their lives hanging upside down in trees. They move so slowly that algae can grow in their fur.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Flamingo", TalkDSLSymbol("location") to "Africa, Asia, Europe & the Americas", TalkDSLSymbol("image") to "flamingo.png", TalkDSLSymbol("details") to "Flamingos get their pink color from pigments in the algae and shrimp they eat. They often rest standing on one leg.")),
+    ssDict(listOf(TalkDSLSymbol("name") to "Red fox", TalkDSLSymbol("location") to "Northern Hemisphere & Australia", TalkDSLSymbol("image") to "fox.png", TalkDSLSymbol("details") to "The red fox has the widest range of any wild carnivore. It lives across Europe, Asia, North America, and North Africa, and was introduced to Australia."))
+)
+
+/** ControlGallery SearchBarDemoPage — curated MAUI property name search (Live parity). */
+fun ssSearchMauiProperties(value: Any?): String {
+    val q = ssAsString(value).trim()
+    if (q.isEmpty()) return "No .NET MAUI properties with the name of  were found"
+    val catalog = listOf(
+        "VisualElement" to ("Margin" to "Thickness"),
+        "View" to ("Margin" to "Thickness"),
+        "BoxView" to ("Color" to "Color"),
+        "CheckBox" to ("Color" to "Color"),
+        "Spinner" to ("Color" to "Color"),
+        "ActivityIndicator" to ("Color" to "Color"),
+        "Label" to ("TextColor" to "Color"),
+        "Button" to ("TextColor" to "Color"),
+        "Entry" to ("TextColor" to "Color"),
+        "Frame" to ("BorderColor" to "Color"),
+        "ProgressBar" to ("ProgressColor" to "Color")
+    )
+    val hits = catalog.filter { it.second.first == q }
+    if (hits.isEmpty()) return "No .NET MAUI properties with the name of $q were found"
+    return buildString {
+        append("The ")
+        hits.forEachIndexed { i, hit ->
+            append("${hit.first} type defines a property named $q of type ${hit.second.second}")
+            if (i < hits.lastIndex) append("; and the ")
+        }
+        append('.')
+    }
+}
+
+/** MAUI StringFormat='{0:C}' (en-US). */
+fun ssAsCurrency(value: Any?): String =
+    java.text.NumberFormat.getCurrencyInstance(java.util.Locale.US).format(ssDouble(value))
+
+/** MAUI DoubleToIntConverter — (int)Math.Round(value * ratio). */
+fun ssDoubleToIntRatio(value: Any?, ratio: Any?): Int =
+    kotlin.math.round(ssDouble(value) * ssDouble(ratio)).toInt()
+
+private val ssMauiNamedColorPalette: List<Pair<String, IntArray>> = listOf(
+    "AliceBlue" to intArrayOf(240, 248, 255),
+    "AntiqueWhite" to intArrayOf(250, 235, 215),
+    "Aqua" to intArrayOf(0, 255, 255),
+    "Aquamarine" to intArrayOf(127, 255, 212),
+    "Azure" to intArrayOf(240, 255, 255),
+    "Beige" to intArrayOf(245, 245, 220),
+    "Bisque" to intArrayOf(255, 228, 196),
+    "Black" to intArrayOf(0, 0, 0),
+    "BlanchedAlmond" to intArrayOf(255, 235, 205),
+    "Blue" to intArrayOf(0, 0, 255),
+    "BlueViolet" to intArrayOf(138, 43, 226),
+    "Brown" to intArrayOf(165, 42, 42),
+    "BurlyWood" to intArrayOf(222, 184, 135),
+    "CadetBlue" to intArrayOf(95, 158, 160),
+    "Chartreuse" to intArrayOf(127, 255, 0),
+    "Chocolate" to intArrayOf(210, 105, 30),
+    "Coral" to intArrayOf(255, 127, 80),
+    "CornflowerBlue" to intArrayOf(100, 149, 237),
+    "Cornsilk" to intArrayOf(255, 248, 220),
+    "Crimson" to intArrayOf(220, 20, 60),
+    "Cyan" to intArrayOf(0, 255, 255),
+    "DarkBlue" to intArrayOf(0, 0, 139),
+    "DarkCyan" to intArrayOf(0, 139, 139),
+    "DarkGoldenrod" to intArrayOf(184, 134, 11),
+    "DarkGray" to intArrayOf(169, 169, 169),
+    "DarkGreen" to intArrayOf(0, 100, 0),
+    "DarkGrey" to intArrayOf(169, 169, 169),
+    "DarkKhaki" to intArrayOf(189, 183, 107),
+    "DarkMagenta" to intArrayOf(139, 0, 139),
+    "DarkOliveGreen" to intArrayOf(85, 107, 47),
+    "DarkOrange" to intArrayOf(255, 140, 0),
+    "DarkOrchid" to intArrayOf(153, 50, 204),
+    "DarkRed" to intArrayOf(139, 0, 0),
+    "DarkSalmon" to intArrayOf(233, 150, 122),
+    "DarkSeaGreen" to intArrayOf(143, 188, 143),
+    "DarkSlateBlue" to intArrayOf(72, 61, 139),
+    "DarkSlateGray" to intArrayOf(47, 79, 79),
+    "DarkSlateGrey" to intArrayOf(47, 79, 79),
+    "DarkTurquoise" to intArrayOf(0, 206, 209),
+    "DarkViolet" to intArrayOf(148, 0, 211),
+    "DeepPink" to intArrayOf(255, 20, 147),
+    "DeepSkyBlue" to intArrayOf(0, 191, 255),
+    "DimGray" to intArrayOf(105, 105, 105),
+    "DimGrey" to intArrayOf(105, 105, 105),
+    "DodgerBlue" to intArrayOf(30, 144, 255),
+    "Firebrick" to intArrayOf(178, 34, 34),
+    "FloralWhite" to intArrayOf(255, 250, 240),
+    "ForestGreen" to intArrayOf(34, 139, 34),
+    "Fuchsia" to intArrayOf(255, 0, 255),
+    "Gainsboro" to intArrayOf(220, 220, 220),
+    "GhostWhite" to intArrayOf(248, 248, 255),
+    "Gold" to intArrayOf(255, 215, 0),
+    "Goldenrod" to intArrayOf(218, 165, 32),
+    "Gray" to intArrayOf(128, 128, 128),
+    "Green" to intArrayOf(0, 128, 0),
+    "GreenYellow" to intArrayOf(173, 255, 47),
+    "Grey" to intArrayOf(128, 128, 128),
+    "Honeydew" to intArrayOf(240, 255, 240),
+    "HotPink" to intArrayOf(255, 105, 180),
+    "IndianRed" to intArrayOf(205, 92, 92),
+    "Indigo" to intArrayOf(75, 0, 130),
+    "Ivory" to intArrayOf(255, 255, 240),
+    "Khaki" to intArrayOf(240, 230, 140),
+    "Lavender" to intArrayOf(230, 230, 250),
+    "LavenderBlush" to intArrayOf(255, 240, 245),
+    "LawnGreen" to intArrayOf(124, 252, 0),
+    "LemonChiffon" to intArrayOf(255, 250, 205),
+    "LightBlue" to intArrayOf(173, 216, 230),
+    "LightCoral" to intArrayOf(240, 128, 128),
+    "LightCyan" to intArrayOf(224, 255, 255),
+    "LightGoldenrodYellow" to intArrayOf(250, 250, 210),
+    "LightGray" to intArrayOf(211, 211, 211),
+    "LightGreen" to intArrayOf(144, 238, 144),
+    "LightGrey" to intArrayOf(211, 211, 211),
+    "LightPink" to intArrayOf(255, 182, 193),
+    "LightSalmon" to intArrayOf(255, 160, 122),
+    "LightSeaGreen" to intArrayOf(32, 178, 170),
+    "LightSkyBlue" to intArrayOf(135, 206, 250),
+    "LightSlateGray" to intArrayOf(119, 136, 153),
+    "LightSlateGrey" to intArrayOf(119, 136, 153),
+    "LightSteelBlue" to intArrayOf(176, 196, 222),
+    "LightYellow" to intArrayOf(255, 255, 224),
+    "Lime" to intArrayOf(0, 255, 0),
+    "LimeGreen" to intArrayOf(50, 205, 50),
+    "Linen" to intArrayOf(250, 240, 230),
+    "Magenta" to intArrayOf(255, 0, 255),
+    "Maroon" to intArrayOf(128, 0, 0),
+    "MediumAquamarine" to intArrayOf(102, 205, 170),
+    "MediumBlue" to intArrayOf(0, 0, 205),
+    "MediumOrchid" to intArrayOf(186, 85, 211),
+    "MediumPurple" to intArrayOf(147, 112, 216),
+    "MediumSeaGreen" to intArrayOf(60, 179, 113),
+    "MediumSlateBlue" to intArrayOf(123, 104, 238),
+    "MediumSpringGreen" to intArrayOf(0, 250, 154),
+    "MediumTurquoise" to intArrayOf(72, 209, 204),
+    "MediumVioletRed" to intArrayOf(199, 21, 133),
+    "MidnightBlue" to intArrayOf(25, 25, 112),
+    "MintCream" to intArrayOf(245, 255, 250),
+    "MistyRose" to intArrayOf(255, 228, 225),
+    "Moccasin" to intArrayOf(255, 228, 181),
+    "NavajoWhite" to intArrayOf(255, 222, 173),
+    "Navy" to intArrayOf(0, 0, 128),
+    "OldLace" to intArrayOf(253, 245, 230),
+    "Olive" to intArrayOf(128, 128, 0),
+    "OliveDrab" to intArrayOf(107, 142, 35),
+    "Orange" to intArrayOf(255, 165, 0),
+    "OrangeRed" to intArrayOf(255, 69, 0),
+    "Orchid" to intArrayOf(218, 112, 214),
+    "PaleGoldenrod" to intArrayOf(238, 232, 170),
+    "PaleGreen" to intArrayOf(152, 251, 152),
+    "PaleTurquoise" to intArrayOf(175, 238, 238),
+    "PaleVioletRed" to intArrayOf(216, 112, 147),
+    "PapayaWhip" to intArrayOf(255, 239, 213),
+    "PeachPuff" to intArrayOf(255, 218, 185),
+    "Peru" to intArrayOf(205, 133, 63),
+    "Pink" to intArrayOf(255, 192, 203),
+    "Plum" to intArrayOf(221, 160, 221),
+    "PowderBlue" to intArrayOf(176, 224, 230),
+    "Purple" to intArrayOf(128, 0, 128),
+    "Red" to intArrayOf(255, 0, 0),
+    "RosyBrown" to intArrayOf(188, 143, 143),
+    "RoyalBlue" to intArrayOf(65, 105, 225),
+    "SaddleBrown" to intArrayOf(139, 69, 19),
+    "Salmon" to intArrayOf(250, 128, 114),
+    "SandyBrown" to intArrayOf(244, 164, 96),
+    "SeaGreen" to intArrayOf(46, 139, 87),
+    "SeaShell" to intArrayOf(255, 245, 238),
+    "Sienna" to intArrayOf(160, 82, 45),
+    "Silver" to intArrayOf(192, 192, 192),
+    "SkyBlue" to intArrayOf(135, 206, 235),
+    "SlateBlue" to intArrayOf(106, 90, 205),
+    "SlateGray" to intArrayOf(112, 128, 144),
+    "SlateGrey" to intArrayOf(112, 128, 144),
+    "Snow" to intArrayOf(255, 250, 250),
+    "SpringGreen" to intArrayOf(0, 255, 127),
+    "SteelBlue" to intArrayOf(70, 130, 180),
+    "Tan" to intArrayOf(210, 180, 140),
+    "Teal" to intArrayOf(0, 128, 128),
+    "Thistle" to intArrayOf(216, 191, 216),
+    "Tomato" to intArrayOf(255, 99, 71),
+    "Transparent" to intArrayOf(0, 0, 0),
+    "Turquoise" to intArrayOf(64, 224, 208),
+    "Violet" to intArrayOf(238, 130, 238),
+    "Wheat" to intArrayOf(245, 222, 179),
+    "White" to intArrayOf(255, 255, 255),
+    "WhiteSmoke" to intArrayOf(245, 245, 245),
+    "Yellow" to intArrayOf(255, 255, 0),
+    "YellowGreen" to intArrayOf(154, 205, 50)
+)
+
+fun ssAsHex2(value: Any?): String {
+    val n = kotlin.math.round(ssDouble(value)).toInt().coerceIn(0, 255)
+    return n.toString(16).uppercase().padStart(2, '0')
+}
+
+fun ssHexFromHsl(hue: Any?, saturation: Any?, luminosity: Any?): String =
+    ssColorSeedFromRgb(ssHslToRgb(ssDouble(hue), ssDouble(saturation), ssDouble(luminosity))).first
+
+fun ssHexFromRgb(red: Any?, green: Any?, blue: Any?): String =
+    ssColorSeedFromRgb(Triple(ssDouble(red), ssDouble(green), ssDouble(blue))).first
+
+fun ssHslHue(hex: Any?): Double = ssColorSeedFromHex(hex).second[0]
+fun ssHslSaturation(hex: Any?): Double = ssColorSeedFromHex(hex).second[1]
+fun ssHslLuminosity(hex: Any?): Double = ssColorSeedFromHex(hex).second[2]
+fun ssRgbRed(hex: Any?): Double = ssColorSeedFromHex(hex).second[3]
+fun ssRgbGreen(hex: Any?): Double = ssColorSeedFromHex(hex).second[4]
+fun ssRgbBlue(hex: Any?): Double = ssColorSeedFromHex(hex).second[5]
+fun ssNearestColorName(hex: Any?): String = ssColorSeedFromHex(hex).third
+
+private fun ssColorSeedFromHex(hex: Any?): Triple<String, DoubleArray, String> {
+    val rgb = ssParseHexRgb(ssAsString(hex))
+    return ssColorSeedFromRgb(rgb)
+}
+
+private fun ssColorSeedFromRgb(rgb: Triple<Double, Double, Double>): Triple<String, DoubleArray, String> {
+    val r = rgb.first.coerceIn(0.0, 1.0)
+    val g = rgb.second.coerceIn(0.0, 1.0)
+    val b = rgb.third.coerceIn(0.0, 1.0)
+    val hsl = ssRgbToHsl(r, g, b)
+    val hex = "#" + ssByte(r).toString(16).uppercase().padStart(2, '0') +
+        ssByte(g).toString(16).uppercase().padStart(2, '0') +
+        ssByte(b).toString(16).uppercase().padStart(2, '0')
+    return Triple(hex, doubleArrayOf(hsl.first, hsl.second, hsl.third, r, g, b), ssNearestNamedColor(r, g, b))
+}
+
+private fun ssByte(channel: Double): Int = kotlin.math.round(channel.coerceIn(0.0, 1.0) * 255.0).toInt()
+
+private fun ssParseHexRgb(raw: String): Triple<Double, Double, Double> {
+    val key = raw.trim().trim('\'', '"')
+    for ((name, rgb) in ssMauiNamedColorPalette) {
+        if (name.equals(key, ignoreCase = true))
+            return Triple(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
+    }
+    val hex = if (key.startsWith("#")) key.substring(1) else key
+    if (hex.length >= 6) {
+        val ri = hex.substring(0, 2).toIntOrNull(16)
+        val gi = hex.substring(2, 4).toIntOrNull(16)
+        val bi = hex.substring(4, 6).toIntOrNull(16)
+        if (ri != null && gi != null && bi != null)
+            return Triple(ri / 255.0, gi / 255.0, bi / 255.0)
+    }
+    return Triple(0.0, 0.0, 0.0)
+}
+
+private fun ssNearestNamedColor(r: Double, g: Double, b: Double): String {
+    var shortest = Double.MAX_VALUE
+    var closest = "Black"
+    for ((name, rgb) in ssMauiNamedColorPalette) {
+        val dr = r - rgb[0] / 255.0
+        val dg = g - rgb[1] / 255.0
+        val db = b - rgb[2] / 255.0
+        val distance = kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+        if (distance < shortest) {
+            shortest = distance
+            closest = name
+        }
+    }
+    return closest
+}
+
+private fun ssRgbToHsl(r: Double, g: Double, b: Double): Triple<Double, Double, Double> {
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val l = (max + min) / 2.0
+    if (kotlin.math.abs(max - min) < 1e-12) return Triple(0.0, 0.0, l)
+    val delta = max - min
+    val s = if (l > 0.5) delta / (2.0 - max - min) else delta / (max + min)
+    var h = when {
+        kotlin.math.abs(r - max) < 1e-12 -> (g - b) / delta + if (g < b) 6.0 else 0.0
+        kotlin.math.abs(g - max) < 1e-12 -> (b - r) / delta + 2.0
+        else -> (r - g) / delta + 4.0
+    }
+    h /= 6.0
+    return Triple(h, s, l)
+}
+
+private fun ssHslToRgb(hIn: Double, s: Double, l: Double): Triple<Double, Double, Double> {
+    var h = hIn - kotlin.math.floor(hIn)
+    if (s <= 0.0) return Triple(l, l, l)
+    fun hue(p: Double, q: Double, tIn: Double): Double {
+        var t = tIn
+        if (t < 0) t += 1
+        if (t > 1) t -= 1
+        if (t < 1.0 / 6.0) return p + (q - p) * 6.0 * t
+        if (t < 1.0 / 2.0) return q
+        if (t < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        return p
+    }
+    val q = if (l < 0.5) l * (1 + s) else l + s - l * s
+    val p = 2 * l - q
+    return Triple(hue(p, q, h + 1.0 / 3.0), hue(p, q, h), hue(p, q, h - 1.0 / 3.0))
+}
+
+fun ssIncludesSubstring(haystack: Any?, needle: Any?): Boolean =
+    ssAsString(haystack).contains(ssAsString(needle))
+
+/** 1-based collection index, or 0 when missing (Live `indexOf:`). Not Java List.indexOf (-1). */
+fun ssIndexOf(collection: Any?, needle: Any?): Int {
+    val list = ssCoerceList(collection)
+    val want = ssAsString(needle)
+    for (i in list.indices) {
+        val item = list[i]
+        if (item == needle || ssAsString(item) == want) return i + 1
+    }
+    return 0
+}
+
+fun ssIndexOfSubstring(haystack: Any?, needle: Any?): Int {
+    val at = ssAsString(haystack).indexOf(ssAsString(needle))
+    return if (at < 0) 0 else at + 1
+}
+
+fun ssTrim(value: Any?): String = ssAsString(value).trim()
+
+fun ssJsonEscape(value: Any?): String {
+    val sb = StringBuilder()
+    for (c in ssAsString(value)) {
+        when (c) {
+            '\\' -> sb.append("\\\\")
+            '"' -> sb.append("\\\"")
+            '\n' -> sb.append("\\n")
+            '\r' -> sb.append("\\r")
+            '\t' -> sb.append("\\t")
+            else -> sb.append(c)
+        }
+    }
+    return sb.toString()
+}
+
+fun ssJsonField(json: Any?, field: Any?): String {
+    val text = ssAsString(json)
+    val marker = "\"${ssAsString(field)}\":\""
+    val start = text.indexOf(marker)
+    if (start < 0) return ""
+    var i = start + marker.length
+    val sb = StringBuilder()
+    while (i < text.length) {
+        val c = text[i++]
+        if (c == '\\' && i < text.length) {
+            when (val n = text[i++]) {
+                'n' -> sb.append('\n')
+                'r' -> sb.append('\r')
+                't' -> sb.append('\t')
+                '"' -> sb.append('"')
+                '\\' -> sb.append('\\')
+                else -> sb.append(n)
+            }
+            continue
+        }
+        if (c == '"') break
+        sb.append(c)
+    }
+    return sb.toString()
+}
+
+fun ssLocalShortTime(value: Any?): String =
+    java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+
+fun ssOsEnv(name: Any?): String = System.getenv(ssAsString(name)) ?: ""
+
+fun ssMauiDefaultDevicePlatform(): String {
+    val os = (System.getProperty("os.name") ?: "").lowercase()
+    return when {
+        os.contains("win") -> "WinUI"
+        os.contains("mac") -> "MacCatalyst"
+        else -> "Android"
+    }
+}
+
+fun ssCopyFromTo(value: Any?, start: Any?, endInclusive: Any?): String {
+    val text = ssAsString(value)
+    var from = ssInt(start) - 1
+    var to = ssInt(endInclusive)
+    if (from < 0) from = 0
+    if (to > text.length) to = text.length
+    if (to <= from || from >= text.length) return ""
+    return text.substring(from, to)
+}
+
+fun ssTodayDateString(value: Any?): String = java.time.LocalDate.now().toString()
+
+fun ssHeadingDateString(value: Any?): String =
+    java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMM d", java.util.Locale.US))
+
+fun ssNowUniversalSortableString(value: Any?): String =
+    java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)
+        .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss'Z'"))
+
+fun ssAsUppercase(value: Any?): String = ssAsString(value).uppercase()
+
+fun ssOr(lhs: Any?, rhs: Any?): Boolean = ssBool(lhs) || ssBool(ssCallBlock(rhs))
+
+fun ssAnd(lhs: Any?, rhs: Any?): Boolean = ssBool(lhs) && ssBool(ssCallBlock(rhs))
+
+fun ssInject(collection: Any?, initial: Any?, fn: Any?): Any? {
+    var acc = initial
+    for (item in ssCoerceList(collection))
+        acc = ssCallBlock(fn, acc, item)
+    return acc
+}
+
+/** MAUI GridItemsLayout Span — chunk a flat list into groups of N. */
+fun ssInGroupsOf(collection: Any?, groupSize: Any?): List<Any?> {
+    val n = maxOf(1, ssInt(groupSize))
+    val list = ssCoerceList(collection)
+    val groups = mutableListOf<Any?>()
+    var i = 0
+    while (i < list.size) {
+        val group = mutableListOf<Any?>()
+        var j = i
+        while (j < list.size && j < i + n) {
+            group.add(list[j])
+            j++
+        }
+        groups.add(group)
+        i += n
+    }
+    return groups
+}
 
 fun ssAdd(lhs: Any?, rhs: Any?): Any {
     if (lhs is Int && rhs is Int) return lhs + rhs
@@ -688,6 +1498,29 @@ fun ssDiv(lhs: Any?, rhs: Any?): Any {
     return ssDouble(lhs) / r
 }
 
+fun ssIntDiv(lhs: Any?, rhs: Any?): Any {
+    val r = ssDouble(rhs)
+    if (r == 0.0) return 0
+    if (lhs is Int && rhs is Int) return lhs / rhs
+    return kotlin.math.floor(ssDouble(lhs) / r).toInt()
+}
+
+fun ssMod(lhs: Any?, rhs: Any?): Any {
+    val r = ssDouble(rhs)
+    if (r == 0.0) return 0
+    if (lhs is Int && rhs is Int) return lhs % rhs
+    return ssDouble(lhs) % r
+}
+
+fun ssIfNil(value: Any?, nilBlock: Any?): Any? =
+    if (value == null) ssCallBlock(nilBlock) else value
+
+fun ssIfNotNil(value: Any?, notNilBlock: Any?): Any? =
+    if (value == null) null else ssCallBlock(notNilBlock, value)
+
+fun ssIfNilIfNotNil(value: Any?, nilBlock: Any?, notNilBlock: Any?): Any? =
+    if (value == null) ssCallBlock(nilBlock) else ssCallBlock(notNilBlock, value)
+
 fun ssEq(lhs: Any?, rhs: Any?): Boolean {
     if (lhs == null && rhs == null) return true
     if (lhs == null || rhs == null) return false
@@ -706,6 +1539,10 @@ fun ssEq(lhs: Any?, rhs: Any?): Boolean {
     if (lhs is Double && rhs is Double) return lhs == rhs
     if (lhs is Number && rhs is Number) return lhs.toDouble() == rhs.toDouble()
     if (lhs is Boolean && rhs is Boolean) return lhs == rhs
+    // Msg data objects / data classes (Standalone / Release)
+    if (lhs is TalkDSLMvuMsg && rhs is TalkDSLSymbol) return lhs.msgTag == rhs.name
+    if (lhs is TalkDSLSymbol && rhs is TalkDSLMvuMsg) return lhs.name == rhs.msgTag
+    if (lhs == rhs) return true
     return ssAsString(lhs) == ssAsString(rhs)
 }
 
@@ -1020,6 +1857,106 @@ object AndroidKeystoreVault {
     }
 }
 
+
+// =========================================================================
+// Canonical AppIr Primitive Schema Types & Bindings
+// =========================================================================
+
+enum class AppIrErrorKind {
+    NONE,
+    INVALID_ARGUMENT,
+    NOT_FOUND,
+    PERMISSION_DENIED,
+    CANCELLED,
+    TIMEOUT,
+    NETWORK_ERROR,
+    HTTP_STATUS_ERROR,
+    IO_ERROR,
+    CRYPTO_ERROR,
+    FORMAT_ERROR,
+    UNSUPPORTED_OPERATION
+}
+
+data class AppIrError(
+    val kind: AppIrErrorKind,
+    val detail: String? = null
+)
+
+sealed class AppIrResult<out T> {
+    data class Ok<out T>(val value: T) : AppIrResult<T>()
+    data class Err(val error: AppIrError) : AppIrResult<Nothing>()
+
+    fun toRuntimeResult(): TalkDSLResult = when (this) {
+        is Ok -> TalkDSLResult.ok(value)
+        is Err -> TalkDSLResult.error(error.detail ?: error.kind.name)
+    }
+}
+
+object TalkDSLPrimitives {
+    fun pricingCalculateTax(amount: Double, taxRate: Double): AppIrResult<Double> {
+        if (!amount.isFinite() || !taxRate.isFinite()) {
+            return AppIrResult.Err(AppIrError(AppIrErrorKind.INVALID_ARGUMENT, "Amount and taxRate must be finite."))
+        }
+        val rounded = kotlin.math.round(amount * (1.0 + taxRate) * 100.0) / 100.0
+        return AppIrResult.Ok(rounded)
+    }
+
+    fun osEnv(name: String): AppIrResult<String?> {
+        if (name.isBlank()) {
+            return AppIrResult.Err(AppIrError(AppIrErrorKind.INVALID_ARGUMENT, "Variable name is required."))
+        }
+        val value: String? = System.getenv(name)
+        return AppIrResult.Ok(value)
+    }
+
+    fun syncEnqueueRecord(entityId: String, payloadJson: String): AppIrResult<String> {
+        if (entityId.isBlank()) {
+            return AppIrResult.Err(AppIrError(AppIrErrorKind.INVALID_ARGUMENT, "EntityId is required."))
+        }
+        return AppIrResult.Ok("QUEUED[$entityId] -> local ($payloadJson)")
+    }
+
+    fun transcriptShow(message: String): AppIrResult<Unit> {
+        println(message)
+        return AppIrResult.Ok(Unit)
+    }
+
+    fun screenWidth(): AppIrResult<Long> = AppIrResult.Ok(1024L)
+    fun screenHeight(): AppIrResult<Long> = AppIrResult.Ok(768L)
+    fun speechLocales(): AppIrResult<List<String>> =
+        AppIrResult.Ok(listOf("en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "ja-JP", "zh-CN"))
+
+    fun <T> toRuntimeOption(value: T?): TalkDSLOption =
+        if (value == null) TalkDSLOption.none else TalkDSLOption.some(value)
+    val registeredContracts: List<String> = listOf(
+        "io.talkdsl.http.Get",
+        "io.talkdsl.http.GetBytes",
+        "io.talkdsl.http.Post",
+        "io.talkdsl.os.Env",
+        "io.talkdsl.io.TranscriptShow",
+        "io.talkdsl.io.TranscriptShowCr",
+        "io.talkdsl.io.TranscriptCr",
+        "io.talkdsl.io.TranscriptClear",
+        "io.talkdsl.random.RgbHex",
+        "io.talkdsl.random.RandomRgbHex",
+        "io.talkdsl.storage.PickFolder",
+        "io.talkdsl.storage.PickFolderInitial",
+        "io.talkdsl.storage.CountFiles",
+        "io.talkdsl.speech.Listen",
+        "io.talkdsl.speech.Stop",
+        "io.talkdsl.speech.Locales",
+        "io.talkdsl.speech.Speak",
+        "io.talkdsl.speech.SpeakLocale",
+        "io.talkdsl.ui.ScreenWidth",
+        "io.talkdsl.ui.ScreenHeight",
+        "io.talkdsl.ui.ScreenOrientation",
+        "io.talkdsl.ui.ScreenSizeClass",
+        "io.talkdsl.ui.ScreenPlatform",
+        "io.talkdsl.pricing.CalculateTax",
+        "io.talkdsl.crypto.SealSecret",
+        "io.talkdsl.sync.EnqueueRecord",
+    )
+}
 // Source: App.st:1
 open class CounterApp : TalkDSLMVUApp() {
 

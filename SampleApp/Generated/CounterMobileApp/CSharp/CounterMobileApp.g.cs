@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -61,13 +62,25 @@ public sealed class TalkDSLWidget
     public bool TryGetDoubleProp(string key, out double value)
     {
         var raw = GetProp(key);
-        if (raw is not null)
+        if (raw is null)
         {
-            value = TalkDSLRuntime.Double(raw);
-            return true;
+            value = 0.0;
+            return false;
         }
-        value = 0.0;
-        return false;
+
+        // Multi-value strings ("40,0,0,40") are not scalars — callers use ParseDesktopCornerRadius.
+        if (raw is string s)
+        {
+            var t = s.Trim().Trim('\'', '"');
+            if (t.IndexOfAny([',', ' ']) >= 0)
+            {
+                value = 0.0;
+                return false;
+            }
+        }
+
+        value = TalkDSLRuntime.Double(raw);
+        return true;
     }
 
     public bool BoolProp(string key) => TalkDSLRuntime.Bool(GetProp(key));
@@ -216,6 +229,8 @@ public static class TalkDSLRuntime
 
     public static bool Bool(object? value) => value is true;
 
+    public static bool Not(object? value) => !Bool(value);
+
     public static string AsString(object? value) => value switch
     {
         null => "nil",
@@ -227,6 +242,20 @@ public static class TalkDSLRuntime
         bool b => b ? "true" : "false",
         _ => value.ToString() ?? ""
     };
+
+    /// <summary>BugSweeper timer label "m:ss" → next second (capped at 99:59).</summary>
+    public static string BugTimerNextSecond(object? value)
+    {
+        var raw = AsString(value);
+        var parts = raw.Split(':');
+        var total = 0;
+        if (parts.Length == 2 &&
+            int.TryParse(parts[0], out var m) &&
+            int.TryParse(parts[1], out var s))
+            total = m * 60 + s;
+        total = Math.Min(total + 1, 99 * 60 + 59);
+        return $"{total / 60}:{total % 60:D2}";
+    }
 
     public static string FormatValue(object? value) => value switch
     {
@@ -240,6 +269,646 @@ public static class TalkDSLRuntime
     };
 
     public static string Concat(object? lhs, object? rhs) => AsString(lhs) + AsString(rhs);
+
+    public static double? TryParseFloat(object? value)
+    {
+        var text = AsString(value).Trim();
+        return double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n)
+            ? n
+            : null;
+    }
+
+    /// <summary>ControlGallery SearchBarDemoPage — curated MAUI property name lookup.</summary>
+    public static string SearchMauiProperties(object? value)
+    {
+        var q = AsString(value).Trim();
+        if (q.Length == 0) return "No .NET MAUI properties with the name of  were found";
+        var catalog = new (string Type, string Prop, string PropType)[]
+        {
+            ("VisualElement", "Margin", "Thickness"),
+            ("View", "Margin", "Thickness"),
+            ("BoxView", "Color", "Color"),
+            ("CheckBox", "Color", "Color"),
+            ("Spinner", "Color", "Color"),
+            ("ActivityIndicator", "Color", "Color"),
+            ("Label", "TextColor", "Color"),
+            ("Button", "TextColor", "Color"),
+            ("Entry", "TextColor", "Color"),
+            ("Frame", "BorderColor", "Color"),
+            ("ProgressBar", "ProgressColor", "Color")
+        };
+        var hits = catalog.Where(c => c.Prop == q).ToArray();
+        if (hits.Length == 0) return $"No .NET MAUI properties with the name of {q} were found";
+        var sb = new StringBuilder("The ");
+        for (int i = 0; i < hits.Length; i++)
+        {
+            sb.Append($"{hits[i].Type} type defines a property named {q} of type {hits[i].PropType}");
+            if (i + 1 < hits.Length) sb.Append("; and the ");
+        }
+        sb.Append('.');
+        return sb.ToString();
+    }
+
+    /// <summary>MAUI StringFormat '{0:F1}'.</summary>
+    public static string AsFixed1(object? value)
+        => Double(value).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>MAUI StringFormat '{0:F2}'.</summary>
+    public static string AsFixed2(object? value)
+        => Double(value).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string AsFixed4(object? value)
+        => Double(value).ToString("F4", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string AsScientific7(object? value)
+        => Double(value).ToString("E7", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static string AsGrouped0(object? value)
+        => Double(value).ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static string AsTimeSpanC(object? value)
+    {
+        var raw = AsString(value);
+        if (TimeSpan.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, out var span) ||
+            TimeSpan.TryParse(raw, System.Globalization.CultureInfo.GetCultureInfo("en-US"), out span))
+            return span.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+        if (DateTime.TryParse(raw, System.Globalization.CultureInfo.GetCultureInfo("en-US"),
+                System.Globalization.DateTimeStyles.None, out var clock))
+            return clock.TimeOfDay.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+        return TimeSpan.Zero.ToString("c", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public static bool AsIntToBool(object? value) => Int(value) != 0;
+
+    public static string CurrentUiCultureNativeName(object? value)
+        => System.Globalization.CultureInfo.CurrentUICulture.NativeName;
+
+    public static string NowDateTimeDisplay(object? value)
+        => DateTime.Now.ToString(System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static long NowDateTimeTicks(object? value) => DateTime.Now.Ticks;
+
+    public static string NowMonthName(object? value)
+        => DateTime.Now.ToString("MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static string NowLongDate(object? value)
+        => DateTime.Now.ToString("D", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    /// <summary>MAUI StringFormat '{0:P0}' (e.g. 0.5 → "50%").</summary>
+    public static string AsPercent0(object? value)
+    {
+        var pct = (int)Math.Round(Double(value) * 100.0, MidpointRounding.AwayFromZero);
+        return pct.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+    }
+
+    /// <summary>MAUI GridItemsLayout Span — chunk a list into groups of N.</summary>
+    public static List<object?> InGroupsOf(object? items, object? groupSize)
+    {
+        var n = Math.Max(1, Int(groupSize));
+        var list = items is IEnumerable<object?> seq && items is not string
+            ? seq.ToList()
+            : new List<object?>();
+        var groups = new List<object?>();
+        for (var i = 0; i < list.Count; i += n)
+        {
+            var group = new List<object?>();
+            for (var j = i; j < list.Count && j < i + n; j++)
+                group.Add(list[j]);
+            groups.Add(group);
+        }
+        return groups;
+    }
+
+    /// <summary>ControlGallery NamedColor seed (name/hex/rgb/hsl dicts).</summary>
+    public static List<object?> MauiNamedColors()
+    {
+        static Dictionary<object, object?> C(
+            string name, string hex,
+            double red, double green, double blue,
+            double hue, double saturation, double luminosity)
+            => new()
+            {
+                [new TalkDSLSymbol("name")] = name,
+                [new TalkDSLSymbol("hex")] = hex,
+                [new TalkDSLSymbol("color")] = hex,
+                [new TalkDSLSymbol("red")] = red,
+                [new TalkDSLSymbol("green")] = green,
+                [new TalkDSLSymbol("blue")] = blue,
+                [new TalkDSLSymbol("hue")] = hue,
+                [new TalkDSLSymbol("saturation")] = saturation,
+                [new TalkDSLSymbol("luminosity")] = luminosity,
+            };
+        return new List<object?>
+        {
+            C("Aqua", "#00FFFF", 0, 1, 1, 0.5, 1, 0.5),
+            C("Black", "#000000", 0, 0, 0, 0, 0, 0),
+            C("Blue", "#0000FF", 0, 0, 1, 2.0 / 3.0, 1, 0.5),
+            C("Fuchsia", "#FF00FF", 1, 0, 1, 5.0 / 6.0, 1, 0.5),
+            C("Gray", "#808080", 0.5, 0.5, 0.5, 0, 0, 0.5),
+            C("Green", "#008000", 0, 0.5, 0, 1.0 / 3.0, 1, 0.25),
+            C("Lime", "#00FF00", 0, 1, 0, 1.0 / 3.0, 1, 0.5),
+            C("Maroon", "#800000", 0.5, 0, 0, 0, 1, 0.25),
+            C("Navy", "#000080", 0, 0, 0.5, 2.0 / 3.0, 1, 0.25),
+            C("Olive", "#808000", 0.5, 0.5, 0, 1.0 / 6.0, 1, 0.25),
+            C("Purple", "#800080", 0.5, 0, 0.5, 5.0 / 6.0, 1, 0.25),
+            C("Red", "#FF0000", 1, 0, 0, 0, 1, 0.5),
+            C("Silver", "#C0C0C0", 0.75, 0.75, 0.75, 0, 0, 0.75),
+            C("Teal", "#008080", 0, 0.5, 0.5, 0.5, 1, 0.25),
+            C("White", "#FFFFFF", 1, 1, 1, 0, 0, 1),
+            C("Yellow", "#FFFF00", 1, 1, 0, 1.0 / 6.0, 1, 0.5),
+        };
+    }
+
+    /// <summary>DataBindingDemos NamedColor.All — MAUI Colors fields, friendly names.</summary>
+    public static List<object?> MauiNamedColorCatalog()
+    {
+        var list = new List<object?>();
+        foreach (var entry in MauiNamedColorPalette)
+        {
+            var r = entry.R / 255.0;
+            var g = entry.G / 255.0;
+            var b = entry.B / 255.0;
+            RgbToHsl(r, g, b, out var h, out var s, out var l);
+            var hex = $"#{entry.R:X2}{entry.G:X2}{entry.B:X2}";
+            var friendly = new StringBuilder();
+            for (var i = 0; i < entry.Name.Length; i++)
+            {
+                if (i != 0 && char.IsUpper(entry.Name[i]))
+                    friendly.Append(' ');
+                friendly.Append(entry.Name[i]);
+            }
+            list.Add(new Dictionary<object, object?>
+            {
+                [new TalkDSLSymbol("name")] = entry.Name,
+                [new TalkDSLSymbol("friendlyName")] = friendly.ToString(),
+                [new TalkDSLSymbol("hex")] = hex,
+                [new TalkDSLSymbol("color")] = hex,
+                [new TalkDSLSymbol("red")] = r,
+                [new TalkDSLSymbol("green")] = g,
+                [new TalkDSLSymbol("blue")] = b,
+                [new TalkDSLSymbol("hue")] = h,
+                [new TalkDSLSymbol("saturation")] = s,
+                [new TalkDSLSymbol("luminosity")] = l,
+            });
+        }
+        return list;
+    }
+
+    /// <summary>ControlGallery TabbedPageDemo ItemsSource (Red/Green/Blue/Yellow).</summary>
+    public static List<object?> MauiTabbedNamedColors()
+    {
+        static Dictionary<object, object?> C(
+            string name, string hex,
+            double red, double green, double blue,
+            double hue, double saturation, double luminosity)
+            => new()
+            {
+                [new TalkDSLSymbol("name")] = name,
+                [new TalkDSLSymbol("hex")] = hex,
+                [new TalkDSLSymbol("color")] = hex,
+                [new TalkDSLSymbol("red")] = red,
+                [new TalkDSLSymbol("green")] = green,
+                [new TalkDSLSymbol("blue")] = blue,
+                [new TalkDSLSymbol("hue")] = hue,
+                [new TalkDSLSymbol("saturation")] = saturation,
+                [new TalkDSLSymbol("luminosity")] = luminosity,
+            };
+        return new List<object?>
+        {
+            C("Red", "#FF0000", 1, 0, 0, 0, 1, 0.5),
+            C("Green", "#008000", 0, 0.5, 0, 1.0 / 3.0, 1, 0.25),
+            C("Blue", "#0000FF", 0, 0, 1, 2.0 / 3.0, 1, 0.5),
+            C("Yellow", "#FFFF00", 1, 1, 0, 1.0 / 6.0, 1, 0.5),
+        };
+    }
+
+    /// <summary>ControlGallery AnimalData.All seed (name/location/image/details dicts).</summary>
+    public static List<object?> MauiAnimals()
+    {
+        static Dictionary<object, object?> A(string name, string location, string image, string details)
+            => new()
+            {
+                [new TalkDSLSymbol("name")] = name,
+                [new TalkDSLSymbol("location")] = location,
+                [new TalkDSLSymbol("image")] = image,
+                [new TalkDSLSymbol("details")] = details,
+            };
+        return new List<object?>
+        {
+            A("Monkey", "Africa, Asia & the Americas", "monkey.png", "There are more than 260 species of monkeys. Old World monkeys live in Africa and Asia, and New World monkeys from southern Mexico to South America."),
+            A("Gorilla", "Central Africa", "gorilla.png", "Gorillas are the largest living primates. They live in family groups led by a dominant adult male, known as a silverback."),
+            A("Orangutan", "Borneo & Sumatra", "orangutan.png", "Orangutans spend most of their lives in trees, more than any other great ape. Their name comes from Malay words meaning \"person of the forest\"."),
+            A("Lion", "Africa & India", "lion.png", "Lions live in social groups called prides. A lion's roar can be heard up to 8 kilometers away."),
+            A("Tiger", "Asia", "tiger.png", "Tigers are the largest living cat species. Like fingerprints, no two tigers have the same pattern of stripes."),
+            A("Elephant", "Africa & Asia", "elephant.png", "Elephants are the largest living land animals. They use their trunks to breathe, smell, drink, and pick things up."),
+            A("Giraffe", "Africa", "giraffe.png", "Giraffes are the tallest living land animals. Despite their long necks, they have seven neck vertebrae, the same number as humans."),
+            A("Zebra", "Africa", "zebra.png", "Every zebra has its own pattern of black and white stripes. Zebras live in herds and often graze alongside wildebeest."),
+            A("Giant panda", "China", "panda.png", "Giant pandas eat almost nothing but bamboo, and can spend more than 12 hours a day eating it."),
+            A("Koala", "Australia", "koala.png", "Koalas feed almost entirely on eucalyptus leaves, and sleep for up to 20 hours a day."),
+            A("Polar bear", "The Arctic", "polar_bear.png", "Polar bears have black skin under their thick, translucent fur. They mainly hunt seals from the sea ice."),
+            A("Penguin", "Southern Hemisphere", "penguin.png", "Penguins can't fly, but their flippers make them excellent swimmers. Almost all species live in the Southern Hemisphere."),
+            A("Kangaroo", "Australia", "kangaroo.png", "Kangaroos are marsupials that carry their young, called joeys, in a pouch. They move by hopping on their powerful hind legs."),
+            A("Sloth", "Central & South America", "sloth.png", "Sloths spend most of their lives hanging upside down in trees. They move so slowly that algae can grow in their fur."),
+            A("Flamingo", "Africa, Asia, Europe & the Americas", "flamingo.png", "Flamingos get their pink color from pigments in the algae and shrimp they eat. They often rest standing on one leg."),
+            A("Red fox", "Northern Hemisphere & Australia", "fox.png", "The red fox has the widest range of any wild carnivore. It lives across Europe, Asia, North America, and North Africa, and was introduced to Australia."),
+        };
+    }
+
+    public static string AsCurrency(object? value)
+        => Double(value).ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static string HeadingDateString(object? value)
+        => DateTime.Now.ToString("dddd, MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    public static string TodayDateString(object? value)
+        => DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string NowUniversalSortableString(object? value)
+        => DateTime.Now.ToString("u", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string LocalShortTime(object? value)
+        => DateTime.Now.ToString("t");
+
+    public static string JsonEscape(object? value)
+    {
+        var text = AsString(value);
+        var sb = new StringBuilder(text.Length + 8);
+        foreach (var c in text)
+        {
+            switch (c)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '"': sb.Append("\\\""); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default: sb.Append(c); break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    public static int IndexOf(object? collection, object? needle)
+    {
+        var list = CoerceList(collection);
+        var want = AsString(needle);
+        for (var i = 0; i < list.Count; i++)
+        {
+            var item = list[i];
+            if (Equals(item, needle) || string.Equals(AsString(item), want, StringComparison.Ordinal))
+                return i + 1;
+        }
+        return 0;
+    }
+
+    public static int IndexOfSubstring(object? haystack, object? needle)
+    {
+        var at = AsString(haystack).IndexOf(AsString(needle), StringComparison.Ordinal);
+        return at < 0 ? 0 : at + 1;
+    }
+
+    public static string JsonField(object? json, object? field)
+    {
+        var text = AsString(json);
+        var marker = "\"" + AsString(field) + "\":\"";
+        var i = text.IndexOf(marker, StringComparison.Ordinal);
+        if (i < 0) return "";
+        i += marker.Length;
+        var sb = new StringBuilder();
+        while (i < text.Length)
+        {
+            var c = text[i++];
+            if (c == '\\' && i < text.Length)
+            {
+                var n = text[i++];
+                sb.Append(n switch
+                {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    '"' => '"',
+                    '\\' => '\\',
+                    _ => n
+                });
+                continue;
+            }
+            if (c == '"') break;
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    public static string MauiDefaultDevicePlatform()
+        => OperatingSystem.IsWindows() ? "WinUI"
+            : OperatingSystem.IsMacOS() ? "MacCatalyst"
+            : OperatingSystem.IsIOS() ? "iOS"
+            : "Android";
+
+    public static int ScreenMetricWidth = 1024;
+    public static int ScreenMetricHeight = 768;
+    public static string ScreenMetricOrientation = "landscape";
+    public static string ScreenMetricSizeClass = "expanded";
+    public static string ScreenMetricPlatform = MauiDefaultDevicePlatform();
+
+    public static void SetScreenMetrics(int width, int height, string? orientation, string? platform)
+    {
+        ScreenMetricWidth = Math.Max(1, width);
+        ScreenMetricHeight = Math.Max(1, height);
+        var raw = (orientation ?? "").Trim();
+        ScreenMetricOrientation = raw.Contains("portrait", StringComparison.OrdinalIgnoreCase)
+            ? "portrait"
+            : (raw.Length == 0 ? (ScreenMetricWidth >= ScreenMetricHeight ? "landscape" : "portrait") : "landscape");
+        ScreenMetricPlatform = string.IsNullOrWhiteSpace(platform) ? MauiDefaultDevicePlatform() : platform.Trim();
+        ScreenMetricSizeClass = ScreenMetricWidth < 600 ? "compact" : ScreenMetricWidth < 840 ? "medium" : "expanded";
+    }
+
+    public static long ScreenWidth() => ScreenMetricWidth;
+    public static long ScreenHeight() => ScreenMetricHeight;
+    public static TalkDSLSymbol ScreenOrientation() => new(ScreenMetricOrientation);
+    public static TalkDSLSymbol ScreenSizeClass() => new(ScreenMetricSizeClass);
+    public static string ScreenPlatform() => ScreenMetricPlatform;
+
+    public static int DoubleToIntRatio(object? value, object? ratio)
+        => (int)Math.Round(Double(value) * Double(ratio));
+
+    private static readonly (string Name, byte R, byte G, byte B)[] MauiNamedColorPalette =
+    [
+        ("AliceBlue", 240, 248, 255),
+        ("AntiqueWhite", 250, 235, 215),
+        ("Aqua", 0, 255, 255),
+        ("Aquamarine", 127, 255, 212),
+        ("Azure", 240, 255, 255),
+        ("Beige", 245, 245, 220),
+        ("Bisque", 255, 228, 196),
+        ("Black", 0, 0, 0),
+        ("BlanchedAlmond", 255, 235, 205),
+        ("Blue", 0, 0, 255),
+        ("BlueViolet", 138, 43, 226),
+        ("Brown", 165, 42, 42),
+        ("BurlyWood", 222, 184, 135),
+        ("CadetBlue", 95, 158, 160),
+        ("Chartreuse", 127, 255, 0),
+        ("Chocolate", 210, 105, 30),
+        ("Coral", 255, 127, 80),
+        ("CornflowerBlue", 100, 149, 237),
+        ("Cornsilk", 255, 248, 220),
+        ("Crimson", 220, 20, 60),
+        ("Cyan", 0, 255, 255),
+        ("DarkBlue", 0, 0, 139),
+        ("DarkCyan", 0, 139, 139),
+        ("DarkGoldenrod", 184, 134, 11),
+        ("DarkGray", 169, 169, 169),
+        ("DarkGreen", 0, 100, 0),
+        ("DarkGrey", 169, 169, 169),
+        ("DarkKhaki", 189, 183, 107),
+        ("DarkMagenta", 139, 0, 139),
+        ("DarkOliveGreen", 85, 107, 47),
+        ("DarkOrange", 255, 140, 0),
+        ("DarkOrchid", 153, 50, 204),
+        ("DarkRed", 139, 0, 0),
+        ("DarkSalmon", 233, 150, 122),
+        ("DarkSeaGreen", 143, 188, 143),
+        ("DarkSlateBlue", 72, 61, 139),
+        ("DarkSlateGray", 47, 79, 79),
+        ("DarkSlateGrey", 47, 79, 79),
+        ("DarkTurquoise", 0, 206, 209),
+        ("DarkViolet", 148, 0, 211),
+        ("DeepPink", 255, 20, 147),
+        ("DeepSkyBlue", 0, 191, 255),
+        ("DimGray", 105, 105, 105),
+        ("DimGrey", 105, 105, 105),
+        ("DodgerBlue", 30, 144, 255),
+        ("Firebrick", 178, 34, 34),
+        ("FloralWhite", 255, 250, 240),
+        ("ForestGreen", 34, 139, 34),
+        ("Fuchsia", 255, 0, 255),
+        ("Gainsboro", 220, 220, 220),
+        ("GhostWhite", 248, 248, 255),
+        ("Gold", 255, 215, 0),
+        ("Goldenrod", 218, 165, 32),
+        ("Gray", 128, 128, 128),
+        ("Green", 0, 128, 0),
+        ("GreenYellow", 173, 255, 47),
+        ("Grey", 128, 128, 128),
+        ("Honeydew", 240, 255, 240),
+        ("HotPink", 255, 105, 180),
+        ("IndianRed", 205, 92, 92),
+        ("Indigo", 75, 0, 130),
+        ("Ivory", 255, 255, 240),
+        ("Khaki", 240, 230, 140),
+        ("Lavender", 230, 230, 250),
+        ("LavenderBlush", 255, 240, 245),
+        ("LawnGreen", 124, 252, 0),
+        ("LemonChiffon", 255, 250, 205),
+        ("LightBlue", 173, 216, 230),
+        ("LightCoral", 240, 128, 128),
+        ("LightCyan", 224, 255, 255),
+        ("LightGoldenrodYellow", 250, 250, 210),
+        ("LightGray", 211, 211, 211),
+        ("LightGreen", 144, 238, 144),
+        ("LightGrey", 211, 211, 211),
+        ("LightPink", 255, 182, 193),
+        ("LightSalmon", 255, 160, 122),
+        ("LightSeaGreen", 32, 178, 170),
+        ("LightSkyBlue", 135, 206, 250),
+        ("LightSlateGray", 119, 136, 153),
+        ("LightSlateGrey", 119, 136, 153),
+        ("LightSteelBlue", 176, 196, 222),
+        ("LightYellow", 255, 255, 224),
+        ("Lime", 0, 255, 0),
+        ("LimeGreen", 50, 205, 50),
+        ("Linen", 250, 240, 230),
+        ("Magenta", 255, 0, 255),
+        ("Maroon", 128, 0, 0),
+        ("MediumAquamarine", 102, 205, 170),
+        ("MediumBlue", 0, 0, 205),
+        ("MediumOrchid", 186, 85, 211),
+        ("MediumPurple", 147, 112, 216),
+        ("MediumSeaGreen", 60, 179, 113),
+        ("MediumSlateBlue", 123, 104, 238),
+        ("MediumSpringGreen", 0, 250, 154),
+        ("MediumTurquoise", 72, 209, 204),
+        ("MediumVioletRed", 199, 21, 133),
+        ("MidnightBlue", 25, 25, 112),
+        ("MintCream", 245, 255, 250),
+        ("MistyRose", 255, 228, 225),
+        ("Moccasin", 255, 228, 181),
+        ("NavajoWhite", 255, 222, 173),
+        ("Navy", 0, 0, 128),
+        ("OldLace", 253, 245, 230),
+        ("Olive", 128, 128, 0),
+        ("OliveDrab", 107, 142, 35),
+        ("Orange", 255, 165, 0),
+        ("OrangeRed", 255, 69, 0),
+        ("Orchid", 218, 112, 214),
+        ("PaleGoldenrod", 238, 232, 170),
+        ("PaleGreen", 152, 251, 152),
+        ("PaleTurquoise", 175, 238, 238),
+        ("PaleVioletRed", 216, 112, 147),
+        ("PapayaWhip", 255, 239, 213),
+        ("PeachPuff", 255, 218, 185),
+        ("Peru", 205, 133, 63),
+        ("Pink", 255, 192, 203),
+        ("Plum", 221, 160, 221),
+        ("PowderBlue", 176, 224, 230),
+        ("Purple", 128, 0, 128),
+        ("Red", 255, 0, 0),
+        ("RosyBrown", 188, 143, 143),
+        ("RoyalBlue", 65, 105, 225),
+        ("SaddleBrown", 139, 69, 19),
+        ("Salmon", 250, 128, 114),
+        ("SandyBrown", 244, 164, 96),
+        ("SeaGreen", 46, 139, 87),
+        ("SeaShell", 255, 245, 238),
+        ("Sienna", 160, 82, 45),
+        ("Silver", 192, 192, 192),
+        ("SkyBlue", 135, 206, 235),
+        ("SlateBlue", 106, 90, 205),
+        ("SlateGray", 112, 128, 144),
+        ("SlateGrey", 112, 128, 144),
+        ("Snow", 255, 250, 250),
+        ("SpringGreen", 0, 255, 127),
+        ("SteelBlue", 70, 130, 180),
+        ("Tan", 210, 180, 140),
+        ("Teal", 0, 128, 128),
+        ("Thistle", 216, 191, 216),
+        ("Tomato", 255, 99, 71),
+        ("Transparent", 0, 0, 0),
+        ("Turquoise", 64, 224, 208),
+        ("Violet", 238, 130, 238),
+        ("Wheat", 245, 222, 179),
+        ("White", 255, 255, 255),
+        ("WhiteSmoke", 245, 245, 245),
+        ("Yellow", 255, 255, 0),
+        ("YellowGreen", 154, 205, 50)
+    ];
+
+    /// <summary>MAUI StringFormat '{0:X2}'.</summary>
+    public static string AsHex2(object? value)
+    {
+        var n = (int)Math.Round(Double(value), MidpointRounding.AwayFromZero);
+        n = Math.Clamp(n, 0, 255);
+        return n.ToString("X2", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public static string HexFromHsl(object? hue, object? saturation, object? luminosity)
+        => ColorSeedFromHsl(hue, saturation, luminosity).Hex;
+
+    public static string HexFromRgb(object? red, object? green, object? blue)
+        => ColorSeedFromRgb(red, green, blue).Hex;
+
+    public static double HslHue(object? hex) => ColorSeedFromHex(hex).Hue;
+    public static double HslSaturation(object? hex) => ColorSeedFromHex(hex).Saturation;
+    public static double HslLuminosity(object? hex) => ColorSeedFromHex(hex).Luminosity;
+    public static double RgbRed(object? hex) => ColorSeedFromHex(hex).Red;
+    public static double RgbGreen(object? hex) => ColorSeedFromHex(hex).Green;
+    public static double RgbBlue(object? hex) => ColorSeedFromHex(hex).Blue;
+    public static string NearestColorName(object? hex) => ColorSeedFromHex(hex).Name;
+
+    private readonly record struct ColorSeed(string Hex, string Name, double Hue, double Saturation, double Luminosity, double Red, double Green, double Blue);
+
+    private static ColorSeed ColorSeedFromHsl(object? hue, object? saturation, object? luminosity)
+    {
+        HslToRgb(Double(hue), Double(saturation), Double(luminosity), out var r, out var g, out var b);
+        return ColorSeedFromRgb01(r, g, b);
+    }
+
+    private static ColorSeed ColorSeedFromRgb(object? red, object? green, object? blue)
+        => ColorSeedFromRgb01(Double(red), Double(green), Double(blue));
+
+    private static ColorSeed ColorSeedFromHex(object? hex)
+    {
+        ParseHexRgb(AsString(hex), out var r, out var g, out var b);
+        return ColorSeedFromRgb01(r, g, b);
+    }
+
+    private static ColorSeed ColorSeedFromRgb01(double r, double g, double b)
+    {
+        r = Math.Clamp(r, 0, 1); g = Math.Clamp(g, 0, 1); b = Math.Clamp(b, 0, 1);
+        RgbToHsl(r, g, b, out var h, out var s, out var l);
+        var hex = $"#{ToByte(r):X2}{ToByte(g):X2}{ToByte(b):X2}";
+        return new ColorSeed(hex, NearestNamedColor(r, g, b), h, s, l, r, g, b);
+    }
+
+    private static int ToByte(double channel) => (int)Math.Round(Math.Clamp(channel, 0, 1) * 255.0);
+
+    private static void ParseHexRgb(string raw, out double r, out double g, out double b)
+    {
+        r = g = b = 0;
+        var key = (raw ?? "").Trim().Trim('\'', '"');
+        foreach (var entry in MauiNamedColorPalette)
+        {
+            if (entry.Name.Equals(key, StringComparison.OrdinalIgnoreCase))
+            {
+                r = entry.R / 255.0; g = entry.G / 255.0; b = entry.B / 255.0;
+                return;
+            }
+        }
+        var hex = key.StartsWith('#') ? key[1..] : key;
+        if (hex.Length >= 6 &&
+            int.TryParse(hex[..2], System.Globalization.NumberStyles.HexNumber, null, out var ri) &&
+            int.TryParse(hex[2..4], System.Globalization.NumberStyles.HexNumber, null, out var gi) &&
+            int.TryParse(hex[4..6], System.Globalization.NumberStyles.HexNumber, null, out var bi))
+        {
+            r = ri / 255.0; g = gi / 255.0; b = bi / 255.0;
+        }
+    }
+
+    private static string NearestNamedColor(double r, double g, double b)
+    {
+        var shortest = double.MaxValue;
+        var closest = "Black";
+        foreach (var entry in MauiNamedColorPalette)
+        {
+            var dr = r - entry.R / 255.0;
+            var dg = g - entry.G / 255.0;
+            var db = b - entry.B / 255.0;
+            var distance = Math.Sqrt(dr * dr + dg * dg + db * db);
+            if (distance < shortest)
+            {
+                shortest = distance;
+                closest = entry.Name;
+            }
+        }
+        return closest;
+    }
+
+    private static void RgbToHsl(double r, double g, double b, out double h, out double s, out double l)
+    {
+        var max = Math.Max(r, Math.Max(g, b));
+        var min = Math.Min(r, Math.Min(g, b));
+        l = (max + min) / 2.0;
+        if (Math.Abs(max - min) < 1e-12)
+        {
+            h = 0; s = 0; return;
+        }
+        var delta = max - min;
+        s = l > 0.5 ? delta / (2.0 - max - min) : delta / (max + min);
+        if (Math.Abs(r - max) < 1e-12) h = (g - b) / delta + (g < b ? 6 : 0);
+        else if (Math.Abs(g - max) < 1e-12) h = (b - r) / delta + 2;
+        else h = (r - g) / delta + 4;
+        h /= 6.0;
+    }
+
+    private static void HslToRgb(double h, double s, double l, out double r, out double g, out double b)
+    {
+        h = h - Math.Floor(h);
+        if (s <= 0) { r = g = b = l; return; }
+        double Hue(double p, double q, double t)
+        {
+            if (t < 0) t += 1;
+            if (t > 1) t -= 1;
+            if (t < 1.0 / 6.0) return p + (q - p) * 6.0 * t;
+            if (t < 1.0 / 2.0) return q;
+            if (t < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - t) * 6.0;
+            return p;
+        }
+        var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+        var p = 2 * l - q;
+        r = Hue(p, q, h + 1.0 / 3.0);
+        g = Hue(p, q, h);
+        b = Hue(p, q, h - 1.0 / 3.0);
+    }
 
     public static object Add(object? lhs, object? rhs)
     {
@@ -265,6 +934,31 @@ public static class TalkDSLRuntime
         if (r == 0.0) return 0.0;
         return Double(lhs) / r;
     }
+
+    public static object IntDiv(object? lhs, object? rhs)
+    {
+        var r = Double(rhs);
+        if (r == 0.0) return 0;
+        if (lhs is int a && rhs is int b) return a / b;
+        return (int)Math.Floor(Double(lhs) / r);
+    }
+
+    public static object Mod(object? lhs, object? rhs)
+    {
+        var r = Double(rhs);
+        if (r == 0.0) return 0;
+        if (lhs is int a && rhs is int b) return a % b;
+        return Double(lhs) % r;
+    }
+
+    public static object? IfNil(object? value, object? nilBlock)
+        => value is null ? CallBlock(nilBlock) : value;
+
+    public static object? IfNotNil(object? value, object? notNilBlock)
+        => value is null ? null : CallBlock(notNilBlock, value);
+
+    public static object? IfNilIfNotNil(object? value, object? nilBlock, object? notNilBlock)
+        => value is null ? CallBlock(nilBlock) : CallBlock(notNilBlock, value);
 
     public static bool Eq(object? lhs, object? rhs)
     {
@@ -459,6 +1153,14 @@ public static class TalkDSLRuntime
 
     public static List<object?> Select(object? x, object? fn)
         => CoerceList(x).Where(item => Bool(CallBlock(fn, item))).ToList();
+
+    public static object? InjectInto(object? x, object? initial, object? fn)
+    {
+        var acc = initial;
+        foreach (var item in CoerceList(x))
+            acc = CallBlock(fn, acc, item);
+        return acc;
+    }
 
     public static List<object?> FlatMap(object? x, object? fn)
     {
@@ -673,11 +1375,48 @@ public static class TalkDSLHttp
         return new TalkDSLTask(RunGetAsync(url, cts.Token), cts);
     }
 
+    public static TalkDSLTask Post(object? urlObj, object? headers, object? bodyObj)
+    {
+        var url = TalkDSLRuntime.AsString(urlObj);
+        var body = TalkDSLRuntime.AsString(bodyObj);
+        var cts = new CancellationTokenSource();
+        return new TalkDSLTask(RunPostAsync(url, headers, body, cts.Token), cts);
+    }
+
     public static TalkDSLTask GetBytes(object? urlObj)
     {
         var url = TalkDSLRuntime.AsString(urlObj);
         var cts = new CancellationTokenSource();
         return new TalkDSLTask(RunGetBytesAsync(url, cts.Token), cts);
+    }
+
+    private static readonly HttpClient PostClient = new()
+    {
+        Timeout = TimeSpan.FromSeconds(90)
+    };
+
+    private static async Task<object?> RunPostAsync(string url, object? headers, string body, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
+        };
+        if (headers is System.Collections.IDictionary dict)
+        {
+            foreach (System.Collections.DictionaryEntry entry in dict)
+            {
+                var name = entry.Key?.ToString() ?? "";
+                if (name.StartsWith('#')) name = name[1..];
+                if (name.Length == 0 || name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                request.Headers.TryAddWithoutValidation(name, entry.Value?.ToString() ?? "");
+            }
+        }
+        using var resp = await PostClient.SendAsync(request, ct).ConfigureAwait(false);
+        var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw new TalkDSLTaskException($"HTTP {(int)resp.StatusCode} {text}");
+        return text;
     }
 
     private static async Task<object?> RunGetAsync(string url, CancellationToken ct)
@@ -698,7 +1437,7 @@ public static class TalkDSLHttp
     }
 }
 
-public enum TalkDSLCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask, RunBlock, Animate }
+public enum TalkDSLCmdKind { None, OfMsg, Delay, Batch, Cancel, RunTask, RunBlock, Animate, Swipe }
 
 public sealed class TalkDSLCmd
 {
@@ -754,6 +1493,10 @@ public sealed class TalkDSLCmd
     public static TalkDSLCmd Animate(object? animationKey)
         => new(TalkDSLCmdKind.Animate, key: TalkDSLRuntime.KeyString(animationKey));
 
+    /// <summary>Host chrome: swipe keyed carousel to Position (same path as a finger swipe).</summary>
+    public static TalkDSLCmd Swipe(object? animationKey, object? position)
+        => new(TalkDSLCmdKind.Swipe, key: TalkDSLRuntime.KeyString(animationKey), message: position);
+
     public static TalkDSLCmd FromTask(TalkDSLTask task, string? key, object? onSuccess, object? onError)
         => new(TalkDSLCmdKind.RunTask, key: key, task: task, onSuccess: onSuccess, onError: onError);
 
@@ -770,6 +1513,7 @@ public sealed class TalkDSLCmd
         TalkDSLCmdKind.RunTask => Key is null ? "Cmd task" : $"Cmd task(#{Key})",
         TalkDSLCmdKind.RunBlock => Key is null ? "Cmd run" : $"Cmd run(#{Key})",
         TalkDSLCmdKind.Animate => $"Cmd animate: #{Key}",
+        TalkDSLCmdKind.Swipe => $"Cmd swipe: #{Key} to: {TalkDSLRuntime.FormatValue(Message)}",
         _ => "Cmd"
     };
 }
@@ -866,6 +1610,9 @@ public sealed class TalkDSLCmdRunner : IDisposable
     /// <summary>Optional host hook for <see cref="TalkDSLCmdKind.Animate"/> (Live Avalonia / desktop chrome).</summary>
     public Action<string>? AnimateKeyHandler { get; set; }
 
+    /// <summary>Optional host hook for <see cref="TalkDSLCmdKind.Swipe"/> — (animationKey, position).</summary>
+    public Action<string, int>? SwipeHandler { get; set; }
+
     public int InFlightCount => Volatile.Read(ref _inFlight);
 
     public int ActiveSubscriptionCount
@@ -898,6 +1645,11 @@ public sealed class TalkDSLCmdRunner : IDisposable
                 // Desktop/native hosts may wire AnimateKeyHandler; default is a safe no-op.
                 if (!string.IsNullOrEmpty(cmd.Key))
                     AnimateKeyHandler?.Invoke(cmd.Key);
+                break;
+
+            case TalkDSLCmdKind.Swipe:
+                if (!string.IsNullOrEmpty(cmd.Key) && SwipeHandler is not null)
+                    SwipeHandler.Invoke(cmd.Key, TalkDSLRuntime.Int(cmd.Message));
                 break;
 
             case TalkDSLCmdKind.Cancel:
@@ -1260,6 +2012,237 @@ public class OfflineSyncEngine
         => $"QUEUED[{TalkDSLRuntime.AsString(entityId)}] -> {EndpointUrl} ({TalkDSLRuntime.AsString(payloadJson)})";
 }
 
+// =========================================================================
+// Canonical AppIr Primitive Schema Types & Native AOT Bindings
+// =========================================================================
+
+[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+internal sealed class TalkDslRenderAttribute : Attribute { }
+
+[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+internal sealed class TalkDslUpdateAttribute : Attribute { }
+
+[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+internal sealed class TalkDslPureAttribute : Attribute { }
+
+[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+internal sealed class TalkDslPrimitiveAttribute : Attribute
+{
+    public bool IsPure { get; set; }
+}
+
+public enum AppIrErrorKind
+{
+    None = 0,
+    InvalidArgument = 1,
+    NotFound = 2,
+    PermissionDenied = 3,
+    Cancelled = 4,
+    Timeout = 5,
+    NetworkError = 6,
+    HttpStatusError = 7,
+    IoError = 8,
+    CryptoError = 9,
+    FormatError = 10,
+    UnsupportedOperation = 11
+}
+
+public readonly record struct AppIrUnit
+{
+    public static readonly AppIrUnit Value = default;
+}
+
+public readonly record struct AppIrOptional<T>(bool HasValue, T? Value)
+{
+    public static AppIrOptional<T> None => new(false, default);
+    public static AppIrOptional<T> Some(T value) => new(true, value);
+    public static AppIrOptional<T> OfNullable(T? value) => value is null ? None : Some(value);
+
+    public TResult Match<TResult>(Func<T, TResult> onSome, Func<TResult> onNone)
+        => HasValue ? onSome(Value!) : onNone();
+}
+
+public readonly record struct AppIrResult<T>(bool IsOk, T? Value, AppIrErrorKind Error, string? ErrorDetail)
+{
+    public static AppIrResult<T> Ok(T value) => new(true, value, AppIrErrorKind.None, null);
+    public static AppIrResult<T> Fail(AppIrErrorKind error, string? detail = null) => new(false, default, error, detail);
+
+    public TResult Match<TResult>(Func<T, TResult> onOk, Func<AppIrErrorKind, string?, TResult> onError)
+        => IsOk ? onOk(Value!) : onError(Error, ErrorDetail);
+
+    public TalkDSLResult ToRuntimeResult()
+        => IsOk ? TalkDSLResult.Ok(Value) : TalkDSLResult.Fail($"{Error}: {ErrorDetail ?? ""}".TrimEnd(':', ' '));
+}
+
+public static class TalkDSLPrimitives
+{
+    private static readonly HttpClient PrimitiveHttpClient = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+    [TalkDslPrimitive(IsPure = true)]
+    public static AppIrResult<double> PricingCalculateTax(double amount, double taxRate)
+    {
+        if (double.IsNaN(amount) || double.IsInfinity(amount) || double.IsNaN(taxRate) || double.IsInfinity(taxRate))
+            return AppIrResult<double>.Fail(AppIrErrorKind.InvalidArgument, "Amount and taxRate must be finite.");
+        return AppIrResult<double>.Ok(Math.Round(amount * (1.0 + taxRate), 2));
+    }
+
+    [TalkDslPrimitive(IsPure = true)]
+    public static AppIrResult<string> CryptoSealSecret(string plainText, string keySeed)
+    {
+        if (plainText is null || keySeed is null)
+            return AppIrResult<string>.Fail(AppIrErrorKind.InvalidArgument, "PlainText and keySeed are required.");
+        var digest = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(plainText + keySeed));
+        return AppIrResult<string>.Ok(Convert.ToBase64String(digest));
+    }
+
+    [TalkDslPrimitive(IsPure = false)]
+    public static AppIrResult<AppIrOptional<string>> OsEnv(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return AppIrResult<AppIrOptional<string>>.Fail(AppIrErrorKind.InvalidArgument, "Variable name is required.");
+        var value = Environment.GetEnvironmentVariable(name);
+        return AppIrResult<AppIrOptional<string>>.Ok(AppIrOptional<string>.OfNullable(value));
+    }
+
+    [TalkDslPrimitive(IsPure = false)]
+    public static AppIrResult<string> SyncEnqueueRecord(string entityId, string payloadJson)
+    {
+        if (string.IsNullOrWhiteSpace(entityId))
+            return AppIrResult<string>.Fail(AppIrErrorKind.InvalidArgument, "EntityId is required.");
+        return AppIrResult<string>.Ok($"QUEUED[{entityId}] -> local ({payloadJson})");
+    }
+
+    [TalkDslPrimitive(IsPure = false)]
+    public static AppIrResult<AppIrUnit> TranscriptShow(string message)
+    {
+        Console.WriteLine(message);
+        return AppIrResult<AppIrUnit>.Ok(AppIrUnit.Value);
+    }
+
+    [TalkDslPrimitive(IsPure = true)]
+    public static AppIrResult<long> ScreenWidth() => AppIrResult<long>.Ok(1024L);
+    [TalkDslPrimitive(IsPure = true)]
+    public static AppIrResult<long> ScreenHeight() => AppIrResult<long>.Ok(768L);
+    [TalkDslPrimitive(IsPure = true)]
+    public static AppIrResult<string> ScreenPlatform() => AppIrResult<string>.Ok("MacCatalyst");
+    [TalkDslPrimitive(IsPure = true)]
+    public static AppIrResult<IReadOnlyList<string>> SpeechLocales()
+        => AppIrResult<IReadOnlyList<string>>.Ok(new[] { "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "ja-JP", "zh-CN" });
+
+    [TalkDslPrimitive(IsPure = false)]
+    public static async Task<AppIrResult<string>> HttpGetAsync(string url, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return AppIrResult<string>.Fail(AppIrErrorKind.InvalidArgument, "Invalid URL.");
+        try
+        {
+            using var resp = await PrimitiveHttpClient.GetAsync(uri, cancellationToken).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                return AppIrResult<string>.Fail(AppIrErrorKind.HttpStatusError, $"HTTP {(int)resp.StatusCode}");
+            var text = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return AppIrResult<string>.Ok(text);
+        }
+        catch (OperationCanceledException)
+        {
+            return AppIrResult<string>.Fail(AppIrErrorKind.Cancelled);
+        }
+        catch (HttpRequestException ex)
+        {
+            return AppIrResult<string>.Fail(AppIrErrorKind.NetworkError, ex.Message);
+        }
+    }
+
+    [TalkDslPrimitive(IsPure = false)]
+    public static async Task<AppIrResult<byte[]>> HttpGetBytesAsync(string url, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return AppIrResult<byte[]>.Fail(AppIrErrorKind.InvalidArgument, "Invalid URL.");
+        try
+        {
+            using var resp = await PrimitiveHttpClient.GetAsync(uri, cancellationToken).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                return AppIrResult<byte[]>.Fail(AppIrErrorKind.HttpStatusError, $"HTTP {(int)resp.StatusCode}");
+            var bytes = await resp.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+            return AppIrResult<byte[]>.Ok(bytes);
+        }
+        catch (OperationCanceledException)
+        {
+            return AppIrResult<byte[]>.Fail(AppIrErrorKind.Cancelled);
+        }
+        catch (HttpRequestException ex)
+        {
+            return AppIrResult<byte[]>.Fail(AppIrErrorKind.NetworkError, ex.Message);
+        }
+    }
+
+    [TalkDslPrimitive(IsPure = false)]
+    public static async Task<AppIrResult<string>> HttpPostAsync(
+        string url,
+        IReadOnlyDictionary<string, string> headers,
+        string body,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return AppIrResult<string>.Fail(AppIrErrorKind.InvalidArgument, "Invalid URL.");
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, uri);
+            var contentType = "application/json";
+            foreach (var kv in headers)
+            {
+                if (string.Equals(kv.Key, "Content-Type", StringComparison.OrdinalIgnoreCase))
+                    contentType = kv.Value;
+                else
+                    req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+            }
+            req.Content = new StringContent(body ?? string.Empty, System.Text.Encoding.UTF8, contentType);
+            using var resp = await PrimitiveHttpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                return AppIrResult<string>.Fail(AppIrErrorKind.HttpStatusError, $"HTTP {(int)resp.StatusCode}");
+            var text = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return AppIrResult<string>.Ok(text);
+        }
+        catch (OperationCanceledException)
+        {
+            return AppIrResult<string>.Fail(AppIrErrorKind.Cancelled);
+        }
+        catch (HttpRequestException ex)
+        {
+            return AppIrResult<string>.Fail(AppIrErrorKind.NetworkError, ex.Message);
+        }
+    }
+    public static readonly IReadOnlyList<string> RegisteredContracts = new[]
+    {
+        "io.talkdsl.http.Get",
+        "io.talkdsl.http.GetBytes",
+        "io.talkdsl.http.Post",
+        "io.talkdsl.os.Env",
+        "io.talkdsl.io.TranscriptShow",
+        "io.talkdsl.io.TranscriptShowCr",
+        "io.talkdsl.io.TranscriptCr",
+        "io.talkdsl.io.TranscriptClear",
+        "io.talkdsl.random.RgbHex",
+        "io.talkdsl.random.RandomRgbHex",
+        "io.talkdsl.storage.PickFolder",
+        "io.talkdsl.storage.PickFolderInitial",
+        "io.talkdsl.storage.CountFiles",
+        "io.talkdsl.speech.Listen",
+        "io.talkdsl.speech.Stop",
+        "io.talkdsl.speech.Locales",
+        "io.talkdsl.speech.Speak",
+        "io.talkdsl.speech.SpeakLocale",
+        "io.talkdsl.ui.ScreenWidth",
+        "io.talkdsl.ui.ScreenHeight",
+        "io.talkdsl.ui.ScreenOrientation",
+        "io.talkdsl.ui.ScreenSizeClass",
+        "io.talkdsl.ui.ScreenPlatform",
+        "io.talkdsl.pricing.CalculateTax",
+        "io.talkdsl.crypto.SealSecret",
+        "io.talkdsl.sync.EnqueueRecord",
+    };
+}
+
 public static class TalkDSLFlyoutBindings
 {
     public const double CompactPaneLength = 0;
@@ -1311,6 +2294,7 @@ public partial class CounterApp : TalkDSLMVUApp
         return TalkDSLRuntime.Dict((new TalkDSLSymbol("count"), 0), (new TalkDSLSymbol("step"), 1));
     }
 
+    [TalkDslUpdate]
     #line 10 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
@@ -1330,6 +2314,7 @@ public partial class CounterApp : TalkDSLMVUApp
         return model;
     }
 
+    [TalkDslRender]
     #line 20 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
@@ -1350,6 +2335,7 @@ public partial class TodoApp : TalkDSLMVUApp
         return TalkDSLRuntime.Dict((new TalkDSLSymbol("items"), new List<object?> { "Design TalkDSL AST", "Extract Native Project", "Ship Zero-Bridge App" }));
     }
 
+    [TalkDslUpdate]
     #line 50 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
@@ -1359,6 +2345,7 @@ public partial class TodoApp : TalkDSLMVUApp
         return TalkDSLRuntime.Match(msg, (new TalkDSLSymbol("addSample"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("items"), TalkDSLRuntime.AddImmutable(items, "New Task Item")); })), (new TalkDSLSymbol("removeLast"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("items"), TalkDSLRuntime.RemoveAtImmutable(items, TalkDSLRuntime.Size(items))); })), (new TalkDSLSymbol("_"), (Func<object?>)(() => { return model; })));
     }
 
+    [TalkDslRender]
     #line 61 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
@@ -1393,6 +2380,7 @@ public partial class CheckoutService : TalkDSLObject
 public partial class MyCounterApp : CounterApp
 {
 
+    [TalkDslRender]
     #line 103 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
@@ -1413,6 +2401,7 @@ public partial class AsyncDemoApp : TalkDSLMVUApp
         return TalkDSLRuntime.Dict((new TalkDSLSymbol("status"), "Idle"), (new TalkDSLSymbol("ticks"), 0), (new TalkDSLSymbol("response"), "Click Start Timer or Fetch HTTP"));
     }
 
+    [TalkDslUpdate]
     #line 117 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
@@ -1424,6 +2413,7 @@ public partial class AsyncDemoApp : TalkDSLMVUApp
         return TalkDSLRuntime.Match(msgType, (new TalkDSLSymbol("startTimer"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "Timer running (800ms)..."), TalkDSLCmd.Delay(800, new TalkDSLSymbol("timerDone"), new TalkDSLSymbol("timer"))); })), (new TalkDSLSymbol("timerDone"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "Timer completed"), new TalkDSLSymbol("ticks"), TalkDSLRuntime.Add(TalkDSLRuntime.At(model, new TalkDSLSymbol("ticks")), 1)); })), (new TalkDSLSymbol("fetchHttp"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "Fetching https://httpbin.org/uuid ..."), TalkDSLRuntime.TaskToCmd(TalkDSLHttp.Get("https://httpbin.org/uuid"), new TalkDSLSymbol("fetchHttp"), (Func<object?, object?>)((object? body) => { return TalkDSLRuntime.Dict((new TalkDSLSymbol("type"), new TalkDSLSymbol("httpLoaded")), (new TalkDSLSymbol("payload"), body)); }), (Func<object?, object?>)((object? err) => { return TalkDSLRuntime.Dict((new TalkDSLSymbol("type"), new TalkDSLSymbol("httpFailed")), (new TalkDSLSymbol("error"), err)); }))); })), (new TalkDSLSymbol("httpLoaded"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "HTTP Loaded"), new TalkDSLSymbol("response"), TalkDSLRuntime.At(msg, new TalkDSLSymbol("payload"))); })), (new TalkDSLSymbol("httpFailed"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "HTTP Error"), new TalkDSLSymbol("response"), TalkDSLRuntime.At(msg, new TalkDSLSymbol("error"))); })), (new TalkDSLSymbol("cancelAll"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("status"), "Cancelled in-flight commands"), TalkDSLCmd.Batch(new List<object?> { TalkDSLCmd.Cancel(new TalkDSLSymbol("timer")), TalkDSLCmd.Cancel(new TalkDSLSymbol("fetchHttp")) })); })), (new TalkDSLSymbol("_"), (Func<object?>)(() => { return model; })));
     }
 
+    [TalkDslRender]
     #line 154 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
@@ -1455,6 +2445,7 @@ public partial class AsyncTimerApp : TalkDSLMVUApp
         return TalkDSLSub.None;
     }
 
+    [TalkDslUpdate]
     #line 189 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
@@ -1466,6 +2457,7 @@ public partial class AsyncTimerApp : TalkDSLMVUApp
         return TalkDSLRuntime.Match(msgType, (new TalkDSLSymbol("toggle"), (Func<object?>)(() => { object? nextRunning = null; nextRunning = (TalkDSLRuntime.Bool(TalkDSLRuntime.At(model, new TalkDSLSymbol("running"))) ? TalkDSLRuntime.CallBlock((Func<object?>)(() => { return false; })) : TalkDSLRuntime.CallBlock((Func<object?>)(() => { return true; }))); return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("running"), nextRunning), new TalkDSLSymbol("banner"), (TalkDSLRuntime.Bool(nextRunning) ? TalkDSLRuntime.CallBlock((Func<object?>)(() => { return "Timer running"; })) : TalkDSLRuntime.CallBlock((Func<object?>)(() => { return "Timer paused"; })))); })), (new TalkDSLSymbol("tick"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("seconds"), TalkDSLRuntime.Add(TalkDSLRuntime.At(model, new TalkDSLSymbol("seconds")), 1)); })), (new TalkDSLSymbol("runJob"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("banner"), "Computing in background..."), TalkDSLCmd.Run((Func<object?>)(() => { return TalkDSLRuntime.Mul(TalkDSLRuntime.Add(100, 25), 4); }), (Func<object?, object?>)((object? val) => { return TalkDSLRuntime.Dict((new TalkDSLSymbol("type"), new TalkDSLSymbol("jobDone")), (new TalkDSLSymbol("value"), val)); }), (Func<object?, object?>)((object? err) => { return TalkDSLRuntime.Dict((new TalkDSLSymbol("type"), new TalkDSLSymbol("jobFailed")), (new TalkDSLSymbol("error"), err)); }), new TalkDSLSymbol("compute"))); })), (new TalkDSLSymbol("jobDone"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("result"), TalkDSLRuntime.AsString(TalkDSLRuntime.At(msg, new TalkDSLSymbol("value")))), new TalkDSLSymbol("banner"), "Background job finished"), TalkDSLCmd.Delay(1200, new TalkDSLSymbol("clearBanner"))); })), (new TalkDSLSymbol("jobFailed"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("result"), TalkDSLRuntime.AsString(TalkDSLRuntime.At(msg, new TalkDSLSymbol("error")))), new TalkDSLSymbol("banner"), "Background job failed"); })), (new TalkDSLSymbol("cancelJob"), (Func<object?>)(() => { return TalkDSLRuntime.WithCmd(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("banner"), "Cancelled background job"), TalkDSLCmd.Batch(new List<object?> { TalkDSLCmd.Cancel(new TalkDSLSymbol("compute")), TalkDSLCmd.Delay(600, new TalkDSLSymbol("clearBanner")) })); })), (new TalkDSLSymbol("clearBanner"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("banner"), "Ready"); })), (new TalkDSLSymbol("_"), (Func<object?>)(() => { return model; })));
     }
 
+    [TalkDslRender]
     #line 232 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {
@@ -1486,6 +2478,7 @@ public partial class FlyoutMenuApp : TalkDSLMVUApp
         return TalkDSLRuntime.Dict((new TalkDSLSymbol("menuOpen"), false), (new TalkDSLSymbol("page"), "Home"));
     }
 
+    [TalkDslUpdate]
     #line 259 "App.st"
     public override object? UpdateModel(object? msg, object? model)
     {
@@ -1493,6 +2486,7 @@ public partial class FlyoutMenuApp : TalkDSLMVUApp
         return TalkDSLRuntime.Match(msg, (new TalkDSLSymbol("toggleMenu"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("menuOpen"), (TalkDSLRuntime.Bool(TalkDSLRuntime.At(model, new TalkDSLSymbol("menuOpen"))) ? TalkDSLRuntime.CallBlock((Func<object?>)(() => { return false; })) : TalkDSLRuntime.CallBlock((Func<object?>)(() => { return true; })))); })), (new TalkDSLSymbol("closeMenu"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("menuOpen"), false); })), (new TalkDSLSymbol("showHome"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("page"), "Home"), new TalkDSLSymbol("menuOpen"), false); })), (new TalkDSLSymbol("showSettings"), (Func<object?>)(() => { return TalkDSLRuntime.AtPutImmutable(TalkDSLRuntime.AtPutImmutable(model, new TalkDSLSymbol("page"), "Settings"), new TalkDSLSymbol("menuOpen"), false); })), (new TalkDSLSymbol("_"), (Func<object?>)(() => { return model; })));
     }
 
+    [TalkDslRender]
     #line 278 "App.st"
     public override object? ViewDispatch(object? model, object? dispatch)
     {

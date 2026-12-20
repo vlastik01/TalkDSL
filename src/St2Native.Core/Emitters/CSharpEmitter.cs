@@ -1,5 +1,6 @@
 using System.Text;
 using St2Native.Core.Ast;
+using St2Native.Core.Primitives;
 using St2Native.Core.Project;
 
 namespace St2Native.Core.Emitters;
@@ -8,6 +9,7 @@ public class CSharpEmitter
 {
     private readonly SelectorMapper _mapper;
     private readonly NativeEmissionMode _mode;
+    private IReadOnlyList<string>? _releaseMessages;
 
     public CSharpEmitter(SelectorMapper mapper, NativeEmissionMode mode = NativeEmissionMode.Existing)
     {
@@ -17,6 +19,9 @@ public class CSharpEmitter
 
     public string Emit(IReadOnlyList<ClassNode> classes, IReadOnlyList<MethodNode> methods, ResolvedProjectSpec? spec = null)
     {
+        var primitiveCatalog = CanonicalPrimitiveCatalog.FromInteropConfig(_mapper.Config);
+        PrimitiveContractValidator.ValidateOrThrow(methods, primitiveCatalog);
+
         var sb = new StringBuilder();
         if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
         {
@@ -30,13 +35,19 @@ public class CSharpEmitter
         sb.AppendLine("using System.Collections.Generic;");
         sb.AppendLine("using System.Linq;");
         sb.AppendLine("using System.Net.Http;");
+        sb.AppendLine("using System.Text;");
         sb.AppendLine("using System.Threading;");
         sb.AppendLine("using System.Threading.Tasks;");
         sb.AppendLine();
         sb.AppendLine("namespace TalkDSL.Generated;");
         sb.AppendLine();
 
-        EmitRuntime(sb);
+        _releaseMessages = EmissionModeHelpers.ShouldEmitReleaseMessages(_mode)
+            ? ReleaseMessageCatalog.Collect(methods)
+            : null;
+        EmitRuntime(sb, primitiveCatalog);
+        if (_releaseMessages is not null)
+            ReleaseMessageCatalog.EmitCSharp(sb, _releaseMessages);
 
         var workspaceClassNames = classes.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var filteredClasses = classes
@@ -72,6 +83,9 @@ public class CSharpEmitter
             foreach (var m in clsMethods)
             {
                 sb.AppendLine();
+                var markerAttr = ResolveMethodMarkerAttribute(m);
+                if (markerAttr is not null)
+                    sb.AppendLine($"    [{markerAttr}]");
                 if (EmissionModeHelpers.ShouldEmitSourceMaps(_mode))
                     sb.AppendLine($"    #line {Math.Max(1, m.StartLine)} \"{Path.GetFileName(m.FilePath)}\"");
                 var modifier = m.IsClassSide
@@ -101,7 +115,11 @@ public class CSharpEmitter
                     m.IsClassSide ? new HashSet<string>(StringComparer.Ordinal) : ivars,
                     m.Parameters.ToHashSet(StringComparer.Ordinal),
                     m.Temporaries.ToHashSet(StringComparer.Ordinal),
-                    _mode);
+                    _mode,
+                    _releaseMessages)
+                {
+                    ClassSideOwner = m.IsClassSide ? cls.Name : null
+                };
 
                 var bodyLines = transpiler.Transpile(m.BodySource, m.Temporaries);
                 if (EmissionModeHelpers.ShouldEmitTraceComments(_mode))
@@ -133,6 +151,7 @@ public class CSharpEmitter
         sb.AppendLine("    <Nullable>enable</Nullable>");
         sb.AppendLine("    <ImplicitUsings>enable</ImplicitUsings>");
         sb.AppendLine("    <IsAotCompatible>true</IsAotCompatible>");
+        sb.AppendLine("    <PublishAot>true</PublishAot>");
         sb.AppendLine("  </PropertyGroup>");
         sb.AppendLine("</Project>");
         return sb.ToString();
@@ -158,6 +177,7 @@ public class CSharpEmitter
         sb.AppendLine("using System.Collections.Generic;");
         sb.AppendLine("using System.Linq;");
         sb.AppendLine("using System.Net.Http;");
+        sb.AppendLine("using System.Text;");
         sb.AppendLine("using System.Threading;");
         sb.AppendLine("using System.Threading.Tasks;");
         sb.AppendLine();
@@ -301,7 +321,7 @@ public class CSharpEmitter
         return sb.ToString();
     }
 
-    private static void EmitRuntime(StringBuilder sb)
+    private static void EmitRuntime(StringBuilder sb, CanonicalPrimitiveCatalog primitiveCatalog)
     {
         sb.AppendLine("// =========================================================================");
         sb.AppendLine("// TalkDSL C# NativeAOT Runtime");
@@ -322,6 +342,7 @@ public class CSharpEmitter
         sb.AppendLine();
 
         CSharpCodegenHelpers.EmitSharedRuntimeClasses(sb);
+        AppIrPrimitiveLoweringEmitter.EmitCSharp(sb, primitiveCatalog);
 
         sb.AppendLine("""
 
@@ -366,6 +387,23 @@ public static class LocalSyncQueue
         => $"QUEUED[{TalkDSLRuntime.AsString(entityId)}] -> local ({TalkDSLRuntime.AsString(payloadJson)})";
 }
 """);
+    }
+
+    private static string? ResolveMethodMarkerAttribute(MethodNode method)
+    {
+        if (method.IsClassSide)
+            return null;
+
+        if (method.Selector is "render:" or "view:dispatch:")
+            return "TalkDslRender";
+
+        if (method.Selector is "update:" or "update:model:")
+            return "TalkDslUpdate";
+
+        if (method.Protocol is "ui-views" or "render" or "pure" or "helpers" or "accessing" or "converting")
+            return "TalkDslPure";
+
+        return null;
     }
 
     private static bool NeedsOverride(

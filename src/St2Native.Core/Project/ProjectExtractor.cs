@@ -15,7 +15,7 @@ public class ProjectExtractor
         "View", "Layout",
         "VerticalStack", "HorizontalStack", "ResponsiveStack", "Card", "ScrollView", "Flyout",
         "ListView", "TextField", "Switch", "Label", "Button", "Image", "Spacer",
-        "Theme", "Screen", "Asset", "File", "Http", "Json", "Transcript",
+        "Theme", "Screen", "Asset", "File", "Http", "Launcher", "Json", "Transcript",
         "DateTime", "Console", "Math", "OperatingSystem", "Convert", "Encoding", "SHA256"
     };
 
@@ -173,6 +173,12 @@ public class ProjectExtractor
                 foreach (Match assetMatch in Regex.Matches(method.BodySource, @"Asset\s+[a-zA-Z]+:\s*'([^']+)'"))
                 {
                     referencedAssets.Add(assetMatch.Groups[1].Value);
+                }
+
+                // Remote image URLs whose leaf matches a bundled file under Assets/ (e.g. aka.ms/campus.jpg -> campus.jpg).
+                foreach (Match urlImgMatch in Regex.Matches(method.BodySource, @"https?://[^\s'""]+/([^/'""?]+\.(?:png|jpe?g|webp|gif))", RegexOptions.IgnoreCase))
+                {
+                    referencedAssets.Add(urlImgMatch.Groups[1].Value);
                 }
             }
         }

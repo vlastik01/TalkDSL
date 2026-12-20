@@ -1,0 +1,22 @@
+{
+	"folders": [
+		{
+			"name": "TalkDSL-complete",
+			"path": "."
+		},
+		{
+			"name": "maui-samples",
+			"path": "../maui-samples"
+		}
+	],
+	"settings": {
+		"git.autoRepositoryDetection": true,
+		"git.detectSubmodules": false,
+		"git.openRepositoryInParentFolders": "always",
+		"git.repositoryScanMaxDepth": 2,
+		"git.scanRepositories": [
+			"/Users/vlastik01/FabulousProjects/maui-samples"
+		],
+		"scm.repositories.visible": 10
+	}
+}

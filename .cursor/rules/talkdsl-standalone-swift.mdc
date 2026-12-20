@@ -1,0 +1,45 @@
+---
+description: Standalone Swift/SwiftUI emit — MVU, ViewModel, UDF; multi-file; no reflection; .st remains source of truth.
+globs: src/St2Native.Core/Emitters/Standalone*.cs,src/St2Native.Core/Emitters/Swift*.cs,**/Generated/**/Swift/**
+alwaysApply: false
+---
+
+# Standalone Swift / SwiftUI
+
+Parity with Standalone Kotlin. Same `.st` workspace; `--standalone` / `--arch mvu|viewmodel|udf`.
+
+## Cord stays attached
+
+- `.st` is the source of truth. Re-emit overwrites `Generated/**/Swift/`.
+- “Disconnectable” means readable native-shaped Swift for Xcode debug — **not** a required forever-fork.
+- Hand-edits under `Generated/` are disposable unless the team explicitly forks.
+
+## Architectures (API shape, not speed)
+
+| Arch | Public API | Host |
+|------|------------|------|
+| MVU | `dispatch(.increment)` / `Msg` | App `initModel` / `update` / `view` (+ SwiftUI when cascade is simple) |
+| UDF | `typealias FooAction = Msg`, `fooReduce`, `ViewModel.dispatch` | `ObservableObject` + `@Published uiState` |
+| ViewModel | `vm.onIncrement()` only; `Msg` under `internal/Msg.swift` | `ObservableObject` + `on*` |
+
+Same `update(_:model:)` underneath all three.
+
+## Multi-file layout
+
+- `Runtime.swift`, `Msg.swift` (or `internal/Msg.swift` for ViewModel), `model/*Model.swift`, `App.swift`, optional `*ViewModel.swift`, `main.swift`, `Package.swift`
+- Brand scrub: no `TalkDSL*` / Smalltalk banners (`StandaloneSwiftBrand`)
+
+## No reflection
+
+- See `talkdsl-no-reflection-emit.mdc`.
+
+## Debug
+
+- Standalone: **no** ST `#sourceLocation` — debug in Xcode on generated `.swift`
+- Existing mode: keeps `#sourceLocation` + inspector hooks for Live↔device
+
+## Do not
+
+- Reintroduce reflective `ssSend` / Mirror dispatch
+- Treat ViewModel/UDF as “faster” than MVU
+- Document Standalone as “cut the cord and abandon TalkDSL”
