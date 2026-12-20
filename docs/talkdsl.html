@@ -312,13 +312,23 @@
         Live preview today, iOS, Android, and desktop from the same sources.
       </p>
       <div class="ctas">
-        <a class="btn btn-primary" href="user_guide.html">Read the user guide</a>
+        <a class="btn btn-primary" href="https://github.com/vlastik01/TalkDSL/releases/latest">Download</a>
+        <a class="btn btn-ghost" href="user_guide.html">Read the user guide</a>
         <a class="btn btn-ghost" href="index.html">All products</a>
         <a class="btn btn-ghost" href="https://github.com/vlastik01/TalkDSL">View on GitHub</a>
         <a class="btn btn-sponsor" href="donate.html"><span class="heart" aria-hidden="true">♥</span> Sponsor</a>
       </div>
     </div>
   </header>
+
+  <section class="section" id="run">
+    <h2>Run it</h2>
+    <p>Download the macOS Apple Silicon build from the latest release. It requires .NET 11.</p>
+    <pre class="code-block"><code>tar -xzf TalkDSL-Studio.tar.gz
+./TalkDSL-Studio/TalkDSL.Studio
+./TalkDSL-Studio/TalkDSL.Studio /path/to/SampleApp</code></pre>
+    <p>From a clone of the repository: <code>dotnet run --project src/TalkDSL.Studio -- SampleApp</code></p>
+  </section>
 
   <section class="section" id="docs">
     <h2>Documentation</h2>

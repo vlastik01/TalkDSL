@@ -174,8 +174,20 @@
   <main class="container">
     <section id="quickstart">
       <h2>1. Quick Start</h2>
-      <p>Run the Avalonia System Browser against <code>SampleApp</code> or invoke the CLI from the repository root:</p>
-      <pre># Launch the 4-pane Smalltalk System Browser, Debugger &amp; Live MVU Runtime
+      <p>
+        Download the macOS Apple Silicon builds from the
+        <a href="https://github.com/vlastik01/TalkDSL/releases/latest">latest release</a>.
+        Both apps require .NET 11.
+      </p>
+      <pre># TalkDSL Studio
+tar -xzf TalkDSL-Studio.tar.gz
+./TalkDSL-Studio/TalkDSL.Studio SampleApp
+
+# Migration Dashboard
+tar -xzf Migration-Dashboard.tar.gz
+./Migration-Dashboard/MigrationDashboard</pre>
+      <p>From a clone of the repository, run TalkDSL Studio against <code>SampleApp</code> or invoke the CLI from the repository root:</p>
+      <pre># Launch TalkDSL Studio: Live MVU runtime, debugger, and class browser
 dotnet run --project src/TalkDSL.Studio -- SampleApp
 
 # Extract and generate runnable native targets for a declared project
@@ -956,7 +968,11 @@ dotnet run --project src/St2Native.Cli -- migrate-xamarin /path/to/XamarinApp ./
         The dashboard is a desktop front end for Xamarin &rarr; MAUI: manifest, diffs, gaps, build, and deploy.
         AppIr / TalkDSL is an optional next step. Source and output folders can be passed on the command line.
       </p>
-      <pre>dotnet run --project src/MigrationDashboard [-- &lt;xamarinDir&gt; &lt;outputDir&gt;]</pre>
+      <pre># From the release archive
+./Migration-Dashboard/MigrationDashboard [&lt;xamarinDir&gt; &lt;outputDir&gt;]
+
+# From a clone
+dotnet run --project src/MigrationDashboard [-- &lt;xamarinDir&gt; &lt;outputDir&gt;]</pre>
       <table>
         <thead>
           <tr>

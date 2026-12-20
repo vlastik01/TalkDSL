@@ -38,6 +38,28 @@ CounterApp >> view: model dispatch: dispatch [
 ]
 ```
 
+## Download
+
+macOS on Apple Silicon. Requires [.NET 11](https://dotnet.microsoft.com/download).
+
+Get both archives from the [latest release](https://github.com/vlastik01/TalkDSL/releases/latest).
+
+**TalkDSL Studio**
+
+```bash
+tar -xzf TalkDSL-Studio.tar.gz
+./TalkDSL-Studio/TalkDSL.Studio
+# optional: ./TalkDSL-Studio/TalkDSL.Studio /path/to/SampleApp
+```
+
+**Migration Dashboard**
+
+```bash
+tar -xzf Migration-Dashboard.tar.gz
+./Migration-Dashboard/MigrationDashboard
+# optional: ./Migration-Dashboard/MigrationDashboard /path/to/XamarinApp ./out
+```
+
 ## Documentation
 
 Static site sources live in [`docs/`](docs/) (landing page: [`docs/index.html`](docs/index.html)).
@@ -74,6 +96,8 @@ To publish as **GitHub Pages** at `https://vlastik01.github.io/TalkDSL/`, the re
 | `tutorials/Errands/` | Errands app from the [mobile tutorial](docs/authoring-a-mobile-app.html) |
 
 ## Quick start
+
+Build from source:
 
 ```bash
 # Clone
@@ -131,7 +155,9 @@ Smalltalk says what the screen does. Live, Swift, and Kotlin each do it themselv
 
 ## Links
 
+- **Site:** [vlastik01.github.io/TalkDSL](https://vlastik01.github.io/TalkDSL/)
 - **GitHub:** [vlastik01/TalkDSL](https://github.com/vlastik01/TalkDSL)
+- **Release downloads:** [latest release](https://github.com/vlastik01/TalkDSL/releases/latest)
 - **Docs (in repo):** [docs/index.html](docs/index.html) — [TalkDSL Studio](docs/talkdsl.html) · [Migration Dashboard](docs/migration.html)
 - **Issue tracker:** [github.com/vlastik01/TalkDSL/issues](https://github.com/vlastik01/TalkDSL/issues)
 
@@ -144,6 +170,16 @@ Smalltalk says what the screen does. Live, Swift, and Kotlin each do it themselv
 ## Contributing
 
 Contributions are welcome! All pull requests require a Developer Certificate of Origin (DCO) sign-off (`git commit -s`). See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+
+## Sponsors
+
+Thank you to everyone supporting TalkDSL Studio and the Migration Dashboard.
+
+Monthly sponsors at $25 and above are listed here. Sponsors at $100 and above are also listed on the [project site](https://vlastik01.github.io/TalkDSL/).
+
+- [Become a sponsor](https://github.com/sponsors/vlastik01)
+
+No monthly sponsors yet.
 
 ## Donate
 
